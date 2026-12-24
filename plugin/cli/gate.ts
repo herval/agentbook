@@ -31,14 +31,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { checkCommand, COMMANDS, READS } from "../shared/protocol.ts";
-import { needsSignature, SIGNED_KINDS } from "../shared/signed.ts";
+import { digestOf, needsSignature, NOT_WRITTEN_HERE, routineRunnable, SIGNED_KINDS } from "../shared/signed.ts";
 import { PING_MAX_HOPS, PING_MAX_HOPS_LIMIT, pingHeader } from "../shared/guests.ts";
 import { pollHeader } from "../shared/polls.ts";
 import { hookHeader } from "../shared/hooks.ts";
 import type { Hook } from "../shared/types.ts";
 import { keepsDocs, unwatched } from "../shared/routines.ts";
 import { changeRefusal, fingerprint, hubsRefusal, isKey, okRefusal, pinOf, SESSION_HOURS, signatureRefusal, vouchRefusal } from "./signatures.ts";
-import type { HubList } from "../shared/signed.ts";
+import type { HubList, WrotePrompt } from "../shared/signed.ts";
 import type { Passkey } from "./signatures.ts";
 import type { AuditLine } from "../shared/ops.ts";
 import type { HistoryPick } from "../shared/history.ts";
@@ -130,13 +130,28 @@ export interface PostFolders {
   retired?: boolean;
 }
 
+// A prompt an agent here wrote for a routine it runs itself (wrotePrompt).
+interface OwnPrompt {
+  hash: string;
+  agent: string;
+  post: string;
+  roots: string[];
+  // Whether it may start a thread of its own: not one written in a thread in Ask or Plan, whose agent would be starting
+  // one that asks less.
+  alone: boolean;
+  name: string | null;
+  pages: string[];
+  docs: string[];
+  at: string;
+}
+
 // What a routine's OK lets its run say, beyond what's signed (a prompt, a folder). `note` and `files` come off it.
-const OK_COVERS = { "post.start": ["lid", "agent", "prompt", "routine", "ok", "root", "page", "page_root", "for_note", "model", "note", "files"], "post.deliver": ["post", "text", "routine", "ok", "note", "files"] };
+const OK_COVERS = { "post.start": ["lid", "agent", "prompt", "routine", "ok", "root", "page", "page_root", "for_note", "model", "note", "files", "wrote"], "post.deliver": ["post", "text", "routine", "ok", "note", "files", "wrote"] };
 const PING_COVERS = ["post", "text", "ping", "queue"];
 const HOOK_COVERS = ["post", "text", "hook", "queue"];
 const POLL_COVERS = ["post", "text", "poll"];
 
-const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "claude.full": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, bot: true, "cli.update": true, "agent.create": true, "agent.dismiss": true, "runtime.install": true, "runtime.update": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
+const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "claude.full": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, bot: true, "cli.update": true, "agent.create": true, "agent.dismiss": true, "runtime.install": true, "runtime.update": true, "runtime.channel": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
 // How long after it's logged in a machine whose server is elsewhere takes its first keys from that server (keys.pin).
 const PIN_HOURS = 24;
 // The setting that turns a kind on or off: its own name when it has one, else its family's.
@@ -228,16 +243,20 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (s.signed.includes("remote.connect")) for (const kind of ["bot.add", "bot.change", "bot.address"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
     // Full access answers every question a thread would have asked, as Allow does: a list saved before it signs it alike.
     if (s.signed.includes("post.answer") && !s.signed.includes("post.mode")) s.signed = [...s.signed, "post.mode"];
+    // An agent answering for its person says what they would: a list saved before it signs it alike, so it's refused where
+    // they sign theirs.
+    if (s.signed.includes("post.answer") && !s.signed.includes("post.agent_answer")) s.signed = [...s.signed, "post.agent_answer"];
     // And accepting Claude Code's warning about it, without which none of its threads go in it.
     if (s.signed.includes("post.mode") && !s.signed.includes("claude.full")) s.signed = [...s.signed, "claude.full"];
     // Reading its owner's ChatGPT reaches past every folder here: a list saved before it signs it as it does a start.
     // A pipeline can both start a thread and deliver the next step. Preserve old gates' signing rules.
     if (s.signed.some((k) => k === "post.start" || k === "post.deliver" || k === "post.answer") && !s.signed.includes("post.pipeline")) s.signed = [...s.signed, "post.pipeline"];
     if (s.signed.includes("post.start") && !s.signed.includes("chatgpt.list")) s.signed = [...s.signed, "chatgpt.list", "chatgpt.page", "chatgpt.site"];
+    if (s.signed.some((k) => k === "post.start" || k === "post.answer" || k === "post.deliver") && !s.signed.includes("post.mcp_app")) s.signed = [...s.signed, "post.mcp_app"];
     // Its own update changes what runs here, as a cloud machine's does: a list saved before it signs it alike.
     if (s.signed.includes("cloud.setup") && !s.signed.includes("cli.update")) s.signed = [...s.signed, "cli.update"];
     if (s.signed.includes("cli.update") && !s.signed.includes("runtime.install")) s.signed = [...s.signed, "runtime.install"];
-    if (s.signed.includes("runtime.install") || s.signed.includes("remote.connect")) for (const kind of ["runtime.update", "runtime.configure", "runtime.login", "agent.create", "agent.dismiss", "acp.install", "acp.configure", "acp.update"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
+    if (s.signed.includes("runtime.install") || s.signed.includes("remote.connect")) for (const kind of ["runtime.update", "runtime.channel", "runtime.configure", "runtime.login", "agent.create", "agent.dismiss", "acp.install", "acp.configure", "acp.update"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
     // What comes up from before is its person's to say, as its updates are: a list saved before the welcome card
     // signs it alike.
     if (s.signed.includes("cli.update") && !s.signed.includes("history.pick")) s.signed = [...s.signed, "history.pick"];
@@ -290,6 +309,48 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     const h = codeHash(code);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(writtenFile, JSON.stringify([...written().filter((x) => x !== h), h].slice(-500)), { mode: 0o600 });
+  }
+  // One that still runs stays on record, however many are written after it.
+  function stillWritten(code) {
+    const i = written().indexOf(codeHash(code));
+    if (i >= 0 && i < 250) wrote(code);
+    return i >= 0;
+  }
+
+  // The prompts agents on this machine wrote for routines they run themselves (ab_routine_write), by their hash: which
+  // agent, in which thread, the folders it may run in (the one it named, or its thread's), what it called the routine
+  // and what it linked. A run of one needs no OK (runsUnasked): it's that agent, doing what it asked to do, with the
+  // permissions it has in any thread. Kept here as the agent wrote it, so a server can't send another prompt as one.
+  const promptsFile = path.join(dir, "routine-prompts.json");
+  const prompts = (): OwnPrompt[] => {
+    try {
+      const list = JSON.parse(fs.readFileSync(promptsFile, "utf8"));
+      return Array.isArray(list) ? list.filter((x) => x && typeof x.hash === "string" && Array.isArray(x.roots)) : [];
+    } catch {
+      return [];
+    }
+  };
+  function keepPrompt(p: OwnPrompt) {
+    const same = (x: OwnPrompt) => x.hash === p.hash && x.agent === p.agent && x.post === p.post && x.name === p.name;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(promptsFile, JSON.stringify([...prompts().filter((x) => !same(x)), p].slice(-500)), { mode: 0o600 });
+  }
+  // What an agent wrote, as it's sent on: on record here, and what the server is told is (WrotePrompt), or null when
+  // that isn't the agent's own prompt to run. A change that says no prompt (another model) keeps one from before.
+  function wrotePrompt(write: Record<string, unknown>, { post, agent, roots, mode = null }: { post: string; agent: string; roots: (string | null | undefined)[]; mode?: string | null }): WrotePrompt[] | null {
+    const w = write || {};
+    if (w.test || w.remove || w.restore) return null;
+    if (w.prompt == null) return w.routine ? prompts().filter((x) => x.agent === agent).map((x) => ({ hash: x.hash, roots: x.roots, here: x.post === post, alone: x.alone })) : null;
+    if (typeof w.prompt !== "string" || !w.prompt.trim()) return null;
+    if (w.kind != null && w.kind !== "agent") return null;
+    // Another agent's: that one didn't write it.
+    if (w.agent != null && String(w.agent).trim().split("~").pop() !== agent) return null;
+    const folder = String(w.root ?? w.folder ?? "").trim();
+    const links = (Array.isArray(w.links) ? w.links : []).filter((l) => l && typeof l.id === "string") as { kind?: string; id: string }[];
+    const ids = (kind: string) => links.filter((l) => l.kind === kind).map((l) => l.id.slice(0, 120));
+    const p: OwnPrompt = { hash: digestOf(routineRunnable({ prompt: w.prompt.trim() })), agent, post, roots: [...new Set((folder ? [folder] : roots).filter((x): x is string => !!x))], alone: mode !== "ask" && mode !== "plan", name: String(w.name || "").trim().slice(0, 80) || null, pages: [...new Set([...(typeof w.page === "string" && w.page ? [w.page.slice(0, 120)] : []), ...ids("page")])].slice(0, 20), docs: ids("note").slice(0, 20), at: new Date().toISOString() };
+    keepPrompt(p);
+    return [{ hash: p.hash, roots: p.roots, here: true, alone: p.alone }];
   }
 
   // The peer pings each thread here took since its person last wrote to it, and their ids, so a server can't send
@@ -401,7 +462,32 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (c.kind === "page_routine.run") return okRefusal(a.ok, { rid: a.rid, code: a.code, reach: a.reach, ...(a.check ? { check: true } : {}) }, pinned);
     const prompt = c.kind === "post.start" ? a.prompt : a.text;
     const why = a.routine ? okRefusal(a.ok, { rid: a.routine.id, prompt, root: a.root }, pinned) : "it carries a routine's OK but isn't a routine's run";
-    if (why) return why;
+    return why || beyondIt(c, e, prompt);
+  }
+  // Why a run of a routine its agent wrote for itself (`wrote`, in place of an OK) isn't one, or null: it's a prompt this
+  // machine has on record, to the agent that wrote it or into the thread it wrote it in, and it's held to that as a run
+  // with an OK is held to what the OK names.
+  function wroteRefusal(c, pinned: { keys: Passkey[]; origin: string; rpId: string } | null) {
+    if (!pinned) return "it came from another machine of yours whose page this machine takes nothing signed on: OK that page on this machine's own (Sign once, in Machines)";
+    const a = c.args;
+    const rid = String(a.routine?.id || "");
+    if (!/^[A-Za-z0-9_][\w.-]*$/.test(rid)) return "it isn't a routine's run";
+    const prompt = c.kind === "post.start" ? a.prompt : a.text;
+    const hash = digestOf(routineRunnable({ prompt }));
+    const list = prompts();
+    const i = list.findLastIndex((x) => x.hash === hash && (c.kind === "post.start" ? x.agent === a.agent && x.alone : x.post === a.post));
+    if (i < 0) return NOT_WRITTEN_HERE;
+    const p = list[i];
+    // One that still runs stays on record, however many are written after it.
+    if (i < 250) keepPrompt(p);
+    const at = a.root ? real(path.resolve(tilde(a.root))) : null;
+    const root = at && p.roots.some((r) => real(path.resolve(tilde(r))) === at) ? a.root : undefined;
+    return beyondIt(c, { rid, name: p.name || rid, root, agent: p.agent, post: p.post, pages: p.pages.map((id) => ({ id })), docs: p.docs.map((id) => ({ id })) }, prompt);
+  }
+  // What a routine's run is held to besides its prompt, by what its OK names or this machine's record of it (`e`): why it
+  // doesn't hold, or null, the run then being that and no more.
+  function beyondIt(c, e, prompt: string) {
+    const a = c.args;
     // Where its owner OK'd it to run, as an OK names it (one from before names none of it): this machine, and its
     // agent or its thread. A server that keeps the OK can't send its prompt anywhere else with it.
     if (e.machine != null && e.machine !== machineId()) return "its owner OK'd it for another machine";
@@ -433,7 +519,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     const docs = Array.isArray(e.docs) ? e.docs.filter((d) => d && typeof d.id === "string").slice(0, 20) : [];
     return [
       `This is a run of the routine "${String(e.name || e.rid).slice(0, 200)}" on agentbook. ${reason}`,
-      pages.length ? `It's linked to ${pages.length === 1 ? "the page" : "the pages"} ${pages.map((p) => `"${String(p.title || p.id).slice(0, 120)}" (${p.id})`).join(", ")}: read ${pages.length === 1 ? "it" : "them"} with ab_page_read and update ${pages.length === 1 ? "it" : "them"} with ab_page_write: change the widgets that are there, and add none unless the prompt asks for ${pages.length === 1 ? "it" : "them"}.` : "",
+      pages.length ? `It's linked to ${pages.length === 1 ? "the artifact" : "the artifacts"} ${pages.map((p) => `"${String(p.title || p.id).slice(0, 120)}" (${p.id})`).join(", ")}: read ${pages.length === 1 ? "it" : "them"} with ab_page_read and update ${pages.length === 1 ? "it" : "them"} with the tool that writes what ${pages.length === 1 ? "it is" : "they are"} (ab_page_write for a dashboard: change the widgets that are there, and add none unless the prompt asks for ${pages.length === 1 ? "it" : "them"}).` : "",
       keepsDocs(docs),
       unwatched("its owner"),
     ].filter(Boolean).join(" ");
@@ -624,8 +710,8 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (c.kind === "page_routine.run" && !/^[A-Za-z0-9_][\w.-]*$/.test(c.args.rid)) return refuse("that isn't a routine's id", 400);
     // A run that reaches no tool needs no signature of its own, but with its server elsewhere it's still code from
     // that server, so it's code an agent here wrote, or its owner OK'd.
-    if (c.kind === "page_routine.run" && away && !needsSignature(c, s.signed) && !written().includes(codeHash(c.args.code))) {
-      if (!c.args.ok) return refuse("this routine's code came from the server and no agent here wrote it, so it runs only once its owner OKs this version");
+    if (c.kind === "page_routine.run" && away && !needsSignature(c, s.signed) && !stillWritten(c.args.code)) {
+      if (!c.args.ok) return refuse(NOT_WRITTEN_HERE);
       const why = routineRefusal(c, okOn);
       if (why) return refuse(why);
     }
@@ -633,6 +719,8 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       // A routine's run carries its owner's OK instead of a per-command signature.
       const why = c.args?.ok && !c.sig
         ? routineRefusal(c, okOn)
+        : c.args?.wrote && !c.sig
+          ? wroteRefusal(c, okOn)
         : c.kind === "page_routine.run" && !c.sig
           ? "a routine's run reaches tools or commands only once its owner OKs it with their passkey (a test run that reaches nothing runs as it is)"
           : signatureRefusal(c, { ...signedOn, machine: machineId(), hours: s.session_hours });
@@ -738,7 +826,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       if (recent.length >= s.starts_per_hour) return refuse(`it's past this machine's ${s.starts_per_hour} new threads an hour (its gate.json)`);
       recent.push({ at: now, key, cid: c.cid });
     }
-    if (s.ask_here.some((k) => k === c.kind || k === sw || (pipeline && ((launches && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
+    if (s.ask_here.some((k) => k === c.kind || k === sw || (c.kind === "post.agent_answer" && k === "post.answer") || (pipeline && ((launches && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
       audit(c, "asked");
       try {
         notify(c);
@@ -772,6 +860,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     settings,
     agree,
     wrote,
+    wrotePrompt,
     shared,
     readable,
     listing,

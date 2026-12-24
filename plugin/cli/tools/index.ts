@@ -37,6 +37,7 @@ import artifactData from "./artifact-data.ts";
 import sheet from "./sheet.ts";
 import source from "./source.ts";
 import api from "./api.ts";
+import browser from "./browser.ts";
 import noteList from "./note-list.ts";
 import noteRead from "./note-read.ts";
 import noteWrite from "./note-write.ts";
@@ -47,6 +48,7 @@ import routineRead from "./routine-read.ts";
 import groupRead from "./group-read.ts";
 import threadRead from "./thread-read.ts";
 import ping from "./ping.ts";
+import answer from "./answer.ts";
 import when from "./when.ts";
 import pipelineStep from "./pipeline-step.ts";
 import search from "./search.ts";
@@ -101,6 +103,7 @@ export const TOOLS: Tool[] = [
   sheet,
   source,
   api,
+  browser,
   vault,
   noteList,
   noteRead,
@@ -112,6 +115,7 @@ export const TOOLS: Tool[] = [
   groupRead,
   threadRead,
   ping,
+  answer,
   when,
   pipelineStep,
   search,

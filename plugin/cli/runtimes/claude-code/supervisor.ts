@@ -160,14 +160,15 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
   const MAX_AWAKE = Number(process.env.AGENTBOOK_MAX_AWAKE ?? 6);
   const SLEEP_GRACE_MS = Number(process.env.AGENTBOOK_SLEEP_GRACE_SEC ?? 120) * 1e3;
   // Since its last turn ended, or it was woken since: one woken with your message isn't idle since the turn before,
-  // which would put it to sleep between its prompt's hook saying the prompt came and saying its turn started.
+  // which would put it to sleep between its prompt's hook saying the prompt came and saying its turn started. Nor is one
+  // whose background command just ended: it's about to hear so, in a turn of its own.
   const wokenAt = (s: Session) => Math.max(0, ...Object.values(state.launches).filter((l) => l.resume && l.post === s.id).map((l) => Date.parse(l.at) || 0));
-  const idleSince = (s: Session) => Math.max(Date.parse(s.turn_ended || s.updated || s.started) || 0, wokenAt(s));
+  const idleSince = (s: Session) => Math.max(Date.parse(s.turn_ended || s.updated || s.started) || 0, wokenAt(s), transcripts.lastOver(s));
   const span = (ms) => (ms >= 90 * 60e3 ? `${Math.round(ms / 3600e3)} hours` : ms >= 90e3 ? `${Math.round(ms / 60e3)} minutes` : "a minute");
   async function sleepIdle() {
     const awake = Object.values(state.sessions).filter((s) => s.state !== "done" && !s.asleep && !sleeping.has(s.id) && mine(s) && claude.background(s.session_id) && claude.running(claude.info(s.session_id)));
     const idle = awake
-      .filter((s) => !s.busy && s.state === "idle" && !["busy", "waiting"].includes(claude.info(s.session_id).status) && !waking.has(s.id) && !starting(s) && !store.pending(s.id).length && !claude.backgroundWork(s.session_id))
+      .filter((s) => !s.busy && s.state === "idle" && !["busy", "waiting"].includes(claude.info(s.session_id).status) && !waking.has(s.id) && !starting(s) && !store.pending(s.id).length && !claude.backgroundWork(s.session_id, transcripts.over(s)))
       .sort((a, b) => idleSince(a) - idleSince(b));
     let over = MAX_AWAKE > 0 ? awake.length - MAX_AWAKE : 0;
     for (const s of idle) {
@@ -254,9 +255,22 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
   const commandLaunches = new Set<string>();
   // A wake its thread failed after is over too, though no session took it (blockedOnLogin: no hook ever came).
   const failedSince = (s: Session, l) => !!s.failed && Date.parse(s.failed.at) >= Date.parse(l.at);
-  const starting = (s: Session) => Object.values(state.launches).some((l) => l.resume && l.post === s.id && !l.error && !l.mirrored && !commandLaunches.has(l.id) && !failedSince(s, l) && Date.now() - Date.parse(l.at) < RESUME_WAIT_MS);
+  // A resume is on its way until its turn has started: its prompt shows on the thread a moment before that, and waking
+  // the session in between would stop the turn as it starts.
+  const begun = (s: Session, l) => !!l.mirrored && (s.turn_started || "") >= l.at;
+  const starting = (s: Session) => Object.values(state.launches).some((l) => l.resume && l.post === s.id && !l.error && !begun(s, l) && !commandLaunches.has(l.id) && !failedSince(s, l) && Date.now() - Date.parse(l.at) < RESUME_WAIT_MS);
+  // One whose turn ended a moment ago is woken as soon as that moment is over, not when its outbox is next looked at.
+  const soon = new Set<string>();
   async function wakeIdle(s: Session) {
-    if (s.state === "done" || s.busy || s.state === "waiting" || waking.has(s.id) || sleeping.has(s.id) || holdMs(s.id) > 0 || starting(s)) return;
+    const hold = holdMs(s.id);
+    if (hold > 0 && hold !== Infinity && !soon.has(s.id)) {
+      soon.add(s.id);
+      setTimeout(() => {
+        soon.delete(s.id);
+        if (state.sessions[s.id]) wakeIdle(state.sessions[s.id]);
+      }, hold + 20).unref();
+    }
+    if (s.state === "done" || s.busy || s.state === "waiting" || waking.has(s.id) || sleeping.has(s.id) || hold > 0 || starting(s)) return;
     if (!s.asleep && !claude.running(claude.info(s.session_id))) return;
     const pending = store.pending(s.id).filter((o) => o.event.type !== "permission");
     if (!pending.length) return;

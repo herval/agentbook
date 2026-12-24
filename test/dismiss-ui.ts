@@ -13,7 +13,7 @@ try {
   const ends = async (name: string, title: string, line: string, kind = "needs_you") => {
     await t.req("POST", "/api/hello", { body: { proc: `p-${name}`, label: name, agent: "Claude", session_id: `${name}-0001`, cwd: t.project } });
     await t.req("POST", `/api/procs/p-${name}/post`, { body: { title } });
-    await t.req("POST", `/api/procs/p-${name}/shape`, { body: { verdict: kind, line } });
+    await t.req("POST", `/api/procs/p-${name}/shape`, { body: { verdict: kind, line, ...(kind === "needs_you" ? { replies: ["Go on"] } : {}) } });
     await t.req("POST", `/api/procs/p-${name}/messages`, { body: { from: "agent", text: "The build is up.\n\nNothing else changed." } });
     await t.req("POST", `/api/procs/p-${name}/status`, { body: { state: "idle", turn: "end" } });
   };

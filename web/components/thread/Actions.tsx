@@ -1,6 +1,7 @@
-// A thread's buttons (Pin, Watch, Stop, Hide, Archive, and its branch's Delete once it all landed), what its turn
+// A thread's buttons (Pin, Watch or a routine's run's Unwatch routine, Stop, Hide, Archive, and its branch's Delete once it all landed), what its turn
 // ended with (how long it worked, its steps, its files), its card's files that aren't on the messages it shows, the
 // to-dos it keeps for you, and on its page the tasks it's on.
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { post } from "../../lib/api.ts";
 import { ago, dur, firstLine, isTalkId, plural, webUrl } from "../../lib/format.ts";
@@ -20,6 +21,7 @@ import { Opt } from "../tasks/Chips.tsx";
 import { TaskFaces, TaskTick } from "../tasks/TaskRow.tsx";
 import { atNames, linkThread, me, taskMine, taskPeople, todoLater } from "../tasks/tasks.ts";
 import { cleanBranch, cleanableBranch, dropLabel, dropTitle, useCleanable } from "../worktrees/wips.ts";
+import { ofRoutine, watchRoutine } from "../routines/routines.ts";
 import { FileChip } from "./FileChip.tsx";
 import { StopButton, showsLive, stoppable } from "./Live.tsx";
 import { Sec } from "./Sec.tsx";
@@ -97,6 +99,9 @@ async function setFlag(id: string, flag: string, on: boolean, undo = false): Pro
 }
 // Archive it or put it back, as its Archive button does: the Workbench's rail rows and the Board's cards have one too.
 export const archiveThread = (id: string, on: boolean, undo = false) => setFlag(id, "archived", on, undo);
+// Pin it or take its pin off, as its Pin button does: the chat's menu has one too.
+export const pinnable = (s: Thread) => !s.archived || !!s.pinned;
+export const pinThread = (id: string, on: boolean) => setFlag(id, "pinned", on);
 // Whether it has Archive (yours, or one you're an Owner of; one you stopped following comes back by following it again).
 export const archivable = (s: Thread) => isOwner(s) && !s.off;
 // Stop following it, or follow it again: its machine keeps its session off agentbook, and
@@ -128,6 +133,18 @@ function Flag({ s, k, on, label, icon }: { s: Thread; k: string; on: boolean; la
     <button className={on ? "is-on" : ""} type="button" data-flag={k} onClick={() => setFlag(s.id, k, !on)}>
       <Icon name={icon} />
       {label}
+    </button>
+  );
+}
+// On a run of a routine: whether the routine's runs post to the feed, all of them.
+function RoutineButton({ s }: { s: Thread }) {
+  const w = watchRoutine(s);
+  const [busy, setBusy] = useState(false);
+  if (!w) return null;
+  return (
+    <button type="button" data-watch-routine={s.id} disabled={busy} onClick={() => (setBusy(true), void w.run().finally(() => setBusy(false)))}>
+      <Icon name="eye" />
+      {w.label}
     </button>
   );
 }
@@ -185,11 +202,14 @@ export function Actions({ thread: s, watch = true, opts }: { thread: Thread; wat
   const row = opts ? "post-acts post-acts--opts" : "post-acts";
   const stop = !s.talk && stoppable(s) && !showsLive(s) ? <StopButton s={s} className="" /> : null;
   // An archived thread isn't pinned (archiving unpins it), so it has no Pin, as it has no Hide.
-  const pin = s.archived && !s.pinned ? null : <Flag s={s} k="pinned" on={!!s.pinned} label={s.pinned ? "Pinned" : "Pin"} icon="pin" />;
+  const pin = !pinnable(s) ? null : <Flag s={s} k="pinned" on={!!s.pinned} label={s.pinned ? "Pinned" : "Pin"} icon="pin" />;
   // One you stopped following comes back by following it again, not by Unarchive.
   const archive = !archivable(s) ? <OffButton s={s} className="" /> : <Flag s={s} k="archived" on={!!s.archived} label={s.archived ? "Unarchive" : "Archive"} icon="archive" />;
   const hide = s.talk || s.archived ? null : <Flag s={s} k="hidden" on={!!s.hidden} label={s.hidden ? "Unhide" : "Hide"} icon="eyeOff" />;
-  const look = watch ? (
+  // A routine's run has no Watch, only its routine's button: the card's title opens the thread.
+  const look = watchRoutine(s) ? (
+    <RoutineButton s={s} />
+  ) : watch && !ofRoutine(s) ? (
     <a href={threadHref(s.id)}>
       <Icon name="eye" />
       Watch

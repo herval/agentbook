@@ -314,9 +314,16 @@ export const VERSION = pluginVersion(CODE_ROOT);
 // a session's hook may start, nor for what agentbook-cli starts (a session that got them would think it's nested in
 // that one, or post as it). The person's own settings stay (CLAUDE_CONFIG_DIR, CLAUDE_CODE_USE_BEDROCK, …).
 export const SESSION_VARS = /^(CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SSE_PORT|CLAUDE_CODE_EXECPATH|CLAUDE_CODE_CHILD_SESSION|CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_ROOT|CLAUDE_PLUGIN_DATA|CLAUDE_ENV_FILE|CLAUDE_PID|CLAUDE_JOB_DIR|CLAUDE_EFFORT|CLAUDE_CODE_MESSAGING_\w+|CLAUDE_CODE_SESSION_\w+|AGENTBOOK_(CHANNEL|PID|LAUNCH_ID|LABEL|PROC|AGENT_ID|OFF))$/;
+// The terminal pane agentbook-cli was started in, when that's a Rex one (`make restart` typed there, or a hook of a
+// session running in one). Its threads aren't in that pane, nor is anything else it starts. With these, Rex's
+// SessionStart hook told every Claude Code and Codex thread "You're running in a Rex terminal" and to run commands
+// with `rex`: each made Rex sessions of its own for its checks, which nothing closed (24 empty ones on brick by
+// 2026-12-21), and some ran theirs in the person's own session, beside the pane. Without REX_BLOCK the hook says
+// nothing. REX_SERVER stays: an agent asked to use Rex still finds it.
+export const PANE_VARS = ["REX_BLOCK", "REX_SESSION"];
 export function cleanEnv(extra: NodeJS.ProcessEnv = {}, from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(from)) if (!SESSION_VARS.test(k)) env[k] = v;
+  for (const [k, v] of Object.entries(from)) if (!SESSION_VARS.test(k) && !PANE_VARS.includes(k)) env[k] = v;
   // A profile's hook may restart the daemon. Restore the machine's defaults before starting that process.
   if (from.AGENTBOOK_PROFILE_BASE) {
     try {
@@ -691,7 +698,7 @@ function ran(e: RunEvent): string {
 
 // How describe() tells an agent about an answer to its question, whoever answered it: agentbook's words, which the
 // question shows answered, never a message of yours.
-export const ANSWER_WORDS = /^(The person answered "|The person skipped your question "|The person replied instead of answering your question "|Your question "[\s\S]*" timed out, so its default answer applies: |The person archived this thread, which closed your question ")/;
+export const ANSWER_WORDS = /^(The person answered "|The person skipped your question "|The person replied instead of answering your question "|Your question "[\s\S]*" timed out, so its default answer applies: |The person archived this thread, which closed your question "|[^\n"]+ answered your question "[\s\S]*" for the person, who named this thread: )/;
 
 // Plain-language lines for events from agentbook, for hooks and ab_inbox.
 // A group's news for one of its threads, in agentbook's words.
@@ -707,6 +714,7 @@ export function describe(event: OutboxEvent | GroupNews): string {
       if (event.by === "comment") return `The person replied instead of answering your question "${event.question}", which closed it. Go by their reply.`;
       if (event.skipped) return `The person skipped your question "${event.question}". Decide yourself if it's safe to, or carry on without it.`;
       if (event.by === "default") return `Your question "${event.question}" timed out, so its default answer applies: ${event.value}`;
+      if (event.by === "agent") return `${event.agent || "Another agent"} answered your question "${event.question}" for the person, who named this thread: ${event.value}`;
       if (event.file) return `The person answered "${event.question}" with a file: ${event.file.name}, saved at ${event.file.path} (read it from there)`;
       // A key it asked for (kind "secret"): only where it went, and how to use it.
       if (secretName(event.key)) return `The person answered "${event.question}": ${event.value} ${savedHowTo(secretName(event.key), path.join(HOME, "bin", "agentbook-cli").replace(os.homedir(), "~"))}`;

@@ -2,12 +2,14 @@
 // feed shows one (FeedStream.tsx); on the right, what's coming up and your tasks.
 import { agentName } from "../../lib/agents.ts";
 import { useChrome } from "../../lib/chrome.ts";
+import { MODE_KEY } from "../../lib/app-mode.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { SCOPE_KEYS } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { Scope } from "../../lib/types.ts";
 import { Composer } from "../../components/Composer.tsx";
 import { FeedStream } from "../../components/FeedStream.tsx";
+import { wideShell } from "../../components/HereShell.tsx";
 import { NeedsPill } from "../../components/NeedsSheet.tsx";
 import { ClearAll, feedViewOf, NoMatch, useBarSet } from "../../components/ScopeBar.tsx";
 import { Shell } from "../../components/Shell.tsx";
@@ -30,7 +32,7 @@ function EmptyFeed({ status }: { status: string }) {
       return (
         <section className="card empty-card">
           <p>
-            Clear agent and workspace filters to see dashboards and apps. <ClearAll name="feed" />
+            Clear agent and workspace filters to see dashboards and pages. <ClearAll name="feed" />
           </p>
         </section>
       );
@@ -38,14 +40,14 @@ function EmptyFeed({ status }: { status: string }) {
       <section className="card empty-card">
         <p>
           {q ? (
-            "No matching dashboards or apps."
+            "No matching dashboards or pages."
           ) : (pages || []).some((p) => !p.archived) ? (
             <>
-              No followed dashboards or apps. <a href="#/artifacts">Browse Artifacts</a>
+              No followed dashboards or pages. <a href="#/artifacts">Browse Artifacts</a>
             </>
           ) : (
             <>
-              No dashboards or apps yet. <a href="#/artifacts">Open Artifacts</a>
+              No dashboards or pages yet. <a href="#/artifacts">Open Artifacts</a>
             </>
           )}
         </p>
@@ -106,21 +108,14 @@ function EmptyFeed({ status }: { status: string }) {
 }
 
 export function Feed() {
-  const [viewKept] = usePref("feedView", "cards");
+  const [viewKept] = usePref(MODE_KEY, "cards");
   const { status } = useBarSet("feed");
-  const view = feedViewOf(viewKept, true, status);
+  const view = feedViewOf(viewKept, "feed", status);
   // The Workbench is the window's whole width: the menu goes behind ☰, as on a thread's page, and the right column
-  // leaves (what needs you is first in its rail).
-  if (view === "workbench")
+  // leaves (what needs you is first in its rail). So is the chat, which has its own columns.
+  if (view === "workbench" || view === "chat")
     return (
-      <Shell left={false} className="shell feed-shell feed-shell--wb">
-        <FeedStream name="feed" always empty={(_F, status) => <EmptyFeed status={status} />} />
-      </Shell>
-    );
-  // So is the chat, which has its own columns.
-  if (view === "chat")
-    return (
-      <Shell left={false} className="shell feed-shell feed-shell--wb feed-shell--chat">
+      <Shell left={false} className={wideShell(view)}>
         <FeedStream name="feed" always empty={(_F, status) => <EmptyFeed status={status} />} />
       </Shell>
     );

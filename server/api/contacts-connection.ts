@@ -121,12 +121,24 @@ const removeHooks: ((who: Who) => void | Promise<void>)[] = [];
 export const onRemoved = (fn: (who: Who) => void | Promise<void>) => removeHooks.push(fn);
 
 // ---------- what goes out ----------
+// You answered an invite by email: the relay lets go of it (./email-invites.ts).
+const answeredHooks: (() => void)[] = [];
+export const onInviteAnswered = (fn: () => void) => answeredHooks.push(fn);
 const OUT: Record<string, [Kind, Record<string, unknown>]> = { ask: ["ask", {}], take_back: ["take_back", {}], yes: ["answer", { yes: true }], no: ["answer", { yes: false }], remove: ["remove", {}] };
 store.onChange((op: Op) => {
   if (op.t !== "contact") return;
   syncRel();
   const m = me();
   if (fromOthers || !m || !connection.db() || op.user !== m.id || !connection.isRemote(op.person)) return;
+  // Your answer to their invite by email (./email-invites.ts): their agentbook has no ask of yours to answer, so a yes
+  // goes as an ask with their code, which is their yes already; a no, nowhere.
+  const invited = op.act === "ask" ? null : connection.people.inviteIn(op.person);
+  if (invited && !invited.answered) {
+    connection.people.answerInviteIn(op.person);
+    for (const fn of answeredHooks) fn();
+    if (op.act === "yes") connection.send(op.person, "ask", { invite: invited.code }, "contact");
+    if (op.act === "yes" || op.act === "no") return;
+  }
   const out = OUT[op.act];
   if (!out) return;
   const [kind, body] = out;

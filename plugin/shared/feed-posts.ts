@@ -65,11 +65,18 @@ export interface PostImage {
   url: string;
   caption?: string | null;
 }
+// `files`: what was sent with it, each an upload of whoever wrote it.
 export interface PostReply {
   id: string;
   at: Iso;
   by: PostSaidBy;
   text: string;
+  files?: PostFile[];
+}
+export interface PostFile {
+  id: string;
+  name: string;
+  size: number;
 }
 export interface PostPick {
   value: string;
@@ -99,8 +106,7 @@ export interface FeedPost {
   picked: PostPick | null;
   // The poll it holds (polls.ts), its title the question.
   poll?: Poll | null;
-  // Whether people may reply under it, and what was said there, oldest first.
-  replies: boolean;
+  // What was said under it, oldest first.
   said: PostReply[];
   notify: PostNotify;
   // Until when it's on top of the feed, or null.
@@ -137,7 +143,7 @@ export interface FeedSource {
 }
 
 // The fields a poster sets, each one it gives replacing what the post had.
-export type PostFields = Partial<Pick<FeedPost, "title" | "text" | "state" | "progress" | "steps" | "facts" | "blocks" | "images" | "link" | "tone" | "buttons" | "replies" | "notify" | "pin_until" | "group" | "poll">>;
+export type PostFields = Partial<Pick<FeedPost, "title" | "text" | "state" | "progress" | "steps" | "facts" | "blocks" | "images" | "link" | "tone" | "buttons" | "notify" | "pin_until" | "group" | "poll">>;
 export type FeedPostOp =
   // A post made (`owner`, `by`, `key`), or changed: `fields` over what it had. `bump`: it moves up the feed whatever
   // changed.
@@ -145,7 +151,8 @@ export type FeedPostOp =
   // A button picked (once: the first pick stands).
   | { t: "fpost.pick"; fid: string; value: string; by: PostSaidBy }
   | PollOp
-  | { t: "fpost.reply"; fid: string; rid: string; by: PostSaidBy; text: string }
+  // Something said under it (`rid`, its id: the same one again adds nothing).
+  | { t: "fpost.reply"; fid: string; rid: string; by: PostSaidBy; text: string; files?: PostFile[] }
   // A key made, changed (`name`, `muted`, `per_hour`) or used (`used`).
   | { t: "fsource.put"; sid: string; owner?: string; name?: string; hash?: string; hint?: string; per_hour?: number; muted?: boolean; used?: boolean }
   | { t: "fsource.remove"; sid: string };
@@ -160,7 +167,7 @@ export const MAX_BLOCKS = 8;
 export const MAX_SAID = 200; // replies under one post
 export const TITLE_MAX = 200;
 export const TEXT_MAX = 20000;
-export const REPLY_MAX = 4000;
+export const REPLY_MAX = 12000; // as long as a message to a thread, which a reply from its box is too
 export const FOLD_MS = 3600e3; // quiet posts from one source this close fold into one card
 export const POST_STATES: PostState[] = ["running", "done", "failed"];
 export const NOTIFY: PostNotify[] = ["bell", "feed", "quiet"];
@@ -177,6 +184,8 @@ function moves(p: FeedPost, f: PostFields, bump: boolean): boolean {
 export const foldOf = (p: Pick<FeedPost, "by">): string => (p.by.user ? `u:${p.by.user}` : p.by.source ? `s:${p.by.source}` : `a:${p.by.agent || ""}`);
 // Whether a post still waits on someone: it has buttons and none was picked.
 export const asks = (p: Pick<FeedPost, "buttons" | "picked">): boolean => p.buttons.length > 0 && !p.picked;
+// Whether people may reply under it: any post, whoever made it, but a poll, which takes votes.
+export const takesReplies = (p: Pick<FeedPost, "poll">): boolean => !p.poll;
 // Whether it's pinned at `now`.
 export const pinnedAt = (p: Pick<FeedPost, "pin_until">, now = Date.now()): boolean => !!p.pin_until && Date.parse(p.pin_until) > now;
 
@@ -188,7 +197,7 @@ export function applyFeedPost(state: PostsState, op: FeedPostOp, now: Iso): void
       const p = all[op.fid];
       if (!p) {
         if (!op.owner || !op.by) break;
-        all[op.fid] = { id: op.fid, key: op.key || null, owner: op.owner, by: op.by, group: null, title: "", text: "", state: null, progress: null, steps: [], facts: [], blocks: [], images: [], link: null, tone: null, buttons: [], picked: null, replies: false, said: [], notify: "feed", pin_until: null, created: now, updated: now, moved: now, edits: 0, rev: 1, ...op.fields };
+        all[op.fid] = { id: op.fid, key: op.key || null, owner: op.owner, by: op.by, group: null, title: "", text: "", state: null, progress: null, steps: [], facts: [], blocks: [], images: [], link: null, tone: null, buttons: [], picked: null, said: [], notify: "feed", pin_until: null, created: now, updated: now, moved: now, edits: 0, rev: 1, ...op.fields };
         // Its person's newest POSTS_KEPT.
         const mine = Object.values(all).filter((x) => x.owner === op.owner);
         if (mine.length > POSTS_KEPT) for (const x of mine.sort((a, b) => a.created.localeCompare(b.created)).slice(0, mine.length - POSTS_KEPT)) delete all[x.id];
@@ -222,7 +231,7 @@ export function applyFeedPost(state: PostsState, op: FeedPostOp, now: Iso): void
     case "fpost.reply": {
       const p = state.feed_posts?.[op.fid];
       if (!p || p.said.some((x) => x.id === op.rid)) break;
-      p.said.push({ id: op.rid, at: now, by: op.by, text: op.text });
+      p.said.push({ id: op.rid, at: now, by: op.by, text: op.text, ...(op.files?.length ? { files: op.files } : {}) });
       p.said.splice(0, Math.max(0, p.said.length - MAX_SAID));
       p.updated = now;
       p.rev++;
@@ -268,7 +277,6 @@ export const FEED_POST_SCHEMA = {
     link: { type: "string", description: "A URL its headline opens." },
     tone: { type: "string", enum: ["good", "bad"], description: "Marks it as good or bad news." },
     buttons: { type: "array", items: { type: "object", properties: { label: { type: "string" }, value: { type: "string" }, primary: { type: "boolean" } }, required: ["label"] }, description: `Up to ${MAX_BUTTONS}. The person's pick comes back to you; until then it's Needs you.` },
-    replies: { type: "boolean", description: "Let people reply under it. Their replies come back to you." },
     reply: { type: "string", description: "Say something under your post (with id): an answer to a reply or a pick." },
     notify: { type: "string", enum: NOTIFY, description: "bell: on their bell too. feed (default): on the feed. quiet: folded with your other quiet posts, off the bell." },
     pin: { type: "string", description: "Keep it on top of the feed for a while: '2h', '1d' (up to 7d), or 'off'." },

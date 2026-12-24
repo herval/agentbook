@@ -1,21 +1,18 @@
-// On a task's page, what it ships: how much of it landed, a row for each pull request and branch with what's in its
-// way and its next step, in its landing order when it has one (with Land them in order), and Add one; its Changes
-// (what each of them changes); and what happened to them, for its History (setStory).
+// On a task's page, what it ships, in its Links (Links.tsx): how much of it landed, a row for each pull request and
+// branch with what's in its way and its next step, in its landing order when it has one (with Land in order); its
+// Changes (what each of them changes); and what happened to them, for its History (setStory).
 import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { onGitHub, ordinal, threadName, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, plural, webUrl } from "../../lib/format.ts";
 import { go } from "../../lib/route.ts";
-import { getApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { ChangedFile, TaskRow } from "../../lib/types.ts";
 import { Icon, type IconName } from "../Icon.tsx";
-import { MenuPick } from "../MenuPick.tsx";
-import { DONE, landWord, partRef, partStatus, partTitle, partUrl, setGoFile, setParts, setQueue, setRest, shipWips, tasksOfPart, wipItemOf, type ShipPart, type TaskShip } from "../worktrees/ship.ts";
+import { DONE, landWord, partRef, partStatus, partTitle, partUrl, setGoFile, setParts, setQueue, wipItemOf, type ShipPart, type TaskShip } from "../worktrees/ship.ts";
 import { ChgSize, WipWho, WipWord } from "../worktrees/WipRow.tsx";
-import { ghName, gitKey, PR_ASK, prAt, prKey, prLaunch, WIP_ASK, wipHref, wipLaunch, wipWhy, wipWs, wipWsName, type Wip, type WipSt } from "../worktrees/wips.ts";
-import { WipDot } from "../worktrees/Timeline.tsx";
+import { ghName, gitKey, PR_ASK, prAt, prKey, prLaunch, WIP_ASK, wipHref, wipLaunch, wipWhy, wipWs, type Wip, type WipSt } from "../worktrees/wips.ts";
 import { SetBar } from "./Ship.tsx";
 import { me } from "./tasks.ts";
 import { canEdit, isOwner } from "../../lib/may.ts";
@@ -29,145 +26,111 @@ const setOrderMove = (id: string, before: string | null) => {
   useSetOrder.setState({ keys });
 };
 
-export function TaskShipCard({ t, x }: { t: TaskRow; x: TaskShip }) {
+// What a task ships, as rows of its Links: once it has two or more, how much of it landed and what's done with its
+// landing order; then a row each, the ones in the landing order first, numbered, each saying what it waits for.
+// `onOut`: taking one out, for an Editor.
+export function ShipRows({ t, x, onOut }: { t: TaskRow; x: TaskShip; onOut: (p: ShipPart) => void }) {
   const ordering = useSetOrder((s) => s.id === x.id);
-  const reading = (getApp().data?.folders || []).some((f) => f.sessions && !("wip" in f));
   const c = x.ss.counts;
   const parts = setParts(x);
-  // In its landing order, the ones in it first, numbered, each saying what it waits for; then the rest.
   const queue = setQueue(x);
   const rest = parts.filter((p) => !queue.includes(p));
   const next = queue.findIndex((p) => !DONE.has(partStatus(p).k));
   const waits = (p: ShipPart, i: number) => (i === next ? setNextNote(x, p) : next >= 0 && i > next && !DONE.has(partStatus(p).k) ? `waits for ${partRef(queue.slice(0, i).findLast((q) => !DONE.has(partStatus(q).k)))}` : "");
-  const inWay = parts.filter((p) => ["stuck", "needs"].includes(partStatus(p).k)).length;
-  const note = ordering ? "Drag them into the order they land, the first first" : inWay ? `${plural(inWay, "thing")} in the way` : "";
-  const open = parts.filter((p) => !DONE.has(partStatus(p).k)).length;
   // What it ships and its order are its Editors' to change, and landing it an Owner's: a Viewer only sees them.
-  const acts = !canEdit(t) ? null : (
-    <>
-      <SetOrderActs x={x} queue={queue} next={next} lands={isOwner(t)} />
-      {t.done || ordering ? null : <SetAddPick x={x} />}
-    </>
-  );
-  if (!parts.length && !acts) return null;
+  const edits = canEdit(t);
   return (
-    <section className="card tk-sec tk-wip tk-ship-card">
-      <h2 className="tk-h">
-        Pull requests
-        {parts.length ? <span className="n">{open === parts.length ? parts.length : `${open} open, ${parts.length - open} done`}</span> : null}
-        <span className="tk-h-end">{acts}</span>
-      </h2>
-      {c.total >= 2 || c.closed ? (
-        <div className="wp-prog">
+    <>
+      {c.total >= 2 || c.closed || ordering ? (
+        <li className="lk-ship">
           <SetBar x={x} titles />
           <b>
             {c.landed} of {c.total} {landWord(x)}
           </b>
-          {setRest(x) ? <span className="muted">{setRest(x)}</span> : null}
-        </div>
+          {edits ? <SetOrderActs x={x} queue={queue} next={next} lands={isOwner(t)} /> : null}
+        </li>
       ) : null}
-      {note ? <p className="muted tk-ship-note">{note}</p> : null}
-      {parts.length ? (
-        <ul className="wp-parts">
-          {ordering ? (
+      {ordering ? (
+        <li>
+          <ul className="wp-parts">
             <SetOrderRows x={x} />
-          ) : (
-            <>
-              <SetLandingLine x={x} />
-              {queue.map((p, i) => (
-                <SetPartRow key={p.id} x={x} p={p} n={i + 1} wait={waits(p, i)} />
-              ))}
-              {queue.length && rest.length ? <li className="wp-parts-sub">Not in the landing order</li> : null}
-              {rest.map((p) => (
-                <SetPartRow key={p.id} x={x} p={p} />
-              ))}
-            </>
-          )}
-        </ul>
-      ) : null}
-      {parts.length ? null : <p className="muted tk-empty">{reading ? "Reading git…" : "None yet. A branch or a pull request one of its threads works on shows up here, and Add one puts in any of yours."}</p>}
-    </section>
+          </ul>
+        </li>
+      ) : (
+        <>
+          <SetLandingLine x={x} />
+          {[...queue, ...rest].map((p, i) => (
+            <PartRow key={p.id} x={x} p={p} n={i < queue.length ? i + 1 : 0} wait={i < queue.length ? waits(p, i) : ""} onOut={edits && p.item ? () => onOut(p) : null} />
+          ))}
+        </>
+      )}
+    </>
   );
 }
 
-// One thing in it: its word, title, #number or branch and the reason for the word, who's on it, its next step,
-// and × to take it out (one that came with a thread goes when the thread does). In its landing order (`n`), its
-// place, and what it waits for (`wait`).
-function SetPartRow({ x, p, n = 0, wait = "" }: { x: TaskShip; p: ShipPart; n?: number; wait?: string }) {
+// One thing in it, as a thread's row is: what it is (in its landing order, its place, `n`), its title, its #number or
+// branch, what it waits for (`wait`) and the reason for its word; then who's on it, when that's a thread that isn't in
+// the task's Links itself, its next step, its word and when.
+// × takes it out (one that came with a thread goes when the thread does).
+function PartRow({ x, p, n, wait, onOut }: { x: TaskShip; p: ShipPart; n: number; wait: string; onOut: (() => void) | null }) {
   const st = partStatus(p);
   const done = DONE.has(st.k);
   const isPr = p.w?.kind === "pr" || p.item?.kind === "pr";
   // A pull request's #number goes straight to GitHub, as on a thread's cards; the rest of the row to its page (its
   // title's link, stretched over the row).
   const gh = isPr ? webUrl(partUrl(p)) : null;
-  const ref = gh ? (
-    <a className="pr-gh" href={gh} target="_blank" rel="noopener" title="Open on GitHub">
-      {partRef(p)}
-      <Icon name="external" />
-    </a>
-  ) : (
-    partRef(p)
-  );
-  const inner = (title: ReactNode) => (
-    <>
-      <WipWord st={st} />
-      {title}
-      <span className="wl-m">
-        <span className={`wl-ref${isPr ? "" : " wl-br"}`}>{ref}</span>
-        {wait ? <span className="wp-wait">{wait}</span> : null}
-        {st.why ? <span className={`wl-why${st.tone ? ` is-${st.tone}` : ""}`}>{st.why}</span> : null}
-        {p.via ? (
-          <span className="wp-via" title={`On it because ${threadName(p.via)} works on it`}>
-            with {threadName(p.via)}
-          </span>
-        ) : null}
-      </span>
-    </>
-  );
-  const title = partTitle(p);
-  // One on a task shared with you (sharedWips) has its page; its #number goes to GitHub.
-  const a =
-    !p.w || (p.w.shared && !p.w.work) ? (
-      <span className="wp-part-a" title={p.w ? wipWhy(p.w) : undefined}>
-        {inner(<span className="wl-t">{title}</span>)}
-      </span>
-    ) : gh ? (
-      <div className="wp-part-a wp-part-two">
-        {inner(
-          <a className="wl-t wp-part-go" href={wipHref(p.w)} title={wipWhy(p.w)}>
-            {title}
-          </a>,
-        )}
-      </div>
-    ) : (
-      <a className="wp-part-a" href={wipHref(p.w)} title={wipWhy(p.w)}>
-        {inner(<span className="wl-t">{title}</span>)}
-      </a>
-    );
-  const out = p.item && (!x.task || canEdit(x.task));
+  const on = new Set((x.task?.posts || []).map((e) => e.post));
+  const title = <b>{partTitle(p)}</b>;
   return (
-    <li className={[done ? "is-done" : "", n ? "has-ord" : ""].filter(Boolean).join(" ") || undefined}>
-      {n ? (
-        <span className="wp-ord" title={`${ordinal(n)} to land`}>
-          {n}
+    <li className="tk-thread">
+      <div className={`act-row act-row--on lk-part${done ? " act-row--read" : ""}`}>
+        {n ? (
+          <span className="pg-ico lk-ico lk-n" title={`${ordinal(n)} to land`}>
+            {n}
+          </span>
+        ) : (
+          <span className="pg-ico lk-ico">
+            <Icon name={isPr ? "pr" : "worktree"} />
+          </span>
+        )}
+        <span>
+          {/* One on a task shared with you (sharedWips) has its page; its #number goes to GitHub. */}
+          {!p.w || (p.w.shared && !p.w.work) ? (
+            title
+          ) : (
+            <a className="act-row-t" href={wipHref(p.w)} title={wipWhy(p.w)}>
+              {title}
+            </a>
+          )}
+          <small className="lk-sub">
+            {gh ? (
+              <a className="pr-gh" href={gh} target="_blank" rel="noopener" title="Open on GitHub">
+                {partRef(p)}
+                <Icon name="external" />
+              </a>
+            ) : (
+              <span className={isPr ? "" : "wl-br"}>{partRef(p)}</span>
+            )}
+            {wait ? <span className="wp-wait">{wait}</span> : null}
+            {p.via ? <span className="wp-via">with {threadName(p.via)}</span> : null}
+            {st.why ? <span className={`wl-why${st.tone ? ` is-${st.tone}` : ""}`}>{st.why}</span> : null}
+          </small>
         </span>
-      ) : null}
-      {a}
-      {p.w ? <WipWho x={p.w} /> : <span />}
-      {p.w && !done ? <SetStep x={x} w={p.w} st={st} /> : <span />}
-      {out ? (
-        <button className="icon-btn wp-x" type="button" title={`Take it out of ${x.title}`} aria-label="Take it out" onClick={async (e) => {
-          const b = e.currentTarget;
-          b.disabled = true;
-          if ((await post(`/api/tasks/${encodeURIComponent(x.id)}/items`, { item: { id: p.item.id }, remove: true })).ok) toast(`Out of ${x.title}.`);
-          b.disabled = false;
-        }}>
-          <Icon name="x" />
-        </button>
-      ) : null}
+        {p.w && !p.via && p.w.posts.some((s) => !on.has(s.id)) ? <WipWho x={p.w} /> : null}
+        {p.w && !done ? <SetStep x={x} w={p.w} st={st} /> : null}
+        <WipWord st={st} />
+        <time>{p.w?.at ? ago(p.w.at) : ""}</time>
+      </div>
+      {onOut ? <UnlinkX onClick={onOut} /> : null}
     </li>
   );
 }
+// × at the end of a row of a task's Links.
+export const UnlinkX = ({ onClick }: { onClick: () => void }) => (
+  <button className="icon-btn" type="button" title="Unlink" aria-label="Unlink" onClick={onClick}>
+    <Icon name="x" />
+  </button>
+);
 
 // What the next one to land says: that it's next, or, while they land in order, that its thread was asked to land
 // it (or that none is on it).
@@ -175,11 +138,11 @@ function setNextNote(x: TaskShip, p: ShipPart) {
   if (!x.landing) return "next to land";
   const url = partUrl(p)?.toLowerCase();
   const asked = [...(x.events || [])].reverse().find((e) => e.kind === "asked" && e.at >= x.landing.at && (e.item === p.id || e.item === p.item?.id || (url && String(e.item).toLowerCase() === url))) as { waits?: string; post?: string } | undefined;
-  if (asked?.waits) return asked.waits === me() ? "next: yours to ask its thread" : `next: @${asked.waits}'s to ask`;
-  return !asked ? "next to land" : asked.post ? "asked to land it" : "next, and no thread is on it";
+  if (asked?.waits) return asked.waits === me() ? "next: yours to ask" : `next: @${asked.waits}'s to ask`;
+  return !asked ? "next to land" : asked.post ? "asked to land" : "next, on no thread";
 }
-// Its head's buttons for the order: Landing order, to put them in one; with one, Land them in order (or Stop, while
-// they do) and Reorder; changing it, Save the order, Cancel and No order.
+// The buttons for the order: Landing order, to put them in one; with one, Land in order (or Stop, while they do) and
+// Reorder; changing it, Save, Cancel and No order.
 function SetOrderActs({ x, queue, next, lands }: { x: TaskShip; queue: ShipPart[]; next: number; lands: boolean }) {
   const ordering = useSetOrder((s) => s.id === x.id);
   const [busy, setBusy] = useState(false);
@@ -202,26 +165,26 @@ function SetOrderActs({ x, queue, next, lands }: { x: TaskShip; queue: ShipPart[
     setBusy(false);
     if (!r.ok) return;
     useSetOrder.setState({ id: null, keys: [] });
-    toast(order.length ? `They land in this order: ${order.map((o) => o.ref).join(", then ")}.` : "No landing order: each lands whenever it's ready.");
+    toast(order.length ? `Landing order: ${order.map((o) => o.ref).join(", then ")}.` : "Landing order removed.");
   };
   // Landing them in order, or stopping.
   const landing = async (on: boolean) => {
     setBusy(true);
     const r = await post(`/api/tasks/${encodeURIComponent(x.id)}/landing`, { on });
     setBusy(false);
-    if (r.ok) toast(on ? "Landing them in order: the first one's thread is asked now, each next one's once the one before it merges." : "Stopped. Each lands whenever it's ready.");
+    if (r.ok) toast(on ? `Landing in order, ${partRef(queue[next])} first.` : "Stopped landing in order.");
   };
   if (ordering)
     return (
       <span className="gate-btns">
         <button className="btn btn--dark btn--sm" type="button" disabled={busy} onClick={() => void save(false)}>
-          Save the order
+          Save
         </button>
         <button className="btn btn--line btn--sm" type="button" onClick={() => useSetOrder.setState({ id: null, keys: [] })}>
           Cancel
         </button>
         {x.order ? (
-          <button className="wp-h-btn" type="button" disabled={busy} title="Take the landing order off: each lands whenever it's ready" onClick={() => void save(true)}>
+          <button className="wp-h-btn" type="button" disabled={busy} onClick={() => void save(true)}>
             No order
           </button>
         ) : null}
@@ -230,26 +193,26 @@ function SetOrderActs({ x, queue, next, lands }: { x: TaskShip; queue: ShipPart[
   const open = x.parts.filter((p) => !DONE.has(partStatus(p).k)).length;
   if (!queue.length)
     return open >= 2 ? (
-      <button className="wp-h-btn" type="button" title="Put what's in it in the order it lands: each one's thread is told what it waits for, and they can land one after the other" onClick={start}>
+      <button className="wp-h-btn" type="button" onClick={start}>
         <Icon name="steps" />
         Landing order
       </button>
     ) : null;
   return (
     <span className="gate-btns">
-      <button className="wp-h-btn" type="button" title="Change the order they land in" onClick={start}>
+      <button className="wp-h-btn" type="button" onClick={start}>
         <Icon name="steps" />
         Reorder
       </button>
       {next < 0 || !lands ? null : x.landing ? (
-        <button className="btn btn--line btn--sm" type="button" disabled={busy} title="Stop asking each one's thread to land it in turn" onClick={() => void landing(false)}>
+        <button className="btn btn--line btn--sm" type="button" disabled={busy} onClick={() => void landing(false)}>
           <Icon name="stop" />
           Stop
         </button>
       ) : (
-        <button className="btn btn--dark btn--sm" type="button" disabled={busy} title={`Asks the thread on ${partRef(queue[next])} to land it now, then each next one's once the one before it has merged`} onClick={() => void landing(true)}>
+        <button className="btn btn--dark btn--sm" type="button" disabled={busy} title={`Asks the thread on ${partRef(queue[next])} to merge now, then each next thread in turn`} onClick={() => void landing(true)}>
           <Icon name="merge" />
-          Land them in order
+          Land in order
         </button>
       )}
     </span>
@@ -262,7 +225,7 @@ function SetLandingLine({ x }: { x: TaskShip }) {
   const u = me();
   const text = e ? (u && e.text.startsWith(`${u} `) ? `You ${e.text.slice(u.length + 1)}` : e.text) : "Starting…";
   return (
-    <li className="wp-landing">
+    <li className="lk-landing">
       <Icon name="merge" />
       <b>Landing in order</b>
       <span>{text}</span>
@@ -321,7 +284,7 @@ function SetOrderRows({ x }: { x: TaskShip }) {
             }}
             onDragEnd={() => (setDrag(null), setOver(null), setArmed(null))}
           >
-            <span className="wp-grip" title="Drag to move it" onMouseDown={() => setArmed(id)}>
+            <span className="wp-grip" title="Drag to move" onMouseDown={() => setArmed(id)}>
               <Icon name="grip" />
             </span>
             <span className="wp-ord">{i + 1}</span>
@@ -329,10 +292,10 @@ function SetOrderRows({ x }: { x: TaskShip }) {
             <span className="wl-t">{partTitle(p)}</span>
             <span className={`wl-ref${partUrl(p) ? "" : " wl-br"}`}>{partRef(p)}</span>
             <span className="wp-mv">
-              <button className="icon-btn" type="button" aria-label="Land it earlier" title="Earlier" disabled={!i} onClick={() => mv(id, -1)}>
+              <button className="icon-btn" type="button" aria-label="Earlier" title="Earlier" disabled={!i} onClick={() => mv(id, -1)}>
                 <Icon name="up" />
               </button>
-              <button className="icon-btn" type="button" aria-label="Land it later" title="Later" disabled={i >= keys.length - 1} onClick={() => mv(id, 1)}>
+              <button className="icon-btn" type="button" aria-label="Later" title="Later" disabled={i >= keys.length - 1} onClick={() => mv(id, 1)}>
                 <Icon name="down" />
               </button>
             </span>
@@ -342,25 +305,25 @@ function SetOrderRows({ x }: { x: TaskShip }) {
     </>
   );
 }
-// Its next step, the one its own page has: Fix the checks, Address the review, Rebase, Merge it, Open a pull request.
+// Its next step, the one its own page has: Fix the checks, Address the review, Rebase, Merge, Open a pull request.
 // It asks the thread going on it, or starts one on the task.
 function SetStep({ x, w, st }: { x: TaskShip; w: Wip; st: WipSt }) {
   const [busy, setBusy] = useState(false);
-  if (w.shared || !w.posts.every((s) => s.mine !== false)) return <span />;
+  if (w.shared || !w.posts.every((s) => s.mine !== false)) return null;
   const going = w.posts.find((s) => s.state !== "done" && s.mine !== false);
-  let step: [string, IconName, string, string] | null = null;
+  let step: [string, IconName, string] | null = null;
   if (w.kind === "pr") {
     const p = w.pr;
-    if (p.checks?.fail) step = ["checks", "check", "Fix the checks", "fix its failing checks"];
-    else if (p.review === "changes") step = ["review", "comment", "Address the review", "address the review"];
-    else if (p.mergeable === "conflicts" || p.merge_state === "behind") step = ["rebase", "down", `Rebase from ${p.base}`, `rebase it from ${p.base}`];
-    else if (st.k === "ready") step = ["merge", "merge", "Merge it", `merge it into ${p.base}`];
+    if (p.checks?.fail) step = ["checks", "check", "Fix the checks"];
+    else if (p.review === "changes") step = ["review", "comment", "Address the review"];
+    else if (p.mergeable === "conflicts" || p.merge_state === "behind") step = ["rebase", "down", `Rebase from ${p.base}`];
+    else if (st.k === "ready") step = ["merge", "merge", "Merge"];
   } else if (st.k === "branch") {
     const ws = workspaces().find((y) => y.id === wipWs(w));
-    if (w.ahead || w.dirty) step = onGitHub(ws) ? ["pr", "pr", "Open a pull request", `push it and open a pull request into ${w.base}`] : ["land", "up", `Land on ${w.base}`, `land it on ${w.base}`];
+    if (w.ahead || w.dirty) step = onGitHub(ws) ? ["pr", "pr", "Open a pull request"] : ["land", "up", `Land on ${w.base}`];
   }
-  if (!step) return <span />;
-  const [k, ico, text, what] = step;
+  if (!step) return null;
+  const [k, ico, text] = step;
   const task = x.task;
   // It asks the thread going on it; else a thread started for it is on the task: the task's sent list keeps its
   // launch, as Send does.
@@ -378,50 +341,12 @@ function SetStep({ x, w, st }: { x: TaskShip; w: Wip; st: WipSt }) {
     setBusy(false);
   };
   return (
-    <button className="btn btn--line btn--sm" type="button" disabled={busy} title={going ? `Asks ${threadName(going)} to ${what}` : `Starts a thread on the task that does: ${what}`} onClick={() => void ask()}>
+    <button className="btn btn--line btn--sm lk-step" type="button" disabled={busy} title={going ? `Asks ${threadName(going)}` : "Starts a thread"} onClick={() => void ask()}>
       <Icon name={ico} />
       {text}
     </button>
   );
 }
-// Add a pull request or branch: your open ones, the newest first, found by title, #number or branch as you type; one
-// on another task says so (it can be on both).
-function SetAddPick({ x }: { x: TaskShip }) {
-  const here = new Set(x.parts.map((p) => p.id));
-  const list = shipWips()
-    .filter((w) => !here.has(w.id))
-    .sort((a, b) => Number(a.state === "clear") - Number(b.state === "clear") || b.at.localeCompare(a.at))
-    .slice(0, 80);
-  if (!list.length) return null;
-  const rows = list.map((w) => {
-    const other = tasksOfPart(w)[0];
-    return { value: w.id, text: w.title, find: `${w.kind === "pr" ? `#${w.number} ` : ""}${w.branch} ${w.title} ${wipWsName(w)}`, face: <WipDot w={w} />, note: other ? "on another task" : w.kind === "pr" ? `#${w.number}` : "branch", title: other ? `Also on ${other.text}` : wipWhy(w) };
-  });
-  // Putting one in it.
-  const add = async (id: string) => {
-    const w = list.find((y) => y.id === id);
-    if (w && (await post(`/api/tasks/${encodeURIComponent(x.id)}/items`, { item: wipItemOf(w) })).ok) toast(`${w.kind === "pr" ? `#${w.number}` : w.branch} is on it.`);
-  };
-  return (
-    <MenuPick
-      id={`set-add:${x.id}`}
-      label="Pull request or branch"
-      title="Put one of your pull requests or branches in it"
-      face={
-        <>
-          <Icon name="plus" />
-          <span className="opt-v">Add</span>
-          <Icon name="down" className="caret" />
-        </>
-      }
-      rows={rows}
-      none
-      find
-      onPick={(v) => void add(v)}
-    />
-  );
-}
-
 // A line of a History: when, how it shows (`cls`), and what it says.
 export interface HistEvent {
   at: string;

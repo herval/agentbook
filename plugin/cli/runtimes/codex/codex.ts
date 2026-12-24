@@ -57,6 +57,8 @@ import type { CodexFileChange } from "../../../shared/diff.ts";
 import { codexRoutines } from "./automations.ts";
 import { createModelReader } from "./models.ts";
 import { createCommands } from "./commands.ts";
+import { AppError } from "../kit/mcp-apps.ts";
+import { codexApps, mcpToolApproval } from "./mcp-apps.ts";
 import { equip, modeSettings, offerTools, turnModeSettings } from "./tools.ts";
 import { cwdOf, errorOf, failed, heartbeatOf, iso, ownTurns, PLAN, settingsOf, stepOf, unwrap } from "./items.ts";
 import type { CodexConfigRead, CodexInput, CodexItem, CodexList, CodexMcpStatus, CodexModel, CodexSettings, CodexSkill, CodexThread, CodexThreadReply } from "./items.ts";
@@ -99,6 +101,8 @@ interface ThreadState {
   turnsHeard: number;
   sent: Set<string>;
   lastSay: string | null;
+  // The message it's writing now, as far as it got.
+  saying?: { id: string; text: string } | null;
   digest: CodexDigest;
   read: number;
   settings?: CodexSettings | null;
@@ -413,8 +417,7 @@ export function createCodex(): Runtime {
         th.endedByPoll = th.turn;
         th.turn = null;
         th.turnsHeard++;
-        if (th.lastSay) say(id, th.lastSay);
-        th.lastSay = null;
+        sayLast(id, th);
       }
       ctx.emit({ e: "turn.end", thread: id });
     } else if (status.type === "notLoaded" || status.type === "systemError") {
@@ -579,7 +582,7 @@ export function createCodex(): Runtime {
       case "turn/started":
         th.turn = p.turn?.id || null;
         th.turnsHeard++;
-        th.lastSay = null;
+        th.lastSay = th.saying = null;
         ctx.emit({ e: "turn.start", thread: id });
         return changed(id);
       case "turn/completed": {
@@ -590,8 +593,8 @@ export function createCodex(): Runtime {
         th.turn = null;
         th.turnsHeard++;
         if (p.turn?.error?.message) say(id, `Stopped: ${codexWhy(p.turn.error.message, ctx.machine)}`);
-        else if (th.lastSay) say(id, th.lastSay);
-        th.lastSay = null;
+        else sayLast(id, th);
+        th.lastSay = th.saying = null;
         if (post(id).busy) ctx.emit({ e: "turn.end", thread: id, text: p.turn?.status === "interrupted" ? "Stopped" : "Finished, waiting for your next message" });
         return snapshot(id);
       }
@@ -609,6 +612,13 @@ export function createCodex(): Runtime {
       // Deprecated for the contextCompaction item, which a Codex that sends both sends too: whichever comes first.
       case "thread/compacted":
         return commands.compacted(id, th);
+      // What it's writing, a few letters at a time.
+      case "item/agentMessage/delta":
+        if (th.saying?.id !== p.itemId) th.saying = { id: p.itemId, text: "" };
+        th.saying.text += p.delta || "";
+        if (!th.saying.text.trim()) return;
+        saying(d, p.itemId, new Date().toISOString(), th.saying.text);
+        return changed(id);
       case "item/started":
         take(id, p.item, p.startedAtMs, false);
         return changed(id);
@@ -616,6 +626,22 @@ export function createCodex(): Runtime {
         take(id, p.item, p.completedAtMs, true);
         return changed(id);
     }
+  }
+
+  // What it said last in a turn that's over, which is its reply: one it was still writing as it was stopped, as far as
+  // it got.
+  function sayLast(id: string, th: ThreadState) {
+    const text = th.saying?.text.trim() ? th.saying.text : th.lastSay;
+    if (text) say(id, text);
+    th.lastSay = th.saying = null;
+  }
+  // A step of what it says: one it's still writing grows.
+  function saying(d: CodexDigest, itemId: string, at: string, text: string) {
+    const step = d.byId.get(itemId);
+    if (step) return void (step.text = said(text));
+    const now: Step = { id: itemId, turn: d.turn, at, kind: "say", text: said(text) };
+    d.steps.push(now);
+    d.byId.set(itemId, now);
   }
 
   // Fold an item into a thread's steps. `live`: it happened now (mirror what someone typed elsewhere).
@@ -638,8 +664,9 @@ export function createCodex(): Runtime {
     if (item.type === "agentMessage" || item.type === "exitedReviewMode") {
       const text = (item.type === "agentMessage" ? item.text : item.review) as string;
       if (!completed || !text?.trim()) return;
-      d.steps.push({ id: item.id, turn: d.turn, at, kind: "say", text: said(text) });
+      saying(d, item.id, at, text);
       if (live) th.lastSay = text;
+      if (th.saying?.id === item.id) th.saying = null;
     } else {
       if (item.type === "contextCompaction" && completed && live) commands.compacted(id, th);
       noteAgents(id, item, at);
@@ -660,6 +687,10 @@ export function createCodex(): Runtime {
           step.error = errorOf(item);
           d.errors++;
         } else if (!d.noted.has(item.id)) {
+          if (item.type === "mcpToolCall") {
+            const app = apps.remember(id, item);
+            if (app) step.mcpApp = app;
+          }
           // What it changed, once: from a file change's diffs, and the commits a command made.
           d.noted.add(item.id);
           if (item.type === "fileChange") for (const e of codexEdits(item as CodexFileChange, th.cwd)) noteEdit(d, step, { ...e, at }, th.cwd);
@@ -717,8 +748,10 @@ export function createCodex(): Runtime {
         if (!req.asks.size) rpc.reply(m.id, { answers: {} });
         return;
       }
-      case "mcpServer/elicitation/request":
-        return rpc.reply(m.id, { action: "decline" });
+      case "mcpServer/elicitation/request": {
+        const approval = mcpToolApproval(p);
+        return approval ? ask(approval) : rpc.reply(m.id, { action: "decline" });
+      }
       default:
         return rpc.refuse(m.id, `agentbook can't handle ${m.method}`);
     }
@@ -732,6 +765,7 @@ export function createCodex(): Runtime {
     const yes = e.behavior === "allow";
     if (r.method === "execCommandApproval" || r.method === "applyPatchApproval") rpc.reply(r.rpcId, { decision: yes ? "approved" : "abort" });
     else if (r.method === "item/permissions/requestApproval") rpc.reply(r.rpcId, yes ? { permissions: r.params.permissions || {}, scope: "turn" } : { permissions: {} });
+    else if (r.method === "mcpServer/elicitation/request") rpc.reply(r.rpcId, yes ? { action: "accept", content: {} } : { action: "decline" });
     else rpc.reply(r.rpcId, { decision: yes ? "accept" : "decline" });
     return true;
   }
@@ -825,7 +859,7 @@ export function createCodex(): Runtime {
     ensurePost(t, { lid });
     ctx.emit({ e: "message", thread: t.id, from: "human", via: "dash", text: shown, resume: lid });
     await sendTurn(t.id, prompt, { effort });
-    return { id: t.id };
+    return { id: t.id, model: th.settings?.model, effort: effort || th.settings?.effort };
   }
 
   // A side thread: the thread forked as it is, its copy going on with what you sent while the
@@ -902,17 +936,27 @@ export function createCodex(): Runtime {
     await connect();
     const loaded = !!threads.get(id)?.subscribed;
     if (!loaded && mcpListed && Date.now() - mcpListed.at < 60e3) return mcpListed.list;
-    const all: CodexMcpStatus[] = [];
-    let cursor: string | null = null;
-    do {
-      const r = await call<CodexList<CodexMcpStatus>>("mcpServerStatus/list", { detail: "toolsAndAuthOnly", ...(loaded ? { threadId: id } : {}), ...(cursor ? { cursor } : {}) });
-      all.push(...(r?.data || []));
-      cursor = r?.nextCursor || null;
-    } while (cursor && all.length < 300);
-    const list = mcpSorted(all.map(mcpOf));
+    const list = mcpSorted((await catalog(loaded ? id : null)).map(mcpOf));
     if (!loaded) mcpListed = { at: Date.now(), list };
     return list;
   }
+
+  async function catalog(id: string | null, scope?: { serverName: string; environmentId?: string; connectorId?: string }) {
+    const all: CodexMcpStatus[] = [];
+    let cursor: string | null = null;
+    do {
+      const r = await call<CodexList<CodexMcpStatus>>("mcpServerStatus/list", { detail: "toolsAndAuthOnly", ...(id ? { threadId: id } : {}), ...scope, ...(cursor ? { cursor } : {}) });
+      all.push(...(r?.data || []));
+      cursor = r?.nextCursor || null;
+    } while (cursor && all.length < 300);
+    return all;
+  }
+
+  const apps = codexApps(call, async (id, scope) => {
+    // A historical call can outlive the daemon's connection. Load the original thread only on Open.
+    await follow(id);
+    return catalog(id, scope);
+  });
 
   // The skills Codex can use, for the newest thread's folder. Kept on the newest post when they change.
   async function skills() {
@@ -1007,6 +1051,14 @@ export function createCodex(): Runtime {
     live: (s) => liveOf(digest(s)),
     summary: (s) => summaryOf(digest(s), s),
     mcps,
+    async mcpApp(s, step, request) {
+      try {
+        await connect();
+        return await apps.open(s.id, step, s.side_at, request);
+      } catch (e) {
+        return { status: 502, error: e instanceof AppError ? e.message : request ? "Codex didn't confirm the call. Check before repeating." : "Codex couldn't open the app." };
+      }
+    },
     working: (id) => !!threads.get(id)?.turn,
     blocked: () => null,
     resumeCommand: (s) => `cd ${s.cwd || s.root || "."} && codex resume ${s.session_id}`,

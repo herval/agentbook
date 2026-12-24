@@ -48,11 +48,6 @@ export function sanitizeEnv(raw: unknown): Record<string, string> {
   return out;
 }
 
-function slugOf(text: string): string {
-  const s = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32);
-  return s || "agent";
-}
-
 export function createAcpStore(host: AcpStoreHost) {
   const cliHome = host.cliHome || CLI_HOME;
   const configFile = path.join(cliHome, "acp.json");
@@ -129,14 +124,15 @@ export function createAcpStore(host: AcpStoreHost) {
     return out;
   }
 
-  function nextId(base: string): string {
-    const prefix = `acp-${slugOf(base)}`;
-    if (!specs.has(prefix) && !host.state.agents[prefix]) return prefix;
-    for (let i = 2; i < 100; i++) {
-      const cand = `${prefix}-${i}`;
-      if (!specs.has(cand) && !host.state.agents[cand]) return cand;
-    }
-    return `${prefix}-${crypto.randomBytes(3).toString("hex")}`;
+  const newId = () => `acp-${crypto.randomUUID()}`;
+
+  // The one someone means on the command line: by its id, or by its name when one alone has that name.
+  function named(said: string): AcpAgentSpec | null {
+    const s = specs.get(said);
+    if (s) return s;
+    const by = [...specs.values()].filter((x) => x.name.toLowerCase() === said.toLowerCase());
+    if (by.length > 1) throw refusal(409, `${by.length} ACP agents here are called ${by[0].name}: give the id of one (${by.map((x) => x.id).join(", ")}).`);
+    return by[0] || null;
   }
 
   function busyThreads(agentId: string): boolean {
@@ -196,7 +192,7 @@ export function createAcpStore(host: AcpStoreHost) {
     if (!cleanCmd || /[\x00-\x1f]/.test(cleanCmd)) throw refusal(400, "Give a command to run the ACP server.");
     const cleanArgs = Array.isArray(args) ? args.map(String) : [];
     const cleanEnv = sanitizeEnv(env);
-    const id = nextId(cleanName);
+    const id = newId();
     const spec: AcpAgentSpec = {
       id,
       name: cleanName,
@@ -246,7 +242,7 @@ export function createAcpStore(host: AcpStoreHost) {
       });
       const mergedEnv = { ...installed.env, ...userEnv };
       const existingSpec = [...specs.values()].find((s) => s.registryId === regId && (!name || s.name === cleanName));
-      const id = existingSpec ? existingSpec.id : nextId(entry.id);
+      const id = existingSpec ? existingSpec.id : newId();
       const spec: AcpAgentSpec = {
         id,
         name: cleanName,
@@ -284,9 +280,9 @@ export function createAcpStore(host: AcpStoreHost) {
   }
 
   async function configure({ agent, name, env, unset, remove }: { agent: string; name?: string; env?: Record<string, string>; unset?: string[]; remove?: boolean }) {
-    const id = String(agent || "").trim();
-    const s = specs.get(id);
+    const s = named(String(agent || "").trim());
     if (!s) throw refusal(404, "No such ACP agent on this machine.");
+    const id = s.id;
     if (remove) {
       if (busyThreads(id)) throw refusal(409, "Wait for this agent's active threads to finish before removing it.");
       const rt = runtimes.get(id);
@@ -368,7 +364,7 @@ export function createAcpStore(host: AcpStoreHost) {
   }
 
   async function testAgent(id: string) {
-    const s = specs.get(id);
+    const s = named(id);
     if (!s) throw refusal(404, `No ACP agent "${id}" configured on this machine.`);
     return await probeAcpSpec(s);
   }

@@ -1,4 +1,5 @@
 /* What's put over a frame: menus, panels and a word said (ui.ts). A Sheet has it, and a whiteboard (web/board/). */
+@import "../themes/editor.css";
 .pop{position:fixed;z-index:20;overflow-y:auto;border-radius:12px;background:var(--pop);box-shadow:var(--shade)}
 .menu{display:flex;flex-direction:column;min-width:210px;padding:5px}
 .menu hr{align-self:stretch;margin:5px 8px;border:0;border-top:1px solid var(--line)}

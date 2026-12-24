@@ -137,7 +137,7 @@ function WsName({ w }: { w: WsFull }) {
   );
 }
 
-export function WsHead({ w, tab, onSettings }: { w: WsFull; tab: string; onSettings: () => void }) {
+export function WsHead({ w, tab, about = false, onSettings }: { w: WsFull; tab: string; about?: boolean; onSettings: () => void }) {
   useWipClear((s) => s.open);
   const c = w.counts || {};
   const [running, needs, idle, done] = [c.running || 0, c.needs || 0, c.idle || 0, c.done || 0];
@@ -191,6 +191,7 @@ export function WsHead({ w, tab, onSettings }: { w: WsFull; tab: string; onSetti
       </div>
       <nav className="tabs" aria-label="Workspace">
         {tabLink("threads", "Threads", c.threads || 0)}
+        {about ? tabLink("about", "About", 0) : null}
         {tabLink("worktrees", "Worktrees", open)}
       </nav>
     </>
@@ -442,7 +443,7 @@ export function WsPages({ w }: { w: WsFull }) {
   if (!list.length) return null;
   return (
     <section className="card box related">
-      <h3>Dashboards &amp; apps</h3>
+      <h3>Dashboards &amp; pages</h3>
       {list.map((p) => (
         <a key={p.id} href={pageHref(p)} style={pageStyle(p)}>
           <ThingFace kind="page" of={p} className="pg-ico" />

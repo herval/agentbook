@@ -215,6 +215,13 @@ export const canon = (x) => JSON.stringify(x ?? {}, (k, v) => (v && typeof v ===
 // Its own calls to agentbook's tools (any server's), by id, the newest few: so a call from one of its subagents is
 // told from its own (callFrom).
 const OWN_CALL = /^mcp__.+__ab_[a-z_]+$/;
+// A Claude transcript doesn't record the tool's UI descriptor. Remember only where to find the
+// original arguments and result if the owner asks for a view. Nothing from these lines is synced.
+type Position = { at: number; len: number };
+const mcpLines = new WeakMap<object, { use: Position; result?: Position }>();
+// Recent Claude versions include unnormalized server names and input schemas in a tool snapshot.
+// Keep only the position. The prompt and unrelated tools must stay out of the view.
+const mcpSnapshot = new WeakMap<object, Position>();
 function noteCall(d, b, at) {
   if (OWN_CALL.test(b.name || "")) {
     (d.abCalls ||= new Set()).add(b.id);
@@ -244,7 +251,7 @@ const isInterrupt = (e) => {
 // edits and images. `workers`: those subagents as workers (noteWorker). `ran`: the slash commands it ran, and what
 // each printed (noteRan).
 function blank(file) {
-  return { file, offset: 0, partial: Buffer.alloc(0), cut: false, n: 0, turn: 0, turns: [], steps: [], plan: null, model: null, ai_title: null, prs: {}, worked: 0, tools: 0, errors: 0, context: 0, skills: null, skill_uses: {}, mcp: null, mcp_uses: {}, edits: [], commits: [], shots: new Map(), pictures: new Set(), subs: null, workers: null, ran: [], changed: true };
+  return { file, offset: 0, partial: Buffer.alloc(0), cut: false, n: 0, turn: 0, turns: [], steps: [], plan: null, model: null, ai_title: null, prs: {}, worked: 0, tools: 0, errors: 0, context: 0, skills: null, skill_uses: {}, mcp: null, mcp_uses: {}, edits: [], commits: [], shots: new Map(), pictures: new Set(), subs: null, workers: null, ran: [], mcpCalls: [], changed: true };
 }
 
 // A slash command it ran, and what it printed. Claude Code keeps one that runs here
@@ -565,7 +572,7 @@ function workerResult(d, b, r, at) {
 // Claude Code's notices that something it left running stopped (<task-notification>), one or more in a text, after a
 // preamble of its own. It queues each when it happens, and hands it over as a message, or mid-turn; the first says when.
 function noticesIn(d, text, at) {
-  if (typeof text !== "string" || !(d.workers || d.bg?.size)) return;
+  if (typeof text !== "string") return;
   for (const notice of text.match(/<task-notification>[\s\S]*?<\/task-notification>/g) || []) workerNotice(d, notice, at || new Date().toISOString());
 }
 function workerNotice(d, text, at) {
@@ -576,7 +583,7 @@ function workerNotice(d, text, at) {
   const status = /<status>([^<]+)<\/status>/.exec(text)?.[1];
   // Not a subagent: a command or a monitor it left running (noteLeft). A notice with no status is news of one that
   // runs on (a monitor's event, a command still running after 30 minutes).
-  if (!w) return void (task && status && d.bg?.delete(task));
+  if (!w) return void (task && status && noteOver(d, task, at));
   const state = stateOf(status);
   const why = /<summary>[^<]*? failed: ([^<]+)<\/summary>/.exec(text)?.[1];
   settle(w, state, at, state === "failed" && why ? short(why, 300) : null);
@@ -592,12 +599,22 @@ function workerNotice(d, text, at) {
 // Code this is all there is. A monitor that isn't persistent ends at its timeout, which leaves no notice.
 function noteLeft(d, step, r, at) {
   if (!r || typeof r !== "object") return;
-  if (step.tool === "TaskStop" || step.tool === "KillShell") return void d.bg?.delete(String(r.task_id || r.shell_id || ""));
+  if (step.tool === "TaskStop" || step.tool === "KillShell") return void noteOver(d, String(r.task_id || r.shell_id || ""), at);
   const monitor = step.tool === "Monitor";
   const id = monitor ? r.taskId : r.backgroundTaskId;
   if (!id) return;
   (d.bg ||= new Map()).set(String(id), { id: String(id), kind: monitor ? "monitor" : "shell", title: step.title, started: at, until: monitor && !r.persistent && r.timeoutMs > 0 ? Date.parse(at) + r.timeoutMs : null });
   if (d.bg.size > 200) d.bg.delete(d.bg.keys().next().value);
+}
+
+// One of them ended. Its id and when are kept, whether or not its start was read: Claude Code's own list for a
+// background session can go on naming it (over).
+function noteOver(d, id, at) {
+  d.bg?.delete(id);
+  if (!id || d.over?.has(id)) return;
+  (d.over ||= new Map()).set(id, Date.parse(at) || Date.now());
+  if (d.over.size > 200) d.over.delete(d.over.keys().next().value);
+  d.changed = true;
 }
 
 // The turn something happened in, by its time: a subagent in the background works on into later turns.
@@ -639,6 +656,7 @@ function take(d, e, cwd, span) {
     return void noticesIn(d, e.attachment.prompt, e.timestamp);
   }
   if (e.isSidechain) return; // a subagent's own steps; its start shows as one step
+  if (span && e.type === "attachment" && e.attachment?.type === "prompt_snapshot" && Array.isArray(e.attachment.tools)) mcpSnapshot.set(d, span);
   if (e.cwd) d.cwd = e.cwd; // where the session is now: it may have moved (EnterWorktree, cd)
   const at = e.timestamp || new Date().toISOString();
   const content = e.message?.content;
@@ -685,6 +703,11 @@ function take(d, e, cwd, span) {
         step.error = short(text, 160) || "Failed";
         d.errors++;
       } else if (span) {
+        const lines = mcpLines.get(step);
+        if (lines && !e.toolResultScreened && !e.toolUseResult?.backgroundTaskId && !e.mcpMeta?.isError) {
+          lines.result = span;
+          d.mcpCalls.push(step);
+        }
         noteResult(d, { tool: step.tool, id: b.tool_use_id, at, r: e.toolUseResult, src: { file: d.file, ...span }, step, turn: step.turn, cwd });
         const shots = imagesIn(b).length;
         if (shots) noteImages(d, step, shots, { file: d.file, ...span, id: b.tool_use_id });
@@ -718,6 +741,7 @@ function take(d, e, cwd, span) {
     if (b.name === "Bash") noteSpawn(d, b, at, describeTool(b.name, b.input, cwd));
     if (QUIET(b.name)) continue;
     const step = { id: b.id, turn: d.turn, at, kind: "tool", tool: b.name, title: describeTool(b.name, b.input, cwd), ...stepLink(b.name, b.input) };
+    if (span && mcpTool(b.name) && !OWN_CALL.test(b.name)) mcpLines.set(step, { use: span });
     d.steps.push(step);
     if (step.url && BROWSE.test(b.name)) {
       (d.opened ||= []).push(step);
@@ -1054,11 +1078,44 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
   // Its MCP servers, as they are now (mcpList), or null when it isn't known from the start.
   const mcps = (s) => mcpList(digests[s.id]);
 
+  // Its calls to MCP tools (not agentbook's) that came back with a result: the ones that may have a screen.
+  const mcpCalls = (s): import("./runtimes/kit/steps.ts").Step[] => digests[s.id]?.mcpCalls || [];
+
+  // Look up both sides again by id. A rewrite or a fork must never substitute another call.
+  function mcpCall(s, id: string) {
+    const d = digest(s);
+    const step = d?.byId?.get(id);
+    const lines = mcpLines.get(step);
+    if (!step || step.error || !lines?.result || lines.use.len + lines.result.len > 4 * 1024 * 1024) return null;
+    const a = lineAt({ file: d.file, ...lines.use });
+    const r = lineAt({ file: d.file, ...lines.result });
+    if (a?.type !== "assistant" || r?.type !== "user" || a.isSidechain || r.isSidechain || r.toolResultScreened) return null;
+    if ([a, r].some((row) => row.sessionId && row.sessionId !== s.session_id)) return null;
+    if (r.sourceToolAssistantUUID && r.sourceToolAssistantUUID !== a.uuid) return null;
+    const use = Array.isArray(a.message?.content) && a.message.content.find((b) => b.type === "tool_use" && b.id === id && b.name === step.tool);
+    const result = Array.isArray(r.message?.content) && r.message.content.find((b) => b.type === "tool_result" && b.tool_use_id === id);
+    if (!use || !result || result.is_error || r.mcpMeta?.isError) return null;
+    const content = typeof result.content === "string" ? [{ type: "text", text: result.content }] : result.content;
+    const span = mcpSnapshot.get(d);
+    const snapshot = span && span.len <= 2 * 1024 * 1024 && lineAt({ file: d.file, ...span });
+    const tools = snapshot?.attachment?.type === "prompt_snapshot" && !snapshot.isSidechain && (!snapshot.sessionId || snapshot.sessionId === s.session_id) && snapshot.attachment.tools;
+    const tool = Array.isArray(tools) && tools.find((t) => t?.name === step.tool);
+    return {
+      name: step.tool as string, input: use.input, server: tool?.server, inputSchema: tool?.schema?.input_schema,
+      result: { content, structuredContent: r.mcpMeta?.structuredContent, _meta: r.mcpMeta?._meta },
+    };
+  }
+
   // What the step that left a command running in the background (by Claude Code's id for it) was called.
   const taskTitle = (s, id) => digests[s.id]?.tasks?.get(id) || null;
 
   // What it left running in the background and hasn't heard the end of (noteLeft): [{ id, kind, title, started }].
   const left = (s) => [...(digests[s.id]?.bg?.values() || [])].filter((x) => !x.until || x.until > Date.now()).map(({ until, ...x }) => x);
+
+  // Whether its transcript says something it left running, by Claude Code's id for it, has ended (noteOver).
+  const over = (s) => (id: string) => !!digests[s.id]?.over?.has(id);
+  // When the last of them did, in ms (0: none has).
+  const lastOver = (s) => Math.max(0, ...(digests[s.id]?.over?.values() || []));
 
   // Its Bash calls that set something going on its own, oldest first (noteSpawn).
   const spawns = (s): Spawn[] => [...(digests[s.id]?.spawns?.values() || [])];
@@ -1141,5 +1198,5 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return { ask: w.ask, replies: w.replies };
   }
 
-  return { digest, poll, live, interrupted, prompted, caller, callFrom, wrapUp, snapshot, skills, mcps, images, pasted, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
+  return { digest, poll, live, interrupted, prompted, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCalls, mcpCall, images, pasted, pictures, taskTitle, left, over, lastOver, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
 }

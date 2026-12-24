@@ -29,6 +29,8 @@ export interface Routine {
   cant_keep: string;
   schedule: RoutineSchedule;
   on: boolean;
+  // false: its runs stay off its person's feed (routine-feed.ts).
+  feed?: boolean;
   // The ids of the widgets it writes.
   keeps: string[];
   timeout: number;
@@ -159,10 +161,18 @@ export interface RoutineTest {
   changes: PageChange[];
 }
 // Its owner's OK of a version, and their passkey's signature of it, which its runs carry.
+// `sigs`: one per page origin where it was signed, with when (`at`), so signing on a second hub keeps the first
+// hub's signature too. `signed`: the latest signature (kept for hubs that don't read `sigs` yet).
+export interface SignedRoutineOkAt extends SignedRoutineOk {
+  at?: Iso;
+}
 export interface RoutineOk {
   at: Iso;
   by: By | null;
   signed?: SignedRoutineOk;
+  sigs?: Record<string, SignedRoutineOkAt>;
+  // Its agent's own (`by`), which it could do without asking: on since it was written, with no OK (runsUnasked).
+  unasked?: boolean;
 }
 export interface SignedRoutineOk {
   envelope: RoutineOkEnvelope;

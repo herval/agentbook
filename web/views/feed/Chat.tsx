@@ -1,4 +1,4 @@
-// The Feed as a chat (agentbook.feedView "chat", mocked in mockups/chat-threads), as a messages app has one: your
+// The Chat mode (lib/app-mode.ts, mocked in mockups/chat-threads), as a messages app has one: your
 // threads down the side, each by its title with the last thing said in it, the latest on top; and beside them one
 // conversation (ChatConvo.tsx), whose box writes to it. With none open that side is a new thread's, as the pencil's is.
 // On a phone there's the list, its pencil a round button over the bottom right as the Feed's is, and then the
@@ -8,10 +8,11 @@
 // which shows the same threads by workspace and how they're going: the button in a conversation's head opens it there.
 //
 // The chips over the list are the Feed's filters (lib/chat.ts), so they're in the address and the new thread's box
-// follows them. What's open is in the address too (&open=<thread>, launch:<id> while it starts, or new), and while the
-// chat shows, a thread's address opens it here (route.ts followHash). Opening one reads it.
+// follows them; on a group's, a workspace's or an agent's page, they narrow its own threads. What's open is in the
+// address too (&open=<thread>, launch:<id> while it starts, or new), and in this mode any thread's address opens it
+// here (route.ts inMode). Opening one reads it.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import type { MouseEvent, UIEvent } from "react";
+import type { ReactNode, UIEvent } from "react";
 import { hiddenAgent, threadName, workspaces } from "../../lib/agents.ts";
 import { filtersOf, firstOpen, inOrder, lastLine, placeOf, samePlace } from "../../lib/chat.ts";
 import type { ChatPlace, LastLine } from "../../lib/chat.ts";
@@ -20,25 +21,35 @@ import { feedMore, feedMoreBusy } from "../../lib/feed.ts";
 import { openInWorkbench } from "../../lib/feed-view.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
-import { useReadInView } from "../../lib/read.ts";
-import { NO_SCOPE, pushHash, replaceHash, scopeHref, threadHref, threadsOpenInWorkbench, toPage, useRoute } from "../../lib/route.ts";
+import { copyShareLink } from "../../lib/links.ts";
+import { markAllRead, markUnread, useReadInView, useUnreadCounts } from "../../lib/read.ts";
+import { go, NO_SCOPE, openHref, openOn, pushHash, replaceHash, scopeHref, threadHref, threadPageHref, useRoute } from "../../lib/route.ts";
 import { agentOf, getApp, useApp } from "../../lib/store.ts";
 import type { AppState } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
 import { subsOf } from "../../lib/subs.ts";
 import { useOpenThread } from "../../lib/thread.ts";
+import { toast } from "../../lib/toast.ts";
 import type { AgentRow, FeedList, LaunchRow as Launch, Question, Scope, Thread } from "../../lib/types.ts";
 import { Avatar, ThingFace } from "../../components/Avatar.tsx";
 import { ComposeFab, Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
+import type { IconName } from "../../components/Icon.tsx";
 import { Loading } from "../../components/Loading.tsx";
-import { FeedViewOnly, useBarSet } from "../../components/ScopeBar.tsx";
+import { Menu } from "../../components/Menu.tsx";
+import { ModePicker } from "../../components/ModePicker.tsx";
+import type { StreamCompose } from "../../components/FeedStream.tsx";
+import { useBarSet, useChipsSync } from "../../components/ScopeBar.tsx";
+import { HERE, narrowHere } from "../../components/bar/scope.ts";
+import type { HereName } from "../../components/bar/scope.ts";
 import { LaunchState } from "../../components/ThreadCard.tsx";
 import { Ago } from "../../components/Time.tsx";
 import { fixedAgent } from "../../components/bar/presets.tsx";
+import { ThreadShare } from "../../components/people/Share.tsx";
 import { threadQs } from "../../components/post/Ask.tsx";
 import { Hl } from "../../components/post/util.tsx";
-import { archivable, archiveThread } from "../../components/thread/Actions.tsx";
+import { watchRoutine } from "../../components/routines/routines.ts";
+import { archivable, archiveThread, pinnable, pinThread } from "../../components/thread/Actions.tsx";
 import type { ThreadX } from "../../components/thread/types.ts";
 import { DoingNow, Dots, Face } from "./chat-parts.tsx";
 import { ChatConvo, Said, whereIs } from "./ChatConvo.tsx";
@@ -55,9 +66,9 @@ const askOf = (t: Thread, all: Question[]): Question | null => {
 const firstLine = (l: Launch) => plainMentions((l.prompt || "").split("\n")[0]) || "New thread";
 
 // Open a thread in the chat (or "new", or nothing): a step Back can undo, unless it only follows what was there.
+// From any other screen, in the Feed's.
 function openHere(id: string, replace = false) {
-  const r = getApp().route;
-  const href = scopeHref("feed", r.scope || NO_SCOPE, r.status ?? null, r.sort ?? null, id || null);
+  const href = openHref(getApp().route, id);
   if (replace) replaceHash(href);
   else pushHash(href);
 }
@@ -66,38 +77,44 @@ const close = () => openHere("");
 // What each thread starting here came from, for it to show as that until its conversation is in.
 const startOf = new Map<string, Launch>();
 
-export function Chat({ feed: F }: { feed: FeedList | null }) {
-  const route = useRoute();
-  const open = route.name === "feed" ? route.open || "" : "";
+export function Chat({ name, feed: F, compose }: { name: "feed" | HereName; feed: FeedList | null; compose: StreamCompose | null }) {
+  const open = openOn(useRoute());
   const narrow = useMedia(NARROW);
   const launch = open.startsWith("launch:") ? open.slice(7) : "";
   const thread = open === "new" || launch ? "" : open;
-  useEffect(() => {
-    threadsOpenInWorkbench(true);
-    return () => threadsOpenInWorkbench(false);
-  }, []);
+  useChipsSync(name, F);
   // Esc shuts what's open, when you aren't typing and no menu is open.
   useEffect(() => {
     if (!open) return;
+    // Looked for before anyone hears the key: an open menu is gone by the time it gets here.
+    let menu = false;
+    const before = () => void (menu = !!document.querySelector(".fb-menu, .pk-menu, .mp-list, [role=dialog]"));
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      if ((e.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable], ab-box, [role=menu], [role=dialog]") || document.querySelector(".fb-menu, .pk-menu, [role=dialog]")) return;
+      if (e.key !== "Escape" || e.defaultPrevented || menu) return;
+      if ((e.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable], ab-box, [role=menu], [role=dialog]")) return;
       close();
     };
+    window.addEventListener("keydown", before, true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", before, true);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [open]);
   return (
     <div className={`cm${narrow ? " cm--one" : ""}`}>
-      {narrow && open ? null : <List feed={F} open={open} narrow={narrow} />}
-      {thread ? <ChatThread key={thread} id={thread} /> : launch ? <ChatLaunch key={launch} id={launch} feed={F} /> : narrow && !open ? null : <NewThread asked={open === "new"} />}
+      {narrow && open ? null : <List name={name} feed={F} open={open} narrow={narrow} compose={compose} />}
+      {thread ? <ChatThread key={thread} id={thread} /> : launch ? <ChatLaunch key={launch} id={launch} feed={F} /> : narrow && !open ? null : compose ? <NewThread asked={open === "new"} compose={compose} /> : <section className="cm-pane" />}
     </div>
   );
 }
 
 /* ---------- the list ---------- */
 
-function List({ feed: F, open, narrow }: { feed: FeedList | null; open: string; narrow: boolean }) {
+// Beside another screen (SideColumn.tsx).
+export const ChatSide = ({ feed }: { feed: FeedList | null }) => <List name="feed" feed={feed} open="" narrow={false} compose={{}} />;
+
+function List({ name, feed: F, open, narrow, compose }: { name: "feed" | HereName; feed: FeedList | null; open: string; narrow: boolean; compose: StreamCompose | null }) {
   const all = useApp((s) => s.data?.questions) || NONE;
   const threads = threadsOf(F);
   // A subthread's state shows on its parent (sub-status.ts).
@@ -127,15 +144,21 @@ function List({ feed: F, open, narrow }: { feed: FeedList | null; open: string; 
   return (
     <aside className="cm-list" aria-label="Threads">
       <header className="cm-list-h">
-        <h1>Chat</h1>
-        <FeedViewOnly feed={F} />
-        {narrow ? null : (
+        {narrow ? (
+          <div className="lh-title">
+            <ModePicker />
+          </div>
+        ) : (
+          <ModePicker />
+        )}
+        <ReadAll name={name} />
+        {narrow || !compose ? null : (
           <button className="icon-btn" type="button" title="New thread" aria-label="New thread" data-chat-new="" onClick={() => openHere("new")}>
             <Icon name="pencil" />
           </button>
         )}
       </header>
-      <Chips />
+      <Chips name={name} />
       <div className="cm-rows" ref={box} onScroll={onScroll}>
         {starting.map((l) => (
           <StartingRow key={l.id} l={l} on={open === `launch:${l.id}`} />
@@ -143,41 +166,65 @@ function List({ feed: F, open, narrow }: { feed: FeedList | null; open: string; 
         {rows.map(({ t, last }) => (
           <Row key={t.id} t={t} who={last.who} text={last.text} at={last.at} on={t.id === open} />
         ))}
-        {!F ? <p className="cm-none">Loading…</p> : rows.length || starting.length ? null : <NoRows />}
+        {!F ? <p className="cm-none">Loading…</p> : rows.length || starting.length ? null : <NoRows name={name} />}
         {F?.next ? (
           <button className="cm-more" type="button" onClick={feedMore}>
             {feedMoreBusy() ? "Loading…" : "Show older"}
           </button>
         ) : null}
       </div>
-      {narrow ? <ComposeFab data-chat-new="" onClick={() => openHere("new")} /> : null}
+      {narrow && compose ? <ComposeFab data-chat-new="" onClick={() => openHere("new")} /> : null}
     </aside>
   );
 }
-function NoRows() {
-  const { scope, status } = useBarSet("feed");
+const isIn = (name: "feed" | HereName, id: string, r: Thread) => (name === "group" ? r.group === id : name === "workspace" ? (r.workspaces || []).includes(id) : r.agent === id);
+
+// The unread ones read at once, while there are any (what needs you stays).
+function ReadAll({ name }: { name: "feed" | HereName }) {
+  const { updates } = useUnreadCounts();
+  const id = useRoute().id || "";
+  // On a group's, a workspace's or an agent's page, its own.
+  const own = useApp((s) => (name === "feed" ? "" : Object.values(s.rows).filter((r) => r.mine !== false && r.unread && r.effective !== "needs" && !r.archived && !r.hidden && isIn(name, id, r)).map((r) => r.id).join()));
+  if (name === "feed" ? !updates : !own) return null;
+  return (
+    <button className="icon-btn" type="button" title="Mark all read" aria-label="Mark all read" data-chat-read="" onClick={() => void markAllRead(own ? own.split(",") : undefined)}>
+      <Icon name="check" />
+    </button>
+  );
+}
+function NoRows({ name }: { name: "feed" | HereName }) {
+  const { scope, status } = useBarSet(name);
   const q = new URLSearchParams(useApp((s) => s.feed?.ask) || "").get("q");
-  return <p className="cm-none">{q ? "No threads match." : status === "needs" ? "Nothing needs you." : Object.values(scope).some((x) => x.length) || status !== "all" ? "No threads here yet." : "No threads yet."}</p>;
+  return <p className="cm-none">{q ? "No threads match." : status === "needs" ? "Nothing needs you." : name !== "feed" || Object.values(scope).some((x) => x.length) || status !== "all" ? "No threads here yet." : "No threads yet."}</p>;
 }
 
 // What the list is narrowed to: what needs you, or a workspace, a group or an agent with no workspace to pick, each
-// with a thread in it. Filters picked in another view that no one chip is have a chip while they're on.
-function Chips() {
-  const { scope, status } = useBarSet("feed");
+// with a thread in it. Filters picked in another view that no one chip is have a chip while they're on. On a group's, a
+// workspace's or an agent's page the chips are what its bar narrows by (HERE), each kind once there are two to tell
+// apart, and any agent with a thread there is one.
+function Chips({ name }: { name: "feed" | HereName }) {
+  const { scope, status } = useBarSet(name);
+  const id = useRoute().id || "";
   const data = useApp((s) => s.data);
   const rows = useApp((s) => s.rows);
   const more = useApp((s) => s.more);
   const [, keepScope] = usePref<Scope>("feedScope", NO_SCOPE);
   const [, keepStatus] = usePref("feedFilter", "all");
-  const dms = useMemo(() => ((data?.agents || []) as AgentRow[]).filter((a) => a.mine !== false && fixedAgent(a) && !hiddenAgent(a) && !a.gone), [data?.agents]);
+  const by = name === "feed" ? null : HERE[name];
+  const dms = useMemo(() => ((data?.agents || []) as AgentRow[]).filter((a) => (by || (a.mine !== false && fixedAgent(a) && !a.gone)) && !hiddenAgent(a)), [data?.agents, by]);
   const here = placeOf(scope, status, new Set(dms.map((a) => a.id)));
-  const mine = useMemo(() => Object.values(rows).filter((r) => r.mine !== false && !r.archived && !r.hidden), [rows]);
-  const needs = useMemo(() => mine.filter((t) => !t.started_from && !t.guest_of && needsYou(t)).length, [mine, more]);
-  const named = (kind: ChatPlace["kind"], list: { id: string; name?: string | null }[], has: (r: Thread, id: string) => boolean) =>
-    list
+  const mine = useMemo(() => {
+    return Object.values(rows).filter((r) => (by ? isIn(name, id, r) : r.mine !== false) && !r.archived && !r.hidden);
+  }, [rows, name, id, by]);
+  const needs = useMemo(() => mine.filter((t) => t.mine !== false && !t.started_from && !t.guest_of && needsYou(t)).length, [mine, more]);
+  const named = (kind: ChatPlace["kind"], list: { id: string; name?: string | null }[], has: (r: Thread, id: string) => boolean) => {
+    if (by && !by.includes(({ ws: "workspace", group: "group", dm: "agent" } as const)[kind as "ws" | "group" | "dm"])) return [];
+    const chips = list
       .filter((x) => samePlace({ kind, id: x.id }, here) || mine.some((r) => has(r, x.id)))
       .map((x) => ({ p: { kind, id: x.id } as ChatPlace, name: x.name || "Untitled", of: x }))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }));
+    return by && chips.length < 2 && !chips.some((x) => samePlace(x.p, here)) ? [] : chips;
+  };
   const chips = [
     ...named("ws", workspaces(), (r, id) => (r.workspaces || []).includes(id)),
     ...named("group", (data?.groups || []).filter((g) => !g.archived), (r, id) => r.group === id),
@@ -188,11 +235,13 @@ function Chips() {
     (p: ChatPlace) => {
       const to = filtersOf(p);
       const r = getApp().route;
-      pushHash(scopeHref("feed", to.scope, to.status, r.sort ?? null, r.open ?? null));
+      if (name !== "feed") return narrowHere(r, to.scope, to.status);
+      // Beside another screen the list narrows, and the screen stays.
+      if (r.name === "feed") pushHash(scopeHref("feed", to.scope, to.status, r.sort ?? null, r.open ?? null));
       keepScope(to.scope);
       keepStatus(to.status);
     },
-    [keepScope, keepStatus],
+    [name, keepScope, keepStatus],
   );
   const chip = (p: ChatPlace, name: string, face: React.ReactNode = null, n = 0) => (
     <button key={`${p.kind}:${p.id}`} className="cm-chip" type="button" data-chat-place={`${p.kind}:${p.id}`} aria-pressed={samePlace(p, here)} onClick={() => goTo(p)}>
@@ -232,8 +281,6 @@ const Row = memo(function Row({ t, who, text, at, on }: { t: Thread; who: LastLi
       data-chat-thread={t.id}
       data-chat-at={at}
       aria-current={on ? "true" : undefined}
-      // One with several agents has only its own page.
-      onClick={t.talk ? (e: MouseEvent) => void (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && toPage()) : undefined}
     >
       <Face t={t} />
       <span className="cm-row-t">
@@ -311,7 +358,7 @@ function BackButton() {
 }
 
 // A thread to start. With nothing open it's what the chat shows beside the list.
-function NewThread({ asked }: { asked: boolean }) {
+function NewThread({ asked, compose }: { asked: boolean; compose: StreamCompose }) {
   const pane = useRef<HTMLElement>(null);
   useEffect(() => {
     if (asked) pane.current?.querySelector<HTMLElement>("[data-draft]")?.focus();
@@ -324,7 +371,7 @@ function NewThread({ asked }: { asked: boolean }) {
       </header>
       <div className="cm-convo" />
       <div className="cm-reply">
-        <Composer box="New message" onStarted={(lid) => openHere(lid ? `launch:${lid}` : "", true)} />
+        <Composer {...compose} box="New message" onStarted={(lid) => openHere(lid ? `launch:${lid}` : "", true)} onOwn={(id) => openHere(id, true)} />
       </div>
     </section>
   );
@@ -387,6 +434,70 @@ function ChatLaunch({ id, feed: F }: { id: string; feed: FeedList | null }) {
   );
 }
 
+// What else a conversation's head does: Pin, Mark unread and Copy link, in a menu. On a phone its other buttons are in
+// there too, so its title has the room.
+function HeadMenu({ t, children }: { t: Thread; children?: ReactNode }) {
+  const routine = watchRoutine(t);
+  const pin = async () => {
+    const on = !t.pinned;
+    if (await pinThread(t.id, on)) toast(on ? "Pinned." : "Unpinned.");
+  };
+  // It shows as unread in the list, so that's where this goes.
+  const unread = async () => {
+    if (await markUnread(t.id, { label: t.title || undefined })) close();
+  };
+  return (
+    <Menu className="cm-menu" label="More" title="More" button={<Icon name="dots" />}>
+      {(shut) => (
+        <div onClick={shut}>
+          {pinnable(t) ? <HeadItem icon="pin" name={t.pinned ? "Unpin" : "Pin"} id="pin" run={() => void pin()} /> : null}
+          {t.archived || t.hidden ? null : <HeadItem icon="mail" name="Mark unread" id="unread" run={() => void unread()} />}
+          {routine ? <HeadItem icon="eye" name={routine.label} id="routine" run={() => void routine.run()} /> : null}
+          <HeadItem icon="link" name="Copy link" id="link" run={() => void copyShareLink("thread", t.id)} />
+          {children}
+        </div>
+      )}
+    </Menu>
+  );
+}
+const HeadItem = ({ icon, name, id, run }: { icon: IconName; name: string; id: string; run: () => void }) => (
+  <button className="fb-row" type="button" role="menuitem" data-chat-do={id} onClick={run}>
+    <Icon name={icon} />
+    <span className="fb-nm">{name}</span>
+  </button>
+);
+// A conversation's buttons. One with several agents isn't in the Workbench: who's in it is on its page.
+function HeadActs({ t }: { t: Thread }) {
+  const narrow = useMedia(NARROW);
+  const archive = async () => {
+    if ((await archiveThread(t.id, !t.archived, true)) && !t.archived) close();
+  };
+  const acts: { icon: IconName; name: string; id: string; run: () => void }[] = [
+    t.talk
+      ? {
+          icon: "maximize",
+          name: "Open page",
+          id: "page",
+          run: () => go(threadPageHref(t.id)),
+        }
+      : { icon: "split", name: "Open in Workbench", id: "workbench", run: () => openInWorkbench(t.id) },
+    ...(archivable(t) ? [{ icon: "archive" as const, name: t.archived ? "Unarchive" : "Archive", id: "archive", run: () => void archive() }] : []),
+  ];
+  return (
+    <span className="cm-acts">
+      <ThreadShare s={t} small />
+      {narrow
+        ? null
+        : acts.map((a) => (
+            <button key={a.id} className="icon-btn" type="button" title={a.name} aria-label={a.name} data-chat-do={a.id} onClick={a.run}>
+              <Icon name={a.icon} />
+            </button>
+          ))}
+      <HeadMenu t={t}>{narrow ? acts.map((a) => <HeadItem key={a.id} {...a} />) : null}</HeadMenu>
+    </span>
+  );
+}
+
 function ChatThread({ id }: { id: string }) {
   const o = useOpenThread(id);
   const detail = o?.detail || null;
@@ -402,9 +513,6 @@ function ChatThread({ id }: { id: string }) {
     );
   // Until its session has your first message, what you started it with is its title too.
   const first = t && start && !(detail.messages || []).length ? start : null;
-  const archive = async () => {
-    if ((await archiveThread(t.id, !t.archived, true)) && !t.archived) close();
-  };
   return (
     <section className="cm-pane cm-thread" aria-label="Thread">
       <header className="cm-head">
@@ -414,32 +522,11 @@ function ChatThread({ id }: { id: string }) {
           <h2 className="cm-cut" title={t?.title || undefined}>
             {first ? firstLine(first) : t ? <Hl text={t.title || threadName(t)} /> : o?.gone ? "Thread deleted" : null}
           </h2>
-          {t && !t.talk ? <p className="cm-cut">{whereIs(t)}</p> : null}
+          {t ? <p className="cm-cut">{whereIs(t)}</p> : null}
         </div>
-        {t && !t.talk ? (
-          <span className="cm-acts">
-            <button className="icon-btn" type="button" title="Open in Workbench" aria-label="Open in Workbench" data-chat-workbench="" onClick={() => openInWorkbench(id)}>
-              <Icon name="split" />
-            </button>
-            {archivable(t) ? (
-              <button className="icon-btn" type="button" title={t.archived ? "Unarchive" : "Archive"} aria-label={t.archived ? "Unarchive" : "Archive"} data-chat-archive="" onClick={() => void archive()}>
-                <Icon name="archive" />
-              </button>
-            ) : null}
-          </span>
-        ) : null}
+        {t ? <HeadActs t={t} /> : null}
       </header>
-      {!t ? (
-        o?.gone ? null : <Loading />
-      ) : t.talk ? (
-        <p className="cm-none">
-          <a href={threadHref(id)} onClick={() => toPage()}>
-            Open this thread with several agents
-          </a>
-        </p>
-      ) : (
-        <ChatConvo key={id} detail={detail} first={first?.prompt || ""} />
-      )}
+      {t ? <ChatConvo key={id} detail={detail} first={first?.prompt || ""} /> : o?.gone ? null : <Loading />}
     </section>
   );
 }

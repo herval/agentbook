@@ -21,6 +21,7 @@ import type { User } from "../accounts.ts";
 import { accounts, blobs, log, state, store } from "../core/state.ts";
 import { dashboards, pushLive } from "../core/services.ts";
 import { isPanel } from "../../plugin/shared/dashboards.ts";
+import { viewsOnly } from "../../plugin/shared/roles.ts";
 import { agentOnFeed, contactOf, followsPerson } from "../core/follows.ts";
 import { theirFeeds } from "./views.ts";
 import type { TheirCard } from "../../plugin/shared/api.ts";
@@ -57,6 +58,13 @@ const recordWaiters = new Set<RecordWaiter>();
 const WANT_COOLDOWN_MS = 10e3;
 const lastWantAt = new Map<string, number>();
 
+// What they took back since this server started, by whose and its id, until sent again: something you're in with no copy
+// is one they archived, not one still on its way (people-spaces.ts's shared pages and docs).
+export const takenBack = new Set<string>();
+function dropTheirs(uid: string, id: string) {
+  people().dropRecord(uid, id);
+  takenBack.add(`${uid} ${id}`);
+}
 export function requestWant(uid: string, id: string): boolean {
   const k = `${uid}\0${id}`;
   const nowMs = Date.now();
@@ -365,8 +373,9 @@ function withPeople(type: string, body: Record<string, any>): Record<string, any
   const list = (xs: unknown) => (Array.isArray(xs) ? xs.map((x): OnTheirs => ({ ...shownAs(x?.acct, x?.handle), acct: typeof x?.acct === "string" ? x.acct : null, role: x?.role, made: !!x?.made })) : xs);
   // What you ask the relay with whether they're online is this page's alone (./presence.ts).
   if (type === "person") return { ...body, presence: undefined };
-  if (type === "group") return { ...body, members: list(body.members), threads: (body.threads || []).map(({ acct, ...t }: Record<string, any>) => ({ ...t, ...shownAs(acct, t.by) })) };
-  if (body.people) return { ...body, people: list(body.people) };
+  const asked = body.asked ? { asked: list(body.asked) } : {};
+  if (type === "group") return { ...body, members: list(body.members), ...asked, threads: (body.threads || []).map(({ acct, ...t }: Record<string, any>) => ({ ...t, ...shownAs(acct, t.by) })) };
+  if (body.people) return { ...body, people: list(body.people), ...asked };
   return body;
 }
 // For your page: whom it names, as your page knows them (the rest it can't name: nobody can be looked up); who wrote it
@@ -552,7 +561,7 @@ function theirCards(): Card[] {
         continue;
       }
       if (r.type === "group") {
-        list.push({ ...base, type: "group", title: b.name ?? null, text: clip(b.brief, 600), emoji: b.emoji || null, members: (b.members || []).length, notes: (b.notes || []).length, threads: (b.threads || []).slice(-4).reverse().map((t: Record<string, any>) => ({ id: t.id, title: t.title || null, by: nameOf(t) })), updated: b.updated || r.got });
+        list.push({ ...base, type: "group", title: b.name ?? null, text: clip(b.brief, 600), emoji: b.emoji || null, members: (b.members || []).length, threads: (b.threads || []).slice(-4).reverse().map((t: Record<string, any>) => ({ id: t.id, title: t.title || null, by: nameOf(t) })), updated: b.updated || r.got });
         continue;
       }
       if (r.type === "note") {
@@ -586,6 +595,7 @@ function theirCards(): Card[] {
         prs: b.prs || [],
         step,
         comments: comments.get(r.rid) || 0,
+        ...(viewsOnly(b) ? { view_only: true } : {}),
         started: b.started || r.got,
         updated: b.updated || r.got,
       });
@@ -695,6 +705,7 @@ export function wirePeopleThings() {
       if (it.space ? !homeOf(who.user_id, it.space) : !(isContact(who.user_id) || homeOfAny(who.user_id))) continue;
       if (await keepRecord(who, it)) {
         n++;
+        takenBack.delete(`${who.user_id} ${keyOf(it)}`);
         pages ||= it.type === "page";
         notifyWaiters(who.user_id, keyOf(it));
       }
@@ -706,14 +717,14 @@ export function wirePeopleThings() {
     if (n) pushLive();
   });
   connection.on("withdraw", (row, who) => {
-    for (const id of (row.body as { ids: string[] }).ids || []) people().dropRecord(who.user_id, id);
+    for (const id of (row.body as { ids: string[] }).ids || []) dropTheirs(who.user_id, id);
     sweepFiles();
     pushLive();
   });
   // What you may see of theirs now: the rest goes, and what's on it is yours to keep 14 days more.
   connection.on("all", (row, who) => {
     const ids = new Map((row.body as { ids: [string, string][] }).ids || []);
-    for (const r of people().records({ owner: who.user_id })) if (!ids.has(r.rid)) people().dropRecord(who.user_id, r.rid);
+    for (const r of people().records({ owner: who.user_id })) if (!ids.has(r.rid)) dropTheirs(who.user_id, r.rid);
     people().stillSeen(who.user_id, [...ids.keys()], now());
     sweepFiles();
     pushLive();

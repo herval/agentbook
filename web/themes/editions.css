@@ -35,18 +35,18 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-edition] .top :is(.round, .menu-btn, .search):hover { background: var(--ab-press); }
 :root[data-edition] .top :is(.search-trigger, .search-label) { color: var(--ab-muted); }
 :root[data-edition] .top .search kbd { background: var(--ab-press); border-color: transparent; color: var(--ab-logo); box-shadow: none; }
-:root[data-edition] .top .top-mid > .list-head :is(.lh-h, .fb-title .fb-opt, button:not([role="menuitem"]), .lh-count) { color: var(--ab-logo); }
+:root[data-edition] .top .top-mid > .list-head :is(button:not([role="menuitem"]), .lh-count) { color: var(--ab-logo); }
 :root[data-edition] .top .top-mid > .list-head :is(.fb-menu, .menu, .seg) button { color: var(--ink); }
 :root[data-edition] .top .top-mid > .list-head .seg .is-on { color: var(--on-ink); }
 :root[data-edition] .top :is(.me, .top-you) .you { --hue: var(--ab-top); --tint: var(--ab-logo); }
 :root[data-edition] .top .me-badge, :root[data-edition] .round .badge { box-shadow: 0 0 0 2px var(--ab-top); }
 :root[data-edition] .you { --hue: var(--ab-a); --tint: var(--ab-active); }
+:root[data-edition="cutout"] .you { --tint: var(--line); } /* its active is its card's white: no disc behind your initial */
 :root[data-edition] .pm-me .you { --hue: var(--bg); --tint: var(--ink); }
 :root[data-edition] .top-dot { box-shadow: 0 0 0 2px var(--ab-top); }
 :root[data-edition] .top :is(.top-you, .top-back, .top-thread) { color: var(--ab-logo); }
-:root[data-edition] :is(.card, .pin-cover) { border-radius: var(--ab-corner); }
-:root[data-edition] :is(.btn, .nav a, .nav-head, .post-acts button, .post-acts a, .live, .search, .seg, .chip, .pill, .token, .fb-row, .opt, .composer-chip) { border-radius: var(--ab-mini); }
-:root[data-edition] :is(.card, .compose, .box) :is(.btn--dark, .pill.is-on), :root[data-edition] .compose-fab { background-color: var(--ab-cta); color: var(--ab-label); }
+:root[data-edition] :is(.btn, .nav a, .nav-head, .post-acts button, .post-acts a, .live, .search, .seg, .chip, .pill, .token, .opt, .composer-chip) { border-radius: var(--ab-mini); }
+:root[data-edition] :is(.pill.is-on, .compose-fab) { background-color: var(--ab-cta); color: var(--ab-label); }
 :root[data-edition] :is(.btn--dark, .pill.is-on, .compose-fab):enabled:hover { filter: brightness(.94); }
 :root[data-edition] :is(.btn--dark, .compose-fab, .needs-pill, .pill) { border-radius: var(--ab-shape); }
 :root[data-edition] :is(.compose-fab, .needs-pill) { box-shadow: 0 3px 10px color-mix(in srgb, var(--ink) 17%, transparent), 0 0 0 2px var(--card); }
@@ -55,12 +55,9 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-edition] .post--read { opacity: 1; background: var(--card); }
 :root[data-edition] .post--read .post-title { color: var(--ink); }
 :root[data-edition] .post--ask { background: var(--sun-card); box-shadow: 0 0 0 1px var(--sun-edge); }
-:root[data-edition] :is(.post-title, .lh-h, .fb-title .fb-opt, .rail-h, .cm-title, .auth-card h1, .sec-h > h2, .ob-title, .pg-title, .profile-name, .drawer-title, .tk-name, .set h3, .pin-words > b, .pin-t) {
-  font-family: var(--ab-head); font-weight: var(--ab-weight); font-style: normal; letter-spacing: -.025em;
-}
-:root[data-edition] .post-title { font-size: var(--ab-size); line-height: 1.2; letter-spacing: -.022em; margin-top: 13px; text-wrap: pretty; overflow-wrap: anywhere; }
+:root[data-edition] .post-title { font-size: var(--ab-size); line-height: 1.2; margin-top: 13px; overflow-wrap: anywhere; }
 :root[data-edition] .post-title--big { font-size: calc(var(--ab-size) * 1.29); }
-:root[data-edition] :is(.lh-h, .fb-title .fb-opt) { font-size: var(--ab-head-sm); line-height: 1.24; }
+:root[data-edition] :is(.lh-h, .lh-title .mp-now) { font-size: var(--ab-head-sm); line-height: 1.24; }
 :root[data-edition] .rail-h { font-size: calc(var(--ab-size) - .24rem); }
 :root[data-edition] .rail-h a:not(.rail-t), :root[data-edition] .rail-h button { font: 550 .813rem var(--font); letter-spacing: normal; }
 :root[data-edition] .post-title a:hover { color: var(--ab-a); }
@@ -69,7 +66,7 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-edition] .post-acts { border-top: 1px solid var(--line); padding-top: 5px; margin-top: 12px; }
 :root[data-edition] .post-acts :is(a, button) { font-weight: 600; }
 
-:root[data-edition] .cmt-in .reply-send { border-radius: var(--ab-shape); }
+:root[data-edition] .cmt-in .reply-send, :root[data-edition] .cmt-in .text-acts > .btn--line { border-radius: var(--ab-shape); }
 /* Round only the outside corners of the split Send button. Keep focus inside the active half. */
 :root[data-edition] .q-split > .q-main { border-radius: var(--ab-shape) 0 0 var(--ab-shape); }
 :root[data-edition] .q-split > .q-caret { height: auto; min-width: 2rem; border-radius: 0 var(--ab-shape) var(--ab-shape) 0; box-shadow: inset 1px 0 color-mix(in srgb, currentColor 26%, transparent); }
@@ -83,18 +80,15 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-edition] .wb-pane--about .prr-acts .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
 
 /* Each display face has its own rhythm, corners and rules. */
-:root[data-form=stamp] :is(.post-title, .rail-h, .lh-h) { line-height: 1.17; letter-spacing: -.033em; }
-:root[data-form=stamp] .card:not(.post--ask) { box-shadow: 0 0 0 1px var(--line-2), 0 1px 3px rgb(21 30 48 / 5%); }
+:root[data-form=stamp] :is(.post-title, .rail-h, .lh-h) { line-height: 1.17; }
 :root[data-form=stamp] .list-head--bare:not(.feed-shell--wb *) { border-bottom: 1px solid var(--ab-rule); padding-left: 1px; }
 :root[data-form=stamp] .rail-h { border-bottom: 1px solid var(--line-2); padding-bottom: 8px; }
-:root[data-form=stamp] .post-meta .chip { border-radius: 3px; }
 :root[data-form=stamp] .post-title { padding-top: 10px; border-top: 3px double var(--line-2); }
 :root[data-form=mono] :is(.card:not(.post--ask), .nav a.is-on) { box-shadow: 0 0 0 1px var(--ab-rule); }
 :root[data-form=mono] .top { box-shadow: 0 1px 0 var(--ab-logo); }
 :root[data-form=mono] ::selection { background: light-dark(var(--ink), var(--ab-select)); color: light-dark(var(--card), var(--ink)); }
 :root[data-form=mono] .nav a.is-on { background: var(--ink); color: var(--card); }
 :root[data-form=mono] .nav a.is-on > .ico { color: inherit; }
-:root[data-form=mono] .post-title { letter-spacing: -.04em; }
 :root[data-form=round] .card:not(.post--ask) { box-shadow: 0 1px 4px rgb(22 24 38 / 5%), 0 0 0 1px var(--line); }
 :root[data-form=round] :is(.nav a, .nav-head, .post-meta .chip, .search) { border-radius: 20px; }
 :root[data-form=round] .compose-fab { background: var(--ab-badge); color: var(--ab-badge-ink); }
@@ -152,15 +146,15 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 
 /* Threads and composers. */
 :root[data-edition] .cmt-bub { border-radius: var(--ab-mini); font-size: .91875rem; line-height: 1.45; }
+:root[data-edition] .cm { --cm-bub: var(--hover); } /* the chat's bubbles and chips (views/feed/Chat.tsx) */
 :root[data-edition] .cmt-agent:not(.cmt-say) .cmt-bub { background: color-mix(in srgb, var(--ab-active) 82%, var(--card)); }
-:root[data-edition] .cmt-in .text-box, :root[data-edition] .compose--rail .text-box, :root[data-edition] .bgt { border-radius: var(--ab-shape); }
+:root[data-edition] .bgt { border-radius: var(--ab-shape); }
 :root[data-edition] .bgt-t { border-radius: calc(var(--ab-shape) - 3px); }
-:root[data-edition] .compose--rail .compose-send { background-color: var(--ab-cta); color: var(--ab-label); border-radius: var(--ab-shape); }
+:root[data-edition] .compose--rail .compose-send { border-radius: var(--ab-shape); }
 :root[data-edition] .cmt-in .text-box :is(textarea, ab-box) { border-radius: inherit; }
 :root[data-form=round] .cmt-bub { border-radius: 17px; border-top-left-radius: 5px; }
 :root[data-form=mono] .cmt-agent .cmt-bub { background: transparent; box-shadow: inset 0 0 0 1px var(--ab-rule); }
 :root[data-form=round] .cmt-agent .cmt-bub { background: color-mix(in srgb, var(--ab-badge) 21%, var(--card)); }
-:root[data-edition] .fb-title .fb-opt .fb-v { line-height: 1.24; }
 @media (max-width: 355px) {
   :root[data-edition] .post-head { gap: 7px; }
   :root[data-edition] article.post > * { margin-left: 13px; margin-right: 13px; }

@@ -13,6 +13,7 @@ import { csvFrom, rowsIn } from "../web/dash/rows.ts";
 import guide from "../plugin/cli/tools/artifact-guide.ts";
 import { startDatadog } from "./fake-datadog.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 /* ---------- what it may say, on its own ---------- */
 
@@ -139,7 +140,9 @@ try {
     { id: "stars", type: "metric", data: { value: 52, series: [48, 50, 52] } },
     { id: "secret", type: "note", data: { text: "Unbound text" } },
   ] } });
-  check(tracker.id === "tracker", "an existing grid is available as a data source");
+  check(isUuid(tracker.id), "an existing grid is available as a data source");
+  DASH.datasets.stars.source.page = tracker.id;
+  FILES["dashboard.json"] = b64(JSON.stringify(DASH));
   const made = await req("POST", "/api/procs/box-1/artifacts", { body: { title: "Checkout", files: FILES } });
   const id = made.id as string;
   check(made.status === 200 && !!id, "an agent makes a dashboard with a layout of its own", made.text);
@@ -154,9 +157,9 @@ try {
   await req("POST", `/api/pages/${id}/contributors`, { cookie, body: { user: "alice", role: "view" } });
   const denied = await use({ id: "stars" }, alice);
   check(!denied.data && /unavailable/.test(denied.error), "sharing a layout grants no access to a private source");
-  await req("POST", "/api/pages/tracker/contributors", { cookie, body: { user: "alice", role: "view" } });
+  await req("POST", `/api/pages/${tracker.id}/contributors`, { cookie, body: { user: "alice", role: "view" } });
   check((await use({ id: "stars" }, alice)).data?.value === 52, "a viewer who can read both dashboards can see the saved value");
-  await req("POST", "/api/pages/tracker/contributors", { cookie, body: { user: "alice", remove: true } });
+  await req("POST", `/api/pages/${tracker.id}/contributors`, { cookie, body: { user: "alice", remove: true } });
   check(!(await use({ id: "stars" }, alice)).data, "revoking source access takes effect on the next request");
   const theirs = await use({ id: "slow", params: { service: ["core-api"] } }, alice);
   check(theirs.at === one.at && dd.calls.length === before, "someone who can gets the same answer, without asking again");
@@ -170,7 +173,12 @@ try {
   const text = (sel: string) => f.js(`(document.querySelector(${JSON.stringify(sel)})||{}).textContent`);
   check(await until(async () => Number(await f.js(`document.querySelectorAll("#slow path").length`)) === 4, 12000), "a chart is drawn from the query's rows, a line for each service", String(await f.js(`JSON.stringify([dash.data("slow"), document.getElementById("slow").outerHTML]).slice(0, 900)`)));
   check(await until(async () => (await text("#stars")) === "52 / 48,50,52", 5000), "the layout draws the saved metric and sparkline data");
-  await req("POST", "/api/procs/box-1/pages", { body: { page: "tracker", widgets: [{ id: "stars", data: { value: 55, series: [50, 52, 55] } }] } });
+  const radius = () => f.js('getComputedStyle(document.documentElement).getPropertyValue("--cds-radius").trim()');
+  await req("POST", "/api/me/prefs", { cookie, body: { theme: "getaway" } });
+  check(await until(async () => await radius() === "24px") && await text("#stars") === "52 / 48,50,52", "dashboard panels follow the theme while the chart stays open");
+  await req("POST", "/api/me/prefs", { cookie, body: { theme: "original" } });
+  check(await until(async () => await radius() === "10px"), "Original restores the dashboard defaults");
+  await req("POST", "/api/procs/box-1/pages", { body: { page: tracker.id, widgets: [{ id: "stars", data: { value: 55, series: [50, 52, 55] } }] } });
   await f.js('dash.refresh("stars")');
   check(await until(async () => (await text("#stars")) === "55 / 50,52,55", 5000), "a layout follows the agent's update without rewriting the artifact");
   // A new editor can change the layout code. That must not let the editor read the
@@ -247,11 +255,13 @@ try {
   check(look.status === 200 && /dataset "broken" failed: .*no\.such\.metric/.test(look.text) && !/"slow" failed/.test(look.text), "an agent's look at it draws its numbers, and says which of its queries fail", String(look.text).slice(0, 900));
 
   // A grid of panels: a filter that's typed, by its rule, and a query two panels share.
+  dd.set({ samples: (values) => values.map((v, i) => i === Math.floor(values.length / 2) ? null : v) });
   const grid = await req("POST", "/api/procs/box-1/dashboards", { body: { title: "Grid", vars: [{ id: "service", label: "Service", rule: { pattern: "[a-z-]{2,30}", description: "a service's name" } }, { id: "floor", label: "Floor", rule: { type: "integer", minimum: 0, maximum: 500 }, default: "10", all: false }], datasets: { slow: { title: "Response times", query: { source: "datadog", lang: "metrics", text: "avg:trace.http.request.duration{service:$service} by {service}" } } }, panels: [
     { id: "service", type: "filter", title: "Site", data: { values: ["Docs", "Blog"] } },
     { id: "count", type: "metric", title: "Visits", data: { value: 60, series: [55, 60], per: { service: { Docs: { value: 17 } } } } },
     { id: "summary", type: "note", data: { text: "Today's highlights" } },
-    { id: "a", type: "chart", title: "By service", query: { dataset: "slow" } }, { id: "b", type: "metric", title: "Average", query: { dataset: "slow" } }] } });
+    { id: "a", type: "chart", title: "By service", query: { dataset: "slow" } },
+    { id: "b", type: "metric", title: "Average", query: { dataset: "slow" }, thresholds: { warn: 100, bad: 800 } }] } });
   check(grid.created === true, "a grid of panels that share a query", grid.text);
   await tab.go(`#/pages/${grid.id}`);
   await until(() => tab.js(`document.querySelectorAll(".db-box").length === 2`));
@@ -262,8 +272,17 @@ try {
   };
   await type(0, "ledger");
   check((await until(async () => dd.calls.some((c) => /avg:trace\.http\.request\.duration\{service:ledger\}/.test(JSON.stringify(c.body))), 6000)) && /service=ledger/.test(String(await tab.js("location.hash"))), "what's typed in its filter is asked, and goes in the address", String(await tab.js("location.hash")));
-  check(await tab.js(`!!document.querySelector('.pg-edit') && !!document.querySelector('a[href$="/routines"]') && !!document.querySelector('[data-wid=count] .spark') && !document.querySelector('[data-wid=count] .wg-tag')`), "edit, routines and saved sparklines are available without query filters tagging the cards");
-  await tab.click("[data-wid=service] .nf button:nth-child(2)");
+  check(await tab.js(`!!document.querySelector('.pg-edit') && !!document.querySelector('a[href$="/routines"]') && !!document.querySelector('[data-wid=count] .or-spark') && !document.querySelector('[data-wid=count] .wg-tag')`), "edit, routines and saved sparklines are available without query filters tagging the cards");
+  check(await until(() => tab.js(`(() => {
+    const panel = document.querySelector('[data-wid=b]:not(.is-loading)');
+    const metric = panel?.querySelector('.or-metric');
+    const line = metric?.querySelector('.or-spark path')?.getAttribute('d');
+    return metric?.querySelector('.or-unit')?.textContent === 'ms' && line?.match(/M/g)?.length === 2
+      && metric.querySelector('.or-status[data-status=warn]')?.textContent.includes('over 100 ms')
+      && panel.querySelector('h3')?.textContent === 'Average' && !metric.querySelector('.or-label')
+      && document.querySelectorAll('[data-wid=count] .or-metric').length === 1;
+  })()`), 5000), "saved and query metrics use Open Relics with one title, unit, threshold and gaps for missing data");
+  await tab.click("[data-wid=service] .or-filter button:nth-child(2)");
   check(await until(() => tab.js(`location.hash.includes('service=ledger') && location.hash.includes('filter.service=Docs') && document.querySelector('[data-wid=count]').innerText.includes("17")`), 5000), "a local filter can share a name with a query variable without overriding either choice", String(await tab.js("location.hash")));
   const calls = () => tab.js("performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/panels')).length");
   const callsBefore = await calls();
@@ -272,10 +291,33 @@ try {
   await sleep(1200);
   check(refreshed && callsBefore > 0 && (await calls()) === callsBefore, "updating a saved note doesn't refetch queries or reset the view");
   await tab.shot("dash-grid-typed");
+  const plot = await tab.js(`(() => {
+    const plot = document.querySelector('[data-wid=a] .or-chart-area[data-zoom]');
+    if (!plot) return null;
+    plot.scrollIntoView({ block: "center" });
+    const r = plot.getBoundingClientRect();
+    return { x: r.left, y: r.top + r.height / 2, width: r.width };
+  })()`);
+  check(!!plot, "the connector chart has a selectable time axis");
+  if (plot) {
+    const move = (type: string, fraction: number) => tab.cdp("Input.dispatchMouseEvent", {
+      type, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1,
+      x: plot.x + plot.width * fraction, y: plot.y,
+    });
+    await move("mousePressed", 0.25);
+    await move("mouseMoved", 0.65);
+    await move("mouseReleased", 0.65);
+    check(await until(() => tab.js(`(() => {
+      const params = new URLSearchParams(location.hash.split("?")[1]);
+      return Number(params.get("to")) - Number(params.get("from")) >= 60000
+        && params.get("service") === "ledger" && params.get("filter.service") === "Docs";
+    })()`), 5000), "dragging a range updates the time window and preserves both kinds of filters", String(await tab.js("location.hash")));
+  }
   await type(1, "900");
   check((await until(async () => /Floor is a whole number from 0 to 500, not .900/.test(String(await tab.js("document.body.innerText"))), 4000)) && !/floor/.test(String(await tab.js("location.hash"))), "what its rule doesn't let isn't, and says why", String(await tab.js("location.hash")));
   await tab.click(".pg-edit");
   check(await until(() => tab.js(`!!document.querySelector('[data-wid=summary] [aria-label="Edit widget"]') && !!document.querySelector('[data-wid=a] [aria-label="Move earlier"]') && !document.querySelector('[data-wid=a] [aria-label="Edit widget"]')`), 5000), "saved notes can be edited alongside query panels that can only be moved");
+  check(await tab.js(`document.querySelectorAll('[data-wid=b] .or-metric .or-figure').length === 1`), "editing keeps a single Open Relics metric");
   await tab.click('[data-wid=a] [aria-label="Move earlier"]');
   await tab.js(`[...document.querySelectorAll(".pg-head button")].find(b => b.textContent.includes("Save as v"))?.click()`);
   const moved = await until(async () => {
@@ -289,14 +331,24 @@ try {
   ] } });
   const phone = await t.openTab(cookie, 390, 844);
   await phone.go(`#/pages/${brief.id}?full=1`);
-  check(await until(() => phone.js(`!!document.querySelector('.wg-read[aria-expanded="false"]') && document.querySelector('[data-wid=stars] .spark')?.getBoundingClientRect().bottom < innerHeight`), 5000), "the first sparkline fits below a long briefing on a phone");
+  check(await until(() => phone.js(`!!document.querySelector('.or-expand[aria-expanded="false"]') && document.querySelector('[data-wid=stars] .or-spark')?.getBoundingClientRect().bottom < innerHeight`), 5000), "the first sparkline fits below a long briefing on a phone");
   const height = () => phone.js("document.querySelector('[data-wid=intro]').offsetHeight");
   const folded = await height();
-  await phone.click(".wg-read");
+  await phone.click(".or-expand");
   check(await until(async () => (await height()) > folded, 2500), "Read more reveals the whole briefing");
-  await phone.click(".wg-read");
+  await phone.click(".or-expand");
   check(await until(async () => (await height()) === folded, 2500), "Show less folds the note again");
   check(await phone.js(`!document.querySelector('.db-bar') && !performance.getEntriesByType('resource').some(e => e.name.endsWith('/panels'))`), "a dashboard with saved widgets alone needs no connector controls or requests");
+  await phone.cdp("Emulation.setDeviceMetricsOverride", { width: 320, height: 780, deviceScaleFactor: 1, mobile: true });
+  await phone.go(`#/pages/${grid.id}?full=1&service=ledger`);
+  await until(() => phone.js(`!!document.querySelector('[data-wid=b] .or-spark')`), 5000);
+  await phone.click('[data-wid=b] .pn-more');
+  check(await phone.js(`(() => {
+    const panel = document.querySelector('[data-wid=b]');
+    const menu = panel?.querySelector('.pn-menu')?.getBoundingClientRect();
+    const card = panel?.getBoundingClientRect();
+    return !!menu && menu.left >= card.left && menu.right <= card.right && panel.scrollWidth <= panel.clientWidth + 1;
+  })()`), "the live metric and menu fit a narrow phone card");
   check(!t.errors.length, "and nothing broke on agentbook's page", t.errors.join("\n"));
 } catch (e) {
   check(false, "it ran to the end", String((e as Error)?.stack || e));

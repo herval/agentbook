@@ -97,6 +97,10 @@ interface RemoteSaid {
   org?: string;
   github?: boolean;
   budget?: number | null;
+  // Rivet's endpoint, actor and pool.
+  url?: string | null;
+  actor?: string | null;
+  pool?: string | null;
   error?: string | null;
 }
 
@@ -599,9 +603,11 @@ async function stopServer(server: string, print: Print) {
 
 // This machine's OpenClaw gateway: how it's reached, pairing with one (a setup code from `openclaw qr
 // --setup-code-only`, or its address and token), or forgetting it.
-// Agents that run on their vendor's computers (Claude Agent, Devin), connected from this machine: the key comes in on
-// stdin (never an argument, which a process list and a shell's history would keep) and doesn't pass through the server.
-const REMOTE_USAGE = "usage: agentbook-cli remote [status | connect claude-agent [--budget <dollars>] | connect devin [--org <id>] [--budget <ACUs>] | off claude-agent | off devin]; the key comes in on stdin, with a GitHub token on the next line if Claude Agent is to push";
+// Agents that run on their vendor's computers (Claude Agent, Devin) or a Rivet endpoint, connected from this machine: the
+// key comes in on stdin (never an argument, which a process list and a shell's history would keep) and doesn't pass
+// through the server. Rivet's token is optional (a local endpoint takes none), and its endpoint is an argument with no
+// credentials in it.
+const REMOTE_USAGE = "usage: agentbook-cli remote [status | connect claude-agent [--budget <dollars>] | connect devin [--org <id>] [--budget <ACUs>] | connect rivet --url <endpoint> [--actor <name>] [--pool <name>] | off <kind>]; the key comes in on stdin, with a GitHub token on the next line if Claude Agent is to push (Rivet's token, if it needs one)";
 // The runtimes connected by a key (shared/runtimes.ts, those with a `setup` form), by id.
 const KEYED = Object.values(RUNTIMES)
   .filter((r) => r.setup)
@@ -611,7 +617,7 @@ async function remoteCommand([sub, vendor, ...args]: string[]) {
   if (!sub || sub === "status") {
     const r = await daemon<Partial<Record<RuntimeId, RemoteSaid>>>("GET", "/local/remote");
     if (!r) return none;
-    return KEYED.filter((k) => r[k]).map((k): [string, RemoteSaid] => [k, r[k]]).map(([k, c]) => `${k}: ${c.connected ? "connected" : "not connected"}${c.org ? ` (organization ${c.org})` : ""}${c.github ? ", with a GitHub token" : ""}${c.budget ? `, $${c.budget} a thread` : ""}${c.error ? `: ${c.error}` : ""}`).join("\n");
+    return KEYED.filter((k) => r[k]).map((k): [string, RemoteSaid] => [k, r[k]]).map(([k, c]) => `${k}: ${c.connected ? "connected" : "not connected"}${c.org ? ` (organization ${c.org})` : ""}${c.github ? ", with a GitHub token" : ""}${c.budget ? `, $${c.budget} a thread` : ""}${c.url ? ` (${c.url}, actor ${c.actor}, pool ${c.pool})` : ""}${c.error ? `: ${c.error}` : ""}`).join("\n");
   }
   if (!KEYED.includes(vendor as RuntimeId) || !["connect", "off"].includes(sub)) throw new Error(REMOTE_USAGE);
   const send = async (body: object) => {
@@ -624,8 +630,17 @@ async function remoteCommand([sub, vendor, ...args]: string[]) {
     await send({ vendor, disconnect: true });
     return `Forgot ${vendor}'s key on this machine. Its threads stay on agentbook.`;
   }
-  if (process.stdin.isTTY) throw new Error("Pipe its key in, so it stays out of your shell's history: pbpaste | agentbook-cli remote connect " + vendor);
   const opt = (k: string) => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
+  if (vendor === "rivet") {
+    const url = opt("--url");
+    if (!url) throw new Error(REMOTE_USAGE);
+    if (/^[a-z]+:\/\/[^/@]*:[^/@]*@/i.test(url)) throw new Error("Leave the token out of --url, so it stays out of your shell's history: pipe it in instead.");
+    // Its token, if it needs one, on stdin.
+    const key = process.stdin.isTTY ? "" : (await new Response(process.stdin).text()).split("\n")[0].trim();
+    await send({ vendor, url, ...(key ? { key } : {}), ...(opt("--actor") ? { actor: opt("--actor") } : {}), ...(opt("--pool") ? { pool: opt("--pool") } : {}) });
+    return `rivet is connected on this machine. Start a thread with it from agentbook.`;
+  }
+  if (process.stdin.isTTY) throw new Error("Pipe its key in, so it stays out of your shell's history: pbpaste | agentbook-cli remote connect " + vendor);
   // Its key on the first line, and a GitHub token, if there's one, on the second.
   const [key, github_token] = (await new Response(process.stdin).text()).split("\n").map((l) => l.trim());
   if (!key) throw new Error(REMOTE_USAGE);
@@ -633,7 +648,7 @@ async function remoteCommand([sub, vendor, ...args]: string[]) {
   return `${vendor} is connected on this machine. Start a thread with it from agentbook.`;
 }
 
-const ACP_USAGE = "usage: agentbook-cli acp [list | add <name> [--env KEY=VAL ...] [--no-probe] -- <cmd> [args...] | install <registry-id> [--name <name>] [--env KEY=VAL ...] | test <id> | remove <id>]";
+const ACP_USAGE = "usage: agentbook-cli acp [list | add <name> [--env KEY=VAL ...] [--no-probe] -- <cmd> [args...] | install <registry-id> [--name <name>] [--env KEY=VAL ...] | test <id or name> | remove <id or name>]";
 async function acpCommand([sub, ...args]: string[]) {
   if (!sub || sub === "list") {
     const r = await daemon<{ agents?: { id: string; name: string; source: string; version?: string | null; dist?: string | null; envKeys?: string[]; health?: { installed?: boolean; connected?: boolean; error?: string | null } }[] }>("GET", "/local/acp");
@@ -811,7 +826,7 @@ async function gateCommand(cmd: string, args: string[]) {
       if (d?.shared) lines.push("It shares:", ...d.shared.map((f) => `  ${f}`));
       else lines.push(`It shares ${s.folders.length ? s.folders.join(", ") : "no folders of its own"}, with its clone folder and the checkouts its agents worked in (start agentbook-cli to see them).`);
       if (s.never.length) lines.push(`It keeps out: ${s.never.join(", ")}`);
-      if (s.history_pick === "pending") lines.push("Your agents' past stays here until you pick how much goes up, on the welcome card on top of your feed.");
+      if (s.history_pick === "pending") lines.push("Your agents' past stays here until you pick how much goes up, when you next open agentbook.");
       else if (s.history_from) lines.push(`Your past stays here: nothing from before ${when(s.history_from)} goes up.`);
       if (s.codex_tools === false) lines.push("Codex's settings stay as they are.");
       const keyLine = keySaid(d);
@@ -960,6 +975,7 @@ Running it:
   agentbook-cli run                      The background process, in this terminal
   agentbook-cli update                   Take what main has now
   agentbook-cli update auto|ask|off      Whether it updates by itself (auto, unless you say), and update status
+  agentbook-cli runtime use|status       agentbook for Mac: run the version of agentbook this one is, or list them
 
 What your server can do here:
   agentbook-cli gate                     What this machine lets its server do
@@ -974,8 +990,8 @@ Your agents:
   agentbook-cli claude [args]            Claude Code with your messages arriving between turns
   agentbook-cli dev [args]               The same, with the plugin from this folder, not installed
   agentbook-cli openclaw [pair <code> | off]           Pair with an OpenClaw gateway, or forget it
-  agentbook-cli remote [connect <kind> | off <kind>]   A cloud agent: claude-agent or devin, its key on stdin
-  agentbook-cli acp [list | add <name> -- <cmd> | install <id> | test <id> | remove <id>]  Generic ACP harnesses
+  agentbook-cli remote [connect <kind> | off <kind>]   A cloud agent: claude-agent, devin or rivet (--url), its key on stdin
+  agentbook-cli acp [list | add <name> -- <cmd> | install <id> | test <id or name> | remove <id or name>]  Generic ACP harnesses
   agentbook-cli fold <copy> <thread>     Make a copy Claude Code started part of its thread again
   agentbook-cli vault run NAME… -- cmd   Run cmd with keys from your Vault in its environment, what it prints masked
   agentbook-cli vault list | mask        The keys your agents may use, by name; stdin to stdout, with them masked
@@ -992,7 +1008,7 @@ Its log is ${CLI_LOG}.`;
 
 // What can come in place of a command.
 export const FLAGS = { "--help": "help", "-h": "help", "--version": "version", "-v": "version" };
-export const COMMANDS = ["login", "connect", "logout", "status", "up", "down", "restart", "webui", "local", "allow", "deny", "gate", "approve", "log", "keys", "openclaw", "remote", "acp", "fold", "private", "seat", "update", "uninstall", "unlink", "vault", "help", "version"];
+export const COMMANDS = ["login", "connect", "logout", "status", "up", "down", "restart", "webui", "local", "allow", "deny", "gate", "approve", "log", "keys", "openclaw", "remote", "acp", "fold", "private", "seat", "update", "runtime", "uninstall", "unlink", "vault", "help", "version"];
 // A command: what to print. `print`: for what it says before it's done (a code to approve).
 export async function runCommand([cmd, ...args]: string[], { print = (s) => console.log(s) }: { print?: Print } = {}) {
   switch (cmd) {
@@ -1032,6 +1048,9 @@ export async function runCommand([cmd, ...args]: string[], { print = (s) => cons
       return seatCommand(args);
     case "update":
       return updateCommand(args, { print });
+    // agentbook for Mac's versions of agentbook (runtime.ts).
+    case "runtime":
+      return (await import("./runtime.ts")).runtimeCommand(args, { print });
     case "uninstall":
       return uninstall(args);
     case "unlink":

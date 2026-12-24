@@ -1,13 +1,13 @@
 // Browser state and view types. JSON payloads come from the shared API contracts.
 import type { DiffLine } from "./said.ts";
-import type { Avatar, By, GroupEvent, GroupFile, GroupNote, McpServerSeen, Note, NoteComment, Page, PageSnapshot, PageVersion, PlanItem, PrChecks, Prefs, Preset, Question, RoutineCode, RoutineLink, RoutineRun, RoutineSchedule, Widget, WidgetData } from "../../plugin/shared/types.ts";
+import type { Avatar, By, GroupEvent, GroupFile, McpServerSeen, Note, NoteComment, Page, PageSnapshot, PageVersion, PlanItem, PrChecks, Prefs, Preset, Question, RoutineCode, RoutineLink, RoutineRun, RoutineSchedule, Widget, WidgetData } from "../../plugin/shared/types.ts";
 import type { BoatChoice, ImageView } from "./images.ts";
 import type { Term } from "./search.ts";
 import type { AgentFollowState, AgentOnRow, AgentRow, FPostRow, ContactState, ConnectorRow, FeedCounts, FeedMenus, GroupRow, Held, LiveLine, MachineRow, NameRef, Records, RoutineRow, RunSeen, Step, TaskRow, Thread } from "../../plugin/shared/api.ts";
 export type { Message } from "../../plugin/shared/api.ts";
 import type { Message } from "../../plugin/shared/api.ts";
 import type { FileView as FileRecord } from "../../plugin/shared/api.ts";
-export type { Added, FPostRow, PollFace, PollRow, AgentFollowState, AgentModels, AgentRoutines, AgentRow, BoxRow, CloneRow, ConnectorRow, ContactState, ContactsList, FeedCounts, FeedMenus, FeedQ, FolderRow, FolderWip, GhPull, GithubInfo, Going, Left, GroupRow, GuestOf, Held, LaunchRow, LiveLine, PersonSaid, TheirCard, TheirSaid, MachineRow, NameRef, NoteRow, PageData, PageRow, Records, Reply, RoutineRow, RunSeen, Said, SeenThread, Sees, SeesCounts, Share, Through, SearchHit, SearchQ, SharedPart, SideQ, SideRecord, Step, TaskRow, Thread, ThreadQ, ThreadRecords, ThreadRuntime, Worker, WorkspacePulls, WorkspaceRow } from "../../plugin/shared/api.ts";
+export type { Added, FPostRow, PollFace, PollRow, AgentFollowState, AgentModels, AgentRoutines, AgentRow, BoxRow, CloneRow, ConnectorRow, ContactState, ContactsList, EmailInvite, FeedCounts, FeedMenus, FeedQ, FolderRow, FolderWip, GhPull, GithubInfo, Going, Left, GroupRow, GuestOf, Held, LaunchRow, LiveLine, PersonSaid, TheirCard, TheirSaid, MachineRow, NameRef, NoteRow, PageData, PageRow, Records, Reply, RoutineRow, RunSeen, Said, SeenThread, Sees, SeesCounts, Share, Through, SearchHit, SearchQ, SharedPart, SideQ, SideRecord, Step, TaskRow, Thread, ThreadQ, ThreadRecords, ThreadRuntime, Worker, WorkspacePulls, WorkspaceRow } from "../../plugin/shared/api.ts";
 export type { FileView as FileRecord } from "../../plugin/shared/api.ts";
 export type { Question, Task, Page, Widget, Routine, Group, Note, Workspace, Visibility, Launch } from "../../plugin/shared/types.ts";
 import type { ApiInfo } from "../../plugin/shared/apis.ts";
@@ -209,6 +209,7 @@ export interface Route {
   msg?: string | null;
   file?: string | null;
   convo?: boolean;
+  own?: boolean;
   // A thing someone elsewhere sent you, by its id on their page (#/people/<them>/things/<id>).
   thing?: string;
 }
@@ -358,19 +359,26 @@ export interface RuntimeRow {
   install?: import("../../plugin/shared/runtimes.ts").RuntimeInstall;
   provider?: import("../../plugin/shared/runtime-providers.ts").RuntimeProvider;
   update?: import("../../plugin/shared/runtimes.ts").RuntimeUpdate;
+  // agentbook as a chat channel of its app's, for one that takes that (Hermes).
+  channel?: import("../../plugin/shared/runtimes.ts").ChannelState;
 }
 export interface RemoteAgentSetup {
   connected?: boolean;
   budget?: number;
   github?: boolean;
   org?: string;
+  // Rivet's: its endpoint, namespace, actor and pool, and whether it keeps a token.
+  url?: string;
+  namespace?: string;
+  actor?: string;
+  pool?: string;
+  token?: boolean;
 }
 // A group on its own page (/api/groups/:id): it, its folder, its files, members, threads and WIP.
-export type GroupView = Omit<GroupRow, "notes" | "files"> & {
+export type GroupView = Omit<GroupRow, "files"> & {
   dir?: string | null;
   link?: string;
   thread_ids?: string[];
-  notes?: GroupNote[];
   file_list?: GroupFile[];
   // Its owner's open tasks in it, for the others in it.
   task_list?: { id: string; text: string }[];
@@ -701,6 +709,8 @@ export interface AgentCron {
 // One routine of an agent's, open: it, its runs, and the threads started on it.
 export interface CronJob {
   routine?: AgentCron & { when?: string };
+  // Whether its runs post to the feed; null when they start no thread.
+  feed?: boolean | null;
   runs?: CronRun[];
   total?: number | null;
   more?: boolean;
@@ -928,6 +938,8 @@ export interface RoutineForm {
   root: string;
   links: RoutineLink[];
   into: string;
+  // Whether its runs post to the feed, when each is a thread of its own.
+  feed: boolean;
 }
 // A routine of yours, open (routineDetail): it, its versions and runs, and the threads started on it.
 export type RoutineView = Partial<RoutineRow> & {
@@ -941,7 +953,7 @@ export type RoutineView = Partial<RoutineRow> & {
   threads?: { at: string; post?: string | null; lid?: string }[];
 };
 export type RoutineVersionRow = Pick<RoutineCode, "v" | "at" | "by" | "summary" | "code" | "reach" | "prompt" | "agent" | "root" | "model" | "test" | "passed"> & {
-  ok: { at: string; by: By | null; signed: boolean } | null;
+  ok: { at: string; by: By | null; signed: boolean; unasked?: boolean } | null;
   diff?: unknown;
   // The version that runs now, and the one it was made from.
   live?: boolean;

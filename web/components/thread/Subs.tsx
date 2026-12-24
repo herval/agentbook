@@ -7,9 +7,10 @@ import { useMemo, useState } from "react";
 import { threadLabelled, threadName, waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, hueVars } from "../../lib/format.ts";
+import { threadPageHref } from "../../lib/route.ts";
 import { agentOf, threadRow, useApp, type AppState } from "../../lib/store.ts";
 import { useShallow } from "zustand/react/shallow";
-import { SUB_KINDS, fullName, hrefOf, inBackground, listOrder, runs, settledAt, stateWord, subLine, subsOf } from "../../lib/subs.ts";
+import { SUB_KINDS, fullName, hrefOf, inBackground, listOrder, parentOf, runs, settledAt, stateWord, subLine, subsOf } from "../../lib/subs.ts";
 import { guestsOn } from "../post/PostHead.tsx";
 import { rowsKin } from "./guest-rows.ts";
 import type { Sub, SubKind } from "../../lib/subs.ts";
@@ -29,7 +30,7 @@ import type { ThreadX } from "./types.ts";
 
 // A thread's subthreads as the page has them now: on its own page, the threads it started with their replies
 // (overlaid with their rows, which change live), and the rows of those it started since; anywhere else, the rows the
-// page has. Its guests: its roster (on its page and its feed card), with their rows, and the rows that say they're in
+// page has. Those its subthreads started are its own too, and a subthread's own are `above`: over its parent. Its guests: its roster (on its page and its feed card), with their rows, and the rows that say they're in
 // it (where it has no roster). A thread of a person's own has none: its guests are its agents, each with its line
 // there (GuestLive).
 //
@@ -42,7 +43,7 @@ export function useSubs(s: Thread): Sub[] {
   const rowOf = (st: AppState, id: string) => st.rows[id] || st.more[id];
   const read = detail?.startedThreads || NONE;
   const started = useApp(useShallow((st) => read.map((r) => rowOf(st, r.id))));
-  const kin = useApp(useShallow((st) => rowsKin(st).started.get(s.id) || NONE));
+  const kin = useApp(useShallow((st) => [...(rowsKin(st).started.get(s.id) || NONE), ...(rowsKin(st).below.get(s.id) || NONE)]));
   const rostered = useApp(useShallow((st) => roster.map((g) => rowOf(st, g.id))));
   const hosted = useApp(useShallow((st) => (s.talk ? NONE : rowsKin(st).guests.get(s.id) || NONE)));
   return useMemo(() => {
@@ -56,6 +57,14 @@ export function useSubs(s: Thread): Sub[] {
     const people = detail?.people_said || s.people_said || heldNotes(s);
     return subsOf(s, { started: live, launches, messages, guests, agentName: (id) => agentOf(id).name, people });
   }, [s, detail, launches, started, kin, rostered, hosted]); // read and roster come from s and detail
+}
+// The thread a subthread that's a thread of its own is under, from the rows, with the agents just brought into it, which
+// have no row yet. Null for any other thread, and where you don't see its parent.
+export function useParent(s: Thread): Thread | null {
+  const id = useApp((st) => parentOf(threadRow(s.id, st) || s));
+  const row = useApp((st) => (id && threadRow(id, st)) || null);
+  const coming = useApp(useShallow((st) => (id && st.data?.launches?.filter((l) => l.guest_of === id && !l.post && !l.archived)) || NONE));
+  return useMemo(() => row && (coming.length ? { ...row, guests: coming.map((l) => ({ id: l.id, agent: l.agent, effective: l.error ? "failed" : "starting", error: l.error, at: l.at }) as unknown as Thread) } : row), [row, coming]);
 }
 // A card's: what's held for you, as its row has it.
 export const heldNotes = (s: Thread): PersonSaid[] => (s.held_people || []).map((h) => ({ id: h.id, who: h.who, handle: null, name: null, from: "them", text: h.text, at: h.at, passed: null, held: true }));
@@ -108,9 +117,14 @@ export async function bringBack(side: Thread, to: string, b?: HTMLButtonElement)
   toast(r.data.queued ? waits(r.data, "it gets the reply") : `Sent ${threadName(side)}'s reply to ${threadLabelled(threadRow(to)) || "this thread"}.`);
 }
 export function BringBack({ parent, x }: { parent: Thread; x: Sub }) {
-  if (!x.can.back || !x.thread || !sideOk(parent)) return null;
+  // The thread it went on from: its parent, or another subthread of that one, whose row doesn't say its session (it has
+  // one: this went on from it).
+  const id = x.thread?.started_from;
+  const row = useApp((st) => (id && id !== parent.id ? threadRow(id, st) : undefined));
+  const from = id === parent.id ? parent : row && { ...row, session_id: row.session_id || row.id };
+  if (!x.can.back || !from || !sideOk(from)) return null;
   return (
-    <button className="btn btn--sm" type="button" data-side-back={x.thread.id} onClick={(e) => bringBack(x.thread, parent.id, e.currentTarget)}>
+    <button className="btn btn--sm" type="button" data-side-back={x.thread.id} onClick={(e) => bringBack(x.thread, from.id, e.currentTarget)}>
       <Icon name="undo" />
       Bring back
     </button>
@@ -185,7 +199,7 @@ export function SubMark({ x }: { x: Sub }) {
   );
 }
 // What you sent on the side, under it: a line while it starts, or why it couldn't start. Once it's a thread of its own,
-// it's in that one's tab, which it starts.
+// it's in that one's tab, which it starts; from a subthread, whose parent has that tab, it stays, with a link to it.
 export function SideMark({ m, s }: { m: Message; s: Thread }) {
   const subs = useSubs(s);
   const x = subs.find((y) => y.kind === "side" && (y.from === m.id || (!!m.launch && (y.launch?.id === m.launch || y.thread?.launch === m.launch))));
@@ -195,6 +209,12 @@ export function SideMark({ m, s }: { m: Message; s: Thread }) {
   return (
     <div className="side-mark">
       {!x.thread && runs(x) ? <SubMark x={x} /> : null}
+      {x.thread && x.above ? (
+        <a className="sline" href={threadPageHref(x.thread.id)} title={x.title} data-sub-above={x.id}>
+          <Icon name={KIND_ICON.side} />
+          <span>{fullName(x)}</span>
+        </a>
+      ) : null}
       {untrusted ? (
         <ErrorBox
           className="err-box--compact"

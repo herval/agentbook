@@ -21,7 +21,7 @@ const MODES: [Theme, string][] = [
   ["dark", "Dark"],
 ];
 
-function Logo({ edition }: { edition?: Edition }) {
+export function Logo({ edition }: { edition?: Edition }) {
   if (!edition) {
     return (
       <span className="edition-logo" aria-hidden="true">
@@ -40,7 +40,7 @@ function Logo({ edition }: { edition?: Edition }) {
 }
 
 // Saving a theme to your account. Every page of yours changes once the server has it.
-function useThemeChoice() {
+export function useThemeChoice() {
   const current = useApp(currentTheme);
   const [saving, setSaving] = useState(false);
   // -> why it wasn't saved, or null once it is.

@@ -121,7 +121,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
   if (s.talk) return <TalkCard thread={s} />;
   // A card from the feed's records has its open questions with it; a guest's are in its tab.
   const own = (s as Thread & { questions?: Question[] }).questions;
-  const guests = new Set(subs.filter((x) => x.kind === "guest").map((x) => x.thread?.id));
+  const guests = new Set(subs.filter((x) => x.kind === "guest" && !x.above).map((x) => x.thread?.id));
   const open = threadQs(s, Array.isArray(own) ? own : allQs || []).filter((q) => !q.answered);
   const qs = open.filter((q) => !guests.has(q.post));
   const plan = live?.plan || s.plan;

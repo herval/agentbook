@@ -5,11 +5,12 @@
 
 import { check, sleep, start, until } from "./harness-chrome.ts";
 import { inBase64, sheetFiles } from "./sheet-sample.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 const t = await start("sheets-ui-edit", 5395, 10);
 const me = t.cookie;
 const { id, error } = await t.req("POST", "/api/pages/artifact", { cookie: me, body: { files: inBase64(sheetFiles()), title: "Kayak orders" } });
-check(id === "kayak-orders", "a Sheet is made", error);
+check(isUuid(id), "a Sheet is made", error);
 
 const taken: string[] = [];
 const nextFrame = async () => {
@@ -51,6 +52,8 @@ await on(`document.querySelector(".can-edit") && ${text("A2")} === "Blue kayak"`
 await at("A3");
 await f.type("Long paddle");
 await on(`document.activeElement.id === "edit" && document.activeElement.value === "Long paddle" && document.querySelector("#type").value === "Long paddle"`, "a letter starts a cell over, in its box and in the bar");
+await t.req("POST", "/api/me/prefs", { cookie: me, body: { theme: "longhand" } });
+await on(`document.documentElement.dataset.edition === "longhand" && document.activeElement.id === "edit" && document.activeElement.value === "Long paddle"`, "changing the theme keeps the draft and focus in the open cell");
 await f.key("Enter");
 await on(`${text("A3")} === "Long paddle" && ${name} === "A4" && document.activeElement.id === "grid"`, "Enter keeps what's typed and goes down");
 await at("D4");
@@ -273,7 +276,7 @@ await n.click("[data-new=sheet]");
 await n.type("Trip costs");
 await n.shot("new-sheet");
 await n.key("Enter");
-check(await until(() => n.js(`/pages\\/trip-costs/.test(location.hash)`), 6000), "New, Sheet takes a title and opens it", await n.js("location.hash"));
+check(await until(() => n.js(`/pages\\/[0-9a-f-]{36}/.test(location.hash) && document.querySelector(".prof-head h1")?.textContent === "Trip costs"`), 6000), "New, Sheet takes a title and opens it", await n.js("location.hash"));
 f = await nextFrame();
 await on(`document.querySelector(".can-edit") && document.querySelectorAll(".hd > .l").length === 26 && ${name} === "A1"`, "with columns A to Z and nothing in them");
 await at("B3");

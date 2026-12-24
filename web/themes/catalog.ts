@@ -7,10 +7,11 @@ function type(heading: string, body: string, mono: string, weight: number, size:
   return { heading, body, mono, weight, size, radius, small, form };
 }
 const fonts = {
-  round: type("Outfit", "Nunito Sans", "Geist Mono", 730, 21, 21, 12, "round"),
-  mono: type("Space Grotesk", "Geist", "Geist Mono", 675, 21, 7, 6, "mono"),
-  soft: type("DM Sans", "DM Sans", "Geist Mono", 730, 21, 17, 9, "soft"),
-  stamp: type("Source Serif 4", "IBM Plex Sans", "IBM Plex Mono", 700, 23, 4, 4, "stamp"),
+  round: type("Outfit", "Nunito Sans", "Geist Mono", 810, 22, 24, 16, "round"),
+  mono: type("Space Grotesk", "Geist", "Geist Mono", 700, 22, 2, 2, "mono"),
+  receipt: type("IBM Plex Mono", "DM Sans", "IBM Plex Mono", 600, 20, 1, 3, "receipt"),
+  stamp: type("Source Serif 4", "IBM Plex Sans", "IBM Plex Mono", 700, 25, 0, 1, "stamp"),
+  note: type("Source Serif 4", "DM Sans", "Geist Mono", 630, 24, 16, 7, "note"),
 };
 
 export type Edition = Omit<(typeof catalog)[number], "id" | "font"> & {

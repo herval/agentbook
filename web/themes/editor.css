@@ -1,0 +1,18 @@
+/* Toolbars, menus and tabs in the native whiteboard, Sheet and Slides frames.
+   Scope the aliases to the controls so a theme switch never recolors a canvas. */
+:root[data-edition] :is(.pop, .bar, .menu, #bar, #foot, #notes, #choices) {
+  --ink: var(--ab-ui-ink); --soft: var(--ab-ui-ink-2); --line: var(--ab-ui-line-2);
+  --card: var(--ab-ui-card); --bg: var(--ab-ui-card); --pop: var(--ab-ui-card);
+  --side: var(--ab-ui-well); --tint: var(--ab-ui-well); --blue: var(--ab-ui-cta);
+  --on: var(--ab-ui-cta); --on-ink: var(--ab-ui-label);
+  background-color: var(--ab-ui-card); color: var(--ab-ui-ink);
+}
+:root[data-edition] #foot { background: var(--ab-ui-bg); }
+:root[data-edition] :is(.pop, .bar, .menu, #notes, #choices) { border-radius: var(--ab-ui-corner); }
+:root[data-edition] :is(.mi, .bar .ib, .menu button, #bar button, #find input) { border-radius: var(--ab-ui-mini); }
+:root[data-edition=slip] :is(#bar, .bar, .menu, #tabs) { font-family: ui-monospace, monospace; }
+:root[data-edition=longhand] :is(.bar, .menu, .pop, #notes) { border-radius: 3px 15px 15px 3px; }
+:root[data-edition=cutout] :is(.bar, .menu, .pop) { box-shadow: 0 0 0 1px var(--ink), 2px 2px var(--ink); }
+:root[data-edition=getaway] :is(.bar, .menu, .pop) { box-shadow: 0 0 0 1px var(--ink), 0 3px #ffb1bf; }
+:root[data-edition=courier] :is(#bar, .bar, .menu, #tabs) { font-family: Georgia, serif; }
+:root[data-edition=courier] #bar { border-bottom: 3px double var(--ink); }

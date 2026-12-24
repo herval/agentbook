@@ -158,16 +158,17 @@ let stagedApi: { files: (key: string) => File[]; orig: (f: File) => File; url: (
 // The box's files, as components/thread/staged.tsx keeps them (FileViewer hands them over).
 export const setStagedApi = (api: typeof stagedApi) => void (stagedApi = api);
 export function openStagedPic(key: string, i: number) {
-  if (!stagedApi) return;
+  if (!stagedApi) return false;
   const files = stagedApi.files(key);
   const pics = files.filter(stagedApi.isPic);
-  if (!pics.includes(files[i])) return;
+  if (!pics.includes(files[i])) return true;
   const list = pics.map((f) => {
     const o = stagedApi.orig(f);
     const url = stagedApi.url(o);
     return { id: url, url, image: true, staged: { key, file: f }, name: o.name, title: o.name, size: o.size, download: url };
   });
   openFiles(list, pics.indexOf(files[i]), null);
+  return true;
 }
 export const closeViewer = () => setV({ open: false });
 

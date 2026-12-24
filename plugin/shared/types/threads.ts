@@ -137,6 +137,8 @@ export interface Session {
   when?: Record<string, Hook>;
   // When a cron job's run with something to report moved it on the feed.
   moved?: Iso;
+  // The job of its agent's own scheduler that started it (routine-feed.ts): it's that job's run.
+  cron?: { id: string; name: string };
   // From when sessions could be paused: dropped as the store loads.
   paused?: unknown;
   stopped?: unknown;
@@ -150,7 +152,8 @@ export interface ThreadMark {
   local: string;
   // A thread's pull requests go as two marks each, by its link lowercased: `pr:` its link (how it came to be linked,
   // whether it was unlinked), `gh:` where it stands on GitHub, when it was read.
-  set: Partial<Record<"archived" | "hidden" | "dismissed" | "name" | "bio" | "avatar", { v: boolean | string | Avatar | null; at: Iso }>> & { [pr: `pr:${string}`]: { v: Omit<PostPr, "gh" | "read">; at: Iso } } & { [gh: `gh:${string}`]: { v: PrCard; at: Iso } };
+  // An agent's jobs whose runs its person keeps off the feed, a mark each: `feed:` the job, and whether they post.
+  set: Partial<Record<"archived" | "hidden" | "dismissed" | "name" | "bio" | "avatar", { v: boolean | string | Avatar | null; at: Iso }>> & { [feed: `feed:${string}`]: { v: boolean; at: Iso } } & { [pr: `pr:${string}`]: { v: Omit<PostPr, "gh" | "read">; at: Iso } } & { [gh: `gh:${string}`]: { v: PrCard; at: Iso } };
   changed: Iso;
 }
 

@@ -2,13 +2,14 @@
 // asked, with what you picked or said. Ported from the old page's answered().
 import { agentName, typedIn } from "../../lib/agents.ts";
 import { clock, hueVars } from "../../lib/format.ts";
+import { plainMentions } from "../../lib/mentions.tsx";
 import type { Question, Thread } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { AskPreview, choicesOf, Detail } from "../post/Ask.tsx";
 
 // Why it closed with no answer of yours.
 export const closedBy = (q: Question, s: Thread) =>
-  q.by === "skipped" ? "You skipped this" : q.by === "terminal" ? `Answered in ${typedIn(s)}` : q.by === "gone" ? "Closed when the agent finished" : q.by === "stopped" ? "Closed when you stopped it" : q.by === "archived" ? "Closed when you archived it" : q.by === "comment" ? "You wrote to it instead" : q.by === "replaced" ? "It asked again" : q.by === "expired" ? `Left to ${typedIn(s)} after a day` : "Closed";
+  q.by === "skipped" ? "You skipped this" : q.by === "terminal" ? `Answered in ${typedIn(s)}` : q.by === "gone" ? "Closed when the agent finished" : q.by === "stopped" ? "Closed when you stopped the agent" : q.by === "archived" ? "Closed when you archived the thread" : q.by === "comment" ? "You sent a message instead" : q.by === "replaced" ? "Asked again" : q.by === "expired" ? `Left to ${typedIn(s)} after a day` : "Closed";
 
 // Whether you picked this one: several at once are sent joined by ", " (AskBlock).
 export const isPicked = (q: Question, value: string) => q.value != null && (q.value === value || (q.kind === "multi" && `, ${q.value}, `.includes(`, ${value}, `)));
@@ -16,11 +17,11 @@ export const isPicked = (q: Question, value: string) => q.value != null && (q.va
 export function Answered({ q, s }: { q: Question; s: Thread }) {
   const choices = choicesOf(q);
   const picked = choices.filter((c) => isPicked(q, c.value));
-  // Who picked it, on the option picked: you, the default when time ran out, a switch to Full access that let
-  // through what it was asking, or you with Allow + Auto.
-  const note = q.by === "default" ? "Default, when time ran out" : q.by === "mode" ? "As it moved to Full access" : q.mode ? `You picked this, with ${q.mode === "auto" ? "Auto" : q.mode}` : "You picked this";
-  // What it got that isn't one of them: your own words, a file's name; or why it closed without an answer.
-  const said = q.value != null && !picked.length ? <b>{q.value}</b> : q.value == null ? <span className="muted">{closedBy(q, s)}</span> : null;
+  // Who picked it, on the option picked: you, an agent of yours you named the thread to (ab_answer), the default when time
+  // ran out, a switch to Full access that let through what it was asking, or you with Allow + Auto.
+  const note = q.agent ? `${q.agent} picked this` : q.by === "default" ? "Default, when time ran out" : q.by === "mode" ? "As it moved to Full access" : q.mode ? `You picked this, with ${q.mode === "auto" ? "Auto" : q.mode}` : "You picked this";
+  // What it got that isn't one of them: your own words, an agent's, a file's name; or why it closed without an answer.
+  const said = q.value != null && !picked.length ? <><b>{plainMentions(q.value)}</b>{q.agent ? <span className="muted"> {q.agent} answered</span> : null}</> : q.value == null ? <span className="muted">{closedBy(q, s)}</span> : null;
   return (
     <div className="cmt cmt-agent" style={hueVars(s.agent)} data-answered={q.id}>
       <Avatar agent={s.agent} size="av--sm" />

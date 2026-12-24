@@ -31,7 +31,10 @@ const taken = { TCP: { ...others.TCP, 443: { HTTPS: true } }, Web: { ...others.W
 fs.writeFileSync(TS, JSON.stringify({ serve: taken }));
 fs.writeFileSync(TS_BIN, `#!/bin/sh\nexec "${process.execPath}" "${path.join(TEST, "fake-tailscale.ts")}" "$@"\n`, { mode: 0o755 });
 const ts = () => JSON.parse(fs.readFileSync(TS, "utf8"));
-const setTs = (x: object) => fs.writeFileSync(TS, JSON.stringify({ ...ts(), ...x }));
+const setTs = (x: object) => {
+  fs.writeFileSync(`${TS}.new`, JSON.stringify({ ...ts(), ...x }));
+  fs.renameSync(`${TS}.new`, TS);
+};
 const docs = { claude: await docHost({ "/oauth/mcp-oauth-client-metadata": DOCS.claude }), chatgpt: await docHost({ "/oauth/client.json": DOCS.chatgpt }) };
 const GRACE = 1500;
 const env: NodeJS.ProcessEnv = {

@@ -16,7 +16,7 @@ import { isPicture, lifeKept, lifeOf } from "./life.ts";
 import { isCorrupt, Storage, STORAGE_FILE } from "./storage.ts";
 import { REWRITE } from "./storage/store.ts";
 import { HOME } from "./home.ts";
-import { applyRoutine } from "./routines.ts";
+import { applyRoutine, mergeRoutineOk, routineCodeGains } from "./routines.ts";
 import { plainMentions } from "./mentions.ts";
 import { applyPage, pageSummary, postPages } from "./pages.ts";
 import { applyGroup, groupPostsFrom, groupSummary } from "./groups.ts";
@@ -33,15 +33,17 @@ import { uuidv7 } from "./ids.ts";
 import { presetName } from "./presets.ts";
 import { applyAgent } from "./reducers/agents.ts";
 import { applyFollow } from "./reducers/follows.ts";
-import { applyLaunch, helloLaunch } from "./reducers/launches.ts";
+import { applyLaunch, helloLaunch, wakes } from "./reducers/launches.ts";
 import { applyMessage } from "./reducers/messages.ts";
 import { applyFile, applyQuestion, applyTodo } from "./reducers/questions.ts";
 import { applyServer } from "./reducers/server.ts";
 import { applySession, foldedInto, freeName, keepsNothing, pinsOf, pinTexts } from "./reducers/sessions.ts";
 import { applyTask, applyWorkspace, linkPost } from "./reducers/tasks.ts";
+import { markRuns } from "./routine-feed.ts";
+import type { LiveLine } from "./api.ts";
 import type { ApplyContext } from "./reducers/common.ts";
 import type { Logged, Op, OpKind, OpOf, RecordKind, RecordRows } from "./ops.ts";
-import type { FeedSummary, FileRecord, HistoryPart, Iso, Message, OutboxEntry, Page, Question, Session, SessionFailure, State, Talk, ThreadMark } from "./types.ts";
+import type { FeedSummary, FileRecord, HistoryPart, Iso, Launch, Message, OutboxEntry, Page, Question, RoutineCode, RoutineOk, Session, SessionFailure, State, Talk, ThreadMark } from "./types.ts";
 
 // The data folder, and where files are kept in it (or elsewhere, e.g. on a bigger disk).
 export { HOME, foldedInto, helloLaunch, keepsNothing };
@@ -147,6 +149,17 @@ function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso)
     for (const r of rows) {
       const mine = at.get(String(r.id));
       if (mine && sameRow(mine, r)) {
+        if (part === "routine_code" && mine[field] === op.id) {
+          const ok = mergeRoutineOk(mine.ok as RoutineOk | null, r.ok as RoutineOk | null);
+          if (op.exact) {
+            const id = mine.id;
+            for (const k of Object.keys(mine)) delete mine[k];
+            Object.assign(mine, r, { [field]: op.id, id, ok, [REWRITE]: true });
+          } else if (routineCodeGains(mine as unknown as RoutineCode, r as unknown as RoutineCode)) {
+            Object.assign(mine, { ok, ...(!mine.passed && r.passed ? { passed: r.passed } : {}), [REWRITE]: true });
+          }
+          continue;
+        }
         // In place, keeping its place in the list (and its table's), and written again.
         if (op.exact && mine[field] === op.id) {
           const id = mine.id;
@@ -300,6 +313,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "agent.visibility":
       case "agent.rename":
       case "agent.hidden":
+      case "agent.job_feed":
       case "agent.gone":
       case "agent.remove":
       case "agent.visual":
@@ -407,6 +421,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "routine.ok":
       case "routine.signed":
       case "routine.on":
+      case "routine.feed":
       case "routine.fix":
       case "routine.memo":
       case "routine.run":
@@ -420,8 +435,6 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "group.member":
       case "group.agents":
       case "group.post":
-      case "group.note":
-      case "group.note.remove":
       case "group.file":
       case "group.wip":
       case "group.item":
@@ -609,6 +622,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
   }
   // Posts saved when sessions could be paused drop what that left on them.
   for (const s of Object.values(state.sessions)) delete s.paused, delete s.stopped;
+  markRuns(state);
 
   // Write the state now and then, and at exit; between checkpoints, the logged ops cover it. What's written can
   // go back to the database (settle).
@@ -866,13 +880,24 @@ export function endedDone(said: Message[] | null | undefined): boolean {
   return true;
 }
 
+// What its machine last said a thread is doing (`live`), as it stands: nothing while agentbook wakes it, and not the last
+// thing its turn before did once another has started, until its machine says what this one does.
+export function liveNow(s: Pick<Session, "state" | "turn_started">, live: LiveLine | null | undefined, waking = false): LiveLine | null {
+  if (!live || s.state === "done" || waking) return null;
+  const st = live.step;
+  const over = !!st && (st.kind !== "tool" || !!st.done) && (st.done || st.at || "") < (s.turn_started || "");
+  return over ? { ...live, step: null, turn_steps: 0, turn_start: s.turn_started } : live;
+}
+
 // A session's state in a word: done, needs (you), working, or idle between turns. One that's asleep, or that ended and
 // rests, is done too, unless it asked you something: either way it isn't running, and writing to it picks it back up. One with
 // work going on its own between turns (`going`: a shell watching a CI run, a monitor) is working on that. One an API
 // error stopped needs you (`stopped`), and so does one whose turn ended saying it needs you or is blocked (`asking`,
-// endedAsking), until you write to it, dismiss it or archive it.
+// endedAsking), until you write to it, dismiss it or archive it. One being woken with what you sent is working on that
+// (`waking`), though its turn starts a moment later.
 // `open`: its open questions; `going`: what it has going between turns; `asking`: what its last turn ended asking.
-export function effective(s: Progress, open: number, going = 0, asking: unknown = null): "done" | "needs" | "working" | "idle" {
+export function effective(s: Progress, open: number, going = 0, asking: unknown = null, waking = false): "done" | "needs" | "working" | "idle" {
+  if (waking && !open && s.state !== "waiting") return "working";
   if (s.state === "done" && !s.rests) return "done";
   if (open || s.state === "waiting") return "needs";
   // It can't go on until you do.
@@ -883,11 +908,14 @@ export function effective(s: Progress, open: number, going = 0, asking: unknown 
 }
 // Its state (`effective`), when it isn't a question or a prompt that makes it need you what does (`asking`, for the
 // bell to list with the questions: the error that stopped it or its last turn's verdict), and whether the planned work
-// is fully done (`finished`: agent declared stage "done" and nothing is running, asking, or archived).
-export function stateOf(s: Session, open: number, going: number, said: Message[]): { effective: ReturnType<typeof effective>; asking?: { kind: string; line: string; at: Iso } | null; finished?: true } {
+// is fully done (`finished`: agent declared stage "done" and nothing is running, asking, or archived). `waking`: it's
+// working, but its turn hasn't started: there's nothing to stop or to wait for yet.
+export function stateOf(s: Session, open: number, going: number, said: Message[], launches: Launch[] = []): { effective: ReturnType<typeof effective>; waking?: true; asking?: { kind: string; line: string; at: Iso } | null; finished?: true } {
   const ended = endedAsking(said);
   const asking = ended && !dismissed(s, ended.at) ? ended : null;
-  const e = effective(s, open, going, asking);
+  const waking = !s.busy && launches.some((l) => wakes(s, l));
+  const e = effective(s, open, going, asking, waking);
+  if (waking && e === "working") return { effective: e, waking: true };
   if (e === "needs") {
     if (open || s.state === "waiting") return { effective: e };
     return { effective: e, asking: stopped(s) ? { kind: "stopped", line: stopLine(s.failed), at: s.failed.at } : asking };
@@ -918,6 +946,7 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
   const filesBy: Record<string, FileRecord[]> = {};
   for (const f of state.files) if (!f.embedded && !f.pending && f.post) (filesBy[f.post] ||= []).push(f);
   const pageOf = postPages(state);
+  const resumes = Object.values(state.launches).filter((l) => l.resume && l.post && !l.error);
   const sessions = Object.values(state.sessions).map((s) => {
     // One whose history is out of memory: as kept when it went (feedOf).
     const out = state.cold?.summary(s.id);
@@ -927,7 +956,7 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
     const { skills, skill_uses, mcps, mcp_uses, runs, ...rest } = s;
     const work = s.state !== "done" && !s.asleep ? going(s) : null;
     const said = out ? out.last_messages : latestSaid(msgs, filesBy[s.id] || []);
-    const how = stateOf(s, open[s.id], work?.length, out ? said : msgs);
+    const how = stateOf(s, open[s.id], work?.length, out ? said : msgs, resumes);
     return {
       ...rest,
       title: titleOf(s, state.pages),
@@ -992,7 +1021,7 @@ export function sessionDetail(state: State, key: string, { going = () => null }:
     title: titleOf(s, state.pages),
     own_title: s.title,
     open_questions: open,
-    ...stateOf(s, open, work?.length, messages.filter((m) => !m.queued)),
+    ...stateOf(s, open, work?.length, messages.filter((m) => !m.queued), Object.values(state.launches)),
     ...(work?.length ? { going: work } : {}),
     messages,
     files,

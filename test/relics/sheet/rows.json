@@ -1,0 +1,8 @@
+{
+  "t1": [
+    { "head": true, "cells": { "a": "Task", "b": "Status", "c": "Hours", "d": "Billable", "e": "Cost" } },
+    { "cells": { "a": "Write the spec", "b": "Done", "c": 6, "d": true, "e": { "formula": "=C2*120", "value": 720 } } },
+    { "cells": { "a": "Extract the packages", "b": "Doing", "c": 30, "d": true, "e": { "formula": "=C3*120", "value": 3600 } } },
+    { "cells": { "a": "Total", "c": { "formula": "=SUM(C2:C3)", "value": 36 }, "e": { "formula": "=SUM(E2:E3)", "value": 4320 } } }
+  ]
+}

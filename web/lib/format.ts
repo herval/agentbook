@@ -14,10 +14,11 @@ export function ago(iso: string | null | undefined): string {
   return `${Math.round(s / 86400)}d`;
 }
 export const agoText = (iso: string | null | undefined): string => (ago(iso) === "now" ? "just now" : `${ago(iso)} ago`);
+export const hhmm = (iso: string): string => new Date(iso).toTimeString().slice(0, 5);
 // The time of day today, else the day.
 export function clock(iso: string): string {
   const d = new Date(iso);
-  return new Date().toDateString() === d.toDateString() ? d.toTimeString().slice(0, 5) : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return new Date().toDateString() === d.toDateString() ? hhmm(iso) : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 export const dayTime = (iso: string): string => new Date(iso).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 export function dur(ms: number): string {

@@ -3,7 +3,7 @@
 // in them take turns, so "tasks/t1" is a row and "tasks" a collection ("boards/b1/columns/c2" is a row four deep).
 // It's the shape claude.ai's artifacts have, so a page from there runs as it is.
 //
-// Who may read and write where goes by rules, which the app's agentbook.json says (below), on how much of the app
+// Who may read and write where goes by rules, which the app's relic.json says (below), on how much of the app
 // someone has: `view` (they see it), `interact`, `admin` (they can edit it), `owner`. With none, whoever
 // sees it reads, and `interact` and up writes. On agentbook a person has view, admin or owner; nobody has interact alone.
 // - A rule holds at its path and below, and a deeper one takes its place there; a level it leaves out comes from above.
@@ -12,11 +12,9 @@
 //
 // This runs where the rows are (server/api/app-data.ts) and in agentbook-cli: plain values, no Node here.
 
-import type { ArtifactFiles } from "./types.ts";
-
-// The file that says what an app is allowed: { "capabilities": { "db": { "rules": [{ path, read?, write? }] }, "artifact":
-// { "publish": false } } }, as claude.ai's declarations are. An app without one has everything, with the rules above.
-export const APP_JSON = "agentbook.json";
+// The file that says what an app is allowed is its relic.json, or the agentbook.json it was before (relic.ts, rulesFile):
+// { "capabilities": { "db": { "rules": [{ path, read?, write? }] }, "self": { "publish": false } } }, as claude.ai's
+// declarations are, whose name for `self` is `artifact`. An app without one has everything, with the rules above.
 export const ROW_BYTES = 256 * 1024;
 export const ROW_DEPTH = 32;
 export const ROWS_MAX = 25_000; // in one app
@@ -51,7 +49,7 @@ export class RowsError extends Error {
 const bad = (message: string) => new RowsError("invalid_argument", message);
 
 const ORDER: Record<string, number> = { view: 0, interact: 1, admin: 2, owner: 3, self: 9 };
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /* ---------- paths ---------- */
 
@@ -74,11 +72,11 @@ export const idOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 /* ---------- rules ---------- */
 
 const SELF = "{self}";
-// What an app's agentbook.json says, or what's wrong with it.
-export function appSays(text: string | null): AppSays | { error: string } {
+// What that file says (`name`, for what's wrong with it).
+export function appSays(text: string | null, name: string): AppSays | { error: string } {
   const none: AppSays = { rules: [], publish: true };
   if (text == null) return none;
-  const no = (why: string) => ({ error: `${APP_JSON}: ${why}` });
+  const no = (why: string) => ({ error: `${name}: ${why}` });
   let v: unknown;
   try {
     v = JSON.parse(text);
@@ -88,7 +86,7 @@ export function appSays(text: string | null): AppSays | { error: string } {
   const caps = isObj(v) ? v.capabilities : null;
   if (!isObj(v) || (v.capabilities !== undefined && !isObj(caps))) return no('it says { "capabilities": { "db": { "rules": […] } } }.');
   const db = isObj(caps) ? caps.db : null;
-  const publish = !(isObj(caps) && isObj(caps.artifact) && caps.artifact.publish === false);
+  const publish = !["self", "artifact"].some((k) => isObj(caps) && isObj(caps[k]) && (caps[k] as { publish?: unknown }).publish === false);
   const given = isObj(db) ? db.rules : undefined;
   if (given === undefined) return { ...none, publish };
   if (!Array.isArray(given)) return no("db.rules is a list: [{ path, read?, write? }].");
@@ -103,7 +101,7 @@ export function appSays(text: string | null): AppSays | { error: string } {
     const wrong = plain ? pathProblem(plain) : null;
     if (wrong) return no(wrong);
     for (const k of ["read", "write"] as const) if (r[k] !== undefined && !(typeof r[k] === "string" && Object.hasOwn(ORDER, r[k]))) return no(`"${r.path}": ${k} is view, interact, admin, owner or self.`);
-    if (r.write === "view") return no(`"${r.path}": write is interact at the least: someone who only sees an app writes nothing.`);
+    if (r.write === "view") return no(`"${r.path}": write is interact at the least: someone who only sees a page writes nothing.`);
     if (own && (r.read === "self" || r.write === "self")) return no(`"${r.path}": self goes on the rule at "${plain}", not on each person's own part.`);
     if (rules.some((x) => x.path === path)) return no(`"${path}" has two rules.`);
     rules.push({ path, ...(r.read ? { read: r.read as RuleLevel } : {}), ...(r.write ? { write: r.write as RuleLevel } : {}) });
@@ -258,11 +256,3 @@ export const rowsMark = ((ids) => {
   }
   return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
 }) as (ids: string[]) => string;
-
-// What's wrong with an app's agentbook.json among its files, or null (a write is refused with it).
-export function appProblem(files: ArtifactFiles | Record<string, { sha?: unknown }>, textOf: (sha: string) => string | null): string | null {
-  const f = (files as Record<string, { sha?: unknown }>)[APP_JSON];
-  const text = f ? textOf(String(f.sha || "")) : null;
-  const r = appSays(text);
-  return "error" in r ? r.error : null;
-}

@@ -5,6 +5,7 @@ import type { RunsOn } from "./clouds.ts";
 import type { Mode, RuntimeId } from "./runtimes.ts";
 import type { BotView } from "./bots.ts";
 import type { Role } from "./roles.ts";
+import type { PageType } from "./artifact-type.ts";
 import type { Term } from "./search.ts";
 import type { AvatarBird } from "./avatar-birds.ts";
 
@@ -53,6 +54,8 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   names?: Record<string, NameRef>;
   questions?: (Question & { at?: string })[];
   effective?: string;
+  // Being woken with what you sent: it shows as working, though its turn hasn't started (store.ts, stateOf).
+  waking?: boolean;
   // Planned work is completely finished (ab_verdict stage: "done", with no open thread to-dos or pending choices).
   finished?: boolean;
   own_title?: string | null;
@@ -68,6 +71,8 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   first?: Message;
   workspaces?: string[];
   guest_of?: GuestOf | string | null;
+  // The topmost thread it's under, for one that a subthread of that one made (server/api/views.ts, topsOf).
+  under?: string | null;
   guests?: Thread[];
   talk?: boolean;
   messages?: Message[] | number;
@@ -100,14 +105,12 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   people?: { user: string; display_name: string; role?: Role; at: string }[];
   // Yours there, when its owner put you on it.
   role?: Role;
-  // Its machine, when that takes a message only with its owner's passkey: an Editor's wait for them.
-  waits_signed?: string | null;
   // Who else sees it, on its owner's page: through the groups, pages, tasks and docs it's in.
   through?: Through[];
   // What people on other agentbooks wrote on it, and its owner's replies, oldest first: each person's card on its page
   // (server/api/people-comments.ts).
   people_said?: PersonSaid[];
-  // Theirs still held for its owner, on its row: it needs them until they send each on, reply, or take it down.
+  // Theirs still held for its owner, on its row: it needs them until they send each on or reject it.
   held_people?: { id: string; who: string; text: string; at: string }[];
   // Per-viewer unread state derived from notable thread events and read cursors.
   unread?: boolean;
@@ -241,7 +244,8 @@ export interface FPostRow {
   buttons: { label: string; value: string; primary?: boolean }[];
   picked: { value: string; label: string; at: string; who: string } | null;
   replies: boolean;
-  said: { id: string; at: string; text: string; who: string; you: boolean; poster: boolean }[];
+  // `away`: a file sent on another agentbook of the person's, which has the bytes: here there's only its name.
+  said: { id: string; at: string; text: string; files: { id: string; name: string; size: number; away?: true }[]; who: string; user: string | null; you: boolean; poster: boolean }[];
   notify: "bell" | "feed" | "quiet";
   group: string | null;
   group_name: string | null;
@@ -299,8 +303,8 @@ export interface TheirCard {
   title: string | null;
   text: string | null;
   // A thread: how it stands, its agent there, its latest messages (`convo`, the last of them `last`; `messages`, how
-  // many it has), its results, plan and pull requests, the step it's on while it works, and how many comments people
-  // put on it.
+  // many it has), its results, plan and pull requests, the step it's on while it works, how many comments people
+  // put on it, and whether you're only a Viewer there, who puts none (`view_only`).
   state?: string | null;
   finished?: boolean;
   busy?: boolean;
@@ -314,6 +318,7 @@ export interface TheirCard {
   prs?: { url: string; title: string | null; state: string | null; number: number | null; repo: string | null }[];
   step?: string | null;
   comments?: number;
+  view_only?: boolean;
   // A page: its emoji, version and a few of its widgets (an html widget's in a frame, by its id; a connector's `panel`,
   // with when its numbers came); an artifact (`kind`), how many files it has and their size.
   emoji?: string | null;
@@ -321,14 +326,13 @@ export interface TheirCard {
   widgets?: { id: string; type: string; title: string | null; width: string | null; data: unknown; code?: { sha: string; size: number }; panel?: boolean; at?: string | null; thresholds?: { warn?: number; bad?: number } | null; cut?: boolean }[];
   kind?: "artifact" | null;
   files?: { n: number; bytes: number } | null;
-  // A task: done or not, who's on it, its threads; a group: its threads, how many people and notes; a note: who's
+  // A task: done or not, who's on it, its threads; a group: its threads, how many people; a note: who's
   // on it, how many comments.
   done?: boolean;
   done_at?: string | null;
   people?: string[];
   threads?: { id: string; title: string | null; by?: string | null }[];
   members?: number;
-  notes?: number;
   started?: string | null;
   updated?: string | null;
 }
@@ -377,6 +381,7 @@ export interface ThreadQ {
   others?: Thread[];
   from?: Thread | null;
   started?: Thread[];
+  beside?: Thread[];
   thread_rows?: Thread[];
 }
 
@@ -426,6 +431,7 @@ export interface FeedCounts {
 // said (transcript.ts stepLink), which its row shows by name.
 export interface Step {
   id: string;
+  mcpApp?: import("./mcp-apps.ts").McpAppLabel;
   kind: string;
   turn?: number;
   at?: string | null;
@@ -447,6 +453,8 @@ export type RoutineRow = Pick<Routine, "id" | "kind" | "name" | "about" | "on" |
   archived: { at: string; by: By | null; page?: string; note?: string } | null;
   every: RoutineSchedule;
   when: string;
+  // Whether its runs post to the feed; null when they start no thread of their own.
+  feed?: boolean | null;
   links: RoutineLink[];
   thread: string | null;
   reach: RoutineReach | null;
@@ -521,6 +529,10 @@ export interface PageData {
   prefs?: Pick<Prefs, "theme" | "auto_archive" | "private_terminals" | "agent_thread_titles" | "invisible">;
   // Your contacts who are online now, by username (server/presence.ts).
   online?: string[];
+  // The pages and docs of other agentbooks shared with you.
+  shared?: SharedRow[];
+  // Who's asked into something of yours and hasn't answered, by what it is (group:<id>, task:<id>, page:<id>, note:<id>).
+  asked?: Record<string, AskedRow[]>;
   // Your composer's presets and when each was last used, as /api/auth/me says them.
   presets?: { list: Preset[]; used: Record<string, Iso> };
   // Your machines logged out (Disconnect, Unlink), by name: their threads stay, and your Machines, Agents and
@@ -539,10 +551,8 @@ export type AgentRow = Agent & {
   machine_off?: boolean;
   // Its machine was logged out (Disconnect, Unlink): its threads stay, and it takes nothing more.
   machine_gone?: boolean;
-  // Who its new threads start shared with, each with their role there (yours only); and on its own page its machine, when
-  // that takes messages only with your passkey, so an Editor's wait for you.
+  // Who its new threads start shared with, each with their role there (yours only).
   people?: { user: string; display_name: string; role?: Role; at: string }[];
-  waits_signed?: string | null;
   working?: number;
   ended?: number;
   finished?: number;
@@ -573,6 +583,8 @@ export type AgentRow = Agent & {
   // It works on a repo it clones where it runs (Claude Agent, Devin), not in a folder.
   repos?: boolean;
   folders?: boolean;
+  // With agentbook's channel in its app (Hermes's): whether a thread can start in the app's gateway now.
+  gateway?: boolean;
   sessions?: number;
 };
 
@@ -598,6 +610,13 @@ export function effortsOf(m: AgentModels | null | undefined, id: string | null |
   const mod = m?.list?.find((x) => x.id === id);
   const own = Array.isArray(mod?.efforts);
   return { efforts: (own ? mod.efforts : m?.efforts) || [], effort: (own ? mod.effort : m?.effort) || null };
+}
+
+// The model a thread ran on, as its agent's list has it (Claude Code says "claude-opus-5-5"; its list has "opus"), or
+// "" for one that isn't listed.
+export function listedModel(list: { id: string }[] | null | undefined, ran: string | null | undefined): string {
+  const family = String(ran || "").match(/^claude-([a-z]+)-/)?.[1];
+  return list?.find((x) => x.id === ran || x.id === family)?.id || "";
 }
 
 // A page, with whether it's yours, you follow it or may change it, and its owner's machine (a dashboard's).
@@ -640,7 +659,7 @@ export type NoteRow = Omit<Note, "text" | "comments" | "suggestions" | "people" 
 };
 
 // A group, with its threads, files and notes counted (groupSummary).
-export type GroupRow = Partial<Omit<Group, "members" | "agents">> & { agents?: AgentOnRow[] } & { id: string; members?: Partial<GroupMember>[] } & { mine?: boolean; in?: boolean; role?: Role | null; agents_most?: Role | null; posts?: number; files?: number; last_file?: GroupFile | null; notes?: number };
+export type GroupRow = Partial<Omit<Group, "members" | "agents">> & { agents?: AgentOnRow[] } & { id: string; members?: Partial<GroupMember>[] } & { mine?: boolean; in?: boolean; role?: Role | null; agents_most?: Role | null; posts?: number; files?: number; last_file?: GroupFile | null };
 
 // A task, with its owner's username, and the parts of it that are WIPs when it ships more than one.
 // `moved`: when its card last moved up the feed (task-changes.ts); `feed_archived`: it's ticked off, or you archived
@@ -666,7 +685,7 @@ export interface SharedPart {
 }
 
 // A thread still starting, with the command that waits for its machine.
-export type LaunchRow = Partial<Launch> & Pick<Launch, "id"> & { post?: string | null; waiting?: string | null; guest_of?: string | null };
+export type LaunchRow = Partial<Launch> & Pick<Launch, "id"> & { post?: string | null; waiting?: string | null; guest_of?: string | null; under?: string | null };
 
 // A machine of the person's, or one shared with them.
 // `here`: the machine agentbook-server runs on. Yours: what waits for it, and whether it signs.
@@ -850,6 +869,16 @@ export type SeesCounts = Partial<Record<"threads" | "artifacts" | "groups" | "ta
 export interface ContactsList {
   contacts: (ContactPerson & { since: string | null; following: boolean })[];
   asks: (ContactPerson & { at: string | null; yours: boolean; note: string | null })[];
+  // Your invites by email, waiting at the relay (the page's person's only).
+  emails?: EmailInvite[];
+}
+export interface EmailInvite {
+  code: string;
+  email: string;
+  at: string;
+  expires: string;
+  // The relay emailed them.
+  sent: boolean;
 }
 
 // Something new on your bell: someone put you on something, asked to be your contact, or said yes.
@@ -862,6 +891,37 @@ export interface Added {
   news?: string;
   // On Needs you too, until it's answered, opened or dismissed (server/api/views.ts addedFor).
   needs?: boolean;
+}
+// A page, a doc, a group or a task of someone on another agentbook, shared with you (server/api/people-spaces.ts): asked into
+// (`asked`) or on (`in`). `by`: whose, by their username here. `here`: their agentbook has sent a copy, and with it `updated`,
+// `emoji`, `start` (what it says it's about, or how it starts), a page's or a doc's `type`, how many `threads` a group has,
+// and whether a task is `done`, and when. `off`: when their agentbook was last heard from, while it doesn't answer and
+// there's no copy yet.
+export interface SharedRow {
+  kind: "page" | "note" | "group" | "task";
+  id: string;
+  by: string;
+  state: "asked" | "in";
+  at: string;
+  role: Role;
+  title: string;
+  here: boolean;
+  // When that copy came: one that's open is read again as a newer one does.
+  got?: string;
+  type?: "doc" | PageType;
+  updated?: string;
+  emoji?: string;
+  start?: string;
+  threads?: number;
+  done?: boolean;
+  done_at?: string;
+  off?: string;
+}
+// Someone on another agentbook asked into something of yours, as what, and when: not in it until they say yes.
+export interface AskedRow {
+  user: string;
+  role: Role;
+  at: string;
 }
 // The key a line under the bell is dismissed by (bell.dismiss, with when it happened: the same thing again later is a
 // new line).
@@ -996,7 +1056,7 @@ export function queryUrl<P extends QueryPath>(path: P, input: QueryInput<P>): st
 }
 
 // Metadata beside the sidebar's ordered records; lists are assembled by the browser from those records.
-export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble" | "machines_gone" | "online" | "presets">;
+export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble" | "machines_gone" | "online" | "shared" | "presets">;
 
 // Talks omit file_id, and messages shown through a guest identify their source thread.
 export type Message = Omit<StoredMessage, "file_id"> & { file_id?: string | null; guest?: string; agent?: string; to?: string[] };
@@ -1053,6 +1113,8 @@ export interface PersonSaid {
   text: string;
   at: string;
   passed?: string | null;
+  // When you rejected it, on your own threads.
+  rejected?: string | null;
   held?: boolean;
   to?: string;
 }

@@ -10,13 +10,14 @@ import type { AgentRef, Answer, ReadAnswer } from "../core/types.ts";
 import type { McpServerSeen } from "../../plugin/shared/types.ts";
 import { agentRef, agentsById, deviceFor, isOwner, markAll, ownerOf } from "../core/refs.ts";
 import { sharedOf, seesAgent, agentPeopleRows } from "../core/follows.ts";
-import { readOf, steer, takesUnsigned } from "../core/commands.ts";
+import { readOf, steer } from "../core/commands.ts";
 import { machineSeen } from "./views.ts";
 import { withPeek } from "./queries.ts";
 import { threadsOn } from "./routines.ts";
 import { agentFollowFor } from "./contacts.ts";
 import { SIGN_IN, isProviderRuntime } from "../../plugin/shared/runtime-providers.ts";
-import { INSTALLABLE, UPDATABLE } from "../../plugin/shared/runtimes.ts";
+import { capsOf, INSTALLABLE, UPDATABLE, CHANNELED } from "../../plugin/shared/runtimes.ts";
+import { jobStartsThreads } from "../../plugin/shared/routine-feed.ts";
 import { AGENT_CONFIGS } from "../../plugin/shared/agent-config.ts";
 import { isAvatarBird } from "../../plugin/shared/avatar-birds.ts";
 
@@ -75,6 +76,15 @@ route("POST", "/api/runtimes/update", async (req, res, { query }) => {
   if (!relay.online(D)) return fail(res, 503, `${D.name} is off. Update once it is back.`);
   await steer(req, res, D, "runtime.update", { kind: b.kind });
 });
+// agentbook put in its app there as a chat channel, or taken out (Hermes's).
+route("POST", "/api/runtimes/channel", async (req, res, { query }) => {
+  const b = await readBody<{ machine?: string; kind?: string; on?: boolean }>(req);
+  const D = deviceFor(req, query.get("machine") || b.machine);
+  if (!D) return fail(res, 403, "Only a machine's owner can change its agents.");
+  if (!(CHANNELED as string[]).includes(b.kind) || typeof b.on !== "boolean") return fail(res, 400, "That runtime takes no channel.");
+  if (!relay.online(D)) return fail(res, 503, `${D.name} is off.`);
+  await steer(req, res, D, "runtime.channel", { kind: b.kind, on: b.on });
+});
 for (const action of ["configure", "login"] as const) route("POST", `/api/runtimes/${action}`, async (req, res, { query }) => {
   const b = await readBody<Record<string, string>>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
@@ -103,7 +113,7 @@ route("POST", "/api/openclaw", async (req, res, { query }) => {
   else if (b.admin) args.admin = true;
   await steer(req, res, D, "openclaw.pair", args, { done: (r) => { const { ok: _, ...rest } = r; return rest; } });
 });
-// A machine's connection to the agents that run on their vendor's computers (Claude Agent, Devin): its key is relayed
+// A machine's connection to the agents that run on their vendor's computers (Claude Agent, Devin) or a Rivet endpoint: its key is relayed
 // to the machine and never kept here.
 route("GET", "/api/remote-agents", async (req, res, { query }) => {
   const D = deviceFor(req, query.get("machine"));
@@ -111,11 +121,11 @@ route("GET", "/api/remote-agents", async (req, res, { query }) => {
   await readOf(res, D, "read.remote", {});
 });
 route("POST", "/api/remote-agents", async (req, res, { query }) => {
-  const b = await readBody<{ machine?: string; vendor?: string; key?: string; org?: string; github_token?: string; budget?: string; disconnect?: boolean }>(req);
+  const b = await readBody<{ machine?: string; vendor?: string; key?: string; org?: string; github_token?: string; budget?: string; url?: string; actor?: string; pool?: string; disconnect?: boolean }>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
   if (!D) return fail(res, 403, "Only a machine's owner can do that.");
   const args: Record<string, unknown> = { vendor: str(b.vendor, 20) };
-  for (const k of ["key", "org", "github_token", "budget"]) if (b[k] != null && (b[k] !== "" || k === "github_token")) args[k] = str(b[k], 500);
+  for (const k of ["key", "org", "github_token", "budget", "url", "actor", "pool"]) if (b[k] != null && (b[k] !== "" || k === "github_token")) args[k] = str(b[k], 500);
   if (b.disconnect) args.disconnect = true;
   await steer(req, res, D, "remote.connect", args, { done: (r) => { const { ok: _, ...rest } = r; return rest; } });
 });
@@ -292,7 +302,7 @@ function agentDetail(ref: AgentRef, req: Viewer) {
   const files = [...st.files, ...outOfMemory(st, "files", withFiles)].filter((f) => withFiles.has(f.post) && !f.embedded && !f.pending).sort((a, b) => (b.at || "").localeCompare(a.at || "")).slice(0, 60);
   const out = mine ? { agent, files, models, hosts, skills: skillList, mcps: mcpList } : { agent, files: files.map(fileForOthers), models, hosts: [], skills: skillList.map(({ name, description, used, sessions: n }) => ({ name, description, used, sessions: n })) };
   const q = relay.qualify(D, out);
-  return { ...q, agent: { ...q.agent, machine: D.name, offline: !relay.online(D) || !!agent.offline, ...(mine ? { people: agentPeopleRows(ref.id || relay.idOf(D, local)), waits_signed: takesUnsigned(D, "post.deliver", { text: "" }) ? null : D.name } : {}) }, follow: mine ? null : agentFollowFor(req, ref.id || relay.idOf(D, local), ownerOf(D)?.id || null) };
+  return { ...q, agent: { ...q.agent, machine: D.name, offline: !relay.online(D) || !!agent.offline, ...(mine ? { people: agentPeopleRows(ref.id || relay.idOf(D, local)) } : {}) }, follow: mine ? null : agentFollowFor(req, ref.id || relay.idOf(D, local), ownerOf(D)?.id || null) };
 }
 
 // An agent's routines and their runs, for its owner only: they're how it's set up, like its folders. A run is read
@@ -315,7 +325,17 @@ route("GET", "/api/agents/:id/limits", async (req, res, { params }) => {
 route("GET", "/api/agents/:id/routines/:job", async (req, res, { params, query }) => {
   const a = routinesAgent(req, res, params.id);
   const job = str(params.job, 500);
-  if (a) await readOf(res, a.D, "read.agent_routine", { agent: a.local, job, offset: Math.max(0, Number(query.get("offset")) || 0) }, { as: (d) => ({ ...d, threads: threadsOn(threadKey(relay.idOf(a.D, a.local), job)) }) });
+  if (a) await readOf(res, a.D, "read.agent_routine", { agent: a.local, job, offset: Math.max(0, Number(query.get("offset")) || 0) }, { as: (d) => ({ ...d, threads: threadsOn(threadKey(relay.idOf(a.D, a.local), job)), feed: jobStartsThreads(a.a.kind, d?.routine) ? !a.a.feed_off?.includes(job) : null }) });
+});
+// Whether the runs of one post to the feed (routine-feed.ts), on every machine that has the agent.
+route("POST", "/api/agents/:id/routines/:job/feed", async (req, res, { params }) => {
+  const a = routinesAgent(req, res, params.id);
+  if (!a) return;
+  if (!capsOf(a.a.kind).jobThreads) return fail(res, 409, `${a.a.name}'s routines start no threads.`);
+  const { on } = await readBody<{ on?: boolean }>(req);
+  if (typeof on !== "boolean") return fail(res, 400, "on: true or false");
+  markAll(a, "agent", { t: "agent.job_feed", job: str(params.job, 500), on });
+  ok(res);
 });
 route("GET", "/api/agents/:id/routines/:job/run", async (req, res, { params, query }) => {
   const a = routinesAgent(req, res, params.id);

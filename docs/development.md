@@ -4,9 +4,15 @@
 
 agentbook is written in TypeScript that Node runs as it is. `make build` puts all of agentbook in one file, `dist/plugin/agentbook.mjs`, with nothing to install: agentbook-cli, the hooks, the MCP server, the server and the page (`node dist/plugin/agentbook.mjs webui`). Three parts: `server/` is agentbook-server (accounts, everything machines send, the integrations), `web/` is the page it serves (React, `web/app.tsx`), and `plugin/` is the Claude Code plugin with agentbook-cli (`plugin/cli/`: drivers, transcripts, the gate), the hooks, an MCP server and a skill. They share only `plugin/shared/` and talk only through the protocol in `plugin/shared/protocol.ts`.
 
+Everything made gets a unique id, a UUIDv7 (`uuidv7()` in `plugin/shared/ids.ts`), never one from its name: names repeat, change, and are the same on two people's agentbooks. A name is only for looking up what someone typed. Things made before 2026-12-22 keep the ids they had, some of them words from their title (`agentbook-soft-launch`), so links and mentions to them still work.
+
 Plans and design notes are in [design/](../design/), and mockups in [mockups/](../mockups/). See [Pipelines](pipelines.md) for workspace workflows, an example factory and the local tests.
 
 ## Run from a checkout
+
+For the [Chrome extension](chrome.md), run `npm ci` and `make extension` and load `dist/chrome` in Chrome.
+
+For [agentbook for Mac](mac.md), the menu bar app, run `make mac OPEN=1`.
 
 Run the plugin straight from your checkout, without installing it:
 
@@ -34,10 +40,15 @@ node test/changes.ts  # what a session changed: diffs, edits rebuilt from the fi
 node test/said.ts     # a comment on diff lines, and marks on a picture, as a message: what the agent reads, read back
 node test/hub.ts      # a server and a laptop's CLI: threads, messages that wait, the gate's log
 node test/rests.ts    # a Codex thread that Codex lets go of: what it asked stays on Needs you, and your answer picks it up
+node test/mcp-apps.ts # Codex MCP Apps, tool visibility and server scope. mcp-apps-ui.ts covers the sandbox, approvals and offline copies in a real browser
+node test/mcp-apps-claude.ts # Claude Code transcript, which calls show an app, folder trust and live calls with a simulated control pipe
 node test/full-access.ts # Claude Code's warning about Full access, accepted from a start or a message it refused; full-access-ui.ts (in a real browser)
 node test/gate.ts     # the gate: a fake server sends a real CLI good and bad commands
 node test/offline.ts  # a machine that's off: its threads whole, what you send it waits
 node test/main-branch.ts # a workspace's main branch kept up to date: only forward, never over a change, off when its switch is
+node test/wip-standing.ts # where each branch stands against main: 5 checks at a time, kept over a restart, a cut-off one never landed
+node test/hermes-channel.ts # agentbook as a channel of Hermes's gateway: the plugin installed, talked over and removed, with a stand-in gateway that loads it (it takes python3); hermes-channel-ui.ts (Install and the composer, in a real browser)
+node test/job-reply-ui.ts # writing on a thread that takes no messages (a Hermes job's run): the box starts a subthread, then writes to that; and under a post Hermes put on the feed, the box of the thread that posted it, in a real browser
 node test/protocol.ts # the protocol: schemas, ops sent again, each machine only its own
 node test/relay.ts    # what the server keeps of what it reads from a machine
 node test/migrate.ts  # moving in: an old data folder imported, its CLI bringing its threads
@@ -52,11 +63,16 @@ node test/storage-boundary.ts # only the storage layer (plugin/shared/storage*, 
 node test/accounts.ts # accounts: the page's person and others, signing in and out, what's gone (passwords, invites)
 node test/full-ui.ts  # an artifact in full screen, in a real browser
 node test/canvas-ui.ts # large canvases on phones, preview limits, screen links and rotation
-node test/docs-ui.ts  # a doc's tables, pictures, figures and tabs, in a real browser
+node test/docs-ui.ts  # a doc's tables, pictures, figures, comments and tabs, in a real browser
 node test/chatgpt.ts  # Import from ChatGPT, with a stand-in for Codex that has one in it; chatgpt-page.ts (a page as a doc), chatgpt-ui.ts (in a real browser)
 node test/slides.ts   # Slides: the format, one of Claude's, a PowerPoint file, and what the server keeps; slides-ui.ts (paged, presented and edited in a real browser)
 node test/sheets.ts   # Sheets: the format, one of Claude's, and what the server keeps; sheet-edits.ts (edits and undoing them) · sheet-calc.ts (formulas, and how long they take) · sheets-ui.ts and sheets-ui-edit.ts (in a real browser) · sheet-agent.ts (ab_sheet, and what an agent is told of one) · sheet-files.ts (Excel files and CSVs, in and out)
 node test/boards.ts   # Whiteboards: the format, edits, arrows, pictures and pen lines, one of Claude's and one of Open Artifacts', what the server keeps, and what agents read, write and are told; boards-ui.ts (drawn and changed by hand, in a real browser)
+node test/design-systems.ts # Design systems: the tokens, one of Claude's, following one, what the server keeps, and what agents write, read and are told; design-systems-ui.ts (New, Import, its page, comments and a phone, in a real browser)
+node test/relics.ts   # Open Relics packages: each type in from the standard's examples (test/relics/) and out again with nothing lost, and what an agent makes of one; relics-ui.ts (Import and Download, in a real browser)
+node test/onboarding-ui.ts # the setup wizard someone new gets (theme, agents, history, mode), and the card a machine added later gets, in a real browser
+node test/modes-ui.ts # the app's mode: the row that picks it, a group's and an agent's page in each, and threads beside other screens, in a real browser
+node test/task-links-ui.ts # a task's Links: a thread, a pull request, a worktree, a group and a page added, unlinked and put back, in a real browser
 node test/made-ui.ts  # a group and a Sheet you just made open at once, before the stream tells of them, in a real browser
 node test/typing-ui.ts  # two people and an agent in one doc at once, in two real browsers
 node test/doc-blocks.ts # a doc's formulas, diagrams, files, lists in cells, questions, look and instructions, in a real browser
@@ -66,10 +82,13 @@ node test/artifact-ui.ts # the Artifacts library, dashboard creation and old Pag
 node test/app-pictures.ts # the picture on an artifact's card: taken by a machine's Chrome, for its owner, in a real browser
 node test/live-block.ts # sharing and reading state in a dashboard widget or a Doc figure
 node test/frame-store.ts # localStorage in an app's frame: kept for each person and app, in their browser
+node test/routine-feed-ui.ts # whether a routine's runs post to the feed, for agentbook's, Hermes's and OpenClaw's, in a real browser
 node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automations
 node test/multiuser.ts # several people on one server: everything each can read and change of the others', machines with one name
 node test/pictures-ui.ts # the feed as pictures: one pin a post, its cover, the wall's columns, in a real browser; pins.ts (which picture, which column)
 node test/pictures.ts # pictures from the web in threads and pages: kept on the server, fetched only as named, only from the internet
+node test/email-invites.ts # invites by email: one to someone without agentbook, found as they log in, accepted with no second yes; one taken back, one declined
+node test/pending-members.ts # someone invited to a group, a page, a doc or a task: pending at once, then on it, declined or taken back, in a real browser with three agentbooks
 node test/github.ts    # GitHub as a connector: each person's pull requests read as them, their issues and reviews in Tasks
 node test/connected-apps.ts # Claude and ChatGPT connected over OAuth, with stand-ins: the address, your passkey, tokens, taking one off; app-server.ts (the program they call, alone); connected-apps-ui.ts (Settings and the page a sign-in goes to, in a real browser)
 node test/passkey-list.ts # who can change your list of passkeys: not someone with your sign-in alone; every one of them lost
@@ -80,5 +99,6 @@ node test/github-app.ts # signing in with GitHub: making the app, the Device Flo
 ## Cutting a release
 
 1. Commit the changes being released on `main`.
-2. Run `make release`. It fetches tags, runs `make typecheck` and `make test`, bumps the patch version in `plugin/.claude-plugin/plugin.json` (pass `VERSION=1.2.3` for a specific version, or `DRY_RUN=1` to check first), updates and verifies `RELEASE_NOTES.md`, commits, tags `v<version>`, pushes `main` and the tag, and publishes the GitHub Release via `gh`.
-3. To edit the release notes wording before releasing, bump `plugin/.claude-plugin/plugin.json`, run `make release-notes`, polish the new section in `RELEASE_NOTES.md` (keeping the commit links), and then run `make release`. To publish a GitHub Release for an already-pushed tag, run `make release PUBLISH=v1.2.3`.
+2. Run `make release`, in Terminal on the Mac that has the signing certificate ([agentbook for Mac](mac.md#release) is released with every version). It fetches tags, checks that this Mac can sign and notarize the app, runs `make typecheck` and `make test`, bumps the patch version in `plugin/.claude-plugin/plugin.json` (pass `VERSION=1.2.3` for a specific version, or `DRY_RUN=1` to check first), updates and verifies `RELEASE_NOTES.md`, commits, builds and notarizes the app, tags `v<version>`, pushes `main` and the tag, and publishes the GitHub Release via `gh`, with the app's DMG, update zip and appcast. If the app can't be built, nothing has been tagged or pushed: fix what it says and run `make release` again (`SKIP_TESTS=1` when the tests have passed on that commit).
+3. To edit the release notes wording before releasing, bump `plugin/.claude-plugin/plugin.json`, run `make release-notes`, polish the new section in `RELEASE_NOTES.md` (keeping the commit links), and then run `make release`. To publish a GitHub Release for an already-pushed tag, or to add the app to one that's out without it, check out the tag and run `make release PUBLISH=v1.2.3`.
+4. `SKIP_MAC=1` releases without the app, from any machine. The app looks for updates in the latest release, so Macs find none until you add it.

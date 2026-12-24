@@ -132,13 +132,22 @@ export class SearchStorage {
     return this.#db.prepare(sql);
   }
 
+  // A statement that writes. node:sqlite's run() reads back the connection's last insert rowid, and FTS5 sets that as
+  // it writes its own rows, whose rowids can pass 2^53 (with Node 26's SQLite, even in a new index of three docs). As a
+  // number, the run then throws after its write is done, and the transaction around it rolls back: a BigInt can't.
+  #w(sql: string) {
+    const s = this.#db.prepare(sql);
+    s.setReadBigInts(true);
+    return s;
+  }
+
   cursor(scope: string): { seq: number; built: boolean } | null {
     const r = this.#q("select seq, built from cursors where scope = ?").get(scope) as { seq: number; built: number } | undefined;
     return r ? { seq: r.seq, built: r.built === 1 } : null;
   }
 
   setCursor(scope: string, seq: number, built: boolean): void {
-    this.#q("insert into cursors (scope, seq, built) values (?, ?, ?) on conflict (scope) do update set seq = excluded.seq, built = excluded.built").run(scope, seq, built ? 1 : 0);
+    this.#w("insert into cursors (scope, seq, built) values (?, ?, ?) on conflict (scope) do update set seq = excluded.seq, built = excluded.built").run(scope, seq, built ? 1 : 0);
   }
 
   scopes(): string[] {
@@ -149,11 +158,11 @@ export class SearchStorage {
     if (!entries.length && !deletes.length) return;
     transaction(this.#db, () => {
       const find = this.#q("select id from docs where scope = ? and kind = ? and parent = ? and item = ?");
-      const delBody = this.#q("delete from body where rowid = ?");
-      const delDoc = this.#q("delete from docs where id = ?");
-      const insDoc = this.#q("insert into docs (scope, kind, parent, item, local_post, local_id, at, role) values (?, ?, ?, ?, ?, ?, ?, ?)");
-      const updDoc = this.#q("update docs set local_post = ?, local_id = ?, at = ?, role = ? where id = ?");
-      const insBody = this.#q("insert into body (rowid, text) values (?, ?)");
+      const delBody = this.#w("delete from body where rowid = ?");
+      const delDoc = this.#w("delete from docs where id = ?");
+      const insDoc = this.#w("insert into docs (scope, kind, parent, item, local_post, local_id, at, role) values (?, ?, ?, ?, ?, ?, ?, ?)");
+      const updDoc = this.#w("update docs set local_post = ?, local_id = ?, at = ?, role = ? where id = ?");
+      const insBody = this.#w("insert into body (rowid, text) values (?, ?)");
 
       for (const d of deletes) {
         const existing = find.get(d.scope, d.kind, d.parent, d.item) as { id: number } | undefined;
@@ -186,16 +195,16 @@ export class SearchStorage {
 
   deleteParent(parent: string): void {
     transaction(this.#db, () => {
-      this.#q("delete from body where rowid in (select id from docs where parent = ?)").run(parent);
-      this.#q("delete from docs where parent = ?").run(parent);
+      this.#w("delete from body where rowid in (select id from docs where parent = ?)").run(parent);
+      this.#w("delete from docs where parent = ?").run(parent);
     });
   }
 
   deleteScope(scope: string): void {
     transaction(this.#db, () => {
-      this.#q("delete from body where rowid in (select id from docs where scope = ?)").run(scope);
-      this.#q("delete from docs where scope = ?").run(scope);
-      this.#q("delete from cursors where scope = ?").run(scope);
+      this.#w("delete from body where rowid in (select id from docs where scope = ?)").run(scope);
+      this.#w("delete from docs where scope = ?").run(scope);
+      this.#w("delete from cursors where scope = ?").run(scope);
     });
   }
 
@@ -241,8 +250,8 @@ export class SearchStorage {
   snippet(text: string, fts: string): string | null {
     if (!text || !fts) return null;
     try {
-      this.#q("delete from temp.snip").run();
-      this.#q("insert into temp.snip (rowid, text) values (1, ?)").run(text.slice(0, TEXT_MAX));
+      this.#w("delete from temp.snip").run();
+      this.#w("insert into temp.snip (rowid, text) values (1, ?)").run(text.slice(0, TEXT_MAX));
       const row = this.#q(`select snippet(snip, 0, '', '', ' … ', ${SNIPPET_TOKENS}) s from temp.snip where snip match ?`).get(fts) as { s: string | null } | undefined;
       const out = row?.s?.trim();
       return out || null;

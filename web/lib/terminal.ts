@@ -14,6 +14,7 @@
 
 import "@xterm/xterm/css/xterm.css";
 import { post } from "./api.ts";
+import { openOn } from "./route.ts";
 import { getApp } from "./store.ts";
 import { effectiveTheme, onThemeChange } from "./theme.ts";
 import { createTyping } from "./typing.ts";
@@ -212,7 +213,7 @@ function show(o: Partial<DockView> | null) {
 // The thread whose page is up, where its terminal shows: its page, or the Workbench with it open.
 const here = (): string | null => {
   const r = getApp().route;
-  return r.name === "session" ? r.id : r.name === "feed" ? r.open || null : null;
+  return r.name === "session" ? r.id : openOn(r) || null;
 };
 for (const ev of ["resize", "scroll"]) window.visualViewport?.addEventListener(ev, fillWindow);
 

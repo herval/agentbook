@@ -4,7 +4,7 @@
 
 import { ftsQuery, ftsTerm, plainSnippet, typoBudget } from "../plugin/shared/search.ts";
 import { talkTitle } from "../plugin/shared/talks.ts";
-import type { Group, GroupNote, Message, Note, Page, Session, State, Talk, Task, Widget } from "../plugin/shared/types.ts";
+import type { Group, Message, Note, Page, Session, State, Talk, Task, Widget } from "../plugin/shared/types.ts";
 import type { Device, Relay } from "./relay.ts";
 import { SearchStorage } from "./storage/search.ts";
 import type { SearchDocRow, SearchEntry, SearchKind } from "./storage/search.ts";
@@ -131,7 +131,6 @@ export function scoreHit(rank: number, best: number, at: number, now: number): n
 
 type DirtyKey =
   | { scope: "server"; kind: "note" | "page" | "task" | "group" | "talk"; id: string }
-  | { scope: "server"; kind: "group_note"; group: string; id: string }
   | { scope: string; kind: "session"; device: string; local: string }
   | { scope: string; kind: "message"; device: string; localPost: string; localId: string };
 
@@ -210,13 +209,7 @@ export function createSearch({ file, relay, state, log = () => {} }: SearchOptio
     if (kind === "group") {
       const g = state.groups[id];
       if (!g) return { upserts: [], deleteParent: `group:${id}` };
-      const upserts: SearchEntry[] = [{ scope: "server", kind: "group", parent: `group:${g.id}`, item: "", at: msOf(g.updated || g.created), text: groupIndexText(g) }];
-      for (const gn of state.group_notes || []) {
-        if (gn.group === g.id && gn.text) {
-          upserts.push({ scope: "server", kind: "group", parent: `group:${g.id}`, item: gn.id, at: msOf(gn.at || g.updated), text: gn.text });
-        }
-      }
-      return { upserts };
+      return { upserts: [{ scope: "server", kind: "group", parent: `group:${g.id}`, item: "", at: msOf(g.updated || g.created), text: groupIndexText(g) }] };
     }
     const tk = state.talks[id];
     if (!tk) return { upserts: [], deleteParent: `thread:${id}` };
@@ -274,13 +267,6 @@ export function createSearch({ file, relay, state, log = () => {} }: SearchOptio
     heard.clear();
 
     for (const d of batch) {
-      if (d.kind === "group_note") {
-        touchedScopes.add("server");
-        const gn = (state.group_notes || []).find((x: GroupNote) => x.id === d.id);
-        if (gn?.text) upserts.push({ scope: "server", kind: "group", parent: `group:${gn.group}`, item: gn.id, at: msOf(gn.at), text: gn.text });
-        else deletes.push({ scope: "server", kind: "group", parent: `group:${d.group}`, item: d.id });
-        continue;
-      }
       if (d.kind === "session") {
         const D = relay.devices.get(d.device);
         if (!D) continue;
@@ -329,14 +315,7 @@ export function createSearch({ file, relay, state, log = () => {} }: SearchOptio
     if (t.startsWith("note.")) mark("note", op.nid ?? op.id);
     else if (t.startsWith("page.") && t !== "page.post" && t !== "page.told") mark("page", op.pid ?? op.id);
     else if (t.startsWith("task.")) mark("task", op.tid ?? op.id);
-    else if (t === "group.note" || t === "group.note.remove") {
-      const g = typeof op.gid === "string" ? op.gid : "";
-      const id = typeof op.nid === "string" ? op.nid : "";
-      if (g && id) {
-        dirty.set(`server:group_note:${id}`, { scope: "server", kind: "group_note", group: g, id });
-        scheduleFlush();
-      } else if (g) mark("group", g);
-    } else if (t.startsWith("group.") && t !== "group.seen" && t !== "group.news" && t !== "group.post") mark("group", op.gid ?? op.id);
+    else if (t.startsWith("group.") && t !== "group.seen" && t !== "group.news" && t !== "group.post") mark("group", op.gid ?? op.id);
     else if (t.startsWith("talk.")) mark("talk", op.tid ?? op.id);
   }
 
@@ -578,10 +557,7 @@ export function createSearch({ file, relay, state, log = () => {} }: SearchOptio
       }
       if (row.kind === "group") {
         const g = state.groups[row.parent.slice(6)];
-        if (!g) return null;
-        if (!row.item) return groupIndexText(g);
-        const gn = (state.group_notes || []).find((x) => x.id === row.item && x.group === g.id);
-        return gn?.text ?? null;
+        return g && !row.item ? groupIndexText(g) : null;
       }
       if (row.kind === "thread" || row.kind === "msg") {
         const tk = state.talks[row.parent.slice(7)];
@@ -610,16 +586,18 @@ export function createSearch({ file, relay, state, log = () => {} }: SearchOptio
     {
       kinds,
       limit = 15,
+      fts = ftsQuery(q),
       allow,
       archived,
     }: {
       kinds?: SearchKind[];
       limit?: number;
+      // An FTS5 query in place of the words' own.
+      fts?: string | null;
       allow: (row: SearchDocRow) => boolean;
       archived?: (row: SearchDocRow) => boolean;
     },
   ): { fts: string; indexing: boolean; hits: SearchCandidate[] } {
-    const fts = ftsQuery(q);
     if (!fts) return { fts: "", indexing: isIndexing(), hits: [] };
     catchUp();
 

@@ -2,6 +2,8 @@
 // addresses, so a reload, a link someone sends or Back opens the same screen. Old addresses still open what they did.
 import { parseContentHash } from "../../plugin/shared/links.ts";
 import { pipelineLink, type PipelinePage } from "../../plugin/shared/pipelines.ts";
+import { appMode, opensHere } from "./app-mode.ts";
+import { isTalkId } from "./format.ts";
 import { arrive, stepsOut } from "./scroll.ts";
 import { getApp, useApp, setApp } from "./store.ts";
 import type { Route, Scope } from "./types.ts";
@@ -48,11 +50,12 @@ export function parseRoute(hash: string = location.hash): Route {
   // ?changes=<turn>: open on what that turn changed (a "Changed 3 files" line links there). ?ask=<question>: on
   // that question, in its conversation (Needs you's Answer links there). ?messages=all: at its whole conversation
   // (the feed's View all links there).
+  // ?page=1: on its own page in every mode (threadPageHref). ?tab=<subthread>: with that one's tab open.
   // A subthread that isn't a thread of its own (a subagent, a command it left running), under its parent.
   if ((m = h.match(/^\/threads\/([^/?]+)\/sub\/([^?]+)/))) return { name: "sub", id: m[1], sub: m[2] };
   if ((m = h.match(/^\/(?:threads|posts|sessions)\/([^?]+)(?:\?(.*))?$/))) {
     const q = new URLSearchParams(m[2] || "");
-    return { name: "session", id: m[1], changes: q.get("changes"), at: q.get("at"), ask: q.get("ask"), msg: q.get("msg"), file: q.get("file"), convo: q.get("messages") === "all" };
+    return { name: "session", id: m[1], changes: q.get("changes"), at: q.get("at"), ask: q.get("ask"), msg: q.get("msg"), file: q.get("file"), convo: q.get("messages") === "all", own: q.get("page") === "1", tab: q.get("tab") };
   }
   // The Feed, Tasks and Worktrees say what the filter bar narrows them to: ?agent=<ids>&workspace=<ids>&page=<ids>, and
   // &status=<status> (and on the Feed, &sort=<sort>, and &open=<thread> for the one open in the Workbench,
@@ -75,7 +78,9 @@ export function parseRoute(hash: string = location.hash): Route {
   if ((m = h.match(/^\/agents\/([^/]+)\/routines\/(.+)$/))) return { name: "routine", id: m[1], job: m[2] };
   // An agent's profile on one of its tabs (#/agents/<id>/worktrees), its threads at #/agents/<id>; its Worktrees
   // narrowed to one workspace with ?workspace=<id>.
-  if ((m = h.match(/^\/agents\/([^/?]+)(?:\/([^/?]+))?/))) return { name: "agent", id: m[1], tab: AGENT_TABS.includes(m[2]) ? m[2] : "threads", workspace: new URLSearchParams(qs).get("workspace") || null };
+  // An agent's threads, a workspace's and a group's say which one is open there, as the Feed does: ?open=<thread>.
+  const opened = new URLSearchParams(qs).get("open");
+  if ((m = h.match(/^\/agents\/([^/?]+)(?:\/([^/?]+))?/))) return { name: "agent", id: m[1], tab: AGENT_TABS.includes(m[2]) ? m[2] : "threads", workspace: new URLSearchParams(qs).get("workspace") || null, open: opened };
   // One thing of someone's elsewhere, as their agentbook sent it (#/people/<them>/things/<its id>).
   if ((m = h.match(/^\/people\/([^/?]+)\/things\/([^?]+)/))) return { name: "person", id: m[1], tab: "threads", thing: decodeURIComponent(m[2]) };
   if ((m = h.match(/^\/people\/([^/?]+)(?:\/(about|agents|pages|sees|contacts|routines|pipelines|workspaces|machines|settings))?(?:\/(agents|cloud-agents|passkeys|connected-apps|connectors|vault|pipelines))?/))) {
@@ -104,17 +109,17 @@ export function parseRoute(hash: string = location.hash): Route {
     return { name: "workspace", id: m[1], tab: "pipelines", ...pipelineParams(new URLSearchParams(qs)) };
   }
   // Its Worktrees tab was its WIP tab (#/workspaces/<id>/wip).
-  if ((m = h.match(/^\/workspaces\/([^/?]+)(?:\/(wip|worktrees))?\/?$/))) return { name: "workspace", id: m[1], tab: m[2] ? "worktrees" : "threads", old: m[2] === "wip" };
+  if ((m = h.match(/^\/workspaces\/([^/?]+)(?:\/(wip|worktrees|about))?\/?(?:\?.*)?$/))) return { name: "workspace", id: m[1], tab: m[2] === "about" ? "about" : m[2] ? "worktrees" : "threads", old: m[2] === "wip", open: opened };
   if (/^\/groups\/?$/.test(h)) return { name: "groups" };
   // A group's tab; on Files, the file or folder that's open (`arg`), and a version of it (?v=).
   // A group's threads were in a bar beside it, as a page's are: a link to one opens the thread, to the bar the group.
   if ((m = h.match(/^\/groups\/([^/]+)\/threads(?:\/([^/?]+))?\/?$/))) return m[2] && !m[2].startsWith("launch:") ? { name: "session", id: m[2] } : { name: "group", id: m[1], tab: "group", arg: "", v: null };
-  if ((m = h.match(/^\/groups\/([^/?]+)(?:\/(files|members|brief))?(?:\/([^?]*))?(?:\?v=(\d+))?\/?$/))) return { name: "group", id: m[1], tab: m[2] || "group", arg: (m[3] || "").replace(/\/$/, ""), v: m[4] || null };
+  if ((m = h.match(/^\/groups\/([^/?]+)(?:\/(files|members|brief|about))?(?:\/([^?]*))?(?:\?(?:v=(\d+)|open=.*))?\/?$/))) return { name: "group", id: m[1], tab: m[2] || "group", arg: (m[3] || "").replace(/\/$/, ""), v: m[4] || null, open: opened };
   // Artifacts, at a type and narrowed: #/artifacts?type=doc&show=archived. Notes, Pages and Dashboards were lists of
-  // their own: their addresses open it at their type.
+  // their own: their addresses open it at their type. A page's type was "app" (?type=app).
   if (/^\/artifacts\/?(?:\?.*)?$/.test(h)) {
     const q = new URLSearchParams(qs);
-    return { name: "artifacts", type: q.get("type") === "page" ? "dashboard" : q.get("type") || "", show: q.get("show") || "all" };
+    return { name: "artifacts", type: q.get("type") === "app" ? "page" : q.get("type") || "", show: q.get("show") || "all" };
   }
   if ((m = h.match(/^\/(notes|pages|dashboards)\/?$/))) return { name: "artifacts", type: { notes: "doc", pages: "dashboard", dashboards: "dashboard" }[m[1]], show: "all" };
   // ?full=1, on a doc or a page: in full screen (lib/full.ts).
@@ -149,6 +154,8 @@ export function parseRoute(hash: string = location.hash): Route {
 // Addresses of things.
 const enc = encodeURIComponent;
 export const threadHref = (id: string, q = "") => `#/threads/${enc(id)}${q ? `?${q}` : ""}`;
+// A thread on its own page, in the modes that would open it beside the list or over the board too.
+export const threadPageHref = (id: string, tab = "") => threadHref(id, `page=1${tab ? `&tab=${enc(tab)}` : ""}`);
 export const agentHref = (id: string | null, tab = "threads") => `#/agents/${enc(id ?? "~private")}${tab === "threads" ? "" : `/${tab}`}`;
 export const personHref = (username: string, tab = "") => `#/people/${enc(username)}${tab ? `/${tab}` : ""}`;
 export const pipelinesHref = (page: PipelinePage = {}) => pipelineLink(getApp().me.username, page);
@@ -185,31 +192,58 @@ export function goBack(href = "#/") {
   if (stepsOut()) history.go(-stepsOut());
   else go(href);
 }
-// While the Workbench, the chat or the board shows (views/feed/Workbench.tsx, Chat.tsx and Board.tsx say so), a thread's address opens the thread in it, from ⌘K,
-// the bell or a link alike: the address becomes the Feed's with &open=<thread>. Not one that asks for its page
-// (toPage, its ↗), a turn's changes, a file or a step of it, which only its page shows.
-let inWorkbench = false;
-export const threadsOpenInWorkbench = (on: boolean) => void (inWorkbench = on);
-let toPageNext = false;
-export const toPage = () => void (toPageNext = true);
+// The pages that show threads in the app's mode: the Feed, and a group's, a workspace's and an agent's threads.
+export const showsThreads = (r: Route | null | undefined): boolean => !!r && (r.name === "feed" || (r.name === "group" && (r.tab || "group") === "group") || ((r.name === "workspace" || r.name === "agent") && (r.tab || "threads") === "threads"));
+// The thread open on such a page: its id, launch:<id> while it starts, new, or "".
+export const openOn = (r: Route | null | undefined): string => (showsThreads(r) && r.open) || "";
+// Such a page's address with a thread open on it, or none; from any other screen, the Feed's.
+export function openHref(r: Route | null | undefined, open = ""): string {
+  if (!showsThreads(r)) return scopeHref("feed", NO_SCOPE, null, null, open || null);
+  if (r.name === "feed") return scopeHref("feed", r.scope || NO_SCOPE, r.status ?? null, r.sort ?? null, open || null);
+  const at = r.name === "group" ? groupHref(r.id) : r.name === "workspace" ? workspaceHref(r.id) : agentHref(r.id);
+  return open ? `${at}?open=${enc(open)}` : at;
+}
+// The Workbench opens a thread by itself when you haven't: which one, in the entry's state.
+export const BY_ITSELF = "abOpened";
+export const openedByItself = (id: string) => !!id && (history.state as Record<string, unknown> | null)?.[BY_ITSELF] === id;
+
+// The address the app's mode has for this one, or null when it's the same. In the Workbench, the Chat and the Board a
+// thread's address, from ⌘K, the bell or any link, is the page you're on with &open=<thread>, or the Feed's: not one
+// that asks for its page (?page=1), a turn's changes, a file, a step or a message of it, which only its page goes to,
+// nor one with several agents outside the Chat, which has no other there. On a thread's page its own links stay there. In the other modes &open=<thread>
+// is its page.
+function inMode(route: Route, was: Route | null): string | null {
+  if (opensHere(appMode())) {
+    const stays = route.own || route.changes || route.file || route.at || route.msg || (isTalkId(route.id) && appMode() !== "chat") || (was?.name === "session" && was.id === route.id);
+    return route.name === "session" && route.id && !stays ? openHref(was, route.id) : null;
+  }
+  const open = openOn(route);
+  return !open ? null : open === "new" || open.startsWith("launch:") || openedByItself(open) ? openHref(route) : threadHref(open);
+}
+function arriveAt(was: Route | null) {
+  let route = parseRoute();
+  const href = inMode(route, was);
+  if (href) {
+    history.replaceState(history.state, "", href);
+    route = parseRoute();
+  }
+  return route;
+}
+// The page opened on this address.
+export const openedAt = () => setApp({ route: arriveAt(null) });
 
 // The address changed (a link, Back, go()): the route follows it, and the window goes where its screen was or to its
 // top (scroll.ts).
 export function followHash() {
-  let route = parseRoute();
   const was = getApp().route;
-  if (inWorkbench && !toPageNext && route.name === "session" && route.id && !route.changes && !route.file && !route.at && was?.name === "feed") {
-    history.replaceState(history.state, "", scopeHref("feed", was.scope || NO_SCOPE, was.status ?? null, was.sort ?? null, route.id));
-    route = parseRoute();
-  }
-  toPageNext = false;
+  const route = arriveAt(was);
   arrive(!!was && viewKey(was) === viewKey(route));
   setApp({ route });
 }
 // The address changes without a new screen or a step Back can undo: the route follows it. The entry keeps its state,
-// where scroll.ts keeps its place.
-export function replaceHash(href: string) {
-  history.replaceState(history.state, "", href);
+// where scroll.ts keeps its place (`mark`: and this).
+export function replaceHash(href: string, mark: Record<string, unknown> = {}) {
+  history.replaceState({ ...(history.state || {}), ...mark }, "", href);
   followHash();
 }
 // A step Back can undo, as go() is, but with the route there at once: for what changes the address and something kept in

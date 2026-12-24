@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort, spawnTied } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
+import { pageCalled } from "./harness-ids.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -420,10 +421,40 @@ const editionOn = (t: typeof desktop, theme: string) => t.js<boolean>(`(async ()
 })()`);
 check(await desktop.js(`document.querySelector('#set-appearance .theme-tiles button[aria-pressed=true]')?.value === "cutout"`), "Appearance shows Cutout before any theme has been saved");
 check(await desktop.js(`Array.from(document.querySelectorAll('#set-appearance .theme-tiles button'), b => b.value).join() === "getaway,cutout,slip,courier,longhand,original"`), "Appearance offers exactly six themes");
-await desktop.click('#set-appearance .theme-tiles button[value="getaway"]');
-check(await editionOn(iphone, "getaway"), "an open phone page hears the desktop's new theme");
+// Feed cards, a dialog rendered outside the feed, and Settings should all change on the same pick.
+await iphone.load(`${BASE}/#/`);
+await iphone.click(".top .search-btn");
+const surface = (selector: string) => `(() => {
+  const box = document.querySelector('${selector}');
+  if (!box) return null;
+  const css = getComputedStyle(box);
+  return [css.borderTopRightRadius, css.backgroundColor].join('/');
+})()`;
+const looks = new Set<string>();
+for (const theme of ["cutout", "slip", "courier", "longhand", "getaway"]) {
+  await desktop.click(`#set-appearance .theme-tiles button[value="${theme}"]`);
+  const changed = await editionOn(iphone, theme);
+  const post = await iphone.js<string>(surface(".feed .card.post:not(.post--ask)"));
+  const dialog = await iphone.js<string>(surface("dialog.goto[open]"));
+  const settings = await desktop.js<string>(surface("#set-appearance"));
+  const heading = await iphone.js<string>(`getComputedStyle(document.querySelector('.feed .post-title')).fontFamily`);
+  const title = await desktop.js<string>(`getComputedStyle(document.querySelector('#set-appearance h3')).fontFamily`);
+  check(changed && !!post && post === settings && dialog === settings && heading === title && !looks.has(post), `${theme} follows the account across the mobile feed, open search and desktop settings (${post}, ${dialog}, ${settings})`);
+  looks.add(post);
+}
 await iphone.load(`${BASE}/#/people/demo/settings`);
 check(await editionOn(iphone, "getaway") && await iphone.js(`document.querySelector('link[rel="icon"]').href.endsWith('/themes/tabs/getaway.svg')`), "the theme and tab icon survive a reload");
+check(await iphone.js(`(async () => {
+  const root = document.documentElement;
+  root.style.fontSize = '175%';
+  await document.fonts.ready;
+  await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const tab = document.querySelector('.tabs a.is-on');
+  const link = tab.getBoundingClientRect(), strip = tab.parentElement.getBoundingClientRect();
+  const fits = root.scrollWidth <= innerWidth && link.left >= strip.left - 1 && link.right <= strip.right + 1;
+  root.style.fontSize = '';
+  return fits;
+})()`), "the phone's selected tab and actions stay in view after the text grows");
 await iphone.click('#set-appearance .theme-tiles button[value="original"]');
 check(await editionOn(desktop, "original") && await desktop.js(`document.querySelector('link[rel="icon"]').href.endsWith('/favicon.ico')`), "Original on the phone restores the desktop's duck icon");
 await desktop.load(`${BASE}/#/people/demo/settings`);
@@ -435,6 +466,31 @@ check(await desktop.js(`(async () => { for (let i = 0; i < 50; i++) { const row 
 check(await desktop.js(`(async () => { for (let i = 0; i < 30; i++) { if (document.querySelector('.edition-grid button[aria-pressed=true]')?.value === 'original') return true; await new Promise(r => setTimeout(r, 100)); } return false; })()`), "and opens the gallery on the theme you have");
 await desktop.click('.edition-grid button[value="cutout"]');
 check(await editionOn(iphone, "cutout") && await cutoutOn(iphone), "choosing Cutout there switches the other tab back too");
+// Search is in the middle of the bar, at any width, and the Workbench's filters fit beside it.
+const barView = await desktop.js<string | null>(`localStorage.getItem('agentbook.feedView')`);
+for (const view of ["cards", "workbench"]) {
+  await desktop.js(`localStorage.setItem('agentbook.feedView', '${view}')`);
+  await desktop.load(`${BASE}/#/`);
+  await desktop.js(`(async () => { for (let i = 0; i < 100 && !document.querySelector('${view === "workbench" ? ".top-mid .fb-opt" : ".feed .post"}'); i++) await new Promise((r) => setTimeout(r, 100)); })()`);
+  for (const width of [862, 1100, 1280, 1440]) {
+    await desktop.cdp("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(150);
+    const bar = await desktop.js<{ off: number; clear: boolean; names: number; wide: boolean }>(`(() => {
+      const at = (el) => el.getBoundingClientRect(), search = at(document.querySelector('.top .search'));
+      const right = [...document.querySelectorAll('.top-right button, .top-right a')].map(at).filter((r) => r.width);
+      const you = Math.min(...[...document.querySelectorAll('.top-right :is(button, a):not(.top-mid *)')].map(at).filter((r) => r.width).map((r) => r.left));
+      return {
+        off: Math.round(Math.abs((search.left + search.right) / 2 - document.documentElement.clientWidth / 2)),
+        clear: at(document.querySelector('.top .wordmark')).right <= search.left && right.length > 0 && right.every((r) => r.left >= search.right && r.right <= innerWidth) && [...document.querySelectorAll('.top-mid button')].map(at).every((r) => r.right <= you + 1),
+        names: [...document.querySelectorAll('.top-mid .fb-opt > span')].filter((el) => at(el).width).length,
+        wide: document.documentElement.scrollWidth > innerWidth,
+      };
+    })()`);
+    check(bar.off <= 1 && bar.clear && !bar.wide && (view === "cards" || width < 1280 || bar.names === (width < 1440 ? 5 : 6)), `at ${width}px, ${view}: search is in the middle of the bar, clear of what's on both sides (${JSON.stringify(bar)})`);
+  }
+}
+await desktop.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+await desktop.js(barView == null ? `localStorage.removeItem('agentbook.feedView')` : `localStorage.setItem('agentbook.feedView', ${JSON.stringify(barView)})`);
 
 /* ---------- the screens ---------- */
 
@@ -777,7 +833,8 @@ check(!replyOverflow.length && await iphone.js<boolean>(`!!document.querySelecto
 const boxRoom = (t: typeof desktop) => t.js<{ words: number; box: number; under: boolean }>(`(() => { const r = (q) => document.querySelector('${RF} ' + q).getBoundingClientRect(); const w = r('.text-box [contenteditable]'), b = r('.q-split'); return { words: Math.round(w.width), box: Math.round(r('.text-box').width), under: b.top >= w.bottom }; })()`);
 const onPhone = await boxRoom(iphone);
 const onDesktop = await boxRoom(desktop);
-await desktop.open(`#/pages/reliability-platform/threads/${QUAIL}`);
+const RELIABILITY = await desktop.js<string>(pageCalled("Reliability: platform"));
+await desktop.open(`#/pages/${RELIABILITY}/threads/${QUAIL}`);
 const inBar = await boxRoom(desktop);
 await desktop.open(`#/threads/${QUAIL}?messages=all`);
 check([inBar, onPhone].every((x) => x.under && x.words > x.box - 12) && !onDesktop.under, `the send buttons sit under the words in a page's threads bar and on a phone, and beside them on a thread's page (${JSON.stringify({ inBar, onPhone, onDesktop })})`);
@@ -851,7 +908,7 @@ await desktop.click("[data-pr-link]");
 await sleep(250);
 const prsLink = await desktop.js<boolean>(`(() => { const f = document.querySelector('[data-pr-link-form]'); return !!f && !f.closest('.sess-side') && f.contains(document.activeElement); })()`);
 const prsOpen = await prsAt();
-check(prsFirst === "1 whole main, Pull requests1, true, 0" && prsFolded === "no cards, Pull requests1, false, 0" && prsOpen === prsFirst && prsLink, `its pull requests are a section of the main column, not among its Results or in About, folded to its heading, and linking one opens its form there (${prsFirst}; ${prsFolded}; ${prsOpen}; ${prsLink})`);
+check(prsFirst === "1 whole main, Pull request #16613, true, 0" && prsFolded === "no cards, Pull request #16613, false, 0" && prsOpen === prsFirst && prsLink, `the main column folds a single pull request to its number and reopens for linking (${prsFirst}; ${prsFolded}; ${prsOpen}; ${prsLink})`);
 // On a phone the button is in the side column's drawer, which gives way to the form.
 await iphone.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
 await iphone.click('[aria-label="Side column"]');
@@ -861,6 +918,124 @@ await iphone.click("[data-pr-link]");
 await sleep(400);
 const linkSeen = await iphone.js<boolean>(`(() => { const i = document.querySelector('[data-pr-link-form] input'); const r = i?.getBoundingClientRect(); return !!r && document.elementFromPoint(r.left + 20, r.top + r.height / 2) === i; })()`);
 check(linkDrawer && linkSeen && !(await iphone.js<boolean>(`document.body.classList.contains('drawer-right')`)), `on a phone, Link a pull request closes the side column and shows its form (open: ${linkDrawer}; form in view: ${linkSeen})`);
+
+// A live theme switch on a narrow thread with a long branch, failed checks and a pinned action.
+// Keep the form open while the other tab changes the theme. Original retains the separate heading.
+await desktop.load(`${BASE}/#/people/demo/settings`);
+for (const theme of ["slip", "longhand", "getaway", "courier", "original", "cutout"]) {
+  await desktop.click(`#set-appearance .theme-tiles button[value="${theme}"]`);
+  const changed = await editionOn(iphone, theme);
+  const thread = await iphone.js<{ label: string; branch: string; fits: boolean; form: boolean }>(`(() => {
+    const card = document.querySelector('.thread-page [data-key=prs]');
+    const branch = card?.querySelector('.prl-branch .pr-gh');
+    return {
+      label: card?.querySelector('[data-sec=prs]')?.textContent,
+      branch: branch?.href?.endsWith('/pull/16613') ? branch.textContent : '',
+      fits: document.documentElement.scrollWidth <= innerWidth,
+      form: !!card?.querySelector('[data-pr-link-form] input'),
+    };
+  })()`);
+  const single = theme === "original" ? thread.label === "Pull requests1" && !thread.branch : thread.label === "Pull request #16613" && thread.branch.includes("daring-swan → prod");
+  check(changed && single && thread.fits && thread.form, `${theme} keeps the PR, its actions and the open link form on screen (${JSON.stringify(thread)})`);
+}
+
+// On the Worktrees page, a pull request's #number goes to GitHub and the rest of its row to its page, as a list and as
+// a timeline, on both screens. Who's on it and when keep their tooltips, and a click on one goes to its page too.
+for (const t of [desktop, iphone])
+  for (const [view, row] of [["list", ".wl-row"], ["timeline", ".tl-card"]] as const) {
+    await t.js(`localStorage.setItem('agentbook.worktreesView', '${view}')`);
+    await t.load(`${BASE}/#/worktrees`);
+    const at = await t.js<{ n: number; plain: number; bad: string[]; tips: number }>(`(() => {
+      const bad = [];
+      let tips = 0;
+      const rows = [...document.querySelectorAll('.wips ${row}.wt-two')];
+      const on = (x, y) => document.elementFromPoint(x, y);
+      const mid = (el) => { const r = el.getBoundingClientRect(); return on(r.x + r.width / 2, r.y + r.height / 2); };
+      for (const r of rows) {
+        r.scrollIntoView({ block: 'center' });
+        const gh = r.querySelector('.pr-gh'), go = r.querySelector('.wt-go'), b = r.getBoundingClientRect();
+        const n = gh.textContent.trim();
+        if (mid(gh)?.closest('a') !== gh || !gh.href.endsWith('/pull/' + n.slice(1)) || gh.target !== '_blank') bad.push(n + ' to GitHub');
+        if (!go.getAttribute('href').startsWith('#/') || [on(b.left + 5, b.top + 5), on(b.right - 5, b.bottom - 5), mid(go)].some((el) => el?.closest('a') !== go)) bad.push(n + ' to its page');
+        for (const tip of r.querySelectorAll('time, .wl-who')) if (++tips && mid(tip)?.closest('[title]') !== tip) bad.push(n + ' ' + (tip.className || 'time') + ' tooltip');
+      }
+      return { n: rows.length, plain: document.querySelectorAll('.wips a${row}').length, bad, tips };
+    })()`);
+    const to = await t.js<string>(`document.querySelector('.wips ${row}.wt-two:has(time) .wt-go')?.getAttribute('href')`);
+    await t.click(`.wips ${row}.wt-two time`);
+    const went = await t.js<string>(`location.hash`);
+    check(at.n > 0 && at.plain > 0 && at.tips > 0 && !at.bad.length && went === to, `${t.kind}, ${view}: a pull request's number on the Worktrees page opens GitHub, and the rest of it its page (${JSON.stringify({ ...at, to, went })})`);
+  }
+for (const t of [desktop, iphone]) await t.js(`localStorage.removeItem('agentbook.worktreesView')`);
+
+// Highlighted spans must leave the source text intact and pass clicks through to the line.
+await iphone.load(`${BASE}/#/threads/petrel-0000-4000-8000-demo-petrel`);
+const wasFolded = await iphone.click('[data-sec="changes"][aria-expanded="false"]');
+await iphone.click('[data-chg-file="plugin/ui/app.js"]');
+const token = '.chg-body .dv-add .dv-call';
+for (let i = 0; i < 40 && !(await iphone.js(`!!document.querySelector('${token}')`)); i++) await sleep(100);
+const source = await iphone.js<string>(`document.querySelector('${token}')?.closest('td').textContent`);
+await iphone.click(token);
+const commenting = await iphone.js<boolean>(`!!document.querySelector('.chg-body .dv-add.is-sel + .dv-cmt [data-dvc]')`);
+check(source?.includes("bullets(w);") && commenting, `a highlighted call keeps the changed line and opens a comment under the same line (${source}; ${commenting})`);
+// A box that opens where you comment keeps what you wrote when it closes. `answered`: the next POST to `url` gets
+// `answer`, and what it said is kept for `went`, with nothing sent.
+type Tab = typeof desktop;
+const answered = (t: Tab, url: string, status: number, answer: object) =>
+  t.js(`(() => { window.went = null; const f = window.fetch; window.fetch = (u, o) => { if (o?.method !== "POST" || !String(u).includes(${JSON.stringify(url)})) return f(u, o); window.fetch = f; window.went = JSON.parse(o.body); return Promise.resolve(new Response(${JSON.stringify(JSON.stringify(answer))}, { status: ${status}, headers: { "content-type": "application/json" } })); }; })()`);
+const went = (t: Tab) => t.js<Record<string, unknown> | null>("window.went");
+const typeIn = (t: Tab, box: string, text: string) => t.js(`(() => { const b = document.querySelector('${box} ab-box'); b.focus(); document.execCommand('insertText', false, ${JSON.stringify(text)}); })()`);
+const inBox = (t: Tab, box: string) => t.js<string | null>(`document.querySelector('${box} ab-box')?.textContent ?? null`);
+await typeIn(iphone, "[data-dvc]", "Why a list here?");
+await iphone.click("[data-dvc] .cmt-x");
+await sleep(200);
+const dvcShut = await inBox(iphone, "[data-dvc]");
+await iphone.click(token);
+await sleep(300);
+const dvcKept = await inBox(iphone, "[data-dvc]");
+await answered(iphone, "/messages", 200, {});
+await iphone.click("[data-dvc] [type=submit]");
+await sleep(500);
+const dvcWent = await went(iphone);
+check(dvcShut === null && dvcKept === "Why a list here?" && /line 34:\n```diff\n\+.*bullets\(w\);\n```\nWhy a list here\?$/.test(String(dvcWent?.text)) && (await inBox(iphone, "[data-dvc]")) === null, `a comment on a line goes to the thread with the line, and what's written stays through a close (${JSON.stringify({ dvcShut, dvcKept, dvcWent })})`);
+if (wasFolded) await iphone.click('[data-sec="changes"]');
+
+// So on a pull request: a reply to one of its threads, with the button that resolves it too.
+await desktop.load(`${BASE}/#/worktrees`);
+const prPage = await desktop.js<string>(`[...document.querySelectorAll('.wips a[href]')].map((a) => a.getAttribute('href')).find((h) => h.startsWith('#/') && /16613|daring-swan/.test(h))`);
+await desktop.load(`${BASE}/${prPage}`);
+const tabTo = (name: string) => `[...document.querySelectorAll('.wip-tabs button, .wip-tabs a')].find((x) => x.textContent.trim().startsWith('${name}'))`;
+await until(`!!${tabTo("Review")}`);
+await desktop.js(`${tabTo("Review")}.click()`);
+const replyBtn = `[...document.querySelectorAll('.thread .rp-foot button')].find((x) => x.textContent.trim() === 'Reply')`;
+await until(`!!${replyBtn}`);
+await desktop.js(`${replyBtn}.click()`);
+const prForm = ".thread [data-pr-form]";
+await until(`!!document.querySelector('${prForm} ab-box')`);
+await typeIn(desktop, prForm, "Fixed in the next commit.");
+await desktop.click(`${prForm} .cmt-x`);
+await sleep(200);
+const prShut = await inBox(desktop, prForm);
+await desktop.js(`${replyBtn}.click()`);
+await sleep(300);
+const prKept = await inBox(desktop, prForm);
+// The two ways to send it, in a form this wide: where each is, and what's left of the box on its far side.
+type Way = { left: number; right: number; top: number; bottom: number; width: number };
+const waysIn = (width: string) =>
+  desktop.js<{ words: Way; a: Way; b: Way }>(`(() => { const f = document.querySelector('${prForm}'); f.style.width = '${width}'; const box = f.querySelector('.text-box').getBoundingClientRect(); const at = (e) => { const r = e.getBoundingClientRect(); return { left: Math.round(r.left - box.left), right: Math.round(box.right - r.right), top: Math.round(r.top - box.top), bottom: Math.round(r.bottom - box.top), width: Math.round(r.width) }; }; const [a, b] = [...f.querySelectorAll('.text-acts > .btn')].map(at); const words = at(f.querySelector('ab-box')); f.style.width = ''; return { words, a, b }; })()`);
+const [beside, halves, stacked] = [await waysIn(""), await waysIn("320px"), await waysIn("240px")];
+const together = (w: typeof beside) => w.a.top === w.b.top && w.b.right <= 8 && w.a.right - w.b.right - w.b.width <= 8;
+check(
+  together(beside) && beside.a.top < beside.words.bottom && beside.a.left > 100 &&
+    together(halves) && halves.a.top >= halves.words.bottom && halves.a.left <= 8 && Math.abs(halves.a.width - halves.b.width) <= 2 &&
+    stacked.b.top >= stacked.a.bottom && [stacked.a, stacked.b].every((w) => w.left <= 8 && w.right <= 8),
+  `Reply and resolve is right beside Send, half the line each under the words, and over it in a column too narrow for both (${JSON.stringify({ beside, halves, stacked })})`,
+);
+await answered(desktop, "/api/pulls/reply", 502, { error: "GitHub refused the reply." });
+await desktop.js(`[...document.querySelectorAll('${prForm} button')].find((x) => x.textContent.trim() === 'Reply and resolve').click()`);
+await sleep(500);
+const prWent = await went(desktop);
+check(prShut === null && prKept === "Fixed in the next commit." && prWent?.body === prKept && prWent?.resolve === true && (await inBox(desktop, prForm)) === prKept, `a reply on a pull request is written in the same box, and stays there when GitHub refuses it (${JSON.stringify({ prShut, prKept, prWent })})`);
 
 // Questions from a turn show in the conversation, not as dead-link ID chips inside the reply bubble.
 await desktop.load(`${BASE}/#/threads/sandpiper-0000-4000-8000-demo-sandpiper`);
@@ -1187,7 +1362,7 @@ const feedBack = await iphone.js<number>(`scrollY`);
 check(feedAt > 0 && feedBack === feedAt, `closing the sheet puts the page back where it was before the keyboard moved it (${feedAt}px, now ${feedBack}px)`);
 
 // Enough groups that the sheet's Where it goes menu, and the feed's, get a box to find one in.
-await iphone.js(`Promise.all(["Atlas", "Beacon", "Cobalt", "Delta", "Ember"].map((name) => fetch("/api/groups", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })))`);
+await iphone.js(`Promise.all(["Atlas", "Beacon", "Cobalt", "Delta", "Ember", "Flint", "Grove"].map((name) => fetch("/api/groups", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })))`);
 await sleep(600);
 await iphone.click("[data-compose-fab]");
 await sleep(120);
@@ -1200,7 +1375,7 @@ check(whereFind.focused && whereFind.placeholder === "Find a page or group", `a 
 await iphone.cdp("Input.insertText", { text: "cobalt" });
 await iphone.click('.compose--sheet .pk-menu [data-pk-value^="group:"]:not([hidden])');
 const wherePicked = await iphone.js<{ editor: boolean; chip: string }>(`({ editor: document.activeElement === document.querySelector('.compose--sheet ab-box'), chip: document.querySelector('.compose--sheet [data-pk$=":page"] > button')?.getAttribute('aria-label') || '' })`);
-check(wherePicked.editor && wherePicked.chip === "Where it goes: Cobalt", `picking from it puts the cursor back in the message box (${JSON.stringify(wherePicked)})`);
+check(wherePicked.editor && wherePicked.chip === "Destination: Cobalt", `picking from it puts the cursor back in the message box (${JSON.stringify(wherePicked)})`);
 await iphone.click('.compose--sheet [data-pk$=":page"] > button');
 await iphone.click('.compose--sheet .pk-menu [data-pk-value=""]');
 const modeMenuFits = (await iphone.click('.compose--sheet [data-pk$=":mode"] > button')) && await iphone.js<boolean>(`(() => {
@@ -1235,15 +1410,17 @@ for (let i = 0; i < 30 && !sheetClosedAfterSend; i++) {
 check(sheetClosedAfterSend, "starting a thread from the bottom sheet launches it and closes the sheet");
 
 // A tap on one of the feed's filters puts the cursor in its find box, and the page doesn't move for it: a card on the
-// screen stays where it was (scrollY alone can change under it, as the thread just started lands above).
+// screen stays where it was (scrollY alone can change under it, as the thread just started lands above). On a tablet:
+// a phone's filters are in a sheet.
 const cardTop = `(() => {
   const a = [...document.querySelectorAll('.posts article[data-thread]')].find((x) => x.getBoundingClientRect().top > 150);
   return a ? { id: a.getAttribute('data-thread'), top: Math.round(a.getBoundingClientRect().top) } : null;
 })()`;
+await iphone.cdp("Emulation.setDeviceMetricsOverride", { width: 768, height: 844, deviceScaleFactor: 3, mobile: true });
 await sleep(600);
 const feedFind = await iphone.js<{ x: number; y: number; card: { id: string; top: number } | null }>(`(() => {
   scrollTo(0, 500);
-  const r = document.querySelector('.list-head .fb-title .fb-opt').getBoundingClientRect();
+  const r = document.querySelector('.list-head [data-fb="page"] .fb-opt').getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2, card: ${cardTop} };
 })()`);
 for (const type of ["mousePressed", "mouseReleased"]) await iphone.cdp("Input.dispatchMouseEvent", { type, x: feedFind.x, y: feedFind.y, button: "left", clickCount: 1 });
@@ -1251,6 +1428,7 @@ await sleep(150);
 const feedFound = await iphone.js<{ focused: boolean; top: number | null }>(`({ focused: !!document.activeElement?.matches('.fb-menu .fb-find input'), top: document.querySelector('.posts article[data-thread="${feedFind.card?.id}"]') ? Math.round(document.querySelector('.posts article[data-thread="${feedFind.card?.id}"]').getBoundingClientRect().top) : null })`);
 check(feedFound.focused && !!feedFind.card && feedFound.top === feedFind.card.top, `tapping a feed filter focuses its find box without moving the page (${JSON.stringify({ ...feedFound, was: feedFind.card })})`);
 await iphone.js(`document.activeElement?.blur(); document.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); scrollTo(0, 0)`);
+await iphone.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
 
 /* ---------- a phone's bar, its menu, what needs you, and its filters ---------- */
 // You, the wordmark in the middle and search: one button on each side. Your picture opens the menu, with the rows the
@@ -1282,6 +1460,33 @@ await esc();
 const menuShut = await phoneHas(`!document.body.classList.contains('drawer-left')`);
 await sleep(300); // out of the pill's way
 check(["Feed", "Tasks", "Groups", "Machines", "Agents", "Routines"].every((x) => phoneMenu.includes(x)) && menuShut, `your picture opens the menu, with Tasks and Routines in it, and Esc shuts it (${phoneMenu.join(", ")})`);
+
+// iOS 27 can miss that its keyboard closed, and went on keeping room for one: a swipe up took the bar off the top and the
+// pill and the pencil to the middle of the screen (web/lib/keyboard-gone.ts). A finger on the page has a box get and
+// lose the focus, which clears it; not while a box has the keyboard, nor while Safari's Find on Page does.
+const roomKept = await iphone.js<{ told: string[]; cleared: boolean; left: number; typing: string[]; finding: string[]; none: string[] }>(`(async () => {
+  const real = Object.getOwnPropertyDescriptor(VisualViewport.prototype, 'height'), vv = visualViewport;
+  let room = 0, heard = [];
+  Object.defineProperty(vv, 'height', { get: () => real.get.call(vv) - room, configurable: true });
+  const on = (e) => { heard.push(e.type + ' ' + e.target.tagName); if (e.type === 'focusout') room = 0; };
+  for (const t of ['focusin', 'focusout']) document.addEventListener(t, on);
+  const touch = (focus, kept) => { heard = []; room = kept; document.hasFocus = () => focus; for (const t of ['touchstart', 'touchend']) document.body.dispatchEvent(new Event(t, { bubbles: true })); return [...heard]; };
+  document.activeElement?.blur();
+  await new Promise((r) => setTimeout(r, 900));
+  const boxes = document.querySelectorAll('input').length;
+  const none = touch(true, 0), finding = touch(false, 347), told = touch(true, 347), cleared = room === 0;
+  const left = document.querySelectorAll('input').length - boxes;
+  const box = document.body.appendChild(document.createElement('textarea'));
+  box.focus();
+  await new Promise((r) => setTimeout(r, 900));
+  const typing = touch(true, 347);
+  for (const t of ['focusin', 'focusout']) document.removeEventListener(t, on);
+  box.remove();
+  delete vv.height;
+  delete document.hasFocus;
+  return { told, cleared, left, typing, finding, none };
+})()`);
+check(JSON.stringify(roomKept) === JSON.stringify({ told: ["focusin INPUT", "focusout INPUT"], cleared: true, left: 0, typing: [], finding: [], none: [] }), `on an iPhone that keeps room for a keyboard that closed, a touch clears it, and nothing else does (${JSON.stringify(roomKept)})`);
 
 // What needs you: a pill with how many, on the feed alone; its sheet lists as many, and one opens its thread.
 const pill = await iphone.js<{ says: string; clear: boolean }>(`(() => {
@@ -1328,14 +1533,14 @@ await iphone.click(`.posts article[data-thread="${FINCH}"] .pm-more`);
 const chips = await iphone.js<number>(`document.querySelectorAll('.posts article[data-thread="${FINCH}"] .post-meta > :is(.chip, .put-in)').length`);
 check(short?.lines === 1 && short.acts === 1 && /^\+[1-9]/.test(short.says) && chips > Number(short.says.slice(1)), `a card's chips are on one line, its buttons too, and +N shows the rest (${JSON.stringify({ ...short, chips })})`);
 
-// Filter: every menu of the list but its title's, in a sheet; a pick shuts it and shows on the button, whose × clears it.
+// Filter: every menu of the list but its mode's, in a sheet; a pick shuts it and shows on the button, whose × clears it.
 const pickIn = async (menu: string, row: string) => {
   await iphone.click(".fb-filter .fb-opt");
   await iphone.click(`.sheet [data-fs="${menu}"]`);
   await iphone.click(`.sheet ${row}`);
   return phoneHas(`!document.querySelector('.sheet')`);
 };
-const filterBar = await iphone.js<number>(`document.querySelectorAll('.list-head .fb-f:not(.fb-title)').length`);
+const filterBar = await iphone.js<number>(`document.querySelectorAll('.list-head .fb-f').length`);
 const statusShut = await pickIn("status", ".fb-row:nth-child(3)");
 const one = await iphone.js<string>(`document.querySelector('.fb-filter')?.textContent || ''`);
 await pickIn("agent", ".fb-row:nth-child(1) .fb-nm");
@@ -1346,7 +1551,7 @@ check(filterBar === 1 && statusShut && one.startsWith("Running") && two === "2 f
 
 /* ---------- a page's threads on a phone: their box opens the feed's sheet ---------- */
 // A box to type in inside the bar's own sheet went off screen once the keyboard came up, leaving the bar blank above it.
-await iphone.load(`${BASE}/#/pages/reliability-platform/threads`);
+await iphone.load(`${BASE}/#/pages/${RELIABILITY}/threads`);
 const barBox = await iphone.js<{ box: boolean; editor: boolean; fab: boolean }>(`({ box: !!document.querySelector('.pg-bar .bar-foot [data-compose-open]'), editor: !!document.querySelector('.pg-bar ab-box'), fab: !!document.querySelector('[data-compose-fab]') })`);
 check(barBox.box && !barBox.editor && !barBox.fab, `a page's threads on a phone end in a box that opens the composer, with nothing to type in inside the bar and no FAB (${JSON.stringify(barBox)})`);
 await iphone.click(".pg-bar [data-compose-open]");
@@ -1384,12 +1589,13 @@ const sortState = await desktop.js<{ hash: string; pref: string | null; label: s
 check(pickedOldest && sortState.hash.includes("sort=oldest") && sortState.pref === "oldest" && sortState.label === "Oldest" && oldestOrder.length > 1 && JSON.stringify(oldestOrder) !== JSON.stringify(startedOrder), `picking Oldest updates the URL, preference, label and feed order (${JSON.stringify({ ...sortState, startedOrder: startedOrder.slice(0, 3), oldestOrder: oldestOrder.slice(0, 3) })})`);
 
 // Pick agent, workspace, status, and compact view alongside sort, then reload bare #/ and verify everything survives.
-const clickBar = async (idx: number, rowSel: string) => (await desktop.click(`.list-head > .fb-f:nth-child(${idx}) .fb-opt`)) && (await desktop.click(`.list-head > .fb-f:nth-child(${idx}) ${rowSel}`));
-await clickBar(2, '.fb-row:first-child'); // Agent
-await clickBar(3, '.fb-row:first-child'); // Workspace
-await clickBar(4, '.fb-row:nth-child(3)'); // Status: Running
-await desktop.click('.fb-show .fb-opt');
-await desktop.click('.fb-show .fb-row:nth-child(2)'); // Compact
+const clickBar = async (menu: string, rowSel: string) => (await desktop.click(`.list-head > [data-fb="${menu}"] .fb-opt`)) && (await desktop.click(`.list-head > [data-fb="${menu}"] ${rowSel}`));
+await clickBar("agent", '.fb-row:first-child');
+await clickBar("workspace", '.fb-row:first-child');
+await clickBar("status", '.fb-row:nth-child(3)'); // Running
+// The app's mode, from its row (web/components/ModePicker.tsx).
+const toMode = async (t: typeof desktop, mode: string, within = "") => (await t.click(`${within}.mp-now`)) && (await t.click(`${within}.mp-list [data-mode="${mode}"]`));
+await toMode(desktop, "compact");
 const beforeReload = await desktop.js<string>(`location.hash`);
 await desktop.load(`${BASE}/#/`);
 let afterReload = "";
@@ -1412,40 +1618,38 @@ for (let i = 0; i < 30; i++) {
 check(!afterClear.includes("agent=") && !afterClear.includes("workspace=") && !afterClear.includes("status=") && afterClear.includes("sort=oldest"), `Clear all clears saved filters on reload while keeping sort (${afterClear})`);
 await desktop.js(`localStorage.removeItem('agentbook.feedScope'); localStorage.removeItem('agentbook.feedFilter'); localStorage.removeItem('agentbook.feedSort'); localStorage.removeItem('agentbook.feedView');`);
 
-// Board, from the view menu: the feed's threads in four columns by status, the right column's room too; a status
+// Board, from the Mode row: the feed's threads in four columns by status, the right column's room too; a status
 // picked shows them as cards again.
 await desktop.load(`${BASE}/#/`);
-await desktop.click('.fb-show .fb-opt');
-const boardPicked = await desktop.click('.fb-show .fb-row:nth-child(3)');
+const boardPicked = await toMode(desktop, "board");
 let board = { lanes: [] as string[], cards: 0, needs: 0, rail: true, view: "" as string | null };
 for (let i = 0; i < 50; i++) {
   board = await desktop.js<typeof board>(`({ lanes: [...document.querySelectorAll('.fboard .board-col')].map((c) => c.getAttribute('data-board-lane') || ''), cards: document.querySelectorAll('.fboard .fcard[data-thread]').length, needs: document.querySelectorAll('.fboard [data-board-lane="needs"] .fcard').length, rail: !!document.querySelector('.feed-shell.is-board > .rail') && getComputedStyle(document.querySelector('.feed-shell.is-board > .rail')).display !== 'none', view: localStorage.getItem('agentbook.feedView') })`);
   if (board.cards > 1) break;
   await sleep(100);
 }
-check(boardPicked && board.view === "board" && board.lanes.join() === "idle,running,needs,done" && board.cards > 1 && board.needs > 0 && !board.rail, `Board, picked from the view menu, shows the feed's threads in Idle, Running, Needs you and Done, without the right column (${JSON.stringify(board)})`);
+check(boardPicked && board.view === "board" && board.lanes.join() === "idle,running,needs,done" && board.cards > 1 && board.needs > 0 && !board.rail, `Board, picked from the Mode row, shows the feed's threads in Idle, Running, Needs you and Done, without the right column (${JSON.stringify(board)})`);
 await desktop.load(`${BASE}/#/?status=working`);
 let boardStatus = { board: true, label: "" };
 for (let i = 0; i < 40; i++) {
-  boardStatus = await desktop.js<typeof boardStatus>(`({ board: !!document.querySelector('.fboard'), label: document.querySelector('.fb-show .fb-opt')?.getAttribute('aria-label') || '' })`);
+  boardStatus = await desktop.js<typeof boardStatus>(`({ board: !!document.querySelector('.fboard'), label: document.querySelector('.list-head .mp-now')?.innerText.replace(/\\s+/g, ' ').trim() || '' })`);
   if (!boardStatus.board && boardStatus.label) break;
   await sleep(100);
 }
-check(!boardStatus.board && boardStatus.label === "Show as Cards", `the Board with a status picked shows the feed as cards (${JSON.stringify(boardStatus)})`);
+check(!boardStatus.board && boardStatus.label === "Board", `the Board with a status picked shows the feed as cards, under the Mode row (${JSON.stringify(boardStatus)})`);
 await desktop.js(`localStorage.removeItem('agentbook.feedFilter')`);
 
-// Workbench, from the view menu: the feed's threads in a rail, one open in the middle; a row opens its thread, ↑ the one
+// Workbench, from the Mode row: the feed's threads in a rail, one open in the middle; a row opens its thread, ↑ the one
 // above it.
 await desktop.load(`${BASE}/#/`);
-await desktop.click('.fb-show .fb-opt');
-const wbPicked = await desktop.click('.fb-show .fb-row:nth-child(6)');
+const wbPicked = await toMode(desktop, "workbench");
 let wb = { rows: [] as string[], title: "", view: "" as string | null };
 for (let i = 0; i < 50; i++) {
   wb = await desktop.js<typeof wb>(`({ rows: [...document.querySelectorAll('.wb-rail [data-wb-row]:not([data-wb-row^="launch:"])')].map((el) => el.getAttribute('data-wb-row') || ''), title: document.querySelector('.wb-mid .wb-title')?.textContent?.trim() || '', view: localStorage.getItem('agentbook.feedView') })`);
   if (wb.rows.length > 1 && wb.title) break;
   await sleep(100);
 }
-check(wbPicked && wb.view === "workbench" && wb.rows.length > 1 && !!wb.title, `Workbench, picked from the view menu, lists the feed's threads in a rail and opens one (${JSON.stringify({ ...wb, rows: wb.rows.length })})`);
+check(wbPicked && wb.view === "workbench" && wb.rows.length > 1 && !!wb.title, `Workbench, picked from the Mode row, lists the feed's threads in a rail and opens one (${JSON.stringify({ ...wb, rows: wb.rows.length })})`);
 const wbOn = () => desktop.js<string>(`(localStorage.getItem('agentbook.wbOpen') || '') + '|' + (document.querySelector('.wb-rail [aria-current]')?.getAttribute('data-wb-row') || '')`);
 const wbWait = async (want: string) => {
   let on = "";
@@ -1462,7 +1666,7 @@ check(wbClicked === `${wb.rows[1]}|${wb.rows[1]}`, `a Workbench rail row opens i
 await desktop.js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))`);
 const wbUp = await wbWait(`${wb.rows[0]}|${wb.rows[0]}`);
 check(wbUp === `${wb.rows[0]}|${wb.rows[0]}`, `↑ opens the Workbench row above (${wbUp})`);
-// ▥ in the open thread's head hides the right pane and brings it back, and the page itself never scrolls.
+// ▥ in the open thread's head hides the right sidebar and brings it back, and the page itself never scrolls.
 const wbPane = () => desktop.js<{ side: boolean; scrolls: boolean }>(`({ side: !!document.querySelector('.wb-side'), scrolls: document.documentElement.scrollHeight > innerHeight + 1 })`);
 const wbPaneWait = async (side: boolean) => {
   let p = await wbPane();
@@ -1472,42 +1676,66 @@ const wbPaneWait = async (side: boolean) => {
   }
   return p;
 };
+// It stays as another thread opens, whose head comes once it's loaded.
+await waitFor(`!!document.querySelector('.wb-acts button[aria-label="Sidebar"]')`);
 const wbShown = await wbPaneWait(true);
-await desktop.click('.wb-acts button[aria-label="Right pane"]');
+await desktop.click('.wb-acts button[aria-label="Sidebar"]');
 const wbHidden = await wbPaneWait(false);
-await desktop.click('.wb-acts button[aria-label="Right pane"]');
+await desktop.click('.wb-acts button[aria-label="Sidebar"]');
 const wbBack = await wbPaneWait(true);
-check(wbShown.side && !wbHidden.side && wbBack.side && !wbShown.scrolls, `▥ hides the Workbench's right pane and brings it back, and the page doesn't scroll (${JSON.stringify({ wbShown, wbHidden, wbBack })})`);
-// Its right pane has About (its pull request in it), Changes (its assets folded under its changes), its terminal and a
-// preview of what it has running, as tabs, and no Results, Pull request or Assets tab: the terminal opens in the pane,
-// not docked under the conversation.
-const wbTabs = await desktop.js<string[]>(`[...document.querySelectorAll('.wb-tabs [data-wb-tab]')].map((el) => el.getAttribute('data-wb-tab') || '')`);
-let wbTerm = "";
-let wbPrev = "";
-let wbAssets = "";
-if (wbTabs.includes("changes")) {
-  await desktop.click('.wb-tabs [data-wb-tab="changes"]');
-  for (let i = 0; i < 30 && !wbAssets; i++) {
-    wbAssets = await desktop.js<string>(`[...document.querySelectorAll('.wb-pane--changes [data-sec]')].map((el) => el.getAttribute('data-sec')).join(',') + (document.querySelector('.wb-pane--changes .assets') ? '+assets' : '')`);
-    if (!wbAssets.includes("wb-assets")) wbAssets = "";
-    if (!wbAssets) await sleep(100);
+check(wbShown.side && !wbHidden.side && wbBack.side && !wbShown.scrolls, `▥ hides the Workbench's sidebar and brings it back, and the page doesn't scroll (${JSON.stringify({ wbShown, wbHidden, wbBack })})`);
+// As an IDE: the right sidebar has tabs (Details, Changes, Needs you), and nothing is at the window's left edge but the
+// list; Details has About and the thread's assets; Changes lists the open thread's files, and a file opens in a tab
+// beside the conversation's, with what changed in it; Needs you lists the threads that do, and one opens with the tab
+// still on; the panel under the editor has its terminal (not docked under the conversation) and its steps; Preview is a
+// tab.
+const wbViews = await desktop.js<string[]>(`[...document.querySelectorAll('.wb-side [role="tab"][data-wb-view]')].map((el) => el.getAttribute('data-wb-view') || '')`);
+const wbEdge = await desktop.js<string>(`document.elementFromPoint(6, innerHeight / 2)?.closest('.wb > *')?.className || ''`);
+const wbUntil = async (expr: string, tries = 40) => {
+  let v = "";
+  for (let i = 0; i < tries && !v; i++) {
+    v = await desktop.js<string>(expr);
+    if (!v) await sleep(100);
   }
+  return v;
+};
+const wbAssets = await wbUntil(`document.querySelector('.wb-pane--about [data-sec="wb-assets"]') ? 'assets' : ''`);
+await desktop.click('.wb-side [data-wb-view="changes"]');
+const wbList = await wbUntil(`document.querySelector('.wb-side [data-wb-file]') ? 'files' : document.querySelector('.wb-side .wb-chg .wb-note:not(:empty)') ? 'none' : ''`);
+let wbFile = "none";
+if (wbList === "files") {
+  await desktop.click(".wb-side [data-wb-file]");
+  wbFile = await wbUntil(`document.querySelector('.wb-etab.is-on[data-ed^="f:"]') && document.querySelector('.wb-etab[data-ed^="t:"]') && (document.querySelector('.wb-file table') || [...document.querySelectorAll('.wb-file .dv-wait')].some((e) => !/^Loading/.test(e.textContent))) ? 'tab' : ''`);
+  await desktop.click('.wb-etab[data-ed^="t:"] .wb-etab-b');
 }
-if (wbTabs.includes("terminal")) {
-  await desktop.click('.wb-tabs [data-wb-tab="terminal"]');
-  for (let i = 0; i < 30 && !wbTerm; i++) {
-    wbTerm = await desktop.js<string>(`document.querySelector('.wb-pane .term-pane') ? 'pane' : document.querySelector('.wb-pane .term-none [data-terminal]') ? 'button' : ''`);
-    if (!wbTerm) await sleep(100);
-  }
-  wbTerm += (await desktop.js<boolean>(`!!document.querySelector('.term-dock')`)) ? "+dock" : "";
-  await desktop.click('.wb-tabs [data-wb-tab="preview"]');
-  for (let i = 0; i < 50 && !wbPrev; i++) {
-    wbPrev = await desktop.js<string>(`document.querySelector('.wb-pane [data-pv-frame]') ? 'frame' : document.querySelector('.wb-pane [data-pv-again]') ? 'none' : ''`);
-    if (!wbPrev) await sleep(100);
-  }
-  await desktop.js(`localStorage.removeItem('agentbook.wbTab')`);
-}
-check(wbTabs[0] === "about" && wbAssets.startsWith("wb-changes,wb-assets") && wbTabs.includes("terminal") && wbTabs.includes("preview") && !wbTabs.some((k) => ["results", "pr", "assets"].includes(k)) && (wbTerm === "pane" || wbTerm === "button") && !!wbPrev, `the Workbench's right pane has About, Changes (its assets under its changes), Terminal and Preview tabs, its terminal in the pane (${JSON.stringify({ wbTabs, wbAssets, wbTerm, wbPrev })})`);
+await desktop.click('.wb-side [data-wb-view="needs"]');
+const wbNeeds = await desktop.js<{ rows: string[]; badge: string }>(`({ rows: [...document.querySelectorAll('.wb-side [data-wb-row]')].map((el) => el.getAttribute('data-wb-row') || ''), badge: document.querySelector('.wb-side [data-wb-view="needs"] .wb-pn')?.textContent || '' })`);
+const wbAsking = wbNeeds.rows.find((id) => id !== wb.rows[0]) || "";
+await desktop.click(`.wb-side [data-wb-row="${wbAsking}"]`);
+const wbAsked = await wbWait(`${wbAsking}|${wbAsking}`);
+const wbStill = await wbUntil(`document.querySelector('.wb-side [data-wb-view="needs"][aria-selected="true"]') && document.querySelector('.wb-side [data-wb-row="${wbAsking}"][aria-current]') ? 'needs' : ''`);
+check(wbNeeds.rows.length > 1 && wbNeeds.badge === String(wbNeeds.rows.length) && wbAsked === `${wbAsking}|${wbAsking}` && wbStill === "needs", `the sidebar's Needs you lists the threads that do, and one opens with the tab still on (${JSON.stringify({ rows: wbNeeds.rows.length, badge: wbNeeds.badge, wbAsked, wbStill })})`);
+await desktop.click(`.wb-rail [data-wb-row="${wb.rows[0]}"]`);
+await wbWait(`${wb.rows[0]}|${wb.rows[0]}`);
+await desktop.click('.wb-side [data-wb-view="details"]');
+// ▤ at the start of the head hides the list, and brings it back.
+const wbListed = () => desktop.js<boolean>(`!!document.querySelector('.wb-railbox')?.offsetWidth`);
+await desktop.click('.wb-head [aria-label="Threads"]');
+const wbAlone = (await wbUntil(`document.querySelector('.wb--nobar') ? 'hidden' : ''`)) && !(await wbListed());
+await desktop.click('.wb-head [aria-label="Threads"]');
+const wbAgain = (await wbUntil(`document.querySelector('.wb--nobar') ? '' : 'shown'`)) && (await wbListed());
+check(!!wbAlone && !!wbAgain, `▤ hides the Workbench's list and brings it back (${JSON.stringify({ wbAlone, wbAgain })})`);
+await desktop.click('.wb-acts button[aria-label="Panel"]');
+const wbPtabs = (await wbUntil(`[...document.querySelectorAll('.wb-panel [data-wb-ptab]')].map((el) => el.getAttribute('data-wb-ptab')).join()`)).split(",");
+const wbTerm = (await wbUntil(`document.querySelector('.wb-panel .term-pane') ? 'pane' : document.querySelector('.wb-panel .term-none [data-terminal]') ? 'button' : ''`)) + ((await desktop.js<boolean>(`!!document.querySelector('.term-dock')`)) ? "+dock" : "");
+await desktop.click('.wb-panel [data-wb-ptab="steps"]');
+const wbSteps = await wbUntil(`document.querySelector('.wb-pbody--steps') ? 'steps' : ''`);
+await desktop.click('.wb-pacts button[aria-label="Close the panel"]');
+await desktop.click('.wb-acts button[aria-label="Preview"]');
+const wbPrev = await wbUntil(`document.querySelector('.wb-etab.is-on[data-ed^="p:"]') && (document.querySelector('.wb-pv [data-pv-frame]') ? 'frame' : document.querySelector('.wb-pv [data-pv-again]') ? 'none' : '')`, 50);
+await desktop.click('.wb-etab[data-ed^="t:"] .wb-etab-b');
+const wbBackToConvo = await wbUntil(`!document.querySelector('.wb-panel') && document.querySelector('.wb-etab.is-on[data-ed^="t:"]') && document.querySelector('.wb-mid #convo') ? 'convo' : ''`);
+check(wbViews.join() === "details,changes,needs" && wbEdge.includes("wb-railbox") && wbAssets === "assets" && !!wbList && (wbFile === "tab" || wbList === "none") && wbPtabs.join() === "terminal,steps" && (wbTerm === "pane" || wbTerm === "button") && wbSteps === "steps" && !!wbPrev && wbBackToConvo === "convo", `the Workbench's sidebar has its tabs, Details with About and the assets, a file in a tab beside the conversation, its terminal and steps in the panel and its preview in a tab (${JSON.stringify({ wbViews, wbEdge, wbAssets, wbList, wbFile, wbPtabs, wbTerm, wbSteps, wbPrev, wbBackToConvo })})`);
 // The open thread is in the address; a thread's address (⌘K, the bell, a link) opens it in the Workbench, and Back
 // goes to the one before.
 const wbHash = () => desktop.js<string>(`decodeURIComponent(location.hash)`);
@@ -1577,7 +1805,7 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
   const dashy = path.join(demoHome, "dev", "dashy");
   const launched = await desktop.js<Json>(`fetch('/api/launch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: 'claude', prompt: ${JSON.stringify(prompt)}, root: ${JSON.stringify(dashy)} }) }).then((r) => r.json())`);
   await desktop.js(`location.hash = '#/?open=launch:' + ${JSON.stringify(String(launched.lid || ""))}`);
-  const startView = await waitFor(() => desktop.js<boolean>(`!!document.querySelector('.wb-chat .wb-starting .cmt-bub') && !!document.querySelector('.wb-side [data-wb-tab="about"]')`), 8000);
+  const startView = await waitFor(() => desktop.js<boolean>(`!!document.querySelector('.wb-chat .wb-starting .cmt-bub') && !!document.querySelector('.wb-side .wb-pane--about')`), 8000);
   const lid = String(launched.lid || "").split("~").pop();
   const starting = await desktop.js<{ bub: string; live: boolean; about: string; title: string }>(`({
     bub: document.querySelector('.wb-starting .cmt-bub')?.textContent || '',
@@ -1617,7 +1845,6 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
 {
   await desktop.js(`location.hash = '#/?open=finch-0000-4000-8000-demo-finch'`);
   await sleep(600);
-  await desktop.js(`document.querySelector('.wb-tabs [data-wb-tab="about"]')?.click()`);
   let order: { kids: string[]; head: string; rows: number; link: boolean } = { kids: [], head: "", rows: 0, link: true };
   for (let i = 0; i < 30 && !order.kids.includes("prs"); i++) {
     await sleep(100);
@@ -1651,7 +1878,6 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
   const linked = await link(false);
   await desktop.js(`location.hash = '#/?open=dunlin-0000-4000-8000-demo-dunlin'`);
   await sleep(600);
-  await desktop.js(`document.querySelector('.wb-tabs [data-wb-tab="about"]')?.click()`);
   const subPr = () => desktop.js<{ text: string; x: boolean }>(`(() => { const c = document.querySelector('[data-prs-card] [data-pr-row*="16620"]'); return { text: c ? c.textContent.replace(/\\s+/g, ' ').trim() : '', x: !!c?.querySelector('.prl-x') }; })()`);
   let seen = { text: "", x: false };
   for (let i = 0; i < 30 && !seen.text; i++) {
@@ -1674,7 +1900,6 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
     }
     return text;
   };
-  await desktop.js(`document.querySelector('.wb-tabs [data-wb-tab="about"]')?.click()`);
   const onAbout = await guestPr('[data-prs-card] [data-pr-row*="16621"]');
   // A thread opens on its own page where the Workbench isn't the view picked.
   await desktop.js(`localStorage.setItem('agentbook.feedView', 'cards')`);
@@ -1715,11 +1940,12 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
   const back = await rail();
   check(by.said === "By machine" && by.names.join() === "orchard,tower,Cloud,No machine" && by.rows === was.rows && back.names.join() === was.names.join(), `the Workbench's rail groups its threads by machine, and back by workspace (${JSON.stringify({ by, was: was.rows, back: back.said })})`);
 }
-// A thread started on a workspace's page stays there, where it shows while it starts: not off to the Feed, which is
-// the Workbench while it's the view picked.
+// A thread started on a workspace's page stays there, where it shows while it starts: its Workbench, while that's the
+// mode, has the box under New thread.
 await desktop.open("#/people/demo/workspaces");
 const wsHref = await desktop.js<string>(`document.querySelector('a[href^="#/workspaces/"]')?.getAttribute('href') || ''`);
 await desktop.open(wsHref);
+await desktop.click(".wb-newbtn");
 await desktop.type("[data-launch] [contenteditable]", "Tidy the README intro");
 await desktop.js(`(() => {
   const was = window.fetch;
@@ -1734,9 +1960,9 @@ await desktop.js(`(() => {
 await desktop.click("[data-launch] [data-start]");
 await sleep(500);
 const wsStayed = await desktop.js<{ hash: string; wb: boolean; box: string }>(`({ hash: location.hash, wb: !!document.querySelector('.feed-shell--wb'), box: document.querySelector('[data-launch] [contenteditable]')?.textContent || '' })`);
-check(!!wsHref && wsStayed.hash === wsHref && !wsStayed.wb && !wsStayed.box, `a thread started on a workspace's page stays there, not the Workbench (${JSON.stringify({ wsHref, ...wsStayed })})`);
-await desktop.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen'); localStorage.removeItem('agentbook.wbSide'); localStorage.removeItem('agentbook.wbTab');`);
-// Chat, from the view menu: the feed's threads in a list by what was last said in each, and one conversation beside it,
+check(!!wsHref && wsStayed.hash.startsWith(`${wsHref}?open=`) && wsStayed.hash.includes("wstest") && wsStayed.wb && !wsStayed.box, `a thread started in a workspace's Workbench stays on its page (${JSON.stringify({ wsHref, ...wsStayed })})`);
+await desktop.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen'); for (const k of ['wbSide', 'wbTabs', 'wbEd', 'wbPeek', 'wbView', 'wbBar', 'wbPanel']) localStorage.removeItem('agentbook.' + k);`);
+// Chat, from the Mode row: the feed's threads in a list by what was last said in each, and one conversation beside it,
 // with one box. The chips are the feed's filters, so picking one narrows the address; a thread's address opens it
 // there, and Esc shuts it.
 const chatSeen = (t: typeof desktop) =>
@@ -1767,10 +1993,9 @@ const chatWait = async (t: typeof desktop, ok: (v: Awaited<ReturnType<typeof cha
 };
 const chatSaid = (v: Awaited<ReturnType<typeof chatSeen>>) => JSON.stringify({ ...v, rows: v.rows.length, names: v.names.length, says: v.says.length, times: v.times.length });
 await desktop.load(`${BASE}/#/`);
-await desktop.click(".fb-show .fb-opt");
-const chatPicked = await desktop.click(".fb-show .fb-row:nth-child(7)");
+const chatPicked = await toMode(desktop, "chat");
 const chat0 = await chatWait(desktop, (v) => v.rows.length > 1 && v.fresh && !v.scrolls);
-check(chatPicked && chat0.view === "chat" && chat0.rows.length > 1 && chat0.on === "all:" && chat0.fresh && chat0.boxes === 1 && !chat0.thread && !chat0.scrolls, `Chat, picked from the view menu, lists the feed's threads beside a new one's box (${chatSaid(chat0)})`);
+check(chatPicked && chat0.view === "chat" && chat0.rows.length > 1 && chat0.on === "all:" && chat0.fresh && chat0.boxes === 1 && !chat0.thread && !chat0.scrolls, `Chat, picked from the Mode row, lists the feed's threads beside a new one's box (${chatSaid(chat0)})`);
 check(chat0.times.join() === [...chat0.times].sort().reverse().join(), `the list is by when something was last said, the latest on top (${chat0.times.join()})`);
 check(chat0.names.length === chat0.rows.length && chat0.names.every(Boolean) && chat0.says.length === chat0.rows.length && chat0.says.every(Boolean), `each is its title and what was last said (${chat0.names.map((n, i) => `${n}: ${chat0.says[i]}`).join(" | ")})`);
 const chatWs = chat0.chips.find((p) => p.startsWith("ws:")) || "";
@@ -1781,29 +2006,35 @@ const chatOpen = chat1.rows[0] || "";
 await desktop.click(`[data-chat-thread="${chatOpen}"]`);
 const chat2 = await chatWait(desktop, (v) => !!v.thread && v.thread !== "Loading…");
 check(chat2.hash === `#/?workspace=${chatWs.slice(3)}&open=${encodeURIComponent(chatOpen)}` && chat2.thread === chat1.names[0] && chat2.list && chat2.boxes === 1 && !chat2.work.length, `a row opens its thread beside the list, with one box and nothing about the work (${chatSaid(chat2)})`);
+const chatFaces = await desktop.js<{ bare: number; head: string; box: string }>(`({
+  bare: [...document.querySelectorAll('.cm-row > .av:not(.you)')].filter((el) => !el.querySelector('img, .em')).length,
+  head: document.querySelector('.cm-head > .av img')?.src || '',
+  box: document.querySelector('.cm-reply .av img')?.src || '',
+})`);
+check(!chatFaces.bare && !!chatFaces.head && chatFaces.head === chatFaces.box, `each thread has its agent's avatar, the one its box has (${chatFaces.bare} without; ${chatFaces.head.slice(0, 40)} ${chatFaces.box.slice(0, 40)})`);
 await desktop.js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 const chat3 = await chatWait(desktop, (v) => !v.thread);
 check(!chat3.thread && chat3.fresh && chat3.hash === `#/?workspace=${chatWs.slice(3)}`, `Esc shuts it, and the chip stays (${chatSaid(chat3)})`);
 // The open thread: yours on one side and its agent's on the other, with no card or fold. What its agent suggests you
 // say is over the box, out of what scrolls.
-const chatTalk = (id: string, to = desktop) => to.js<{ you: string[]; said: string[]; side: boolean; folds: number; under: string[]; drawn: string[]; picks: string[]; asks: string; row: boolean; box: string }>(`(async () => {
+const chatTalk = (id: string, to = desktop) => to.js<{ you: string[]; said: string[]; side: boolean; folds: number; under: string[]; parts: string[]; picks: string[]; asks: string; row: boolean; box: string }>(`(async () => {
   location.hash = '#/?open=${id}';
   const q = (sel) => [...document.querySelectorAll('.cm-convo ' + sel)];
   for (let i = 0; i < 60 && !(location.hash.includes('${id}') && q('[data-chat-said]').length); i++) await new Promise((r) => setTimeout(r, 100));
   await new Promise((r) => setTimeout(r, 300));
   const text = (el) => el.textContent.trim();
-  const mine = q('.cm-say.is-you > .cm-bub'), theirs = q('.cm-say:not(.is-you) > .cm-bub');
+  const mine = q('.cm-say.is-you > .cm-bub'), theirs = q('.cm-say:not(.is-you):not([data-chat-part]) > .cm-bub');
   return {
     you: mine.map(text),
     said: theirs.map(text),
     side: !!mine.length && !!theirs.length && mine[0].getBoundingClientRect().right > theirs[0].getBoundingClientRect().right,
-    folds: q(':is(button, summary, .cmt)').filter((el) => !el.closest('.ask, .cm-trays, .md, .cm-typing')).length,
+    folds: q(':is(button, summary, .cmt)').filter((el) => !el.closest('.ask, .cm-trays, .md, .cm-typing, [data-chat-part]')).length,
     under: q('[data-chat-under]').map((el) => el.getAttribute('data-chat-under')),
-    drawn: q('.cm-drawn').map(text),
+    parts: q('[data-chat-part]').map((el) => el.getAttribute('data-chat-part')),
     picks: [...document.querySelectorAll('.cm-thread > .quick-row .quick')].map(text),
     asks: document.querySelector('[data-chat-answers]')?.getAttribute('data-chat-answers') || '',
     row: !!document.querySelector('.cm-convo + .quick-row + .cm-reply'),
-    box: document.querySelector('.cm-reply [data-draft]')?.getAttribute('placeholder') || document.querySelector('.cm-reply [data-placeholder]')?.getAttribute('data-placeholder') || '',
+    box: document.querySelector('.cm-reply [data-draft]')?.getAttribute('data-ph') || '',
   };
 })()`);
 const DUNLIN = "dunlin-0000-4000-8000-demo-dunlin";
@@ -1812,7 +2043,7 @@ const HERON = "heron-0000-4000-8000-demo-heron";
 const chatGuest = `fetch('/api/sessions/${DUNLIN}/guests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(%) }).then((r) => r.status)`;
 const chatBrought = await desktop.js<number>(chatGuest.replace("%", JSON.stringify({ thread: "th-live", text: "Is the notice period in there too?" })));
 const talk1 = await chatTalk(DUNLIN);
-check(talk1.you[0]?.startsWith("before i renew ledgerly") && talk1.said.length > 0 && talk1.side && !talk1.folds && talk1.drawn.length === 1 && talk1.drawn[0].startsWith("See "), `the open thread has yours on the right and its agent's on the left, with no card or fold, and a link to what the Workbench draws for a reply (${JSON.stringify(talk1)})`);
+check(talk1.you[0]?.startsWith("before i renew ledgerly") && talk1.said.length > 0 && talk1.side && !talk1.folds && talk1.parts.join() === "excerpts", `the open thread has yours on the right and its agent's on the left, with no card or fold, and what else a reply has is a message under it (${JSON.stringify(talk1)})`);
 check(chatBrought === 200 && talk1.under.includes("th-live") && ![...talk1.you, ...talk1.said].join(" ").includes("notice period"), `an agent you brought in has a line there, its words in its own thread (${JSON.stringify(talk1)})`);
 await desktop.js(chatGuest.replace("%", JSON.stringify({ remove: "th-live" })));
 const talk2 = await chatTalk(SANDPIPER);
@@ -1822,6 +2053,55 @@ await desktop.click(".cm-thread .quick:last-child");
 let talk3 = await chatTalk(SANDPIPER);
 for (let i = 0; i < 30 && talk3.picks.length; i++) talk3 = await chatTalk(SANDPIPER);
 check(!talk3.picks.length && talk3.you.at(-1) === talk2.picks.at(-1), `a click sends one as your message, and the row goes (${JSON.stringify({ picks: talk3.picks, you: talk3.you })})`);
+// What a reply decided and what's next are under it. What you pick of that, and of the replies it suggests, waits for Send
+// over the box, which sends all of it as one message; after that there's nothing left to pick.
+const BARBET = "barbet-0000-4000-8000-demo-barbet";
+const chatNext = () => desktop.js<{ ways: string[]; keys: number; on: number; send: string; row: string[]; words: string }>(`(() => {
+  const part = [...document.querySelectorAll('[data-chat-part="next"]')].at(-1);
+  const q = (sel) => [...(part?.querySelectorAll(sel) || [])];
+  return {
+    ways: q('.cm-way').map((el) => el.textContent.trim()),
+    keys: q('.cm-keys input').length,
+    on: q('.cm-way[aria-pressed="true"], .cm-keys input:checked').length,
+    send: document.querySelector('[data-chat-send]')?.textContent.trim() || '',
+    row: [...document.querySelectorAll('.cm-thread > .quick-row .quick')].map((el) => el.textContent.trim()),
+    words: part?.textContent || '',
+  };
+})()`);
+const pickA = await chatTalk(BARBET);
+const pick0 = await chatNext();
+check(pickA.parts.at(-1) === "next" && pick0.ways.includes("Ask me instead") && pick0.keys === 1 && !pick0.on && !pick0.send && pick0.words.includes("Decided"), `a reply says what its agent decided, with the other ways beside each, and what's next (${JSON.stringify(pick0)})`);
+const pickTop = () => desktop.js<number>(`document.querySelector('.cm-convo').scrollTop`);
+const pickWas = await pickTop();
+await desktop.click('[data-chat-part="next"] .cm-way');
+await desktop.click(".cm-keys input");
+await desktop.click(".cm-thread > .quick-row .quick:first-child");
+await sleep(200);
+const pick1 = await chatNext();
+const pickB = await chatTalk(BARBET);
+check(pick1.on === 2 && pick1.send === "Send 3 choices" && pickB.you.length === pickA.you.length && Math.abs((await pickTop()) - pickWas) < 2, `a press on another way, a next step or a reply only picks it, and nothing moves (${JSON.stringify({ on: pick1.on, row: pick1.row, you: pickB.you.length })})`);
+await desktop.click("[data-chat-send]");
+let pickC = await chatTalk(BARBET);
+for (let i = 0; i < 30 && pickC.you.length === pickA.you.length; i++) pickC = await chatTalk(BARBET);
+const pick2 = await chatNext();
+const pickSaid = pickC.you.at(-1) || "";
+check(pickC.you.length === pickA.you.length + 1 && /ask me which one/.test(pickSaid) && /Fix the threads doc/.test(pickSaid) && pickSaid.includes(pick0.row[0]), `Send sends all of them as one message (${JSON.stringify(pickSaid)})`);
+check(!pick2.ways.length && !pick2.keys && !pick2.send && pick2.words.includes("Decided"), `and what it decided stays, with nothing to pick (${JSON.stringify(pick2)})`);
+// A day that's past has its time too: the demo's Telegram chat starts four days ago, whatever the hour is now.
+await desktop.js(`location.hash = '#/?open=' + encodeURIComponent('agent:main:telegram:direct:oscar')`);
+type ChatWhen = { said: string; want: string; days: number };
+let chatWhen: ChatWhen | null = null;
+for (let i = 0; i < 60 && !chatWhen; i++) {
+  await sleep(100);
+  chatWhen = await desktop.js<ChatWhen | null>(`(() => {
+    const el = document.querySelector('.cm-title h2')?.textContent.trim() === 'Dinner on Friday' && document.querySelector('.cm-when time');
+    if (!el) return null;
+    const d = new Date(el.dateTime);
+    const day = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+    return { said: el.textContent.trim(), want: day + ' ' + [d.getHours(), d.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':'), days: Math.round((Date.now() - d) / 864e5) };
+  })()`);
+}
+check(chatWhen?.days === 4 && chatWhen.said === chatWhen.want, `what was said on a day before says the day and the time (${JSON.stringify(chatWhen)})`);
 // A question: its answers are over the box too, and a press answers it.
 const talk4 = await chatTalk(HERON);
 check(!!talk4.asks && talk4.row && talk4.picks.includes("Outline") && talk4.said.some((x) => x.includes("Which menubar icon")), `a question is a bubble, with its answers over the box (${JSON.stringify(talk4)})`);
@@ -1829,8 +2109,93 @@ await desktop.click("[data-chat-answers] .quick:nth-child(2)");
 let talk5 = await chatTalk(HERON);
 for (let i = 0; i < 30 && talk5.asks; i++) talk5 = await chatTalk(HERON);
 check(!talk5.asks && talk5.you.includes(talk4.picks[1]), `a press answers it, as a message of yours (${JSON.stringify(talk5)})`);
+// One with several agents is a conversation there too: each of them by face and name, and the box writes to the one you're answering.
+// No workspace has one of those: All does.
+await desktop.click('[data-chat-place="all:"]');
+await chatWait(desktop, (v) => v.on === "all:" && v.names.includes("Why did signups drop Tuesday?"));
+const GROUP = chat0.rows[chat0.names.indexOf("Why did signups drop Tuesday?")] || "";
+// Its row, wherever the list has it by now.
+const chatOpens = (id: string) => desktop.js(`document.querySelector('[data-chat-thread="${id}"]')?.click()`);
+await chatOpens(GROUP);
+const group0 = await chatWait(desktop, (v) => v.thread === "Why did signups drop Tuesday?" && !!v.boxes);
+const group1 = await chatTalk(GROUP);
+const groupBy = await desktop.js<{ who: string[]; faces: number; acts: string[] }>(`({
+  who: [...new Set([...document.querySelectorAll('.cm-convo .cm-by')].map((el) => el.textContent.trim()))],
+  faces: [...document.querySelectorAll('.cm-convo .cm-by')].filter((el) => !el.querySelector('.av')).length,
+  acts: [...document.querySelectorAll('.cm-acts button')].map((el) => (el.getAttribute('aria-label') || '').split(':')[0]),
+})`);
+check(group0.list && group0.hash.includes(`open=${encodeURIComponent(GROUP)}`) && group0.where === "Claude wren" && group1.you[0]?.startsWith("Why did signups drop Tuesday?") && group1.said.some((x) => x.includes("The 14:02 deploy")) && groupBy.who.join() === "Claude wren" && !groupBy.faces, `a thread with several agents opens in the chat, with what each said by face and name (${JSON.stringify({ ...groupBy, where: group0.where, you: group1.you, said: group1.said.length })})`);
+check(group1.box === "Message wren" && !!group1.asks && group1.picks.includes("Yes, open it"), `its box writes to the one you're answering, and what one asks has its answers over the box (${JSON.stringify({ box: group1.box, picks: group1.picks })})`);
+check(groupBy.acts.join() === "Share,Open page,Archive,More", `and its head shares it, opens its page and archives it (${groupBy.acts.join()})`);
+// From a link too, as from the list: its address opens it in the chat, not on its page.
+const groupLink = await desktop.js<string>(`(async () => {
+  location.hash = '#/threads/${GROUP}';
+  for (let i = 0; i < 40 && !location.hash.includes('open='); i++) await new Promise((r) => setTimeout(r, 100));
+  return location.hash;
+})()`);
+check(groupLink.includes(`open=${encodeURIComponent(GROUP)}`) && !groupLink.startsWith("#/threads/"), `and a link to it opens it in the chat too (${groupLink})`);
+// A conversation's head: Share, and a menu with Pin, Mark unread and Copy link. Esc shuts what's over it, not the thread.
+// On one in the list that isn't pinned, at work or waiting for you, so its dot is for being unread.
+const PLAIN = await desktop.js<string>(`[...document.querySelectorAll('[data-chat-thread*="-demo-"]')].find((el) => !el.querySelector('.cm-row-r svg, .cm-n, .is-live'))?.getAttribute('data-chat-thread') || ''`);
+await chatTalk(PLAIN);
+const chatEsc = async () => {
+  for (const type of ["keyDown", "keyUp"]) await desktop.cdp("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await sleep(150);
+};
+const chatOver = () => desktop.js<{ share: boolean; menu: string[]; open: boolean }>(`({ share: !!document.querySelector('.share-pop'), menu: [...document.querySelectorAll('.cm-menu [role=menuitem]')].map((el) => el.textContent.trim()), open: !!document.querySelector('.cm-thread .cm-title h2') })`);
+await desktop.click(".cm-acts [data-share]");
+const over1 = await chatOver();
+await chatEsc();
+const over2 = await chatOver();
+check(over1.share && !over2.share && over2.open, `Share opens from a conversation's head, and Esc shuts that alone (${JSON.stringify([over1, over2])})`);
+await desktop.click(".cm-menu > button");
+const over3 = await chatOver();
+await chatEsc();
+const over4 = await chatOver();
+check(over3.menu.join() === "Pin,Mark unread,Copy link" && !over4.menu.length && over4.open, `its menu has Pin, Mark unread and Copy link (${JSON.stringify([over3, over4])})`);
+const chatDo = async (id: string) => void ((await desktop.click(".cm-menu > button")), await desktop.click(`.cm-menu [data-chat-do="${id}"]`));
+const chatRow = async (ok: (r: { pin: boolean; dot: boolean; first: boolean; open: boolean }) => boolean) => {
+  const read = () => desktop.js<{ pin: boolean; dot: boolean; first: boolean; open: boolean }>(`(() => { const row = document.querySelector('[data-chat-thread="${PLAIN}"]'); return { pin: !!row?.querySelector('.cm-row-r svg'), dot: !!row?.querySelector('.cm-dot'), first: [...document.querySelectorAll('[data-chat-thread]')].slice(0, 2).includes(row), open: !!document.querySelector('.cm-thread') }; })()`);
+  let r = await read();
+  for (let i = 0; i < 50 && !ok(r); i++) await sleep(100).then(async () => (r = await read()));
+  return r;
+};
+await chatDo("pin");
+const pin1 = await chatRow((r) => r.pin && r.first);
+await chatDo("pin");
+const pin2 = await chatRow((r) => !r.pin);
+check(pin1.pin && pin1.first && !pin2.pin && pin2.open, `Pin puts the thread on top, and Unpin puts it back (${JSON.stringify([pin1, pin2])})`);
+await desktop.js(`navigator.clipboard.writeText = (t) => ((window.__copied = t), Promise.resolve())`);
+await chatDo("link");
+const chatLink = await desktop.js<string>(`window.__copied || ''`);
+check(chatLink.includes(encodeURIComponent(PLAIN)), `Copy link copies the thread's address (${chatLink})`);
+await chatDo("unread");
+const unread1 = await chatRow((r) => r.dot && !r.open);
+await chatOpens(PLAIN);
+await chatWait(desktop, (v) => !!v.thread && v.thread !== "Loading…");
+const unreadNow = () => desktop.js<boolean>(`fetch('/api/q/thread/${PLAIN}?n=1').then((r) => r.json()).then((d) => !!d.records['thread:${PLAIN}']?.unread)`);
+let unread2 = await unreadNow();
+for (let i = 0; i < 40 && unread2; i++) await sleep(150).then(async () => (unread2 = await unreadNow()));
+check(unread1.dot && !unread1.open && !unread2, `Mark unread goes back to the list with the thread unread, and opening reads it again (${JSON.stringify({ unread1, unread2 })})`);
+// The subagents at work are under what was said, each with what it's on: not those that ended, and no typing while its own
+// turn is over. A click opens that one in the Workbench.
+const HELPED = "egret-0000-4000-8000-demo-egret";
+await desktop.js(`location.hash = '#/?open=${HELPED}'`);
+await chatWait(desktop, (v) => v.hash.includes(HELPED) && v.thread === "Why is the orders page slow?");
+const helpers = () => desktop.js<{ rows: string[]; typing: boolean }>(`({ rows: [...document.querySelectorAll('.cm-helpers [data-chat-helper]')].map((el) => [...el.querySelectorAll('b, small')].map((x) => x.textContent.trim()).join(': ')), typing: !!document.querySelector('.cm-typing') })`);
+let help = await helpers();
+for (let i = 0; i < 50 && !help.rows.length; i++) await sleep(100).then(async () => (help = await helpers()));
+check(help.rows.length === 1 && help.rows[0].startsWith("Find N+1 queries in core-api: ") && !help.typing, `a subagent at work shows in its thread's conversation, with what it's on (${JSON.stringify(help)})`);
+await desktop.click(".cm-helpers [data-chat-helper]");
+const helpWb = await desktop.js<{ wb: boolean; open: string }>(`(async () => { const row = () => document.querySelector('.wb-mid .bgt-i.is-open'); for (let i = 0; i < 60 && !row(); i++) await new Promise((r) => setTimeout(r, 100)); return { wb: !!document.querySelector('.wb-mid .wb-title'), open: row()?.querySelector('b')?.textContent.trim() || '' }; })()`);
+await desktop.js(`history.back()`);
+const helpBack = await chatWait(desktop, (v) => v.view === "chat" && v.thread === "Why is the orders page slow?");
+check(helpWb.wb && helpWb.open === "Find N+1 queries in core-api" && helpBack.view === "chat" && helpBack.list, `a click opens the subagent in the Workbench, and Back is the chat (${JSON.stringify(helpWb)} ${helpBack.view})`);
+await desktop.click(`[data-chat-place="${chatWs}"]`);
+await chatWait(desktop, (v) => v.on === chatWs && v.rows.length > 0);
+await chatTalk(HERON);
 // The Workbench has the work: a button opens the thread there, and Back shows the chat again.
-await desktop.click("[data-chat-workbench]");
+await desktop.click('[data-chat-do="workbench"]');
 const wbFrom = await desktop.js<{ view: string | null; wb: boolean; hash: string }>(`(async () => { for (let i = 0; i < 40 && !document.querySelector('.wb-mid .wb-title'); i++) await new Promise((r) => setTimeout(r, 100)); return { view: localStorage.getItem('agentbook.feedView'), wb: !!document.querySelector('.wb-mid .wb-title'), hash: location.hash }; })()`);
 await desktop.js(`history.back()`);
 const chat4 = await chatWait(desktop, (v) => v.view === "chat" && !!v.thread && v.thread !== "Loading…");
@@ -1877,10 +2242,14 @@ check(chat8.rows.length === chat0.rows.length + 1, `All is the feed with no filt
 await iphone.js(`localStorage.setItem('agentbook.feedView', 'chat'); localStorage.removeItem('agentbook.feedScope'); localStorage.removeItem('agentbook.feedFilter');`);
 await iphone.load(`${BASE}/#/`);
 const chatP0 = await chatWait(iphone, (v) => v.rows.length > 1);
-check(chatP0.rows.length > 1 && chatP0.list && !chatP0.fresh && !chatP0.scrolls && !!(await iphone.js(`!!document.querySelector('.cm-list .fb-show')`)), `a phone with Chat picked shows the list alone, with the view menu in its head (${chatSaid(chatP0)})`);
+check(chatP0.rows.length > 1 && chatP0.list && !chatP0.fresh && !chatP0.scrolls && (await iphone.js<boolean>(`!!document.querySelector('.cm-list-h .mp')?.offsetWidth`)), `a phone with Chat picked shows the list alone, under the Mode row (${chatSaid(chatP0)})`);
 await iphone.click(`[data-chat-thread="${chatP0.rows[1]}"]`);
 const chatP1 = await chatWait(iphone, (v) => !!v.thread && v.thread !== "Loading…");
 check(chatP1.thread === chatP0.names[1] && !chatP1.list && chatP1.boxes === 1 && !chatP1.scrolls, `a row opens its thread in the list's place (${chatSaid(chatP1)})`);
+await iphone.click(".cm-menu > button");
+const chatPM = await iphone.js<{ acts: number; menu: string[]; inside: boolean }>(`(() => { const m = document.querySelector('.cm-menu .fb-menu')?.getBoundingClientRect(); return { acts: document.querySelectorAll('.cm-acts > .icon-btn').length, menu: [...document.querySelectorAll('.cm-menu [role=menuitem]')].map((el) => el.textContent.trim()), inside: !!m && m.left >= 0 && m.right <= innerWidth }; })()`);
+check(!chatPM.acts && chatPM.inside && ["Pin", "Mark unread", "Copy link", "Archive"].every((x) => chatPM.menu.includes(x)), `a phone's menu has the head's other buttons too (${JSON.stringify(chatPM)})`);
+await iphone.click(".cm-menu > button");
 await iphone.click("[data-chat-close]");
 const chatP2 = await chatWait(iphone, (v) => v.list && !v.thread);
 // The pencil is a round button over the list's bottom right there, and not in its head; the last row scrolls clear of it.
@@ -1905,8 +2274,9 @@ const chatP3 = await chatWait(iphone, (v) => v.fresh);
 check(chatP2.list && !chatP2.thread && chatP3.fresh && !chatP3.list && !chatP3.scrolls, `its arrow goes back to the list, and the pencil opens a new one's box (${chatSaid(chatP3)})`);
 for (const t of [desktop, iphone]) await t.js(`for (const k of ['feedView', 'feedScope', 'feedFilter']) localStorage.removeItem('agentbook.' + k)`);
 
-// Workbench on a phone: the open thread's conversation, the rail and the right pane each a drawer. The rail's button
-// opens the rail, picking a thread there shuts it and opens the thread; ▥ opens the right pane, a tap beside it shuts it.
+// Workbench on a phone: the open thread's conversation, the rail and the sidebar each a drawer, the panel a sheet from
+// the bottom. The rail's button opens the rail, picking a thread there shuts it and opens the thread; ▥ opens the
+// sidebar, the terminal button the panel, and a tap beside either shuts it. The feed's head has the Mode row.
 await iphone.js(`localStorage.setItem('agentbook.feedView', 'workbench'); localStorage.removeItem('agentbook.wbOpen');`);
 await iphone.load(`${BASE}/#/`);
 const wbPhoneSeen = () => iphone.js<{ wb: string; title: string; railOpen: boolean; railInert: boolean; side: boolean; scrim: boolean; open: string; rows: string[] }>(`({
@@ -1936,16 +2306,30 @@ const wbPick = wbP0.rows.find((r) => r !== wbP0.open && !r.startsWith("launch:")
 await iphone.click(`.wb-rail [data-wb-row="${wbPick}"]`);
 const wbP2 = await wbPhoneWait((v) => !v.railOpen && v.open === wbPick);
 check(wbP1.railOpen && !wbP1.railInert && wbP1.scrim && !wbP2.railOpen && wbP2.railInert && wbP2.open === wbPick, `on a phone the Workbench's rail opens from its button, and picking a thread there shuts it and opens the thread (${JSON.stringify({ opened: wbP1.railOpen, picked: wbPick, open: wbP2.open, shut: !wbP2.railOpen })})`);
-await iphone.click('.wb-acts [aria-label="Right pane"]');
+await iphone.click('.wb-acts [aria-label="Sidebar"]');
 const wbP3 = await wbPhoneWait((v) => v.side);
 await sleep(300);
 // beside the drawer: the scrim's strip at the screen's left edge
 for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await iphone.cdp("Input.dispatchMouseEvent", { type, x: 10, y: 500, button: "left", clickCount: type === "mouseMoved" ? 0 : 1 });
 const wbP4 = await wbPhoneWait((v) => !v.side);
-await iphone.click('.fb-filter .fb-opt');
-await iphone.click('.sheet [data-fs="view"]');
-const wbPhoneMenu = await iphone.js<string[]>(`[...document.querySelectorAll('.sheet .fb-row')].map((el) => el.textContent?.trim() || '')`);
-check(wbP3.side && wbP3.scrim && !wbP4.side && !wbP4.scrim && wbPhoneMenu.includes("Workbench"), `on a phone ▥ opens the Workbench's right pane as a drawer, a tap beside it shuts it, and Filter's Show as has Workbench (${JSON.stringify({ opened: wbP3.side, shut: !wbP4.side, menu: wbPhoneMenu })})`);
+await iphone.click('.wb-acts [aria-label="Panel"]');
+const wbSheet = () => iphone.js<{ sheet: boolean; scrim: boolean; bottom: number }>(`({ sheet: !!document.querySelector('.wb-panel'), scrim: !!document.querySelector('.wb-scrim'), bottom: Math.round(innerHeight - (document.querySelector('.wb-panel')?.getBoundingClientRect().bottom ?? 0)) })`);
+let wbS1 = await wbSheet();
+for (let i = 0; i < 30 && !wbS1.sheet; i++) {
+  await sleep(100);
+  wbS1 = await wbSheet();
+}
+await sleep(300); // it slides up
+for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await iphone.cdp("Input.dispatchMouseEvent", { type, x: 200, y: 260, button: "left", clickCount: type === "mouseMoved" ? 0 : 1 });
+let wbS2 = await wbSheet();
+for (let i = 0; i < 30 && wbS2.sheet; i++) {
+  await sleep(100);
+  wbS2 = await wbSheet();
+}
+check(wbS1.sheet && wbS1.scrim && wbS1.bottom <= 1 && !wbS2.sheet && !wbS2.scrim, `on a phone the Workbench's panel is a sheet from the bottom, and a tap above it shuts it (${JSON.stringify({ wbS1, wbS2 })})`);
+await iphone.click(".list-head .mp-now");
+const wbPhoneMenu = await iphone.js<string[]>(`[...document.querySelectorAll('.list-head .mp-list [data-mode]')].map((el) => el.getAttribute('data-mode') || '')`);
+check(wbP3.side && wbP3.scrim && !wbP4.side && !wbP4.scrim && wbPhoneMenu.join() === "cards,compact,board,inbox,pictures,workbench,chat", `on a phone ▥ opens the Workbench's sidebar as a drawer, a tap beside it shuts it, and the Mode row over it has the seven (${JSON.stringify({ opened: wbP3.side, shut: !wbP4.side, menu: wbPhoneMenu })})`);
 await iphone.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen');`);
 
 /* ---------- Solo posts: mobile composer header, feed card actions, page archive/pin, and guest replies ---------- */
@@ -2094,24 +2478,26 @@ if (talkInfo.withGuestId) {
     `guest of a regular thread shows In egret (egret + kite) and Bring into egret (Codex, by its preset raven) on @ (got: ${JSON.stringify(hostPop.bySection)})`,
   );
 
-  // Typing @c caps running threads to <= 6 and keeps Agents (as context) ahead of Threads (as context):
+  // Typing @c caps running threads to <= 6, and lists each agent as it is, to bring in, once: not again as context, which
+  // sent the message to the thread's own agent.
   await press("c", { text: "c" });
   await sleep(250);
   const searchPop = await popSections();
   const joinCount = (searchPop.bySection["Bring a running thread into egret"] || []).length;
-  const ctxAgentIdx = searchPop.headings.indexOf("Agents (as context)");
-  const ctxThreadIdx = searchPop.headings.indexOf("Threads (as context)");
-  check(joinCount <= 6 && ctxAgentIdx >= 0 && (ctxThreadIdx < 0 || ctxAgentIdx < ctxThreadIdx), `searching @c caps join rows (${joinCount}) and shows Agents (as context) before Threads (as context)`);
+  const plainAgents = searchPop.bySection["Agents"] || [];
+  check(joinCount <= 6 && plainAgents.includes("Codex") && !(searchPop.bySection["Agents (as context)"] || []).includes("Codex"), `searching @c caps join rows (${joinCount}) and lists Codex to bring in, not as context (got: ${JSON.stringify(searchPop.bySection)})`);
   await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
   await clearEditor();
 
-  // An @ further on in a message only mentions an agent: the @ list there offers agents as context, not to bring in;
+  // An @ further on in a message only mentions an agent: the @ list there has who's in the conversation first, kite's own
+  // agent last, then agents as context, and nobody to bring in;
   // the hint says it's mentioned; and it goes to kite as @agent:codex, which tells kite who that is, bringing nothing in.
   await desktop.type(editor, "ask ");
   await press("@", { text: "@" });
   await sleep(250);
   const midPop = await popSections();
-  check(!midPop.headings.some((h) => h.startsWith("Bring into") || h.startsWith("In ")) && midPop.headings.includes("Agents (as context)"), `an @ mid-sentence offers agents as context, not to bring in (got: ${JSON.stringify(midPop.headings)})`);
+  const midIn = midPop.bySection["In egret"] || [];
+  check(!midPop.headings.some((h) => h.startsWith("Bring ")) && midPop.headings[0] === "In egret" && midIn[0] === "egret" && midIn.at(-1) === "kite" && midPop.headings.includes("Agents (as context)"), `an @ mid-sentence lists who's in the thread, then agents as context, none to bring in (got: ${JSON.stringify(midPop.bySection)})`);
   await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
   await clearEditor();
   await desktop.js(`window.__posts.length = 0`);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { inCloud, postOwner, threadName, whereWords } from "../lib/agents.ts";
 import { post } from "../lib/api.ts";
 import { ago, pageStyle } from "../lib/format.ts";
@@ -11,7 +11,7 @@ import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "./Avatar.tsx";
 import { StatusChip } from "./Chips.tsx";
 import { FullAccessBox, startAcceptPath, unacceptedStart } from "./FullAccess.tsx";
 import { Icon } from "./Icon.tsx";
-import { guestHostId, guestsOn } from "./post/PostHead.tsx";
+import { guestHostId, guestsOn, PutChips } from "./post/PostHead.tsx";
 import { Hl } from "./post/util.tsx";
 import { plainMentions } from "../lib/mentions.tsx";
 
@@ -29,8 +29,9 @@ function guestInText(host: Thread | null): string {
   return `guest in ${host.label ? threadName(host) : "a thread"}`;
 }
 // A thread as a row: its agent, its title, who and where, its status, and when. `boxed`: what it needs is in a box under
-// it (views/feed/CompactThread.tsx), which says Needs you for it. `idle`: whether one that's idle says so.
-export function ThreadRow({ thread: s, repo = true, agent = true, boxed = false, idle = true }: { thread: Thread; boxed?: boolean; idle?: boolean } & RowOpts) {
+// it (views/feed/CompactThread.tsx), which says Needs you for it. `idle`: whether one that's idle says so. `on`: whether
+// it says which tasks, page and group it's on.
+export function ThreadRow({ thread: s, repo = true, agent = true, boxed = false, idle = true, on = false }: { thread: Thread; boxed?: boolean; idle?: boolean; on?: boolean } & RowOpts) {
   const hostId = guestHostId(s);
   const host = useApp((st) => (hostId ? threadRow(hostId, st) : null));
   const live = useApp((st) => showsAsLive(s, st));
@@ -47,19 +48,7 @@ export function ThreadRow({ thread: s, repo = true, agent = true, boxed = false,
     const gs = guestsOn(s);
     const where = [s.mine === false ? `@${s.owner}'s` : "Yours", gs.length ? `with ${gs.map((g) => threadName(g)).join(", ")}` : ""].filter(Boolean).join(" · ");
     return (
-      <a className={rowCls} href={threadHref(s.id)}>
-        {s.mine === false ? <PersonAvatar who={s.owner} /> : <YouAvatar />}
-        <span>
-          <b>
-            {s.pinned && (
-              <span className="row-pin" title="Pinned">
-                <Icon name="pin" />
-              </span>
-            )}
-            <Hl text={s.title} />
-          </b>
-          <small>{where}</small>
-        </span>
+      <Row s={s} cls={rowCls} face={s.mine === false ? <PersonAvatar who={s.owner} /> : <YouAvatar />} title={s.title} where={where} on={on}>
         {boxed ? null : s.effective === "needs" ? (
           <span className="chip chip--sun">Needs you</span>
         ) : s.effective === "working" ? (
@@ -70,30 +59,62 @@ export function ThreadRow({ thread: s, repo = true, agent = true, boxed = false,
         ) : s.archived ? (
           <span className="chip">Archived</span>
         ) : null}
-        <time>{ago(s.updated || s.started)}</time>
-      </a>
+      </Row>
     );
   }
   // Who and where: "Claude firecrest · laptop · agentbook" (its whole name is its title when it has none).
   const who = agent && s.title ? threadName(s) : "";
   const where = [who, agent && !inCloud(s) ? whereWords(s.agent) : "", guestInText(host), repo && s.repo ? s.repo : "", s.mine === false ? `@${postOwner(s)}'s` : ""].filter(Boolean).join(" · ");
   return (
-    <a className={rowCls} href={threadHref(s.id)}>
-      <Avatar agent={s.agent} size="av--sm" on={live ? "active" : false} />
-      <span>
-        <b>
-          {s.pinned && (
-            <span className="row-pin" title="Pinned">
-              <Icon name="pin" />
-            </span>
-          )}
-          <Hl text={s.title || threadName(s)} />
-        </b>
-        <small>{where}</small>
-      </span>
+    <Row s={s} cls={rowCls} face={<Avatar agent={s.agent} size="av--sm" on={live ? "active" : false} />} title={s.title || threadName(s)} where={where} on={on}>
       {boxed && !s.offline ? null : <StatusChip thread={s} idle={idle} />}
-      <time>{ago(s.updated || s.started)}</time>
-    </a>
+    </Row>
+  );
+}
+// The row is one link. With what the thread is on, which are links too, the title's covers the row under them, and the
+// status and time have the same one, so pointing at the status still says more.
+function Row({ s, cls, face, title, where, on, children }: { s: Thread; cls: string; face: ReactNode; title: string | null | undefined; where: string; on: boolean; children: ReactNode }) {
+  const href = threadHref(s.id);
+  const name = (
+    <b>
+      {s.pinned && (
+        <span className="row-pin" title="Pinned">
+          <Icon name="pin" />
+        </span>
+      )}
+      <Hl text={title} />
+    </b>
+  );
+  const time = <time>{ago(s.updated || s.started)}</time>;
+  if (!on)
+    return (
+      <a className={cls} href={href}>
+        {face}
+        <span>
+          {name}
+          <small>{where}</small>
+        </span>
+        {children}
+        {time}
+      </a>
+    );
+  return (
+    <div className={`${cls} act-row--on`}>
+      {face}
+      <span>
+        <a className="act-row-t" href={href}>
+          {name}
+        </a>
+        <span className="post-meta row-on">
+          <small>{where}</small>
+          <PutChips thread={s} edit={false} />
+        </span>
+      </span>
+      <a className="act-row-end" href={href} tabIndex={-1}>
+        {children}
+        {time}
+      </a>
+    </div>
   );
 }
 export function ThreadRows({ list, ...opts }: { list: Thread[] } & RowOpts) {
@@ -175,12 +196,15 @@ export function RetryLaunch({ launch: l, className = "btn btn--sm btn--dark" }: 
     </button>
   );
 }
-export function ArchiveLaunch({ launch: l, className, children }: { launch: Launch; className?: string; children: React.ReactNode }) {
+// `label`: the name of one that's only an icon (a board card's corner), as its title and aria-label.
+export function ArchiveLaunch({ launch: l, className, label, children }: { launch: Launch; className?: string; label?: string; children: React.ReactNode }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
       className={className}
       type="button"
+      title={label}
+      aria-label={label}
       disabled={busy}
       onClick={async () => {
         setBusy(true);

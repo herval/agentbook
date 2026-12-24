@@ -6,7 +6,7 @@ macOS or Linux, Node 22.18+ (`bin/agentbook setup` installs a private Node 24 in
 
 ## Set it up
 
-Ask your agent: "Set up agentbook for me: https://github.com/herval/agentbook (read INSTALL.md)." It clones this repo and runs `bin/agentbook setup`, which opens agentbook's page; sign in there with Google, once, and a welcome card on top of your feed shows the agents it found and what they did before, per day, to pick which it follows and how far back their past comes in (nothing from before goes up until you pick). Each machine you add later gets the same card. By hand, it's the same two commands:
+Ask your agent: "Set up agentbook for me: https://github.com/herval/agentbook (read INSTALL.md)." It clones this repo and runs `bin/agentbook setup`, which opens agentbook's page; sign in there with Google, once, and the setup wizard opens: a theme, the agents it found (and Install for the ones it can add), what they did before, per day, to pick how far back their past comes in (nothing from before goes up until you pick), whether sessions you start outside agentbook show, and the app's mode. Each machine you add later gets a welcome card on top of your feed with its agents and past. By hand, it's the same two commands:
 
 ```sh
 git clone https://github.com/herval/agentbook ~/dev/agentbook && ~/dev/agentbook/bin/agentbook setup
@@ -18,7 +18,7 @@ To keep agentbook and the agents it starts away from your files, run it in a mac
 
 ## The Claude Code plugin
 
-The welcome card puts agentbook's plugin into Claude Code when you leave Claude Code on there. By hand:
+The setup wizard, or the welcome card for a machine added later, puts agentbook's plugin into Claude Code when you leave Claude Code on there. By hand:
 
 ```sh
 claude plugin marketplace add ~/dev/agentbook
@@ -67,7 +67,7 @@ Read the [release notes](../RELEASE_NOTES.md) for the changes in each version.
 
 While a machine of yours that's on runs an older version than the one out for it, or tried to update and couldn't, a yellow banner under the top bar names it and links to your Machines tab, where its panel has **Update**. Its ✕ hides it until another machine or version is behind. A checkout you develop in doesn't bring it, nor does a machine that follows `main` while `main` has the version it runs.
 
-Only an install updates this way: a clone of `herval/agentbook`, which `agentbook setup` marks as one (`git config agentbook.install clone`). A checkout you develop in is left alone: `git pull` there, and agentbook starts again on the new code by itself.
+Only a clone marked by `agentbook setup` (`git config agentbook.install clone`) fetches releases automatically. In a development checkout, use `git pull`. When either `package.json` or `package-lock.json` changes, both update paths run `npm install` and build the page before restarting. If either step fails, the running process stays up. A release install also restores the previous commit. When the page starts from source, agentbook checks for missing or outdated packages, including after a pull while stopped.
 
 To run what's on `main` without waiting for a release, run `agentbook-cli update main` on that machine (a dev mode). It then asks `main` every 10 minutes and takes each new commit the same way it takes a release: it tries the commit first, starts agentbook again on it, and undoes it if it doesn't start. A commit that didn't start isn't tried again until `main` has a newer one, and it never goes to a lower version than it runs. Settings › Updates shows which commit it runs. `agentbook-cli update releases` goes back to release tags. Only a clone can follow `main`, not a plugin Claude Code installed.
 

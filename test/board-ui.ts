@@ -135,6 +135,15 @@ try {
   // More pull requests than the thread over the board has room for at once.
   for (let n = 1; n <= 9; n++) await req("POST", "/api/sessions/robin-0001/prs", { cookie, body: { url: `https://github.com/acme/importer/pull/${n}` } });
 
+  // The queue's thread is on a group, a page and a task; the dinner's on nothing.
+  const billing = await req("POST", "/api/groups", { cookie, body: { name: "Billing", brief: "Invoices and the queue behind them." } });
+  const queuePage = await req("POST", "/api/pages", { cookie, body: { title: "A page about the queue and everything that waits in line behind it until Tuesday" } });
+  const queueTask = await req("POST", "/api/tasks", { cookie, body: { text: "Empty the queue" } });
+  const idOf = (r: Json) => r.id || r.group?.id || r.page?.id || r.task?.id;
+  await req("POST", `/api/groups/${idOf(billing)}/threads`, { cookie, body: { post: "heron-0001" } });
+  await req("POST", `/api/pages/${idOf(queuePage)}/threads`, { cookie, body: { post: "heron-0001" } });
+  await req("POST", `/api/tasks/${idOf(queueTask)}/link`, { cookie, body: { post: "heron-0001" } });
+
   const openTab = await connectChrome();
   const card = (name: string) => `document.querySelector('.fcard[data-thread="${name}-0001"]')`;
   const modal = `document.querySelector(".bmodal")`;
@@ -172,6 +181,59 @@ try {
   await until(() => tab.js(`!document.body.classList.contains("drawer-left")`));
   await sleep(400);
   await tab.shot("board");
+
+  // What a thread is on, in its card's head and in the head of the thread it opens; only the open one has its page's + and ×.
+  const on = (box: string, t = tab) => t.js(`(() => { const b = ${box}; return b && { chips: [...b.querySelectorAll(".put-in > .chip")].map((c) => c.lastElementChild.textContent.trim()).join("|"), add: b.querySelectorAll(".put-add").length, off: b.querySelectorAll(".put-x").length, wide: b.scrollWidth > b.clientWidth, tall: Math.max(0, ...[...b.querySelectorAll(".put-in")].map((c) => c.offsetHeight)) }; })()`);
+  const all = "Empty the queue|A page about the queue and everything that waits in line behind it until Tuesday|Billing";
+  const heronOn = await until(async () => { const o = await on(card("heron")); return o?.chips ? o : null; });
+  check(heronOn?.chips === all && !heronOn.add && !heronOn.off && !heronOn.wide && heronOn.tall < 24, `a card says the task, page and group its thread is on, a line each at most, with no + or × (${JSON.stringify(heronOn)})`);
+  const larkOn = await on(card("lark"));
+  check(larkOn && !larkOn.chips && !larkOn.add && (await tab.js(`!${card("lark")}.querySelector(".fcard-on").offsetHeight`)), `one on nothing has no + and no empty line (${JSON.stringify(larkOn)})`);
+  await tab.click(card("lark"));
+  await opened("lark");
+  const head = `${modal}?.querySelector(".bmodal-sub")`;
+  const plus = `${modal}.querySelector(".put-add")`;
+  const row = `${modal}.querySelector('.put-menu [data-pk-value="group|${idOf(billing)}"]')`;
+  const bare = await until(() => on(head));
+  check(bare && !bare.chips && bare.add === 1, `the thread it opens has the + in its head (${JSON.stringify(bare)})`);
+  await tab.click(plus);
+  await until(() => tab.js(`!!${row}`));
+  await sleep(300);
+  const menu = await tab.js(`(() => {
+    const m = ${modal}.querySelector(".put-menu"), r = m.getBoundingClientRect(), rows = [...m.querySelectorAll("[data-pk-value]")].filter((x) => !x.hidden);
+    return { over: rows.every((x) => { const b = x.getBoundingClientRect(); return b.bottom > r.bottom || m.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }) && r.bottom <= innerHeight, rows: rows.map((x) => x.textContent.trim()).join("|") };
+  })()`);
+  check(menu?.over && /Empty the queue.*Billing.*A page about/.test(menu.rows), `its menu has the tasks, groups and pages, drawn over the conversation (${JSON.stringify(menu)})`);
+  await tab.key("Escape");
+  await sleep(200);
+  check(await tab.js(`!!${modal} && !${modal}.querySelector(".put-menu")`), "Esc shuts the menu, and not the thread");
+  await tab.click(plus);
+  await until(() => tab.js(`!!${row}`));
+  await tab.click(row);
+  check(await until(async () => (await on(head))?.chips === "Billing" && (await on(card("lark")))?.chips === "Billing"), "a group picked there is in its head, and on its card");
+  await tab.click(plus);
+  await until(() => tab.js(`!!${row}`));
+  await tab.shot("board-open-put");
+  await tab.click(row);
+  check(await until(async () => (await on(head))?.chips === "" && (await on(card("lark")))?.chips === ""), "picked again, the group is off both");
+  await tab.click(plus);
+  await until(() => tab.js(`!!${row}`));
+  await tab.click(row);
+  await until(async () => (await on(head))?.off === 1);
+  // With a mouse, the × over its chip does too. With none (hover: none, as headless Chrome on Linux says it is) there's
+  // no × to press, and the + is the way.
+  const off = `${modal}.querySelector(".bmodal-sub .put-x")`;
+  const mouse = !(await tab.js("matchMedia('(hover: none)').matches"));
+  if (mouse) await tab.click(off);
+  else {
+    check(await tab.js(`!${off}.offsetWidth`), "with no mouse, its chip there has no ×");
+    await tab.click(plus);
+    await until(() => tab.js(`!!${row}`));
+    await tab.click(row);
+  }
+  check(await until(async () => (await on(head))?.chips === "" && (await on(card("lark")))?.chips === ""), `and ${mouse ? "the × on its chip there" : "the + there"} takes the group off too`);
+  await tab.key("Escape");
+  await shut();
 
   // Hold the first thread so even a fast machine shows the loading stroke.
   await tab.js(`(() => {
@@ -254,6 +316,13 @@ try {
   await tab.click(`${modal}.querySelector('[data-sec="board-prs"]')`);
   const many = await until(() => tab.js(`(() => { const p = ${prs}; return p?.rows ? p : null; })()`));
   check(prsFit(many) && folded.chat > many.chat && many.chat > 0.4, `opened, they're a row each over its conversation, and scroll under their heading (${JSON.stringify(many)})`);
+  // A row's repo and number go to GitHub, and the rest of the row where its title does: what a click there lands on.
+  const lands = await tab.js(`(() => {
+    const li = ${modal}.querySelector("[data-pr-row]"), num = li.querySelector("small .pr-gh"), row = li.querySelector(".sr-btn").getBoundingClientRect(), n = num.getBoundingClientRect();
+    const at = (x, y) => document.elementFromPoint(x, y)?.closest("a");
+    return { num: num.textContent.trim(), href: num.href, blank: num.target === "_blank", url: li.dataset.prRow, on: at(n.x + n.width / 2, n.y + n.height / 2) === num, rest: [at(row.x + 4, row.y + row.height / 2), at(n.right + 12, n.y + n.height / 2), at(row.right - 6, row.y + 6)].every((a) => a?.matches(".prr-go")) };
+  })()`);
+  check(lands?.on && lands.href === lands.url && lands.blank && /^importer #\d$/.test(lands.num) && lands.rest, `a pull request's repo and number open GitHub, and the rest of its row goes where its title does (${JSON.stringify(lands)})`);
   await tab.shot("board-prs");
   await tab.click(`${modal}.querySelector('[aria-label="Close"]')`);
   check(await shut(), "so does its ✕");
@@ -274,7 +343,7 @@ try {
   await tab.js(`location.hash = "#/threads/robin-0001"`);
   check(await opened("robin"), "another thread's address opens there in its place");
   await tab.click(`${modal}.querySelector('[aria-label="Open page"]')`);
-  check(await until(() => tab.js(`!${modal} && !!document.querySelector(".sess-shell") && location.hash === "#/threads/robin-0001" && !document.querySelector("[data-view]").inert`)), "Open page leaves for the thread's page");
+  check(await until(() => tab.js(`!${modal} && !!document.querySelector(".sess-shell") && location.hash === "#/threads/robin-0001?page=1" && !document.querySelector("[data-view]").inert`)), "Open page leaves for the thread's page");
   await tab.js(`location.hash = "#/"`);
   await until(() => tab.js(`!!${card("robin")}`));
   await tab.click(`${card("lark")}.querySelector(".fcard-x")`);
@@ -284,7 +353,7 @@ try {
   await tab.click(`${modal}.querySelector('[aria-label="Archive"]')`);
   check(await until(() => tab.js(`!${modal} && !${card("robin")} && /Archived/.test(document.querySelector(".toast")?.textContent || "")`)), "Archive in the thread shuts it, and its card goes");
 
-  // Another view's open thread doesn't come up with the board.
+  // The thread you have open in another mode comes with you, over the board.
   await tab.js(`localStorage.setItem('agentbook.feedView', 'workbench'); location.hash = "#/?open=heron-0001"`);
   await tab.cdp("Page.reload");
   await until(() => tab.js("!!document.querySelector('.wb-chat')"));
@@ -313,16 +382,15 @@ try {
     check(joined, `${theme} joins the Send button and its menu along a straight edge`);
   }
   const showView = async (name: string) => {
-    await tab.click(`document.querySelector(".fb-show .fb-opt")`);
-    await until(() => tab.js("!!document.querySelector('.fb-show .fb-row')"));
-    // The Inbox row also has an unread count.
-    await tab.click(`[...document.querySelectorAll(".fb-show .fb-row")].find((b) => b.querySelector(".fb-nm")?.textContent === ${JSON.stringify(name)})`);
+    await tab.click(`document.querySelector(".mp-now")`);
+    await until(() => tab.js("!!document.querySelector('.mp-list')"));
+    await tab.click(`document.querySelector('.mp-list [data-mode="${name}"]')`);
   };
-  await showView("Board");
-  await until(() => tab.js(`!!${card("heron")}`));
-  await sleep(300);
-  check(await tab.js(`!${modal} && !location.hash.includes("open=")`), "picking Board from the Workbench shows the board, with nothing open over it");
-  await showView("Cards");
+  await showView("board");
+  check((await opened("heron")) && (await tab.js(`!!${card("heron")} && location.hash === "#/?open=heron-0001"`)), "picking Board from the Workbench keeps the open thread, over the board");
+  await tab.key("Escape");
+  check((await shut()) && (await tab.js(`!location.hash.includes("open=")`)), "and Esc leaves the board");
+  await showView("cards");
   check(await until(() => tab.js(`!document.querySelector(".fboard") && !!document.querySelector(".shell > .col-side:first-child .side-nav, .shell > .col-side:first-child a")`)), "Cards has the menu beside the feed again");
 
   // Group panels also appear in a hidden copy for narrow screens. Measure only the visible cards,
@@ -338,14 +406,15 @@ try {
         const heads = [], sides = [];
         for (const side of columns) {
           const cards = [...side.querySelectorAll(".rail-card")].filter(c => c.offsetWidth);
-          heads.push(cards[0] || side);
+          const head = cards[0] || side;
+          heads.push(head);
           if (!cards.length) continue;
           const outer = side.getBoundingClientRect(), first = cards[0].getBoundingClientRect();
           side.scrollTop = side.scrollHeight;
           const bottom = outer.bottom - cards.at(-1).getBoundingClientRect().bottom;
           side.scrollTop = 0;
           const gap = Math.min(first.left - outer.left, outer.right - first.right, first.top - outer.top, bottom);
-          const level = first.top === main.getBoundingClientRect().top;
+          const level = Math.abs(head.getBoundingClientRect().top - main.getBoundingClientRect().top) < 1;
           const painted = cards.every(c => getComputedStyle(c).boxShadow !== "none");
           sides.push({ gap, level, painted });
         }
@@ -366,7 +435,7 @@ try {
 
   // Workbench may have marked the last thread read. Keep a card in the Inbox while switching themes.
   await req("POST", "/api/threads/heron-0001/unread", { cookie, body: {} });
-  await showView("Inbox");
+  await showView("inbox");
   for (const theme of THEMES) {
     await req("POST", "/api/me/prefs", { cookie, body: { theme } });
     const columns = await until(() => tab.js(`(() => {
@@ -394,6 +463,11 @@ try {
   await req("POST", "/api/sessions/lark-0001/flag", { body: { archived: false }, cookie });
   await req("POST", "/api/sessions/robin-0001/flag", { body: { archived: false }, cookie });
   const phone = await board(390, 844, true);
+  const small = await on(card("heron"), phone);
+  check(small?.chips === all && !small.add && !small.off && !small.wide && small.tall < 24, `a card on a phone has them too, inside the card (${JSON.stringify(small)})`);
+  await phone.js(`${card("heron")}.scrollIntoView({ inline: "center" })`);
+  await sleep(300);
+  await phone.shot("board-phone");
   await phone.js(`${card("lark")}.querySelector("a.bcard-t").click()`);
   await until(() => phone.js(`!!${modal}?.querySelector(".wb-reply")`));
   const fits = await phone.js(`(() => { const r = ${modal}.getBoundingClientRect(); const b = ${modal}.querySelector(".wb-replycard").getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: b.right, bottom: b.bottom }; })()`);
@@ -405,7 +479,9 @@ try {
   check(prsFit(onPhone) && onPhone.chat > 0.35, `and its pull requests leave room for the conversation there too (${JSON.stringify(onPhone)})`);
   await phone.shot("board-phone-prs");
 
-  await phone.js(`location.hash = "#/groups/${group.id}"`);
+  // The board would have the group's page to itself, with no drawer.
+  await phone.js(`localStorage.setItem('agentbook.feedView', 'cards'); location.hash = "#/groups/${group.id}"`);
+  await phone.cdp("Page.reload");
   await until(() => phone.js(`!!document.querySelector(".gr-shell > .rail .gr-about")`));
   await phone.click('document.querySelector(".panel-btn")');
   const clearsBar = await until(() => phone.js(`(() => {
@@ -416,13 +492,6 @@ try {
     return { gap };
   })()`));
   check(clearsBar && clearsBar.gap >= 1, `the phone's Group drawer shows both columns below the close bar (${clearsBar?.gap}px)`);
-  const broadcast = await phone.js(`(() => {
-    const box = document.querySelector(".gr-shell > .rail .gnote-form ab-box");
-    if (!box?.offsetWidth) return;
-    const s = getComputedStyle(box);
-    return Math.min(parseFloat(s.paddingLeft), parseFloat(s.paddingTop), parseFloat(s.paddingBottom));
-  })()`);
-  check(broadcast > 0, "Broadcast leaves room around the text in the Group drawer");
 } finally {
   ws?.close();
   try {

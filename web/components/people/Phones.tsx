@@ -1,6 +1,7 @@
 // Your phones with agentbook's app, in Settings: each one, with Remove in its panel, and Add, which shows a QR code for the app to
 // scan (server/api/phones.ts). The phone and this page then show the same number, and you say yes to it here, signed
-// with your passkey: that puts its key on this page and on your machines.
+// with your passkey: that puts its key on this page and on your machines. On a Mac, Add this Mac does the same for
+// agentbook for Mac (mac/), with a link the Mac opens in place of the QR code.
 import { useEffect, useRef, useState } from "react";
 import { getJSON, post } from "../../lib/api.ts";
 import { agoText } from "../../lib/format.ts";
@@ -26,11 +27,13 @@ interface Phone {
   here?: boolean;
 }
 type Pairing = { state: "waiting" | "added" | "over" } | { state: "asking"; name: string; platform: string; number: string };
+// A Mac's browser, where agentbook for Mac opens agentbook:// links. Not an iPad, which says it's a Mac too.
+const onMac = () => /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2;
 type Change = { pending?: { machine: string; reason: string }[] };
 
 export function PhonesBox({ reload: reloadKeys }: { reload: () => unknown }) {
   const { data, reload } = useLoad<{ phones: Phone[] }>("/api/phones");
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<"phone" | "mac" | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const phones = data?.phones;
   if (!phones) return null;
@@ -39,21 +42,30 @@ export function PhonesBox({ reload: reloadKeys }: { reload: () => unknown }) {
     if (r.ok && r.data.key) {
       const k = await post<Change>(`/api/passkeys/${encodeURIComponent(r.data.key)}/remove`);
       const left = k.ok ? (k.data.pending || []).map((x) => x.machine) : [];
-      toast(left.length ? `${p.name} removed. ${namesText(left)} still ${left.length === 1 ? "trusts" : "trust"} the phone's key until back online.` : k.ok ? `${p.name} removed.` : `${p.name} is signed out. Remove the phone's key under Passkeys.`);
+      toast(left.length ? `${p.name} removed. ${namesText(left)} still ${left.length === 1 ? "trusts" : "trust"} ${p.name}'s key until back online.` : k.ok ? `${p.name} removed.` : `${p.name} is signed out. Remove the key under Passkeys.`);
     }
     await Promise.all([reload(), reloadKeys()]);
   };
   const shown = phones.find((p) => p.id === open) || null;
-  const used = (p: Phone) => (p.here ? "This phone" : p.seen ? `Used ${agoText(p.seen)}` : "Signed out");
+  const self = (p: Phone) => (p.platform === "macos" ? "This Mac" : "This phone");
+  const used = (p: Phone) => (p.here ? self(p) : p.seen ? `Used ${agoText(p.seen)}` : "Signed out");
+  const mac = !shell() && onMac();
   return (
     <SetCard
       id="phones"
-      title="Phones"
+      title={mac || phones.some((p) => p.platform === "macos") ? "Phones and Macs" : "Phones"}
       acts={
         shell() ? null : (
-          <SetAct aria-label="Add phone" data-phone-add onClick={() => setAdding(true)}>
-            Add
-          </SetAct>
+          <>
+            {mac && (
+              <SetAct data-mac-add onClick={() => setAdding("mac")}>
+                Add this Mac
+              </SetAct>
+            )}
+            <SetAct aria-label="Add phone" data-phone-add onClick={() => setAdding("phone")}>
+              Add
+            </SetAct>
+          </>
         )
       }
     >
@@ -79,15 +91,16 @@ export function PhonesBox({ reload: reloadKeys }: { reload: () => unknown }) {
           }
         >
           <SetRows>
-            <SetRow name="Used" end={shown.here ? "This phone" : shown.seen ? agoText(shown.seen) : "Signed out"} />
+            <SetRow name="Used" end={shown.here ? self(shown) : shown.seen ? agoText(shown.seen) : "Signed out"} />
             <SetRow name="Notifications" end={shown.notifies ? "On" : "Off"} />
           </SetRows>
         </SetDialog>
       ) : null}
       <AddPhone
-        open={adding}
+        open={!!adding}
+        mac={adding === "mac"}
         onClose={() => {
-          setAdding(false);
+          setAdding(null);
           void reload();
           void reloadKeys();
         }}
@@ -96,26 +109,29 @@ export function PhonesBox({ reload: reloadKeys }: { reload: () => unknown }) {
   );
 }
 
-function AddPhone({ open, onClose }: { open: boolean; onClose: () => void }) {
+function AddPhone({ open, mac, onClose }: { open: boolean; mac: boolean; onClose: () => void }) {
+  const label = mac ? "Add this Mac" : "Add phone";
   return (
-    <Dialog open={open} onClose={onClose} label="Add phone" className="viewer modal modal--phone">
+    <Dialog open={open} onClose={onClose} label={label} className="viewer modal modal--phone">
       <header className="viewer-h">
         <span className="viewer-t">
-          <b>Add phone</b>
+          <b>{label}</b>
         </span>
         <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
           <Icon name="x" />
         </button>
       </header>
       <div className="modal-body">
-        <Pair done={onClose} />
+        {open && <Pair key={String(mac)} mac={mac} done={onClose} />}
       </div>
     </Dialog>
   );
 }
 
-// A code, until a phone scans it (a new one as each runs out); then that phone, to say yes to.
-function Pair({ done }: { done: () => void }) {
+// A code, until a phone scans it (a new one as each runs out); then that phone, to say yes to. `mac`: a link for
+// agentbook for Mac on this computer to open. `app`: started by agentbook for Mac in its sign-in sheet (AddMac), which
+// collects the link itself with the secret this is the hash of.
+export function Pair({ mac, app, done }: { mac: boolean; app?: string; done: () => void }) {
   const [code, setCode] = useState<{ id: string; link: string } | null>(null);
   const [at, setAt] = useState<Pairing>({ state: "waiting" });
   const [no, setNo] = useState<{ error: string; at?: string } | null>(null);
@@ -123,7 +139,7 @@ function Pair({ done }: { done: () => void }) {
   const onPhone = isMobileSurface(useInstall((s) => s.surface));
   const alive = useRef(true);
   const fresh = async () => {
-    const r = await post<{ id: string; link: string; at?: string }>("/api/phones/pair", { origin: location.origin }, { quiet: true });
+    const r = await post<{ id: string; link: string; at?: string }>("/api/phones/pair", { origin: location.origin, ...(mac ? { mac: true } : {}), ...(app ? { app } : {}) }, { quiet: true });
     if (!alive.current) return;
     setAt({ state: "waiting" });
     if (r.ok) setCode({ id: r.data.id, link: r.data.link });
@@ -155,7 +171,7 @@ function Pair({ done }: { done: () => void }) {
       return r.data.passkey ? undefined : void fresh();
     }
     const left = [...(r.data.pending || []).map((p) => p.machine), ...(await handOver())];
-    toast(left.length ? `${at.name} added. Approve the phone for ${namesText(left)} under Passkeys.` : `${at.name} added.`);
+    toast(left.length ? `${at.name} added. Approve ${at.name} for ${namesText(left)} under Passkeys.` : `${at.name} added.`);
     done();
   };
 
@@ -170,21 +186,29 @@ function Pair({ done }: { done: () => void }) {
         )}
       </section>
     );
-  if (at.state === "asking")
+  if (at.state === "asking") {
+    const app = at.platform === "macos" ? "agentbook for Mac" : "the phone";
     return (
       <section className="modal-sec phone-ask" data-phone-ask>
         <b>{at.name}</b>
         <p className="phone-num">{at.number.replace(/(...)(...)/, "$1 $2")}</p>
-        <p>Add only if the phone shows this number. The phone can then read and steer every thread.</p>
+        <p>
+          Add only if {app} shows this number. {app === "the phone" ? "The phone" : "The Mac app"} can then read and steer every thread.
+        </p>
         <button className="btn btn--dark" type="button" data-phone-yes disabled={busy} onClick={() => void add()}>
           Add
         </button>
       </section>
     );
-  if (!code) return <section className="modal-sec phone-ask" />;
+  }
+  if (!code || app) return <section className="modal-sec phone-ask" />;
   return (
     <section className="modal-sec phone-ask">
-      {onPhone ? (
+      {mac ? (
+        <a className="btn btn--dark" href={code.link} data-mac-open>
+          Open agentbook for Mac
+        </a>
+      ) : onPhone ? (
         <a className="btn btn--dark" href={code.link}>
           Open the agentbook app
         </a>

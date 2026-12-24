@@ -88,6 +88,7 @@ const proc = (name) => ({
   start: () => req("POST", `/api/procs/${name}/status`, { body: { state: "working", text: "Working", turn: "start" } }),
   end: () => req("POST", `/api/procs/${name}/status`, { body: { state: "idle", text: "Done", turn: "end" } }),
   verdict: (verdict, line) => req("POST", `/api/procs/${name}/shape`, { body: { verdict, line } }),
+  suggest: (replies) => req("POST", `/api/procs/${name}/shape`, { body: { replies } }),
   say: (text) => req("POST", `/api/procs/${name}/messages`, { body: { text, from: "agent", via: "terminal" } }),
   update: (body) => req("POST", `/api/procs/${name}/updates`, { body }),
 });
@@ -134,10 +135,22 @@ try {
   check(n2?.news === "turn" && !n2.verdict && n2.text === "Migration ran", "a long turn without a verdict says its reply's first line");
   await me.post("/api/bell/clear");
 
+  // One that says it needs you, with nothing to answer: its agent hears so, and the turn is news like any other.
+  await A.start();
+  await sleep(LONG);
+  const bare = await A.verdict("needs_you", "The other thread waits for your OK");
+  await A.say("Both exports are ready.");
+  await A.end();
+  const nb = await until(async () => (await news(a))[0]);
+  const plain = (await stateOf(me.get)).sessions.find((s) => s.id === a);
+  check(bare.status === 200 && /^Not on your reply yet/.test(bare.held) && !plain?.asking && plain?.effective !== "needs" && nb?.text === "Both exports are ready." && !nb.verdict, "one that needs you with nothing to answer isn't on Needs you, and its agent is told why");
+  await me.post("/api/bell/clear");
+
   // One that ends needing you is on Needs you, not News.
   await A.start();
   await sleep(LONG);
   await A.verdict("needs_you", "Pick a region for the replica");
+  await A.suggest(["us-east", "eu-west"]);
   await A.say("Two options.");
   await A.end();
   await sleep(1200);

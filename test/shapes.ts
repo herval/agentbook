@@ -6,10 +6,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { shapeOf, withDraft } from "../plugin/shared/shapes.ts";
+import { shapeOf, toAnswer, withDraft } from "../plugin/shared/shapes.ts";
 import type { Draft, TurnShape } from "../plugin/shared/types.ts";
 import { createStore, publicState, sessionDetail } from "../plugin/shared/store.ts";
 import { contextText } from "../plugin/cli/context.ts";
+import { createHeldVerdicts } from "../plugin/cli/held-verdicts.ts";
 import { QUIET_MS, SHOWN_MAX, renderText } from "../server/show.ts";
 import { EMPTY_PICKS, PARALLEL_SAYS, hasNextCard, planReplyChoices, repeats } from "../web/components/thread/reply-choices.ts";
 import { clearReplyPicks, pickCard, pickCompare, pickSlot, pickTodo, pickWay, toggleDraftPick, toggleReplyPick, useReply } from "../web/components/thread/reply-state.ts";
@@ -245,6 +246,56 @@ check(how().effective !== "needs" && !how().asking, "archived, it doesn't need y
 store.commit({ t: "session.flag", post: "s1", archived: false });
 store.commit({ t: "session.hello", proc: "box-1", agent: "claude", agent_name: "Claude", kind: "claude-code", label: "wren", session_id: "s1", cwd: dir, root: dir });
 
+// ---------- one that needs you, with nothing to answer, waits until there is (plugin/cli/held-verdicts.ts) ----------
+{
+  const does = (o: object) => toAnswer(shapeOf(o).shape);
+  check([{ replies: ["Swap"] }, { move: { steps: ["Sign in"] } }, { cards: [{ title: "A", actions: [{ label: "Pick" }] }] }, { draft: { kind: "message", to: "Ana", body: "Hi" } }, { verdict: "needs_you", line: "x", open: [{ text: "Push", whose: "me" }] }, { verdict: "needs_you", line: "x", calls: [{ what: "a", chose: "b", other: [{ label: "c" }] }] }].every(does), "replies, steps, cards with buttons, a draft, what's next for its agent and a call with another way can be answered");
+  check(![{ verdict: "needs_you", line: "x" }, { cards: [{ title: "A" }] }, { verdict: "needs_you", line: "x", open: [{ text: "Sign the lease", whose: "you" }] }, { verdict: "needs_you", line: "x", calls: [{ what: "a", chose: "b" }] }, { checks: [{ status: "failed", label: "Tests" }] }].some(does) && !toAnswer(null), "a line alone, cards to read, what's yours elsewhere, a call with no other way and a failed check can't");
+
+  const commit = (op) => {
+    const logged = store.commit(op);
+    held.after(op);
+    return logged;
+  };
+  const held = createHeldVerdicts({ state: store.state, commit });
+  const sends = (o: object): boolean => {
+    const t = held.take("s1", shapeOf(o).shape);
+    if (Object.keys(t.shape).length) commit({ t: "session.shape", post: "s1", shape: t.shape });
+    return t.held;
+  };
+  const starts = () => commit({ t: "session.status", post: "s1", state: "working", turn: "start" });
+  const ends = () => {
+    commit({ t: "message.add", post: "s1", from: "agent", via: "dash", text: "I'd swap the narrated cut in." });
+    commit({ t: "session.status", post: "s1", state: "idle", turn: "end" });
+    return how();
+  };
+  const ask = { verdict: "needs_you", line: "Rhino is still booked with the silent cut" };
+  starts();
+  check(sends(ask) && ends().effective === "idle" && !how().asking && !last().shape, "alone, it's held: the reply has no Needs you, and the thread isn't on the list");
+  starts();
+  sends({ replies: ["Swap"] });
+  check(last().text.startsWith("I'd swap") && ends().effective === "idle" && !last().shape.verdict, "nor does the next turn's reply take it");
+  starts();
+  check(sends(ask) && !sends({ replies: ["Swap it in", "Not yet"] }) && ends().asking?.line === ask.line && last().shape.replies.length === 2, "held first, it's on the reply once ab_suggest gives it answers");
+  starts();
+  sends({ replies: ["Swap it in"] });
+  check(!sends(ask) && ends().asking?.line === ask.line, "sent after them, it isn't held");
+  starts();
+  sends(ask);
+  commit({ t: "question.ask", post: "s1", qid: "q-swap", title: "Swap the narrated cut in?" });
+  check(ends().effective === "needs" && last().shape?.verdict?.line === ask.line, "a question it asks gives it one too");
+  commit({ t: "question.answer", qid: "q-swap", value: "Yes" });
+  starts();
+  sends(ask);
+  held.todo("s1");
+  check(ends().asking?.line === ask.line, "and so does a to-do with buttons");
+  starts();
+  sends(ask);
+  check(!sends({ verdict: "found", line: "Both exports have narration" }) && !sends({ replies: ["Thanks"] }) && ends().effective === "idle" && last().shape.verdict.kind === "found", "another verdict replaces the one held");
+  starts();
+  check(!sends({ verdict: "blocked", line: "No access" }) && ends().asking?.kind === "blocked", "one that's blocked isn't held");
+}
+
 // ---------- differentiating Idle from Done (stage: "done" vs "idle") ----------
 const turnStage = (kind, line, text, stage?: "idle" | "done", extra: Partial<TurnShape> = {}) => {
   store.commit({ t: "session.status", post: "s1", state: "working", turn: "start" });
@@ -278,6 +329,7 @@ check(how().effective === "done" && how().finished === true, "an ended thread th
 const on = contextText({ kind: "claude-code", agent: "Claude", person: "oscar" });
 const off = contextText({ kind: "claude-code", agent: "Claude", person: "oscar", visual: false });
 check(/Visual mode is on: oscar reads your reply/.test(on) && /answer in the first sentence/.test(on) && /Under 120 words/.test(on) && /under a line with only --- on it, which agentbook folds/.test(on) && /ab_verdict/.test(on) && /ab_suggest/.test(on) && /only when text can't do the job/.test(on) && /ab_compare/.test(on), "Visual mode: the session is told how to write the reply that ends a turn (the answer first, dense, under 120 words, details under a `---` that folds), the two tools that go with it, and that the rest are by exception");
+check(/Before a turn's first tool call, write one line of plain text saying what you're about to do/.test(on), "and to say in a line what it's about to do before a turn's first tool, which shows while it works");
 check(/Visual mode is on/.test(off), "for every agent: there's no turning it off");
 store.commit({ t: "agent.hello", agent: "claude", agent_name: "Claude", kind: "claude-code" });
 store.commit({ t: "agent.visual", agent: "claude", visual: false });

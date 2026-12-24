@@ -2,26 +2,22 @@
 // Comments, beside its Threads. Each is on one of its widgets or screens, or on all of it, and works as a doc's does
 // (notes/Rail.tsx): @ an agent in it and it starts a thread on the page, whose answer comes back under it.
 import { useEffect } from "react";
-import { waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { hueVars, plural } from "../../lib/format.ts";
+import { putBack } from "../../lib/hooks.ts";
 import { BAR_SHEET, useMedia } from "../../lib/chrome.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
-import { toast } from "../../lib/toast.ts";
 import type { NoteCommentView, PageView } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
-import { boxes, menuListen, noteBoxValue, noteNewId } from "../notes/editor.tsx";
-import { NotePop } from "../notes/Pop.tsx";
+import { noteAsked, noteNewId, sayOn, unsaid } from "../notes/editor.tsx";
 import { NBox, NoteLive, NoteMsg } from "../notes/Rail.tsx";
-import { forgetRoles, rolesPicked } from "../people/MentionRoles.tsx";
 import type { WrittenOn } from "../people/MentionRoles.tsx";
-import { begunByMe, noteCommentAgent, noteQuestion } from "../notes/store.ts";
+import { begunByMe, noteBox, noteCommentAgent, noteQuestion } from "../notes/store.ts";
 import { barLinks, flashWidgets, useBarFold } from "./bar.tsx";
 import type { PageRec } from "./pages.ts";
 import { setFull } from "../../lib/full.ts";
 import { getPageUi, reloadPage, setPageUi, usePageDetail, usePageUi } from "./state.ts";
 
-const NEW = "page-comment"; // the box of one you're starting
 // What a comment can be on: its widgets, a canvas's screens, a deck's slides, or a dashboard's datasets, by their names.
 const placesOf = (p: PageRec, detail: PageView | null): [string, string][] =>
   p.kind === "artifact" ? (detail?.screens || []).map((s) => [s.file, s.title]) : (p.widgets || []).map((w) => [w.id, w.title || w.id]);
@@ -30,37 +26,33 @@ const openOf = (detail: PageView | null) => (detail?.comments || []).filter((c) 
 // To what a comment is on: its widget, scrolled to and lit; its screen or slide, opened in its frame.
 function goTo(p: PageRec, place: string) {
   if (p.kind !== "artifact") return flashWidgets([place]);
-  document.querySelector<HTMLIFrameElement>(".pg-main .art-frame")?.contentWindow?.postMessage({ agentbook: 1, type: "go", at: place }, "*");
+  document.querySelector<HTMLIFrameElement>(".pg-main .art-frame")?.contentWindow?.postMessage({ relic: 1, agentbook: 1, type: "go", at: place }, "*");
 }
 
 const writtenOn = (p: PageRec): WrittenOn => {
   const d = getPageUi().detail;
   return { kind: "page", agents: d?.id === p.id ? d.agents : undefined, most: p.mine ? "own" : d?.id === p.id ? d.agents_most : null };
 };
-async function talkSend(p: PageRec, cid: string) {
-  const box = document.querySelector<HTMLElement>(`[data-nbox="${CSS.escape(cid)}"]`);
+// Sends what's written in a box here: a reply in `cid`, or a new comment (null), whose box is the page's.
+async function talkSend(p: PageRec, cid: string | null, said: string) {
   const detail = getPageUi().detail;
-  if (!box || detail?.id !== p.id) return;
-  const { text, to } = noteBoxValue(box);
-  if (!text) return box.focus();
-  const fresh = cid === NEW;
-  const id = fresh ? noteNewId("c") : cid;
+  const box = noteBox(cid || p.id);
+  if (detail?.id !== p.id) return putBack(box, said);
+  const { text, to } = noteAsked(said);
+  const id = cid || noteNewId("c");
   const place = getPageUi().talkOn;
   const by = { user: getApp().me?.username };
   const msg = { id: noteNewId("m"), at: new Date().toISOString(), by, text };
   // It shows at once; the server's version follows.
   const was = detail.comments || [];
   const mine = { id, at: msg.at, by, quote: placesOf(p, detail).find(([k]) => k === place)?.[1] || "", nth: 0, ...(place ? { place } : {}), msgs: [msg], launch: null, post: null, thread: null, resolved: null } as NoteCommentView;
-  const html = box.innerHTML;
-  boxes.delete(cid);
-  box.innerHTML = "";
-  setPageUi({ detail: { ...detail, comments: fresh ? [...was, mine] : was.map((c) => (c.id === cid ? { ...c, resolved: null, msgs: [...c.msgs, msg] } : c)) }, talkAt: id });
-  const url = `/api/pages/${encodeURIComponent(p.id)}/comments${fresh ? "" : `/${encodeURIComponent(cid)}`}`;
-  const r = await post(url, { ...(fresh ? { cid: id, ...(place ? { place } : {}) } : {}), mid: msg.id, text, ...(to ? { to } : {}), ...rolesPicked(cid) });
-  if (r.ok) forgetRoles(cid);
-  // Not sent (post() says why): what you wrote is back in its box.
-  if (!r.ok && !box.textContent) box.innerHTML = html;
-  if (r.ok && r.data.queued) toast(waits(r.data, "it gets this"));
+  setPageUi({ detail: { ...detail, comments: cid ? was.map((c) => (c.id === cid ? { ...c, resolved: null, msgs: [...c.msgs, msg] } : c)) : [...was, mine] }, talkAt: id });
+  const there = await sayOn(`/api/pages/${encodeURIComponent(p.id)}`, cid, box, { ...(cid ? {} : { cid: id, ...(place ? { place } : {}) }), mid: msg.id, text, ...(to ? { to } : {}) });
+  if (!there) {
+    const now = getPageUi().detail;
+    if (now?.id === p.id) setPageUi({ detail: { ...now, comments: unsaid(now.comments, msg.id) } });
+    putBack(box, said);
+  }
   reloadPage();
 }
 async function talkResolve(p: PageRec, cid: string, resolved: boolean) {
@@ -74,7 +66,6 @@ export function TalkList({ p }: { p: PageRec }) {
   const showRes = usePageUi((s) => s.talkRes);
   useApp((s) => s.rows);
   useApp((s) => s.data?.launches);
-  useEffect(() => menuListen(), []);
   const open = openOf(detail);
   const res = (detail?.comments || []).filter((c) => c.resolved);
   // What needs you first, then the latest said in.
@@ -92,7 +83,6 @@ export function TalkList({ p }: { p: PageRec }) {
         </button>
       ) : null}
       {showRes ? res.map((c) => <TalkCard key={c.id} p={p} c={c} detail={detail} />) : null}
-      <NotePop />
     </div>
   );
 }
@@ -119,7 +109,9 @@ function TalkCard({ p, c, detail }: { p: PageRec; c: NoteCommentView; detail: Pa
           {place[1]}
         </button>
       ) : c.place ? (
-        <div className="cc-q is-gone">{c.quote}, no longer on it</div>
+        <div className="cc-q is-gone">{c.quote} (removed)</div>
+      ) : c.quote ? (
+        <div className="cc-q">{c.quote}</div>
       ) : null}
       <div className="cc-acts">
         {/* Someone who can only comment resolves the ones they began. */}
@@ -140,7 +132,7 @@ function TalkCard({ p, c, detail }: { p: PageRec; c: NoteCommentView; detail: Pa
         </div>
       ))}
       {res ? null : <NoteLive c={c} />}
-      {!res && (on || ask) ? <NBox id={c.id} ph={agent ? `Reply to ${agentOf(agent).name}, or @ another agent` : "Reply, or @ an agent"} send={(id) => void talkSend(p, id)} away={() => setPageUi({ talkAt: null })} on={writtenOn(p)} /> : null}
+      {!res && (on || ask) ? <NBox id={c.id} ph={agent ? `Reply to ${agentOf(agent).name}, or @ another agent` : "Reply, or @ an agent"} send={(said) => talkSend(p, c.id, said)} away={() => setPageUi({ talkAt: null })} on={writtenOn(p)} /> : null}
     </div>
   );
 }
@@ -170,7 +162,7 @@ export function TalkFoot({ p }: { p: PageRec }) {
           </select>
         </label>
       ) : null}
-      <NBox id={NEW} ph="Comment, or @ an agent" send={(id) => void talkSend(p, id)} away={() => {}} on={writtenOn(p)} />
+      <NBox key={p.id} id={p.id} ph="Comment, or @ an agent" send={(said) => talkSend(p, null, said)} on={writtenOn(p)} />
     </div>
   );
 }
@@ -191,7 +183,7 @@ export function TalkBtn({ p, at }: { p: PageRec; at: string }) {
     setPageUi({ talk: true, talkOn: at, talkAt: here.at(-1)?.id || null });
     if (sheet ? !r.bar : folded) fold();
     else if (r.thread) location.hash = sheet ? barLinks(p, r, sheet).href() : barLinks(p, r, sheet).base;
-    if (!here.length) requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-nbox="${NEW}"]`)?.focus()));
+    if (!here.length) requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(".talk-foot ab-box")?.focus()));
   };
   return (
     <button className={`wg-talk${here.length ? " has-some" : ""}${needs ? " is-needs" : ""}`} type="button" aria-label={here.length ? plural(here.length, "comment") : "Comment on it"} title={here.length ? plural(here.length, "open comment") : "Comment on it"} onClick={open}>

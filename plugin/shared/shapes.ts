@@ -14,6 +14,7 @@
 import { localPicture } from "./pictures.ts";
 import { cleanData, noteLines } from "./widgets.ts";
 import type { Card, Cases, ChartSeries, Clip, Compare, CompareKind, Draft, DraftKind, Excerpts, Flow, Move, OpenItem, Parts, PathStage, ShapeAct, ShapeCheck, Slots, TurnCall, TurnShape, VerdictKind, VerdictStage, Wording } from "./types.ts";
+import { labelMax } from "./ids.ts";
 
 // What an agent sent with its ab_* tools (JSON), before shapeOf checks it: what each field holds is whatever it sent.
 export interface ShapeGiven {
@@ -199,7 +200,7 @@ function cardOf(c: CardGiven | null | undefined): { error?: string; card?: Card 
     const series = (Array.isArray(p.series) ? p.series : []).map(num).filter((n) => n != null).slice(-LIMITS.series);
     card.price = { value, unit: text(p.unit, 12) || "", ...(num(p.limit) != null ? { limit: num(p.limit) } : {}), ...(series.length >= 2 ? { series } : {}), ...(text(p.from, 20) ? { from: text(p.from, 20) } : {}), ...(text(p.to, 20) ? { to: text(p.to, 20) } : {}) };
   }
-  const actions = (Array.isArray(c.actions) ? c.actions : []).slice(0, 3).map((a) => (typeof a === "string" ? { label: text(a, 40) } : { label: text(a?.label, 40), ...(text(a?.says, 300) ? { says: text(a.says, 300) } : {}) })).filter((a) => a.label);
+  const actions = (Array.isArray(c.actions) ? c.actions : []).slice(0, 3).map((a) => (typeof a === "string" ? { label: text(a, labelMax(a, 40)) } : { label: text(a?.label, labelMax(a?.label, 40)), ...(text(a?.says, 300) ? { says: text(a.says, 300) } : {}) })).filter((a) => a.label);
   if (actions.length) card.actions = actions;
   return { card };
 }
@@ -306,7 +307,7 @@ function chartOf(c: ShapeGiven["chart"]): { error?: string; chart?: TurnShape["c
 // A button: { label, says } (says: what a click sends; the label when it doesn't say), or only its label.
 function actOf(v: unknown): ShapeAct | null {
   const a = typeof v === "string" ? { label: v } : v && typeof v === "object" ? (v as { label?: unknown; says?: unknown }) : null;
-  const label = text(a?.label, 40);
+  const label = text(a?.label, labelMax(a?.label, 40));
   return label ? { label, says: text(a.says, LIMITS.do * 3) || label } : null;
 }
 // The ways a row can go, one or a list: the first apart from the rest (types/shapes.ts, TurnCall).
@@ -417,6 +418,21 @@ function clipOf(c: ShapeGiven["clip"]): { error?: string; clip?: Clip } {
   if (r.error) return r;
   return { clip: { file, name, kind, ...(text(c.title, 120) ? { title: text(c.title, 120) } : {}), cues: r.rows.sort((a, b) => a.at - b.at) } };
 }
+
+// Whether a reply has something to answer on it: what the page draws with a button that sends its agent your pick
+// (web/components/thread/reply-choices.ts). Not what's yours to do elsewhere (an open `you`), or a call with no other way.
+export const toAnswer = (sh: TurnShape | null | undefined): boolean =>
+  !!sh &&
+  !!(
+    sh.replies?.length ||
+    sh.move ||
+    sh.drafts?.length ||
+    sh.cards?.some((c) => c.actions?.length) ||
+    sh.slots?.times?.length ||
+    sh.compare?.kind === "options" ||
+    sh.verdict?.calls?.some((c) => c.other) ||
+    sh.verdict?.open?.some((o) => o.whose === "me")
+  );
 
 // What it sent ({ verdict, line, gist }, { checks }, { replies }, { draft }, { cards }, { slots }, { stages },
 // { items, source? }, { compare }, { diagram }, { chart }), checked and trimmed, as { shape } with the parts it sent

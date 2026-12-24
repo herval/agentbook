@@ -10,13 +10,15 @@ import { InstallBanner, InstallDialog } from "./components/InstallApp.tsx";
 import { PasskeyAsk } from "./components/people/PasskeyAsk.tsx";
 import { LeftNav } from "./components/LeftNav.tsx";
 import { Loading } from "./components/Loading.tsx";
+import { DrawerMode } from "./components/ModePicker.tsx";
 import { NeedsSheet } from "./components/NeedsSheet.tsx";
 import { PhoneMenu } from "./components/PhoneMenu.tsx";
 import { Toaster } from "./components/Toaster.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { AddAgentDialog } from "./components/agents/AddAgentDialog.tsx";
 import { UpdateBanner } from "./components/machines/UpdateBanner.tsx";
-import { Onboarding, isOnboarding } from "./components/welcome/WelcomeCard.tsx";
+import { isOnboarding } from "./components/welcome/WelcomeCard.tsx";
+import { Wizard } from "./components/welcome/Wizard.tsx";
 import { AddWsDialog } from "./components/workspaces/AddWs.tsx";
 import { closeDrawer, NARROW, setChrome, useChrome, useMedia } from "./lib/chrome.ts";
 import { useFull } from "./lib/full.ts";
@@ -25,6 +27,7 @@ import { viewKey } from "./lib/route.ts";
 import { applyEdition, currentEdition, currentTheme } from "./lib/theme.ts";
 import { tellShell } from "./lib/shell.ts";
 import { useApp } from "./lib/store.ts";
+import { AddMac, addMacHash } from "./views/auth/AddMac.tsx";
 import { ConnectApp } from "./views/auth/ConnectApp.tsx";
 import { SignIn } from "./views/auth/SignIn.tsx";
 import { VIEWS } from "./views/index.ts";
@@ -35,11 +38,13 @@ export function App() {
   const edition = useApp(currentEdition);
   useLayoutEffect(() => applyEdition(edition), [edition]);
   const hasData = useApp((s) => !!s.data);
-  const signsInApp = useApp((s) => s.route?.name === "connectapp");
+  const route = useApp((s) => s.route);
+  // agentbook for Mac's sign-in sheet, where only adding the Mac shows (AddMac.tsx).
+  const mac = addMacHash();
   return (
     <>
       <IconSprite />
-      {!booted ? null : !me ? <SignIn /> : signsInApp ? <ConnectApp /> : !hasData ? <Loading /> : <SignedIn />}
+      {!booted ? null : !me ? <SignIn /> : mac ? <AddMac app={mac} /> : route?.name === "connectapp" ? <ConnectApp /> : !hasData ? <Loading /> : <SignedIn />}
       <Toaster />
     </>
   );
@@ -79,7 +84,7 @@ function SignedIn() {
   if (onboarding)
     return (
       <>
-        <Onboarding />
+        <Wizard />
         <PasskeyAsk />
       </>
     );
@@ -107,7 +112,12 @@ function SignedIn() {
                 agentbook
               </a>
             </div>
-            {!sided && <LeftNav />}
+            {!sided && (
+              <>
+                <DrawerMode />
+                <LeftNav />
+              </>
+            )}
           </>
         )}
       </aside>

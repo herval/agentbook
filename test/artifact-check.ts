@@ -21,8 +21,10 @@ import { TOOLS } from "../plugin/cli/tools/index.ts";
 import { localDisk } from "../plugin/cli/tools/disk.ts";
 import { chromePath, lightness } from "../plugin/cli/artifact-look.ts";
 import type { Seen } from "../plugin/cli/artifact-look.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
+import { idIn } from "./harness-ids.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string, more = "") => {
@@ -98,18 +100,21 @@ try {
 <script>{ const o = document.getElementById("out"); o.dataset.ok = "1"; }</script></body></html>`;
   fs.writeFileSync(path.join(project, "good.html"), GOOD);
   const made = await run(artifactWrite as never, { title: "Tide tables", path: "good.html" });
-  check(/Made the artifact "tide-tables"/.test(textOf(made)) && /ab_artifact_check/.test(textOf(made)), "an agent writes a good one, and is pointed to a look", textOf(made));
-  const link = await req("GET", "/api/pages/tide-tables/artifact", { cookie });
+  const TIDES = idIn(textOf(made));
+  check(isUuid(TIDES) && /ab_artifact_check/.test(textOf(made)), "an agent writes a good one, and is pointed to a look", textOf(made));
+  const link = await req("GET", `/api/pages/${TIDES}/artifact`, { cookie });
   const framed = await req("GET", link.url, { headers: { "sec-fetch-dest": "iframe" } });
   check(/dataset\.theme = t/.test(framed.body) && /URLSearchParams\(location\.search\)\.get\("theme"\)/.test(framed.body) && /m\.type === "theme"/.test(framed.body) && framed.body.split("\n").length === GOOD.split("\n").length, "its bridge sets data-theme from ?theme= as it opens, and from a message after");
   check(/type: "hash", hash: location\.hash\.slice\(1\)/.test(framed.body) && /type: "ready", hash:/.test(framed.body), "and tells its page its #name, as it opens and as it changes");
-  const alone = await req("GET", `${link.url}?theme=dark`, { headers: { "sec-fetch-dest": "document" } });
+  // In a Chrome that keeps its code from sending out what's typed in it: elsewhere, someone else's app is asked about first.
+  const CHROME = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36";
+  const alone = await req("GET", `${link.url}?theme=dark`, { headers: { "sec-fetch-dest": "document", "user-agent": CHROME } });
   check(new RegExp(`<iframe src="${link.url.replace(/[.?]/g, "\\$&")}\\?alone=1&amp;theme=dark"`).test(alone.body), "opened alone in a tab, its frame there gets the theme too", alone.body.slice(0, 400));
-  const odd = await req("GET", `${link.url}?theme=%22onload%3D`, { headers: { "sec-fetch-dest": "document" } });
+  const odd = await req("GET", `${link.url}?theme=%22onload%3D`, { headers: { "sec-fetch-dest": "document", "user-agent": CHROME } });
   check(!/theme=/.test(odd.body.split("<iframe")[1] || ""), "a theme that isn't light or dark isn't passed on");
   let hit: Json | null = null;
   for (let i = 0; i < 30 && !hit; i++) {
-    hit = ((await req("GET", "/api/q/search?q=harbour%20curve", { cookie })).hits || []).find((h: Json) => String(h.id || h.parent || "").includes("tide-tables")) || null;
+    hit = ((await req("GET", "/api/q/search?q=harbour%20curve", { cookie })).hits || []).find((h: Json) => String(h.id || h.parent || "").includes(TIDES)) || null;
     if (!hit) await sleep(200);
   }
   check(!!hit, "search finds it by the words its index.html gives search, not only its title", JSON.stringify(hit));
@@ -119,7 +124,7 @@ try {
     console.log("SKIP  the look: no Chrome here (AGENTBOOK_CHROME names one)");
   } else {
     const t0 = Date.now();
-    const good = await run(artifactCheck, { artifact: "tide-tables" });
+    const good = await run(artifactCheck, { artifact: TIDES });
     const said = textOf(good);
     check(!good.isError && /Looked at "Tide tables" \(v1\)/.test(said) && /Nothing went wrong in any of the four/.test(said), "a look at the good one: nothing went wrong, wide or on a phone, light or dark", said);
     const pics = imagesOf(good);
@@ -130,7 +135,7 @@ try {
       imagesOf(r).forEach((p, i) => fs.writeFileSync(path.join(process.env.AGENTBOOK_SHOT_DIR!, `${name}-${i}.jpg`), Buffer.from(p.data!, "base64")));
     };
     check(pics.length === 2 && pics.every((p) => p.mimeType === "image/jpeg" && Buffer.from(p.data!, "base64").subarray(0, 2).equals(Buffer.from([0xff, 0xd8])) && Buffer.from(p.data!, "base64").length > 3000), "with two pictures of its first screen, wide in light and on a phone in dark", `${pics.length} ${Date.now() - t0}ms`);
-    const four = await run(artifactCheck, { artifact: "tide-tables", all: true });
+    const four = await run(artifactCheck, { artifact: TIDES, all: true });
     check(imagesOf(four).length === 4 && /wide \(1280 px\), dark/.test(textOf(four)), "all: true, all four");
     keep("good", four);
 
@@ -138,8 +143,8 @@ try {
     const BAD = `<!doctype html><html><head><title>Broken</title><style>body{margin:0;background:#fff;color:#111}.strip{width:2000px;height:20px;background:#c00}</style><script src="missing.js"></script><link rel="stylesheet" href="https://example.com/look.css"></head>
 <body><div class="strip"></div><script>fetch("https://example.com/data.json").catch(() => {}); const x = undefined; x.boom();</script></body></html>`;
     fs.writeFileSync(path.join(project, "bad.html"), BAD);
-    await run(artifactWrite as never, { title: "Broken", path: "bad.html" });
-    const bad = await run(artifactCheck, { artifact: "broken" });
+    const broken = await run(artifactWrite as never, { title: "Broken", path: "bad.html" });
+    const bad = await run(artifactCheck, { artifact: idIn(textOf(broken)) });
     const b = textOf(bad);
     keep("bad", bad);
     check(/Script errors/.test(b) && /reading 'boom'\) \(index\.html:2\)/.test(b) && /in all four/.test(b), "a script error, said once for all four views, at its line in the file as written", b);
@@ -160,13 +165,13 @@ try {
     };
     slides({ one: '<h1>Harbour ferry</h1><p style="font-size:40px">Three routes</p>', two: '<h2>Where they go</h2><p style="font-size:32px">The quay, the island and back</p>' });
     const wrote = await run(artifactWrite as never, { title: "Harbour", path: "deck" });
-    const fine = await run(artifactCheck, { artifact: "harbour" });
+    const fine = await run(artifactCheck, { artifact: idIn(textOf(wrote)) });
     const f = textOf(fine);
     keep("deck", fine);
     check(/Looked at each slide of "Harbour" \(v1\), 2 of them/.test(f) && /Nothing went wrong: every word is inside its slide/.test(f) && imagesOf(fine).length === 1, "a deck: each of its slides looked at, in one picture", `${textOf(wrote)}\n${f}`);
     slides({ one: '<h1>Harbour ferry</h1><p style="font-size:16px">Too small to read from a chair</p>', two: `<h2>Where they go</h2>${'<p style="font-size:60px">The quay, the island and back</p>'.repeat(14)}`, three: '<h2>The boat</h2><img src="boat.png" alt="" style="width:400px;height:300px">' });
-    await run(artifactWrite as never, { artifact: "harbour", path: "deck" });
-    const off = textOf(await run(artifactCheck, { artifact: "harbour" }));
+    await run(artifactWrite as never, { artifact: idIn(textOf(wrote)), path: "deck" });
+    const off = textOf(await run(artifactCheck, { artifact: idIn(textOf(wrote)) }));
     const line = (id: string) => off.split("\n").find((l) => l.includes(`(slides/${id}.html)`)) || "";
     check(/16 px/.test(line("one")) && /past|below|out/.test(line("two")) && /boat\.png|picture/.test(line("three")), "and words too small, words past a slide's edge and a picture it doesn't have, each by its slide", off);
 

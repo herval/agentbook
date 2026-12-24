@@ -4,18 +4,21 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { post } from "../../lib/api.ts";
-import { ago, agoText, groupStyle, hueVars, plural } from "../../lib/format.ts";
+import { ago, agoText, firstLine, groupStyle, hueVars, plural } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
-import { groupHref, personHref } from "../../lib/route.ts";
+import { groupHref, personHref, theirThingHref } from "../../lib/route.ts";
+import { sharedAt, sharedSays } from "../../lib/shared.ts";
 import { heardMade } from "../../lib/side.ts";
 import { threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow } from "../../lib/types.ts";
+import type { SharedRow } from "../../../plugin/shared/api.ts";
 import type { By } from "../../../plugin/shared/types.ts";
 import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
 import { CopyLink } from "../CopyLink.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
+import { usePending } from "../people/AskedElsewhere.tsx";
 import { RoleWord } from "../people/Sharing.tsx";
 import { GroupShare } from "./Share.tsx";
 import type { Wip } from "../worktrees/wips.ts";
@@ -128,6 +131,30 @@ export function GroupListRow({ g }: { g: GroupRow }) {
   );
 }
 
+// A group of someone on another agentbook that you're in, as their agentbook last sent it.
+export function SharedGroupRow({ x }: { x: SharedRow }) {
+  return (
+    <a className="ls-r" href={theirThingHref(x.by, x.id)} style={groupStyle(x)} data-shared={x.id}>
+      <ThingFace kind="group" of={x} className="gr-ico ls-face" />
+      <span className="ls-t">
+        <b>{x.title || "Untitled"}</b>
+      </span>
+      <span className="ls-sub">
+        @{x.by}'s · {sharedSays(x) || firstLine(x.start || "") || <span className="muted">No brief</span>}
+      </span>
+      <span className="ls-nums ls-counts">{x.here ? <span>{plural(x.threads || 0, "thread")}</span> : null}</span>
+      <span className="ls-avs">
+        <span className="avs">
+          <PersonAvatar who={x.by} size="av--xs" />
+        </span>
+      </span>
+      <span className="ls-when" title={`Last change ${when(sharedAt(x))}`}>
+        <b>{ago(sharedAt(x))}</b>
+      </span>
+    </a>
+  );
+}
+
 // Every group, and making one, with nobody in it but you. A thread it starts with (`post`) goes in
 // it; its name and brief are drafts while you write them.
 export function NewGroupForm({ post: postId = null }: { post?: string | null }) {
@@ -181,12 +208,13 @@ export function NewGroupForm({ post: postId = null }: { post?: string | null }) 
 
 // A group's head: its icon and name, who made it and who's in it, what's going on in it (live, needs you, its newest
 // file), its link and Share; then its tabs (Group, Members, and Brief for the people in it).
-export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
+export function GroupHead({ g, tab, about = false }: { g: GroupRow; tab: string; about?: boolean }) {
   useApp((s) => s.rows);
   const ts = groupThreads(g);
   const live = ts.filter((s) => s.effective === "working").length;
   const needs = ts.filter((s) => s.effective === "needs").length;
   const people = groupPeople(g);
+  const pending = usePending("group", g.id);
   const last = g.last_file;
   const n = (t: string, label: string, count?: number) => (
     <a className={tab === t ? "is-on" : ""} href={groupHref(g, t === "group" ? "" : t)}>
@@ -223,8 +251,14 @@ export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
               {people.map((u) => (
                 <PersonAvatar key={`u:${u}`} who={u} size="av--xs" />
               ))}
+              {pending.map((p) => (
+                <PersonAvatar key={`p:${p.user}`} who={p.user} size="av--xs av--pending" />
+              ))}
             </span>
-            <a href={groupHref(g, "members")}>{plural(people.length + 1, "member")}</a>
+            <a href={groupHref(g, "members")}>
+              {plural(people.length + 1, "member")}
+              {pending.length ? `, ${pending.length} pending` : ""}
+            </a>
           </p>
           {g.archived ? <p className="prof-vis">Archived. Threads get no messages from this group.</p> : null}
           <div className="prof-now">
@@ -249,12 +283,13 @@ export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
         </div>
         <div className="prof-acts">
           <CopyLink kind="group" id={g.id} />
-          {isOwner(g) ? <ArchiveBtn kind="group" id={g.id} archived={!!g.archived} tip="threads keep going, files and broadcasts stay" /> : null}
+          {isOwner(g) ? <ArchiveBtn kind="group" id={g.id} archived={!!g.archived} tip="threads keep going, files stay" /> : null}
           <GroupShare g={g} />
         </div>
       </div>
       <nav className="tabs" aria-label="Group">
         {n("group", "Group")}
+        {about ? n("about", "About") : null}
         {n("members", "Members", people.length + 1)}
         {groupIn(g) ? n("brief", "Brief") : null}
       </nav>

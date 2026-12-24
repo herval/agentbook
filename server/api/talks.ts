@@ -30,6 +30,8 @@ import { noteRefs, notesNamed } from "./notes.ts";
 import { whoOf } from "./groups.ts";
 import { NOT_A_GUEST, byTime, guestFiles, guestKind, guestPost, guestSaid, guestsSeen, guestsShown, joinAs, joinable, presetPlace, presetPlaceWords, resetPingHops, sinceJoined, threadNewsFor } from "./guests.ts";
 import { launchId, modeFor } from "./launch.ts";
+import { underPost } from "./feed-posts.ts";
+import type { UnderPost } from "./feed-posts.ts";
 import { syncRel } from "./contacts-connection.ts";
 import { peoplePicked } from "./thread-people.ts";
 
@@ -196,7 +198,7 @@ route("POST", "/api/talks", async (req, res) => {
   if (!text) return fail(res, 400, "Write something.");
   const w = b.workspace ? state.workspaces[str(b.workspace, 200)] : null;
   if (b.workspace && w?.owner !== req.user.id) return fail(res, 404, "No such workspace of yours.");
-  const shared = b.people === undefined ? {} : peoplePicked(req.user.id, b.people, { talk: true });
+  const shared = b.people === undefined ? {} : peoplePicked(req.user.id, b.people);
   if (shared.error) return fail(res, shared.status!, shared.error);
   const tid = talkId();
   const mid = talkMid();
@@ -206,17 +208,22 @@ route("POST", "/api/talks", async (req, res) => {
   noteRefs(notesNamed(req.user, text), { post: tid });
   ok(res, { id: tid, mid, link: postLink(tid) });
 });
-// A message of yours in it. Who it goes to is a send each.
+// A message of yours in it. Who it goes to is a send each. One from the box under a feed post of a thread that's in it
+// (`fpost`, `rid`: feed-posts.ts's underPost) shows there too, and each agent it goes to is told so.
 route("POST", "/api/talks/:id/messages", async (req, res, { params }) => {
   const t = talkOr404(req, res, params.id, "own");
   if (!t) return;
-  const b = await readBody<{ text?: string; files?: unknown[] }>(req);
+  const b = await readBody<UnderPost & { text?: string; files?: unknown[] }>(req);
   const text = agentsByMachine(req.user, expandMentions(str(b.text, TALK_TEXT_MAX), null).trim());
   if (!text) return fail(res, 400, "Write something.");
+  const files = uploadsOf(req, b.files);
+  const under = underPost(req, res, b, text, files);
+  if (under === false) return;
   const mid = talkMid();
-  commit({ t: "talk.say", tid: t.id, mid, by: viewerName(req), text, files: uploadsOf(req, b.files) });
+  commit({ t: "talk.say", tid: t.id, mid, by: viewerName(req), text, files });
   if (req.user) commit({ t: "thread.read", user: req.user.id, post: t.id });
   noteRefs(notesNamed(req.user, text), { post: t.id });
+  under?.keep();
   ok(res, { mid });
 });
 // A message of it (`mid`) to one agent (`agent`) or one of its guests (`thread`). An agent that's in it already gets it in
@@ -227,9 +234,11 @@ route("POST", "/api/talks/:id/messages", async (req, res, { params }) => {
 route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
   const t = talkOr404(req, res, params.id, "own");
   if (!t) return;
-  const b = await readBody<{ mid?: string; agent?: string; thread?: string; join?: string; mode?: string; model?: string; effort?: string; bird?: string; root?: string; clone?: string; worktree?: boolean; branch?: string }>(req);
+  const b = await readBody<UnderPost & { mid?: string; agent?: string; thread?: string; join?: string; mode?: string; model?: string; effort?: string; bird?: string; root?: string; clone?: string; worktree?: boolean; branch?: string }>(req);
   const m = t.messages.find((x) => x.id === b.mid);
   if (!m) return fail(res, 404, "No such message");
+  const under = underPost(req, res, b, m.text, []);
+  if (under === false) return;
   const seen = pagesSeenBy(req.user);
   const named = mentionNote(m.text, seen, Date.now(), workspacesNamed(req.user, m.text), { notes: notesNamed(req.user, m.text), threads: threadsNamed(req, m.text), agents: agentsNamed(req, m.text), people: peopleNamed(req.user, m.text) });
   const on = guestsOf(state, t.id).filter((g) => !g.removed);
@@ -244,7 +253,7 @@ route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
     // Marked sent first, so what it hears with it doesn't have it twice.
     commit({ t: "talk.sent", tid: t.id, mid: m.id, to: g.id });
     resetPingHops(gp.id);
-    const note = [named, threadNewsFor(gp.id)].filter(Boolean).join("\n\n");
+    const note = [under?.note(relay.idOf(gp.D, gp.s.agent)), named, threadNewsFor(gp.id)].filter(Boolean).join("\n\n");
     const busy = sessionDetail(gp.D.store.state, gp.local)?.effective === "working";
     return steer(req, res, gp.D, "post.deliver", { post: gp.local, text: m.text, files: m.files || [], ...(note ? { note } : {}), ...(busy ? { queue: true } : {}) }, { done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
   }
@@ -254,7 +263,7 @@ route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
     if (!gp) return fail(res, status, error);
     const gid = joinAs(req, t.id, gp);
     commit({ t: "talk.sent", tid: t.id, mid: m.id, to: gid });
-    const note = [named, talkJoinBrief(t, m, gp)].filter(Boolean).join("\n\n");
+    const note = [named, talkJoinBrief(t, m, gp), under?.note(relay.idOf(gp.D, gp.s.agent))].filter(Boolean).join("\n\n");
     const busy = sessionDetail(gp.D.store.state, gp.local)?.effective === "working";
     await steer(req, res, gp.D, "post.deliver", { post: gp.local, text: m.text, files: m.files || [], note, ...(busy ? { queue: true } : {}) }, { done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
     // Its machine wouldn't take it: it isn't in it.
@@ -276,7 +285,7 @@ route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
   const folders = takesFolders(known.D, known.local);
   const root = folders ? talkRoot(req, t, known.D) : null;
   const lid = launchId();
-  const note = [named, talkBrief(t, m, root, root ? w : null, folders, preset)].filter(Boolean).join("\n\n");
+  const note = [named, talkBrief(t, m, root, root ? w : null, folders, preset), under?.note(known.id)].filter(Boolean).join("\n\n");
   // A guest by the launch its machine starts: a start the page signs after a 428 is that request's, with its launch id.
   let gid = null as string | null;
   const sending = (a: Record<string, unknown>) => {

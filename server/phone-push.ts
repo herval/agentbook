@@ -8,10 +8,11 @@
 // once (phone_told, so not again after a restart), and what's been seen to since is taken back off the phone.
 //
 // While you're at a browser (a click or a word sent there in the last ACTIVE_MS), something waits HOLD_MS first, and
-// doesn't go if you saw to it meanwhile: answering an agent at your desk doesn't buzz your pocket.
+// doesn't go if you saw to it meanwhile: answering an agent at your desk doesn't buzz your pocket. A Mac with the app is
+// the desk: it's told at once (`early`, and taken back off it as anything is), and its phones after the wait.
 
 import type { PhoneNote, PhonePush } from "../plugin/shared/phones.ts";
-import { NOTE_MAX, sealNote } from "../plugin/shared/phones.ts";
+import { NOTE_MAX, isMac, sealNote } from "../plugin/shared/phones.ts";
 import type { Storage } from "../plugin/shared/storage.ts";
 import { sha256 } from "../plugin/shared/hash.ts";
 import { machineLogin, relayCall } from "../plugin/shared/machine-login.ts";
@@ -48,6 +49,8 @@ export interface PhonePushHost {
   log?: (...a: unknown[]) => void;
   pokeMs?: number;
   holdMs?: number;
+  // How long after a click at a browser (or the Mac app) they count as there.
+  activeMs?: number;
   retryMs?: number;
 }
 
@@ -56,10 +59,13 @@ const ACTIVE_MS = 2 * 60e3;
 const STALE_MS = 10 * 60e3;
 const KEEP_MS = 7 * 86400e3;
 
-export function createPhonePush({ storage, secrets, look, send, log = () => {}, pokeMs = 1200, holdMs = 30e3, retryMs = 5000 }: PhonePushHost) {
+export function createPhonePush({ storage, secrets, look, send, log = () => {}, pokeMs = 1200, holdMs = 30e3, activeMs = ACTIVE_MS, retryMs = 5000 }: PhonePushHost) {
   const tables = storage.use(PhoneTables);
   const active = new Map<string, number>(); // uid -> when they last did something at a browser
   const timers = new Map<string, { due: number; t: ReturnType<typeof setTimeout> }>();
+  // uid -> what went to their Macs while their phones wait. Not kept: after a restart a Mac is told again, which takes
+  // the place of the one it has (collapseOf).
+  const early = new Map<string, Set<string>>();
   const what = (phone: string) => `phones:${phone}:push`;
   const telling = new Set(tables.told()); // who has a phone that takes any: nobody else costs anything
 
@@ -91,34 +97,46 @@ export function createPhonePush({ storage, secrets, look, send, log = () => {}, 
     if (r.again && again) return void setTimeout(() => void deliver(p, push, note, false), retryMs).unref?.();
     log(`phone: a notification for ${p.name} didn't go: ${r.why}`);
   }
-  const toAll = (uid: string, note: PhoneNote) => {
+  const toAll = (uid: string, note: PhoneNote, only: (p: PhoneRow) => boolean = () => true) => {
     for (const p of tables.of(uid)) {
-      const push = pushOf(p);
+      const push = only(p) && pushOf(p);
       if (push) void deliver(p, push, note);
     }
   };
+  const notMac = (p: PhoneRow) => !isMac(p);
 
   function sweep(uid: string): void {
     if (!tables.of(uid).some((p) => p.push)) return void telling.delete(uid);
     const now = Date.now();
     const up = new Set(tables.up(uid));
     const { wants, badge } = look(uid, up);
-    const held = now - (active.get(uid) || 0) < ACTIVE_MS;
+    const held = now - (active.get(uid) || 0) < activeMs;
+    const ahead = early.get(uid) || new Set<string>();
     let later = 0;
     for (const w of wants) {
       if (up.has(w.key)) continue;
       const age = now - Date.parse(w.at);
       if (held && age < holdMs) {
         later = Math.max(later, holdMs - age);
+        if (!ahead.has(w.key)) toAll(uid, { v: 1, ...w, badge }, isMac);
+        ahead.add(w.key);
         continue;
       }
+      const sent = ahead.delete(w.key);
       if (!tables.tell(uid, w.key, new Date(now).toISOString()) || age > STALE_MS) continue;
-      toAll(uid, { v: 1, ...w, badge });
+      toAll(uid, { v: 1, ...w, badge }, sent ? notMac : undefined);
     }
     const still = new Set(wants.map((w) => w.key));
     const keys = [...up].filter((k) => !still.has(k));
     for (const k of keys) tables.down(uid, k);
-    if (keys.length) toAll(uid, { v: 1, kind: "clear", key: "clear", keys: keys.slice(0, 40), badge, at: new Date(now).toISOString() });
+    const clear = (ks: string[], only?: (p: PhoneRow) => boolean) => ks.length && toAll(uid, { v: 1, kind: "clear", key: "clear", keys: ks.slice(0, 40), badge, at: new Date(now).toISOString() }, only);
+    clear(keys);
+    // Seen to while the phones waited: only the Macs had it.
+    const gone = [...ahead].filter((k) => !still.has(k));
+    for (const k of gone) ahead.delete(k);
+    clear(gone, isMac);
+    if (ahead.size) early.set(uid, ahead);
+    else early.delete(uid);
     if (later) poke(uid, later + 50);
   }
 

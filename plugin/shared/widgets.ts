@@ -168,7 +168,7 @@ export const WIDGETS: Record<string, WidgetKind> = {
       },
       check: { t: "bool", hide: true }, // a checklist, which is the person's tasks (pages.ts)
     },
-    about: `: things to read, not to do. ask: 'ok' on an item asks the person's OK for it ("Add IndexNow"): they answer OK or Not now on the page (ok: true or false), and the answer comes to this thread as their message.`,
+    about: `: things to read, not to do. ask: 'ok' on an item asks the person's OK for it ("Add IndexNow"): they answer OK or Not now on the dashboard (ok: true or false), and the answer comes to this thread as their message.`,
   },
   tasks: {
     name: "Tasks",
@@ -186,7 +186,7 @@ export const WIDGETS: Record<string, WidgetKind> = {
         },
       },
     },
-    about: `: what needs doing, each a title (text, under 80 characters; a longer one is cut and the rest goes on top of its note) and a body (note). Never a checklist of your own: each item is one of the person's tasks, on their Tasks list and on this page, ticked there or here alike. for: "me" when you'll do it, else it's theirs. Writing it again updates the task with that id, or one on the page that looks the same, instead of adding another; done: true ticks it. ab_page_read lists them with their ids, and ab_tasks ticks them too.`,
+    about: `: what needs doing, each a title (text, under 80 characters; a longer one is cut and the rest goes on top of its note) and a body (note). Never a checklist of your own: each item is one of the person's tasks, on their Tasks list and on this dashboard, ticked there or here alike. for: "me" when you'll do it, else it's theirs. Writing it again updates the task with that id, or one on the dashboard that looks the same, instead of adding another; done: true ticks it. ab_page_read lists them with their ids, and ab_tasks ticks them too.`,
   },
   note: {
     name: "A note",
@@ -228,7 +228,7 @@ export const WIDGETS: Record<string, WidgetKind> = {
         },
       },
     },
-    about: ": choices side by side; pick is your recommendation. The person picks one on the page (chosen), and their pick comes to this thread as their message.",
+    about: ": choices side by side; pick is your recommendation. The person picks one on the dashboard (chosen), and their pick comes to this thread as their message.",
   },
   diagram: {
     name: "A diagram",
@@ -253,7 +253,7 @@ export const WIDGETS: Record<string, WidgetKind> = {
       data: { t: "any" },
       height: { t: "num" },
     },
-    about: `: a widget of your own, for what the others can't show (a calculator, a what-if, a diagram, a mockup). It runs sandboxed with no network: no fetch, no outside scripts, pictures or links that load; draw with HTML, SVG or canvas. It has no forms: a form's submit never fires, so act on a button's click. agentbook's colors (--ink, --ink-2, --ink-3, --line, --well, --card, --on-ink, --c1..--c8), font, buttons, fields and tables are already styled, light and dark: use those, never a color of your own for words or grounds. Your js reads agentbook.data (a routine can refresh data alone). What a reader sets in it (a plan picked, a slider) is agentbook.state, any JSON up to 16 KB, null at first: draw from it as you start, agentbook.setState(value) on each change, and agentbook.onState(fn) hears someone else's; it stays with the page for everyone, and ab_page_read shows it to you; agentbook.ask(text) fills the page's "Ask for a change" box for the person to send, agentbook.open(url) opens a web page, both only from a click. Label sample numbers, check inputs, put strings in with textContent. Its js also gets agentbook.filters and agentbook.widgets (the page's others, their data), agentbook.on(fn) when they change, and agentbook.filter(id, value) to narrow the page from a click. Prefer the built-in widgets when they fit.`,
+    about: `: a widget of your own, for what the others can't show (a calculator, a what-if, a diagram, a mockup). It runs sandboxed with no network: no fetch, no outside scripts, pictures or links that load; draw with HTML, SVG or canvas. It has no forms: a form's submit never fires, so act on a button's click. agentbook's colors (--ink, --ink-2, --ink-3, --line, --well, --card, --on-ink, --c1..--c8), font, buttons, fields and tables are already styled, light and dark: use those, never a color of your own for words or grounds. Your js reads agentbook.data (a routine can refresh data alone). What a reader sets in it (a plan picked, a slider) is agentbook.state, any JSON up to 16 KB, null at first: draw from it as you start, agentbook.setState(value) on each change, and agentbook.onState(fn) hears someone else's; it stays with the dashboard for everyone, and ab_page_read shows it to you; agentbook.ask(text) fills the dashboard's "Ask for a change" box for the person to send, agentbook.open(url) opens a web page, both only from a click. Label sample numbers, check inputs, put strings in with textContent. Its js also gets agentbook.filters and agentbook.widgets (the dashboard's others, their data), agentbook.on(fn) when they change, and agentbook.filter(id, value) to narrow the dashboard from a click. Prefer the built-in widgets when they fit.`,
     // Its code, empty if it has none, and how tall it starts, before it says how tall it is.
     post: (d) => {
       const { height, ...rest } = d;
@@ -271,7 +271,7 @@ export const WIDGETS: Record<string, WidgetKind> = {
       all: { t: "text", max: 60, say: "'All services'" },
       kind: { t: "one", of: ["time"], say: "for a time filter, below" },
     },
-    about: `: a row of choices that narrows the page for whoever's looking (in their address, not a version). Its id is the filter's. Other widgets follow it with data.match { <filter id>: where the value is: a table's column, "series" for a chart's lines, a list item's field } or data.per { <filter id>: { <value>: data shown for it } } (a number for one service). One that follows neither says it shows all; keep per up to date when you refresh the number. A time filter: data { kind: 'time', values?: ['24h', '7d', '30d', '90d'] }, periods back from when you look; widgets follow it with match on their dates (a chart's "x", a table's date column, a list item's date field), given as 2026-10-03 or 2026-10-03T14:00, and per for numbers (uptime per period).`,
+    about: `: a row of choices that narrows the dashboard for whoever's looking (in their address, not a version). Its id is the filter's. Other widgets follow it with data.match { <filter id>: where the value is: a table's column, "series" for a chart's lines, a list item's field } or data.per { <filter id>: { <value>: data shown for it } } (a number for one service). One that follows neither says it shows all; keep per up to date when you refresh the number. A time filter: data { kind: 'time', values?: ['24h', '7d', '30d', '90d'] }, periods back from when you look; widgets follow it with match on their dates (a chart's "x", a table's date column, a list item's date field), given as 2026-10-03 or 2026-10-03T14:00, and per for numbers (uptime per period).`,
     // Its values once each. A time filter's are periods, and without any, the last 24 hours, 7, 30 and 90 days.
     post: (d, out, at) => {
       const values = [...new Set((d.values || []).map((v) => String(v).trim()).filter(Boolean))];

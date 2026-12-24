@@ -17,7 +17,7 @@ import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { byName, hasQueries, onPageMachine, pageLive, pageLiveText, pagePost, routineName, todayCount } from "../pages/pages.ts";
 import type { PageRec } from "../pages/pages.ts";
-import { Spark } from "../pages/widgets.tsx";
+import { Metric, Sparkline } from "@open-relics/react";
 import { VersionTicks } from "../visual/PageThumb.tsx";
 import { Hl } from "./util.tsx";
 import { ago } from "../../lib/format.ts";
@@ -70,6 +70,8 @@ export function RowChanges({ rows, more = 0 }: { rows: NonNullable<Change["rows"
   );
 }
 
+const samples = (values?: readonly unknown[]) => values?.map((v) => typeof v === "number" && Number.isFinite(v) ? v : null) ?? [];
+
 // A widget its latest version changed, small, as the feed's card for its page shows it:
 // a number with what it was, how much it moved and its sparkline; a chart's line; a table's rows that changed (from
 // a version before they were kept, its first rows as bars); a list's first items; anything else, what changed.
@@ -86,24 +88,11 @@ function PageChangeTile({ w, c }: { w: Widget; c: Change & { from?: unknown; tex
     return (
       <div className="peek-t">
         {title}
-        <div className="v">
-          {String(d.value ?? "–")}
-          <small>{d.unit || ""}</small>
-          {rel != null && (
-            <span className={`pd${better == null ? "" : better ? " good" : " bad"}`}>
-              {now > was ? "+" : "−"}
-              {Math.abs(rel) >= 10 ? Math.round(Math.abs(rel)) : Math.abs(rel).toFixed(1)}%
-            </span>
-          )}
-        </div>
-        {c.from != null ? (
-          <div className="was">
-            was <s>{String(c.from)}</s>
-          </div>
-        ) : (
-          <div className="was">{c.text || ""}</div>
-        )}
-        <Spark series={d.series} />
+        <Metric value={d.value} unit={d.unit}
+          change={rel != null ? `${rel > 0 ? "+" : "−"}${Math.abs(rel) >= 10 ? Math.round(Math.abs(rel)) : Math.abs(rel).toFixed(1)}%` : undefined}
+          tone={better == null ? "neutral" : better ? "positive" : "negative"}
+          extra={<div className="was">{c.from != null ? <>was <s>{String(c.from)}</s></> : c.text || ""}</div>}
+          series={samples(d.series)} />
       </div>
     );
   }
@@ -111,7 +100,7 @@ function PageChangeTile({ w, c }: { w: Widget; c: Change & { from?: unknown; tex
     return (
       <div className="peek-t">
         {title}
-        <Spark series={(d.series?.[0] as { values?: unknown[] } | undefined)?.values} />
+        <Sparkline values={samples((d.series?.[0] as { values?: unknown[] } | undefined)?.values)} />
         {what}
       </div>
     );
@@ -269,8 +258,7 @@ export function PageFeedCard({ page }: { page: PageRow }) {
   const thread = pagePost(p, by);
   const art = p.kind === "artifact";
   const kind = typeOfPage(p);
-  const a = art ? "an" : "a";
-  const verb = p.version === 1 ? `made ${a} ${kind}` : p.last?.restored ? `restored v${p.last.restored} of ${a} ${kind}` : `updated ${a} ${kind}`;
+  const verb = p.version === 1 ? `made a ${kind}` : p.last?.restored ? `restored v${p.last.restored} of a ${kind}` : `updated a ${kind}`;
   const agent = by?.agent ? onPageMachine(p, by.agent) : null;
   const name = by?.user ? (by.user === me?.username ? "You" : `@${by.user}`) : by?.routine ? routineName(p, by.routine) : byName(p, by);
   const changed = (p.last?.changes || []).filter((c) => c.id);
@@ -353,7 +341,7 @@ export function PageFeedCard({ page }: { page: PageRow }) {
       <div className="post-acts">
         <a href={pageHref(p)}>
           <Icon name={art ? "code" : "page"} />
-          Open {art ? kind : "page"}
+          Open {kind}
         </a>
         <FollowBtn p={page} />
         <FeedArchiveBtn p={p} />

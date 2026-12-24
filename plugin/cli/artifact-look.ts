@@ -11,6 +11,9 @@
 // A whiteboard (plugin/shared/board.ts) is opened once too: its page says what's wrong with how it's laid out
 // (web/board/check.ts), and each of its pages is a picture.
 //
+// A design system (plugin/shared/design-system.ts) is opened wide, light and dark, as its page is agentbook's own: each of
+// its components says whether it drew anything and whether it fits, and the whole page is a few pictures.
+//
 // And the picture on an artifact's card (cardPicture), which the server asks for (server/api/app-pictures.ts).
 //
 // Chrome is found where it usually is (AGENTBOOK_CHROME names another). One look at a time: each starts its own
@@ -52,6 +55,9 @@ export interface Seen {
   sheets?: string[];
   // A whiteboard's: what its page says of it, and a picture of each of its pages. `said` null: its elements didn't come.
   board?: { said: BoardSaid | null; pictures: { name: string; jpeg: string }[] };
+  // A design system's: its components, with what's wrong in each, and pictures of its page down to its end, or as far as
+  // they go (`more`). `themes`: how many it has.
+  design?: { parts: { name: string; says: string[] }[]; themes: number; pictures: string[]; more: boolean };
 }
 export interface BoardSaid {
   lines: string[];
@@ -310,6 +316,26 @@ async function viewOf(cdp: Cdp, url: string, v: View): Promise<Seen> {
         return seen;
       }
     }
+    if (ctx && v.name === "wide" && (await inFrame("document.documentElement.hasAttribute('data-design')", ctx).catch(() => false))) {
+      // Its previews load as they come near, and a tab nobody sees draws nothing until its picture is taken.
+      const take = () => s("Page.captureScreenshot", { format: "jpeg", quality: 74 }, 20e3).catch(() => null);
+      await s("Emulation.setDeviceMetricsOverride", { width: v.width, height: DESIGN_TALL, deviceScaleFactor: 1, mobile: false });
+      await inFrame(`document.dispatchEvent(new Event("design-look"))`, ctx).catch(() => null);
+      await take();
+      const said = (await inFrame(DESIGN, ctx).catch(() => null)) as { parts: { name: string; says: string[] }[]; themes: number; height: number } | null;
+      seen.design = { parts: said?.parts || [], themes: said?.themes || 1, pictures: [], more: false };
+      if (said && (v.theme === "light" || said.themes > 1)) {
+        const most = v.theme === "light" ? DESIGN_PICTURES : 1;
+        for (let i = 0; i < most && i * DESIGN_TALL < said.height; i++) {
+          await inFrame(`scrollTo({ top: ${i * DESIGN_TALL}, behavior: "instant" }); new Promise((r) => setTimeout(r, 200))`, ctx).catch(() => null);
+          if (!i) await take();
+          const shot = await take();
+          if (shot?.data) seen.design.pictures.push(shot.data);
+        }
+        seen.design.more = said.height > most * DESIGN_TALL;
+      }
+      return seen;
+    }
     const shot = await s("Page.captureScreenshot", { format: "jpeg", quality: 72 }, 20e3).catch(() => null);
     seen.picture = shot?.data || null;
   } finally {
@@ -364,6 +390,28 @@ const BOARD = `(async () => {
   document.dispatchEvent(new Event("board-check"));
   for (let i = 0; i < 60 && !d.dataset.board; i++) await new Promise((r) => setTimeout(r, 100));
   return JSON.parse(d.dataset.board || "null");
+})()`;
+
+// In a design system's frame (web/design/main.tsx), once each preview has said its size: what's wrong in it, how many
+// themes there are, and how long the page is.
+const DESIGN_PICTURES = 4;
+const DESIGN_TALL = 1700;
+const DESIGN = `(async () => {
+  const frames = () => [...document.querySelectorAll("iframe[data-part]")];
+  const all = Number(document.documentElement.dataset.design) || 0;
+  for (let i = 0; i < 120 && (frames().length < all || frames().some((f) => !f.dataset.said)); i++) await new Promise((r) => setTimeout(r, 100));
+  await new Promise((r) => setTimeout(r, 400));
+  const parts = frames().map((f) => {
+    const m = JSON.parse(f.dataset.said || "null"), says = [], w = Number(f.dataset.width) || 0, h = Number(f.dataset.height) || 0;
+    if (!m) says.push("didn't load");
+    else if (m.empty) says.push("draws nothing");
+    else {
+      if (w && m.wide > w) says.push("needs " + m.wide + " px across, and its first line says width=" + w);
+      if (h && m.height > h + 2) says.push("is " + m.height + " px tall, and its first line says height=" + h + ", so the rest is cut off");
+    }
+    return { name: f.dataset.part, says };
+  });
+  return { parts, themes: document.querySelectorAll(".themes button").length || 1, height: document.documentElement.scrollHeight };
 })()`;
 
 // In a deck's frame (web/deck/main.ts): each slide opened in turn, and what's wrong with its words and pictures. Null when
@@ -475,6 +523,25 @@ function deckReport(title: string, v: number, seen: Seen): string {
   list(seen.refused, "Its frame refused these: it has no network, and loads only its own files.");
   if (out.length === 1) out.push("Nothing went wrong: every word is inside its slide and big enough to read, and every file loaded.");
   if (seen.sheets?.length) out.push(`Its slides follow, nine to a picture${slides.length > 36 ? " (the first 36)" : ""}. Fix what's above and anything plainly off in them, then stop: one look is enough.`);
+  return out.join("\n\n");
+}
+
+// `wrong`: what its files say that can't be used, which the server reads them for.
+export function designReport(title: string, v: number, seen: Seen[], wrong: string[]): string {
+  const [light, dark] = seen.map((s) => s.design!);
+  const n = light.parts.length;
+  const out = [`Looked at the design system "${title}" (v${v}) as its page shows it, in headless Chrome${n ? `, with its ${n} component preview${n === 1 ? "" : "s"}` : ""}${light.themes > 1 ? ", light and dark" : ""}.`];
+  const list = (what: string[], says: string) => what.length && out.push(`${says}\n${what.slice(0, 20).map((x) => `- ${x}`).join("\n")}${what.length > 20 ? `\n- and ${what.length - 20} more` : ""}`);
+  list(wrong, "In its files:");
+  list(light.parts.flatMap((p) => p.says.map((x) => `${p.name} ${x}`)), "Its previews (components/<Name>/preview.html):");
+  if (dark && light.themes > 1) list(dark.parts.filter((p) => p.says.length && !light.parts.find((x) => x.name === p.name)?.says.length).flatMap((p) => p.says.map((x) => `${p.name} ${x}`)), "In dark only:");
+  const of = (f: (s: Seen) => string[]) => [...new Set(seen.flatMap(f))];
+  list(of((s) => s.errors), "Script errors:");
+  list(of((s) => s.failed), "Didn't load: is each in its files, by its path from the preview's own folder (../../tokens.css)?");
+  list(of((s) => s.refused), "Its frame refused these: it has no network, and loads only its own files.");
+  if (out.length === 1) out.push("Nothing went wrong: every preview drew and fits, and every file it names is there.");
+  const shown = light.pictures.length + (dark?.pictures.length || 0);
+  if (shown) out.push(`Pictures of its page follow${light.more ? " (its start: the page goes on)" : ""}${dark?.pictures.length ? ", then its start in dark" : ""}. Fix what's above and anything plainly off in them, then stop: one look is enough.`);
   return out.join("\n\n");
 }
 

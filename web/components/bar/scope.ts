@@ -7,6 +7,8 @@
 import { create } from "zustand";
 import { hiddenAgent, startable, workspaces } from "../../lib/agents.ts";
 import { usePref } from "../../lib/hooks.ts";
+import { modeOf } from "../../lib/app-mode.ts";
+import type { AppMode } from "../../lib/app-mode.ts";
 import { NO_SCOPE, replaceHash, SCOPE_KEYS, scopeHref, useRoute } from "../../lib/route.ts";
 import { getApp } from "../../lib/store.ts";
 import type { FeedList, Route, Scope } from "../../lib/types.ts";
@@ -31,7 +33,7 @@ export const FEED_SORTS = ["started", "activity", "needs", "oldest"] as const;
 export type FeedSort = (typeof FEED_SORTS)[number];
 const HERE_KEYS = ["all", ...FILTERS.map(([k]) => k)];
 // People's: their threads by how they go, then each kind of thing they share (server/feed.ts's people states).
-const PEOPLE_STATES: [string, string][] = [["all", "Everything"], ["working", "Running"], ["needs", "Needs them"], ["idle", "Idle"], ["done", "Done"], ["threads", "Threads"], ["pages", "Dashboards & apps"], ["tasks", "Tasks"], ["groups", "Groups"], ["notes", "Docs"]];
+const PEOPLE_STATES: [string, string][] = [["all", "Everything"], ["working", "Running"], ["needs", "Needs them"], ["idle", "Idle"], ["done", "Done"], ["threads", "Threads"], ["pages", "Dashboards & pages"], ["tasks", "Tasks"], ["groups", "Groups"], ["notes", "Docs"]];
 const PEOPLE_KINDS = ["threads", "pages", "tasks", "groups", "notes"];
 
 // What the bar keeps while you're on a screen: the menu open (fbOpen) and what's typed in its find box (fbFind),
@@ -53,9 +55,10 @@ export const hereFilterOf = (s: BarUi, r: Pick<Route, "name" | "id">) => (s.at =
 
 // A list's ask (q/feed's query) on an agent's, a workspace's or a group's page, as its bar narrows it, sorted as the
 // feed is; People's is everything the people you follow share (it has no id).
-export function hereAsk(name: HereName, id: string, here: Scope = NO_SCOPE, filter = "all", q = "", sort: FeedSort = "started"): string {
+export function hereAsk(name: HereName, id: string, here: Scope = NO_SCOPE, filter = "all", q = "", sort: FeedSort = "started", order = ""): string {
   const p = new URLSearchParams();
   if (filter !== "all") p.set("filter", filter);
+  if (order) p.set("order", order);
   for (const k of HERE[name]) if (k !== "status" && here[k].length) p.set(k, here[k].join(","));
   if (name === "people") p.set("people", "1");
   else p.set(name, id);
@@ -63,12 +66,15 @@ export function hereAsk(name: HereName, id: string, here: Scope = NO_SCOPE, filt
   if (q) p.set("q", q);
   return p.toString();
 }
-// How a feed shows (agentbook.feedView), on every page with one: cards, compact rows, pictures, or (the Feed's alone)
-// the board (views/feed/Board.tsx), the inbox, the workbench (views/feed/Workbench.tsx) and the chat (Chat.tsx). The board's columns are
-// the statuses, so with one status picked (`status`) it shows as cards, as the Tasks board turns back into its list.
-export type FeedView = "cards" | "compact" | "board" | "inbox" | "pictures" | "workbench" | "chat";
-export const feedViewOf = (v: string, feed = true, status = "all"): FeedView =>
-  v === "compact" || v === "pictures" || (feed && (v === "inbox" || v === "workbench" || v === "chat")) ? v : feed && v === "board" && status === "all" ? "board" : "cards";
+// How a feed shows in the app's mode (lib/app-mode.ts): as the mode is, on the Feed and on a group's, a workspace's and
+// an agent's page; People, whose threads aren't yours to answer, has cards, compact rows and pictures. The board's columns
+// are the statuses, so with one status picked (`status`) it shows as cards, as the Tasks board turns back into its list.
+export type FeedView = AppMode;
+export const feedViewOf = (v: string, name: ScopeName = "feed", status = "all"): FeedView => {
+  const [mode] = modeOf(v);
+  if (mode === "board" && status !== "all") return "cards";
+  return name === "people" && mode !== "compact" && mode !== "pictures" ? "cards" : mode;
+};
 // A here page's sort: the one this browser kept for feeds (agentbook.feedSort); only the Feed's address says one.
 export const hereSort = (kept: string): FeedSort => ((FEED_SORTS as readonly string[]).includes(kept) ? (kept as FeedSort) : "started");
 // The ask of a feed's list (FeedStream.tsx), as its bar has it: the Feed's (its address's scope, status and sort, else
@@ -80,13 +86,14 @@ export function useStreamAsk(name: "feed" | HereName, id: string, view: FeedView
   const [scopeKept] = usePref<Scope>("feedScope", NO_SCOPE);
   const here = useBar((s) => hereScopeOf(s, route));
   const filter = useBar((s) => hereFilterOf(s, route));
-  if (name !== "feed") return hereAsk(name, id, here, filter, q, hereSort(sortKept));
+  // Inbox respects a Status picked; with none, it's what's unread.
+  // The chat is always by latest activity, the newest last.
+  const inbox = view === "inbox";
+  if (name !== "feed") return hereAsk(name, id, here, inbox && filter === "all" ? "unread" : filter, q, view === "chat" ? "activity" : hereSort(sortKept), inbox ? "inbox" : "");
   const scope = feedScope(route, scopeKept);
   const status = feedStatus(route, kept);
   const sort = feedSort(route, sortKept);
-  // Inbox respects a Status picked; with none, it's what's unread.
-  // The chat is always by latest activity, the newest last.
-  return view === "inbox" ? feedAsk(scope, status !== "all" ? status : "unread", q, sort, "inbox") : feedAsk(scope, status, q, view === "chat" ? "activity" : sort);
+  return inbox ? feedAsk(scope, status !== "all" ? status : "unread", q, sort, "inbox") : feedAsk(scope, status, q, view === "chat" ? "activity" : sort);
 }
 // The feed's ask: of others' threads, what you follow and are in (feed.ts), narrowed and sorted as its bar says.
 export function feedAsk(scope: Scope, status: string, q: string, sort: FeedSort = "started", order = ""): string {
@@ -118,6 +125,8 @@ export const feedScope = (r: Route, kept: unknown): Scope => (hasScope(r.scope) 
 // (q/feed): what it lists, and how many each menu would show.
 export interface Lens {
   items?: () => unknown[];
+  // What it lists besides, in a status, as the bar narrows it: how many.
+  also?: (f: string, scope: Scope) => number;
   of?: Record<ScopeKey, (x: unknown) => unknown[]>;
   keys: string[];
   states: () => [string, string][];
@@ -127,7 +136,7 @@ export function lensOf(name: ScopeName, F: FeedList | null, status: string): Len
   if (name === "feed")
     return {
       keys: FEED_KEYS,
-      states: () => ([["all", "Any status"], ...FILTERS.slice(0, 5), ["pages", "Dashboards & apps"], ["tasks", "Tasks"], ["posts", "Posts"], ...FILTERS.slice(5)] as [string, string][]).filter(([k]) => !["pages", "tasks", "posts", "hidden"].includes(k) || k === status || (!!F && k in F.counts.states)),
+      states: () => ([["all", "Any status"], ...FILTERS.slice(0, 5), ["pages", "Dashboards & pages"], ["tasks", "Tasks"], ["posts", "Posts"], ...FILTERS.slice(5)] as [string, string][]).filter(([k]) => !["pages", "tasks", "posts", "hidden"].includes(k) || k === status || (!!F && k in F.counts.states)),
     };
   if (name === "people")
     return {
@@ -145,7 +154,7 @@ export function lensOf(name: ScopeName, F: FeedList | null, status: string): Len
 // How many a status would show here, as the other menus narrow it.
 export function stateN(lens: Lens, F: FeedList | null, scope: Scope, f: string): number {
   if (!lens.items) return F?.counts.states[f] || 0;
-  return lens.items().filter((x) => lens.is(x, f) && inScope(lens.of, x, scope)).length;
+  return lens.items().filter((x) => lens.is(x, f) && inScope(lens.of, x, scope)).length + (lens.also?.(f, scope) || 0);
 }
 // And one agent, workspace or page, in the status picked.
 export function scopeN(lens: Lens, F: FeedList | null, scope: Scope, status: string, key: ScopeKey, id: string): number {
@@ -158,7 +167,8 @@ export function ctxN(name: ScopeName, lens: Lens, F: FeedList | null, scope: Sco
   if (name === "feed") return F?.menus.ctx[kind === "feed" ? "feed" : `${kind}:${id}`] || 0;
   if (!lens.items) return 0;
   const rest = (x: unknown) => SCOPE_KEYS.every((k) => k === "page" || k === "group" || !scope[k].length || lens.of[k](x).some((v) => scope[k].includes(v as string)));
-  return lens.items().filter((x) => lens.is(x, status) && rest(x) && (kind === "feed" || lens.of[kind](x).includes(id))).length;
+  const also = (kind === "feed" && lens.also?.(status, { ...scope, page: [], group: [] })) || 0;
+  return lens.items().filter((x) => lens.is(x, status) && rest(x) && (kind === "feed" || lens.of[kind](x).includes(id))).length + also;
 }
 
 // Narrowing to one workspace picks it in the composer, and to one agent picks that agent, when it can take a
@@ -188,7 +198,7 @@ export function scopePicks(sc: Scope) {
 // link keeps it).
 export function narrowTo(name: "feed" | "tasks" | "worktrees", sc: Scope, status: string | null, sort: string | null = null) {
   scopePicks(sc);
-  // The thread open in the Workbench or the chat stays in the Feed's address.
+  // The thread open stays in the Feed's address.
   const href = scopeHref(name, sc, status, sort, name === "feed" ? getApp().route?.open || null : null);
   if (location.hash !== href) {
     replaceHash(href);

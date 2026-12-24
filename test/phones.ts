@@ -17,6 +17,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cliKey, spawnAgentbook, testPort, UNMARKED } from "./harness.ts";
 import { type Passkey, makePasskey, makeSession, signPayload } from "./fake-passkey.ts";
+import { chromePairVersion } from "../plugin/shared/chrome.ts";
+import { browserProtocol } from "../plugin/shared/browser.ts";
 import { qrCode } from "../web/lib/qr.ts";
 import { openNote, pairNumber, sealNote } from "../plugin/shared/phones.ts";
 import type { PhoneNote } from "../plugin/shared/phones.ts";
@@ -33,6 +35,7 @@ const LAP = `http://127.0.0.1:${LAP_PORT}`;
 const project = path.join(BASE, "dev", "app");
 fs.mkdirSync(project, { recursive: true });
 spawnSync("git", ["-C", project, "init", "-q", "-b", "main"]);
+spawnSync("git", ["-C", project, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "Start"]);
 const site = { origin: `http://localhost:${HUB_PORT}`, rpId: "localhost" };
 
 let failures = 0;
@@ -61,7 +64,7 @@ await new Promise<void>((r) => relay.listen(0, "127.0.0.1", r));
 
 const common: NodeJS.ProcessEnv = { ...process.env, ...UNMARKED, AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_TERMINAL: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_RUNTIME_MS: "300", CLAUDE_CONFIG_DIR: path.join(BASE, "claude"), AGENTBOOK_UPLINK_MS: "50" };
 for (const k of Object.keys(common)) if (/^AGENTBOOK_(PLUGIN_DIR|CHANNEL|HUB|HUB_TOKEN|SERVER|SERVER_TOKEN|TOKEN|URL|OWNER|LAUNCH_ID)$/.test(k)) delete common[k];
-const hubEnv = { ...common, AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: path.join(BASE, "hub"), AGENTBOOK_MACHINE: "hub", AGENTBOOK_PUSH_URL: `http://127.0.0.1:${(relay.address() as AddressInfo).port}/push`, AGENTBOOK_PUSH_MS: "100", AGENTBOOK_PUSH_HOLD_MS: "1200" };
+const hubEnv = { ...common, AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: path.join(BASE, "hub"), AGENTBOOK_MACHINE: "hub", AGENTBOOK_PUSH_URL: `http://127.0.0.1:${(relay.address() as AddressInfo).port}/push`, AGENTBOOK_PUSH_MS: "100", AGENTBOOK_PUSH_HOLD_MS: "1200", AGENTBOOK_PUSH_ACTIVE_MS: "3000" };
 const lapEnv = { ...common, AGENTBOOK_PORT: String(LAP_PORT), AGENTBOOK_HOME: path.join(BASE, "laptop"), AGENTBOOK_MACHINE: "laptop", AGENTBOOK_URL: LAP };
 
 // A browser, or the phone's app: each with its own sign-in.
@@ -77,6 +80,23 @@ function client(agent = "Mozilla/5.0") {
   };
   return Object.assign(me, { get: (p: string) => call("GET", p), post: (p: string, body: object = {}) => call("POST", p, body) });
 }
+const extensionId = "a".repeat(32);
+const chromeOrigin = "chrome-extension://" + extensionId;
+function chromeProfile() {
+  const secret = crypto.randomBytes(32).toString("base64url");
+  const send = async (op: string, fields: object = {}, headers: Record<string, string> = {}): Promise<Json> => {
+    const r = await fetch(site.origin + "/api/chrome", {
+      method: "POST", headers: {
+        origin: chromeOrigin, authorization: "Browser " + secret, "x-agentbook-hub": site.origin, "content-type": "application/json", ...headers,
+      },
+      body: JSON.stringify({ version: chromePairVersion, protocol: browserProtocol, op, ...fields }),
+    });
+    if (r.headers.has("set-cookie")) throw new Error("Chrome received a session cookie");
+    return { status: r.status, ...await r.json() as Json };
+  };
+  return { secret, send, start: (way = "phone") => send("begin", { way, name: "Chrome on macOS" }) };
+}
+
 const browser = client();
 const app = client(APP);
 async function signed(who: ReturnType<typeof client>, p: string, body: object, sign: (envelope: Json) => unknown) {
@@ -132,15 +152,128 @@ try {
   check(await until(async () => (await browser.get("/api/machines/laptop")).gate?.signed?.keys?.length === 1 && (await browser.get("/api/sessions/s-1")).status === 200, 15000), "a laptop takes only what your passkey signs, with a thread on it");
   const ask = (body: object) => toCli("/api/procs/box-1/questions", body);
 
+  const chrome = chromeProfile();
+  const account = await browser.get("/api/browsers/account");
+  check((await chrome.start()).status === 409, "Chrome asks for the phone's HTTPS address on a loopback hub");
+  const next = await chrome.start("tab");
+  const authorize = (id: string, user: string, signed?: object, cookie = browser.cookie) => fetch(site.origin + "/api/browsers/authorize", {
+    method: "POST", headers: { "content-type": "application/json", origin: site.origin, cookie, "x-agentbook-user": user },
+    body: JSON.stringify({ id, extension: extensionId, signed }),
+  });
+  check(next.id && !next.link && (await authorize(next.id, "a-different-account")).status === 403, "the extension must confirm the account shown in Chrome");
+  const confirm = await authorize(next.id, account.user);
+  const { sign } = await confirm.json() as Json;
+  check(confirm.status === 428 && sign.kind === "browser.connect" && sign.extension === extensionId, "a signed-in tab needs a fresh passkey approval when enrolled");
+  const approval = { envelope: sign, sig: signPayload(mine, sign, site) };
+  check((await authorize(next.id, account.user, approval)).ok && !(await authorize(next.id, account.user, approval)).ok, "a tab can authorize the pending profile exactly once");
+  check((await chrome.send("finish", { user: "another" })).status === 403 && (await chrome.send("home")).status === 401, "an approved profile is unusable before account confirmation");
+  const enrolled = await chrome.send("finish", { user: account.user });
+  check(enrolled.id && (await chrome.send("finish", { user: account.user })).status !== 200, "finishing twice cannot create two profiles");
+  check((await chrome.send("check", {}, { origin: site.origin })).status === 403 && (await chrome.send("check", {}, { cookie: browser.cookie })).status === 403, "the device endpoint refuses page requests and cookies");
+  check((await chrome.send("check", {}, { origin: "chrome-extension://" + "b".repeat(32) })).status === 401 &&
+    (await chrome.send("check", {}, { "x-agentbook-hub": "https://wrong.example" })).status === 403, "Chrome credentials are specific to one extension and hub");
+  check((await fetch(site.origin + "/api/phones", { headers: { authorization: "Browser " + chrome.secret } })).status === 401 &&
+    (await chrome.send("proxy", { path: "/api/me" })).status === 403, "a Chrome profile cannot use general account routes");
+  const tabList = await browser.get("/api/browsers");
+  check(tabList.browsers?.length === 1 && !JSON.stringify(tabList).includes(chrome.secret), "Settings lists the profile without a credential");
+
+  const other = client();
+  await other.post("/api/auth/test-person", { username: "alice" });
+  const alice = await other.get("/api/browsers/account");
+  const clean = chromeProfile();
+  const request = await clean.start("tab");
+  check(alice.user && alice.user !== account.user && (await authorize(request.id, alice.user, undefined, other.cookie)).ok, "a web account without a passkey can pair by explicit confirmation");
+  const linked = await clean.send("finish", { user: alice.user });
+  check(linked.id && (await clean.send("home")).user === alice.user && !(await clean.send("home")).threads?.length,
+    "a second person sees only their own account");
+  await other.post("/api/me/prefs", { theme: "longhand" });
+  const themed = await clean.send("home");
+  const changed = await clean.send("check");
+  check(themed.theme === "longhand" && changed.theme === "longhand" && !themed.prefs && !changed.prefs &&
+    (await chrome.send("check")).theme === "cutout", "Chrome gets only the paired account's theme on open and on recheck");
+  check((await clean.send("thread", { post: "s-1" })).status === 403 &&
+    (await clean.send("say", { post: "s-1", text: "not allowed" })).status === 403 &&
+    (await clean.send("watch", { post: "s-1" })).status === 403 &&
+    (await other.post("/api/browsers/" + enrolled.id + "/remove")).status === 404,
+    "another person cannot read, follow or post in the owner's thread, or remove the owner's profile");
+
+  // The thread list's box: their own threads by what's in them.
+  await toCli("/api/procs/box-1/messages", { from: "agent", text: "Rebased on https://github.com/acme/web/pull/71, tests next." });
+  const seeks = async (q: unknown, profile = chrome) => profile.send("search", { q });
+  const sought = await until(async () => { const r = await seeks("https://github.com/acme/web/pull/71/files"); return r.threads?.length ? r : null; });
+  check(sought?.threads.length === 1 && sought.threads[0].id === "s-1" && /pull\/71/.test(sought.threads[0].hit) && !sought.threads[0].messages, `Chrome finds a thread by a pull request named in it, with the words around it (${JSON.stringify(sought?.threads?.[0]?.hit)})`);
+  check((await seeks("rebased", clean)).threads?.length === 0 && (await seeks({ $: 1 })).status === 403 && (await seeks("rebased", chromeProfile())).status === 401, "another person finds nothing of theirs, and an unpaired profile can't search");
+
+  // ---------- the panel's box: what a new thread starts as, and what a thread runs on ----------
+  const box = await until(async () => {
+    const { app } = await chrome.send("home");
+    return app?.machines?.[0]?.online && app.folders.some((f) => f.root === project) ? app : null;
+  });
+  check(box?.agents?.length === 1 && box.agents[0].models?.list?.length && box.folders.some((f) => f.root === project) && box.machines[0].name === "laptop",
+    "Chrome gets the agents a thread starts with, their models, and the folders the page offers");
+  check(!(await clean.send("home")).app?.agents?.length && !(await clean.send("home")).app?.folders?.length, "and none of them for someone else");
+  const opens = (fields: object, profile = chrome) => profile.send("start", { agent: box.agents[0].id, prompt: "Look", ...fields });
+  const made = await opens({ with: { root: project, mode: "plan", worktree: true, branch: "main" } });
+  check(made.status === 428 && made.sign.kind === "post.start" && made.sign.args.root === project && made.sign.args.mode === "plan" && made.sign.args.worktree === true && made.sign.args.branch === "main",
+    "a thread's folder, branch and mode are in the command the passkey signs");
+  check((await opens({ with: { root: "/etc" } })).status === 409 && (await opens({ with: { clone: "https://example.com/other.git" } })).status === 409,
+    "a folder or a repository the page doesn't offer is refused");
+  check((await opens({ with: { page: "not-a-page" } })).status === 409 && (await opens({ with: { group: "not-a-group" } })).status === 409, "and so is a page or a group");
+  check((await opens({}, clean)).status === 403, "another person cannot start the owner's agent");
+  // Naming a task or a group puts the thread on it, so one someone else is on would show them the thread.
+  await browser.post("/api/people/alice/contact", { act: "ask" });
+  await other.post(`/api/people/${account.username}/contact`, { act: "yes" });
+  const chore = await browser.post("/api/tasks", { text: "Book the room" });
+  const naming = { prompt: `Look at @task:${chore.id}` };
+  check((await opens(naming)).status === 428 && (await chrome.send("home")).app.tasks?.some((t) => t.id === chore.id), "a task of their own can be named from Chrome");
+  const joins = await browser.post(`/api/tasks/${chore.id}/people`, { user: "alice" });
+  const refused = [await opens(naming), await chrome.send("say", { post: "s-1", text: naming.prompt })];
+  check(joins.status === 200 && refused.every((r) => r.status === 409 && /Someone else is on the task "Book the room"/.test(r.error)), `and not once someone else is on it (${joins.error || refused.map((r) => r.error || r.status).join(", ")})`);
+  // Naming a contact puts nobody on the thread, so that one goes.
+  const greets = await opens({ prompt: "Look at what @alice wrote" });
+  check(greets.status === 428 && !greets.sign.args.people && (await chrome.send("home")).app.people?.map((p) => p.username).join() === "alice", `a contact can be named, and isn't put on the thread (${greets.error || greets.status})`);
+  const listed = await chrome.send("branches", { machine: "laptop", root: project });
+  check((await chrome.send("branches", { machine: "laptop", root: "/etc" })).status === 404 && (await clean.send("branches", { machine: "laptop", root: project })).status === 404 &&
+    listed.branch === "main", "branches are listed for the owner's own folders alone");
+
+  const attach = async (profile: ReturnType<typeof chromeProfile>, headers: Record<string, string> = {}): Promise<Json> => {
+    const r = await fetch(site.origin + "/api/chrome/file?name=" + encodeURIComponent("notes.txt"), {
+      method: "POST", headers: { origin: chromeOrigin, authorization: "Browser " + profile.secret, "x-agentbook-hub": site.origin, "content-type": "application/octet-stream", ...headers }, body: "Three fixes",
+    });
+    return { status: r.status, ...await r.json() as Json };
+  };
+  const [own, hers] = [await attach(chrome), await attach(clean)];
+  const carries = await opens({ files: [own.id] });
+  check(own.id && carries.status === 428 && JSON.stringify(carries.sign.args.files).includes("notes.txt"), "a file attached in Chrome goes with the message");
+  const borrowed = await opens({ files: [hers.id] });
+  check(hers.id && !JSON.stringify(borrowed).includes("notes.txt"), "someone else's file doesn't");
+  check((await attach(chromeProfile())).status === 401 && (await attach(chrome, { origin: site.origin })).status === 403 && (await attach(chrome, { cookie: browser.cookie })).status === 403,
+    "and an unpaired profile, a page or a cookie can't attach one");
+
+  const kept = await chrome.send("presets", { change: { save: { agent: box.agents[0].id, mode: "plan", bird: "kestrel" } } });
+  check(kept.status === 200 && (await chrome.send("home")).app.presets?.list?.some((x) => x.bird === "kestrel") && !(await clean.send("home")).app?.presets?.list?.length, `a preset saved in Chrome is the account's own (${kept.error || "saved"})`);
+  check((await chrome.send("presets", { change: { prefs: { theme: "slip" } } })).status !== 200 && (await chrome.send("check")).theme === "cutout", "and nothing else of the account changes there");
+  check((await clean.send("set", { post: "s-1", what: "mode", value: "plan" })).status === 403 && (await chrome.send("set", { post: "s-1", what: "title", value: "Mine" })).status === 403,
+    "another person cannot switch the owner's thread, and Chrome switches a model, an effort or a mode alone");
+  await clean.send("disconnect");
+  check((await clean.send("check")).status === 401 && !(await other.get("/api/browsers")).browsers.length, "disconnecting in Chrome revokes the credential on the hub");
+
   // ---------- pairing ----------
   const local = await browser.post("/api/phones/pair", { origin: site.origin });
   check(local.status === 409 && /https/.test(local.error || ""), `at localhost, which a phone can't reach, there's no code (${local.error})`);
+  const forMac = await browser.post("/api/phones/pair", { origin: site.origin, mac: true });
+  check(forMac.status === 200 && forMac.link?.startsWith("agentbook://pair#v1.") && linkOf(forMac.link).u === site.origin, "agentbook for Mac, on this computer, gets a link at localhost");
+  const atIp = await browser.post("/api/phones/pair", { origin: HUB, mac: true });
+  check(atIp.status === 409 && atIp.at === site.origin, `at 127.0.0.1, where passkeys don't work, the page is sent to localhost (${atIp.error})`);
   // From here on the page is one a phone reaches.
   hub.kill();
   await new Promise((r) => hub.on("exit", r));
   hub = spawnAgentbook({ env: { ...hubEnv, AGENTBOOK_PHONE_LOCAL: "1" }, stdio });
   check(await until(async () => (await fetch(HUB + "/api/health").catch(() => null))?.ok), "the server starts again, as one a phone reaches");
   await until(async () => (await browser.get("/api/machines/laptop")).online, 15000);
+  check((await chrome.send("check")).id === enrolled.id, "the Chrome connection survives a hub restart");
+  const expiring = chromeProfile();
+  const expiry = process.env.AGENTBOOK_TEST_EXPIRY ? await expiring.start() : null;
   check((await app.post("/api/phones/pair", {})).status === 401, "only someone signed in gets a code");
   const pair = await browser.post("/api/phones/pair", { origin: site.origin });
   const link = linkOf(pair.link);
@@ -196,7 +329,7 @@ try {
   check((await app.post("/api/phones/push", { ...where, secret: "short" })).status === 400, "nor is a key of the wrong size taken");
   check((await app.post("/api/phones/push", where)).notifies === true, "the phone says where its notifications go");
   const id = list[0].id;
-  const notes = () => pushed.map((p) => ({ ...p, note: openNote(p.sealed, secret, id) }));
+  const notes = () => pushed.filter((p) => p.phone === id).map((p) => ({ ...p, note: openNote(p.sealed, secret, id) }));
   const noteOf = (f: (n: PhoneNote) => boolean, ms?: number) => until(() => notes().find((p) => f(p.note)), ms);
   await sleep(1400); // past the hold: your last click at the browser was a moment ago
   const q = await ask({ title: "Ship it?", kind: "approve", preview: "fly deploy" });
@@ -240,6 +373,54 @@ try {
   const held = await noteOf((n) => /Which one/.test(n.body || ""), 4000);
   check(held?.note.question?.options.map((x) => x.value).join() === "A,B", `and goes when you didn't answer it there (${JSON.stringify(held?.note.question)})`);
 
+  // ---------- a Mac with the app ----------
+  const macKey = makePasskey(-7, "mac");
+  const mac = client("Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 agentbook-app/1");
+  // Started in the app's sign-in sheet: the page sends the hash of the app's secret, and the app collects the link.
+  const appSecret = crypto.randomBytes(32).toString("base64url");
+  const appHash = crypto.createHash("sha256").update(appSecret).digest("base64url");
+  check((await mac.post("/api/auth/phone/link", { secret: appSecret })).state === "waiting", "before the page makes the pairing, the app's secret gets nothing");
+  const forMac2 = await browser.post("/api/phones/pair", { origin: site.origin, mac: true, app: appHash });
+  const collected = await mac.post("/api/auth/phone/link", { secret: appSecret });
+  check(collected.state === "ready" && collected.link === forMac2.link, `agentbook for Mac collects the link its sheet's page made, with its secret (${collected.state})`);
+  const wrongSecret = await mac.post("/api/auth/phone/link", { secret: crypto.randomBytes(32).toString("base64url") });
+  const byHash = await mac.post("/api/auth/phone/link", { secret: appHash });
+  check(!wrongSecret.link && !byHash.link, "another secret, or the hash itself, gets no link");
+  const macCode = linkOf(forMac2.link).c;
+  const phoneTakes = await client(APP).post("/api/auth/phone/claim", claimWith(makePasskey(-7), macCode));
+  check(phoneTakes.status === 400 && /Mac/.test(phoneTakes.error || ""), `a phone can't take the Mac's link (${phoneTakes.error})`);
+  const macClaim = await mac.post("/api/auth/phone/claim", claimWith(macKey, macCode, { name: "", platform: "macos" }));
+  check(macClaim.status === 200 && (await browser.get(`/api/phones/pair/${forMac2.id}`)).name === "Mac", `agentbook for Mac takes the link, and is called Mac (${macClaim.error || "ok"})`);
+  check(!(await mac.post("/api/auth/phone/link", { secret: appSecret })).link, "once the Mac took the link, the secret gets no more");
+  await signed(browser, `/api/phones/pair/${forMac2.id}/approve`, {}, (e) => signPayload(mine, e, site));
+  mac.cookie = `agentbook_session=${(await mac.post("/api/auth/phone/poll", { poll: macClaim.poll })).session?.token}`;
+  const macSecret = Buffer.alloc(32, 9).toString("base64url");
+  const macWhere = { ...where, token: "cd".repeat(32), topic: "com.useagentbook.mac", secret: macSecret };
+  check((await mac.post("/api/phones/push", macWhere)).notifies === true, "the Mac says where its notifications go");
+  const macId = (await mac.get("/api/phones")).phones?.find((p: Json) => p.here)?.id;
+  const macNotes = () => pushed.filter((p) => p.phone === macId).map((p) => ({ ...p, note: openNote(p.sealed, macSecret, macId) }));
+  // Away from any browser: then at the Mac, which is the desk.
+  await sleep(3200);
+  await mac.post("/api/phones/push", macWhere);
+  const phoneHad = notes().length;
+  const q3 = await ask({ title: "Merge?", kind: "approve" });
+  const onMac = await until(() => macNotes().find((p) => p.note.kind === "question" && p.note.body === "Merge?"), 1000);
+  check(!!onMac && notes().length === phoneHad, `the Mac is told at once, and the phone waits: you're at the Mac (${JSON.stringify(onMac?.note)})`);
+  const menu = await mac.get("/api/phones/waiting");
+  check(menu.badge === 1 && menu.waiting?.[0]?.kind === "question" && menu.waiting[0].title && menu.waiting[0].question?.options?.length === 2, `the menu lists what waits (${JSON.stringify(menu.waiting?.[0])})`);
+  check(menu.theme === "cutout", `and the theme, for the menu bar icon (${menu.theme})`);
+  check(!!(await noteOf((n) => n.body === "Merge?", 4000)), "the phone is told after the wait");
+  await browser.post(`/api/questions/${encodeURIComponent(onMac.note.question.id)}/answer`, { skip: true });
+  await until(() => macNotes().find((p) => p.note.kind === "clear" && p.note.keys?.includes(onMac.note.key)), 4000);
+  // Answered at the desk before the phone's wait is over: the phone never hears of it.
+  const q4 = await ask({ title: "Rebase?", kind: "approve" });
+  const early = await until(() => macNotes().find((p) => p.note.body === "Rebase?"), 1000);
+  await browser.post(`/api/questions/${encodeURIComponent(early?.note.question?.id || "")}/answer`, { skip: true });
+  const tookBack = await until(() => macNotes().find((p) => p.note.kind === "clear" && p.note.keys?.includes(early?.note.key)), 4000);
+  await sleep(1500);
+  check(!!q3 && !!q4 && !!tookBack && !notes().some((p) => p.note.body === "Rebase?"), "seen to at the desk first, it's taken off the Mac, and the phone never hears of it");
+  await browser.post(`/api/phones/${macId}/remove`);
+
   // A phone the app is gone from.
   answer = 410;
   await browser.post(`/api/questions/${encodeURIComponent(held.note.question.id)}/answer`, { skip: true });
@@ -254,12 +435,58 @@ try {
   await signed(browser, `/api/phones/pair/${again.id}/approve`, {}, (e) => signPayload(mine, e, site));
   tablet.cookie = `agentbook_session=${(await tablet.post("/api/auth/phone/poll", { poll: claim2.poll })).session.token}`;
   check((await tablet.get("/api/phones")).phones?.map((p: Json) => p.name).join() === "iPhone,iPhone 2", "a second phone is told from the first by its name");
+  const mobile = chromeProfile();
+  const qr = await mobile.start();
+  const payload = linkOf(qr.link);
+  const codeBody = { code: payload.c, origin: payload.u };
+  check(qr.link.startsWith("agentbook://browser#v1.") && payload.u === site.origin && !JSON.stringify(payload).includes(mobile.secret) &&
+    (await mobile.send("poll")).state === "waiting", "the Chrome QR holds an address and a one-time code only");
+  check((await browser.post("/api/browsers/scan", codeBody)).status === 403 &&
+    (await app.post("/api/browsers/approve", codeBody)).status === 403, "a web session cannot scan, and approval needs a scan");
+  const scanned = await app.post("/api/browsers/scan", codeBody);
+  const match = await mobile.send("poll");
+  check(match.state === "asking" && match.number === scanned.number && match.number === pairNumber(payload.c, key.record.spki), "Chrome and the scanning phone agree on six digits");
+  check((await tablet.post("/api/browsers/scan", codeBody)).status === 409 && (await tablet.post("/api/browsers/decline", codeBody)).status === 409, "a second paired phone cannot replace or decline the scan");
+  const approve = (sig: unknown) => app.post("/api/browsers/approve", { ...codeBody, sig });
+  check((await approve(signPayload(key, scanned.approval, { ...site, verified: false }))).status === 403 &&
+    (await approve(signPayload(second, scanned.approval, site))).status === 403 &&
+    (await approve(signPayload(key, { ...scanned.approval, browser: "different" }, site))).status === 403,
+    "approval requires verification on the scanning phone for the exact browser");
+  const signature = signPayload(key, scanned.approval, site);
+  check((await approve(signature)).status === 200 && (await approve(signature)).status === 410, "a phone approval is single-use");
+  const allowed = await mobile.send("poll");
+  check(allowed.state === "approved" && allowed.user === account.user && (await mobile.send("check")).status === 401, "Chrome confirms the phone's account before a profile exists");
+  const paired = await mobile.send("finish", { user: allowed.user });
+  check(paired.name === "Chrome on macOS 2" && (await app.get("/api/browsers")).browsers?.length === 2, "Chrome profiles are named separately");
+  const declined = chromeProfile();
+  const declineCode = { origin: site.origin, code: linkOf((await declined.start()).link).c };
+  await app.post("/api/browsers/scan", declineCode);
+  check((await app.post("/api/browsers/decline", declineCode)).status === 200 && (await declined.send("poll")).state === "over", "declining from the phone ends the code");
+  const canceled = chromeProfile();
+  const canceledCode = linkOf((await canceled.start()).link).c;
+  await canceled.send("cancel");
+  check((await app.post("/api/browsers/scan", { origin: site.origin, code: canceledCode })).status === 410, "canceling in Chrome invalidates an unscanned code");
+  check((await app.post("/api/browsers/" + paired.id + "/remove")).status === 200 &&
+    (await mobile.send("check")).status === 401 && (await chrome.send("check")).status === 200, "revocation leaves the other browser profile connected");
+  const removedPhone = chromeProfile();
+  const removedCode = { origin: site.origin, code: linkOf((await removedPhone.start()).link).c };
+  const waiting = await tablet.post("/api/browsers/scan", removedCode);
+  await tablet.post("/api/browsers/approve", { ...removedCode, sig: signPayload(second, waiting.approval, site) });
+
   const keyOff = await signed(browser, `/api/passkeys/${encodeURIComponent(second.record.id)}/remove`, {}, (e) => signPayload(mine, e, site));
   check(keyOff.final.status === 200 && (await tablet.get("/api/phones")).status === 401 && (await browser.get("/api/phones")).phones.length === 1, `removing a phone's key removes the phone (${keyOff.final.error || "ok"})`);
+  check((await removedPhone.send("finish", { user: account.user })).status === 403, "removing a phone invalidates outstanding browser approvals");
+  if (expiry) {
+    await sleep(Math.max(0, Date.parse(expiry.until) - Date.now() + 50));
+    check((await expiring.send("poll")).state === "over" &&
+      (await app.post("/api/browsers/scan", { code: linkOf(expiry.link).c, origin: site.origin })).status === 410, "a real five-minute browser code expires");
+  }
   const off = await browser.post(`/api/phones/${id}/remove`);
   check(off.key === key.record.id && (await app.get("/api/phones")).status === 401 && (await signin(key)).status === 410, "removed, it's signed out, and its key signs it in no more");
   const gone = await signed(browser, `/api/passkeys/${encodeURIComponent(key.record.id)}/remove`, {}, (e) => signPayload(mine, e, site));
   check(gone.final.status === 200, `and its key comes off the laptop as any passkey does (${gone.final.error || "ok"})`);
+  await browser.post("/api/me/signout-everywhere");
+  check((await chrome.send("home")).status === 401 && !(await browser.get("/api/browsers")).browsers?.length, "signing out everywhere else removes all Chrome profiles");
 } catch (e) {
   check(false, `test crashed: ${e.stack || e}`);
 } finally {

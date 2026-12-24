@@ -14,7 +14,7 @@ import { ROLES_ON, ROLE_WORDS, aRole, atLeast } from "../../../plugin/shared/rol
 import type { May, Role } from "../../../plugin/shared/roles.ts";
 import { inactiveAgent, many, sortAgents } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
-import { agoText, isTalkId, listText, plural } from "../../lib/format.ts";
+import { agoText, listText, plural } from "../../lib/format.ts";
 import { agentHref, noteHref, personHref } from "../../lib/route.ts";
 import { loadPeople } from "../../lib/session.ts";
 import { personOf, setApp, useApp } from "../../lib/store.ts";
@@ -23,7 +23,7 @@ import type { AgentRow, Person, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { noteById } from "../notes/store.ts";
-import { FROM_THERE, saidAsked, useAsked } from "./AskedElsewhere.tsx";
+import { FROM_THERE, askedSays, saidAsked, useAsked } from "./AskedElsewhere.tsx";
 import { usePickMenu } from "./pick-menu.ts";
 import { Pop, RoleMenu, RolePick, roleOpens } from "./RolePick.tsx";
 import type { Opens, Who } from "./RolePick.tsx";
@@ -60,8 +60,8 @@ const ROUTES: Record<ShareKind, (id: string) => string> = {
   thread: (id) => `/api/threads/${id}/people`,
   agent: (id) => `/api/agents/${id}/people`,
 };
-// The roles there are on one. A thread of a person's own has no agent to message, so no Editors.
-export const rolesFor = (kind: ShareKind, id: string): Role[] => (kind === "thread" && isTalkId(id) ? ROLES_ON.thread.filter((r) => r !== "edit") : ROLES_ON[kind === "agent" ? "thread" : kind]);
+// The roles there are on one: an agent's are what its new threads start with.
+export const rolesFor = (kind: ShareKind): Role[] => ROLES_ON[kind === "agent" ? "thread" : kind];
 
 // The copies of a thread the page holds take its people at once.
 export function patchPeople(id: string, people: NonNullable<Thread["people"]>) {
@@ -87,7 +87,7 @@ export async function share(t: Shared, user: string, role: Role | null, { was = 
     if (r.ok) toast(`Sent to @${t.home}'s agentbook: @${user} ${role ? `as ${ROLE_WORDS[role]}` : "removed"}.`);
     return r.ok;
   }
-  const r = await post<{ user?: string; asked?: boolean; people?: NonNullable<Thread["people"]> }>(ROUTES[t.kind](enc(t.id)), { user, ...body });
+  const r = await post<{ user?: string; asked?: boolean; off?: string; people?: NonNullable<Thread["people"]> }>(ROUTES[t.kind](enc(t.id)), { user, ...body });
   if (!r.ok) return false;
   if (r.data.people && t.kind === "thread") patchPeople(t.id, r.data.people);
   if (r.data.people && t.kind === "agent") patchAgent(t.id, r.data.people);
@@ -99,7 +99,7 @@ export async function share(t: Shared, user: string, role: Role | null, { was = 
 }
 
 // Someone, or an agent of yours, as the role menu names them.
-export const whoIs = (user: string, u?: Person | null): Who => ({ id: user, name: u?.display_name || `@${user}`, call: `@${user}`, sub: u?.display_name ? `@${user}` : "", face: (size) => <PersonAvatar who={user} size={size} letter={user[0]?.toUpperCase()} /> });
+export const whoIs = (user: string, u?: Person | null, pending = false): Who => ({ id: user, name: u?.display_name || `@${user}`, call: `@${user}`, sub: u?.display_name ? `@${user}` : "", face: (size) => <PersonAvatar who={user} size={pending ? `${size} av--pending` : size} letter={user[0]?.toUpperCase()} /> });
 export const agentIs = (a: { id: string; name?: string | null; machine?: string | null }): Who => ({ id: a.id, name: a.name || "Agent", call: a.name || "Agent", sub: (many() && a.machine) || "", face: (size) => <Avatar agent={a.id} size={size} /> });
 
 export interface SharingProps extends Shared {
@@ -107,6 +107,8 @@ export interface SharingProps extends Shared {
   may: May | null;
   owner: string | null | undefined;
   people: OnIt[];
+  // Who's asked onto it and hasn't answered, as another agentbook says of its own; for one of yours, that's asked here.
+  asked?: OnIt[];
   // The agents on it (none said: not loaded yet, when yours may go on it), the most one of yours may do there (null: none
   // of yours goes on it), and where they're sent to, for one that's on another agentbook.
   agents?: AgentOnRow[];
@@ -136,12 +138,14 @@ export interface SharingProps extends Shared {
 // Another thing's starts afresh.
 export const Sharing = (p: SharingProps) => <SharingOf key={`${p.home || ""}${p.kind}:${p.id}`} {...p} />;
 
-function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, rolesAway, onClose, may, owner, people, agents, most = null, agentsAt, through = [], closed = false, opens, leaving, leave, onChange, small = false }: SharingProps) {
+function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, rolesAway, onClose, may, owner, people, asked = [], agents, most = null, agentsAt, through = [], closed = false, opens, leaving, leave, onChange, small = false }: SharingProps) {
   const me = useApp((s) => s.me?.username);
   const everyone = useApp((s) => s.people);
   const yours = useApp((s) => s.data?.agents);
   const owns = atLeast(may, "own") && !closed;
-  const { waiting, away, cancel } = useAsked(owns && kind !== "thread" && kind !== "agent" && !home ? kind : null, id);
+  const { waiting: invited, away, cancel } = useAsked(owns && kind !== "thread" && kind !== "agent" && !home ? kind : null, id);
+  // Someone who just said yes is on it already, while the invites are asked for again.
+  const waiting = invited.filter((p) => !people.some((x) => x.user === p.username && !x.fixed));
   // What the server last answered here, until the thing's own copy comes again.
   const [now, setNow] = useState<{ of: AgentOnRow[] | undefined; rows: AgentOnRow[] } | null>(null);
   useEffect(() => {
@@ -149,7 +153,7 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
   }, [everyone]);
 
   const it: Shared = { kind, id, home, pick };
-  const roles = some || rolesFor(kind, id);
+  const roles = some || rolesFor(kind);
   const rolesOf = (user: string | undefined) => (rolesAway && personOf(user)?.elsewhere ? rolesAway : roles);
   const size = small ? "av--sm" : "";
   const bots = (now && now.of === agents ? now.rows : agents) || [];
@@ -191,8 +195,9 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
     </div>
   );
   const badge = (role: Role, made = false) => <span className={`role${made ? " role--owner" : ""}`}>{ROLE_WORDS[role]}</span>;
-  const personRow = (p: OnIt) => {
-    const who = whoIs(p.user, p.stranger ? null : personOf(p.user));
+  // `pending`: asked onto it, and not on it until they say yes.
+  const personRow = (p: OnIt, pending = false) => {
+    const who = whoIs(p.user, p.stranger ? null : personOf(p.user), pending);
     if (p.you ?? p.user === me)
       return row(
         p.user,
@@ -220,9 +225,9 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
           <b>{who.name}</b>
         </a>
       ),
-      p.says || [who.sub, from].filter(Boolean).join(" · "),
+      pending ? "Pending" : p.says || [who.sub, from].filter(Boolean).join(" · "),
       owns && !(p.fixed && p.least === roles.at(-1)) ? (
-        <RolePick who={who} roles={rolesOf(p.user)} on={p.role} least={p.least} sure={sure(who.call, p.role)} onGive={(r) => give(p.user, r, p.fixed ? null : p.role, p.acct)} off={p.fixed ? undefined : { loses: gone, run: () => void share(it, p.user, null, { was: p.role, left: !!gone, done: onChange, acct: p.acct }) }} />
+        <RolePick who={who} roles={rolesOf(p.user)} on={p.role} least={p.least} sure={sure(who.call, p.role)} onGive={(r) => give(p.user, r, p.fixed ? null : p.role, p.acct)} off={p.fixed ? undefined : { ...(pending ? { word: "Cancel invite" } : {}), loses: gone, run: () => void share(it, p.user, null, { was: p.role, left: !!gone, done: onChange, acct: p.acct }) }} />
       ) : (
         badge(p.role)
       ),
@@ -256,11 +261,11 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
     );
   };
 
-  const on = new Set([me, owner, ...people.filter((p) => !p.fixed && !p.stranger).map((p) => p.user), ...waiting.map((p) => p.username)]);
+  const on = new Set([me, owner, ...[...people, ...asked].filter((p) => !p.fixed && !p.stranger).map((p) => p.user), ...waiting.map((p) => p.username)]);
   const contacts = owns ? contactsOf(everyone) : [];
   const freePeople = contacts.filter((u) => !on.has(u.username));
   const freeAgents = most && !closed && kind !== "thread" && kind !== "agent" ? sortAgents((yours || []).filter((a) => a.mine !== false && !inactiveAgent(a) && !bots.some((x) => x.id === a.id && !x.from))) : [];
-  const n = people.length + bots.length + waiting.length;
+  const n = people.length + bots.length + waiting.length + asked.length;
   return (
     <section className={`sharing${small ? " sharing--sm" : ""}`} aria-label={head}>
       <h3 className="sharing-h">
@@ -272,11 +277,12 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
         ) : null}
       </h3>
       {owner ? row(owner, owner === me ? <YouAvatar size={size} /> : <PersonAvatar who={owner} size={size} letter={owner[0]?.toUpperCase()} />, owner === me ? <b>You</b> : <a href={personHref(owner)}><b>{personOf(owner)?.display_name || `@${owner}`}</b></a>, owner === me || !personOf(owner)?.display_name ? null : `@${owner}`, badge("own", true)) : null}
-      {people.map(personRow)}
+      {people.map((p) => personRow(p))}
+      {asked.map((p) => personRow(p, true))}
       {waiting.map((p) => {
-        const who = whoIs(p.username!, personOf(p.username!));
+        const who = whoIs(p.username!, personOf(p.username!), true);
         const role = p.role || "edit";
-        return row(p.username!, who.face(size), <a href={personHref(p.username!)}><b>{who.name}</b></a>, `Invited ${agoText(p.at)}`, <RolePick who={who} roles={rolesAway || roles} on={role} sure={sure(who.call, role)} onGive={(r) => give(p.username!, r, role)} off={{ word: "Cancel invite", run: () => void cancel(p) }} />);
+        return row(p.username!, who.face(size), <a href={personHref(p.username!)}><b>{who.name}</b></a>, askedSays(p), <RolePick who={who} roles={rolesAway || roles} on={role} sure={sure(who.call, role)} onGive={(r) => give(p.username!, r, role)} off={{ word: "Cancel invite", run: () => void cancel(p) }} />);
       })}
       {bots.map(agentRow)}
       {through.filter((t) => !people.some((p) => p.user === t.user)).map((t) => row(t.user, whoIs(t.user).face(size), <a href={personHref(t.user)}><b>{personOf(t.user)?.display_name || `@${t.user}`}</b></a>, <ThroughWords by={t.by} more={t.more} />, null))}

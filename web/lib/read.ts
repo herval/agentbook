@@ -2,7 +2,8 @@
 import { useEffect } from "react";
 import { post } from "./api.ts";
 import { setPref } from "./hooks.ts";
-import { go } from "./route.ts";
+import { MODE_KEY } from "./app-mode.ts";
+import { go, openHref, replaceHash } from "./route.ts";
 import { getApp, setApp, threadRow, useApp } from "./store.ts";
 import { toast } from "./toast.ts";
 import type { ThreadCard } from "../../plugin/shared/api.ts";
@@ -29,6 +30,10 @@ export const clearManualKeep = (id: string) => manuallyKept.delete(id);
 // A thread on screen (its page, the one open in the Workbench or the chat): read once it's been in view a moment, unless you
 // marked it unread yourself while it was.
 export function useReadInView(id: string | null, unread: boolean) {
+  // First: one you marked unread and left is read as you open it again.
+  useEffect(() => {
+    if (id) clearManualKeep(id);
+  }, [id]);
   useEffect(() => {
     if (!id || !unread || wasManuallyKept(id)) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -49,9 +54,6 @@ export function useReadInView(id: string | null, unread: boolean) {
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [id, unread]);
-  useEffect(() => {
-    if (id) clearManualKeep(id);
-  }, [id]);
 }
 
 function patchUnread(ids: string[], unread: boolean) {
@@ -185,6 +187,8 @@ export function useUnreadCounts() {
 }
 
 export function openInbox() {
-  setPref("feedView", "inbox");
-  if (getApp().route.name !== "feed") go("#/");
+  setPref(MODE_KEY, "inbox");
+  const r = getApp().route;
+  if (r.name !== "feed") go("#/");
+  else replaceHash(openHref(r));
 }

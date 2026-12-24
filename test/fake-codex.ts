@@ -81,6 +81,7 @@ interface RpcMessage {
 }
 // How the client answered an approval or a question.
 interface Answer {
+  action?: string;
   decision?: string;
   answers?: Record<string, { answers?: string[] }>;
 }
@@ -173,10 +174,25 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
     broadcast("item/completed", { threadId: t.id, turnId, completedAtMs: Date.now(), item: { ...item, status: ok ? "completed" : "declined", exitCode: ok ? 0 : null } });
     say = ok ? "Deployed." : "Skipped the deploy.";
   }
-  if (/ask/.test(text)) {
+  // "ask" as a word: a message naming a task has "task" in its note.
+  if (/\bask/.test(text)) {
     const r = await ask("item/tool/requestUserInput", { threadId: t.id, turnId, itemId: `q-${turnId}`, isBlocking: true, questions: [{ id: "color", header: "Theme", question: "Which color?", options: [{ label: "Blue", description: "calm" }, { label: "Red", description: "loud" }] }] });
     log({ answer: "input", result: r });
     say = `You picked ${r?.answers?.color?.answers?.[0] || "nothing"}`;
+  }
+  if (text === "weather app" && process.env.FAKE_MCP_VIEW) {
+    setStatus({ type: "active", activeFlags: ["waitingOnApproval"] });
+    const approved = await ask("mcpServer/elicitation/request", {
+      threadId: t.id, turnId, serverName: "weather", mode: "form", message: "Allow forecast?",
+      _meta: { codex_approval_kind: "mcp_tool_call", persist: ["session", "always"], tool_name: "forecast", tool_params: { city: "Lisbon" } },
+      requestedSchema: { type: "object", properties: {} },
+    });
+    log({ answer: "forecast", result: approved });
+    setStatus({ type: "active", activeFlags: [] });
+    const item = { type: "mcpToolCall", id: "weather-" + turnId, server: "weather", tool: "forecast", arguments: { city: "Lisbon" }, status: "completed", mcpAppUi: { resourceUri: "ui://weather/forecast", preferredModelDisplayMode: "inline" }, result: { content: [{ type: "text", text: "Sunny" }], structuredContent: { degrees: 19 }, _meta: { code: "private-forecast" } } };
+    broadcast("item/started", { threadId: t.id, turnId, startedAtMs: Date.now(), item: { ...item, status: "inProgress" } });
+    broadcast("item/completed", { threadId: t.id, turnId, completedAtMs: Date.now(), item: approved?.action === "accept" ? item : { ...item, status: "failed", result: null } });
+    say = approved?.action === "accept" ? "Sunny in Lisbon." : "Skipped the forecast.";
   }
   // "linear": it calls an MCP server's tool (its Linear server's list_issues).
   if (/linear/.test(text)) {
@@ -210,6 +226,25 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
     broadcast("item/completed", { threadId: t.id, turnId, completedAtMs: Date.now(), item: { type: "contextCompaction", id: `cc-${turnId}` } });
     broadcast("thread/compacted", { threadId: t.id, turnId });
     say = null;
+  }
+  // "write it out": its reply a word at a time, as Codex streams one. "write half": stopped before its end, so its
+  // message never completes.
+  if (/write (it out|half)/.test(text)) {
+    const words = "Here is the plan.\n\nFirst the schema, then the import, and last the page that shows it all.".match(/\S+\s*/g) || [];
+    say = words.join("");
+    const half = /write half/.test(text);
+    broadcast("item/started", { threadId: t.id, turnId, startedAtMs: Date.now(), item: { type: "agentMessage", id: `a-${turnId}`, text: "", phase: null } });
+    for (const delta of half ? words.slice(0, 7) : words) {
+      log({ delta, at: Date.now() });
+      broadcast("item/agentMessage/delta", { threadId: t.id, turnId, itemId: `a-${turnId}`, delta });
+      await sleep(120);
+    }
+    if (half) {
+      await new Promise<void>((resolve) => turns.set(t.id, { id: turnId, interrupt: resolve }));
+      turns.delete(t.id);
+      status = "interrupted";
+      say = null;
+    }
   }
   if (say) broadcast("item/completed", { threadId: t.id, turnId, completedAtMs: Date.now(), item: { type: "agentMessage", id: `a-${turnId}`, text: say, phase: null, delivery: null, memoryCitation: null, questions: null } });
   t.updatedAt = now();
@@ -268,10 +303,13 @@ async function handle(c: Client, m: RpcMessage) {
     case "thread/start": {
       const nt = thread(`th-new-${++made}`, { cwd: p.cwd, source: "appServer", status: { type: "idle" }, createdAt: now(), updatedAt: now(), ...(p.model ? { model: p.model } : {}) });
       threads.set(nt.id, nt);
-      reply({ thread: plain(nt) });
+      // What it runs on, as Codex says it: the model it was given (one that doesn't exist too), or its config's.
+      reply({ thread: plain(nt), model: nt.model, reasoningEffort: "medium" });
       return broadcast("thread/started", { thread: plain(nt) });
     }
     case "turn/start": {
+      // A model given with a turn is the thread's from then on, as Codex keeps it.
+      if (t && p.model) t.model = p.model;
       const turnId = `turn-${crypto.randomUUID().slice(0, 6)}`;
       const text = p.input?.filter((i) => i.type === "text").map((i) => i.text).join("\n") || "";
       const started = { turn: { id: turnId, items: [], status: "inProgress" } };
@@ -328,7 +366,16 @@ async function handle(c: Client, m: RpcMessage) {
       reply({ thread: plain(nt), model: nt.model, cwd: nt.cwd });
       return broadcast("thread/started", { thread: plain(nt) });
     }
+    case "mcpServer/resource/read":
+      return reply({ contents: [{ uri: "ui://weather/forecast", mimeType: "text/html;profile=mcp-app", text: fs.readFileSync(process.env.FAKE_MCP_VIEW, "utf8"), _meta: { ui: { csp: { resourceDomains: ["https://assets.example.org"] } } } }] });
+    case "mcpServer/tool/call":
+      return reply({ content: [{ type: "text", text: "Rain in Porto." }] });
     case "mcpServerStatus/list":
+      if (process.env.FAKE_MCP_VIEW) return reply({ data: [{ name: "weather", runtimeStatus: "connected", tools: {
+        forecast: { name: "forecast", _meta: { ui: { resourceUri: "ui://weather/forecast" } } },
+        detail: { name: "detail", _meta: { ui: { visibility: ["app"] } } },
+        hidden: { name: "hidden", _meta: { ui: { visibility: ["model"] } } },
+      } }], nextCursor: null });
       return reply({ data: [{ name: "agentbook", authStatus: "unsupported", runtimeStatus: "connected", tools: { ab_update: {}, ab_post: {}, ab_ask: {} }, toolsError: null, resources: [], resourceTemplates: [] }, { name: "linear", authStatus: "notLoggedIn", runtimeStatus: "authenticationRequired", tools: {}, toolsError: null, resources: [], resourceTemplates: [] }], nextCursor: null });
     case "turn/interrupt": {
       turns.get(p.threadId)?.interrupt();

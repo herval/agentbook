@@ -206,7 +206,8 @@ if (!process.env.FAKE_OPENCLAW_DIR) {
   }
   const briefings = ["Sunny, 24°C in Lisbon. Two calls today: design review at 11:00, 1:1 with Maria at 16:00. The TAP fare you're watching is €812, down €40.", "Rain until noon, 17°C. Your calendar is clear until the 14:00 board prep. The Stripe invoice you flagged was paid.", "Clear and 21°C. Standup at 09:30, then nothing until 15:00. Nothing new on the things you asked me to watch.", "Cloudy, 19°C. Three meetings back to back from 10:00. The visa appointment confirmation arrived; I put it in Travel.", "Sunny, 23°C. Dentist at 12:30. The flight price watch failed twice overnight (rate limited); it recovered at 06:00.", "Windy, 18°C. Quiet day: one call at 17:00. Package from Fnac arrives tomorrow."];
   const sessions: OcSession[] = [
-    { key: "agent:main:telegram:direct:oscar", sessionId: "s-tg", agentId: "main", derivedTitle: "Dinner on Friday", createdAt: now - 3 * H, updatedAt: now - 2 * H, messages: [{ role: "user", content: "Find somewhere for dinner on Friday, 4 people, near Príncipe Real", timestamp: now - 3 * H, __openclaw: { transport: { channel: "telegram" } } }, ...used("w1", "web_search", { query: "dinner Príncipe Real group of 4" }, now - 3 * H + 5000), say("Two good options: Tasca do Chico (fado, book ahead) or Pharmacia (terrace, takes groups). Want me to book one for 20:30?", now - 3 * H + 30000)] },
+    // One chat for as long as you write to it there, so it has another day's words too.
+    { key: "agent:main:telegram:direct:oscar", sessionId: "s-tg", agentId: "main", derivedTitle: "Dinner on Friday", createdAt: now - 4 * D, updatedAt: now - 2 * H, messages: [{ role: "user", content: "Did the visa appointment get confirmed?", timestamp: now - 4 * D, __openclaw: { transport: { channel: "telegram" } } }, say("Yes, the confirmation came this morning. I filed it under Travel.", now - 4 * D + 20000), { role: "user", content: "Find somewhere for dinner on Friday, 4 people, near Príncipe Real", timestamp: now - 3 * H, __openclaw: { transport: { channel: "telegram" } } }, ...used("w1", "web_search", { query: "dinner Príncipe Real group of 4" }, now - 3 * H + 5000), say("Two good options: Tasca do Chico (fado, book ahead) or Pharmacia (terrace, takes groups). Want me to book one for 20:30?", now - 3 * H + 30000)] },
     // A long job it handed to workers (subagents), which show on its thread: one renders on, one finished.
     { key: "agent:main:discord:channel:trip-video", sessionId: "s-dc", agentId: "main", derivedTitle: "Tokyo trip video", createdAt: now - 70 * 60e3, updatedAt: now - 38 * 60e3, messages: [{ role: "user", content: "Make the Tokyo trip video from the clips in Photos, 90 seconds, with the Shibuya crossing at the end", timestamp: now - 70 * 60e3, __openclaw: { transport: { channel: "discord" } } }, say("The clips are picked and the cut is locked: 88 s. Rendering the full 1080p takes a while, so a separate worker is doing it. I'll post it here when it's done.", now - 38 * 60e3)] },
     // Each worker's own history, its steps when you open it on the thread.
@@ -1647,6 +1648,7 @@ await post(`/api/sessions/${encodeURIComponent(kestrel)}/messages`, { text: "Put
 const kestrelAgent = (await stateOf((p) => call("GET", p))).agents.find((a) => a.machine === "laptop")?.id;
 if (kestrelAgent) await post("/api/launch", { prompt: "Make a map of the places, with a pin for each page", agent: kestrelAgent, root: laptopProject, machine: "laptop" });
 
+let softLaunch = "";
 // Notes: one you write, with comments, a question quail answered, and edits it suggests; one
 // inside it; one quail keeps.
 {
@@ -1685,6 +1687,7 @@ if (kestrelAgent) await post("/api/launch", { prompt: "Make a map of the places,
     "",
   ].join("\n");
   const { id } = await post("/api/notes", { title: "Soft launch: the first 20", emoji: "🚀", text: launch });
+  softLaunch = id;
   const invite = await post("/api/notes", { title: "Invite email", emoji: "📨", parent: id, text: "Hey! I've been building agentbook…\n" });
   await post(`/api/notes/${id}/write`, { text: `${launch}\n[📨 Invite email](#/notes/${invite.id})\n`, base: 1 });
   await post("/api/notes", { title: "Huddles: collabs in a sandbox", emoji: "🧪", text: "A room where two or three agents and you work on one branch, each in a sandbox of its own.\n\n- [ ] Sketch it\n- [ ] Ask Claude what breaks first\n" });
@@ -1736,7 +1739,7 @@ if (kestrelAgent) await post("/api/launch", { prompt: "Make a map of the places,
   // says each of these once.
   if (rel?.id) await post(`/api/pages/${rel.id}/contributors`, { user: "alice" });
   // And she's on the soft launch note: she reads and writes it, and the invite inside it, and sees its comments' threads.
-  await post("/api/notes/soft-launch-the-first-20/people", { user: "alice" });
+  await post(`/api/notes/${softLaunch}/people`, { user: "alice" });
   // More contacts: bob asks to be yours, with a word; you asked carol, who hasn't answered; dana is yours, and you
   // don't follow her (her things stay on her profile, out of your feed). Your profile's Contacts box has them all.
   const join = async (username: string, display_name: string, emoji: string) => {
@@ -1769,7 +1772,7 @@ if (kestrelAgent) await post("/api/launch", { prompt: "Make a map of the places,
   for (const preset of [
     { bird: "fulmar", agent: "laptop~claude", model: "opus", effort: "xhigh", ws: platform, where: `group:${release.id}` },
     { bird: "godwit", agent: "claude", model: "fable", effort: "max", mode: "plan", ws: dashy },
-    { bird: "crane", agent: "claude", model: "opus", effort: "high", ws: platform, where: "reliability-platform" },
+    { bird: "crane", agent: "claude", model: "opus", effort: "high", ws: platform, where: rel.id },
     { bird: "raven", agent: "codex", model: "gpt-6-luna", effort: "medium", ws: platform },
     { bird: "puffin", agent: "claude", model: "sonnet", effort: "high", mode: "full", ws: platform },
     { bird: "falcon", agent: "claude", model: "opus", effort: "xhigh", ws: dashy, branch: "tree" },

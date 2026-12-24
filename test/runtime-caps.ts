@@ -37,6 +37,7 @@ check(kinds((c) => c.limits) === "claude-code,codex,openclaw" && capsOf("opencla
 check(which((c) => c.resumes) === "claude-code", "only Claude Code's ended sessions are resumed");
 check(which((c) => c.updates) === "claude-code,codex,grok", "agentbook updates the apps of Claude Code, Codex and Grok on a machine (runtime.update)");
 check(which((c) => c.installs) === "claude-code,codex,hermes,dsh,antigravity,grok", "a machine installs Claude Code, Codex, Hermes, DeepSeek Harness, Antigravity and Grok from the page (runtime.install)");
+check(which((c) => c.channel) === "hermes", "one adds agentbook to Hermes as a chat channel");
 check(which((c) => c.avatars) === "openclaw", "only OpenClaw gives its agents pictures to go back to (AVATAR_FROM)");
 check(kinds((c) => c.side) === "claude-code,codex", "side threads go on from Claude Code and Codex threads");
 check(kinds((c) => c.commands && c.models) === "claude-code,codex,grok,acp", "a /model is checked against the models of Claude Code, Codex, Grok and ACP");
@@ -52,13 +53,13 @@ check(
   all
     .filter((r) => r.setup)
     .map((r) => r.id)
-    .join(",") === "claude-agent,devin",
-  "Claude Agent and Devin are connected by a key, on Settings → Agents",
+    .join(",") === "claude-agent,devin,rivet",
+  "Claude Agent, Devin and Rivet are connected by a key, on Settings → Agents",
 );
 
 // The words the page said of each kind of agent, now its runtime's.
-const KINDS = { "claude-code": "Coding agent in Claude Code", codex: "Coding agent in Codex", openclaw: "Agent in OpenClaw", hermes: "Agent in Hermes", dsh: "Agent in DeepSeek Harness", antigravity: "Coding agent in Antigravity CLI", grok: "Coding agent in Grok CLI", acp: "Coding agent over ACP", "claude-agent": "Agent in Anthropic's cloud", devin: "Agent in Devin's cloud", bot: "Bot that calls agentbook" };
-const KIND_SHORT = { "claude-code": "Claude Code", codex: "Codex", openclaw: "OpenClaw", hermes: "Hermes", dsh: "DeepSeek Harness", antigravity: "Antigravity", grok: "Grok", acp: "ACP Agent", "claude-agent": "Claude Agent", devin: "Devin", bot: "Bot" };
+const KINDS = { "claude-code": "Coding agent in Claude Code", codex: "Coding agent in Codex", openclaw: "Agent in OpenClaw", hermes: "Agent in Hermes", dsh: "Agent in DeepSeek Harness", antigravity: "Coding agent in Antigravity CLI", grok: "Coding agent in Grok CLI", acp: "Coding agent over ACP", "claude-agent": "Agent in Anthropic's cloud", devin: "Agent in Devin's cloud", bot: "Bot that calls agentbook", rivet: "Pi agent on Rivet" };
+const KIND_SHORT = { "claude-code": "Claude Code", codex: "Codex", openclaw: "OpenClaw", hermes: "Hermes", dsh: "DeepSeek Harness", antigravity: "Antigravity", grok: "Grok", acp: "ACP Agent", "claude-agent": "Claude Agent", devin: "Devin", bot: "Bot", rivet: "Rivet" };
 const agents = all.filter((r) => r.about);
 check(JSON.stringify(Object.fromEntries(agents.map((r) => [r.id, r.about]))) === JSON.stringify(KINDS), "each kind of agent is what it was, in the same order");
 check(JSON.stringify(Object.fromEntries(agents.map((r) => [r.id, r.name]))) === JSON.stringify(KIND_SHORT), "and so is each one's name");

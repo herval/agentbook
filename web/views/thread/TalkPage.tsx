@@ -144,14 +144,16 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
   );
 }
 
-function TalkToRow({ s, msgs }: { s: Thread; msgs: Message[] }) {
+// `plain`: the chat's, whose box names who it goes to: here only while that's no one, or more than one could get it.
+function TalkToRow({ s, msgs, plain = false }: { s: Thread; msgs: Message[]; plain?: boolean }) {
   const picked = useTalkTo((st) => st.to);
   if (!guestsOn(s).length) return null;
   const to = talkToNow(s, msgs, picked);
+  if (plain && to.length && guestsOn(s).length === 1) return null;
   const later = guestsOn(s)
     .filter((g) => !to.includes(`thread:${g.id}`))
     .map((g) => g.label || agentOf(g.agent).name);
-  const hint = !to.length ? "To nobody: it stays here, and each agent in it hears it with its next message. @ one to send it." : later.length ? `${later.join(" and ")} ${later.length > 1 ? "hear" : "hears"} it with ${later.length > 1 ? "their" : "its"} next message.` : "";
+  const hint = !to.length ? "nobody. @ an agent to send." : later.length && !plain ? `${later.join(" and ")} ${later.length > 1 ? "get" : "gets"} your message with the next one.` : "";
   return (
     <div className="to-row">
       <span className="to-h">To</span>
@@ -166,7 +168,7 @@ function TalkToRow({ s, msgs }: { s: Thread; msgs: Message[] }) {
             <button
               type="button"
               aria-label={`Not to ${name}`}
-              title="Not to it"
+              title={`Not to ${name}`}
               onClick={() => {
                 setTalkTo(
                   s.id,
@@ -185,16 +187,19 @@ function TalkToRow({ s, msgs }: { s: Thread; msgs: Message[] }) {
   );
 }
 
-// Its reply box: yours only. Its To row sits over the form.
-function TalkReplyBox({ s, msgs }: { s: Thread; msgs: Message[] }) {
+// Its reply box: yours only. Its To row sits over the form. `plain`: the chat's (views/feed/ChatConvo.tsx), which says
+// who it writes to.
+export function TalkReplyBox({ s, msgs, plain = false }: { s: Thread; msgs: Message[]; plain?: boolean }) {
   const key = `c:${s.id}`;
   const [text] = useDraft(key);
   const busy = useTalkSending((st) => st.keys.has(key));
+  const picked = useTalkTo((st) => st.to);
   if (s.mine === false) return null;
-  const placeholder = guestsOn(s).length ? "Reply, or @ an agent to bring it in…" : "Write more, or @ an agent to bring it in…";
+  const to = plain ? talkToNow(s, msgs, picked).map((t) => talkTarget(s, t)) : [];
+  const placeholder = to.length ? `Message ${to.map((x) => x.label || agentOf(x.agent).name).join(" and ")}` : guestsOn(s).length ? "Reply, or @ an agent to add" : "Write more, or @ an agent to add";
   return (
     <>
-      <TalkToRow s={s} msgs={msgs} />
+      <TalkToRow s={s} msgs={msgs} plain={plain} />
       <ShareAsk thread={s} />
       <form
         className="cmt-form"
@@ -219,7 +224,7 @@ function TalkReplyBox({ s, msgs }: { s: Thread; msgs: Message[] }) {
 // question under the message it goes with (askSpot), and a card for each person elsewhere who wrote on it (on a card,
 // only one with a message held for you).
 function talkConvo(s: Thread, said: Message[], qs: Question[], { page = false } = {}) {
-  const msgs = foldPics(said, knownFiles(s, Array.isArray(s.files) ? s.files : null));
+  const msgs = foldPics(said, knownFiles(s));
   const people = subsOf(s, { people: s.people_said || heldNotes(s) }).filter((x) => x.kind === "person");
   return [
     ...msgs.map((m, i) => ({ at: m.at, key: `m:${m.id}`, node: page ? <Bubble m={m} s={s} last={i === msgs.length - 1} quick={i === msgs.length - 1} frames /> : <Bubble m={m} s={s} card /> })),

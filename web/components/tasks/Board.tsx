@@ -10,11 +10,13 @@ import { go, scopeHref, taskHref, threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { canEdit } from "../../lib/may.ts";
 import type { Scope, TaskRow } from "../../lib/types.ts";
+import type { SharedRow } from "../../../plugin/shared/api.ts";
 import { Icon } from "../Icon.tsx";
 import { sessionById } from "../worktrees/wips.ts";
 import { ShipStrip } from "./Ship.tsx";
 import { TaskEditForm, TaskFaces, TaskMark, TaskState, TaskTick, TaskWhere } from "./TaskRow.tsx";
-import { inScope, me, moveTask, openTasks, sendTask, sentOn, setUi, taskById, taskGoing, tasksLens, tickTask, useTasksUi } from "./tasks.ts";
+import { SharedTaskCard } from "./SharedTask.tsx";
+import { inScope, me, moveTask, openTasks, sendTask, sentOn, setUi, taskById, taskGoing, tasksLens, theirTasks, tickTask, useTasksUi } from "./tasks.ts";
 
 const BOARD_WEEK = 7 * 864e5;
 export const boardLane = (t: TaskRow) => (t.done ? "done" : sentOn(t) ? "with" : "todo");
@@ -50,8 +52,13 @@ export function TasksBoard({ scope, setView }: { scope: Scope; setView: (v: stri
   const urgency = (t: TaskRow) => ({ needs: 0, working: 1 })[taskGoing(t)?.s?.effective] ?? 2;
   const withs = all.filter((t) => boardLane(t) === "with").sort((a, b) => urgency(a) - urgency(b) || a.rank - b.rank);
   const done = all.filter((t) => t.done).sort((a, b) => b.done_at.localeCompare(a.done_at));
-  const week = done.filter((t) => Date.now() - Date.parse(t.done_at) < BOARD_WEEK);
-  const older = done.length - week.length;
+  const recent = (t: { done_at?: string | null }) => Date.now() - Date.parse(t.done_at || "") < BOARD_WEEK;
+  const week = done.filter(recent);
+  // The ones of contacts you're on, after yours: To do or Done.
+  const theirs = theirTasks("todo", scope);
+  const theirDone = theirTasks("done", scope);
+  const theirWeek = theirDone.filter(recent);
+  const older = done.length - week.length + theirDone.length - theirWeek.length;
   // A column takes a card dragged over it when the card may go there.
   const lane = (k: string) => ({
     onDragOver: (e: DragEvent<HTMLElement>) => {
@@ -80,7 +87,7 @@ export function TasksBoard({ scope, setView }: { scope: Scope; setView: (v: stri
       void post(`/api/tasks/${encodeURIComponent(id)}/done`, { done: k === "done" });
     },
   });
-  const col = (k: string, name: string, list: TaskRow[], n: number, foot: ReactNode) => (
+  const col = (k: string, name: string, list: TaskRow[], n: number, foot: ReactNode, shared: SharedRow[] = []) => (
     <section className={`board-col${over === k ? " is-over" : ""}`} data-board-lane={k} {...lane(k)}>
       <h2 className="board-h">
         <BoardMark k={k} />
@@ -90,21 +97,24 @@ export function TasksBoard({ scope, setView }: { scope: Scope; setView: (v: stri
       {list.map((t) => (
         <TaskCard key={t.id} t={t} />
       ))}
+      {shared.map((x) => (
+        <SharedTaskCard key={`${x.by}/${x.id}`} x={x} />
+      ))}
       {foot}
     </section>
   );
   return (
     <div className="board">
-      {col("todo", "To do", todo, todo.length, todo.length ? null : <p className="board-empty">Nothing to do.</p>)}
+      {col("todo", "To do", todo, todo.length + theirs.length, todo.length + theirs.length ? null : <p className="board-empty">Nothing to do.</p>, theirs)}
       {col("with", "With an agent", withs, withs.length, <p className="board-empty">{withs.length ? "" : "Nothing out with agents. "}Drop a task here to send it to an agent.</p>)}
       {col(
         "done",
         "Done",
         week,
-        done.length,
-        older || !week.length ? (
+        done.length + theirDone.length,
+        older || !(week.length + theirWeek.length) ? (
           <p className="board-empty">
-            {week.length ? "" : "Nothing done this week. "}
+            {week.length + theirWeek.length ? "" : "Nothing done this week. "}
             {older ? (
               <>
                 <button className="link-btn" type="button" onClick={() => (setView("list"), go(scopeHref("tasks", scope, "done")))}>
@@ -115,6 +125,7 @@ export function TasksBoard({ scope, setView }: { scope: Scope; setView: (v: stri
             ) : null}
           </p>
         ) : null,
+        theirWeek,
       )}
     </div>
   );

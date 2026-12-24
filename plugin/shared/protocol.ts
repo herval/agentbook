@@ -15,7 +15,7 @@ export const MIN_PROTOCOL = 1;
 
 import type { State } from "./types.ts";
 import type { OpKind, OpOf } from "./ops.ts";
-import { INSTALLABLE, UPDATABLE } from "./runtimes.ts";
+import { INSTALLABLE, CHANNELED, UPDATABLE } from "./runtimes.ts";
 import { MAKERS } from "./bots.ts";
 import { PROVIDERS, SIGN_IN } from "./runtime-providers.ts";
 
@@ -89,6 +89,8 @@ const ANY = (bytes = 64 * 1024): Spec => ({ type: "any", bytes });
 const OBJ = (bytes = 64 * 1024): Spec => ({ type: "object", bytes });
 // A routine's OK, signed by its owner's passkey, that its runs carry.
 const OK = OBJ(64 * 1024);
+// (`wrote`, in place of an OK: the run's prompt is one the agent it's for wrote itself, on that machine, which has it on
+// record: gate.ts.)
 const ARR = (items: Spec, max = 100, bytes = 256 * 1024): Spec => ({ type: "array", items, max, bytes });
 const ID = S(300);
 // The threads an op's words name, pinned as they were written (pinsOf in reducers/sessions.ts): name -> thread id.
@@ -253,7 +255,7 @@ const SPECS = {
   "launch.started": { t: "launch.started", fields: { lid: ID, session: S(200) } },
   "launch.retry": { t: "launch.retry", fields: { lid: ID } },
   "launch.failed": { t: "launch.fail", fields: { lid: ID, error: S(2000) } },
-  "question.ask": { t: "question.ask", fields: { post: ID, qid: ID, "kind?": S(20), title: S(600), "detail?": S(2000), "preview?": S(8000), "options?": ARR(OBJ(1024), 8), "default?": { type: "string", max: 400, nullable: true }, "until?": { type: "string", max: 40, nullable: true }, "key?": { type: "string", max: 120, nullable: true }, "request_id?": { type: "string", max: 40, nullable: true }, "tool_name?": { type: "string", max: 120, nullable: true }, "hook?": B, "blocks?": B, "other?": B, "sub?": OBJ(512), "pins?": PINS }, makes: (op) => [["question", op.qid]] },
+  "question.ask": { t: "question.ask", fields: { post: ID, qid: ID, "kind?": S(20), title: S(600), "detail?": S(2000), "preview?": S(8000), "options?": ARR(OBJ(1024), 8), "default?": { type: "string", max: 400, nullable: true }, "until?": { type: "string", max: 40, nullable: true }, "key?": { type: "string", max: 120, nullable: true }, "request_id?": { type: "string", max: 40, nullable: true }, "tool_name?": { type: "string", max: 120, nullable: true }, "hook?": B, "blocks?": B, "other?": B, "always?": { type: "string", max: 200, nullable: true }, "sub?": OBJ(512), "pins?": PINS }, makes: (op) => [["question", op.qid]] },
   "question.answer": { t: "question.answer", fields: { qid: ID, value: { type: "any", bytes: 8192 }, "by?": S(20), "user?": { type: "string", max: 80, nullable: true }, "file_id?": { type: "string", max: 300, nullable: true }, "file?": { type: "object", bytes: 4096, nullable: true }, "mode?": { type: "string", enum: ["ask", "auto", "plan", "full"] } } },
   "file.add": { t: "file.add", fields: { fid: ID, "post?": { type: "string", max: 300, nullable: true }, from: S(20), name: S(300), "title?": S(300), "size?": N, "stored?": { type: "string", max: 400, nullable: true }, "blob?": { type: "string", max: 80, nullable: true }, "type?": { type: "string", max: 120, nullable: true }, "draft?": B, "embedded?": B, "pending?": B, "silent?": B, "remote?": ANY(4096), "artifact?": { type: "string", max: 300, nullable: true } }, makes: (op) => [["file", op.fid]] },
   "file.size": { t: "file.size", fields: { fid: ID, size: N } },
@@ -480,10 +482,14 @@ export const COMMANDS: Record<string, CommandSpec> = {
     root: S(2000), workspace: ID, path: S(1200), revision: S(64), agent: ID, id: ID, version: N,
     action: { type: "string", enum: ["run", "retry", "approve", "reject", "stop"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
   } },
-  "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(12000), "own?": S(12000), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "bird?": S(40), "again?": B, "ok?": OK } },
+  "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(12000), "own?": S(12000), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "gateway?": B, "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "bird?": S(40), "again?": B, "ok?": OK, "wrote?": B } },
   // `queue`: while its turn runs, it waits for the turn to end.
-  "post.deliver": { steer: true, expires: 7 * 86400e3, fields: { post: ID, "text?": S(12000), "own?": S(12000), "files?": ARR(FILE_REF, 20), "bare?": B, "note?": S(16000), "routine?": ROUTINE_REF, "ping?": PING_REF, "hook?": HOOK_WAKE, "poll?": POLL_WAKE, "queue?": B, "command?": S(100), "ok?": OK } },
+  "post.deliver": { steer: true, expires: 7 * 86400e3, fields: { post: ID, "text?": S(12000), "own?": S(12000), "files?": ARR(FILE_REF, 20), "bare?": B, "note?": S(16000), "routine?": ROUTINE_REF, "ping?": PING_REF, "hook?": HOOK_WAKE, "poll?": POLL_WAKE, "queue?": B, "command?": S(100), "ok?": OK, "wrote?": B } },
   "post.answer": { steer: true, expires: 60e3, fields: { post: ID, qid: ID, "value?": { type: "string", max: 2000, nullable: true }, "skip?": B, "archived?": B, "user?": { type: "string", max: 80, nullable: true }, "file?": FILE_REF, "mode?": S(10), "saved?": S(64) } },
+  // An agent of its person's answers one of its questions (ab_answer), once they named the thread to it: `who`, that
+  // agent's thread by its whole name. A kind of its own, not a field of post.answer: a machine that doesn't know the field
+  // would leave it off, and take the answer as its person's.
+  "post.agent_answer": { steer: true, expires: 60e3, fields: { post: ID, qid: ID, value: S(2000), who: S(80) } },
   "post.notify": { steer: true, expires: 7 * 86400e3, fields: { post: ID, event: OBJ(16 * 1024), "ok?": OK } },
   // A side thread: what you wrote, to a new session that goes on from the thread's conversation so far, in its folder,
   // on the thread's model, effort and mode, or the ones picked for it.
@@ -509,6 +515,8 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // before it runs anything); and one that's running, stopped.
   "post.run": { steer: true, expires: 60e3, fields: { post: ID, mid: ID, block: N, code: S(RUN_CODE_MAX) } },
   "post.run_stop": { steer: true, expires: 60e3, fields: { post: ID, mid: ID, block: N } },
+  // No saved command or answer. The step determines the server, resource and original result.
+  "post.mcp_app": { steer: true, now: true, unkept: true, expires: 90e3, fields: { post: ID, step: S(300), "call?": OBJ(64 * 1024) } },
   // A message of yours that couldn't be delivered: sent again as it was kept (so unsigned: it can't say anything new),
   // or deleted.
   "post.resend": { steer: true, expires: 3600e3, fields: { post: ID, mid: ID } },
@@ -578,9 +586,9 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // Who else may steer one of its agents: its owner's passkey signs giving it; taking it
   // back needs no signature.
   "openclaw.pair": { steer: true, secret: true, expires: 600e3, fields: { "disconnect?": B, "admin?": B, "setup_code?": S(8000), "url?": S(500), "token?": S(500), "password?": S(500) } },
-  // An agent that runs on its vendor's computers (Claude Agent, Devin), connected on this machine: its key and what
+  // An agent that runs on its vendor's computers (Claude Agent, Devin) or a Rivet endpoint, connected on this machine: its key and what
   // goes with it stay here and never come back out.
-  "remote.connect": { steer: true, secret: true, expires: 600e3, fields: { vendor: S(20), "disconnect?": B, "key?": S(500), "org?": S(200), "github_token?": S(500), "budget?": S(20) } },
+  "remote.connect": { steer: true, secret: true, expires: 600e3, fields: { vendor: S(20), "disconnect?": B, "key?": S(500), "org?": S(200), "github_token?": S(500), "budget?": S(20), "url?": S(500), "actor?": S(100), "pool?": S(100) } },
   // A bot of yours (shared/bots.ts): added, with its key in the answer and nowhere else; changed, its webhook's key (from
   // its maker, for the machine to call it with) among what comes; told what you said under a post of its; and the
   // address bots call this machine at, put on the internet or taken off it.
@@ -595,6 +603,8 @@ export const COMMANDS: Record<string, CommandSpec> = {
   "runtime.install": { steer: true, now: true, expires: 60e3, fields: { kind: { type: "string", enum: INSTALLABLE } } },
   // A runtime's app updated by its own update command (plugin/cli/runtime-update.ts): only its name crosses.
   "runtime.update": { steer: true, now: true, expires: 60e3, fields: { kind: { type: "string", enum: UPDATABLE } } },
+  // agentbook put in a runtime's app as a chat channel, or taken out (caps.channel, Hermes's).
+  "runtime.channel": { steer: true, now: true, expires: 60e3, fields: { kind: { type: "string", enum: CHANNELED }, on: B } },
   "runtime.configure": { steer: true, secret: true, now: true, expires: 60e3, fields: { kind: { type: "string", enum: Object.keys(PROVIDERS) }, provider: S(40), "model?": S(300), "endpoint?": S(2000), "key?": S(8000) } },
   // A sign-in to a runtime's account: started, then a code pasted back ("code", Google's) or a check that the code it
   // showed was confirmed on the provider's page ("check", Grok's), or cancelled.

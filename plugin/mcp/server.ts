@@ -15,6 +15,7 @@
 //
 // stdout is reserved for JSON-RPC. Log to stderr only.
 
+import "../shared/fetch-stall.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import readline from "node:readline";
 import { BASE_URL, VERSION, api, attached, channelMode, describe, driven, ensureCli, hello, identity, offSwitch } from "../lib/common.ts";
@@ -149,6 +150,10 @@ function channelEvent(e: OutboxEvent): { content: string; meta: Record<string, s
     if (e.key) meta.key = e.key;
     meta.question = e.question.slice(0, 200);
     if (e.by === "default") meta.by = "default";
+    if (e.by === "agent") {
+      meta.by = "agent";
+      return { content: `${e.value} (${e.agent || "another agent"} answered for the person, who named this thread)`, meta };
+    }
     if (e.skipped) {
       meta.skipped = "true";
       if (e.by === "archived") meta.archived = "true";

@@ -1,6 +1,6 @@
 // Your Workspaces, Agents and Machines tabs group each by machine, and Routines is one list; other profiles show their
 // shared agents.
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { agentName, postOwner, presence, sortAgents, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
@@ -42,7 +42,7 @@ const PERSON_TABS: [string, string][] = [
   ["about", "About"],
   ["threads", "Threads"],
   ["agents", "Agents"],
-  ["pages", "Dashboards & apps"],
+  ["pages", "Dashboards & pages"],
 ];
 // On a contact's: what they see of yours (Sees.tsx).
 const SEES_TAB: [string, string] = ["sees", "Shared by you"];
@@ -116,7 +116,30 @@ export function PersonPage() {
   const [editing, setEditing] = useState(false);
   const [filter, setFilter] = useState("all");
   const [showAll, setShowAll] = useState(false);
-  const shownTab = useRef("");
+  // Recheck after the theme's font loads or the phone rotates. A normal swipe
+  // changes no sizes, so the tab strip stays where the reader stopped.
+  const tabs = useCallback((nav: HTMLElement | null) => {
+    if (!nav) return;
+    const showActive = () => {
+      const a = nav.querySelector<HTMLElement>("a.is-on");
+      if (!a || nav.scrollWidth <= nav.clientWidth) return;
+      const link = a.getBoundingClientRect(), strip = nav.getBoundingClientRect();
+      if (link.left < strip.left || link.right > strip.right) nav.scrollLeft += link.left - strip.left + (link.width - strip.width) / 2;
+    };
+    const sizes = new ResizeObserver(showActive);
+    sizes.observe(nav);
+    const watchLinks = () => {
+      for (const link of nav.children) sizes.observe(link);
+    };
+    watchLinks();
+    // A contact's Shared by you comes once their profile has loaded.
+    const links = new MutationObserver(watchLinks);
+    links.observe(nav, { childList: true });
+    return () => {
+      sizes.disconnect();
+      links.disconnect();
+    };
+  }, [id, route.tab]);
   // Your Contacts box takes a new ask, or a yes to yours, as the bell hears it, on the page already open.
   const heard = (s.data?.added || []).filter((x) => x.kind === "contact-ask" || x.kind === "contact").map((x) => `${x.kind}:${x.id}:${x.by}:${x.at}`).join("|");
   const person = useLoad<PersonView>(`/api/people/${enc(id)}`, heard);
@@ -227,14 +250,6 @@ export function PersonPage() {
     ) : (
       <span className="n">{counts[k]}</span>
     );
-  // The tab you're on, in view where they're wider than the screen (a phone), without moving the page.
-  const tabs = (nav: HTMLElement | null) => {
-    const a = nav?.querySelector<HTMLElement>("a.is-on");
-    if (a && nav && shownTab.current !== `${id}/${tab}`) {
-      shownTab.current = `${id}/${tab}`;
-      nav.scrollLeft = a.offsetLeft + a.offsetWidth / 2 - nav.clientWidth / 2;
-    }
-  };
   const top = (
     <section className="profile-top person-top">
       <div className="profile-in">
@@ -448,10 +463,10 @@ export function PersonPage() {
           <p className="list-empty">
             {me ? (
               <>
-                No dashboards or apps yet. <a href="#/artifacts">Open Artifacts</a>
+                No dashboards or pages yet. <a href="#/artifacts">Open Artifacts</a>
               </>
             ) : (
-              `${first} hasn't shared a dashboard or app yet.`
+              `${first} hasn't shared a dashboard or page yet.`
             )}
           </p>
         )}

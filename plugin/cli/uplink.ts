@@ -63,6 +63,7 @@ const WORK = new Set(Object.keys(OPS).filter((k) => OPS[k].work || OPS[k].audit)
 // threads' work too (steps, pictures, changes) and files' bytes, as a hub does (design/hubs-and-spokes.md); without it,
 // only the threads, and the page asks this machine for their work, as for any thread whose work wasn't sent.
 const STATE_RETRY_MS = 5 * 60e3;
+const LIVE_MS = 1000; // what threads are doing this moment, when nothing else changed
 
 // A command or a read from the server, to do here: `cid`, its id; `args`, what it was asked with (`post`: the thread
 // it's for, which a thread's commands are done in order of).
@@ -173,6 +174,8 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
   let pushing: { again: boolean; promise?: Promise<void> } | null = null;
   let sentInfo = new Map<string, string>(); // key -> JSON last sent
   let infoDirty = true;
+  let infoAt = 0; // when it was last made
+  let infoSoon: NodeJS.Timeout | null = null;
   // Commands done, with their answers, kept so one the server sends again (its answer was lost) isn't done twice
   // (commands_done). Ops too big for its server even alone (too_big): left out, so what comes after them goes. Each is
   // said in `status`, for a month. Both its store's, under its scope.
@@ -516,6 +519,7 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
       if (ops.length >= fitOps) break;
     }
     const changed = infoDirty ? infoDiff(fitBytes - bytes, !ops.length, ops.length ? last : null) : null;
+    if (infoDirty) infoAt = Date.now();
     infoDirty = !!changed?.more;
     const diff = changed && Object.keys(changed.out).length ? changed : null;
     if (!ops.length && !diff) {
@@ -701,8 +705,16 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
     },
     push,
     flush,
-    infoChanged: () => {
-      infoDirty = true;
+    // `live`: only what a thread is doing this moment, which changes all the time while its agent works (its steps go up
+    // by themselves, work.ts): once a second at most, as making it goes through every thread here.
+    infoChanged: ({ live = false } = {}) => {
+      const wait = live ? infoAt + LIVE_MS - Date.now() : 0;
+      if (wait <= 0) infoDirty = true;
+      else
+        infoSoon ||= setTimeout(() => {
+          infoSoon = null;
+          infoDirty = true;
+        }, wait).unref();
     },
     // A routine's code and prompt go as they are: they run on this machine as written (a secret in one is its
     // author's to take out). So do a dashboard's queries, which its server runs as written.

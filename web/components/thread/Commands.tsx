@@ -10,6 +10,7 @@ import { kindCaps } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { hueVars, isTalkId } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
+import { putByBox } from "../../lib/screen.ts";
 import { agentOf, threadRow } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { Icon } from "../Icon.tsx";
@@ -241,10 +242,15 @@ export function CmdPop({ threadId, draftKey, onRun }: { threadId: string; draftK
     document.addEventListener("keydown", key, true);
     addEventListener("resize", resize);
     document.addEventListener("scroll", scroll, true);
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", scroll);
+    vv?.addEventListener("scroll", scroll);
     return () => {
       document.removeEventListener("keydown", key, true);
       removeEventListener("resize", resize);
       document.removeEventListener("scroll", scroll, true);
+      vv?.removeEventListener("resize", scroll);
+      vv?.removeEventListener("scroll", scroll);
     };
   });
 
@@ -253,13 +259,7 @@ export function CmdPop({ threadId, draftKey, onRun }: { threadId: string; draftK
     const el = pop.current;
     const tb = box();
     if (!el || !tb) return;
-    const r = tb.getBoundingClientRect();
-    const width = Math.min(Math.max(380, r.width), innerWidth - 24, 600);
-    el.style.width = `${width}px`;
-    el.style.left = `${Math.max(12, Math.min(r.left, innerWidth - width - 12))}px`;
-    const h = el.offsetHeight;
-    el.style.top = `${r.top - h - 8 > 8 ? r.top - h - 8 : r.bottom + 8}px`;
-    el.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
+    putByBox(el, tb, 380, { max: 600 });
     // The box says which row is picked, for a screen reader.
     const input = tb.querySelector<HTMLElement>("[contenteditable], textarea, input");
     if (input) {
@@ -268,6 +268,11 @@ export function CmdPop({ threadId, draftKey, onRun }: { threadId: string; draftK
       else input.removeAttribute("aria-activedescendant");
     }
   });
+  // The picked row in view, only as the pick or the words change: the list draws again as it scrolls, and with each live
+  // update, and stays where you scrolled it.
+  useLayoutEffect(() => {
+    pop.current?.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
+  }, [open, at, q]);
   useEffect(() => {
     if (open) return;
     box()?.querySelector("[aria-activedescendant]")?.removeAttribute("aria-activedescendant");

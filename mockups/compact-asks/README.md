@@ -8,7 +8,7 @@ Today a thread that needs you is a row with a yellow "Needs you" and nothing on 
 
 - **The box is the yellow.** "Needs you" goes from the row: the box says it, and says what.
 - **Buttons go beside the question when they fit**, under it when they don't. On a phone the box is as wide as the row.
-- **What a couple of lines can't show opens in the box first.** A draft, steps to do, a list to pick from or a sign-in unfolds before its Send, Done or Send picks shows, so nothing goes out that you haven't seen.
+- **What a couple of lines can't show opens in the box first.** A draft, steps to do, a list to pick from or a sign-in unfolds before its Send, Done or Send picks shows, so nothing goes out that you haven't seen. Since Dec 23 a question (a long command, a list to pick from) starts open, and Show less folds it; a reply still opens with Read it.
 - **No Reply beside buttons that answer it.** The title opens the thread, as today, for other words. With no buttons of its own (blocked), Reply is the button.
 - **Once answered**, the row is an ordinary one again: Live, with what you said as its second line. A sign-in code is never shown back.
 

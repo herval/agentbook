@@ -2,6 +2,7 @@
 // is that document in a frame (server/api/artifacts.ts serves it under a link good for an hour, sandboxed, with no
 // network but its own files); its Source tab, its files as text; Versions, what each version changed file by file,
 // with a diff for each. Open shows it alone in a tab, Download gives its files, and its keepers upload new ones.
+import { PACKAGE_FILE, RELIC_JSON, isRelicMessage } from "../../../plugin/shared/relic.ts";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { FormEvent, KeyboardEvent } from "react";
@@ -9,15 +10,17 @@ import { getJSON, post } from "../../lib/api.ts";
 import { fileSize, plural } from "../../lib/format.ts";
 import { openWeb } from "../../lib/links.ts";
 import { theirsOn, useMayOpen } from "../../lib/open-theirs.ts";
-import { pageHref } from "../../lib/route.ts";
+import { noteHref, pageHref } from "../../lib/route.ts";
 import { heardMade } from "../../lib/side.ts";
 import { useApp } from "../../lib/store.ts";
 import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
+import { editorProps, frameTheme } from "../../lib/live-frames.ts";
 import { toast } from "../../lib/toast.ts";
 import { useChrome } from "../../lib/chrome.ts";
 import { isFull, setFull } from "../../lib/full.ts";
 import { AskToOpen } from "../AskToOpen.tsx";
 import { Icon } from "../Icon.tsx";
+import { Menu } from "../Menu.tsx";
 import { DiffView } from "../thread/diff-view.tsx";
 import { askPage } from "./grid.tsx";
 import { ARTIFACT_BYTES, ARTIFACT_FILES } from "../../../plugin/shared/artifacts.ts";
@@ -71,7 +74,7 @@ function useArtifactLink(p: PageRec, v: number): { url: string | null; error: st
 // its page has what it saved. So it does while it says there's something in it not saved yet (a deck being changed).
 export function ArtifactFrame(x: { p: PageRec; v?: number | null }) {
   const on = theirCode(x.p);
-  return useMayOpen(on) ? <OpenArtifact {...x} /> : <AskToOpen on={on!} who={x.p.owner} what="app" />;
+  return useMayOpen(on) ? <OpenArtifact {...x} /> : <AskToOpen on={on!} who={x.p.owner} what="page" />;
 }
 function OpenArtifact({ p, v = null }: { p: PageRec; v?: number | null }) {
   // The version its files last changed in: one of its rows since has nothing new to load.
@@ -101,7 +104,7 @@ function OpenArtifact({ p, v = null }: { p: PageRec; v?: number | null }) {
     },
     hear: dash.hear,
   });
-  useEffect(() => onThemeChange(() => ref.current?.contentWindow?.postMessage({ agentbook: 1, type: "theme", theme: effectiveTheme() }, "*")), []);
+  useEffect(() => onThemeChange(() => { if (ref.current) frameTheme(ref.current); }), []);
   // Where it opens is fixed when its link comes: a later #name of its own is its frame's, not a new load.
   const kept = useKept(p.id);
   const src = useRef<{ url: string; src: string; name: string } | null>(null);
@@ -116,7 +119,7 @@ function OpenArtifact({ p, v = null }: { p: PageRec; v?: number | null }) {
       </p>
     );
   if (!url || !src.current) return <p className="muted art-wait">Opening…</p>;
-  const frame = <iframe ref={ref} className="art-frame" name={src.current.name} src={src.current.src} sandbox={isDeck(p) ? "allow-scripts allow-modals" : "allow-scripts"} allow={isDeck(p) ? "fullscreen" : undefined} title={p.title} referrerPolicy="no-referrer" />;
+  const frame = <iframe ref={ref} {...editorProps(typeOfPage(p))} className="art-frame" name={src.current.name} src={src.current.src} sandbox={isDeck(p) ? "allow-scripts allow-modals" : "allow-scripts"} allow={isDeck(p) ? "fullscreen" : undefined} title={p.title} referrerPolicy="no-referrer" />;
   if (!isDashPage(p)) return frame;
   return (
     <div className={`ds${dash.d.open ? " is-open" : ""}`}>
@@ -166,14 +169,14 @@ function useBridge(ref: { current: HTMLIFrameElement | null }, p: PageRec, v: nu
   const was = useRef(true); // full screen before it asked for it
   const tell = () => {
     const d = now.current.data;
-    if (d) ref.current?.contentWindow?.postMessage({ agentbook: 1, type: "data", data: d.data ?? null }, "*");
+    if (d) ref.current?.contentWindow?.postMessage({ relic: 1, agentbook: 1, type: "data", data: d.data ?? null }, "*");
   };
   useEffect(tell, [data]);
   useEffect(() => {
     const on = (e: MessageEvent) => {
       const f = ref.current;
       const m = e.data;
-      if (!f || e.source !== f.contentWindow || !m || m.agentbook !== 1 || typeof m.type !== "string") return;
+      if (!f || e.source !== f.contentWindow || !isRelicMessage(m) || typeof m.type !== "string") return;
       const { p, v } = now.current;
       if (m.type === "ready" || m.type === "hash") keepPart(p, v, String(m.hash ?? ""));
       if (m.type === "hash") return;
@@ -208,8 +211,8 @@ function useBridge(ref: { current: HTMLIFrameElement | null }, p: PageRec, v: nu
 }
 // agentbook.query(params): its live routine runs with those params, and its answer is the routine's data.
 async function query(f: HTMLIFrameElement, p: PageRec, v: number | null, m: { id?: unknown; params?: unknown }) {
-  const reply = (x: object) => f.contentWindow?.postMessage({ agentbook: 1, type: "answer", id: m.id, ...x }, "*");
-  if (v && v !== p.version) return reply({ error: "Only the app as it is asks its routine." });
+  const reply = (x: object) => f.contentWindow?.postMessage({ relic: 1, agentbook: 1, type: "answer", id: m.id, ...x }, "*");
+  if (v && v !== p.version) return reply({ error: "Only the latest version asks the routine." });
   type Got = { routines?: { ok?: boolean; error?: string; at?: string; widgets?: { id: string; data?: unknown }[] }[] };
   const res = await post<Got>(`/api/pages/${enc(p.id)}/live`, { widget: ARTIFACT_DATA, params: m.params && typeof m.params === "object" ? m.params : {}, filters: {} }).catch(() => null);
   const x = (res?.ok && res.data.routines) || [];
@@ -241,9 +244,20 @@ export function ArtifactActs({ p }: { p: PageRec }) {
           <Icon name="external" />
         </button>
       ) : null}
-      <a className="icon-btn pg-act" href={`/api/pages/${enc(p.id)}/download`} download aria-label="Download" title="Download">
-        <Icon name="download" />
-      </a>
+      <Menu className="at-menu at-down" label="Download" title="Download" button={<span className="icon-btn pg-act"><Icon name="download" /></span>}>
+        {(close) => (
+          <>
+            <a className="fb-row" role="menuitem" href={`/api/pages/${enc(p.id)}/download`} download onClick={close}>
+              <Icon name="code" />
+              <span className="fb-nm">{homeAs(p)}</span>
+            </a>
+            <a className="fb-row" role="menuitem" href={`/api/pages/${enc(p.id)}/download?as=relic`} download onClick={close}>
+              <Icon name="inbox" />
+              <span className="fb-nm">Open Relics (.relic)</span>
+            </a>
+          </>
+        )}
+      </Menu>
       {p.can_edit && !p.archived ? (
         <button className="btn pg-upload" type="button" disabled={busy} onClick={replace}>
           <Icon name="share" />
@@ -252,6 +266,12 @@ export function ArtifactActs({ p }: { p: PageRec }) {
       ) : null}
     </>
   );
+}
+
+// The file its type downloads as (server/api/artifacts.ts).
+function homeAs(p: PageRec): string {
+  const type = typeOfPage(p);
+  return type === "sheet" ? "Excel (.xlsx)" : type === "slides" || (type !== "whiteboard" && Object.keys(p.files || {}).length === 1) ? "HTML (.html)" : "Files (.zip)";
 }
 
 /* ---------- its Source tab ---------- */
@@ -444,10 +464,11 @@ const XLSX_JS = "/xlsx/xlsx.js";
 // it (plugin/shared/canvas.ts's bringIn), a PowerPoint file, which becomes slides (plugin/shared/pptx.ts), or an Excel
 // file or a CSV, which becomes a Sheet (plugin/shared/sheet-import.ts). Null, with a toast that says why, when it can't
 // be one.
-export async function readArtifact(list: File[]): Promise<{ files: Record<string, string>; title: string; notes: string[] } | null> {
+export type ArtifactUpload = { files: Record<string, string>; title: string; notes: string[]; filename?: string };
+export async function readArtifact(list: File[]): Promise<ArtifactUpload | null> {
   let given: Record<string, Uint8Array> = {};
   let notes: string[] = [];
-  const zip = list.length === 1 && /\.zip$/i.test(list[0].name) ? list[0] : null;
+  const zip = list.length === 1 && PACKAGE_FILE.test(list[0].name) ? list[0] : null;
   const ppt = list.length === 1 && /\.pptx$/i.test(list[0].name) ? list[0] : null;
   const sheet = list.length === 1 && SHEET_FILE.test(list[0].name) ? list[0] : null;
   if (sheet) {
@@ -489,20 +510,20 @@ export async function readArtifact(list: File[]): Promise<{ files: Record<string
   const out: Record<string, string> = {};
   for (const [p, b] of Object.entries(r.files)) out[p] = await base64(b);
   if (r.uploads.length) notes.push(`${plural(r.uploads.length, "picture or font", "pictures or fonts")} left on claude.ai.`);
-  return { files: out, title: r.title, notes };
+  return { files: out, title: r.title, notes, filename: zip?.name };
 }
 const inflate = async (b: Uint8Array) => new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
-const base64 = (b: Uint8Array) =>
+export const base64 = (b: Uint8Array) =>
   new Promise<string>((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ""));
     r.onerror = () => reject(r.error);
     r.readAsDataURL(new Blob([b as BlobPart]));
   });
-// Pick an HTML file, a .zip, a .pptx, an .xlsx or a .csv, or (`folder`) a folder, or (`accept`) only a file of that kind,
+// Pick an HTML file, a .relic, a .zip, a .pptx, an .xlsx or a .csv, or (`folder`) a folder, or (`accept`) only a file of that kind,
 // and read it (readArtifact).
-const PICKED = ".html,.htm,.zip,.pptx,.xlsx,.xlsm,.csv,.tsv,text/html,application/zip,text/csv,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-export function pickArtifact(cb: (got: { files: Record<string, string>; title: string; notes: string[] }) => void, folder = false, accept = PICKED) {
+const PICKED = ".html,.htm,.relic,.zip,.pptx,.xlsx,.xlsm,.csv,.tsv,text/html,application/zip,text/csv,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export function pickArtifact(cb: (got: ArtifactUpload) => void, folder = false, accept = PICKED) {
   const input = document.createElement("input");
   input.type = "file";
   if (folder) input.setAttribute("webkitdirectory", "");
@@ -537,18 +558,24 @@ export async function makeBoard(title: string) {
   location.hash = pageHref({ id: res.data.id });
 }
 // Upload one as a new artifact of yours, and open it.
-export const uploadArtifact = (folder = false) => pickArtifact(takeIn, folder);
-async function takeIn({ files, title, notes }: { files: Record<string, string>; title: string; notes: string[] }) {
-  const res = await post<{ id: string; page?: PageRow }>("/api/pages/artifact", { files, title });
+export const uploadArtifact = (folder = false) => pickArtifact(importArtifact, folder);
+export async function importArtifact({ files, title, notes }: ArtifactUpload) {
+  const res = await post<{ id: string; page?: PageRow; kind?: "doc" | "dashboard"; title?: string; notes?: string[] }>("/api/pages/artifact", { files, title });
   if (!res.ok) return;
+  if (res.data.kind) {
+    toast([`Imported ${res.data.title}.`, ...(res.data.notes || []), ...notes].join(" "));
+    if (res.data.page) heardMade("page", res.data.page);
+    location.hash = res.data.kind === "doc" ? noteHref(res.data.id) : pageHref({ id: res.data.id });
+    return;
+  }
   const type = typeOfFiles(files);
   const slides = type === "slides" ? Object.keys(files).filter((f) => /^slides\/[^/]+\.html$/.test(f)).length : 0;
-  toast([type === "sheet" || type === "whiteboard" ? `Imported ${title || `the ${type === "sheet" ? "Sheet" : "whiteboard"}`}.` : `Imported ${slides ? plural(slides, "slide") : plural(Object.keys(files).length, "file")}.`, ...notes].join(" "));
+  toast([type === "sheet" || type === "whiteboard" || ((type === "design system" || files[RELIC_JSON]) && title) ? `Imported ${title || `the ${type === "sheet" ? "Sheet" : "whiteboard"}`}.` : `Imported ${slides ? plural(slides, "slide") : plural(Object.keys(files).length, "file")}.`, ...notes].join(" "));
   heardMade("page", res.data.page);
   location.hash = pageHref({ id: res.data.id });
 }
 // And one dropped on Artifacts.
 export async function dropArtifact(list: File[]) {
   const got = await readArtifact(list).catch(() => void toast("Couldn't read that file."));
-  if (got) await takeIn(got);
+  if (got) await importArtifact(got);
 }

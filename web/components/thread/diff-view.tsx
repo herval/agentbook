@@ -1,20 +1,20 @@
 // A file's change as rows of lines (DiffView), and a comment on lines of it, to its thread (the box under them). What's
 // fetched and open (diffs, the files and commits opened, the lines you picked) is one small store for the thread's
 // page: Changes, a step's diff and a commit's share it.
-import { useEffect, useRef } from "react";
+import { memo, useContext, useEffect, useRef } from "react";
 import { create } from "zustand";
-import { MsgBox, enterSends } from "../MsgBox.tsx";
-import { post } from "../../lib/api.ts";
-import { drivenBy, kindCaps, runtimeOfRow, threadLabelled, waits } from "../../lib/agents.ts";
+import { SendBox, SendButton } from "../SendBox.tsx";
+import { resumable, runtimeOfRow, threadLabelled } from "../../lib/agents.ts";
 import { plural } from "../../lib/format.ts";
-import { getDraft, setDraft } from "../../lib/hooks.ts";
+import { getDraft } from "../../lib/hooks.ts";
 import { dvcText, dvcWhere } from "../../lib/said.ts";
 import type { DiffLine } from "../../lib/said.ts";
-import { agentOf, threadRow } from "../../lib/store.ts";
-import { reloadThread } from "../../lib/thread.ts";
-import { toast } from "../../lib/toast.ts";
+import { agentOf, threadRow, useThreadRow } from "../../lib/store.ts";
 import type { Asking, ChangedFile, DiffFile, Thread } from "../../lib/types.ts";
 import type { ThreadX } from "./types.ts";
+import { ThemedThread } from "./page-ui.ts";
+import { SendSplit, sendAbout, useSending } from "./ReplyBox.tsx";
+import { StagedChips } from "./staged.tsx";
 
 /* ---------- what's fetched and open ---------- */
 // The lines picked for a comment: on which thread, which diff (`at`), its file and commit, the rows picked (a to b, as
@@ -35,14 +35,13 @@ interface DiffStore {
   diffs: Record<string, DiffGot | null>;
   open: Set<string>;
   dvc: Dvc | null;
-  sending: boolean;
 }
-export const useDiffs = create<DiffStore>(() => ({ thread: null, diffs: {}, open: new Set(), dvc: null, sending: false }));
+export const useDiffs = create<DiffStore>(() => ({ thread: null, diffs: {}, open: new Set(), dvc: null }));
 const D = useDiffs.getState;
 // A thread's page starts with nothing open: what was open was another thread's.
 export function useDiffThread(id: string) {
   useEffect(() => {
-    if (D().thread !== id) useDiffs.setState({ thread: id, diffs: {}, open: new Set(), dvc: null, sending: false });
+    if (D().thread !== id) useDiffs.setState({ thread: id, diffs: {}, open: new Set(), dvc: null });
   }, [id]);
 }
 // A file ("f:<path>") or a commit ("c:<sha>") of it, opened or closed.
@@ -111,9 +110,6 @@ export function ChgTags({ f }: { f: Partial<ChangedFile> }) {
 }
 
 /* ---------- whether you can write to a thread from here ---------- */
-// Whether it can be resumed once it ended (Bubble.tsx's resumable): its agent's runtime resumes ended sessions, or
-// it's a driven thread.
-const resumable = (s: Thread) => !!s.session_id && (!!kindCaps(agentOf(s.agent).kind)?.resumes || !!drivenBy(s));
 // As its reply box would take it. `folderGone`: its folder is gone (the thread page's missing-folder check), and it
 // ended or sleeps, so it can't be resumed until it's back.
 export const writable = (s: Thread | null | undefined, folderGone = false): boolean => !!s && !s.talk && s.mine !== false && !(s.rt?.kind === "cloud" && !runtimeOfRow(s).caps.replies) && !s.rt?.blocked && !(s.state === "done" && !resumable(s)) && !((s.state === "done" || s.asleep) && folderGone);
@@ -122,7 +118,6 @@ export const queues = (s: Thread | null | undefined) => !!s && !!(s.busy || (s a
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 export const NOW_KEY = MAC ? "⌘" : "Ctrl+"; // Send now's key
 export const nowKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (MAC ? e.metaKey : e.ctrlKey);
-const phoneWide = () => matchMedia("(max-width: 600px)").matches;
 
 /* ---------- a diff ---------- */
 // A hunk as the server sends it: where it starts and how long it is, before and after (none, for a change that has no
@@ -137,6 +132,27 @@ interface Hunk {
 // One row of a diff: a gap between hunks, or a line, with its numbers before and after.
 type Row = { gap: string } | { k: number; c: string; o: number | ""; n: number | ""; text: string };
 
+// A diff starts mid-file. Tint complete single-line tokens without inferring syntax across
+// hunks. The underlying row text stays intact for copying and line comments.
+const word = /^(?:async|await|break|case|catch|class|const|continue|default|else|enum|export|extends|false|for|from|function|if|import|interface|let|new|null|return|switch|throw|true|try|type|typeof|undefined|var|while|yield)$/;
+const token = /\/\/.*|"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|`(?:\\.|[^`\\])*`?|[a-zA-Z_$][\w$]*/g;
+const CodeLine = memo(function CodeLine({ text }: { text: string }) {
+  if (text.length > 1000) return text;
+  const parts = [];
+  let start = 0;
+  for (const { 0: value, index } of text.matchAll(token)) {
+    if (value.startsWith("//")) break;
+    const end = index + value.length;
+    const kind = /^["'`]/.test(value) ? "string" : word.test(value) ? "keyword" : text[end] === "(" ? "call" : text[end] === ":" ? "key" : null;
+    if (!kind) continue;
+    parts.push(text.slice(start, index), <span key={index} className={`dv-${kind}`}>{value}</span>);
+    start = end;
+  }
+  if (!start) return text;
+  parts.push(text.slice(start));
+  return parts;
+});
+
 // A file's change as rows of lines: added in green, removed in red, a few unchanged ones around them, and a
 // gap between hunks saying where the next one starts. Changes without line numbers just run on.
 // `at`: which diff it is on a thread's page you can write to ("f:<path>", "s:<step>|<path>", "c:<sha>|<path>"), whose
@@ -144,6 +160,7 @@ type Row = { gap: string } | { k: number; c: string; o: number | ""; n: number |
 // `max`: only its first that many lines.
 export function DiffView({ f, at = null, thread = null, max }: { f: (Asking & Partial<DiffFile>) | null | undefined; at?: string | null; thread?: string | null; max?: number }) {
   const dvc = useDiffs((s) => s.dvc);
+  const themed = useContext(ThemedThread);
   const tbl = useRef<HTMLTableElement>(null);
   if (!f) return <p className="dv-wait">Loading the diff…</p>;
   if (f.error) return <p className="dv-wait">{f.error}</p>;
@@ -151,6 +168,7 @@ export function DiffView({ f, at = null, thread = null, max }: { f: (Asking & Pa
   if (f.nodiff) return <p className="dv-wait">{f.by === "command" ? "The command that changed it didn't say how, so there's no diff." : "No diff to show for this one."}</p>;
   if (f.binary) return <p className="dv-wait">A binary file.</p>;
   if (!f.hunks?.length) return <p className="dv-wait">No lines changed.</p>;
+  const tint = themed && /\.(?:[cm]?[jt]sx?|jsonc?)$/i.test(f.path || "");
   const sel = at && dvc?.at === at && dvc.thread === thread ? dvc : null;
   const rows: Row[] = [];
   let k = 0;
@@ -210,7 +228,7 @@ export function DiffView({ f, at = null, thread = null, max }: { f: (Asking & Pa
         <td className="ln">{r.n}</td>
         <td className="code">
           <span className="sign">{r.c === "+" ? "+" : r.c === "-" ? "−" : ""}</span>
-          {r.text}
+          {tint ? <CodeLine text={r.text} /> : r.text}
         </td>
       </tr>,
     );
@@ -238,70 +256,43 @@ export function DiffView({ f, at = null, thread = null, max }: { f: (Asking & Pa
 // shift-click takes in the lines up to another. What you write goes to the thread as your message, quoting those
 // lines with their file and line numbers (dvcText), so its agent knows what you mean; the thread shows the quote as
 // a bit of diff (dvQuote). One box at a time: a click on another line takes the box, and what's in it, there.
+// The box is the thread's own (SendBox): files go with what you write, and while a turn runs, Enter holds the comment for
+// after the turn and ⌘Enter sends it now.
 export const dvcDraft = (thread: string) => `dvc:${thread}`;
-async function dvcSend(sel: Dvc, text: string, now: boolean) {
-  const s = threadRow(sel.thread);
-  const draft = dvcDraft(sel.thread);
-  if (!s || D().sending) return;
-  if (!text.trim()) return;
-  const queue = queues(s) && !now;
-  useDiffs.setState({ sending: true });
-  const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: dvcText(sel, text.trim()), own: text.trim(), files: [], ...(queue ? { queue: true } : {}) });
-  useDiffs.setState({ sending: false });
-  if (!r.ok) return;
-  setDraft(draft, "");
-  if (D().dvc === sel) useDiffs.setState({ dvc: null });
-  if (r.data.queued) toast(waits(r.data, "it gets your comment"));
-  else if (r.data.resumed) toast("Resuming it, with your comment.");
-  else toast(queue ? `${threadLabelled(s) || "It"} gets your comment when this turn ends.` : `Sent to ${threadLabelled(s) || "it"}.`);
-  if (queue || r.data.queued) reloadThread();
-}
+const closeDvc = () => useDiffs.setState({ dvc: null });
 function DvcRow({ sel }: { sel: Dvc }) {
-  const sending = useDiffs((s) => s.sending);
-  const s = threadRow(sel.thread);
-  const draft = dvcDraft(sel.thread);
-  const where = dvcWhere(sel.lines);
-  const later = queues(s);
-  const name = threadLabelled(s) || "it";
-  // ⌘Enter or ⌥Enter sends it now, while its turn runs: heard before the box hears Enter.
+  const s = useThreadRow(sel.thread);
+  const key = dvcDraft(sel.thread);
+  const busy = useSending((x) => !!x[key]);
   const now = useRef(false);
+  if (!s) return null;
+  const later = queues(s);
+  const name = threadLabelled(s) || agentOf(s.agent).name;
+  const go = async (atOnce: boolean, typed?: string) => {
+    now.current = false;
+    const queue = later && !atOnce;
+    const sent = queue ? `${name} gets your comment when this turn ends.` : `Sent to ${name}.`;
+    if ((await sendAbout(s, key, (said) => dvcText(sel, said), { queue, typed, sent })) && D().dvc === sel) closeDvc();
+  };
   return (
     <tr className="dv-cmt">
       <td colSpan={3}>
         <form
-          className="rp-form dvc-form"
+          className={`cmt-form dvc-form${later ? " is-queueing" : ""}`}
           data-dvc={sel.at}
-          onKeyDownCapture={(e) => {
-            if (e.key === "Enter") now.current = nowKey(e) || e.altKey;
-          }}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
-            // Enter sends it, Shift+Enter is a new line (unless the box sent it already; on a phone or a tablet, Enter
-            // too: enterSends), Esc closes it.
-            if (e.key === "Enter" && !e.shiftKey && !e.defaultPrevented && enterSends(e)) {
-              e.preventDefault();
-              return void dvcSend(sel, getDraft(draft), now.current);
-            }
-            if (e.key === "Escape") {
-              useDiffs.setState({ dvc: null });
-              (e.target as HTMLElement).blur?.();
-            }
-          }}
           onSubmit={(e) => {
             e.preventDefault();
-            void dvcSend(sel, getDraft(draft), false);
+            void go(now.current);
           }}
         >
-          <MsgBox presets draft={draft} placeholder={`Comment on ${where || "this"}…`} label="Your comment" autoFocus onSend={(text) => void dvcSend(sel, text, now.current)} />
-          <div className="rp-send">
-            <span className="muted">{later ? `Goes to ${name} when this turn ends${phoneWide() ? "" : ` · ${NOW_KEY}Enter sends it now`}` : `Goes to ${name}, quoting ${sel.lines.length > 1 ? "these lines" : "this line"}`}</span>
-            <button className="rp-quiet" type="button" onClick={() => useDiffs.setState({ dvc: null })}>
-              Cancel
-            </button>
-            <button className="btn btn--dark" type="submit" disabled={sending}>
-              Comment
-            </button>
-          </div>
+          <SendBox presets draft={key} placeholder={`Comment on ${dvcWhere(sel.lines) || "this change"}…`} label="Your comment" autoFocus onClose={closeDvc} onSend={(text, how) => void go(how.now, text)}>
+            {later ? (
+              <SendSplit off={busy} caretOff={busy} queueing when="when this turn ends" side={false} onHow={(how) => (now.current = how === "now")} onPick={(how) => void go(how === "now")} />
+            ) : (
+              <SendButton to={name} off={busy} />
+            )}
+          </SendBox>
+          <StagedChips draftKey={key} />
         </form>
       </td>
     </tr>

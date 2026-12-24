@@ -21,6 +21,7 @@ import { unzip } from "../plugin/shared/unzip.ts";
 import { xlsxOf } from "../server/sheet-xlsx.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string, more: unknown = "") => {
@@ -235,7 +236,7 @@ try {
   };
   const made = await take("orders.csv", "Orders");
   const book = await take("orders.xlsx", "Order book: 2027");
-  check(made.id === "orders" && book.id && book.notes.length === 3, "a file an agent names becomes a Sheet, and what didn't come is told", made.error || book.error || [made, book]);
+  check(isUuid(made.id) && book.id && book.notes.length === 3, "a file an agent names becomes a Sheet, and what didn't come is told", made.error || book.error || [made, book]);
   const home = async (id: string, more = "") => {
     const r = await req("GET", `/api/pages/${id}/download${more}`, undefined, me);
     const z = await unzip(r.raw, inflate, { max: 1e8, files: 100 });

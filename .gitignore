@@ -7,3 +7,8 @@ error.log
 # The one-file build (node build.ts): dist/plugin/, and the agentbook.mjs a release or a plugin copy builds
 dist/
 plugin/agentbook.mjs
+# agentbook for Mac's Xcode project and Info.plists, which XcodeGen makes from mac/project.yml (make mac)
+mac/agentbook.xcodeproj/
+mac/*/Info.plist
+# Python run from the source (plugin/hermes)
+__pycache__/

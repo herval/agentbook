@@ -137,7 +137,7 @@ function htmlPointed(html: string, at: string, to: Map<string, string>): string 
 // Take in the web pieces of the files that changed (all of them, if `before` is null). -> its files, with what was
 // taken in and what wasn't. First every piece is fetched (a stylesheet's own pieces too, two deep), all at once;
 // then the ones there's room for are kept, and the files pointed at them.
-export async function takeInWeb(files: ArtifactFiles, before: ArtifactFiles | null, store: Store, hosts: Set<string> = new Set()): Promise<WebPieces> {
+export async function takeInWeb(files: ArtifactFiles, before: ArtifactFiles | null, store: Store, hosts: Set<string> = new Set(), allowed?: (url: URL) => boolean): Promise<WebPieces> {
   const missed: WebPieces["missed"] = [];
   const got = new Map<string, { path: string; buf: Buffer; at: string } | null>(); // url -> what came, or null
   let tries = 0;
@@ -150,7 +150,8 @@ export async function takeInWeb(files: ArtifactFiles, before: ArtifactFiles | nu
         if (++tries > PIECES_MAX) return void missed.push({ url, why: `It takes in up to ${PIECES_MAX} pieces from the web at a time.` });
         let g: Got;
         try {
-          g = await fetched(url, hosts);
+          // Saved MCP Apps allow only approved asset sites, including redirects and CSS imports.
+          g = allowed ? await fetchWebFile(url, new Set(), PIECE_MAX, allowed) : await fetched(url, hosts);
         } catch (e) {
           return void missed.push({ url, why: String(e.message || e).split("\n")[0].slice(0, 200) });
         }

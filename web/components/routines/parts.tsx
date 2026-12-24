@@ -14,8 +14,34 @@ import { LaunchRow, ThreadRow } from "../ThreadRow.tsx";
 import { runTime, shelf } from "../pages/pages.ts";
 import { RoutineFormView } from "./RoutineForm.tsx";
 import { openWatcherForm, WatcherForm } from "./WatcherForm.tsx";
-import { loadAgentRoutines, restoreRoutine, routineRows, rowOfRoutine, RT_FILTERS, runRoutine, setRoutineUi, switchRoutine, useRoutineUi } from "./routines.ts";
+import { loadAgentRoutines, restoreRoutine, routineRows, rowOfRoutine, RT_FILTERS, runRoutine, setRoutineUi, switchFeed, switchRoutine, useRoutineUi } from "./routines.ts";
 import type { RoutineListRow } from "./routines.ts";
+
+// Whether a routine's runs post to the feed, in its page's About. `on` null: they start no thread, so there's no switch.
+export function FeedSwitch({ url, on, onDone }: { url: string; on: boolean | null | undefined; onDone?: () => unknown }) {
+  if (typeof on !== "boolean") return null;
+  return (
+    <>
+      <dt>Post to feed</dt>
+      <dd className="kv-switch">
+        <label className="switch switch--sm switch--flush">
+          <input
+            key={String(on)}
+            type="checkbox"
+            defaultChecked={on}
+            aria-label="Post to feed"
+            onChange={async (e) => {
+              const box = e.target;
+              if (await switchFeed(url, box.checked)) await onDone?.();
+              else box.checked = !box.checked;
+            }}
+          />
+          <span className="track" />
+        </label>
+      </dd>
+    </>
+  );
+}
 
 // A link, as a chip: an agent (its avatar), a page (its emoji), a thread (its title). `onUnlink`: an x that unlinks it.
 export function LinkChip({ link: l, onUnlink }: { link: { kind: string; id: string }; onUnlink?: () => void }) {

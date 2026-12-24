@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Archiving a thread archives its subthreads with it: the threads it went on to or started (a side thread, a task),
 // the ones its person said went on from it, its guests, and theirs, however far down, each as it is archived itself
-// (what it asks you closed). Not the thread it's a subthread of, nor a thread of its own. Unarchive brings back the
+// (what it asks you closed). Not the thread it's a subthread of, nor what it started when it's a subthread itself, nor a thread of its own. Unarchive brings back the
 // ones that went with it, not one archived on its own before.
 // Run: node test/archive-subthreads.ts
 
@@ -55,12 +55,15 @@ try {
   const feedKeys = async (filter = "all") => ((await me.get(`/api/q/feed?filter=${filter}&n=100`)).list || []).map((it: Json) => it.key || it);
   const flag = (id: string, on: boolean) => me.post(`/api/sessions/${id}/flag`, { archived: on });
 
-  // egret works on the cart. It went on to a side thread (wren), which went on to another (tern); kite joined it as a
+  // egret works on the cart. It went on to a side thread (wren), which went on to another (tern: egret's too); kite joined it as a
   // guest; plover went on from it too, and was archived on its own; finch is a thread of its own.
   const [egret, wren, tern, kite, plover, finch] = await Promise.all(["egret", "wren", "tern", "kite", "plover", "finch"].map((x, i) => hello(`box-${i}`, x)));
   check([egret, wren, tern, kite, plover, finch].join() === "sess-egret,sess-wren,sess-tern,sess-kite,sess-plover,sess-finch", "six sessions are threads");
   const from = (id: string, f: string) => me.post(`/api/sessions/${id}/from`, { from: f });
   check((await Promise.all([from(wren, egret), from(tern, wren), from(plover, egret)])).every((r) => r.status === 200), "wren and plover went on from egret, tern from wren");
+  const under = async () => Object.fromEntries(((await stateOf(me.get)).sessions as Json[]).map((s) => [s.id, s.under || null]));
+  const tops = await under();
+  check(tops[tern] === egret && [egret, wren, plover, finch].every((id) => !tops[id]), "tern is under egret, as wren is: subthreads are one level", tops);
   const joined = await me.post(`/api/sessions/${egret}/guests`, { thread: kite, text: "@kite does the cart's total look right?" });
   check(joined.status === 200 && joined.guest === kite, "kite joins egret as a guest", joined);
   const q = await req("POST", "/api/procs/box-1/questions", { body: { title: "Keep the old cart?", kind: "text" } });
@@ -95,13 +98,19 @@ try {
 
   // ---------- a subthread on its own ----------
   const c = await flag(wren, true);
-  check(c.status === 200 && c.subs === 1, "archiving wren takes tern with it", c);
+  check(c.status === 200 && !c.subs, "archiving wren takes nothing with it", c);
   const down = await until(async () => {
     const x = await archived();
-    return x.has(wren) && x.has(tern) ? x : null;
+    return x.has(wren) ? x : null;
   });
-  check(down && !down.has(egret) && !down.has(kite), "not egret, the thread it went on from, nor kite beside it");
-  check((await flag(wren, false)).subs === 1 && (await until(async () => !(await archived()).has(tern))), "and tern comes back with wren");
+  check(down && !down.has(egret) && !down.has(kite) && !down.has(tern), "not egret, the thread it went on from, nor kite and tern beside it");
+  check((await under())[tern] === egret, "and tern, still going, stays under egret");
+  check(!(await flag(wren, false)).subs && (await until(async () => !(await archived()).has(wren))), "and wren comes back on its own");
+
+  // ---------- one that a guest started ----------
+  check((await from(finch, kite)).status === 200 && (await under())[finch] === egret, "finch, once it went on from kite, a guest in egret, is under egret");
+  check((await flag(kite, true)).status === 200 && !(await archived()).has(finch), "so archiving kite leaves finch");
+  check((await flag(egret, true)).subs === 3 && (await until(async () => (await archived()).has(finch))), "and archiving egret takes it, with wren and tern");
 } finally {
   server.kill();
 }

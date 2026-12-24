@@ -4,10 +4,11 @@ New here? Start with [Install and run](install.md), then [Threads](threads.md).
 
 ## Using it
 
+- [Chrome extension](chrome.md) for chatting with agents and sharing tabs in the side panel ([Web Store publishing](chrome-web-store.md)).
 - [Threads](threads.md): what a thread shows, starting sessions, writing to them, guests, replies, what changed, sleep and pick-up.
 - [Tasks](tasks.md): your to-do list, and tasks that ship pull requests in order.
 - [Workspaces, worktrees and pull requests](workspaces.md): what's open on each branch and its pull request.
-- [Artifacts](artifacts.md) lists Docs, Dashboards, Apps, Canvases, Slides and Sheets.
+- [Artifacts](artifacts.md) lists Docs, Dashboards, Pages, Canvases, Slides, Sheets, Whiteboards and Design systems.
 - [Dashboards](pages.md) combine saved widgets, routines and connector queries.
 - [Docs](notes.md): documents you write, that agents comment on.
 - [Routines](routines.md): what agents do on a schedule.
@@ -26,7 +27,7 @@ New here? Start with [Install and run](install.md), then [Threads](threads.md).
 - [Antigravity](agents/antigravity.md)
 - [Grok](agents/grok.md)
 - [Bots](agents/bots.md): Grok Bot, Muse, and others that call agentbook.
-- [In the cloud](agents/cloud.md): Claude Agent, Devin, Codex Cloud and Claude Code cloud sessions.
+- [In the cloud](agents/cloud.md): Claude Agent, Devin, Pi Durable agents on Rivet, Codex Cloud and Claude Code cloud sessions.
 
 ## Running it
 

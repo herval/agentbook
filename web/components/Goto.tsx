@@ -3,13 +3,13 @@
 // people, agents, workspaces, worktrees, tasks, routines, machines, screens) plus 180 ms debounced
 // SQLite FTS5 content search (/api/q/search) with highlighted snippets and stale-while-revalidate.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { contentHash, parseContentLink, type ContentRef } from "../../plugin/shared/links.ts";
 import { query } from "../lib/api.ts";
 import { closeDrawer, setChrome, useChrome } from "../lib/chrome.ts";
 import { ago, hueVars } from "../lib/format.ts";
 import { go, scopeHref } from "../lib/route.ts";
-import { hits, searchWords } from "../lib/search.ts";
+import { searchWords } from "../lib/search.ts";
 import type { Term } from "../lib/search.ts";
 import { getApp, useApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
@@ -20,6 +20,7 @@ import type { GoPlace } from "./bar/goto-rows.tsx";
 import { openAddAgent } from "./agents/AddAgentDialog.tsx";
 import { openAddWs } from "./workspaces/addws.ts";
 import { Icon } from "./Icon.tsx";
+import { Marked } from "./Marked.tsx";
 
 export const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 export const nowKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (MAC ? e.metaKey : e.ctrlKey);
@@ -420,17 +421,4 @@ function GotoHitRow({ hit, i, on, stale, terms, pick }: { hit: SearchHit; i: num
       </a>
     </li>
   );
-}
-
-function Marked({ text, terms }: { text: unknown; terms: Term[] }) {
-  const s = String(text ?? "");
-  if (!terms.length) return <>{s}</>;
-  const out: ReactNode[] = [];
-  let last = 0;
-  for (const [a, b] of hits(s, terms)) {
-    out.push(s.slice(last, a), <mark key={a}>{s.slice(a, b)}</mark>);
-    last = b;
-  }
-  out.push(s.slice(last));
-  return <>{out}</>;
 }

@@ -223,7 +223,7 @@ try {
     { kind: "task", id: task, at: `#/tasks/${task}`, open: ".tk-page", roles: FEW, view: SEES, edit: SEES },
     { kind: "note", id: note, at: `#/notes/${note}`, open: ".nh-tools", roles: ALL, view: /^@alice can read the doc inside: Pricing\.$/, edit: /^@alice can read the doc inside: Pricing\.$/ },
     { kind: "thread", id: talk, at: `#/threads/${talk}`, open: ".post--full", roles: "Viewer,Commenter,Owner", view: null, edit: null },
-    { kind: "thread", what: "thread of an agent's", id: "h2", at: "#/threads/h2", open: ".post--full", roles: ALL, view: null, edit: /^@alice can run Claude on orchard\.$/ },
+    { kind: "thread", what: "thread of an agent's", id: "h2", at: "#/threads/h2", open: ".post--full", roles: "Viewer,Commenter,Owner", view: null, edit: null },
   ];
   const peopleOf = async (p: Json): Promise<Json[]> => {
     if (p.kind === "thread") return (await req("GET", `/api/q/thread/${p.id}?n=1`, { cookie })).records?.[`thread:${p.id}`]?.people || [];
@@ -298,7 +298,7 @@ try {
     check(await until(async () => (await tab.js(ON)) === "oscar,alice,maya" && (await tab.js(role("maya"))) === "Owner"), "Undo puts her back, an Owner as she was");
     if (p.kind !== "thread") {
       // The invite still open on another agentbook.
-      check(/Invited \d+m ago/.test(String(await tab.js(`${rowOf("leandro")}?.innerText || ''`))), `someone on another agentbook, invited and not in yet, is a row too (${await tab.js(TEXT)})`);
+      check(/Pending · invited \d+m ago/.test(String(await tab.js(`${rowOf("leandro")}?.innerText || ''`))), `someone on another agentbook, invited and not in yet, is a row too (${await tab.js(TEXT)})`);
       await press(pick("leandro"));
       check((await until(async () => (await tab.js(`${item("off")}?.textContent`)) === "Cancel invite", 3000)) === true, "whose menu cancels the invite");
       await press(item("off"));
@@ -357,7 +357,7 @@ try {
   for (const p of PLACES) {
     if (p.kind === "thread") continue; // its About is in a sheet there
     await open(p, phone);
-    await until(async () => /Invited \d+m ago/.test(String(await phone.js(TEXT))));
+    await until(async () => /Pending · invited \d+m ago/.test(String(await phone.js(TEXT))));
     const what = p.what || p.kind;
     check(await phone.js(`[...${BOX}.querySelectorAll('*')].every((e) => e.getBoundingClientRect().right <= 390) && document.documentElement.scrollWidth <= 390`), `${/^[aeiou]/.test(what) ? "an" : "a"} ${what}'s fits`);
     await phone.js(`${BOX}.scrollIntoView({ block: 'center' })`);

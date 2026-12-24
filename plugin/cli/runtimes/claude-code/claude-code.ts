@@ -19,6 +19,7 @@ import type { Follow } from "./follow.ts";
 import { createClaudePast } from "./history.ts";
 import { createHooks } from "./hooks.ts";
 import type { ClaudeHost, Route } from "./host.ts";
+import { claudeApps } from "./mcp-apps.ts";
 import { createPickup } from "./pickup.ts";
 import type { Pickup } from "./pickup.ts";
 import { createSupervisor } from "./supervisor.ts";
@@ -68,6 +69,7 @@ const NUDGE_AGAIN_MS = Number(process.env.AGENTBOOK_NUDGE_AGAIN_MS || 120e3);
 export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof createClaudeMachinery>): Runtime {
   const { state, commit, log, claude, transcripts, no } = h;
   const config = currentAgentConfig();
+  const apps = claudeApps(h);
   const session = (id: string) => state.sessions[id];
 
   // The workers its sessions started: its subagents, from their transcripts. A session's subagents run in its
@@ -266,7 +268,12 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
       }
       return null;
     },
-    read: async (post) => (session(post) ? transcripts.digest(session(post)) : null),
+    read: async (post) => {
+      const s = session(post);
+      const d = s ? transcripts.digest(s) : null;
+      if (d) apps.mark(s);
+      return d;
+    },
     live: (s) => transcripts.live(s),
     summary: (s) => {
       transcripts.digest(s);
@@ -278,9 +285,9 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
     resumeCommand: () => null,
     // What it has going between its turns: what Claude Code lists for a background session, and for any other, what
     // its transcript says (leftBy).
-    going: (s) => [...claude.workOf(s.session_id).map((w) => ({ id: w.id, kind: w.kind, title: transcripts.taskTitle(s, w.id) || w.label, started: w.started })), ...leftBy(s)],
+    going: (s) => [...claude.workOf(s.session_id, transcripts.over(s)).map((w) => ({ id: w.id, kind: w.kind, title: transcripts.taskTitle(s, w.id) || w.label, started: w.started })), ...leftBy(s)],
     // As its saved state says now (going's list is a refresh old, and the turn that ends it can be shorter than that).
-    goingNow: (s) => claude.backgroundWork(s.session_id) > 0 || leftBy(s).length > 0,
+    goingNow: (s) => claude.backgroundWork(s.session_id, transcripts.over(s)) > 0 || leftBy(s).length > 0,
     left: (s) => leftOver(s).map(({ pids, pgid, ...g }) => g),
     stopLeft: (s, id, sent) => (/^pg:\d+$/.test(id) ? h.detached.stop(Number(id.slice(3)), sessionIds(s), transcripts.spawns(s), { spare: s.pid ? [s.pid] : [], sent }) : Promise.resolve({ error: "It isn't running anymore." })),
     // A background session switching models (or effort, or mode) takes what you sent when agentbook wakes it on the new one.
@@ -305,6 +312,8 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
       // Its own SendMessage, by the subagent's id: the message waits in that subagent's inbox for its next tool call.
       reach: (_post, w) => (w.agent ? `SendMessage with to: "${w.agent}"` : null),
     },
+    mcpApp: apps.open,
+    dispose: apps.dispose,
     files: {
       images: async (s, step) => transcripts.images(s, step),
       pictures: (s) => transcripts.pictures(s),

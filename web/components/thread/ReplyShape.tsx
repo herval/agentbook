@@ -52,8 +52,8 @@ function useMsgs(s: Thread): Message[] | null {
 }
 // A reply's turn, as a span of time: from the message before it that started or ended one (yours, or its agent's
 // reply with a shape) to a little after it (its Changes line lands as the turn ends), and never past the next such.
-function turnOf(s: Thread, m: Message, list: Message[] | null): { from: string; to: string } | null {
-  if (!list || !m.at) return null;
+function turnOf(s: Thread, m: Message | null | undefined, list: Message[] | null): { from: string; to: string } | null {
+  if (!list || !m?.at) return null;
   const i = list.findIndex((x) => x.id === m.id);
   const before = i < 0 ? list.filter((x) => x.at < m.at) : list.slice(0, i);
   const prev = before.findLast((x) => x.from === "human" || hasShape(x));
@@ -160,7 +160,7 @@ function Tick({ t }: { t: TaskRow }) {
 // (on the thread's latest reply). When the reply has more than one decision (several to-dos, or a to-do alongside
 // drafts, cards, slots or picture options), clicking only picks and the reply's confirmation bar sends every pick in
 // one message.
-function YoursBlock({ cx, yours, footer }: { cx: ReplyCx; yours: TaskRow[]; footer?: ReactNode }) {
+export function YoursBlock({ cx, yours, footer }: { cx: ReplyCx; yours: TaskRow[]; footer?: ReactNode }) {
   const { s, m, act } = cx;
   const chosen = useReplyPicks(m.id).todos;
   if (!yours.length) return null;
@@ -207,7 +207,7 @@ function YoursBlock({ cx, yours, footer }: { cx: ReplyCx; yours: TaskRow[]; foot
 // didn't check as one grey line that opens to the rows. What passed isn't shown, though an older plugin still sends
 // it: green ✓ pills were noise, and a Didn't check box hid what was in it. A row with a `do` (what to send to have it
 // check that) gets a button, on the thread's latest reply.
-function ChecksBlock({ cx, checks }: { cx: ReplyCx; checks: ShapeCheck[] }) {
+export function ChecksBlock({ cx, checks }: { cx: ReplyCx; checks: ShapeCheck[] }) {
   const failed = checks.filter((c) => c.status === "failed");
   const un = checks.filter((c) => c.status === "not_checked");
   if (!failed.length && !un.length) return null;
@@ -259,7 +259,7 @@ function ChecksBlock({ cx, checks }: { cx: ReplyCx; checks: ShapeCheck[] }) {
 }
 
 // The path the turn took (ab_path): its stages, the dead ends branching off with why, and the minutes each took.
-function PathBlock({ path }: { path: TurnShape["path"] }) {
+export function PathBlock({ path }: { path: TurnShape["path"] }) {
   const st = path.stages;
   const total = st.reduce((n, x) => n + (x.minutes || 0), 0);
   const dead = st.filter((x) => x.dead).reduce((n, x) => n + (x.minutes || 0), 0);
@@ -313,7 +313,7 @@ function PathBlock({ path }: { path: TurnShape["path"] }) {
 
 // What it read for you, the passages that matter (ab_highlight with a source): each with its words marked, where it
 // is, and a note on why.
-function ExcerptsBlock({ ex }: { ex: TurnShape["excerpts"] }) {
+export function ExcerptsBlock({ ex }: { ex: TurnShape["excerpts"] }) {
   const passage = (it: (typeof ex.items)[number]) => {
     const at = it.mark ? it.text.indexOf(it.mark) : -1;
     if (!it.mark) return <mark className="rs-mark">{it.text}</mark>;
@@ -385,6 +385,22 @@ const markClass = (id: string) => `rs-m-${String(id).replace(/[^\w-]/g, "_")}`;
 
 /* ---------- the reply ---------- */
 
+// What a reply's parts are drawn from, under it (ShapedBody) and in the chat (views/feed/ChatShape.tsx): its shape, what
+// its buttons need to know (`cx`), what you've picked of it (`plan`), the to-dos its turn left you and when that was.
+export function useShape({ m, s, act, replies = null }: { m: Message | null | undefined; s: Thread; act: boolean; replies?: string[] | null }) {
+  const sh: TurnShape = { ...m?.shape, replies: replies || [] };
+  const acted = useReply((st) => st.acted);
+  const opened = useReply((st) => st.open);
+  const picks = useReplyPicks(m?.id || "");
+  const todos = useApp((st) => st.data?.todos || NO_TODOS);
+  const t = turnOf(s, m, useMsgs(s));
+  const yours = t ? todos.filter((x) => x.from === s.id && !x.removed && within(x.at, t)) : [];
+  const gone = (key: string) => acted.has(`${m?.id}:${key}`);
+  const plan = planReplyChoices(sh, yours, picks, { act, gone, fmtTime: whenText });
+  const cx: ReplyCx = { s, m: m as Message, act, batch: plan.batch, gone, open: (key) => opened.has(key) };
+  return { sh, cx, plan, yours, t };
+}
+
 // A reply's verdict: its chip and its line, and Dismiss while that's what has the thread on Needs you (`at`: the
 // reply's).
 function VerdictLine({ v, s, at }: { v: NonNullable<TurnShape["verdict"]>; s: Thread; at: string }) {
@@ -424,19 +440,9 @@ export function verdictPin(msgs: Message[], s: Thread): { pin: ReactNode; pinOf:
 // On a card (`card`) its text isn't folded in it: the card's conversation folds as a whole, to its newest (Fold).
 // `pics`: the pictures its agent sent in its turn (msg-pics.ts), under its words, first of what its turn made.
 export function ShapedBody({ m, s, text, runs, act, replies = null, card = false, pics = null }: { m: Message; s: Thread; text: string; runs: MdRun | null; act: boolean; replies?: string[] | null; card?: boolean; pics?: ReactNode }) {
-  const sh: TurnShape = { ...m.shape, replies: replies || [] };
+  const { sh, cx, plan, yours, t } = useShape({ m, s, act, replies });
   const v = sh.verdict;
   const open = useMsgOpen(m.id);
-  const acted = useReply((st) => st.acted);
-  const opened = useReply((st) => st.open);
-  const picks = useReplyPicks(m.id);
-  const todos = useApp((st) => st.data?.todos || NO_TODOS);
-  const msgs = useMsgs(s);
-  const t = turnOf(s, m, msgs);
-  const yours = t ? todos.filter((x) => x.from === s.id && !x.removed && within(x.at, t)) : [];
-  const gone = (key: string) => acted.has(`${m.id}:${key}`);
-  const plan = planReplyChoices(sh, yours, picks, { act, gone, fmtTime: whenText });
-  const cx: ReplyCx = { s, m, act, batch: plan.batch, gone, open: (key) => opened.has(key) };
   const marks = sh.marks?.length ? sh.marks : null;
   const mc = marks ? markClass(m.id) : "";
   const marksKey = marks ? JSON.stringify(marks) : "";

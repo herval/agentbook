@@ -1,4 +1,4 @@
-// A thread's page's side column: About this thread (its agent, its pull requests, its project and branch, when it
+// A thread's side column: Thread details (agent, pull requests, project and branch, when the thread
 // started, its model, the thread it was started from, its machine, how it runs and hears you, the people you put on
 // it) with its buttons (a terminal in its folder, its cloud's, Copy the resume command, Link a pull request); the
 // details its page hands it (`details`: its results, where its time went, its steps, its files and tasks); the threads it started;
@@ -24,7 +24,7 @@ import { useStartedFrom } from "../post/util.tsx";
 import { ThreadRows } from "../ThreadRow.tsx";
 import { useWorld, wipHref, wipOfPost } from "../worktrees/wips.ts";
 import { applyCloud, OffButton, teleport } from "./Actions.tsx";
-import { modesOf, modeWaits, ranOn, switchesHere, switchTo } from "./Switch.tsx";
+import { modesOf, modeWaits, ranOn, switchesHere, switchTo } from "./switches.ts";
 import { PR_CHIP, openPrLink, prReady, prsOf, subPrsOf } from "./Results.tsx";
 import { loopAct, useLoopBusy } from "../post/Loops.tsx";
 import { SubsCard, useSubs } from "./Subs.tsx";
@@ -324,7 +324,7 @@ function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
   const owner = postOwner(s);
   return (
     <section className="card rail-card">
-      <h3 className="rail-h">About this thread</h3>
+      <h3 className="rail-h">Thread details</h3>
       <dl className="kv">
         {brief ? (
           <>
@@ -617,7 +617,7 @@ function ThreadRoutinesCard({ s, brief = false }: { s: Thread; brief?: boolean }
           ))}
         </ul>
       ) : (
-        <p className="muted">Nothing writes to it on a schedule.</p>
+        <p className="muted">No routines yet.</p>
       )}
       {!brief && (
         <div className="side-acts">

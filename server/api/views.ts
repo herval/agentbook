@@ -15,12 +15,13 @@ import { roleOf, threadRoleOf } from "../../plugin/shared/roles.ts";
 import type { Role } from "../../plugin/shared/roles.ts";
 import { groupRole } from "../../plugin/shared/groups.ts";
 import { taskRole } from "../core/may.ts";
-import { waitsSigned } from "./thread-roles.ts";
 import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import { taskMoved } from "../../plugin/shared/task-changes.ts";
 import { routinesOfPage } from "../../plugin/shared/routines.ts";
 import { bookOf } from "../../plugin/shared/presets.ts";
-import { sessionDetail } from "../../plugin/shared/store.ts";
+import { WAKE_SHOWN_MS } from "../../plugin/shared/reducers/launches.ts";
+import { isRun } from "../../plugin/shared/routine-feed.ts";
+import { liveNow, sessionDetail } from "../../plugin/shared/store.ts";
 import { COMMANDS } from "../../plugin/shared/protocol.ts";
 import { ACCOUNT, PREVIEW_URL } from "../config.ts";
 import type { FeedQ, LiveLine, PageData, TheirCard, Thread, ThreadCard, ThreadSnapshot, Through } from "../../plugin/shared/api.ts";
@@ -28,14 +29,14 @@ import type { User } from "../accounts.ts";
 import type { Device, QueuedCommand } from "../relay.ts";
 import type { StartArgs } from "../storage/relay.ts";
 import type { PageSeen } from "../policy.ts";
-import type { CodeRun, Iso, NewsItem, Page, Question, Task, VerdictKind } from "../../plugin/shared/types.ts";
+import type { CodeRun, Iso, Launch, NewsItem, Page, Question, RoutineRef, Task, VerdictKind } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
 import type { Req, Viewer } from "../core/http.ts";
-import { firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, viewerName, agentOfPost } from "../core/refs.ts";
+import { firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, quietThread, runOf, viewerName, agentOfPost } from "../core/refs.ts";
 import { agentOnFeed, followsPerson, liveAccount, rolesOn, seesPost, seesWork, sharedOf, sharesOf, threadPeopleRows, throughOf, knowsAgent, agentPeopleRows, seesAgent } from "../core/follows.ts";
 import { signingOf } from "../core/commands.ts";
 import { spokeAsking } from "../core/machines.ts";
-import { cloud, connectors, dashboards, images, imagesOf, live } from "../core/services.ts";
+import { cloud, connectors, dashboards, images, imagesOf, live, pushLive } from "../core/services.ts";
 import { ghFor, workspaceView } from "./prs.ts";
 import { titleOf } from "./cli.ts";
 import { cookieToken } from "./people.ts";
@@ -98,6 +99,8 @@ type ThreadRow = MachineQ["sessions"][number] & {
   waiting?: ReturnType<typeof heldRow>[];
   group?: string | null;
   guest_of?: string;
+  // The topmost thread it's under, where a subthread of that one made it (topsOf).
+  under?: string;
   pinned?: boolean;
   pinned_at?: Iso | null;
   // The people put on it (yours, and one you're an Owner of): threadPeopleRows. And your role on someone else's.
@@ -105,11 +108,13 @@ type ThreadRow = MachineQ["sessions"][number] & {
   role?: Role;
   // Who else sees it through what it's in (yours only): throughOf.
   through?: Through[];
+  // A run of a routine: whether the routine's runs post to the feed (yours only).
+  runs_post?: boolean;
   // A thread's row is no talk (talkRecord's rows are), so it has none of a talk's agents.
   talk?: false;
 };
 // A start's row: one its machine has, or one it hasn't taken yet or refused; with whose guest it is.
-type LaunchRow = ((MachineQ["launches"][number] & { machine?: string }) | HeldStart) & { guest_of?: string };
+type LaunchRow = ((MachineQ["launches"][number] & { machine?: string }) | HeldStart) & { guest_of?: string; under?: string };
 // A start its machine hasn't taken yet (`waiting`: for that machine, while it's off; `cid`: its command), or one it
 // refused once it took it (`error`, and never its agent's name).
 interface HeldStart {
@@ -125,6 +130,8 @@ interface HeldStart {
   waiting?: string | null;
   cid?: string;
   named?: boolean;
+  // The routine it's a run of.
+  routine?: RoutineRef | null;
 }
 // A page's row (policy.ts's pageFor), with a dashboard's card, which picture an artifact's card has (app-pictures.ts),
 // and whether it's on their feed.
@@ -186,11 +193,13 @@ export interface View {
   machines_gone?: string[];
   prefs?: PageData["prefs"];
   online?: PageData["online"];
+  shared?: PageData["shared"];
+  asked?: PageData["asked"];
   presets?: PageData["presets"];
 }
 // What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, their
 // sidebar, the cards their feeds show (by person, then by the thread each is of), and the messages each search found.
-interface PushMemo {
+export interface PushMemo {
   who?: Map<string, User | null>;
   views?: Map<string, View>;
   sides?: Map<string, Side>;
@@ -305,6 +314,60 @@ export function addedFor(req: Viewer): BellLine[] {
 const heldRow = (c: QueuedCommand) => ({ cid: c.cid, kind: c.kind, at: c.at, text: typeof c.args.text === "string" ? c.args.text || null : null });
 const heldOf = (D: Device) => relay.waiting(D).filter((c) => !COMMANDS[c.kind]?.kept);
 
+// The runs of routines that don't post to the feed (routine-feed.ts), by id, each with its subthreads: off the feed of
+// whoever sees them, unless one of them needs its person (theirs alone), has their words in it, or is pinned by the
+// viewer. And a run still starting, unless it couldn't start.
+function quietIn(v: View): Set<string> {
+  const off = new Set<string>();
+  if (!Object.values(state.routines).some((r) => r.feed === false) && ![...relay.devices.values()].some((D) => Object.values(D.store.state.agents).some((a) => a.feed_off))) return off;
+  const rows = new Map(v.sessions.map((s) => [s.id, s]));
+  const refs = new Map(v.sessions.map((s) => [s.id, postRef(s.id)]));
+  const quiet = new Set(v.sessions.filter((s) => quietThread(refs.get(s.id)?.D, refs.get(s.id)?.s)).map((s) => s.id));
+  // The run each thread is, or is under.
+  const runOf = (s: ThreadRow): string | null => {
+    const met = new Set<string>();
+    for (let x: ThreadRow | undefined = s; x && !met.has(x.id); x = rows.get(x.started_from || x.guest_of || "")) {
+      if (quiet.has(x.id)) return x.id;
+      met.add(x.id);
+    }
+    return null;
+  };
+  const shown = new Set<string>();
+  const under = new Map<string, string>();
+  for (const s of v.sessions) {
+    const run = runOf(s);
+    if (!run) continue;
+    under.set(s.id, run);
+    if (s.pinned || refs.get(s.id)?.s.wrote || (s.effective === "needs" && s.mine !== false)) shown.add(run);
+  }
+  for (const [id, run] of under) if (!shown.has(run)) off.add(id);
+  for (const l of v.launches) if (!l.error && isRun(l as Launch) && state.routines[l.routine.id]?.feed === false) off.add(l.id);
+  return off;
+}
+
+// Subthreads are one level: what a subthread starts (a side thread, a task, a guest) is a subthread of the thread that one
+// is under. Each made further down says that topmost thread (`under`), as the viewer sees them, and so does a start on its
+// way. What it was started from (`started_from`) or is a guest in stays as it was: that's whose conversation it goes on
+// from, and who it talks to. None for threads under each other, nor above a thread of a person's own (a talk).
+function topsOf(v: View) {
+  const rows = new Map(v.sessions.map((s) => [s.id, s]));
+  const over = (x: { started_from?: string | null; side_of?: string | null; guest_of?: string | null }) => rows.get(x.started_from || x.side_of || x.guest_of || "");
+  for (const s of [...v.sessions, ...v.launches]) {
+    const near = over(s);
+    let top = near;
+    const met = new Set([s.id]);
+    for (let up = near; up; up = over(up)) {
+      if (met.has(up.id)) {
+        top = near;
+        break;
+      }
+      met.add(up.id);
+      top = up;
+    }
+    if (top && top !== near) s.under = top.id;
+  }
+}
+
 // The page as one person sees it: every machine's part they may see, and their own pins, workspaces and tasks.
 export function viewForReq(req: Viewer): View {
   const v: View = { seq: 0, agents: [], sessions: [], questions: [], launches: [], folders: [], cloning: [], live: {}, pages: [], machines: [] };
@@ -327,7 +390,7 @@ export function viewForReq(req: Viewer): View {
     v.launches.push(...q.launches.map((l) => ({ ...l, machine: D.name })));
     // Starts its machine hasn't taken yet: waiting for it while it's off, starting while it's on. One it took is its
     // launch there (above while it's new, then its thread), even while its answer hasn't come back.
-    for (const c of held) if (isStart(c) && !D.store.state.launches[c.args.lid] && !q.launches.some((l) => l.id === c.args.lid)) v.launches.push({ id: c.args.lid, agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: null, machine: D.name, waiting: online ? null : D.name, cid: c.cid });
+    for (const c of held) if (isStart(c) && !D.store.state.launches[c.args.lid] && !q.launches.some((l) => l.id === c.args.lid)) v.launches.push({ id: c.args.lid, agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: null, machine: D.name, waiting: online ? null : D.name, cid: c.cid, ...(c.args.routine ? { routine: c.args.routine as RoutineRef } : {}) });
     // Starts it refused once it took them (its gate, a folder it couldn't use): said, until archived.
     if (mine) for (const c of relay.failedStarts(D)) if (!q.launches.some((l) => l.id === relay.idOf(D, c.args.lid))) v.launches.push({ id: relay.idOf(D, c.args.lid), agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: c.result.error, machine: D.name, named: false });
     for (const [k, l] of Object.entries(seen.live || {})) v.live[relay.idOf(D, k)] = l;
@@ -410,6 +473,7 @@ export function viewForReq(req: Viewer): View {
   for (const p of v.pages) if (p.kind === "dashboard") p.face = dashboards.face(state.pages[p.id]);
   const pins = req.user ? accounts.pins(req.user.id) : new Map();
   for (const s of v.sessions) Object.assign(s, { pinned: pins.has(s.id), pinned_at: pins.get(s.id) || null });
+  for (const s of v.sessions) if (s.mine !== false && (s.routine || s.cron)) Object.assign(s, runOf(postRef(s.id)));
   // The people you put on a thread of yours, on its row too: its card's + menu ticks them. And on an agent of yours.
   for (const s of v.sessions) if (state.thread_people?.[s.id]) s.mine !== false ? (s.people = threadPeopleRows(s.id)) : Object.assign(s, rolesOn(req, s.id));
   for (const a of v.agents) if (a.mine && state.agent_people?.[a.id]) a.people = agentPeopleRows(a.id);
@@ -433,6 +497,7 @@ export function viewForReq(req: Viewer): View {
     const s = id ? v.sessions.find((x) => x.id === id) : v.launches.find((l) => l.id === g.launch);
     if (s && (!id || (s as ThreadRow).mine !== false || seenHosts.has(g.host))) s.guest_of = g.host;
   }
+  topsOf(v);
   // The page each thread is on, when it's one they see.
   const onPage = threadPages();
   const shown = new Set(v.pages.map((p) => p.id));
@@ -463,6 +528,7 @@ export function viewForReq(req: Viewer): View {
   const inMine = (id: string) => !!uid && sharesOf(uid, id).some((x) => x.kind !== "thread");
   for (const s of v.sessions) if (!(s.mine !== false || (s.agent ? agentOn(s.agent, s.owner) : followed(s.owner)) || followedPages.has(s.page) || inMine(s.id))) offFeed.add(s.id);
   for (const t of v.talks) if (!(t.mine || followed(t.owner) || inMine(t.id))) offFeed.add(t.id);
+  for (const id of quietIn(v)) offFeed.add(id);
   Object.defineProperty(v, "offFeed", { value: offFeed });
   // The bell's notifications (addedFor), and the lines they took off it.
   v.added = agent === undefined ? addedFor(req) : [];
@@ -643,9 +709,32 @@ export function sideOnce(req: Viewer, ctx: PushMemo = {}): Side {
 // Contacts' things from other agentbooks that reach a person's feed (./people-things.ts): kept out of the view, which
 // agents read.
 export const theirFeeds: ((req: Viewer) => TheirCard[])[] = [];
-// The feed as a request's person sees it (feed.ts), and what each thing on it shows: a thread's card, with the
-// questions it has open; a thread still starting; a page; a contact's from elsewhere. `live(id)`: what a thread is
-// doing this moment.
+// A thread's card, with the questions it has open: once per push for each person, however many of their pages show it (by
+// the view's own thread, which their pages' feeds share).
+function cardsIn(req: Viewer, v: View, ctx: PushMemo) {
+  const ws = workspacesOf(v);
+  const card = (s: Thread): ThreadCard => ({ ...guestsCard(req, s), workspaces: ws.of(s), names: namesIn(namesNear(v.sessions, s), [s.text, ...(s.updates || []).map((u) => u.text), ...(s.last_messages || []).map((m) => m.text)]), runs: cardRuns(req, s) });
+  const open = new Map<string, Question[]>();
+  for (const q of v.questions) if (!q.answered) open.set(q.post, [...(open.get(q.post) || []), q]);
+  const cards = (ctx.cards ||= new Map()).get(req.user.id) || ctx.cards.set(req.user.id, new WeakMap()).get(req.user.id);
+  return (x: View["sessions"][number] | NonNullable<View["talks"]>[number]): ThreadCard => {
+    if (cards.has(x)) return cards.get(x);
+    // A thread of a person's own is its card already; what it asks is its guests'.
+    const r = x.talk ? { ...x, questions: (x.guests || []).filter((g) => !g.removed).flatMap((g) => open.get(g.id) || []) } : { ...card(x), questions: open.get(x.id) || [] };
+    cards.set(x, r);
+    return r;
+  };
+}
+// The thread behind a feed post, which the box under the post writes to: the one that posted it, when it's theirs.
+const behindPost = (v: View, p: PostRow) => (p.mine && p.replies && p.poster.thread && v.sessions.find((s) => s.id === p.poster.thread && s.mine !== false)) || null;
+export function threadBehind(req: Viewer, p: PostRow, ctx: PushMemo = {}): ThreadCard | null {
+  const v = viewOnce(req, ctx);
+  const s = behindPost(v, p);
+  return s && cardsIn(req, v, ctx)(s);
+}
+// The feed as a request's person sees it (feed.ts), and what each thing on it shows: a thread's card; a thread still
+// starting; a page; a contact's from elsewhere. `behind(key)`: the card's key of the thread behind a post on it, which
+// may be no card of this feed itself (it's archived, or filtered out). `live(id)`: what a thread is doing this moment.
 export function feedSeen(req: Viewer, params: ReturnType<typeof feedParams>, ctx: PushMemo = {}) {
   const v = viewOnce(req, ctx);
   const words = searchWords(params.q).slice(0, 10);
@@ -654,24 +743,19 @@ export function feedSeen(req: Viewer, params: ReturnType<typeof feedParams>, ctx
   if (words.length && !searches.has(asked)) searches.set(asked, feedMessageHits(req, words) ?? searchMessages(words, messagesSeen(req)));
   const f = feedOf(v, params, { messages: words.length ? searches.get(asked) : null, theirs: params.feed || params.people ? theirFeeds.flatMap((fn) => fn(req)) : [] });
   const byKey = new Map(f.list.map((it) => [it.key, it]));
-  const ws = workspacesOf(v);
-  const card = (s: Thread): ThreadCard => ({ ...guestsCard(req, s), workspaces: ws.of(s), names: namesIn(namesNear(v.sessions, s), [s.text, ...(s.updates || []).map((u) => u.text), ...(s.last_messages || []).map((m) => m.text)]), runs: cardRuns(req, s) });
-  const open = new Map<string, Question[]>();
-  for (const q of v.questions) if (!q.answered) open.set(q.post, [...(open.get(q.post) || []), q]);
-  // A thread's card, once per push for each person, however many of their pages show it (by the view's own thread,
-  // which their pages' feeds share).
-  const cards = (ctx.cards ||= new Map()).get(req.user.id) || ctx.cards.set(req.user.id, new WeakMap()).get(req.user.id);
+  const card = cardsIn(req, v, ctx);
   const record = (k: string): FeedQ["records"][string] | null => {
     const it = byKey.get(k);
-    if (!it) return null;
-    if (it.kind !== "thread") return it.x;
-    if (cards.has(it.x)) return cards.get(it.x);
-    // A thread of a person's own is its card already; what it asks is its guests'.
-    const r = it.x.talk ? { ...it.x, questions: (it.x.guests || []).filter((g) => !g.removed).flatMap((g) => open.get(g.id) || []) } : { ...card(it.x), questions: open.get(it.x.id) || [] };
-    cards.set(it.x, r);
-    return r;
+    if (it) return it.kind === "thread" ? card(it.x) : it.x;
+    const s = k.startsWith("thread:") && v.sessions.find((x) => x.id === k.slice(7));
+    return s ? card(s) : null;
   };
-  return { ...f, record, live: (id: string) => v.live[id] ?? null };
+  const behind = (k: string): string | null => {
+    const it = byKey.get(k);
+    const s = it?.kind === "fpost" && behindPost(v, it.x as PostRow);
+    return s ? `thread:${s.id}` : null;
+  };
+  return { ...f, record, behind, live: (id: string) => v.live[id] ?? null };
 }
 // What a machine's change was about, for the pages watching it: a thread (with its work, as its machine sent it), or,
 // when it doesn't say, everything of the machine.
@@ -688,6 +772,8 @@ export function liveHeard(D: Device, op, info) {
   if (op.t === "post.steps") live.mark({ thread, steps: op });
   else if (op.t === "post.changes") live.mark({ thread, changes: op.scope });
   else live.mark({ thread });
+  // A thread woken with what you sent shows as working until its turn starts. When nothing more is heard, it stops then.
+  if (op.t === "launch.add" && op.resume) setTimeout(() => (live.mark({ thread }), pushLive({ all: false })), WAKE_SHOWN_MS + 100).unref();
 }
 // More of a thread's page from parts that keep their own (./people-comments.ts: what people elsewhere wrote on it),
 // and more of every row of the view (a thread that needs you for what they wrote).
@@ -710,13 +796,13 @@ export function threadDetail(req: Viewer, id: string) {
   const follow = mine ? {} : { named: seesAgent(req, agentOfPost(p)) };
   // What its agent set running on its own: what runs on its machine, with its command line, so its owner's only.
   const left = mine && relay.online(p.D) && info.left?.length ? { left: info.left } : {};
-  const d = detailFor({ ...s, rt: info.rt || null, loops: info.loops || undefined, workers: (relay.online(p.D) && info.workers) || undefined, live: s.state !== "done" ? info.live || null : null, runs: runsSeen(p.D, s.runs, relay.online(p.D) ? info.runs : null), ...(pickup ? { pickup } : {}), ...left }, mine, ownerName(p.D), seesWork(req, p), follow);
+  const d = detailFor({ ...s, rt: info.rt || null, loops: info.loops || undefined, workers: (relay.online(p.D) && info.workers) || undefined, live: liveNow(s, info.live, s.waking), runs: runsSeen(p.D, s.runs, relay.online(p.D) ? info.runs : null), ...(pickup ? { pickup } : {}), ...left }, mine, ownerName(p.D), seesWork(req, p), follow);
   const onPage = threadPages()[p.id];
   // Whether its person pinned it (pins are each person's own), as its row in the feed has it, so its Pin button says so.
   const pinnedAt = req.user ? accounts.pins(req.user.id).get(p.id) || null : null;
   const names = namesFor(req, [d]);
   if (names) d.title = titleNamed(d.title, ...names);
-  const detail = { ...withGuests(req, p, relay.qualify(p.D, d)), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { people: threadPeopleRows(p.id), through: throughOf(req.user?.id || ownerOf(p.D)?.id, [p.id]).get(p.id), waits_signed: waitsSigned(p) } : rolesOn(req, p.id)), ...moreOf(req, p.id) };
+  const detail = { ...withGuests(req, p, relay.qualify(p.D, d)), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { ...runOf(p), people: threadPeopleRows(p.id), through: throughOf(req.user?.id || ownerOf(p.D)?.id, [p.id]).get(p.id) } : rolesOn(req, p.id)), ...moreOf(req, p.id) };
   return { p, mine, detail };
 }
 // The code blocks of a thread's messages that were run (post.run), each as its latest run went: as its machine kept
@@ -772,18 +858,27 @@ export function threadSeen(req: Viewer, id: string): ThreadSnapshot | null {
   if (unread) Object.assign(record, unread);
   return { record, messages: messages || [], live: now ?? null, runs: runs || null, work: seesWork(req, t.p) };
 }
+// Whether a person may see a thread's work (threadSeen's `work`), without making the thread.
+export function workSeen(req: Viewer, id: string): boolean {
+  const p = postRef(id);
+  return !!p && seesPost(req, p) && seesWork(req, p);
+}
 // What a thread's page shows around it, from the threads its person may see: every thread named around it (names.ts),
 // the workspaces it's in, its agent's other latest threads, the thread it was started from and the ones it started
-// (a Claude Desktop session that started another), as rows. Those it started with their pull requests too, which the
-// Workbench's About shows under its own.
+// (a Claude Desktop session that started another) or its subthreads did (topsOf), as rows. Those with their pull
+// requests too, which the Workbench's About shows under its own. For a subthread, its parent and the others under that, where they're archived
+// (`beside`): its page has their tabs, and the chrome has no row of those.
 export function aroundThread(req: Viewer, record) {
   const v = viewForReq(req);
   const ws = workspacesOf(v);
   const self = v.sessions.find((s) => s.id === record.id) || record;
   const others = record.agent == null ? [] : v.sessions.filter((s) => s.agent === record.agent && s.id !== record.id).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.pinned_at || "").localeCompare(a.pinned_at || "") || b.started.localeCompare(a.started)).slice(0, 5);
   const from = self.started_from ? v.sessions.find((s) => s.id === self.started_from) : null;
-  const started = v.sessions.filter((s) => s.started_from === record.id).sort((a, b) => (a.started || "").localeCompare(b.started || ""));
-  return { names: Object.fromEntries(namesNear(v.sessions, self)), workspaces: ws.of(self), others: others.map((s) => rowOf(s, ws)), from: from ? rowOf(from, ws) : null, started: started.map((s) => ({ ...rowOf(s, ws), ...(s.prs ? { prs: s.prs } : {}), ...(s.side_at ? { reply: sideReply(s) } : {}) })) };
+  const started = v.sessions.filter((s) => (s.under || s.started_from) === record.id).sort((a, b) => (a.started || "").localeCompare(b.started || ""));
+  const overOf = (s) => s.under || s.started_from || (typeof s.guest_of === "string" ? s.guest_of : null);
+  const up = overOf(self);
+  const beside = up ? v.sessions.filter((s) => s.archived && (s.id === up || overOf(s) === up)) : [];
+  return { names: Object.fromEntries(namesNear(v.sessions, self)), workspaces: ws.of(self), others: others.map((s) => rowOf(s, ws)), from: from ? rowOf(from, ws) : null, started: started.map((s) => ({ ...rowOf(s, ws), ...(s.prs ? { prs: s.prs } : {}), ...(s.side_at ? { reply: sideReply(s) } : {}) })), ...(beside.length ? { beside: beside.map((s) => rowOf(s, ws)) } : {}) };
 }
 // A side thread's latest reply, for the thread it was sent from: what it shows under what you
 // sent, and what Bring back sends that thread. Null until it has said something.

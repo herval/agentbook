@@ -1,6 +1,6 @@
 // Following Claude Code's sessions as they work: their transcripts read once a second (skills, the slash commands
-// you sent and what they printed, where they work, an Esc that ended a turn), and what you send one mid-turn handed
-// to it at its next step.
+// you sent and what they printed, where they work, an Esc that ended a turn), and several times a second for the steps of
+// those at work, and what you send one mid-turn handed to it at its next step.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -114,6 +114,17 @@ export function createFollow(h: ClaudeHost, cc: Pick<Supervisor, "commanded">) {
     if (Object.keys(where).length) commit({ t: "session.where", post: s.id, ...where });
   }
 
+  // The transcripts of the sessions at work, read often, for their steps to go up as they happen.
+  const STEPS_MS = 200;
+  const moved = new Set<string>(); // what changed since the look below, which does the rest
+  setInterval(() => {
+    if (!started()) return;
+    for (const key of transcripts.poll(Object.values(state.sessions).filter((s) => mine(s) && turnGoing(s) && s.state !== "done" && !s.asleep))) {
+      moved.add(key);
+      work.touch(key);
+    }
+  }, STEPS_MS).unref();
+
   // Follow running sessions' transcripts once a second.
   setInterval(() => {
     if (!started()) return;
@@ -121,7 +132,8 @@ export function createFollow(h: ClaudeHost, cc: Pick<Supervisor, "commanded">) {
     // One that ended or fell asleep stops writing its transcript: follow it a few minutes more.
     const quiet = (s) => (s.state === "done" ? s.ended : s.slept);
     const following = Object.values(state.sessions).filter((s) => mine(s) && ((s.state !== "done" && !s.asleep) || Date.parse(quiet(s)) > recent));
-    const changed = transcripts.poll(following);
+    const changed = [...new Set([...moved, ...transcripts.poll(following)])].filter((key) => state.sessions[key]);
+    moved.clear();
     for (const key of new Set([...changed, ...unsaved])) saveSnapshot(state.sessions[key]);
     for (const key of changed) saveSkills(state.sessions[key]);
     for (const key of changed) saveMcps(state.sessions[key]);

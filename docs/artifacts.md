@@ -6,21 +6,22 @@ Everything kept in agentbook that's made to be read, used or looked at is an **a
 |-|-|
 | **Doc** | A document you write, a block at a time, that agents comment on and suggest edits in ([Docs](notes.md)) |
 | **Dashboard** | A [grid of widgets](pages.md) with saved values, notes, Tasks and queries, or a custom layout with named datasets |
-| **App** | HTML of its own, in a frame with no network: an explainer, a tool, a game, a report |
+| **Page** | HTML of its own, in a frame with no network: an explainer, a tool, a game, a report |
 | **Canvas** | Screens laid out side by side, to pan, zoom and open one at a time: a redesign, a flow, directions to choose from |
 | **Slides** | A deck to page through, present and edit, one slide at a time |
 | **Sheet** | A workbook of tabs, its cells in a grid: numbers, dates, checkboxes, dropdowns, formulas |
 | **Whiteboard** | Shapes, text, sections, tables, pictures, pen lines and sticky notes on a page without edges, joined by arrows |
+| **Design system** | A brand's colors, type, sizes, components, fonts and pictures, which your agents follow in what they make |
 
 The pills on top narrow the list to one type, and **Show** to yours, the ones shared with you, the ones waiting on you, the ones with open comments, the ones copied from Claude or ChatGPT, or the archived ones. Both are in the address (`#/artifacts?type=doc&show=archived`), so a link opens the same list. With eight or more, a box finds one by its words.
 
-Each app, canvas, deck, sheet and whiteboard shows a **picture** of what it opens on, and slides their first slide, in your light or dark theme. A machine of yours takes it with its own Chrome, with no window, about 15 seconds after the last change. The ones with none yet are taken one at a time when you open Artifacts, and each shows up as it's done. The pictures are for you alone, since an app can show each person something different: whoever you share one with sees its emoji. It's the emoji too while no machine of yours with Chrome is on, and for one with nothing on its first screen.
+Each page, canvas, deck, sheet, whiteboard and design system shows a **picture** of what it opens on, and slides their first slide, in your light or dark theme. A machine of yours takes it with its own Chrome, with no window, about 15 seconds after the last change. The ones with none yet are taken one at a time when you open Artifacts, and each shows up as it's done. The pictures are for you alone, since a page can show each person something different: whoever you share one with sees its emoji. It's the emoji too while no machine of yours with Chrome is on, and for one with nothing on its first screen.
 
 **New** starts one: a doc by its title, the others by asking an agent. **Import** brings in one made elsewhere, yours alone until you share it:
 
 - **From a claude.ai link**: an agent of yours signed in to claude.ai reads it and hands it over, since claude.ai has nothing agentbook's server could ask. Web pages and Design canvases come whole, with their files and fonts. Docs come as docs you can write in, with their tabs, pictures, charts and comments (each comment under the name of whoever made it, marked as brought in). Dashboards come as dashboards, with their page, filters, files and the rows typed on them (more under Dashboards, below). Slides come as slides you can present and edit, with their pictures, fonts, speaker notes, steps and transitions; their comments don't come. Sheets come as sheets, with their tabs, header rows, dropdowns, checkboxes, people, formats and formulas; charts, pivot tables, merged cells and comments don't, and the answer says which a sheet had. Whiteboards come as whiteboards, with their pages, groups and stacking order (more under Whiteboards, below); their comments don't. It's a copy: what changes on claude.ai later doesn't reach it.
-- **From ChatGPT**: a list of the pages, sites and slides in your ChatGPT, to pick from, read through Codex on a machine of yours where it's signed in with ChatGPT. No agent and no model is asked, and agentbook only reads: nothing on ChatGPT changes. A **page** comes as a doc, with its callouts, tables, formulas, pictures, live figures as they were set, prompts (as questions with an Ask button), comments, what it tells the agent that keeps it (as the doc's instructions), and the pages inside it as docs inside. Paste a link to bring one that's shared with you. A **site** that's only built files comes as an app. One with a server of its own goes to an agent, which builds a copy where its code is and tells you what can't work here. A site whose code isn't on any of your machines can't come, since ChatGPT hands its code only to what may also change it. **Slides** come through PowerPoint, since agentbook can't read a deck there directly: download the deck as PowerPoint in ChatGPT, then choose the file on its row. Videos, sounds, PDFs and Office files stay on ChatGPT, with a link. Sheets and whiteboards don't come yet. The row says what didn't come.
-- **A .zip or an HTML file**, or **a folder**: no agent needed. What a build names from the root of its site (`/assets/app.js`) is found where it is. The .zip claude.ai gives for a Design canvas comes as a canvas.
+- **From ChatGPT**: a list of the pages, sites and slides in your ChatGPT, to pick from, read through Codex on a machine of yours where it's signed in with ChatGPT. No agent and no model is asked, and agentbook only reads: nothing on ChatGPT changes. A ChatGPT **page** comes as a doc, with its callouts, tables, formulas, pictures, live figures as they were set, prompts (as questions with an Ask button), comments, what it tells the agent that keeps it (as the doc's instructions), and the pages inside it as docs inside. Paste a link to bring one that's shared with you. A **site** that's only built files comes as a page. One with a server of its own goes to an agent, which builds a copy where its code is and tells you what can't work here. A site whose code isn't on any of your machines can't come, since ChatGPT hands its code only to what may also change it. **Slides** come through PowerPoint, since agentbook can't read a deck there directly: download the deck as PowerPoint in ChatGPT, then choose the file on its row. Videos, sounds, PDFs and Office files stay on ChatGPT, with a link. Sheets and whiteboards don't come yet. The row says what didn't come.
+- **A .zip or an HTML file**, or **a folder**: no agent needed. What a build names from the root of its site (`/assets/app.js`) is found where it is. The .zip claude.ai gives for a Design canvas comes as a canvas, and a design system's files as a design system.
 - **A PowerPoint file** (.pptx), wherever it was made: it comes as slides (more under Slides, below).
 - **An Excel file** (.xlsx, .xlsm) or a **CSV** (.csv, .tsv), one of Google's too: it comes as a sheet (more under Sheets, below).
 
@@ -28,7 +29,7 @@ A file or a folder dropped on the page comes in the same way.
 
 ## Full screen
 
-**Full screen**, at the end of an artifact's tabs (in a doc, among the buttons in its head), leaves only the artifact, under a small head with its name and the way out. Esc leaves it too, unless you're typing or clicked into an app last, which has the keyboard then. An app goes on as it was: nothing in it starts again. It fills the browser's window, not the screen: the browser's own full screen does the rest.
+**Full screen**, at the end of an artifact's tabs (in a doc, among the buttons in its head), leaves only the artifact, under a small head with its name and the way out. Esc leaves it too, unless you're typing or clicked into a page last, which has the keyboard then. A page goes on as it was: nothing in it starts again. It fills the browser's window, not the screen: the browser's own full screen does the rest.
 
 It's in the address (`?full=1`), so a link or a reload opens it that way, and it stays on as you go from one artifact to another. Its threads and comments are beside it as ever, so writing a comment, opening a thread or asking an agent about it leaves full screen.
 
@@ -38,7 +39,7 @@ On a phone, a canvas with more than two screens on a page opens as a list. Tap a
 
 Drag to pan, pinch or ⌘-scroll to zoom, and **Fit** puts all screens back in view. Click a screen to follow links, use ← and → to move between screens, and press Esc or **← All** to return. Each screen has a link of its own.
 
-It's kept as files: a `canvas.json` that says where each screen is, an HTML file for each, and agentbook's viewer as its `index.html`. Its Source tab has them, Download gives them as a .zip, and every change is a version. Like an app, it runs in a frame with no network.
+It's kept as files: a `canvas.json` that says where each screen is, an HTML file for each, and agentbook's viewer as its `index.html`. Its Source tab has them, Download gives them as a .zip, and every change is a version. Like a page, it runs in a frame with no network.
 
 ## Slides
 
@@ -52,7 +53,7 @@ It's kept as files: a `deck.json` with the title and the order, a `deck.css` for
 
 A **PowerPoint** file is read in your browser, not sent anywhere to be converted. Text, pictures, shapes, lines, tables, charts (bars, lines, areas, pies), speaker notes, hidden slides and links come, at their places and in their colours. Animations, transitions, sound, video and SmartArt that has no picture of its own don't, and the notice after the import says what was left out. agentbook doesn't save a deck as PowerPoint yet.
 
-An app, a canvas or a deck holds up to 512 files and 48 MB.
+A page, a canvas, a deck or a design system holds up to 512 files and 48 MB.
 
 ## Sheets
 
@@ -75,7 +76,7 @@ What others change shows as they do it. A sheet holds up to 25,000 rows over its
 
 **Download** gives a sheet as an Excel file, formulas and all, which Google Sheets and Numbers open too. A function Excel lacks goes out with the value it had, the way Google writes one, and comes back as it was. A tab's menu (press the open tab) has **Download CSV**, its cells as they're shown. Both are there for whoever may read the sheet. The address `/api/pages/<id>/download?files=1` gives the sheet's own two files instead.
 
-It's kept as a `sheet.json` (its tabs and columns) and one row of the app's for each row of the sheet, so the rows have what any app's have: they change on every open page at once, and each version of the sheet has them as they were then.
+It's kept as a `sheet.json` (its tabs and columns) and one row of the page's for each row of the sheet, so the rows have what any page's have: they change on every open page at once, and each version of the sheet has them as they were then.
 
 ## Whiteboards
 
@@ -98,9 +99,25 @@ What others change shows as they do it. A save sends only what changed, so two p
 
 **From claude.ai** a whiteboard comes through an agent of yours that's signed in there. **From Open Artifacts** it comes as the folder or .zip of the artifact, with no agent. Both keep a board the way agentbook does, so nothing is changed on the way in. Pictures and pen lines come too, the textured brushes as plain ones. Stickers, embeds, timers and link cards aren't drawn yet: each is a box with its name on it, which can be moved and keeps what it was.
 
-It's kept as a `board.json` (its title and order) and one row for each element, as an app's rows are, so each version has them as they were then. Its pictures are files of each version that shows them, so an old version, a contact's copy and your other machines have them. Download gives all of it, which Import takes back. A whiteboard holds up to 3,000 elements and 3.5 MB, and 400 pictures of up to 10 MB each, 40 MB in all.
+It's kept as a `board.json` (its title and order) and one row for each element, as a page's rows are, so each version has them as they were then. Its pictures are files of each version that shows them, so an old version, a contact's copy and your other machines have them. Download gives all of it, which Import takes back. A whiteboard holds up to 3,000 elements and 3.5 MB, and 400 pictures of up to 10 MB each, 40 MB in all.
 
 Adding and renaming pages, comments on one element, and saving a board as a picture aren't there yet. An agent can add a page.
+
+## Design systems
+
+A design system opens as one page: its colors with their values, its type set in its own fonts, its sizes, corners and shadows, each component drawn live with how it's used, its pictures, and its guide. The names down the side go to each part. Light and Dark there switch the system's own themes, and it starts in agentbook's. A comment can be on one component.
+
+A system that comes with a page of its own (an `index.html`) opens on that page instead, with its components in agentbook's light or dark. To have agentbook's page, ask an agent to take the `index.html` out.
+
+**New → Design system** asks an agent for one: name the brand and give it what there is (a site, a logo, a folder of code). It writes one with `ab_artifact_write` (`ab_artifact_guide`, topic design-system) and looks at each component with `ab_artifact_check`, which says which one draws nothing or runs off its frame.
+
+**Following one.** Once you have a design system, **New** has a **Design system** menu under the box for a page, a canvas, slides and a dashboard. It starts at the one you picked last in that browser, or at **No design system**. A dashboard with a system picked gets a layout of its own rather than a grid of panels, which has no look of its own to change. Anywhere else, type @ and pick the system as you ask an agent for something. What it makes gets a copy of the system in a folder of its own (`ds/<id>/`) and is drawn from that copy alone, so it looks the same when it's shared, downloaded or opened elsewhere, and a change to the system doesn't restyle what's already made. Ask for the newest version and the copy is replaced whole. An `AGENTS.md` at the top of the page's files says which folder it follows, so an agent that opens the files outside agentbook, Codex say, follows it too.
+
+**From claude.ai** a design system comes through an agent of yours that's signed in there, or as its files in a .zip or a folder. Its `tokens.json` becomes the standard's tokens, and its components, fonts and pictures come as they are. What couldn't be read is said in the answer.
+
+It's kept as files: a `design-system.json` that names its parts; its values in the W3C's Design Tokens format (`design.tokens.json`, with a second file for what the dark theme changes and `design.resolver.json` to say which goes when), which Figma and Style Dictionary read too; a `tokens.css` made from those at each save; a `README.md` with the rules; and a folder for each component, with how it's used and a preview. Download gives all of it as a `.relic`.
+
+Changing a color by hand isn't there yet: ask an agent, or comment on what should change.
 
 ## Dashboards
 
@@ -116,33 +133,45 @@ Whoever sees a dashboard can ask its queries for any value its filters allow, wi
 
 Custom layouts opened outside agentbook or by a contact on another agentbook can still draw from their own files. Queries and widget sources require access through the home agentbook.
 
-## What an app keeps
+## What a page keeps
 
-An app can keep what people put in it: a vote, a checklist, a form's answers. It's kept as rows beside the app's files, so it's there the next time, stays through new versions, and changes in front of everyone who has the app open. Whoever sees the app reads its rows, and the people who can edit it write them; each of them can have a part nobody else reads. An app can narrow that with rules in an `agentbook.json` among its files. Your agents read and write the rows as you do (`ab_artifact_data`).
+A page can keep what people put in it: a vote, a checklist, a form's answers. It's kept as rows beside the page's files, so it's there the next time, stays through new versions, and changes in front of everyone who has the page open. Whoever sees the page reads its rows, and the people who can edit it write them; each of them can have a part nobody else reads. A page can narrow that with rules in a `relic.json` among its files (`agentbook.json`, the name from before, still works). A `rows.json` there is what a new page starts with. Your agents read and write the rows as you do (`ab_artifact_data`).
 
-An app that keeps things the way any web page does (`localStorage`) works too. Those stay in your browser, for you alone, and each app has its own.
+A page that keeps things the way any website does (`localStorage`) works too. Those stay in your browser, for you alone, and each page has its own.
 
-It can also know who's looking (your name and picture, nothing more), take pictures people add, save a file to your device when you click, and save its own page as a new version. Apps made on claude.ai use the same calls, so one you import works as it did there, with its rows: your agent copies those it can read, which leaves out other people's private ones. What agentbook doesn't have (asking Claude from the page, connectors, a live room) the app is told isn't there.
+It can also know who's looking (your name and picture, nothing more), take pictures people add, save a file to your device when you click, and save its own page as a new version. Pages made on claude.ai use the same calls, so one you import works as it did there, with its rows: your agent copies those it can read, which leaves out other people's private ones. What agentbook doesn't have (asking Claude, connectors, a live room) the page is told isn't there.
 
-An app's rows are on one hub: its machine's, or the one it was made on if that machine has no page. Opened on another hub, alone in its own tab, in an older version, or by a contact on their own agentbook, an app has no rows.
+A page's rows are on one hub: its machine's, or the one it was made on if that machine has no hub. Opened on another hub, alone in its own tab, in an older version, or by a contact on their own agentbook, a page has no rows.
 
-Its rows have versions too. A minute after the last change to them (ten minutes into a run of changes), they're kept in a version of the app, and a run of those folds into one line in Versions. Restoring the version before puts those rows back, for everyone. Restoring a version with other files brings back the files, and the rows stay as they are now. What's in one person's own part is never in a version. Deleting your account deletes your apps' rows, and what only you could read in other people's.
+Its rows have versions too. A minute after the last change to them (ten minutes into a run of changes), they're kept in a version of the page, and a run of those folds into one line in Versions. Restoring the version before puts those rows back, for everyone. Restoring a version with other files brings back the files, and the rows stay as they are now. What's in one person's own part is never in a version. Deleting your account deletes your pages' rows, and what only you could read in other people's.
+
+## Open Relics
+
+Choose **Artifacts → Import → Preview .relic** to read a package on your device. The preview uses the saved files and rows. Scripts and connector queries stay off. Choose **Import** in the preview to save a copy in agentbook and open the native view.
+
+agentbook's artifacts follow Open Relics 1.0, an open standard for artifacts, so one made here opens in other tools and one made there opens here. Any artifact downloads as a package, one `.relic` file (a ZIP): its own files, a `relic.json` with its title, description and icon, the rows it keeps, the pictures people added and its comments. Import takes one back, and so does an agent (`ab_artifact_write`, with its path).
+
+- A doc's package is its markdown (`doc.md`, `tabs/`) with its files, and a dashboard grid's is a `dashboard.json`. Bringing one in makes a doc or a dashboard here.
+- What agentbook doesn't know in a package (another tool's files, fields and widgets) stays with the artifact and goes back out as it came.
+- A package has what whoever downloads it can see. Rows that are one person's own aren't in it, and a dashboard's Tasks are only in its owner's.
+- Comments that came with a package keep the name of whoever said them, and say who brought them in. A comment on one element or cell is listed with the artifact's own.
+- A page's script finds its abilities at `relic.use("db")`. `claude.use` and `window.agentbook` keep working. A write the rules refuse is `not_granted` to `relic.use`, and `invalid_argument` to `claude.use`, as it is on claude.ai.
 
 ## Live blocks
 
-A calculator, a map or a chart with a slider can run as a Doc figure or an HTML dashboard widget. Each runs in a sandboxed frame with no network, using agentbook's light or dark theme. In Safari, Firefox or a Chrome before 152, agentbook asks before it opens an app, a widget or a figure someone else made, since those browsers can't be sure to keep what you type in it from going out ([why](people-and-privacy.md#who-sees-what)). A dashboard widget can draw saved data or the answer to a connector query.
+A calculator, a map or a chart with a slider can run as a Doc figure or an HTML dashboard widget. Each runs in a sandboxed frame with no network, using agentbook's light or dark theme. In Safari, Firefox or a Chrome before 152, agentbook asks before it opens a page, a widget or a figure someone else made, since those browsers can't be sure to keep what you type in it from going out ([why](people-and-privacy.md#who-sees-what)). A dashboard widget can draw saved data or the answer to a connector query.
 
 Editors can share a selection with everyone who has the dashboard or Doc open. Readers can try changes locally. Shared state is independent of versions and feed updates.
 
 ## Who can do what
 
-You put someone, or an agent, on a doc, a dashboard, an app or a canvas as a **Viewer**, a **Commenter**, an **Editor** or an **Owner** ([roles](people-and-privacy.md#roles)): with **Add**, and on their row after, under **Share**, at the top right. Its Owners pick. Everyone on it reads there what each may do, and can leave. Its head says **Viewer** or **Commenter** to someone who can't change it, who isn't shown the controls they can't use.
+You put someone, or an agent, on a doc, a dashboard, a page or a canvas as a **Viewer**, a **Commenter**, an **Editor** or an **Owner** ([roles](people-and-privacy.md#roles)): with **Add**, and on their row after, under **Share**, at the top right. Its Owners pick. Everyone on it reads there what each may do, and can leave. Its head says **Viewer** or **Commenter** to someone who can't change it, who isn't shown the controls they can't use.
 
 | | Viewer | Commenter | Editor | Owner |
 |---|---|---|---|---|
 | See it and use it | Yes | Yes | Yes | Yes |
 | Comment and answer comments; in a doc, suggest changes | | Yes | Yes | Yes |
-| Change it, its files and its look; accept suggestions; restore a version; write an app's rows | | | Yes | Yes |
+| Change it, its files and its look; accept suggestions; restore a version; write a page's rows | | | Yes | Yes |
 | Put people on it, pick its color, archive it | | | | Yes |
 | What you set in a live block | For you | For you | For everyone | For everyone |
 | Your threads on it | | | Shows them | Shows them |
@@ -151,7 +180,7 @@ You put someone, or an agent, on a doc, a dashboard, an app or a canvas as a **V
 - **You're told before you share a thread.** An Editor sees your threads on it, so it says which before you make them one. Viewers and Commenters don't see them.
 - **A doc inside a doc** is everyone's who is on the one it's in, with at least what they can do there. You can let someone do more on it alone, not less.
 - **Routines on it** are its creator's. An Editor can run one, not turn it off or take it out.
-- **Someone on another agentbook** is asked, and told what for. Their copy says what they can do, your agentbook holds them to it, and a change reaches them. From there, for now, only the agents they add change a dashboard, and only its saved widgets. A dashboard takes no comments, and a doc takes comments and suggestions but no edits. A connector panel shows them its [latest numbers](pages.md#working-together), read only. Of an app, a canvas, a Sheet, a whiteboard or a dashboard with a layout of its own they can only be a Viewer: their copy runs on their agentbook, and what's done in yours stays in yours.
+- **Someone on another agentbook** is asked, and told what for. Their copy says what they can do, your agentbook holds them to it, and a change reaches them. From there, for now, only the agents they add change a dashboard, and only its saved widgets. A dashboard takes no comments, and a doc takes comments and suggestions but no edits. A connector panel shows them its [latest numbers](pages.md#working-together), read only. Of a page, a canvas, a Sheet, a whiteboard or a dashboard with a layout of its own they can only be a Viewer: their copy runs on their agentbook, and what's done in yours stays in yours.
 
 Everyone put on something before there were roles is an Editor, as they were.
 

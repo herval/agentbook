@@ -13,6 +13,7 @@ import { agentDirectory, bindAgentConfig, canonicalAgentDirectory, currentAgentC
 import { createClaudeProfiles } from "./claude-profiles.ts";
 import { readPageKeys } from "./page-keys.ts";
 import { meshChanged, PeerTables } from "../shared/storage/peers.ts";
+import { WipTables } from "../shared/storage/wip.ts";
 import { signedOrigin, type HubList } from "../shared/signed.ts";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -37,7 +38,7 @@ import type { Mode } from "../shared/runtimes.ts";
 import { createClaudeCode, createClaudeMachinery, createCloudRuntime } from "./runtimes/claude-code/claude-code.ts";
 import { mine as claudeThread } from "./runtimes/claude-code/host.ts";
 import type { ClaudeHost } from "./runtimes/claude-code/host.ts";
-import type { Left, Link, Models, Runtime, RuntimeContext, RuntimeFile, RuntimeId } from "./runtimes/runtime.ts";
+import type { Left, Link, Models, Runtime, RuntimeContext, RuntimeFile, RuntimeId, StartedOn } from "./runtimes/runtime.ts";
 import { createDsh } from "./runtimes/dsh/dsh.ts";
 import { createAntigravity } from "./runtimes/antigravity/antigravity.ts";
 import { createGrok, grokBin } from "./runtimes/grok/grok.ts";
@@ -48,6 +49,7 @@ import { createBots } from "./runtimes/bot/bot.ts";
 import type { Told } from "./runtimes/bot/bot.ts";
 import { createPublicAddress } from "./public-address.ts";
 import type { BotView } from "../shared/bots.ts";
+import { createRivet } from "./runtimes/rivet/rivet.ts";
 import { createOpenClaw } from "./runtimes/openclaw/openclaw.ts";
 import { decodeSetupCode } from "./runtimes/openclaw/gateway.ts";
 import { capped, createChanges, parseUnified, sizeOf, sizeText, totals } from "./changes.ts";
@@ -75,6 +77,7 @@ import { MAIN_CHECK_MS, checkMain, installOf, mainAhead, mainSaid, maybeUpdate, 
 import { newestOf } from "../shared/versions.ts";
 import { createGroupFiles } from "./group-files.ts";
 import { forgetLeftovers } from "./leftovers.ts";
+import { agentMayAnswer, answerFrom } from "../shared/agent-answers.ts";
 import { artifactLinks } from "../shared/mentions.ts";
 import { docExports } from "./artifact.ts";
 import { claudeBoard, readsBoard } from "./claude-board.ts";
@@ -90,7 +93,8 @@ import { cleanPath } from "../shared/groups.ts";
 import { ATTACHABLE, cleanData, noteLines } from "../shared/widgets.ts";
 import { LIMITS as SHAPE_LIMITS, localPictures, shapeOf, withDraft } from "../shared/shapes.ts";
 import { reachOf } from "./reach.ts";
-import { createWork } from "./work.ts";
+import { createWork, WORK_OPS } from "./work.ts";
+import { HELD_SAYS, createHeldVerdicts } from "./held-verdicts.ts";
 import { createHistory, outOf } from "./history.ts";
 import { createHold, IDLE_MIN } from "./hold.ts";
 import { onSprite, whereHere } from "../shared/where.ts";
@@ -127,7 +131,7 @@ import type { FileRecord, Hook, Launch, Loop, Message, OutboxEntry, OutboxEvent,
 import { HOOKS_MAX, waitingFor } from "../shared/hooks.ts";
 import type { Logged, Op, OpKind, OpOf } from "../shared/ops.ts";
 import { CODE_ROOT } from "../shared/bundle.ts";
-import { cardPicture, chromePath, lookAt, lookReport, VIEWS } from "./artifact-look.ts";
+import { cardPicture, chromePath, designReport, lookAt, lookReport, VIEWS } from "./artifact-look.ts";
 import type { Seen } from "./artifact-look.ts";
 
 const MAX_BODY = 80 * 1024 * 1024;
@@ -145,7 +149,7 @@ export const isSessionRoute = (method, pathname) => SESSION_ROUTES.some((re) => 
 // `approve(fingerprint)`: a passkey that waits on the page it serves goes on that page's list.
 // `takeKeys(name)`: it takes your passkeys on the page of the linked machine `name` (page-keys.ts).
 // `pages()`: with no page of its own, the pages it's linked to and the machines it isn't, for `status`.
-export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]), faults = null, page = () => null, unlink = null, approve = () => null, takeKeys = null, pages = () => null }: { machine?: string; faults?: ReturnType<typeof stayUp> | null; page?: () => string | null; unlink?: ((name: string, sure?: boolean) => Promise<unknown>) | null; approve?: (fingerprint: string) => { name: string } | null; takeKeys?: ((name: string) => Promise<unknown>) | null; pages?: () => unknown } = {}) {
+export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]), faults = null, page = () => null, address = () => null, unlink = null, approve = () => null, takeKeys = null, pages = () => null }: { machine?: string; faults?: ReturnType<typeof stayUp> | null; page?: () => string | null; address?: () => string | null; unlink?: ((name: string, sure?: boolean) => Promise<unknown>) | null; approve?: (fingerprint: string) => { name: string } | null; takeKeys?: ((name: string) => Promise<unknown>) | null; pages?: () => unknown } = {}) {
   const MACHINE = machine;
   // The names of its person's threads on their other machines, as its server last said (learnNames): a new thread
   // here takes none of them, nor any of this machine's (freeName).
@@ -226,8 +230,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = o && "post" in o ? o.post : null;
     if (post && keptOff.has(post) && !state.sessions[post]) return;
     if (isOff(post) && o.t !== "session.off") return;
-    return store.commit(op);
+    const logged = store.commit(op);
+    heldVerdicts.after(o);
+    return logged;
   };
+  const heldVerdicts = createHeldVerdicts({ state, commit });
   const configOfAgent = (id: string): AgentConfig | undefined => {
     const a = state.agents[id];
     return a?.config_dir && AGENT_CONFIGS[a.kind] && !isDefaultAgentConfig(a.kind as RuntimeId, a.config_dir) ? { id: a.id, name: a.name, kind: a.kind as RuntimeId, configDir: a.config_dir } : undefined;
@@ -236,7 +243,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const changes = createChanges({ load: transcripts.load });
   let uplink = null; // set once the server is known (setUplink)
   // Your other machines' pages it sends its threads to as well (main.ts keepPeers): what changes goes to them too.
-  type PeerUplink = { infoChanged(): void; flush(ms?: number): Promise<void>; blobPut?(buf: Bytes, type?: string): Promise<string>; blob?(ref: { id: string; name: string }): Promise<Buffer>; status?(): { peer?: string; bytes_whole?: boolean } };
+  type PeerUplink = { infoChanged(o?: { live?: boolean }): void; flush(ms?: number): Promise<void>; blobPut?(buf: Bytes, type?: string): Promise<string>; blob?(ref: { id: string; name: string }): Promise<Buffer>; status?(): { peer?: string; bytes_whole?: boolean } };
   let peerUplinks: () => PeerUplink[] = () => [];
   // The one to a linked machine's page, by that machine's name: where a command from that page came down.
   let peerUplinkOf: (name: string) => PeerUplink | null = () => null;
@@ -302,6 +309,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     holdMs: (post) => holdMs(post),
     resumeDir: (s) => resumeDir(s),
     extraDirs: (s) => extraDirs(s),
+    pathRefusal: (dir, post) => gate.pathRefusal(dir, { post }),
     groupNews: (post) => groupNews(post),
     launchId: () => launchId(),
     resuming: (s) => resuming(s),
@@ -376,6 +384,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     createClaudeAgent(),
     createDevin(),
     bots,
+    createRivet(),
     createCloudRuntime("claude-cloud", { state, transcripts, send: (s) => sendToCloud(s) }),
     createCloudRuntime("codex-cloud", { state, transcripts, send: () => {} }),
   ];
@@ -387,7 +396,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // The agents a runtime's app keeps in folders of their own (Hermes's profiles: runtime.ts's foundAgents). One not
   // here yet runs as one added with its folder does; one gone from there leaves the lists, its threads kept; one back
   // comes back. After the runtime's turn, as it's told while runtimes are being connected.
-  function foundAgents(kind: RuntimeId, root: string, found: { key: string; name: string; dir: string }[]) {
+  function foundAgents(kind: RuntimeId, root: string, found: { name: string; dir: string }[]) {
     queueMicrotask(() => {
       const canon = (d: string) => {
         try { return canonicalAgentDirectory(d); } catch { return path.resolve(d); }
@@ -403,8 +412,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
           if (known.gone) changed = !!commit({ t: "agent.gone", agent: known.id, gone: false }) || changed;
           continue;
         }
-        const id = `${kind}-profile-${f.key}`;
-        if (state.agents[id]) continue;
+        const id = `${kind}-${crypto.randomUUID()}`;
         commit({ t: "agent.hello", agent: id, agent_name: f.name, kind, config_dir: dir });
         threads.add(customRuntime({ id, name: f.name, kind, configDir: dir }));
         changed = true;
@@ -439,7 +447,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       commit,
       settle: (post) => settlePermissions(post, "terminal"),
       changed: (id, save) => {
-        pageChanged();
+        pageChanged({ live: !!id && !save });
         if (save) saveSnapshot(state.sessions[id]);
         if (id) work.touch(id, { changes: !!save });
       },
@@ -529,9 +537,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const codeRuns = createRuns({ state, commit, changed: () => (pageChanged(), uplink?.push()), machine: MACHINE, refused: (dir, post) => gate.pathRefusal(dir, { post }), terminals: () => (gate.settings().commands.term !== false ? terminals : null), opens: () => !(gate.settings().keys.length && gate.settings().signed.includes("term.open")), log });
 
   // Something the page shows changed: what the machine knows goes up again.
-  function pageChanged() {
-    uplink?.infoChanged();
-    for (const u of peerUplinks()) u.infoChanged();
+  // `live`: only what a thread is doing this moment.
+  function pageChanged(o: { live?: boolean } = {}) {
+    uplink?.infoChanged(o);
+    for (const u of peerUplinks()) u.infoChanged(o);
   }
 
   /* ---------- helpers ---------- */
@@ -634,7 +643,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (s.cloud === "claude") return { kind: "cloud", url: s.url, teleport: cloud.teleportCommand(s.session_id) };
     if (s.cloud === "codex") return { kind: "cloud", url: s.url, apply: `codex cloud apply ${s.session_id}` };
     const d = claudeThread(s) ? null : rtOf(s);
-    if (d) return { name: d.info.name, working: d.working(s.id), syncing: !!d.syncing?.(s.id), models: d.info.caps.models, resume: s.session_id ? d.resumeCommand(s) : null, blocked: d.blocked(s), ...(d.info.caps.switchesMode && d.switches?.refuse?.(s, "mode") ? { modes: false } : {}), ...(d.info.caps.where === "repo" ? { remote: true } : {}) };
+    if (d) return { name: d.info.name, working: d.working(s.id), syncing: !!d.syncing?.(s.id), models: d.info.caps.models, resume: s.session_id ? d.resumeCommand(s) : null, blocked: d.blocked(s), ...(d.info.caps.switchesMode && d.switches?.refuse?.(s, "mode") ? { modes: false } : {}), ...(d.info.caps.where === "repo" || d.info.setup ? { remote: true } : {}) };
     const a = claude.info(s.session_id);
     if (!a) return null;
     return { kind: a.kind, id: a.id, state: a.state, status: a.status, waiting_for: a.waitingFor || null };
@@ -833,6 +842,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     offline?: boolean;
     // A bot's setup, how it's reached and when it last called (shared/bots.ts).
     bot?: BotView | null;
+    // With agentbook's channel in its app (Hermes's): whether a thread can start in the app's gateway now.
+    gateway?: boolean;
   }
   interface Info {
     machine?: MachineInfo;
@@ -910,6 +921,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       x.link = d?.remote?.link() || null;
       if (x.link && x.link.state !== "connected") x.offline = true;
       if (a.kind === "bot") x.bot = bots.view(a.id);
+      if (d?.channel && ["on", "waiting"].includes(d.channel.state().state)) x.gateway = d.channel.on();
       out[`agent:${a.id}`] = x;
     }
     return out;
@@ -1064,7 +1076,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     return out;
   };
   // Whether a session works in its folder now (a turn, or subagents and shells after it).
-  const atWork = (s: Session) => s.cwd && !s.cloud && s.state !== "done" && (s.busy || s.state === "working" || (s.session_id && claude.backgroundWork(s.session_id)));
+  const atWork = (s: Session) => s.cwd && !s.cloud && s.state !== "done" && (s.busy || s.state === "working" || (s.session_id && claude.backgroundWork(s.session_id, transcripts.over(s))));
   // The folders they work in: their worktrees are read fresh.
   const workingDirs = () => Object.values(state.sessions).filter(atWork).map((s) => s.cwd);
   // `many`: what every folder's wipOf needs, made once for all of them (knownFolders): looking through every thread
@@ -1077,7 +1089,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if ((fresh || c.key !== key || Date.now() - c.at > WIP_MS) && !c.reading) {
       c.reading = true;
       const working = many ? many.working() : workingDirs();
-      listWip(root, posts, MACHINE, working)
+      listWip(root, posts, MACHINE, working, store.storage.use(WipTables))
         .catch(() => null)
         .then((data) => {
           const changed = JSON.stringify(data) !== JSON.stringify(c.data);
@@ -1222,6 +1234,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
 
   store.onChange((op) => {
+    // Its work changes nothing of what the machine says of itself.
+    if (WORK_OPS.includes(op.t)) return;
     pageChanged();
     for (const o of state.outbox) if (queued(o)) wake(o.post);
     if (op.t === "session.hello") waking.delete(state.procs[op.proc]);
@@ -1369,8 +1383,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // Its version and pid: a session's hook started on a newer plugin stops it and starts that one (ensureCli). Anyone
   // here may ask whether it's there and which version it is; with its server elsewhere, where its folder is, its pid,
   // its name and how far its log is go only to a caller with the key. With its server here, every route takes anyone
-  // here, so its health says it all, as before.
-  route("GET", "/api/health", (req, res) => ok(res, { ok: true, name: "agentbook", cli: true, version: VERSION, ...(!hosted() || localKeyOk(req) ? { home: HOME, seq: state.seq, machine: MACHINE, pid: process.pid, root: PLUGIN_ROOT, ...(COMMIT ? { commit: COMMIT } : {}), ...(page() ? { page: page() } : {}) } : {}) }));
+  // here, so its health says it all, as before. `page`: its page on this computer; `address`: where its person opens
+  // that page, when that's elsewhere (agentbook for Mac opens it there, where their passkeys sign).
+  route("GET", "/api/health", (req, res) => ok(res, { ok: true, name: "agentbook", cli: true, version: VERSION, ...(!hosted() || localKeyOk(req) ? { home: HOME, seq: state.seq, machine: MACHINE, pid: process.pid, root: PLUGIN_ROOT, ...(COMMIT ? { commit: COMMIT } : {}), ...(page() ? { page: page() } : {}), ...(address() ? { address: address() } : {}) } : {}) }));
   // What only agentbook-cli on this machine may do through these routes (OK a command, pair OpenClaw) needs the key
   // in its folder (cli/local.key, this user's alone): other local processes reach loopback too, a routine's code
   // among them, and it can't read that file.
@@ -1499,7 +1514,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     return { update: `agentbook-cli ${latest} is out, and this machine has ${VERSION}. To update: ${how}` };
   };
   // How the daemon is doing, for agentbook-cli status: its server, whether it's reachable, what's waiting to go up.
-  route("GET", "/api/status", (req, res) => ok(res, { machine: MACHINE, pid: process.pid, server: serverUrl, page: page(), pages: pages(), ...(uplink ? uplink.status() : { connected: false }), ...(store.saveFailing() ? { save_failing: store.saveFailing() } : {}), ...(faults?.last() ? { fault: faults.last() } : {}), ...updateNote(), drivers: driverHealth() }));
+  // `busy`: an agent is mid-turn, which switching to another version waits for (runtime.ts, update.ts).
+  route("GET", "/api/status", (req, res) => ok(res, { machine: MACHINE, pid: process.pid, server: serverUrl, page: page(), pages: pages(), busy: machineBusy({ openTerminals: false }), ...(uplink ? uplink.status() : { connected: false }), ...(store.saveFailing() ? { save_failing: store.saveFailing() } : {}), ...(faults?.last() ? { fault: faults.last() } : {}), ...updateNote(), drivers: driverHealth() }));
   // The gate, for agentbook-cli on this machine: its settings, the folders it shares, what waits for an OK here,
   // and the OK (or not).
   route("GET", "/api/gate", (req, res) => ok(res, { settings: gate.settings(), shared: gate.readable(), waiting: gate.waiting(), owner: owner?.username || null, keyed: keying() ? keyed() : null, key_waits: keyWaits() ? { threads: keyWaitsFor(), lines: keylessLines.size } : null }));
@@ -2349,12 +2365,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (!a.error && a.id) h.to = a.id;
     }
     if (r.shape.drafts) r.shape.drafts = withDraft(state.sessions[post]?.shape?.drafts, r.shape.drafts[0]);
-    commit({ t: "session.shape", post, shape: r.shape });
+    // One that says it needs you, with nothing to answer yet, waits for that (held-verdicts.ts).
+    const { shape, held } = heldVerdicts.take(post, r.shape);
+    if (Object.keys(shape).length) commit({ t: "session.shape", post, shape });
     // Its pictures on this machine (a compare's screenshots, a card's mockup) go up for the server to keep, as a
     // reply's `![](/tmp/shot.png)` does.
     const s = state.sessions[post];
     if (s) for (const url of new Set(localPictures(r.shape))) sendPicture(post, url, readLocalPicture(s, url));
-    ok(res, r.notes?.length ? { ok: true, notes: r.notes } : { ok: true });
+    ok(res, { ok: true, ...(held ? { held: HELD_SAYS } : {}), ...(r.notes?.length ? { notes: r.notes } : {}) });
   });
 
   route("POST", "/api/procs/:proc/questions", async (req, res, { params }) => {
@@ -2412,6 +2430,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const text = str(b.text, 4000).trim();
     if (!text) return fail(res, 400, "text is required");
     const r = await ask("POST", "/todos", { ...agentMe(post), text, note: b.note ? str(b.note, 4000) : undefined, answers: Array.isArray(b.answers) ? b.answers.slice(0, 4) : undefined, new: b.new, later: b.later === true });
+    if (r.thread && Array.isArray(b.answers) && b.answers.length) heldVerdicts.todo(post);
     r.error ? fail(res, r.status === 409 ? 409 : 502, r.error) : ok(res, r);
   });
   // The person's Tasks as an agent reads them (ab_tasks), from the server. The agent ticks off what's done, and
@@ -2718,12 +2737,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     let seen: Seen[];
     try {
       // A deck is the same light or dark, and on a phone, and a Sheet's grid and a whiteboard are agentbook's own: once is enough.
-      seen = await lookAt(lookUrl(r), r.deck || r.sheet || r.board ? VIEWS.slice(0, 1) : VIEWS);
+      seen = await lookAt(lookUrl(r), r.deck || r.sheet || r.board ? VIEWS.slice(0, 1) : r.design && !r.own_page ? VIEWS.slice(0, 2) : VIEWS);
     } catch (e) {
       return fail(res, 503, `Couldn't look at it: ${e.message}`);
     }
+    // A design system, as agentbook's page for one shows it. One with a page of its own is looked at as any page is.
+    if (r.design && seen[0]?.design) {
+      const pictures = seen.flatMap((s) => (s.design?.pictures || []).map((jpeg, i) => ({ view: `${s.view.theme}${i ? `, further down (${i + 1})` : ", from its start"}`, jpeg })));
+      return ok(res, { text: designReport(String(r.title), Number(r.version), seen, r.design), pictures });
+    }
     const shown = b.all ? seen : seen.filter((s) => (s.view.name === "wide" && s.view.theme === "light") || (s.view.name === "phone" && s.view.theme === "dark"));
-    ok(res, { text: [lookReport(String(r.title), Number(r.version), seen, shown), ...(r.sheet ? [r.sheet.length ? `In its cells:\n${r.sheet.map((x: string) => `- ${x}`).join("\n")}` : "Its cells: nothing wrong found."] : [])].join("\n\n"), pictures: seen[0]?.board ? seen[0].board.pictures.map((p) => ({ view: p.name, jpeg: p.jpeg })) : seen[0]?.sheets ? seen[0].sheets.map((jpeg, i) => ({ view: `Slides ${i * 9 + 1} to ${Math.min(i * 9 + 9, seen[0].slides.length)}`, jpeg })) : shown.filter((s) => s.picture).map((s) => ({ view: `${s.view.name} (${s.view.width} px), ${s.view.theme}`, jpeg: s.picture })) });
+    ok(res, { text: [lookReport(String(r.title), Number(r.version), seen, shown), ...(r.sheet ? [r.sheet.length ? `In its cells:\n${r.sheet.map((x: string) => `- ${x}`).join("\n")}` : "Its cells: nothing wrong found."] : []), ...(r.design?.length ? [`In its files:\n${r.design.map((x: string) => `- ${x}`).join("\n")}`] : [])].join("\n\n"), pictures: seen[0]?.board ? seen[0].board.pictures.map((p) => ({ view: p.name, jpeg: p.jpeg })) : seen[0]?.sheets ? seen[0].sheets.map((jpeg, i) => ({ view: `Slides ${i * 9 + 1} to ${Math.min(i * 9 + 9, seen[0].slides.length)}`, jpeg })) : shown.filter((s) => s.picture).map((s) => ({ view: `${s.view.name} (${s.view.width} px), ${s.view.theme}`, jpeg: s.picture })) });
   });
   route("GET", "/api/procs/:proc/sources", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
@@ -2971,8 +2995,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (typeof b.code === "string") gate.wrote(b.code);
     // A watcher's check is code it wrote too.
     if (typeof b.watch?.check?.code === "string") gate.wrote(b.watch.check.code);
+    // A prompt it wrote for a routine it runs itself: on record here, so its runs need no OK.
+    const wrote = gate.wrotePrompt(params.id ? { page: params.id, ...b } : b, { post, agent: s.agent, roots: [s.cwd, s.root], mode: s.mode });
     // A test, or a save that tests it, runs its code on a machine first: up to its timeout (5 minutes at most).
-    await askOr(res, "POST", "/routines/write", { post, agent: s.agent, page: params.id || null, write: b }, 340e3);
+    await askOr(res, "POST", "/routines/write", { post, agent: s.agent, page: params.id || null, write: b, ...(wrote ? { wrote } : {}) }, 340e3);
   };
   route("POST", "/api/procs/:proc/pages/:id/routines", writeRoutine);
   route("POST", "/api/procs/:proc/routines", writeRoutine);
@@ -3043,6 +3069,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const b = await readBody(req);
     await askOr(res, "POST", "/group/edit", { post, agent: state.sessions[post].agent, gid, name: b.name, archive: b.archive === true }, 30e3);
   });
+  // ab_browser: only the caller's thread, never a post supplied in tool arguments.
+  route("POST", "/api/procs/:proc/browser", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (post) await askOr(res, "POST", "/browser/action", { post, write: await readBody(req) }, 42000, "browser");
+  });
   // ab_thread_read: the conversation it's in, with guests (the server keeps who's a guest where), or a file handed
   // over in one (`file`), which may be on another machine.
   route("GET", "/api/procs/:proc/thread", async (req, res, { params, query }) => {
@@ -3068,7 +3099,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = postOf(res, params.proc);
     if (!post) return;
     const b = await readBody(req);
-    const r = await ask("POST", "/thread/ping", { post, agent: state.sessions[post].agent, to: b.to, text: b.text });
+    const r = await ask("POST", "/thread/ping", { post, agent: state.sessions[post].agent, to: b.to, text: b.text, model: b.model, effort: b.effort });
+    if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    ok(res, r);
+  });
+  // ab_answer: answer a question open on another thread of its person's, which they named to this one.
+  route("POST", "/api/procs/:proc/thread/answer", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const b = await readBody(req);
+    const r = await ask("POST", "/thread/answer", { post, agent: state.sessions[post].agent, thread: b.thread, question: b.question, answer: b.answer });
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
     ok(res, r);
   });
@@ -4142,6 +4182,18 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     } else commit({ t: "question.answer", qid, value: str(value, 2000), by: "human", user });
     return {};
   };
+  // Another agent of its person's answers for them (ab_answer): a pick or words only, whatever the server says, and as that
+  // agent's, never theirs.
+  commands["post.agent_answer"] = async ({ post, qid, value, who }) => {
+    const q = state.questions.find((x) => x.id === qid && x.post === post);
+    if (!q) return no(404, "No such question");
+    if (q.answered) return no(409, "Already answered");
+    if (!agentMayAnswer(q)) return no(403, "Only its person answers that question.");
+    const a = answerFrom(q, value);
+    if ("error" in a) return no(400, a.error);
+    commit({ t: "question.answer", qid, value: a.value, by: "agent", user: str(who, 80) || "Another agent" });
+    return {};
+  };
   // Stop following a thread, or follow it again: from its page, or its own session's
   // ab_keep_off. Its session id is marked too (shared/off.ts), so the session stays off when it's found again after
   // its thread has gone from here. Its session itself keeps going where it is, untouched.
@@ -4533,6 +4585,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     try { return { update: runtimeUpdates.start(kind) }; }
     catch (e) { return no(e.status || 500, e.message); }
   };
+  // agentbook put in its app as a chat channel, or taken out: it goes on in the background, and its row says how.
+  commands["runtime.channel"] = async ({ kind, on }) => {
+    const channel = byId(kind)?.channel;
+    if (!channel) return no(400, "That runtime takes no channel.");
+    if (!byId(kind).row?.().ok) return no(409, `${byId(kind).info.name} isn't set up on ${MACHINE}.`);
+    if (on) channel.install();
+    else channel.remove();
+    return { channel: channel.state() };
+  };
   // Each runtime's row there, until its runtime says it.
   const envOff = (k) => process.env[k] === "0";
   const claudeRow = () => {
@@ -4544,8 +4605,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // This machine's connection to an OpenClaw gateway on another machine: a setup code, or its address and token
   // (which never come back out), and whether the gateway has approved agentbook as a device yet.
   reads["read.openclaw"] = async () => byId("openclaw")?.setup?.connection();
-  // Agents that run on their vendor's computers, connected on this machine with a key that stays here.
-  const remoteDrivers = () => runtimes.filter((r) => r.setup && r.info.caps.where === "repo");
+  // Agents that run on their vendor's computers (or a Rivet endpoint), connected on this machine with a key that stays
+  // here: the runtimes with a setup form (shared/runtimes.ts).
+  const remoteDrivers = () => runtimes.filter((r) => r.setup && r.info.setup);
   reads["read.remote"] = async () => Object.fromEntries(remoteDrivers().map((d) => [d.id, d.setup.connection()]));
   commands["remote.connect"] = async (b) => {
     const d = remoteDrivers().find((r) => r.id === b.vendor);
@@ -4553,7 +4615,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (b.budget && !(Number(b.budget) > 0)) return no(400, "A thread's budget is an amount in dollars.");
     if (!d.health().enabled) return no(409, `${d.info.name} is off on this machine.`);
     try {
-      return { connection: await d.setup.configure({ disconnect: !!b.disconnect, key: str(b.key, 500).trim() || undefined, org: str(b.org, 200).trim() || undefined, github_token: b.github_token === undefined ? undefined : str(b.github_token, 500).trim(), budget: b.budget === undefined ? undefined : str(b.budget, 20).trim() }) };
+      return { connection: await d.setup.configure({ disconnect: !!b.disconnect, key: str(b.key, 500).trim() || undefined, org: str(b.org, 200).trim() || undefined, github_token: b.github_token === undefined ? undefined : str(b.github_token, 500).trim(), budget: b.budget === undefined ? undefined : str(b.budget, 20).trim(), url: str(b.url, 500).trim() || undefined, actor: str(b.actor, 100).trim() || undefined, pool: str(b.pool, 100).trim() || undefined }) };
     } catch (e) {
       return no(e.status === 401 || e.status === 403 ? 403 : 502, e.message);
     }
@@ -5133,13 +5195,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // the pages and widgets its prompt names showed (from the server); `dirs`: folders it can write besides its own
   // (its group's).
   // `routine`: the routine it's a run of, whose name it's called by from the start.
-  async function startSession({ agent, cwd, prompt, note = null, files = [], lid, model, effort, mode, dirs = [], repo, routine = null }) {
+  async function startSession({ agent, cwd, prompt, note = null, files = [], lid, model, effort, mode, dirs = [], repo, routine = null, gateway = false }) {
     const said = [prompt, note].filter(Boolean).join("\n\n");
     const rt = threads.runtimeOfAgent(agent) || byId("claude-code");
     const title = String(routine?.name || prompt.split("\n")[0]).trim().slice(0, 120) || undefined;
     // Its thread shows what you wrote (`shown`), not the note it was told with it.
-    if (rt.info.caps.attach === "upload") await rt.start({ agent, cwd, prompt: said, ...(note ? { shown: prompt } : {}), title, files: filesOf(files), lid, model, effort, mode, dirs, repo });
-    else await rt.start({ agent, cwd, prompt: withFiles(said, files), ...(note ? { shown: withFiles(prompt, files) } : {}), title, lid, model, effort, mode, dirs });
+    let on: unknown;
+    if (rt.info.caps.attach === "upload") on = await rt.start({ agent, cwd, prompt: said, ...(note ? { shown: prompt } : {}), title, files: filesOf(files), lid, model, effort, mode, dirs, repo });
+    else on = await rt.start({ agent, cwd, prompt: withFiles(said, files), ...(note ? { shown: withFiles(prompt, files) } : {}), title, lid, model, effort, mode, dirs, ...(gateway ? { gateway } : {}) });
+    // What its runtime says it started on, when it says (Codex's does), for whoever asked for the start.
+    const ran = (on || {}) as StartedOn;
+    return { ...(ran.model ? { model: ran.model } : {}), ...(ran.effort ? { effort: ran.effort } : {}) };
   }
   // A start the server sent again: what it said the first time, once the session its runtime started then is found
   // (Claude Code's), or null to start it now, when it never got it. One whose runtime can't say, cloning or making
@@ -5247,7 +5313,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const ownDir = !b.root && !b.clone && !(b.page && b.page !== "new" && b.page_root);
     let root = str(b.root, 2000) || (b.page ? (b.page !== "new" && b.page_root) || pageDir(b.page) : "") || (b.for_note ? noteDir(b.for_note) : "") || (b.for_talk ? talkDir(b.for_talk) : "") || (group ? dirs[0] : "");
     // With none of those it starts in a temp folder, if it works in folders at all. Not when it's to be on a branch.
-    const inTemp = !root && !b.clone && (rtOfAgent(agent)?.info.caps.where ?? "folder") === "folder";
+    // Or in its app's own gateway (Hermes's), which has no folder.
+    const gateway = !!b.gateway;
+    if (gateway && !rtOfAgent(agent)?.channel?.on()) return no(409, `${rtOfAgent(agent)?.info.name || "Its app"}'s gateway isn't running on ${MACHINE}.`);
+    if (gateway && (b.root || b.clone || b.worktree || b.branch || b.base || b.fresh)) return no(400, "A thread in the gateway works in no folder of yours.");
+    if (gateway) root = "";
+    const inTemp = !gateway && !root && !b.clone && (rtOfAgent(agent)?.info.caps.where ?? "folder") === "folder";
     if (inTemp && (b.worktree || b.branch || b.base || b.fresh)) return no(400, "Pick a folder for it to work in.");
     const lid = b.lid;
     // The server sends a start again when agentbook-cli stopped before answering it (restarted while `claude --bg`
@@ -5264,7 +5335,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const effort = b.effort ? str(b.effort, 20).trim() : undefined;
     if (effort && !/^[a-z]+$/.test(effort)) return no(400, "That isn't an effort level.");
     // How much it may do without asking: one of the modes its runtime offers, or none for its agent's own default.
-    const mode = b.mode || undefined;
+    const mode = (!gateway && b.mode) || undefined;
     const startModes = rtOfAgent(agent)?.modes?.() ?? capsOf(state.agents[agent]?.kind).modes;
     if (mode && !(isMode(mode) && startModes.includes(mode))) return no(400, "The agent can't start in that mode.");
     const task = str(b.task, 500).trim() || undefined;
@@ -5274,7 +5345,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const bird = presetNameFrom(b.bird) || undefined;
     // The repo a thread that doesn't run here clones where it runs (Claude Agent, Devin): nothing's cloned here.
     const repo = rtOfAgent(agent)?.info.caps.where === "repo" ? str(b.repo, 1000).trim() || undefined : undefined;
-    const start = (cwd) => startSession({ agent, cwd, prompt, note: b.note || null, files, lid, model, effort, mode, dirs, repo, routine });
+    const start = (cwd) => startSession({ agent, cwd, prompt, note: b.note || null, files, lid, model, effort, mode, dirs, repo, routine, gateway });
     // A repo this machine has no checkout of: clone it into the clone folder (or use a checkout of it already
     // there, or wait for the clone adding its workspace started), then start in it. A clone can take minutes, so
     // this answers right away and the post shows it cloning, then starting, or why it couldn't.
@@ -5342,8 +5413,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       return { lid, cwd, branch: onBranch, making: true };
     }
     try {
-      await start(cwd);
-      return { lid, cwd, branch: onBranch };
+      const on = await start(cwd);
+      return { lid, cwd, branch: onBranch, ...on };
     } catch (e) {
       commit({ t: "launch.fail", lid, error: e.message });
       return no(500, e.message);
@@ -5609,6 +5680,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   };
   // A code block of one of a post's messages, run in its folder (runs.ts), and one running, stopped.
   commands["post.run"] = async (args, c) => codeRuns.start(args, c?.by || null);
+  commands["post.mcp_app"] = async ({ post, step, call }) => {
+    const s = state.sessions[post];
+    const rt = s && !s.cloud && !s.off && rtOf(s);
+    if (!rt?.mcpApp) return no(404, "No MCP app for this thread.");
+    return rt.mcpApp(s, step, call);
+  };
   commands["post.run_stop"] = async (args) => codeRuns.stop(args);
   // A routine for no page and no thread runs its commands in the home folder.
   commands["page_routine.run"] = async (args) => routineRunner.execute({ ...args, root: args.root || os.homedir() });

@@ -119,6 +119,8 @@ export interface NoteComment {
   spot?: string;
   // On a page (a dashboard, an app, a canvas): its widget, by id, or its screen, by file; none is all of it.
   place?: string;
+  // What a package it came in said of it that has no place here (server/api/packages.ts).
+  more?: Record<string, unknown>;
   msgs: NoteMessage[];
   launch: string | null;
   post: string | null;
@@ -137,6 +139,7 @@ export interface NoteMessage {
   by: By;
   text: string;
   sugg?: string;
+  more?: Record<string, unknown>;
 }
 // An edit an agent suggests: these words (`find`) replaced by those, until it's kept or undone.
 export interface NoteSuggestion {

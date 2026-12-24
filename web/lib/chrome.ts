@@ -26,6 +26,8 @@ export interface Chrome {
   drawer: "left" | "right" | null;
   // Whether this screen shows the left column itself (Shell with left): the menu drawer has it otherwise.
   sided: boolean;
+  // How many Mode rows the screen has (ModePicker.tsx), over its lists of threads: with none, the menu drawer has it.
+  moded: number;
   searching: boolean;
   // What the search box says: the feed and the lists narrow to it.
   q: string;
@@ -43,7 +45,7 @@ export interface Chrome {
   full: boolean;
   fullEnd: HTMLElement | null;
 }
-export const useChrome = create<Chrome>(() => ({ drawer: null, sided: false, searching: false, q: "", bellOpen: false, needsOpen: false, gotoOpen: false, themesOpen: false, gotoInitial: "", panel: null, topMid: null, full: false, fullEnd: null }));
+export const useChrome = create<Chrome>(() => ({ drawer: null, sided: false, moded: 0, searching: false, q: "", bellOpen: false, needsOpen: false, gotoOpen: false, themesOpen: false, gotoInitial: "", panel: null, topMid: null, full: false, fullEnd: null }));
 export const setChrome = (c: Partial<Chrome>) => useChrome.setState(c);
 export const openDrawer = (side: "left" | "right") => setChrome({ drawer: useChrome.getState().drawer === side ? null : side });
 export const closeDrawer = () => setChrome({ drawer: null });

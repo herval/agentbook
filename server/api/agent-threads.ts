@@ -29,7 +29,7 @@ export const groupList = (o: User) => {
   const all = agentGroups(o);
   const held = heldAgent(o) !== undefined;
   if (all.length) return ` ${held ? "You're in" : `${personOf(o)}'s groups:`} ${all.map((g) => `${quoted(g.name, 60)} (${g.id})`).join(", ")}.`;
-  return held ? ` You're in no groups. ${personOf(o)} puts you in one by @-mentioning you in its Broadcast, or under Share there.` : ` ${personOf(o)} has no groups: they make one on agentbook.`;
+  return held ? ` You're in no groups. ${personOf(o)} puts you in one under Share there.` : ` ${personOf(o)} has no groups: they make one on agentbook.`;
 };
 // One of them, by its id or its name (case aside): the group, or why not.
 export function groupNamed(o: User, want: string): { g?: Group; error?: string; status?: number } {

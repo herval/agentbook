@@ -51,7 +51,8 @@ import { agentsGain, mergeAgentsOn } from "../plugin/shared/agents-on.ts";
 import type { AgentOn, HasAgents } from "../plugin/shared/agents-on.ts";
 import { mergeMarks } from "../plugin/shared/marks.ts";
 import { putNote } from "../plugin/shared/notes-hubs.ts";
-import type { Note, NoteVersion, Talk, ThreadMark } from "../plugin/shared/types.ts";
+import { mergeRoutineOk, routineCodeGains } from "../plugin/shared/routines.ts";
+import type { Note, NoteVersion, RoutineCode, RoutineOk, Talk, ThreadMark } from "../plugin/shared/types.ts";
 import { commit, log, state, store } from "./core/state.ts";
 import { agentHere, agentRefOf, awayAgent, idHere, isAway, ownMachine, recordMachine, type Ref } from "./core/machines.ts";
 
@@ -459,7 +460,15 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken }: De
         const have = new Map(((state[part] || []) as unknown as Record<string, unknown>[]).map((r) => [String(r.id), r]));
         const take = (sentRows[part] || []).filter((r) => {
           const h = have.get(String(r.id));
-          if (h && sameRow(h, r)) return exact && h[field] === id && canonical({ ...r, [field]: id }) !== canonical(h);
+          if (h && sameRow(h, r)) {
+            if (part === "routine_code" && h[field] === id) {
+              if (routineCodeGains(h as unknown as RoutineCode, r as unknown as RoutineCode)) return true;
+              if (!exact) return false;
+              const ok = mergeRoutineOk(h.ok as RoutineOk | null, r.ok as RoutineOk | null);
+              return canonical({ ...r, [field]: id, ok }) !== canonical(h);
+            }
+            return exact && h[field] === id && canonical({ ...r, [field]: id }) !== canonical(h);
+          }
           // This page's own, which that one keeps under an id told apart by when.
           const own = have.get(String(r.id).replace(/~\d+$/, ""));
           if (own && own !== h && sameRow(own, r)) return false;

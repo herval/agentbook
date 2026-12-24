@@ -1,8 +1,9 @@
 // A message in a thread's conversation (the old page's bubble): yours or its agent's, a guest's, a routine's run, a
 // slash command's output, a file it sent; with what agentbook draws for a reply (its turn's shape, link cards, the
 // replies it suggests), a message that couldn't be delivered, and what you sent on the side.
-import type { ReactNode } from "react";
-import { agentName, drivenBy, inactiveAgent, kindCaps, pingFrom, postOwner, runtimeOfRow, threadName, typedIn } from "../../lib/agents.ts";
+import { type ReactNode, useContext } from "react";
+import { agentName, drivenBy, inactiveAgent, kindCaps, pingFrom, postOwner, resumable, runtimeOfRow, threadName, typedIn } from "../../lib/agents.ts";
+import { ThemedThread } from "./page-ui.ts";
 import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
 import { HOOK_HEADER } from "../../../plugin/shared/hooks.ts";
@@ -78,8 +79,15 @@ export const untrustedIn = (error: string | null | undefined) => /Workspace not 
 // A message of yours that couldn't be delivered: it says so, and why, and its owner can send it again or delete it.
 // One that couldn't wake its session because Claude Code doesn't trust its folder: agentbook can trust it, as Claude
 // Code's trust prompt there would, and send it again.
-function Undelivered({ m, s }: { m: Message; s: Thread }) {
+// `boxed`: the box alone, which says so too (the chat's: views/feed/ChatConvo.tsx).
+export function Undelivered({ m, s, boxed = false }: { m: Message; s: Thread; boxed?: boolean }) {
   if (!m.failed) return null;
+  const mark = boxed ? null : (
+    <span className="cmt-failed">
+      <Icon name="alert" />
+      Not delivered
+    </span>
+  );
   const raw = String(m.failed.error || "").trim();
   const dir = untrustedIn(raw);
   const act = (verb: "retry" | "trust" | "delete") => async (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -93,10 +101,7 @@ function Undelivered({ m, s }: { m: Message; s: Thread }) {
   if (dir)
     return (
       <>
-        <span className="cmt-failed">
-          <Icon name="alert" />
-          Not delivered
-        </span>
+        {mark}
         <ErrorBox
           icon="lock"
           title="Folder isn't trusted in Claude Code"
@@ -124,10 +129,7 @@ function Undelivered({ m, s }: { m: Message; s: Thread }) {
   if (unaccepted(raw))
     return (
       <>
-        <span className="cmt-failed">
-          <Icon name="alert" />
-          Not delivered
-        </span>
+        {mark}
         <FullAccessBox
           agent={s.agent}
           accept={mayAct ? `/api/sessions/${encodeURIComponent(s.id)}/messages/${encodeURIComponent(m.id)}/accept` : undefined}
@@ -143,10 +145,7 @@ function Undelivered({ m, s }: { m: Message; s: Thread }) {
     );
   return (
     <>
-      <span className="cmt-failed">
-        <Icon name="alert" />
-        Not delivered
-      </span>
+      {mark}
       <ErrorBox
         title="Message wasn't delivered"
         text={raw ? raw[0].toUpperCase() + raw.slice(1) : undefined}
@@ -173,9 +172,6 @@ function Undelivered({ m, s }: { m: Message; s: Thread }) {
 // them, in a thread with a folder on its machine.
 export const runsOf = (s: Thread, m: Message): MdRun | null => (Array.isArray(s.runs) ? { post: s.id, mid: m.id, play: s.mine !== false && !s.cloud && s.rt?.kind !== "cloud" && !s.rt?.remote } : null);
 
-// Whether its agent can be resumed once it ended: its runtime resumes ended sessions (a Claude Code session's), or
-// it's a driven thread, which its runtime goes on with (shared/runtimes.ts).
-export const resumable = (s: Thread) => !!s.session_id && (!!kindCaps(agentOf(s.agent).kind)?.resumes || !!drivenBy(s));
 // It asked you something you haven't answered (not a permission, a hook's, or a routine's).
 // What a thread was told of a poll, as its conversation says it; and whether that's left out, as the poll itself is in
 // the same conversation.
@@ -329,6 +325,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
   const me = useApp((st) => st.me);
   const detailFiles = useApp((st) => (st.open?.detail?.id === s.id ? st.open.detail.files : null));
   const onPage = useApp((st) => st.route.name === "session" && st.route.id === s.id);
+  const themed = useContext(ThemedThread);
   const open = useMsgOpen(m.id);
   const rt = routineOfMsg(m, t);
   if (rt) {
@@ -407,6 +404,12 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     );
   if (m.ping) {
     const text = String(m.text || "").replace(PING_HEAD, "");
+    if (chat)
+      return (
+        <div data-msg={m.id} className="cm-words">
+          <p className="plain">{plainParts(text, { from: s.id })}</p>
+        </div>
+      );
     const targetG = m.guest ? (s.guests || []).find((x) => x.id === m.guest) : null;
     const targetLabel = targetG ? (targetG.label ? threadName(targetG) : agentName(targetG.agent)) : threadName(s);
     const fromPeer = together(t).find((x) => x.id === m.ping.from_post);
@@ -452,6 +455,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
       its thread ↗
     </a>
   ) : null;
+  // On the agent's own page the header already names the machine. Keep guests and gateways distinct.
   const who = you ? (
     sender ? (
       `@${sender}`
@@ -462,8 +466,9 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     <a href={`#/threads/${encodeURIComponent(by.id)}`} title={by.title || ""}>
       {threadName(by)}
     </a>
+  ) : themed && onPage && !g && !agentOf(aid).host ? (
+    threadName(s)
   ) : (
-    // Its own agent's by the thread's whole name, its bird too; a guest's by its agent's, its thread's in `via`.
     agentName(aid, g ? g.label : s.label)
   );
   // In a thread of yours every agent is one: its thread is enough.
@@ -570,7 +575,6 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
         {marked && files}
         {body}
         {!marked && files}
-        <Undelivered m={m} s={t} />
       </div>
     );
   // One with its turn's shape folds in it (ShapedBody), so what it made stays in view; a long one without, as before,
@@ -595,7 +599,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
         </div>
         {m.via === "side" && <SideMark m={m} s={t} />}
         <div className="cmt-meta">
-          <span>{clock(m.at)}</span>
+          <time>{clock(m.at)}</time>
           {g && you && !tab && <span className="cmt-to">to {toG} only</span>}
           {!g && you && s.talk && Array.isArray(m.to) && <TalkSentTo m={m} s={t} />}
           {m.waited && <span>was queued</span>}

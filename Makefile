@@ -11,7 +11,7 @@ ifdef DEV
 export AGENTBOOK_PLUGIN_DIR := $(CURDIR)/plugin
 endif
 
-TARGETS := help install uninstall run dev start stop restart test linux typecheck build web demo node cli release-notes release
+TARGETS := help install uninstall run dev start stop restart test linux typecheck build web extension extension-zip extension-store mac mac-runtime mac-icons mac-release demo node cli release-notes release
 .PHONY: $(TARGETS)
 
 # make cli <command> …: what follows `cli` goes to bin/agentbook-cli instead of being make's goals, so each
@@ -40,10 +40,18 @@ help:
 	@echo "make linux       CI's steps in a Linux container with systemd (docker; on a Mac, colima): make test, then the"
 	@echo "                 seats tests as root; STEPS=\"seats seat-helper\" for some of them"
 	@echo "make release-notes  list changes since the previous release and update RELEASE_NOTES.md for the plugin version"
-	@echo "make release     run checks, bump version, update RELEASE_NOTES.md, tag, push, and publish a GitHub Release (VERSION=, DRY_RUN=1, PUBLISH=)"
+	@echo "make release     run checks, bump version, update RELEASE_NOTES.md, build agentbook for Mac, tag, push, and publish a GitHub Release with both (VERSION=, DRY_RUN=1, PUBLISH=, SKIP_MAC=1)"
 	@echo "make typecheck   check the TypeScript types (tsc; npm install first, for it)"
 	@echo "make build       agentbook as one file, dist/plugin/agentbook.mjs: the CLI, hooks, MCP server, page's server and page"
 	@echo "make web         build the page (web/) as the server does, to see what esbuild says"
+	@echo "make extension   build the Chrome side panel in dist/chrome"
+	@echo "make extension-zip  package the side panel in dist/agentbook-chrome.zip"
+	@echo "make extension-store  the Chrome Web Store's icons, tiles and screenshots in dist/chrome-web-store (CHROME: Chrome for Testing)"
+	@echo "make mac         agentbook for Mac, dist/mac/agentbook.app, with the agentbook it carries; signed for this Mac"
+	@echo "                 (OPEN=1 opens it; AGENTBOOK_KIT: agentbook-ios's Packages/AgentbookKit, docs/mac.md)"
+	@echo "make mac-runtime the agentbook it carries alone, in dist/mac/runtime: Node 24, the one-file build, iroh"
+	@echo "make mac-icons   the menu bar and Dock icons, one of each for each theme (headless Chrome draws them)"
+	@echo "make mac-release the app signed with the team's Developer ID, notarized: DMG, Sparkle zip and appcast (PUBLISH=1)"
 	@echo "make demo        a demo agentbook with made-up posts, on http://127.0.0.1:$(DEMO_PORT)"
 	@echo "make cli ...     this machine's agentbook-cli, from this folder: make cli (its status), make cli log 20,"
 	@echo "                 make cli gate, make cli approve, make cli down, make cli up; flags after --:"
@@ -102,6 +110,33 @@ typecheck: node
 	@[ -x node_modules/.bin/tsc ] || npm install --no-audit --no-fund
 	@node_modules/.bin/tsc -p .
 	@node_modules/.bin/tsc -p web
+	@node_modules/.bin/tsc -p extension
+
+extension: node
+	@node extension/build.ts
+
+extension-zip: extension
+	@cd dist/chrome && zip -q -X -FS ../agentbook-chrome.zip manifest.json worker.js bridge.js panel.html panel.js panel.css panel.js.LEGAL.txt \
+		icons/*.png fonts/*.woff2 fonts/fonts.css fonts/LICENSE.txt themes/fonts.css themes/fonts/*.woff2 themes/licenses/*.txt \
+		themes/art/*.svg themes/type/*.svg themes/icons/*.png
+
+extension-store: node
+	@node scripts/chrome-store-assets.ts
+	@node scripts/chrome-store-shots.ts
+	@$(MAKE) --no-print-directory extension
+
+# agentbook for Mac (mac/, docs/mac.md): the menu bar app, which carries agentbook (scripts/mac-runtime.ts) and runs it.
+mac-runtime: node
+	@node scripts/mac-runtime.ts
+
+mac: node
+	@node scripts/mac.ts $(if $(OPEN),--open)
+
+mac-icons: node
+	@node scripts/mac-icons.ts
+
+mac-release: node
+	@node scripts/mac.ts --release $(if $(PUBLISH),--publish)
 
 # agentbook as one file, dist/plugin/agentbook.mjs (build.ts): agentbook-cli, the hooks, the MCP server, the page's server
 # and the page. Nothing needs it from the source; a release and a plugin copy build their own.

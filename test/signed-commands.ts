@@ -15,7 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnAgentbook, testPort, UNMARKED } from "./harness.ts";
+import { cliKey, spawnAgentbook, testPort, UNMARKED } from "./harness.ts";
 import { type Passkey, makePasskey, makeSession, signPayload } from "./fake-passkey.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -225,6 +225,31 @@ try {
   check(dropped.status === 428, "changing it asks your passkey");
   const resaved = await signedPost(rp, change, phone);
   check(resaved.first.status === 428 && resaved.final.status === 200 && resaved.final.live_v === 2, `saved again as it was, it asks again, and signed, it runs (${resaved.final.error || `v${resaved.final.live_v}`})`);
+
+  // ---------- a routine its agent runs itself: no OK, nothing to sign ----------
+  // The laptop has the prompt on record as its own agent's, so its runs carry no OK and need none.
+  const toLap = async (p: string, body: object): Promise<Json> => (await fetch(LAP + p, { method: "POST", headers: { "content-type": "application/json", ...cliKey(lapEnv.AGENTBOOK_HOME) }, body: JSON.stringify(body) })).json();
+  await toLap("/api/hello", { proc: "own-1", label: "wren", agent: "Claude", session_id: "sig-1", cwd: project });
+  const byAgent = (body: object) => toLap("/api/procs/own-1/routines", body);
+  const own = await byAgent({ kind: "agent", name: "Watch the queue", prompt: "Is the queue empty?", thread: "this", schedule: "0 9 * * *" });
+  check(own.live_v === 1 && own.waiting === null, `a routine an agent on the laptop writes for its own thread is on, with nothing to sign (${own.error || `v${own.live_v}`})`);
+  const ownRan = await post(`/api/routines/${encodeURIComponent(own.id)}/run`);
+  check(ownRan.status === 200, `Run now asks for no passkey (${ownRan.error || "started"})`);
+  const ownWords = await until(async () => (await messages()).find((m) => (m.text || "").startsWith('This is a run of the routine "Watch the queue"')), 15000);
+  check(!!ownWords && ownWords.text.endsWith("Is the queue empty?"), "and its run reaches the thread, in the laptop's words");
+  const reaching = await byAgent({ name: "Queue length", thread: "this", schedule: "1h", code: 'export default async (ctx) => ({ summary: (await ctx.sh("echo", ["3"])).stdout })', reach: { commands: ["echo"] } });
+  check(reaching.live_v === 0 && reaching.waiting === 1, `code of its that runs a command still waits for yours (${reaching.error || `v${reaching.live_v}`})`);
+  const okReaching = await signedPost(`/api/routines/${encodeURIComponent(reaching.id)}/ok`, { v: 1, use: true }, phone);
+  check(okReaching.first.status === 428 && okReaching.final.status === 200, "signed, as before");
+  // A laptop with no record of it (its settings started over) refuses it, and then it's yours to sign.
+  const record = path.join(lapEnv.AGENTBOOK_HOME, "cli", "routine-prompts.json");
+  check(JSON.parse(fs.readFileSync(record, "utf8")).length === 1, "the laptop keeps its agents' prompts beside its gate's settings");
+  fs.writeFileSync(record, "[]");
+  await post(`/api/routines/${encodeURIComponent(own.id)}/run`);
+  const lost = await until(async () => ((await get(`/api/routines/${encodeURIComponent(own.id)}`)).runs || []).find((x) => /no agent here wrote it/.test(x.error || "")), 10000);
+  check(!!lost, "with the record gone, the laptop refuses its run");
+  const signedRun = await signedPost(`/api/routines/${encodeURIComponent(own.id)}/run`, {}, phone);
+  check(signedRun.first.status === 428 && signedRun.final.status === 200, `and Run now asks your passkey, as for any other (${signedRun.first.status} ${signedRun.final.status} ${signedRun.final.error || ""})`);
 
   // ---------- a second passkey, and taking it off ----------
   const laptopKey = makePasskey(-257, "Windows Hello");

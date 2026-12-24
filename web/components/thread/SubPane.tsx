@@ -1,7 +1,7 @@
 // A subthread open in its tab (SubTabs.tsx), in place of its thread's conversation and box: what it's about, and its
 // buttons (SubHead); what's in it (SubBody): its conversation as its page has it, its latest messages with its question
 // still open; and its box (SubFoot), which writes to it. A person's (someone elsewhere who wrote on the thread) is what
-// they wrote and what you wrote back, each message of theirs held until you send it on to the agent or take it down, and
+// they wrote and what you wrote back, each message of theirs held until you send it on to the agent or reject it, and
 // once sent on, the agent's answer; its box replies to them. On a thread of a person's own, theirs is a card among its
 // messages (PersonCard). Its agent's background tasks aren't threads, so none opens here: BgTasks.tsx has them.
 import { Fragment, useEffect, useState } from "react";
@@ -9,40 +9,41 @@ import type { ReactNode } from "react";
 import { create } from "zustand";
 import { post } from "../../lib/api.ts";
 import { clock } from "../../lib/format.ts";
+import { useDraft } from "../../lib/hooks.ts";
 import { toast } from "../../lib/toast.ts";
 import { threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { useReadInView } from "../../lib/read.ts";
 import { SUB_KINDS, firstPara, hrefOf, runs, talks } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
-import type { Message, PersonSaid, Question, Thread, ThreadDetail } from "../../lib/types.ts";
+import type { Message, PersonSaid, Question, Thread } from "../../lib/types.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
-import { passedFrom } from "../../../plugin/shared/people-said.ts";
+import { passedFrom, passedNote } from "../../../plugin/shared/people-said.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { CONVO_PX, Fold } from "../Fold.tsx";
 import { Icon } from "../Icon.tsx";
-import { enterSends } from "../MsgBox.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { SendBox, SendButton } from "../SendBox.tsx";
+import { WordsBox, sendWords } from "../WordsBox.tsx";
 import { Since } from "../Time.tsx";
 import { AskBlock, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
 import { Bubble, typedText } from "./Bubble.tsx";
 import { FileChip } from "./FileChip.tsx";
 import { BgTasks } from "./BgTasks.tsx";
-import { goingNow } from "./Live.tsx";
+import { StopButton, goingNow, stoppable } from "./Live.tsx";
 import { foldPics, knownFiles } from "./msg-pics.ts";
 import { QueueTray, ReplyBox, WaitTray, queues, sendAbout, useSending } from "./ReplyBox.tsx";
 import { archivable, archiveThread } from "./Actions.tsx";
 import { useSideRead, useSides } from "./side-read.ts";
+import type { SideRead } from "./side-read.ts";
 import { StagedChips } from "./staged.tsx";
 import { BringBack, SubMeta, SubStop, dotOf } from "./Subs.tsx";
 import { pickTab } from "./SubTabs.tsx";
 import { threadName, threadLabelled, pingFrom } from "../../lib/agents.ts";
 
-// How many of each thread of its own's messages you asked for (View all); what was read of it is side-read.ts's. What
-// you're writing to each person, so it's there when you come back to their tab. And the people's cards you opened or
-// closed (PersonCard).
-const usePanes = create<{ open: Record<string, boolean>; n: Record<string, number>; drafts: Record<string, string> }>(() => ({ open: {}, n: {}, drafts: {} }));
+// How many of each thread of its own's messages you asked for (View all); what was read of it is side-read.ts's. The
+// people's cards you opened or closed (PersonCard), and the held messages you ticked.
+const usePanes = create<{ open: Record<string, boolean>; n: Record<string, number>; picked: Record<string, boolean> }>(() => ({ open: {}, n: {}, picked: {} }));
 
 // The questions a thread of its own has open, which its tab answers in place.
 const NO_QS: Question[] = [];
@@ -51,21 +52,31 @@ function useOpenQs(id: string | undefined): Question[] {
   return id && all ? all.filter((q) => q.post === id && !q.answered) : NO_QS;
 }
 
+// A thread of its own, in full: its row, which changes live, over the record read of it (a row doesn't say what runs it,
+// `rt`, which Stop goes by), but for its files, which a row only counts.
+const fullOf = (r: Thread, read: SideRead | undefined) => ({ ...(read?.rec || r), ...r, files: read?.rec?.files ?? r.files }) as Thread;
+// Whether it shows what it's on at the end of its messages, by its box: its live line. Stop is on that line, next to the
+// step it stops, and over the messages only while there's no such line (it asks you something, or isn't read yet).
+const hasLine = (x: Sub) => x.state === "running" && !goingNow(x.thread);
+const stopOnLine = (x: Sub, read: SideRead | undefined) => x.can.open === "thread" && hasLine(x) && !!(read?.messages || x.said?.length) && stoppable(fullOf(x.thread, read));
+
 // Over what's in it: what it's about (its tab has only its name), and how long it's run or how it ended. Under that, its
-// buttons, as the thread's own tab has that one's, but only what a subthread takes: Watch (its page), Stop while it runs,
-// and, on a thread of its own, Archive. Not Pin or Hide, which say where a thread's card goes in the feed: a subthread
-// has none there. Archived, it's a line in the conversation, so its tab closes.
+// buttons, as the thread's own tab has that one's, but only what a subthread takes: Watch (its page), Stop while it runs
+// and its live line hasn't one, and, on a thread of its own, Archive. Not Pin or Hide, which say where a thread's card
+// goes in the feed: a subthread has none there. Archived, it's a line in the conversation, so its tab closes.
 export function SubHead({ parent, x }: { parent: Thread; x: Sub }) {
+  const read = useSides((st) => (x.thread ? st.side[x.thread.id] : undefined));
   if (x.person) return null;
   const href = x.can.open ? hrefOf(parent.id, x) : null;
   const own = x.can.open === "thread" && x.thread && archivable(x.thread) ? x.thread : null;
+  const stops = x.can.stop && runs(x) && !stopOnLine(x, read);
   return (
     <>
       <div className="spane-h" data-sub-head={x.id}>
         {x.thread && x.title === x.name ? null : <b>{x.title}</b>}
         <SubMeta x={x} />
       </div>
-      {(href || own || (x.can.stop && runs(x))) && (
+      {(href || own || stops) && (
         <div className="post-acts" data-sub-acts={x.id}>
           {href && (
             <a href={href}>
@@ -73,7 +84,7 @@ export function SubHead({ parent, x }: { parent: Thread; x: Sub }) {
               Watch
             </a>
           )}
-          <SubStop parent={parent} x={x} as="act" />
+          {stops && <SubStop parent={parent} x={x} as="act" />}
           {own && (
             <button
               type="button"
@@ -133,6 +144,9 @@ export function SubFoot({ parent, x }: { parent: Thread; x: Sub }) {
 /* ---------- a thread of its own: its latest messages, its question, what it's on ---------- */
 
 const MSGS_SHOWN = 3;
+// How many it reads for those: the pictures its agent sent on their own show in the reply after them (msg-pics.ts), so
+// up to twelve of those too, as many as a card has.
+const MSGS_READ = MSGS_SHOWN + 12;
 const MSGS_MOST = 200; // as many as q/thread gives at once
 // Its conversation, as its own page has it: its messages, its questions answered in place, what it's on while it works,
 // what waits to go in, its own background tasks, and Bring back. A guest's are what its parent's conversation has of it
@@ -140,14 +154,16 @@ const MSGS_MOST = 200; // as many as q/thread gives at once
 function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole: boolean; card: boolean }) {
   const r = x.thread;
   const asked = usePanes((st) => st.n[r.id] || 0);
-  const read = useSideRead(r, Math.max(whole ? 100 : MSGS_SHOWN, asked));
+  const read = useSideRead(r, Math.max(whole ? 100 : MSGS_READ, asked));
   const all = whole || !!asked;
   const qs = useOpenQs(r.id);
   useReadInView(card ? null : r.id, !!r.unread);
   if (!read?.messages && !x.said?.length) return <p className="wk-note muted">{read?.error || "Reading the messages…"}</p>;
-  const s = { ...(read?.rec || r), ...r } as Thread;
+  const s = fullOf(r, read);
   const own = read?.messages || x.said;
-  const said = foldPics(own.filter((m) => !m.queued && !m.poll), knownFiles(s));
+  // Whose messages those are, and whose files they name: its own, or its parent's while it isn't read.
+  const whose = read?.messages ? s : parent;
+  const said = foldPics(own.filter((m) => !m.queued && !m.poll), knownFiles(whose));
   const shown = all ? said : said.slice(-MSGS_SHOWN);
   const hidden = (read?.earlier || 0) + said.length - shown.length;
   const total = Math.max(typeof r.messages === "number" ? r.messages : 0, hidden + shown.length);
@@ -168,7 +184,7 @@ function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole
     <>
       <InFold x={x} card={card} top={more}>
         {shown.map((m, i) => (
-          <Bubble key={m.id} m={m} s={read?.messages ? s : parent} last={i === shown.length - 1} quick={i === shown.length - 1} card={card} tab />
+          <Bubble key={m.id} m={m} s={whose} last={i === shown.length - 1} quick={i === shown.length - 1} card={card} tab />
         ))}
         {!shown.length && !runs(x) && !qs.length && <p className="wk-note muted">No messages yet.</p>}
         {back && (
@@ -187,13 +203,18 @@ function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole
           <WaitingElsewhere thread={s} />
         </InConvo>
       )}
-      {x.state === "running" && !goingNow(r) && (
+      {hasLine(x) && (
         <div className="cmt cmt-now" data-sub-now={x.id}>
           <Avatar agent={r.agent} size="av--sm" />
           <div className="live">
             <i className="pulse" />
             <b>{(step && (step.kind === "say" ? firstPara(step.text) : step.title)) || "Working"}</b>
             {step?.at && !step.done && <Since since={step.at} />}
+            {stopOnLine(x, read) && (
+              <span className="live-acts">
+                <StopButton s={s} />
+              </span>
+            )}
           </div>
         </div>
       )}
@@ -204,12 +225,12 @@ function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole
   );
 }
 
-// A thread of its own's box: the one on its page, with its model, effort and mode under it, once its tab has read its
-// record (its row, which changes live, over it). A pick bumps its row, so the tab reads it again and the chips say so.
+// A thread of its own's box: the one on its page, there to write in as soon as its tab opens. Its model, effort and mode
+// come under it once the tab has read its record (its row, which changes live, over it). A pick bumps its row, so the
+// tab reads it again and the chips say so.
 function SideBox({ r, name }: { r: Thread; name: string }) {
   const rec = useSides((st) => st.side[r.id]?.rec);
-  if (!rec) return null;
-  return <ReplyBox s={{ ...rec, ...r } as Thread} name={name} />;
+  return <ReplyBox s={{ ...rec, ...r } as Thread} name={name} reading={!rec} />;
 }
 
 /* ---------- a person's: what they wrote, held for you, and what you wrote back ---------- */
@@ -256,14 +277,40 @@ function personLine(x: Sub, t: Thread): string {
   const last = notes.at(-1);
   if (last?.from === "you") return "You replied";
   if (last?.passed) return `Sent to ${agentTo(t) || "the agent"}`;
+  if (last?.rejected) return "Rejected";
   return SUB_KINDS.person;
 }
-// What you did with one, said: it goes to everyone who got it once taken down; it goes to the agent once sent on.
-async function personAct(t: Thread, n: PersonSaid, what: "pass" | "delete", body: Record<string, unknown> = {}): Promise<boolean> {
-  const r = await post(`/api/threads/${encodeURIComponent(t.id)}/people/${encodeURIComponent(n.id)}/${what}`, body);
-  if (!r.ok) return false;
-  toast(what === "pass" ? `Sent to ${agentTo(t)}.` : "Taken down.");
-  return true;
+// What you do with theirs, said: sent on to the agent, several as one message; rejected, which Undo puts back; or
+// deleted for everyone who got one. A message sent can't come back, so that has no Undo.
+const peopleAt = (t: Thread) => `/api/threads/${encodeURIComponent(t.id)}/people`;
+const countOf = (list: PersonSaid[]) => (list.length > 1 ? ` ${list.length}` : "");
+// Which of theirs a button for several takes: the ones you ticked, or all that are held while none is.
+const batchOf = (held: PersonSaid[], picked: Record<string, boolean>) => {
+  const some = held.filter((n) => picked[n.id]);
+  return { list: some.length ? some : held, n: some.length ? String(some.length) : `all ${held.length}` };
+};
+const pick = (list: PersonSaid[], on: boolean) => usePanes.setState((s) => ({ picked: { ...s.picked, ...Object.fromEntries(list.map((n) => [n.id, on])) } }));
+async function sendOn(t: Thread, list: PersonSaid[], note = ""): Promise<boolean> {
+  const r = await post(`${peopleAt(t)}/pass`, { ids: list.map((n) => n.id), queue: queues(t), ...(note ? { note } : {}) });
+  if (r.ok) {
+    pick(list, false);
+    toast(`Sent${countOf(list)} to ${agentTo(t)}.`);
+  }
+  return r.ok;
+}
+async function reject(t: Thread, list: PersonSaid[]): Promise<boolean> {
+  const ids = list.map((n) => n.id);
+  const r = await post(`${peopleAt(t)}/reject`, { ids });
+  if (r.ok) {
+    pick(list, false);
+    toast(`Rejected${countOf(list)}.`, { label: "Undo", run: () => void post(`${peopleAt(t)}/reject`, { ids, undo: true }) });
+  }
+  return r.ok;
+}
+async function deleteSaid(t: Thread, n: PersonSaid): Promise<boolean> {
+  const r = await post(`${peopleAt(t)}/${encodeURIComponent(n.id)}/delete`, {});
+  if (r.ok) toast("Deleted for everyone.");
+  return r.ok;
 }
 // Someone's on a thread of a person's own, a card among its messages: a line with who and what's held, open to all of
 // theirs and the box to reply. `start`: whether it starts open; one with a message held for you does anywhere.
@@ -297,19 +344,26 @@ export function PersonCard({ parent, x, at, start }: { parent: Thread; x: Sub; a
   );
 }
 // Theirs, yours back, and what you sent on with its agent's answer, in the order they came. A message of theirs held
-// for you says so under it, with Send to (the agent gets it as your message, wrapped as theirs) and Dismiss.
+// for you says so under it, with Send to (the agent gets it as your message, wrapped as theirs) and Reject; with more
+// than one held, each has a tick, and both for the ones you ticked (all of them, until you tick one) are at the top.
+// Every one held shows, however far back: you don't send one you can't see.
 function PersonConvo({ parent, x }: { parent: Thread; x: Sub }) {
   const [all, setAll] = useState(false);
   const p = x.person;
   const to = agentTo(parent);
   const mine = mayAct(parent);
-  const known = knownFiles(parent, Array.isArray((parent as ThreadDetail).files) ? (parent as ThreadDetail).files : null);
+  const known = knownFiles(parent);
   const items = [...p.notes.map((n) => ({ at: n.at, n })), ...(x.said || []).map((m) => ({ at: m.at, m }))].sort((a, b) => a.at.localeCompare(b.at));
-  const shown = all ? items : items.slice(-6);
-  // One you sent on whose message is in the card says so there, with your note: not under theirs too.
-  const sent = new Set(p.notes.filter((n) => n.passed && (x.said || []).some((m) => m.from === "human" && passedFrom(m.text, p.who, n.text))).map((n) => n.id));
+  const held = p.notes.filter((n) => n.held);
+  const oldest = items.findIndex((it) => "n" in it && it.n.held);
+  const from = Math.max(0, items.length - 6);
+  const shown = all ? items : items.slice(oldest < 0 ? from : Math.min(from, oldest));
+  const several = !!to && mine && held.length > 1;
+  // One you sent on says so under it. A card on the feed knows only what's held, so there the message you sent says so.
+  const marked = (m: Message) => p.notes.some((n) => n.passed && passedFrom(m.text, p.who, n.text));
   return (
     <div className="subx-chat person-chat">
+      {several && <HeldAll t={parent} p={p} held={held} />}
       {items.length > shown.length && (
         <button className="more-c" type="button" data-sub-all={x.id} onClick={() => setAll(true)}>
           View all {items.length} messages
@@ -317,9 +371,9 @@ function PersonConvo({ parent, x }: { parent: Thread; x: Sub }) {
       )}
       {shown.map((it) =>
         "n" in it ? (
-          <PersonNote key={it.n.id} t={parent} p={p} n={it.n} to={to} mine={mine} sentBelow={sent.has(it.n.id)} />
+          <PersonNote key={it.n.id} t={parent} p={p} n={it.n} to={to} mine={mine} several={several} />
         ) : it.m.from === "human" ? (
-          <SentOn key={it.m.id} m={it.m} to={to} />
+          <SentOn key={it.m.id} m={it.m} to={to} said={marked(it.m)} />
         ) : (
           <Answer key={it.m.id} m={it.m} r={parent} known={known} />
         ),
@@ -329,40 +383,91 @@ function PersonConvo({ parent, x }: { parent: Thread; x: Sub }) {
 }
 // Their words as text: no pictures that load from an address they picked.
 const theirText = (t: string) => t.replace(/!\[/g, "[");
-function PersonNote({ t, p, n, to, mine, sentBelow }: { t: Thread; p: Sub["person"]; n: PersonSaid; to: string | null; mine: boolean; sentBelow: boolean }) {
-  const [busy, setBusy] = useState(false);
-  const you = n.from === "you";
-  const act = async (what: "pass" | "delete") => {
-    setBusy(true);
-    await personAct(t, n, what, what === "pass" ? { queue: queues(t) } : {});
-    setBusy(false);
-  };
+// Several of theirs at once: the ones you ticked, or all that are held.
+function HeldAll({ t, p, held }: { t: Thread; p: Sub["person"]; held: PersonSaid[] }) {
+  const [busy, act] = useActing();
+  const { list, n } = batchOf(held, usePanes((s) => s.picked));
   return (
-    <div className={`subx-msg${you ? " you" : ""}${n.held ? " is-held" : ""}`} data-person-msg={n.id}>
+    <div className="held-head" data-person-held={p.who}>
+      <PersonAvatar who={p.who} />
+      <b>{p.name || `@${p.who}`}</b>
+      <div className="person-acts">
+        <button className="btn btn--sm btn--dark" type="button" disabled={busy} data-person-pass-all onClick={() => act(() => sendOn(t, list))}>
+          <Icon name="send" />
+          Send {n}
+        </button>
+        <button className="btn btn--sm btn--line" type="button" disabled={busy} data-person-reject-all onClick={() => act(() => reject(t, list))}>
+          Reject {n}
+        </button>
+      </div>
+    </div>
+  );
+}
+// A button's work, one at a time.
+function useActing(): [boolean, (run: () => Promise<unknown>) => void] {
+  const [busy, setBusy] = useState(false);
+  return [busy, (run) => (setBusy(true), void run().finally(() => setBusy(false)))];
+}
+function PersonNote({ t, p, n, to, mine, several }: { t: Thread; p: Sub["person"]; n: PersonSaid; to: string | null; mine: boolean; several: boolean }) {
+  const ticked = usePanes((s) => !!s.picked[n.id]);
+  const [busy, act] = useActing();
+  const you = n.from === "you";
+  return (
+    <div className={`subx-msg${you ? " you" : ""}${n.held ? " is-held" : n.rejected ? " is-rejected" : ""}`} data-person-msg={n.id}>
       {you ? <YouAvatar /> : <PersonAvatar who={p.who} />}
       <div className="subx-bub">
         <b className="who">
           {you ? "You" : p.name || `@${p.who}`} <time>{clock(n.at)}</time>
         </b>
         <Markdown text={theirText(n.text)} />
-        {n.passed && !sentBelow && <p className="person-state">Sent to {to || "the agent"} · {clock(n.passed)}</p>}
+        {n.passed && (
+          <p className="held-done is-sent">
+            <Icon name="check" />
+            Sent to {to || "the agent"} · {clock(n.passed)}
+          </p>
+        )}
+        {n.rejected && (
+          <p className="held-done">
+            <Icon name="x" />
+            Rejected · {clock(n.rejected)}
+            {mine && (
+              <button type="button" disabled={busy} data-person-delete={n.id} title="Delete for everyone" aria-label="Delete for everyone" onClick={() => act(() => deleteSaid(t, n))}>
+                Delete
+              </button>
+            )}
+          </p>
+        )}
         {n.held && (
           <div className="person-held">
-            <p>
-              <Icon name="hand" />
-              {to ? `Held: ${to} hasn't seen this.` : "Held for you."}
-            </p>
+            {several ? (
+              <label className="held-mark">
+                <input type="checkbox" checked={ticked} data-person-pick={n.id} aria-label={`Select “${n.text.slice(0, 80)}”`} onChange={(e) => pick([n], e.currentTarget.checked)} />
+                <Icon name="hand" />
+                Held
+              </label>
+            ) : (
+              <p className="held-mark">
+                <Icon name="hand" />
+                Held
+              </p>
+            )}
             {mine && (
               <div className="person-acts">
-                {to && (
-                  <button className="btn btn--sm" type="button" disabled={busy} data-person-pass={n.id} title={`${to} gets it as your next message, quoted as @${p.who}'s`} onClick={() => act("pass")}>
-                    <Icon name="send" />
-                    Send to {to}
+                {to ? (
+                  <>
+                    <button className="btn btn--sm btn--dark" type="button" disabled={busy} data-person-pass={n.id} onClick={() => act(() => sendOn(t, [n]))}>
+                      <Icon name="send" />
+                      Send to {to}
+                    </button>
+                    <button className="btn btn--sm btn--line" type="button" disabled={busy} data-person-reject={n.id} onClick={() => act(() => reject(t, [n]))}>
+                      Reject
+                    </button>
+                  </>
+                ) : (
+                  <button className="btn btn--sm btn--line" type="button" disabled={busy} data-person-delete={n.id} title="Delete for everyone" onClick={() => act(() => deleteSaid(t, n))}>
+                    Delete
                   </button>
                 )}
-                <button className="btn btn--sm btn--line" type="button" disabled={busy} data-person-dismiss={n.id} title="Deletes this message for everyone who got one" onClick={() => act("delete")}>
-                  Dismiss
-                </button>
               </div>
             )}
           </div>
@@ -371,85 +476,48 @@ function PersonNote({ t, p, n, to, mine, sentBelow }: { t: Thread; p: Sub["perso
     </div>
   );
 }
-// The message you sent on, which quotes theirs above it: a line saying so, with the note you added.
-function SentOn({ m, to }: { m: Message; to: string | null }) {
-  const note = String(m.text || "").split(/\n\n/).slice(1).join("\n\n").replace(/^[^\n]*? adds: /, "").trim();
+// The message you sent on: the note you added; and that you sent one, where theirs isn't there to say so (`said`).
+function SentOn({ m, to, said }: { m: Message; to: string | null; said: boolean }) {
+  const note = passedNote(m.text);
+  if (said && !note) return null;
   return (
     <p className="person-sent" data-sub-msg={m.id}>
       <Icon name="send" />
       <span>
-        Sent to {to || "the agent"}
+        {said ? "Your note" : `Sent to ${to || "the agent"}`}
         {note ? <>: “{note}”</> : null}
       </span>
       <time>{clock(m.at)}</time>
     </p>
   );
 }
-// Reply to them: everyone who sees the thread reads it, its agent doesn't. With one of theirs held, what you write can
-// go with it to the agent instead, as your note.
+// Reply to them: everyone who sees the thread reads it, its agent doesn't. With any of theirs held, what you write can
+// go with those (the ones you ticked, or all) to the agent instead, as your note.
 function PersonBox({ t, p, held, to }: { t: Thread; p: Sub["person"]; held: PersonSaid[]; to: string | null }) {
-  const key = `${t.id}:${p.who}`;
-  const text = usePanes((s) => s.drafts[key]) || "";
-  const setText = (v: string) => usePanes.setState((s) => ({ drafts: { ...s.drafts, [key]: v } }));
-  const [sending, setSending] = useState(false);
-  const latest = p.notes.filter((n) => n.from === "them").at(-1);
+  const key = `to:${t.id}:${p.who}`;
+  const [text] = useDraft(key);
+  const { list, n } = batchOf(held, usePanes((s) => s.picked));
+  const latest = p.notes.filter((x) => x.from === "them").at(-1);
   const name = `@${p.who}`;
-  const reply = async () => {
-    const said = text.trim();
-    if (!said || sending || !latest) return;
-    setSending(true);
-    const r = await post(`/api/threads/${encodeURIComponent(t.id)}/people/${encodeURIComponent(latest.id)}/reply`, { text: said });
-    setSending(false);
-    if (r.ok) setText("");
-  };
-  const withNote = async () => {
-    const n = held.at(-1);
-    if (!n || sending) return;
-    setSending(true);
-    const ok = await personAct(t, n, "pass", { note: text.trim(), queue: queues(t) });
-    setSending(false);
-    if (ok) setText("");
-  };
   return (
-    <form
-      className="cmt-form sub-ask person-box"
+    <WordsBox
+      className="sub-ask person-box"
       data-person-box={p.who}
-      onSubmit={(e) => {
-        e.preventDefault();
-        void reply();
-      }}
+      draft={key}
+      placeholder={`Reply to ${name}…`}
+      label={`Reply to ${name}`}
+      to={name}
+      send={async (said) => (latest ? post(`${peopleAt(t)}/${encodeURIComponent(latest.id)}/reply`, { text: said }) : { ok: false })}
     >
-      <div className="cmt-in">
-        <YouAvatar />
-        <div className="text-box">
-          <textarea
-            rows={1}
-            value={text}
-            placeholder={`Reply to ${name}`}
-            aria-label={`Reply to ${name}`}
-            onChange={(e) => setText(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends(e)) {
-                e.preventDefault();
-                void reply();
-              }
-            }}
-          />
-          <button className="btn btn--dark reply-send" type="submit" aria-label={`Reply to ${name}`} title={`Reply to ${name}: everyone who sees this thread reads it, ${to || "the agent"} doesn't`} disabled={!text.trim() || sending}>
-            <Icon name="arrowUp" />
-            <span className="q-lbl">Reply</span>
-          </button>
-        </div>
-      </div>
       {held.length > 0 && to && text.trim() && (
         <p className="person-note-go">
-          <button className="btn btn--sm btn--line" type="button" disabled={sending} data-person-note onClick={() => void withNote()}>
+          <button className="btn btn--sm btn--line" type="button" data-person-note onClick={() => void sendWords(key, async (note) => ({ ok: await sendOn(t, list, note) }))}>
             <Icon name="send" />
-            Send to {to} with this note
+            {held.length > 1 ? `Send ${n} with this note` : `Send to ${to} with this note`}
           </button>
         </p>
       )}
-    </form>
+    </WordsBox>
   );
 }
 
@@ -471,7 +539,7 @@ export function SubAsk({ t, x, note = false }: { t: Thread; x: Sub; note?: boole
 function SubBox({ to, id, wrap, queue, placeholder, note = null }: { to: Thread; id: string; wrap: (said: string) => string; queue?: boolean; placeholder: string; note?: string | null }) {
   const key = `about:${id}`;
   const busy = useSending((x) => !!x[key]);
-  const send = (typed?: string) => void sendAbout(to, key, wrap, queue, typed);
+  const send = (typed?: string) => void sendAbout(to, key, wrap, { queue, typed });
   return (
     <form
       className="cmt-form sub-ask"

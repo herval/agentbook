@@ -8,6 +8,7 @@
 //
 // Its #name is the slide's id (or slide-7, its place), so a link, and a comment, opens the deck there.
 
+import "../themes/editor.ts";
 import { deckSays, slideFile, slideName, DECK_JSON } from "../../plugin/shared/deck.ts";
 import type { DeckSays } from "../../plugin/shared/deck.ts";
 import { editWords, newSlide, setNotes, wordsAt } from "./edit.ts";
@@ -26,6 +27,7 @@ interface Data {
   css: string;
   slides: { id: string; html: string }[];
   shas: Record<string, string>;
+  system?: string;
   files?: Record<string, string>;
 }
 interface Slide {
@@ -36,7 +38,7 @@ interface Slide {
 const data: Data = JSON.parse(document.getElementById("agentbook-deck")?.textContent || "{}");
 const said = deckSays(data.deck || "{}", (data.slides || []).map((s) => slideFile(s.id)));
 const says: DeckSays = "error" in said ? { title: "", size: [1920, 1080], slides: [], faces: [], inline: false } : { ...said, inline: said.inline && !data.css };
-const deck = deckOf(says, data.css || "", data.files);
+const deck = deckOf(says, [data.system, data.css].filter(Boolean).join("\n"), data.files);
 const [W, H] = says.size;
 
 let slides: Slide[] = (data.slides || []).map((s) => ({ ...s, section: sectionOf(s.html) }));

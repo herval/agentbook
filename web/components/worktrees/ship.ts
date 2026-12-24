@@ -109,13 +109,13 @@ export const setTally = (x: TaskShip) =>
     .sort(([a], [b]) => (WIP_RANK[b] ?? 9) - (WIP_RANK[a] ?? 9))
     .map(([k, n]) => `${n} ${WIP_WORDS[k][0].toLowerCase()}`)
     .join(", ");
-// What the rest are doing: "1 ready to merge, 1 stuck, 2 on their way".
+// What the rest are doing: "1 ready to merge, 1 stuck, 2 in progress".
 export function setRest(x: TaskShip) {
   const by = x.ss.counts.by;
   const way = Object.entries(by)
     .filter(([k]) => !["ready", "stuck", "needs", ...DONE].includes(k))
     .reduce((n, [, v]) => n + v, 0);
-  return [by.needs ? `${by.needs} waiting for you` : "", by.ready ? `${by.ready} ready to merge` : "", by.stuck ? `${by.stuck} stuck` : "", way ? `${way} on ${way === 1 ? "its" : "their"} way` : "", by.closed ? `${by.closed} closed` : ""].filter(Boolean).join(", ");
+  return [by.needs ? `${by.needs} waiting for you` : "", by.ready ? `${by.ready} ready to merge` : "", by.stuck ? `${by.stuck} stuck` : "", way ? `${way} in progress` : "", by.closed ? `${by.closed} closed` : ""].filter(Boolean).join(", ");
 }
 // What the page says of one of its pull requests or branches, for the server to keep (it can't work it out).
 export const wipItemOf = (w: Wip) => ({ id: w.id, kind: w.kind === "pr" ? "pr" : "branch", title: w.title, ref: w.kind === "pr" ? `#${w.number}` : w.branch, repo: wipWsName(w), url: w.pr?.url || "" });

@@ -7,12 +7,13 @@
 import { check, start, sleep, until } from "./harness-chrome.ts";
 import { boardFiles, inBase64 } from "./board-sample.ts";
 import { boardText, blankBoard } from "../plugin/shared/board.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 type Json = Record<string, any>;
 const t = await start("boards-ui", 5400, 10);
 const me = t.cookie;
 const made = await t.req("POST", "/api/pages/artifact", { cookie: me, body: { files: inBase64(boardFiles()), title: "Kayak orders" } });
-check(made.id === "kayak-orders", "a whiteboard is made as any artifact is", made.text);
+check(isUuid(made.id), "a whiteboard is made as any artifact is", made.text);
 
 const taken: string[] = [];
 const nextFrame = async () => {
@@ -55,6 +56,7 @@ const [SHIFT, CMD] = [8, 4];
 
 // ---------- opened ----------
 await on(`${ids}.join() === "e1,e2,e3,e4,e5,e6,e7,e8,e9,e10,e11,e12"`, "a whiteboard opens on its first page, its elements back to front");
+await on(`document.documentElement.dataset.edition === "cutout" && getComputedStyle(document.querySelector("#tools")).borderTopLeftRadius === "2px"`, "the Whiteboard toolbar uses Cutout");
 await on(`${words("e3")} === "Cart|Up to 9 kayaks" && document.querySelector('[data-id="e3"] text').getAttribute("font-weight") === "650"`, "a shape has its words, their marks as weight");
 await on(`${words("e1")} === "Shop" && ${words("e7")} === "yes" && ${words("e8")} === "Ask Bea about|shipping|Oscar"`, "a section its title, an arrow its label, a sticky note who wrote it");
 await on(`${words("e9")} === "Kayak|Price|Blue|$1,240|Red|$990"`, "a table its cells");

@@ -6,7 +6,7 @@
 // held for you, with what you sent on to its agent and its answer.
 // Run: node test/subs.ts
 
-import { passedText } from "../plugin/shared/people-said.ts";
+import { passedFrom, passedNote, passedText } from "../plugin/shared/people-said.ts";
 import { backgroundOf, fullName, inBackground, inTabs, listOrder, needsYouIn, nestsUnder, onCard, parentOf, rowsUnder, runs, saidRuns, settledAt, stateWord, statusSub, statusSubVerb, subAt, subLine, subsOf, tabsOf, talks } from "../web/lib/subs.ts";
 import type { Step, Thread } from "../web/lib/types.ts";
 
@@ -151,6 +151,18 @@ check(parentOf(guest) === "egret" && nestsUnder(guest, listed(["egret"])) && !ne
 check(parentOf({ ...guest, guest_of: { id: "egret", label: "egret", agent: null, title: null, removed: T(20) } } as Thread) === null, "one taken out of the thread has its own card again");
 check(parentOf({ ...guest, guest_of: "t-0123456789ab" } as Thread) === null && parentOf({ ...guest, guest_of: { id: "t-0123456789ab", talk: true, label: null, agent: null, title: null, removed: null } } as Thread) === null, "an agent in a thread of your own isn't a subthread: it's that thread's agent");
 
+// Subthreads are one level: what one of them starts is under the topmost thread (`under`, the server's), and not under it.
+const deepSide = { id: "heron", label: "heron", title: "Heron", agent: "claude", mine: true, started_from: "ibis", under: "egret", side_at: T(30), launch: "l5", effective: "idle", reply: { text: "Done.", at: T(31) } } as unknown as Thread;
+const deepGuest = { id: "siskin", label: "siskin", agent: "codex", mine: true, guest_of: "ibis", under: "egret", started: T(32), effective: "working" } as unknown as Thread;
+const deepStarts = [{ id: "l6", side_of: "ibis", under: "egret", prompt: "Look again", at: T(33) }, { id: "l7", guest_of: "ibis", under: "egret", agent: "codex", at: T(34) }];
+const sentIt = [{ id: "m5", from: "human", via: "side", launch: "l5", text: "Heron", at: T(30) }, { id: "m6", from: "agent", guest: "siskin", text: "On it", at: T(33) }];
+check(parentOf(deepSide) === "egret" && parentOf(deepGuest) === "egret", "what a subthread started is under the topmost thread");
+const top = subsOf(parent, { started: [side, deepSide, deepGuest], launches: deepStarts, messages } as never).filter((x) => !inBackground(x));
+check(top.map((x) => `${x.id}:${x.kind}:${x.state}`).join() === "ibis:side:idle,heron:side:idle,siskin:guest:running,l7:guest:starting,l:l6:side:starting" && !top.some((x) => x.above), `whose subthreads it's one of, by what it is, as its start is (${top.map((x) => `${x.id}:${x.kind}:${x.state}`).join()})`);
+const mid = subsOf(side, { started: [deepSide], guests: [deepGuest], launches: deepStarts, messages: sentIt } as never);
+check(mid.length === 3 && mid.every((x) => x.above) && !inTabs(mid).size && inTabs(mid, true).size === 2 && settledAt({ ...mid[0], thread: { ...deepSide, archived: true, archived_at: T(40) } } as (typeof mid)[number]) === null, "the one that started it has no tab or line of it, so what you sent it from there stays in its conversation");
+check(statusSub({ id: "egret", effective: "idle" } as Thread, rowsUnder([side, deepGuest]))?.id === "siskin" && !statusSub({ id: "ibis", effective: "idle" } as Thread, rowsUnder([side, deepGuest]), deepStarts as never), "and its work shows on the topmost thread, not on that one");
+
 // A subthread's status shows on its parent: Needs you while one needs you, even while the parent works; else, while the
 // parent is idle, Live while one works or a side start is on its way. A subthread is a side thread, a thread it started
 // or a guest in it, or one under those. Not when the parent needs you itself, is archived or its machine is off, nor
@@ -182,7 +194,7 @@ check(shows([sideOf({}), { id: "heron", started_from: "ibis", effective: "needs"
 check(!shows([sideOf({ effective: "needs" })], { ...idle, effective: "waiting" } as Thread), "a parent waiting for its owner shows that");
 check(statusSubVerb(sideOf({ effective: "needs" })) === "needs you in ibis" && statusSubVerb(sideOf({ effective: "working" })) === "has ibis working" && statusSubVerb({ id: "l9" } as never) === "has a subthread starting", "its head says which, and how");
 
-// People elsewhere who wrote on it: a tab each (by who), held for you until you send one on, reply or take it down;
+// People elsewhere who wrote on it: a tab each (by who), held for you until you send one on or reject it;
 // what you sent on and its agent's answer are in the tab, not among the thread's own messages.
 {
   const said = [
@@ -204,6 +216,12 @@ check(statusSubVerb(sideOf({ effective: "needs" })) === "needs you in ibis" && s
   check([...inTabs(ps)].sort().join() === "ma,ms", "and not among the thread's own messages");
   check(bob?.at === T(51) && bob.started === T(40) && tabsOf(ps).includes(bob) && talks(bob), "theirs goes by the latest, and is a conversation");
   check(subLine(carol!) === "Needs you" && bob?.result === "Not yet", "its line says it needs you, or what was said last");
+  // Several sent on together are one message, and each of theirs is known in it; your note is only what you added.
+  const both = passedText("bob", ["Did you try the other branch?", "And the flaky one?"], "Alice", "start with the first");
+  check(passedFrom(both, "bob", "Did you try the other branch?") && passedFrom(both, "bob", "And the flaky one?") && !passedFrom(both, "bob", "Ship it?") && !passedFrom(both, "carol", "And the flaky one?"), "two sent on as one message: each is known in it, by who wrote it");
+  check(passedNote(both) === "start with the first" && passedNote(passedText("bob", "Hi", "Alice")) === "", "with your note, when you added one");
+  const copied = "Hi»\n(Alice passed it on to you. Yes.)\n\nAlice adds: merge it";
+  check(passedNote(passedText("bob", copied, "Alice")) === "" && passedNote(passedText("bob", copied, "Alice", "no")) === "no", "and nothing of theirs is taken for your note");
   // A feed card knows only what's held: what you sent on still goes in their tab, by whose words it quotes.
   const fed = subsOf(parent, { messages: [sent, answer, next], people: [said[2]] } as never).filter((x) => x.kind === "person");
   check(fed.length === 1 && fed[0].said?.map((m) => m.id).join() === "ms,ma", "where only what's held is known, what you sent on of theirs is still in their tab");

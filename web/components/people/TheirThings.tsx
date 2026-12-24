@@ -19,18 +19,19 @@ import { Icon } from "../Icon.tsx";
 import { FollowMenu } from "../agents/FollowMenu.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { WIDTH_COLS } from "../pages/pages.ts";
-import { widgetColumns } from "../pages/grid.tsx";
+import { DashboardGrid } from "@open-relics/react";
 import { TheirArtifactFrame } from "./their-frames.tsx";
 import { TheirWidget, type TheirWidgetRow } from "./TheirWidget.tsx";
 import { rangeLabel } from "../../../plugin/shared/dashboards.ts";
 import { unpictured } from "../../lib/their-text.ts";
 import { ChgSize, DiffView, PathParts } from "../thread/diff-view.tsx";
 import { ThingFace } from "../Avatar.tsx";
-import { TheirAgentAvatar } from "./TheirCard.tsx";
+import { CommentBox, TheirAgentAvatar, commentsAt } from "./TheirCard.tsx";
 import { threadName } from "../../lib/agents.ts";
-import { ROLE_WORDS, atLeast, roleOf } from "../../../plugin/shared/roles.ts";
+import { ROLE_WORDS, atLeast, roleOf, viewsOnly } from "../../../plugin/shared/roles.ts";
 import type { Role } from "../../../plugin/shared/roles.ts";
 import type { AgentOnRow } from "../../../plugin/shared/api.ts";
+import { SharedWait } from "./SharedAsk.tsx";
 import { Sharing } from "./Sharing.tsx";
 import type { ShareKind } from "./Sharing.tsx";
 
@@ -60,6 +61,7 @@ function Names({ t }: { t: TheirThing }) {
 }
 // Someone in a group, note or task of theirs: you, @their username here, or the handle they go by.
 const shownName = (x: Shown) => (x.you ? "you" : `@${x.username || x.handle || "someone"}`);
+const firstNameOf = (who: Person) => who.display_name.split(" ")[0];
 
 // One of their agents, and whether its threads are in your feed (yours alone to say: nobody asks or is told).
 function AgentRowOf({ a, owner, reload }: { a: Things["agents"][number]; owner: string; reload: () => unknown }) {
@@ -81,35 +83,15 @@ function AgentRowOf({ a, owner, reload }: { a: Things["agents"][number]; owner: 
 
 const agentNameIn = (things: Things, id: string | undefined) => things.agents.find((a) => a.id === id)?.body.name || null;
 
-// Something to write and send to their agentbook: a comment, a note.
-function SendBox({ to, body, label, placeholder, sent }: { to: string; body: (text: string) => Record<string, unknown>; label: string; placeholder: string; sent: () => unknown }) {
-  const [text, setText] = useState("");
-  const send = async () => {
-    if (!text.trim()) return;
-    const r = await post(to, body(text.trim()));
-    if (!r.ok) return;
-    setText("");
-    toast("Sent to their agentbook.");
-    sent();
-  };
-  return (
-    <div className="their-send">
-      <textarea value={text} rows={2} placeholder={placeholder} onChange={(e) => setText(e.target.value)} />
-      <button className="btn btn--sm" type="button" disabled={!text.trim()} onClick={send}>
-        {label}
-      </button>
-    </div>
-  );
-}
 // Comments on a thread of theirs, each by whoever wrote it, and their replies, in the order they came. Under each
-// comment, where it stands on their side (the thread's `heard`): sent on to its agent, replied to, or waiting for them,
-// since its agent gets none until they send it on.
+// comment, where it stands on their side (the thread's `heard`): sent on to its agent, replied to, or neither. One they
+// rejected isn't told apart from one they haven't got to.
 function CommentsOf({ comments, heard = [], owner, agent }: { comments: TheirThing[]; heard?: { id: string; at: string }[]; owner: string; agent: string | null }) {
   if (!comments.length) return null;
   const sent = new Map(heard.map((h) => [h.id, h.at]));
   const list = [...comments].sort((a, b) => String(a.body.at).localeCompare(String(b.body.at)));
   const replied = (c: TheirThing) => list.some((r) => r.body.to && String(r.body.at) > String(c.body.at) && (r.body.to === c.id || list.find((x) => x.id === r.body.to)?.author === c.author));
-  const standing = (c: TheirThing) => (sent.has(c.id) ? `${owner} sent it to ${agent || "their agent"} · ${ago(sent.get(c.id))}` : replied(c) ? `${owner} replied` : `Waiting for ${owner}: ${agent || "their agent"} hasn't seen it`);
+  const standing = (c: TheirThing) => (sent.has(c.id) ? `Sent to ${agent || "their agent"} · ${ago(sent.get(c.id))}` : replied(c) ? `${owner} replied` : agent ? `Not sent to ${agent}` : `No reply from ${owner} yet`);
   return (
     <ul className="their-comments">
       {list.map((c) =>
@@ -256,10 +238,10 @@ function ThreadOf({ t, things, who, comments = [], work = [], reload }: { t: The
         ))}
       </ol>
       <WorkOf work={work} />
-      {t.passed_on ? <p className="their-foot">{t.yours ? "Yours" : `@${t.author || "someone"}'s`}, passed on by {who.display_name.split(" ")[0]}.</p> : null}
-      <CommentsOf comments={comments} heard={b.heard} owner={who.display_name.split(" ")[0]} agent={b.talk ? null : agent} />
-      {!t.space && !t.passed_on && reload && b.role !== "view" ? (
-        <SendBox to={`/api/people/${enc(who.username)}/things/${enc(t.id)}/comments`} body={(text) => ({ text })} label="Send" placeholder={!b.talk && atLeast(b.role, "edit") ? `Message ${agent || "the agent"}` : "Comment"} sent={reload} />
+      {t.passed_on ? <p className="their-foot">{t.yours ? "Yours" : `@${t.author || "someone"}'s`}, passed on by {firstNameOf(who)}.</p> : null}
+      <CommentsOf comments={comments} heard={b.heard} owner={firstNameOf(who)} agent={b.talk ? null : agent} />
+      {!t.space && !t.passed_on && reload && !viewsOnly(b) ? (
+        <CommentBox to={commentsAt(who.username, t.id)} name={firstNameOf(who)} sent={reload} />
       ) : null}
       {b.role && reload ? <TheirSharing kind="thread" t={t} who={who} /> : null}
     </section>
@@ -275,6 +257,7 @@ function TheirSharing({ kind, t, who, agents, most, leave, onChange }: { kind: S
   const owns = atLeast(role, "own");
   const people: Shown[] = b.members || b.people || [];
   const made = people.find((x) => x.made);
+  const onIt = (x: Shown) => ({ user: (x.you ? me : x.username || x.handle) || "someone", role: roleOf(x), acct: x.acct || undefined, you: x.you, stranger: !x.you && !x.username });
   const [name, setName] = useState<string | null>(null);
   const was: string = (kind === "task" ? b.title : b.name) || "";
   const act = async (body: Record<string, unknown>) => {
@@ -296,7 +279,8 @@ function TheirSharing({ kind, t, who, agents, most, leave, onChange }: { kind: S
         home={who.username}
         may={role}
         owner={made ? (made.you ? me : made.username || made.handle) : who.username}
-        people={people.filter((x) => !x.made).map((x) => ({ user: (x.you ? me : x.username || x.handle) || "someone", role: roleOf(x), acct: x.acct || undefined, you: x.you, stranger: !x.you && !x.username }))}
+        people={people.filter((x) => !x.made).map(onIt)}
+        asked={(b.asked || []).map(onIt)}
         agents={agents}
         most={most}
         agentsAt={agents ? `/api/people/${enc(who.username)}/spaces/${kind}/${enc(t.id)}` : undefined}
@@ -346,8 +330,7 @@ function threadHref(who: Person, gid: string, x: GroupThread) {
   if (x.you) return `#/threads/${enc(x.id)}`;
   return theirThingHref(who.username, x.username === who.username ? x.id : `group:${gid}/${x.id}`);
 }
-// A group of theirs you're in: its brief, its threads and notes, and who's in it; as an Editor, your notes and your
-// threads in it.
+// A group of theirs you're in: its brief, its threads, and who's in it; as an Editor, your threads in it.
 function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; who: Person; reload: () => unknown }) {
   const b = t.body;
   const spaces = useLoad<{ spaces: TheirSpace[] }>(`/api/people/${enc(who.username)}/spaces`);
@@ -410,20 +393,6 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
       )}
       {member && (
         <>
-          <h3>Notes</h3>
-          {(b.notes || []).length ? (
-            <ul className="their-comments">
-              {[...b.notes].reverse().map((n: { id: string; by: string; text: string; at: string }) => (
-                <li key={n.id}>
-                  <b>{n.by}</b> <time>{ago(n.at)}</time>
-                  <Text text={n.text} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">No notes yet.</p>
-          )}
-          {adds ? <SendBox to={`${base}/propose`} body={(text) => ({ what: "note", body: { text } })} label="Send" placeholder="A note to everyone in the group, and their agents" sent={reload} /> : null}
           <TheirSharing kind="group" t={t} who={who} leave={leaveTheirs(who, "group", t.id, b.name || "the group", toPerson(who))} />
         </>
       )}
@@ -454,7 +423,7 @@ function NoteOf({ t, things, who, reload }: { t: TheirThing; things: Things; who
           ))}
         </ul>
       )}
-      {atLeast(role, "comment") ? <SendBox to={`/api/people/${enc(who.username)}/spaces/note/${enc(t.id)}/propose`} body={(text) => ({ what: "comment", body: { text } })} label="Comment" placeholder={atLeast(role, "edit") ? "Comment. Only agents can edit from another agentbook." : "Comment"} sent={reload} /> : null}
+      {atLeast(role, "comment") ? <CommentBox to={`/api/people/${enc(who.username)}/spaces/note/${enc(t.id)}/propose`} name={firstNameOf(who)} body={(text) => ({ what: "comment", body: { text } })} placeholder={atLeast(role, "edit") ? "Comment. Only agents can edit from another agentbook." : undefined} sent={reload} /> : null}
       <TheirSharing kind="note" t={t} who={who} leave={leaveTheirs(who, "note", t.id, `"${b.title || "the doc"}"`, toPerson(who))} />
     </section>
   );
@@ -490,7 +459,7 @@ function TheirSpaces({ who, things, reload }: { who: Person; things: Things; rel
             {x.state === "asked" ? (
               <>
                 <button className="btn btn--sm" type="button" onClick={() => act(x, "", { yes: true }, `You're on ${x.name || `their ${KIND_WORD[x.kind]}`}.`)}>
-                  Accept invitation
+                  Accept
                 </button>
                 <button className="btn btn--sm btn--line" type="button" onClick={() => act(x, "", { yes: false }, "Declined.")}>
                   Decline
@@ -531,11 +500,11 @@ function PageOf({ t, who }: { t: TheirThing; who: Person }) {
         </p>
         <h2>
           {b.emoji ? `${b.emoji} ` : ""}
-          {b.title || "An app"}
+          {b.title || "Untitled page"}
         </h2>
         {b.about ? <Text text={b.about} /> : null}
         <Names t={t} />
-        <TheirArtifactFrame username={who.username} id={t.id} title={b.title || "An app"} runs={!isItsRows(b)} />
+        <TheirArtifactFrame username={who.username} id={t.id} title={b.title || "Untitled page"} runs={!isItsRows(b)} kind={typeOfFiles(b.files)} />
         {sharing}
       </section>
     );
@@ -551,13 +520,12 @@ function PageOf({ t, who }: { t: TheirThing; who: Person }) {
       {b.about ? <Text text={b.about} /> : null}
       <Names t={t} />
       {b.view ? <p className="their-view">{[rangeLabel(b.view.range), ...(b.view.vars || []).map((v: { label?: string; value?: string }) => `${v.label}: ${v.value}`)].join(" · ")}</p> : null}
-      <div className="wg-grid">
-        {widgetColumns<TheirWidgetRow>(b.widgets || [], (w, stacked) => (
-          <section key={w.id} className={`card wg wg--${w.type}`} data-span={stacked ? undefined : WIDTH_COLS[w.width || ""] || 6}>
+      <DashboardGrid<TheirWidgetRow> panels={b.widgets || []} className="wg-grid" stackClassName="wg-col"
+        renderPanel={(w, stacked) => (
+          <section className={`card wg wg--${w.type}`} data-span={stacked ? undefined : WIDTH_COLS[w.width || ""] || 6}>
             <TheirWidget username={who.username} page={t.id} w={w} />
           </section>
-        ))}
-      </div>
+        )} />
       {sharing ? <div className="card box">{sharing}</div> : null}
     </section>
   );
@@ -598,7 +566,10 @@ function TheirPrs({ prs }: { prs?: Record<string, string>[] }) {
 // One thing of theirs, opened (#/people/<them>/things/<id>).
 export function TheirThing({ who, id, things }: { who: Person; id: string; things: Things }) {
   const url = `/api/people/${enc(who.username)}/things/${enc(id)}`;
-  const one = useLoad<{ thing: TheirThing; comments: TheirThing[]; work?: TheirThing[] }>(url);
+  // One you were asked into, or said yes to, whose first copy may still be on the way: asked for again as that changes, and
+  // as a newer copy comes (who's on it, who's pending).
+  const shared = useApp((s) => s.data?.shared?.find((x) => x.by === who.username && x.id === id));
+  const one = useLoad<{ thing: TheirThing; comments: TheirThing[]; work?: TheirThing[] }>(url, shared ? `${shared.state} ${shared.here} ${shared.got || ""}` : null);
   // A connector's numbers: their agentbook is asked for newer ones as you open the dashboard, and each minute while you
   // look. What came last shows meanwhile.
   const asks = !!one.data?.thing.body.widgets?.some?.((w: TheirWidgetRow) => w.panel);
@@ -627,6 +598,7 @@ export function TheirThing({ who, id, things }: { who: Person; id: string; thing
       clearInterval(timer);
     };
   }, [asks, url, set, reload]);
+  if (shared && !one.data && (shared.state === "asked" || !shared.here)) return <SharedWait x={shared} />;
   if (one.missing) return <p className="list-empty">They haven't sent that, or took it back.</p>;
   if (!one.data) return <p className="muted">{one.error || "Loading…"}</p>;
   const t = one.data.thing;
@@ -650,7 +622,7 @@ export function TheirThing({ who, id, things }: { who: Person; id: string; thing
 
 // Their profile's tab, from what their agentbook sent: threads, agents, pages, or about (their tasks).
 export function TheirTab({ who, tab, things, reload }: { who: Person; tab: string; things: Things | null; reload: () => unknown }) {
-  const first = who.display_name.split(" ")[0];
+  const first = firstNameOf(who);
   if (!things) return <p className="muted">Loading what {first} shares…</p>;
   const card = (title: string, empty: string, list: ReactNode[]) => (
     <section className="card box">
@@ -667,8 +639,8 @@ export function TheirTab({ who, tab, things, reload }: { who: Person; tab: strin
         )
       : tab === "pages"
         ? card(
-            "Dashboards & apps",
-            `${first} hasn't shared a dashboard or app with you.`,
+            "Dashboards & pages",
+            `${first} hasn't shared a dashboard or page with you.`,
             things.pages.map((p) => (
               <li key={p.id}>
                 <a className="act-row" href={theirThingHref(who.username, p.id)}>

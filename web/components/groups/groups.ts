@@ -18,7 +18,7 @@ import type { Wip } from "../worktrees/wips.ts";
 export const groupById = (id: string | null | undefined): GroupRow | undefined => (getApp().data?.groups || []).find((g) => g.id === id);
 export const groupMine = (g: GroupRow | null | undefined) => g?.mine !== false;
 // You're in it: yours, or someone else's that you were put in. Then you see all of it, every thread in it; as an Editor you
-// add your own threads and agents, broadcasts, files and its brief, and as an Owner change who's in it and its
+// add your own threads and agents, files and its brief, and as an Owner change who's in it and its
 // name, and archive it (lib/may.ts).
 export const groupIn = (g: (GroupRow & { in?: boolean }) | null | undefined) => groupMine(g) || !!g?.in;
 // The people in it besides its owner, by username.
@@ -177,7 +177,7 @@ export const groupReaders = (g: GroupRow) => {
   return [...new Set([groupMine(g) ? null : g.owner, ...groupPeople(g)])].filter((u): u is string => !!u && u !== me);
 };
 // One of yours with other people in the group it's going in: who'll see it is said first, in the group's card, and it
-// goes once you say so (Home.tsx's SeeFirst).
+// goes once you say so (SeeFirst.tsx).
 export function groupAsk(g: GroupRow, kind: "page" | "note" | "task", title: string, run: () => void) {
   const readers = groupReaders(g);
   if (!readers.length) return run();

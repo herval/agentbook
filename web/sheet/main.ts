@@ -5,6 +5,7 @@
 // What changes while it's open shows as it does. Its #name is a tab's id, or a cell's, "t1/r5/b", so a link opens the
 // Sheet there.
 
+import "../themes/editor.ts";
 import { ROWS_MAX } from "../../plugin/shared/app-rows.ts";
 import { address, isFormula, rangeOf, shown, valueOf } from "../../plugin/shared/sheet.ts";
 import type { Area, Cell, Column, Tab } from "../../plugin/shared/sheet.ts";

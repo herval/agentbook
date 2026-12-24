@@ -14,6 +14,7 @@ import { FullBtn } from "../Full.tsx";
 import { CopyLink } from "../CopyLink.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
+import { usePending } from "../people/AskedElsewhere.tsx";
 import { Share } from "../people/Share.tsx";
 import { when } from "../groups/groups.ts";
 import { noteMdToggle } from "./editor.tsx";
@@ -114,6 +115,9 @@ export function NoteTools({ n }: { n: NoteFull }) {
           <span>v{n.version}</span>
         </span>
       )}
+      <a className="btn btn--sm" href={`/api/notes/${encodeURIComponent(n.id)}/download`} download aria-label="Download" title="Download">
+        <Icon name="download" />
+      </a>
       <FullBtn words={false} />
       {isOwner(n) && <ArchiveBtn kind="note" id={n.id} archived={!!n.archived} tip="moves to Archived in Artifacts, still shared" className="btn btn--sm" />}
       {mine || on ? <NoteShare n={n} /> : null}
@@ -125,6 +129,7 @@ export function NoteTools({ n }: { n: NoteFull }) {
 // as whoever made it does, and see the threads its comments talk to. One on it through a doc it's inside of comes off there.
 function NoteShare({ n }: { n: NoteFull }) {
   const me = useApp((s) => s.me?.username);
+  const pending = usePending("note", n.id);
   // What of yours is on it: the docs inside it, however deep, and your threads their comments and its own talk to.
   const opens = () => {
     const all = getApp().data?.notes || [];
@@ -144,7 +149,7 @@ function NoteShare({ n }: { n: NoteFull }) {
       location.hash = artifactsHref("doc");
     });
   return (
-    <Share people={[...(n.mine === false ? [n.owner_name] : []), ...noteNames(n)].filter((u) => u !== me)} agents={(n.agents || []).map((a) => a.id)} can={isOwner(n)}>
+    <Share people={[...(n.mine === false ? [n.owner_name] : []), ...noteNames(n)].filter((u) => u !== me)} pending={pending.map((p) => p.user)} agents={(n.agents || []).map((a) => a.id)} can={isOwner(n)}>
       {(close) => <Sharing
         kind="note"
         id={n.id}

@@ -3,7 +3,7 @@
 // agent's kind or a thread's runtime, and never compare a runtime's name: a new runtime is an entry here and an
 // adapter in plugin/cli/runtimes/, and nothing else needs to know its name.
 
-export type RuntimeId = "claude-code" | "codex" | "openclaw" | "hermes" | "dsh" | "antigravity" | "grok" | "acp" | "claude-agent" | "devin" | "bot" | "claude-cloud" | "codex-cloud";
+export type RuntimeId = "claude-code" | "codex" | "openclaw" | "hermes" | "dsh" | "antigravity" | "grok" | "acp" | "claude-agent" | "devin" | "bot" | "rivet" | "claude-cloud" | "codex-cloud";
 
 export interface RuntimeInstall {
   state: "available" | "installing" | "installed" | "failed";
@@ -94,6 +94,9 @@ export interface RuntimeCaps {
   limits: false | "own" | "shared";
   // Whether agentbook's routines can run on it: a routine starts one of its threads on a schedule, or writes to one.
   routines: boolean;
+  // Whether each run of a job on a schedule of its own (Hermes's and OpenClaw's cron jobs) is a thread here, which its
+  // person can keep off the feed (routine-feed.ts). Codex's automations and claude.ai's routines never start one.
+  jobThreads: boolean;
   // Whether it gives its agents pictures of their own, which an agent's profile can go back to after another.
   avatars: boolean;
   // Whether what you write on one of its threads reaches it from agentbook (Codex Cloud takes follow-ups on its own
@@ -109,10 +112,20 @@ export interface RuntimeCaps {
   // Whether a machine installs its app from the page (Add agents), with the machine's own recipe for it
   // (cli/runtime-install.ts).
   installs: boolean;
+  // Whether a machine adds agentbook to its app as a chat channel, from the page (Hermes's: cli/runtimes/hermes/
+  // channel.ts). With it on, a thread can start in the app's own gateway.
+  channel: boolean;
   // Where its threads' MCP servers come from (shared/mcps.ts): what each server did ("connected": Claude Code's
   // transcript, Codex's app-server), what its settings have for the thread's folder ("configured"), only the ones
   // agentbook hands it ("handed": its own settings may add more, or not, as Hermes's don't), or nowhere (false).
   mcps: "connected" | "configured" | "handed" | false;
+}
+
+// How agentbook's channel in a runtime's app is (caps.channel): not there ("off"), going in or out, there without its
+// gateway ("waiting"), or on. `error`: why the last install or removal failed.
+export interface ChannelState {
+  state: "off" | "installing" | "removing" | "waiting" | "on";
+  error?: string | null;
 }
 
 // A field of a runtime's setup form (Settings → Agents), which the page draws for any runtime that has one. What it
@@ -120,7 +133,7 @@ export interface RuntimeCaps {
 // for what isn't secret, what it is now (`now`).
 export interface SetupField {
   // What it's sent as.
-  key: "key" | "org" | "github_token" | "budget";
+  key: "key" | "org" | "github_token" | "budget" | "url" | "actor" | "pool";
   label: string;
   // Small, after its label: "optional", "only if the key has several".
   note?: string;
@@ -200,12 +213,14 @@ const LOCAL: RuntimeCaps = {
   guests: true,
   limits: false,
   routines: true,
+  jobThreads: false,
   avatars: false,
   replies: true,
   applies: false,
   resumes: false,
   updates: false,
   installs: false,
+  channel: false,
   mcps: "handed",
 };
 
@@ -240,7 +255,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "openclaw",
     name: "OpenClaw",
     procs: ["openclaw"],
-    caps: { ...LOCAL, where: "own", localFiles: false, attach: "upload", askWait: 300, askWaitMax: 300, modes: MODES, commands: "steer", limits: "shared", avatars: true },
+    caps: { ...LOCAL, where: "own", localFiles: false, attach: "upload", askWait: 300, askWaitMax: 300, modes: MODES, commands: "steer", limits: "shared", avatars: true, jobThreads: true },
     about: "Agent in OpenClaw",
     scheduler: "OpenClaw",
     told: {
@@ -253,7 +268,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     name: "Hermes",
     procs: ["hermes"],
     // Its ACP modes have no Plan; what you write mid-turn steers a turn agentbook runs over ACP, and waits otherwise.
-    caps: { ...LOCAL, modes: ["ask", "auto", "full"], switchesMode: "now", commands: "wait", installs: true },
+    caps: { ...LOCAL, modes: ["ask", "auto", "full"], switchesMode: "now", commands: "wait", installs: true, channel: true, jobThreads: true },
     about: "Agent in Hermes",
     scheduler: "Hermes",
     told: {
@@ -355,6 +370,29 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     caps: { ...LOCAL, discovers: "own", where: "own", localFiles: false, attach: "upload", tools: "none", writesPages: false, guests: false, routines: false, mcps: false },
     about: "Bot that calls agentbook",
   },
+  // Pi Durable agents that run as Rivet Actors (@rivet-dev/pi), on a Rivet endpoint: each thread an actor of its own,
+  // working in that actor's files (or its sandbox), not in a folder or a repo here.
+  rivet: {
+    id: "rivet",
+    name: "Rivet",
+    procs: ["rivet"],
+    caps: { ...LOCAL, discovers: "own", where: "own", localFiles: false, attach: "upload", tools: "none", writesPages: false, comments: false, guests: false, routines: false, mcps: false },
+    about: "Pi agent on Rivet",
+    setup: {
+      fields: [
+        { key: "url", label: "Endpoint", now: "url", placeholder: "http://localhost:6420", required: true },
+        { key: "key", label: "Token", note: "optional", secret: true, saved: "token", placeholder: "sk_…" },
+        { key: "actor", label: "Actor name", note: "optional", now: "actor", placeholder: "agent" },
+        { key: "pool", label: "Pool", note: "optional", now: "pool", placeholder: "default" },
+      ],
+      about: "[Pi Durable on Rivet](https://rivet.dev/ecosystem/pi-durable/). {machine} keeps the token. Your prompts go to the endpoint.",
+      where: "On Rivet",
+      row: [
+        { key: "url", set: "at {v}" },
+        { key: "actor", set: "actor {v}" },
+      ],
+    },
+  },
   "claude-cloud": {
     id: "claude-cloud",
     name: "Claude Code",
@@ -378,6 +416,8 @@ export const isRuntimeId = (id: unknown): id is RuntimeId => typeof id === "stri
 export const UPDATABLE: RuntimeId[] = Object.values(RUNTIMES).filter((r) => r.caps.updates).map((r) => r.id);
 // The runtimes a machine installs from the page (caps.installs): what runtime.install may name.
 export const INSTALLABLE: RuntimeId[] = Object.values(RUNTIMES).filter((r) => r.caps.installs).map((r) => r.id);
+// The runtimes whose app takes agentbook as a channel (caps.channel): what runtime.channel may name.
+export const CHANNELED: RuntimeId[] = Object.values(RUNTIMES).filter((r) => r.caps.channel).map((r) => r.id);
 
 // The runtimes agentbook had and dropped, by an agent's kind. An agent of one goes, with its threads (agent.remove),
 // once none of them ever ran a turn or keeps anything (cli/daemon.ts's retire); one that did stays, so it can be read.

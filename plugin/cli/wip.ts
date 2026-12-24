@@ -10,15 +10,52 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { capped, parseUnified, sizeOf, wholeFile } from "./changes.ts";
+import type { Dirty, Standing } from "../shared/storage/wip.ts";
 
 const git = (cwd: string, args: string[], timeout = 15000) =>
   new Promise<string>((resolve, reject) => {
     execFile("git", ["-C", cwd, ...args], { encoding: "utf8", timeout, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) reject(new Error(String(stderr || err.message).trim().split("\n").at(-1)));
+      // `cut`: it was stopped (past `timeout`), so it said nothing either way.
+      if (err) reject(Object.assign(new Error(String(stderr || err.message).trim().split("\n").at(-1)), { cut: !!(err.killed || err.signal) }));
       else resolve(stdout.replace(/\s+$/, ""));
     });
   });
 const lines = (s) => (s ? s.split("\n") : []);
+
+// What the list below asks git, at most 5 at a time, every project's together: a start asked about every branch and
+// worktree there is at once (162 and 99 on one machine), and the page didn't answer for minutes. The quick ones go
+// first, so a project whose main moved doesn't hold up the others' lists, and worktrees nobody works in last, one at a
+// time: each `git status` there reads the whole tree, and on a machine short of memory two at once stop the page.
+const AT_ONCE = 5;
+const CHECK_MS = 60e3; // one check of a branch against main, in a big repo on a busy machine
+type Line = (() => void)[];
+const quick: Line = [];
+const slow: Line = [];
+const idle: Line = [];
+let running = 0;
+let idling = false;
+function next() {
+  while (running < AT_ONCE) {
+    const go = quick.shift() || slow.shift() || (!idling && idle.shift());
+    if (!go) return;
+    running++;
+    go();
+  }
+}
+const inTurn = (line: Line, cwd: string, args: string[], timeout?: number) =>
+  new Promise<string>((resolve, reject) => {
+    line.push(() => {
+      if (line === idle) idling = true;
+      void git(cwd, args, timeout)
+        .then(resolve, reject)
+        .finally(() => {
+          if (line === idle) idling = false;
+          running--;
+          next();
+        });
+    });
+    next();
+  });
 const real = (p) => {
   try {
     return fs.realpathSync(p);
@@ -62,22 +99,26 @@ async function heads(root) {
   });
 }
 
-// What isn't committed in a worktree: how many files.
 // How many files a worktree has changed and not committed. `git status` lists untracked files across the whole tree
 // (about 2 CPU-seconds in a 62k-file monorepo, for each of its dozens of worktrees), and a worktree nobody works in
 // doesn't change on its own, so it's read on every scan only while a session works in it (`live`), once more when
-// that stops, and otherwise every few minutes.
-const DIRTY_IDLE_MS = 5 * 60e3;
-const dirtyKept = new Map(); // real worktree path -> { at, n, live }
-async function dirtyIn(wt, live = false) {
+// that stops, and otherwise every half hour, with what it had said until then. `were`: what each said last.
+const DIRTY_IDLE_MS = 30 * 60e3;
+const dirtyReads = new Map<string, Promise<number>>(); // the idle ones asked for and not read yet, by worktree
+async function dirtyIn(root, wt, live, were: Map<string, Dirty>, kept: WipKept): Promise<number> {
   if (!wt) return 0;
   const key = real(wt);
-  const kept = dirtyKept.get(key);
-  if (kept && !live && !kept.live && Date.now() - kept.at < DIRTY_IDLE_MS) return kept.n;
-  const n = lines(await git(wt, ["status", "--porcelain", "--untracked-files=normal"], 8000).catch(() => "")).length;
-  if (dirtyKept.size > 500) dirtyKept.clear();
-  dirtyKept.set(key, { at: Date.now(), n, live });
-  return n;
+  const was = were.get(key);
+  // One that's cut off says what it said before.
+  const read = async (line: Line) => {
+    const n = await inTurn(line, wt, ["status", "--porcelain", "--untracked-files=normal"], CHECK_MS).then((out) => lines(out).length, () => was?.n ?? 0);
+    kept.keepDirty(root, key, { n, live, at: Date.now() });
+    return n;
+  };
+  if (live || was?.live) return read(quick);
+  if (was && Date.now() - was.at < DIRTY_IDLE_MS) return was.n;
+  if (!dirtyReads.has(key)) dirtyReads.set(key, read(idle).finally(() => dirtyReads.delete(key)));
+  return was ? was.n : dirtyReads.get(key);
 }
 // Whether a folder (a working session's) is the worktree or inside it.
 const within = (wt, dirs) => {
@@ -94,63 +135,137 @@ async function cherry(root, base, branch) {
 // any: this tells them apart. A reflog that doesn't go back to its making (its oldest lines expired) moved at
 // least once; with none at all, it can't say (null).
 async function moved(root, h) {
-  const log = lines(await git(root, ["reflog", "show", "--format=%H %gs", `refs/heads/${h.branch}`], 5000).catch(() => ""));
+  const log = lines(await inTurn(quick, root, ["reflog", "show", "--format=%H %gs", `refs/heads/${h.branch}`], 15000).catch(unlessCut));
   const first = log.at(-1);
   if (!first) return null;
   return first.slice(41).startsWith("branch: Created") ? first.slice(0, 40) !== h.sha : true;
 }
 
 // Where a branch left main: the last commit they share, with its time and subject (null when they share none).
-async function forkOf(root, base, branch) {
-  const mb = await git(root, ["merge-base", base, branch], 8000).catch(() => "");
+async function forkOf(root, base, sha) {
+  const mb = await inTurn(quick, root, ["merge-base", base, sha], 15000).catch(unlessCut);
   if (!mb) return null;
-  const [sha, at, ...subject] = (await git(root, ["log", "-1", "--format=%H%x09%cI%x09%s", mb], 5000)).split("\t");
-  return { sha, at, subject: subject.join("\t") };
+  const [at, when, ...subject] = (await inTurn(quick, root, ["log", "-1", "--format=%H%x09%cI%x09%s", mb], 15000)).split("\t");
+  return { sha: at, at: when, subject: subject.join("\t") };
 }
+// Git saying no is an answer (they share no commit); git cut off isn't.
+const unlessCut = (e) => {
+  if (e.cut) throw e;
+  return "";
+};
 
-// How a branch stands against main changes only when one of them moves, and `git cherry` reads every commit
-// on both sides since they parted, so it's kept by the two commits it was worked out for (and the branch's name:
-// two branches on one commit can have moved differently to get there).
-const standing = new Map(); // "root, base commit, branch, its commit" -> { commits, behind, moved, fork }
-async function standingOf(root, base, baseSha, h) {
-  const key = `${root}\0${baseSha}\0${h.branch}\0${h.sha}`;
-  if (!standing.has(key)) {
-    const [commits, behind, went, fork] = await Promise.all([cherry(root, base, h.branch), git(root, ["rev-list", "--count", `${h.branch}..${base}`], 8000).then(Number, () => 0), moved(root, h), forkOf(root, base, h.branch).catch(() => null)]);
-    if (standing.size > 500) standing.clear();
-    standing.set(key, { commits, behind, moved: went, fork });
+// Where what git said last is kept (shared/storage/wip.ts): how each branch of a project stood, and how much each of
+// its worktrees hadn't committed.
+export interface WipKept {
+  standings(root: string): Map<string, Standing>;
+  keepStanding(root: string, branch: string, standing: Standing): void;
+  forgetStanding(root: string, branch: string): void;
+  dirty(root: string): Map<string, Dirty>;
+  keepDirty(root: string, worktree: string, dirty: Dirty): void;
+  forgetDirty(root: string, worktree: string): void;
+}
+// With no database: in memory.
+function inMemory(): WipKept {
+  const at = { standings: new Map<string, Map<string, Standing>>(), dirty: new Map<string, Map<string, Dirty>>() };
+  const of = <T>(all: Map<string, Map<string, T>>, root: string) => all.get(root) || all.set(root, new Map()).get(root);
+  return {
+    standings: (root) => new Map(of(at.standings, root)),
+    keepStanding: (root, branch, s) => void of(at.standings, root).set(branch, s),
+    forgetStanding: (root, branch) => void of(at.standings, root).delete(branch),
+    dirty: (root) => new Map(of(at.dirty, root)),
+    keepDirty: (root, wt, d) => void of(at.dirty, root).set(wt, d),
+    forgetDirty: (root, wt) => void of(at.dirty, root).delete(wt),
+  };
+}
+const MEMORY = inMemory();
+
+// A branch's commits that aren't on main as they are, each marked as landed when main has the same change. `git
+// cherry` reads every commit on both sides since they parted (seconds, 8,000 commits behind), so when only main moved
+// (`was`, and `onward`: main still has the commit it was on then) just main's new ones are read.
+async function commitsOf(root, base, h, was: Standing | undefined, onward): Promise<Standing["commits"]> {
+  if (was?.sha === h.sha && (await onward(was.base))) {
+    const had = landedIn(was);
+    const out = await inTurn(slow, root, ["rev-list", "--reverse", "--no-merges", "--right-only", "--cherry-mark", `${base}...${h.sha}`, `^${was.base}`], CHECK_MS);
+    return lines(out).map((l) => ({ sha: l.slice(1), landed: l[0] === "=" || had.has(l.slice(1)) }));
   }
-  return standing.get(key);
+  return lines(await inTurn(slow, root, ["cherry", base, h.sha], CHECK_MS)).map((l) => ({ sha: l.slice(2), landed: l[0] === "-" }));
+}
+const landedIn = (was: Standing | undefined) => new Set((was?.commits || []).filter((c) => c.landed).map((c) => c.sha));
+
+// The kept one, unless the branch or main moved since. When git fails or is cut off, nothing is kept: every commit
+// main doesn't have counts as not landed, but those known to be, and git is asked again a few minutes later. Read as
+// "no commits", a branch with work on it said it had landed. Null when git can't even list them (a branch just
+// deleted).
+const AGAIN_MS = 5 * 60e3;
+const failed = new Map<string, { at: number; standing: Standing }>(); // "root, branch" -> what's said until then
+async function standingOf(root, base, h, was: Standing | undefined, onward, kept: WipKept): Promise<Standing | null> {
+  const same = (s: Standing | undefined) => s?.base === base && s.sha === h.sha;
+  if (same(was)) return was;
+  const key = `${root}\0${h.branch}`;
+  const last = failed.get(key);
+  if (last && same(last.standing) && Date.now() - last.at < AGAIN_MS) return last.standing;
+  let whole = true;
+  const or = <T>(v: T) => (): T => ((whole = false), v);
+  const [commits, behind, went, fork] = await Promise.all([
+    commitsOf(root, base, h, was, onward).catch(or(null)),
+    inTurn(quick, root, ["rev-list", "--count", `${h.sha}..${base}`], 15000).then(Number).catch(or(was?.behind ?? 0)),
+    moved(root, h).catch(or(was?.moved ?? null)),
+    forkOf(root, base, h.sha).catch(or(was?.fork ?? null)),
+  ]);
+  const standing: Standing = { base, sha: h.sha, commits, behind, moved: went, fork };
+  if (whole) {
+    failed.delete(key);
+    kept.keepStanding(root, h.branch, standing);
+    return standing;
+  }
+  if (!commits) {
+    const had = landedIn(was);
+    const ahead = await inTurn(quick, root, ["rev-list", "--reverse", "--no-merges", `${base}..${h.sha}`], 15000).catch(() => null);
+    if (ahead === null) return null;
+    standing.commits = lines(ahead).map((sha) => ({ sha, landed: had.has(sha) }));
+  }
+  failed.set(key, { at: Date.now(), standing });
+  return standing;
 }
 
 // A project's WIP, summed up for the sidebar: the branches in `branches` (posts worked on them), and the ones
 // checked out in the project's folder or a worktree inside it, except the main one. Null when the folder isn't
-// a git checkout. `working`: the folders sessions are working in now, whose worktrees are read fresh (dirtyIn).
-export async function listWip(root, branches = new Set(), machine = "", working = []) {
+// a git checkout. `working`: the folders sessions are working in now, whose worktrees are read fresh (dirtyIn). `kept`:
+// where what git said is kept, so only what moved since is asked again.
+export async function listWip(root, branches = new Set(), machine = "", working = [], kept: WipKept = MEMORY) {
   const busy = working.map(real);
   const base = await baseOf(root).catch(() => null);
   if (!base) return null;
   const all = await heads(root).catch(() => null);
   if (!all) return null;
   const tip = all.find((h) => h.branch === base);
-  const baseSha = tip?.sha;
+  if (!tip) return null;
   // main's latest commit, which a timeline of its WIP starts from
-  const baseHead = tip ? { sha: tip.sha, at: tip.at, subject: tip.subject } : null;
+  const baseHead = { sha: tip.sha, at: tip.at, subject: tip.subject };
   const ours = (wt) => !!wt && (real(wt) === real(root) || !!placeIn(root, wt));
   const picked = all.filter((h) => h.branch !== base && (ours(h.worktree) || branches.has(h.branch)));
-  const out = [];
-  for (let i = 0; i < picked.length; i += 6) {
-    out.push(
-      ...(await Promise.all(
-        picked.slice(i, i + 6).map(async (h) => {
-          const [{ commits, behind, moved, fork }, dirty] = await Promise.all([standingOf(root, base, baseSha, h), dirtyIn(h.worktree, !!h.worktree && within(h.worktree, busy))]);
-          // `worked`: it had commits of its own, landed or not, so with nothing left to land it's merged, not
-          // a branch nothing happened on yet. `fork`: the commit it left main at.
-          return { id: wipId(machine, root, h.branch), root, branch: h.branch, sha: h.sha, base, base_head: baseHead, worktree: h.worktree, place: placeIn(root, h.worktree), here: !!h.worktree && real(h.worktree) === real(root), ahead: commits.filter((c) => !c.landed).length, commits: commits.length, worked: commits.length > 0 || !!moved, behind, fork, dirty, subject: h.subject, at: h.at };
-        }),
-      )),
-    );
-  }
-  return out;
+  const stood = kept.standings(root);
+  for (const b of stood.keys()) if (!all.some((h) => h.branch === b)) kept.forgetStanding(root, b);
+  const dirtied = kept.dirty(root);
+  const trees = new Set(all.map((h) => h.worktree && real(h.worktree)));
+  for (const wt of dirtied.keys()) if (!trees.has(wt)) kept.forgetDirty(root, wt);
+  // Whether main only went forward from a commit it was on: asked once for all the branches kept with it.
+  const asked = new Map<string, Promise<boolean>>();
+  const onward = (sha: string) => {
+    if (!asked.has(sha)) asked.set(sha, inTurn(quick, root, ["merge-base", "--is-ancestor", sha, tip.sha], 15000).then(() => true, () => false));
+    return asked.get(sha);
+  };
+  const out = await Promise.all(
+    picked.map(async (h) => {
+      const [standing, dirty] = await Promise.all([standingOf(root, tip.sha, h, stood.get(h.branch), onward, kept), dirtyIn(root, h.worktree, !!h.worktree && within(h.worktree, busy), dirtied, kept)]);
+      if (!standing) return null;
+      const { commits, behind, moved, fork } = standing;
+      // `worked`: it had commits of its own, landed or not, so with nothing left to land it's merged, not
+      // a branch nothing happened on yet. `fork`: the commit it left main at.
+      return { id: wipId(machine, root, h.branch), root, branch: h.branch, sha: h.sha, base, base_head: baseHead, worktree: h.worktree, place: placeIn(root, h.worktree), here: !!h.worktree && real(h.worktree) === real(root), ahead: commits.filter((c) => !c.landed).length, commits: commits.length, worked: commits.length > 0 || !!moved, behind, fork, dirty, subject: h.subject, at: h.at };
+    }),
+  );
+  return out.filter(Boolean);
 }
 
 // `git diff --numstat` and `--name-status` together: each file with its lines added and removed, and whether

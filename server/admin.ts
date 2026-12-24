@@ -14,6 +14,7 @@
 // Nobody makes an account here: a page is its machine's account's (agentbook login), whose person signs in with
 // Google.
 
+import "../plugin/shared/fetch-stall.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { cliLatest, PUBLIC_URL, SERVER_HOME, STORAGE_ROOT, setCliLatest } from "./config.ts";

@@ -11,6 +11,7 @@
 // server/core/: what the server keeps, a request and its answer, threads and agents wherever they are, follows, commands
 // to machines, and what runs on its own. Each area's routes, with what only that area uses, are a file in server/api/.
 
+import "../plugin/shared/fetch-stall.ts";
 import http from "node:http";
 import { accept as acceptWs, refuse as refuseUpgrade } from "./ws.ts";
 import { HOST, PORT, PREVIEW_URL, PUBLIC_URL, SERVER_HOME } from "./config.ts";
@@ -21,7 +22,7 @@ import { PREVIEW_HOST, PUBLIC_ORIGIN, fail, ok, route, routes } from "./core/htt
 import { hostOk } from "../plugin/shared/hosts.ts";
 import type { Req } from "./core/http.ts";
 import { contactsFromFollows } from "./core/follows.ts";
-import { cloud, dashboards, live, news, phonePush, pushLive, search } from "./core/services.ts";
+import { cloud, dashboards, live, news, phonePush, pushLive, pushSteps, search } from "./core/services.ts";
 import { liveHeard } from "./api/views.ts";
 import { machineOf } from "./api/cli.ts";
 import { cookieToken } from "./api/people.ts";
@@ -43,15 +44,19 @@ import { learnRelayApp } from "./integrations/github-app.ts";
 import { learnRelayLinear } from "./integrations/linear-app.ts";
 import "./api/prs.ts";
 import "./api/passkeys.ts";
-import "./api/phones.ts";
+import { phoneOf } from "./api/phones.ts";
+import { chromeFile, chromeRequest } from "./api/browsers.ts";
+import { isMac } from "../plugin/shared/phones.ts";
 import "./api/machines.ts";
 import "./api/images.ts";
 import "./api/threads.ts";
+import "./api/mcp-apps.ts";
 import "./api/feed-posts.ts";
 import "./api/app-pictures.ts";
 import "./api/agents.ts";
 import "./api/bots.ts";
 import "./api/contacts.ts";
+import "./api/email-invites.ts";
 import "./api/feed.ts";
 import "./api/workspaces.ts";
 import "./api/pipelines.ts";
@@ -93,6 +98,7 @@ import "./api/upgrades.ts";
 import { agentsKept, hubsHeard, hubsListed, pictureFromPages } from "./api/mesh.ts";
 export { logInMachine } from "./api/people.ts";
 export { approvePasskey } from "./api/passkeys.ts";
+export { PUBLIC_URL } from "./config.ts";
 
 // What goes between you and people elsewhere, once every module is loaded.
 sayTold(toldIn);
@@ -129,6 +135,7 @@ whenRelay({
     liveHeard(D, op, info);
     if (info?.includes("machine")) hubsHeard(D);
     search.hearDevice(D, op);
+    if (op?.t === "post.steps") pushSteps();
     pushLive({ steps, all: false });
     startHear(D, op);
     groupsHear(D, op);
@@ -226,8 +233,11 @@ function admit(req: Req, url: URL): [number, string] | null {
   if (!sameSite(req)) return [403, "agentbook only takes changes from its own page."];
   if (openRoute(req, url)) return null;
   req.user = accounts.sessionUser(cookieToken(req));
-  // At a browser now: their phone waits a little before it buzzes (phone-push.ts). Not the app on that phone.
-  if (req.user && req.method === "POST" && !["/api/live/watch", "/api/live/here"].includes(url.pathname) && !/agentbook-app\//.test(req.headers["user-agent"] || "")) phonePush?.here(req.user.id);
+  // The Chrome panel outlives a sign-out in the tab handling its requests.
+  if (req.user && req.headers["x-agentbook-user"] !== undefined && req.headers["x-agentbook-user"] !== req.user.id) return [403, "Account changed. Reconnect Chrome."];
+  // At a browser now, or the app on a Mac: their phone waits a little before it buzzes (phone-push.ts). Not the app on
+  // that phone.
+  if (req.user && req.method === "POST" && !url.pathname.startsWith("/api/browser/") && !["/api/live/watch", "/api/live/here"].includes(url.pathname) && (!/agentbook-app\//.test(req.headers["user-agent"] || "") || isMac(phoneOf(req)))) phonePush?.here(req.user.id);
   return req.user ? null : [401, "Sign in first."];
 }
 
@@ -253,9 +263,13 @@ const server = http.createServer(async (req: Req, res) => {
     return res.end();
   }
   if (PREVIEW_HOST && (req.headers.host === PREVIEW_HOST ? !previewServes(req, url) : url.pathname.startsWith("/api/peek/") || url.pathname.startsWith("/api/artifact/"))) return fail(res, 404, "No such endpoint");
-  const refused = admit(req, url);
-  if (refused) return fail(res, refused[0], refused[1], refused[0] === 401 ? { code: "signin" } : {});
   try {
+    // The extension cannot borrow the page's cookies. These two only accept
+    // an independently paired Chrome credential, or its enrollment.
+    if (req.method === "POST" && url.pathname === "/api/chrome") return await chromeRequest(req, res, pageOrigin);
+    if (req.method === "POST" && url.pathname === "/api/chrome/file") return await chromeFile(req, res, url.searchParams.get("name"), pageOrigin);
+    const refused = admit(req, url);
+    if (refused) return fail(res, refused[0], refused[1], refused[0] === 401 ? { code: "signin" } : {});
     if (!url.pathname.startsWith("/api/")) return serveStatic(req, res, url.pathname);
     for (const r of routes) {
       if (r.method !== req.method) continue;

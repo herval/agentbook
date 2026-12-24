@@ -125,8 +125,9 @@ export const SHAPES = {
   // (group:<id>, task:<id>, page:<id>, note:<id>), by its `name`. What they'd do in it is in `note`, when that's another
   // role than changing it: "view", "comment" or "own" (roles.ts). It's there, and not a field of its own,
   // as a contacts connection from before roles closes the line on a field it doesn't know, and only leaves this one
-  // unread.
-  ask: obj({ note: opt(str(500)), space: opt(ID), name: opt(str(200)) }),
+  // unread. `invite`: the code of an invite by email they left at the relay for you (server/api/email-invites.ts), as
+  // your yes to it; only a contacts connection that left one is sent it.
+  ask: obj({ note: opt(str(500)), space: opt(ID), name: opt(str(200)), invite: opt(str(64, 22)) }),
   take_back: obj({ space: opt(ID) }),
   // Yes or no to their ask to be contacts.
   answer: obj({ yes: bool }),

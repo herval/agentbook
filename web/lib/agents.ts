@@ -3,7 +3,7 @@
 import { baseId, clock, dayTime, plural } from "./format.ts";
 import { agentOf, getApp } from "./store.ts";
 import { drivenRuntime, isRuntimeId, RUNTIMES, runtimeInfo, runtimeOfThread } from "../../plugin/shared/runtimes.ts";
-import type { MachineRow } from "./types.ts";
+import type { MachineRow, Thread } from "./types.ts";
 
 // An agent's place in a list of them, as a sort key: Claude Code first, then this machine's agents, then the oldest.
 export const seniority = (x: { id?: string; machine?: string | null; created?: string | null }, data: { machine?: string | null } | null = getApp().data) => `${baseId(x.id) === "claude" ? 0 : 1}${x.machine === data?.machine ? 0 : 1}${x.created}`;
@@ -94,13 +94,15 @@ export function appName(s) {
 export function typedIn(s) {
   return appName(s) || "the terminal";
 }
+// What a toast about a message calls the thread it went to, `first` in its sentence or not.
+export const calledIn = (s?: { label?: string | null } | null, first = false) => s?.label || (first ? "The thread" : "the thread");
 // What you sent to one idle where nothing of agentbook's is waiting to wake it (its Wake hook gave up, or it has none).
 export function stuckLine(s) {
-  return `${s?.label || "It"} is idle in ${typedIn(s)}, where agentbook can't wake it: it gets this once someone types there.`;
+  return `${calledIn(s, true)} is idle in ${typedIn(s)}: the message arrives once someone types there.`;
 }
 // It was idle there too, and agentbook-cli is waking it with a message from another session (post.deliver's nudge).
 export function nudgedLine(s) {
-  return `${s?.label || "It"} was idle in ${typedIn(s)}: agentbook is waking it to read this.`;
+  return `Waking ${calledIn(s)} in ${typedIn(s)}.`;
 }
 // A loop runs again on its own: a cron, a /loop someone started, a Codex automation's heartbeat into its thread.
 // What else a session schedules is a check Claude set itself: it looks again once, when it said.
@@ -112,6 +114,12 @@ export const startable = (a) => (isRuntimeId(a.runtime) || a.kind === DEFAULT_KI
 // Code's own sessions, nor a cloud's. agentbook hands it what you send, and stops it, through that runtime; and its
 // app is where else what it asks waits.
 export const drivenBy = (s: { proc?: string | null; cloud?: string | null; rt?: unknown } | null | undefined) => (s?.rt ? drivenRuntime(s) : null);
+// Whether its agent can be resumed once it ended: its runtime resumes ended sessions (a Claude Code session's), or
+// it's a driven thread, which its runtime goes on with (shared/runtimes.ts).
+export const resumable = (s: Thread) => !!s.session_id && (!!kindCaps(agentOf(s.agent).kind)?.resumes || !!drivenBy(s));
+// Whether a thread takes what you write: its runtime takes messages there, and it hasn't ended for good. A scheduled
+// job's run takes none, say: its box writes to the last agent brought into it, or starts a subthread (nextSub, thread/guest-rows.ts).
+export const takesWords = (s: Thread) => !s.off && !(s.rt?.kind === "cloud" && !runtimeOfRow(s).caps.replies) && !s.rt?.blocked && (s.state !== "done" || resumable(s));
 // The kind of agent a new thread goes to when nothing picks another: the runtime an agent with no kind is
 // (shared/runtimes.ts's runtimeInfo, Claude Code's).
 export const DEFAULT_KIND = runtimeInfo().id;

@@ -21,6 +21,9 @@
 // Channels don't reach background sessions, so they run without one: what you send waits for the end of
 // the session's turn (the Stop hook hands it over), and an idle session is woken with it.
 //
+// A reply reaches the page once Claude Code has written all of it to the transcript: only `claude -p` gives the words
+// as they come, and why agentbook doesn't run sessions that way yet is in design/claude-streaming.md.
+//
 // Models: a new session starts with `--model <model>` (and `--effort <level>`). A background session keeps the options it started
 // with in its saved state (~/.claude/jobs/<id>/state.json, "respawnFlags"), and wakes with them, so to switch
 // its model agentbook changes the saved `--model` while it's stopped, then wakes it. (`/model` as the wake
@@ -39,7 +42,7 @@ import { cleanEnv as cleanEnvOf, PERMISSION_MODES, PLUGIN_ROOT } from "../../lib
 import type { Mode } from "../../shared/runtimes.ts";
 import { runCommand } from "../runtime-update.ts";
 
-const claudeBin = () => process.env.AGENTBOOK_CLAUDE || "claude";
+export const claudeBin = () => process.env.AGENTBOOK_CLAUDE || "claude";
 // Node says ENOENT both when there's no `claude` and when the folder it's run in is gone (a worktree removed since the
 // thread started), and EACCES both for a `claude` it can't run and a folder it can't open (another person's, on a shared
 // machine, where agentbook-cli runs as each person). So the folder is looked at before the install is blamed.
@@ -332,7 +335,7 @@ interface RunOpts {
 }
 function run(args: string[], { cwd, env, timeout = 30000 }: RunOpts = {}) {
   return new Promise<string>((resolve, reject) => {
-    execFile(claudeBin(), args, { cwd, env: env || cleanEnv(), timeout, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+    const child = execFile(claudeBin(), args, { cwd, env: env || cleanEnv(), timeout, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
       const out = plain(`${stdout}\n${stderr}`);
       if (err) {
         if (err.code === "ENOENT") return reject(goneOrMissing(cwd, "Claude Code isn't installed here (no `claude` command)."));
@@ -341,6 +344,10 @@ function run(args: string[], { cwd, env, timeout = 30000 }: RunOpts = {}) {
       }
       resolve(out);
     });
+    // Nothing more is coming on its input. Left open, Claude Code waits 3 seconds for a prompt piped to it, each time it
+    // starts, wakes or resumes a session.
+    child.stdin?.on("error", () => {});
+    child.stdin?.end();
   });
 }
 
@@ -385,6 +392,13 @@ function workIn(saved) {
     .filter((x) => x?.id && x.kind !== "todo" && !x.doneAt)
     .map((x) => ({ id: String(x.id), kind: String(x.kind || ""), label: String(x.label || "").slice(0, 300), started: x.startedAt ? new Date(x.startedAt).toISOString() : null }));
 }
+
+// What of that is still going. Claude Code saves the list as turns go: one cut off by a usage limit left a command there
+// for days after it had failed, so the thread said it was working on it, with a Stop that found nothing to stop.
+// `over` says whether the transcript has heard an id end. That's final for a command or a monitor, not for a subagent,
+// which ends each time it answers and goes on when it's sent a message (SendMessage).
+type Over = (id: string) => boolean;
+const stillGoing = (list: WorkItem[], over: Over) => list.filter((x) => x.kind === "agent" || !over(x.id));
 
 // A session as `claude agents --json --all` lists it (the fields read here). `id`: its job's, under ~/.claude/jobs;
 // `kind`: "background" or "interactive"; `state`: running, blocked, stopped, failed…; `status`: busy, waiting…
@@ -613,15 +627,17 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
 
   // Work a background session has going on its own, outside its turn: background shells, monitors, subagents,
   // scheduled wakeups. Claude Code counts it in the session's saved state, and leaves the count there when the session
-  // stops, so only a running one's says anything.
-  function backgroundWork(sessionId: string | null | undefined) {
+  // stops, so only a running one's says anything. `over`: what has ended (stillGoing).
+  function backgroundWork(sessionId: string | null | undefined, over: Over) {
     const a = info(sessionId);
     if (!a || !running(a)) return 0;
-    const f = savedState(a.id)?.inFlight || {};
-    return Math.max((f.tasks || 0) + (f.queued || 0), f.kinds?.length || 0);
+    const saved = savedState(a.id);
+    const f = saved?.inFlight || {};
+    const listed = workIn(saved);
+    return Math.max(0, Math.max((f.tasks || 0) + (f.queued || 0), f.kinds?.length || 0) - (listed.length - stillGoing(listed, over).length));
   }
   // The same work by name, between turns, as of the last refresh (workIn).
-  const workOf = (sessionId: string | null | undefined) => (sessionId && works.get(sessionId)) || [];
+  const workOf = (sessionId: string | null | undefined, over: Over) => stillGoing((sessionId && works.get(sessionId)) || [], over);
 
   // Continue a conversation in the background with `prompt` as its next message. A background session
   // that's still running (idle between turns) is stopped first, so it continues rather than being copied.
@@ -633,15 +649,21 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
     if (a?.kind === "background" && running(a)) await run(["stop", a.id], { timeout: 15000 });
     // Claude Code lists it as stopped while its process is still on its way out (for seconds, at times, and a frozen
     // one takes about 5, so one that Force stop just ended is too), and a resume meanwhile starts a copy: a
-    // conversation of its own, a thread of its own, with what you sent. So it waits until Claude Code lists no
-    // process for it.
+    // conversation of its own, a thread of its own, with what you sent. So it waits until that process is gone and Claude
+    // Code's supervisor has let go of it (it can list none for it a moment before either, as with one put to sleep just
+    // now), and Claude Code lists none for it.
+    const until = Date.now() + 20e3;
+    const gone = a?.kind === "background" ? leaving(a.id, sessionId) : () => true;
+    while (!gone()) {
+      if (Date.now() > until) throw new Error(STILL_STOPPING);
+      await new Promise((r) => setTimeout(r, 25));
+    }
     if (a?.kind === "background" && a.pid && a.state !== "failed") {
-      const until = Date.now() + 20e3;
       for (;;) {
         await refresh();
         a = info(sessionId);
         if (!a?.pid) break;
-        if (Date.now() > until) throw new Error("Claude Code is still stopping it. Send that again in a moment.");
+        if (Date.now() > until) throw new Error(STILL_STOPPING);
         await new Promise((r) => setTimeout(r, 200));
       }
     }
@@ -758,6 +780,41 @@ function processRecord(pid: number): { sessionId?: string; kind?: string; procSt
   } catch {
     return null;
   }
+}
+// What a thread says when its wake gave up on the process before it.
+const STILL_STOPPING = "Claude Code hadn't stopped the last process after 20 seconds. Send again.";
+// Whether a background session that was stopped (`id`, as its supervisor calls it) is all gone, asked again and again:
+// none of its processes runs, by the records Claude Code keeps of them (sessions/<pid>.json, gone with each), and its
+// supervisor's roster (daemon/roster.json) no longer has it, the last to go. Once its processes are gone, a record left
+// behind holds it a second at most, and the roster five (a supervisor that died with it still on). A pid another
+// program has since started later than the record says, where the record says it as `ps` does.
+function leaving(id: string, sessionId: string): () => boolean {
+  const records = path.join(configDir(), "sessions");
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(records);
+  } catch {}
+  const pids = files
+    .map((f) => (/^\d+\.json$/.test(f) ? parseInt(f, 10) : 0))
+    .filter((pid) => {
+      const rec = pid && alive(pid) ? processRecord(pid) : null;
+      if (rec?.sessionId !== sessionId || rec.kind !== "bg") return false;
+      return !/^[A-Z][a-z]{2} /.test(rec.procStart || "") || squeeze(rec.procStart) === processStart(pid);
+    });
+  const held = () => {
+    try {
+      return id in (JSON.parse(fs.readFileSync(path.join(configDir(), "daemon", "roster.json"), "utf8")).workers || {});
+    } catch {
+      return false;
+    }
+  };
+  let died = 0;
+  return () => {
+    if (pids.some(alive)) return false;
+    died ||= Date.now();
+    if (Date.now() - died < 1000 && pids.some((pid) => fs.existsSync(path.join(records, `${pid}.json`)))) return false;
+    return Date.now() - died > 5000 || !held();
+  };
 }
 const squeeze = (s: string) => String(s).replace(/\s+/g, " ").trim();
 // When a process started, as `ps` says it in UTC ("Thu Nov 26 16:51:57 2026"), the way Claude Code's record keeps it.

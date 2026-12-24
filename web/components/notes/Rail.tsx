@@ -1,26 +1,26 @@
 // The column beside a note: the Threads box (every thread acting on it or naming it), then its comments, each a card
 // beside its words where there's room (A), else one list under the note, what needs you first (B). Ported from the old
 // page's noteRailDraw, noteThreadsBox, noteRailHtml, noteCard, noteMsg, noteSuggBox and noteLive.
-import { Fragment, useLayoutEffect, useRef } from "react";
-import type { ClipboardEvent, FormEvent, KeyboardEvent, MouseEvent } from "react";
-import { clipText } from "../../lib/clip.ts";
+import { Fragment, useLayoutEffect } from "react";
+import type { MouseEvent } from "react";
 import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { ago, esc, hueCss, hueVars, plural, reEsc } from "../../lib/format.ts";
+import { useDraft } from "../../lib/hooks.ts";
 import { agentOf, allRows, threadRow, useApp } from "../../lib/store.ts";
 import type { Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { StatusChip } from "../Chips.tsx";
 import { Icon } from "../Icon.tsx";
-import { enterSends } from "../MsgBox.tsx";
+import { WordsBox } from "../WordsBox.tsx";
 import { TrustButton, untrustedStart } from "../ThreadRow.tsx";
 import { FullAccessBox, startAcceptPath, unacceptedStart } from "../FullAccess.tsx";
 import { untrustedIn } from "../thread/Bubble.tsx";
 import { when } from "../groups/groups.ts";
 import { plainMentions, withMentions } from "./html.ts";
-import { MentionRoles, useNamedIn } from "../people/MentionRoles.tsx";
+import { MentionRoles } from "../people/MentionRoles.tsx";
 import type { WrittenOn } from "../people/MentionRoles.tsx";
-import { boxes, NE, noteAgents, noteDecorate, noteDeselect, noteLayout, noteResolve, noteSend, noteSetActive, noteSettle, noteTyped } from "./editor.tsx";
-import { begunByMe, noteCommentAgent, noteOpen, noteQuestion, noteRo, noteSays, setNote, useNote } from "./store.ts";
+import { NE, noteAgents, noteAsks, noteDecorate, noteDeselect, noteLayout, noteResolve, noteSend, noteSetActive, noteSettle } from "./editor.tsx";
+import { begunByMe, noteBox, noteCommentAgent, noteOpen, noteQuestion, noteRo, noteSays, setNote, useNote } from "./store.ts";
 import type { NoteComment, NoteFull } from "./store.ts";
 import { threadLabelled, threadName } from "../../lib/agents.ts";
 
@@ -209,7 +209,7 @@ function CommentCard({ n, c, quote = false, res = false }: { n: NoteFull; c: Not
         </Fragment>
       ))}
       {res ? null : <NoteLive c={c} />}
-      {says && !res && (on || ask) ? <NBox id={c.id} ph={ph} send={noteSend} away={noteDeselect} on={{ kind: "note", agents: n.agents, most: n.mine !== false ? "own" : n.agents_most }} /> : null}
+      {says && !res && (on || ask) ? <NBox id={c.id} ph={ph} send={(said) => noteSend(c.id, said)} away={noteDeselect} on={{ kind: "note", agents: n.agents, most: n.mine !== false ? "own" : n.agents_most }} /> : null}
     </div>
   );
 }
@@ -355,48 +355,30 @@ export function NoteLive({ c }: { c: NoteComment }) {
     );
   return null;
 }
-// A comment's box: what's typed in it is kept (by comment) while the rail is drawn again. Enter sends it, Shift-Enter
-// is a new line (on a phone or a tablet, Enter too: enterSends), Esc closes it; @ lists the agents and threads to ask, and what it can name.
-// `send` and `away` (Esc) are its page's: a doc's, or a page's side bar (pages/comments.tsx).
-export function NBox({ id, ph, send, away, on }: { id: string; ph: string; send: (id: string) => void; away: () => void; on: WrittenOn }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const named = useNamedIn(ref);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (el && boxes.get(id) && !el.innerHTML) el.innerHTML = boxes.get(id);
-  }, [id]);
-  const input = (e: FormEvent<HTMLDivElement>) => {
-    const box = e.currentTarget;
-    if (!box.textContent && !box.querySelector(".mchip")) box.innerHTML = "";
-    boxes.set(id, box.innerHTML);
-    noteTyped(box, e.nativeEvent as InputEvent, null);
-  };
-  const key = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends(e)) {
-      e.preventDefault();
-      return void send(id);
-    }
-    if (e.key === "Escape") {
-      e.currentTarget.blur();
-      away();
-    }
-  };
-  // Pasted, it's plain text.
-  const paste = (e: ClipboardEvent<HTMLDivElement>) => {
-    const text = clipText(e.clipboardData);
-    if (!text) return;
-    e.preventDefault();
-    document.execCommand("insertText", false, text);
-  };
+// The box of a comment on a doc, or on a page (pages/comments.tsx): the message box (WordsBox), whose @ lists first who
+// the comment can ask (noteAsks), with the agents it puts on the doc or the page under it. `send`: sends what's written,
+// or puts it back in its box (noteBox). `away`: Esc.
+export function NBox({ id, ph, send, away, on }: { id: string; ph: string; send: (said: string) => void; away?: () => void; on: WrittenOn }) {
+  const key = noteBox(id);
+  const [said] = useDraft(key);
+  // The cards beside a doc make room for it as it grows.
+  useLayoutEffect(noteLayout, [said]);
   return (
-    <>
-      <div className="cc-box">
-        <div ref={ref} className="nbox" contentEditable suppressContentEditableWarning role="textbox" aria-label={ph} data-nbox={id} data-ph={ph} onInput={input} onKeyDown={key} onPaste={paste} />
-        <button className="icon-btn" type="button" title="Send (Enter)" aria-label="Send" onClick={() => send(id)}>
-          <Icon name="send" />
-        </button>
-      </div>
-      <MentionRoles box={id} named={named} on={on} />
-    </>
+    <WordsBox
+      draft={key}
+      placeholder={ph}
+      label={ph}
+      asks={noteAsks}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+        e.currentTarget.blur();
+        away?.();
+      }}
+      // You can write the next one while the agent it asks starts.
+      send={async (text) => (send(text), { ok: true })}
+      data-nbox={id}
+    >
+      <MentionRoles box={key} said={said} on={on} />
+    </WordsBox>
   );
 }

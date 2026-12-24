@@ -22,13 +22,23 @@ export interface ShellAsks {
   theme: { ask: { theme: "system" | "light" | "dark" }; answer: object };
   // The app's icon is the theme's (themes.ts). One with no icon in the app yet changes nothing.
   icon: { ask: { theme: ThemeId }; answer: object };
+  // agentbook for Mac's tabs, each a page like this one: what's open, after `act`. It says each change too, in an
+  // "agentbook-tabs" event on the window (MacTabs.tsx).
+  tabs: { ask: { act: "list" | "new" } | { act: "pick" | "close"; id: string }; answer: { tabs: MacTab[] } };
   // The app's own screens.
+  scanBrowser: { ask: object; answer: object };
   hubs: { ask: object; answer: object };
   notifications: { ask: object; answer: object };
 }
+export interface MacTab {
+  id: string;
+  title: string;
+  on: boolean;
+}
 export interface Shell {
   v: 1;
-  platform: "ios" | "android";
+  platform: "ios" | "android" | "macos";
+  scanBrowser?: boolean;
   // The phone's passkey, by its id.
   key: string;
   request<K extends keyof ShellAsks>(t: K, body: ShellAsks[K]["ask"]): Promise<ShellAsks[K]["answer"]>;

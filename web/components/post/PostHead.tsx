@@ -13,7 +13,8 @@ import { agentHref, go, groupHref, noteHref, pageHref, personHref, taskHref, thr
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { statusSubOf } from "../../lib/sub-status.ts";
 import { statusSubVerb } from "../../lib/subs.ts";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ThemedThread } from "../thread/page-ui.ts";
 import type { ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { toast } from "../../lib/toast.ts";
@@ -27,7 +28,8 @@ import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { RoleAsk, roleOpens } from "../people/RolePick.tsx";
 import { contactsOf, rolesFor, share, whoIs } from "../people/Sharing.tsx";
-import { ThreadShare, threadOpens } from "../people/Share.tsx";
+import { ThreadShare } from "../people/Share.tsx";
+import { agentRoutineHref } from "../routines/routines.ts";
 import { LoopChip } from "./Loops.tsx";
 import type { BranchWip } from "./parts.ts";
 import { prMeta, wipHref, wipOfPost, wipWhy } from "../worktrees/wips.ts";
@@ -206,18 +208,15 @@ export function GuestOfChip({ hostId }: { hostId: string | null | undefined }) {
   );
 }
 
+// The thread it's a subthread of: the topmost, for one that another subthread started (`under`).
 export function FromChip({ thread: s }: { thread: Thread }) {
-  const f = useStartedFrom(s);
+  const from = useStartedFrom(s);
+  const top = useApp((st) => threadRow(threadRow(s.id, st)?.under || s.under, st));
+  const f = from && (top || from);
   if (!f) return null;
-  if (s.side_at)
-    return (
-      <a className="chip chip--from" href={threadHref(f.id)} title={`A subthread of ${threadName(f)}${f.title ? `: ${f.title}` : ""}: it went on from that thread's conversation`}>
-        <Icon name="side" />
-        subthread of {threadName(f)}
-      </a>
-    );
   return (
-    <a className="chip chip--from" href={threadHref(f.id)} title={`A subthread of ${threadName(f)}${f.title ? `: ${f.title}` : ""}: it started this one`}>
+    <a className="chip chip--from" href={threadHref(f.id)} title={f.title || undefined}>
+      {s.side_at && <Icon name="side" />}
       subthread of {threadName(f)}
     </a>
   );
@@ -237,7 +236,8 @@ export function PageChip({ id }: { id: string | null | undefined }) {
 }
 export const GroupChip = ({ group: g }: { group: GroupRow }) => (
   <a className="chip chip--group" href={groupHref(g)} style={groupStyle(g)} title={`In the group ${g.name}`}>
-    <ThingFace kind="group" of={g} inline /> {g.name}
+    <ThingFace kind="group" of={g} inline />
+    <span>{g.name}</span>
   </a>
 );
 export const NoteChip = ({ note: n }: { note: NoteRow }) => (
@@ -325,11 +325,11 @@ export async function threadGroupTo(s: Thread, v: string, { undo = false } = {})
   const was = s.group && groupById(s.group);
   const back = undo ? { label: "Undo", run: () => threadGroupTo(threadRow(s.id) || s, was?.id || "~none") } : undefined;
   if (v === "~none") {
-    if ((await post(`/api/groups/${encodeURIComponent(s.group)}/threads`, { post: s.id, remove: true })).ok) toast(`${threadName(s)} is out of ${was?.name || "its group"}. It stops hearing from it.`, back);
+    if ((await post(`/api/groups/${encodeURIComponent(s.group)}/threads`, { post: s.id, remove: true })).ok) toast(`${threadName(s)} is out of ${was?.name || "the group"}.`, back);
     return;
   }
   const g = groupById(v);
-  if ((await post(`/api/groups/${encodeURIComponent(v)}/threads`, { post: s.id })).ok) toast(`${threadName(s)} is in ${g?.name}${was ? `, out of ${was.name}` : ""}. It hears the brief and who else is there with its next message.`, back);
+  if ((await post(`/api/groups/${encodeURIComponent(v)}/threads`, { post: s.id })).ok) toast(`${threadName(s)} is in ${g?.name}${was ? `, out of ${was.name}` : ""}.`, back);
 }
 // A thread into a group or onto a page (`to`: its id), moving it out of the one of that kind it's in, or out of it
 // (`to` null), from its card; with Undo, which puts it back where it was.
@@ -339,7 +339,7 @@ export async function putIn(s: Thread, kind: string, to: string | null) {
   const undo = { label: "Undo", run: () => putIn(threadRow(s.id) || s, kind, was?.id || null) };
   const p = to && pageById(to);
   const r = to ? await post(`/api/pages/${encodeURIComponent(to)}/threads`, { post: s.id }) : was && (await post(`/api/pages/${encodeURIComponent(was.id)}/threads`, { post: s.id, remove: true }));
-  if (r?.ok) toast(to ? `${threadName(s)} is on ${p?.title || "the page"}${was ? `, off ${was.title}` : ""}. It's one of the page's threads, and hears about it with its next message.` : `${threadName(s)} is off ${was?.title}.`, undo);
+  if (r?.ok) toast(to ? `${threadName(s)} is on ${p?.title || "the page"}${was ? `, off ${was.title}` : ""}.` : `${threadName(s)} is off ${was?.title}.`, undo);
 }
 
 // + on a card: one menu of your open tasks, your groups, your pages (yours, and the ones you help keep) and your
@@ -363,9 +363,9 @@ function putRows(s: Thread): MenuRow[] {
   const sees = new Set((s.people || []).map((x) => x.user));
   const people = contactsOf(getApp().people).sort((a, b) => Number(sees.has(b.username)) - Number(sees.has(a.username)));
   const rows = <Y extends { id: string }>(kind: string, list: Y[], cur: Y | null | undefined, name: (y: Y) => string, face: (y: Y) => React.ReactNode): MenuRow[] =>
-    list.map((y) => ({ value: `${kind}|${y.id}`, text: name(y), face: face(y), on: y === cur, title: y === cur ? `${kind === "page" ? "Take it off" : "Take it out of"} ${name(y)}` : cur ? `Moves it out of ${name(cur)}` : "" }));
+    list.map((y) => ({ value: `${kind}|${y.id}`, text: name(y), face: face(y), on: y === cur, title: y === cur ? `Remove from ${name(y)}` : cur ? `Moves the thread out of ${name(cur)}` : "" }));
   return [
-    ...(tasks.length ? [{ divider: "Task" }, ...tasks.map((t) => ({ value: `task|${t.id}`, text: t.text, face: <Icon name="tasks" />, note: t.done ? "done" : t.mine !== false ? "" : `@${t.owner_name}`, on: on.includes(t), later: later.has(t), title: on.includes(t) ? `Take it off ${t.text}` : "" })), ...(later.size ? [{ hint: `${later.size} more: type to find one` }] : [])] : []),
+    ...(tasks.length ? [{ divider: "Task" }, ...tasks.map((t) => ({ value: `task|${t.id}`, text: t.text, face: <Icon name="tasks" />, note: t.done ? "done" : t.mine !== false ? "" : `@${t.owner_name}`, on: on.includes(t), later: later.has(t), title: on.includes(t) ? `Remove from ${t.text}` : "" })), ...(later.size ? [{ hint: `${later.size} more: type to find one` }] : [])] : []),
     ...(groups.length
       ? [
           { divider: "Group" },
@@ -389,7 +389,7 @@ function putRows(s: Thread): MenuRow[] {
         ]
       : []),
     { divider: "" },
-    { value: "~new-task", text: "New task…", face: <Icon name="plus" />, make: "New task", of: "task", title: `A task named after what you type, or “${s.title || threadName(s)}”, with this thread on it` },
+    { value: "~new-task", text: "New task…", face: <Icon name="plus" />, make: "New task", of: "task" },
     { value: "~new-group", text: "New group…", face: <Icon name="plus" />, make: "New group", of: "group" },
   ];
 }
@@ -404,16 +404,17 @@ async function putPick(s: Thread, v: string) {
 
 // In a card's head, the tasks a thread of yours is on, the page it's on, the group it's in and the people you shared it
 // with, each a chip with × over its end (while you point at it) that takes it out, or them off; then + (putMenu), which
-// puts it in one, or someone on it.
+// puts it in one, or someone on it; with `edit` off (a card on the board), the chips alone.
 // Someone else's: its page and group, as chips.
-export function PutChips({ thread: s }: { thread: Thread }) {
+export function PutChips({ thread: s, edit = true }: { thread: Thread; edit?: boolean }) {
   const mine = s.mine !== false && !s.talk;
+  const edits = mine && edit;
   const p = useThreadPage(s.page);
   const g = useThreadGroup(s.group);
   const allTasks = useApp((st) => st.data?.tasks);
   const tasks = mine ? threadTasks(s, allTasks || []).filter((t) => !t.done) : [];
   const out = (title: string, run: () => void) =>
-    mine ? (
+    edits ? (
       <button className="put-x" type="button" title={title} aria-label={title} onClick={run}>
         <Icon name="x" />
       </button>
@@ -426,19 +427,19 @@ export function PutChips({ thread: s }: { thread: Thread }) {
             <Icon name="tasks" />
             <span>{t.text}</span>
           </a>
-          {out(`Take it off ${t.text}`, () => putTask(s, t.id, false))}
+          {out(`Remove from ${t.text}`, () => putTask(s, t.id, false))}
         </span>
       ))}
       {p && (
         <span className="put-in" style={pageStyle(p)}>
           <PageChipOf page={p} />
-          {out(`Take it off ${p.title}`, () => putIn(s, "page", null))}
+          {out(`Remove from ${p.title}`, () => putIn(s, "page", null))}
         </span>
       )}
       {g && (
         <span className="put-in" style={groupStyle(g)}>
           <GroupChip group={g} />
-          {out(`Take it out of ${g.name}`, () => putIn(s, "group", null))}
+          {out(`Remove from ${g.name}`, () => putIn(s, "group", null))}
         </span>
       )}
       {mine &&
@@ -451,7 +452,7 @@ export function PutChips({ thread: s }: { thread: Thread }) {
             {out(`Remove @${u.user}`, () => void share({ kind: "thread", id: s.id }, u.user, null, { was: threadRoleOf(u) }))}
           </span>
         ))}
-      {mine && <PutMenu thread={s} />}
+      {edits && <PutMenu thread={s} />}
     </>
   );
 }
@@ -476,7 +477,7 @@ function PutMenu({ thread: s }: { thread: Thread }) {
   return (
     <span className="put-at" ref={at}>
       <MenuPick id={`put:${s.id}`} label="Task, group, page or person" title="Add to" face={<Icon name="plus" />} rows={rows} none find what="task, group, page or person" btnClass="put-add" menuClass="put-menu" unpick onPick={pick} />
-      {who ? <RoleAsk at={at} who={whoIs(who, people?.find((u) => u.username === who))} roles={rolesFor("thread", s.id)} on={null} sure={(r) => roleOpens(`@${who}`, r, null, threadOpens(s))} onGive={(r) => void share(it, who, r)} onClose={() => setWho(null)} /> : null}
+      {who ? <RoleAsk at={at} who={whoIs(who, people?.find((u) => u.username === who))} roles={rolesFor("thread")} on={null} sure={(r) => roleOpens(`@${who}`, r, null, {})} onGive={(r) => void share(it, who, r)} onClose={() => setWho(null)} /> : null}
     </span>
   );
 }
@@ -529,6 +530,7 @@ function ShortMeta({ shown, onAll, children }: { shown: ReactNode; onAll: () => 
 }
 
 export function PostHead({ thread: s, page = false }: { thread: Thread; page?: boolean }) {
+  const layout = useContext(ThemedThread);
   // Its workspace, as its chip says it (WsChip): a workspace is made anew whenever its folders change, which they do
   // on its threads' turns, and drew every card's head again.
   // A thread's page has the workspaces it's in as it last asked for them, so one of yours falls back to the one whose
@@ -565,7 +567,9 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
       {ago(s.state === "done" && s.ended ? s.ended : s.updated)}
     </span>
   );
-  const status = <StatusChip thread={s} />;
+  // The phone bar already names the state. On desktop keep the owner in "Waiting for @…".
+  const waiting = s.effective === "waiting";
+  const status = !layout || (layout === "desktop" && !waiting) ? <StatusChip thread={s} /> : null;
   const after = (
     <>
       <WhereChip thread={s} />
@@ -575,6 +579,12 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
         <a className="chip chip--loop" href={myRoutineHref(seen(s).routine.id)} title={`A run of the routine ${seen(s).routine.name}`}>
           <Icon name="repeat" />
           {seen(s).routine.name}
+        </a>
+      )}
+      {seen(s).cron && s.mine !== false && (
+        <a className="chip chip--loop" href={agentRoutineHref(s.agent, seen(s).cron.id)}>
+          <Icon name="repeat" />
+          {seen(s).cron.name}
         </a>
       )}
     </>
@@ -626,7 +636,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
             </>
           )}
         </a>{" "}
-        <span className="verb">{s.effective === "waiting" ? `is waiting for @${owner}` : sub ? statusSubVerb(sub) : verb(s)}</span>
+        {(!layout || (layout === "desktop" && waiting)) && <span className="verb">{waiting ? `is waiting for @${owner}` : sub ? statusSubVerb(sub) : verb(s)}</span>}
         {page && phone && !allChips ? (
           <ShortMeta
             shown={

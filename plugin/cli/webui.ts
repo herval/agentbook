@@ -24,6 +24,7 @@ import { setAppsHost } from "../shared/connected-apps/process.ts";
 import type { KeptPasskeys } from "../shared/connected-apps/process.ts";
 import { setConnectionSpawner } from "../shared/contacts-connection/process.ts";
 import { createPublicAddress } from "./public-address.ts";
+import { missingPackages, npmInstall } from "./packages.ts";
 
 
 // The page this loads starts your contacts connection through this process
@@ -105,7 +106,7 @@ function fileEnv(file) {
 
 // The page at `url` (its port is where it listens), served from this process. `grace`: not started to serve it
 // (GRACE_MS). `passkeys`: the ones this machine keeps.
-// -> { keep(), hosting(), logIn(machine, save), setMachine(name), unlink(name), approvePasskey(fingerprint) }
+// -> { keep(), hosting(), address(), logIn(machine, save), setMachine(name), unlink(name), approvePasskey(fingerprint) }
 export function createPage({ url = pageUrl(), grace = false, log = () => {}, passkeys = () => null }: { url?: string; grace?: boolean; log?: (line: string) => void; passkeys?: () => KeptPasskeys | null } = {}) {
   hostApps(passkeys);
   const at = new URL(url);
@@ -126,6 +127,11 @@ export function createPage({ url = pageUrl(), grace = false, log = () => {}, pas
     const bundled = bundledServer();
     const repo = serverRepo();
     if (!repo && !bundled) throw new Error("there's no agentbook-server next to this agentbook-cli, nor where agentbook webui ran last");
+    // A previous version's watcher may already have restarted us on a newer checkout.
+    if (!bundled && !process.env.AGENTBOOK_WEB_DIR && missingPackages(repo)) {
+      log("agentbook: installing missing page packages: npm install…");
+      await npmInstall(repo, "the page");
+    }
     const file = Object.fromEntries(Object.entries(repo ? fileEnv(path.join(repo, ".env")) : {}).filter(([k]) => process.env[k] === undefined));
     const set: Record<string, string> = { ...file, AGENTBOOK_SERVER_PORT: at.port || "80" };
     if (process.env.AGENTBOOK_SECRET_KEY === undefined && set.AGENTBOOK_SECRET_KEY === undefined) {
@@ -218,5 +224,9 @@ export function createPage({ url = pageUrl(), grace = false, log = () => {}, pas
   // A passkey that waits on this page, put on its list (agentbook keys recover). -> its name, or null: none waits.
   const approvePasskey = (fingerprint: string): { name: string } | null => (hosting && mod.approvePasskey?.(fingerprint)) || null;
 
-  return { keep, logIn, setMachine, unlink, approvePasskey, hosting: () => (hosting ? at.origin : null) };
+  // The address its person opens this page at (AGENTBOOK_SERVER_URL), when that's one passkeys sign on: theirs were made
+  // there, and sign nowhere else. Null when it has none but this computer's own.
+  const address = (): string | null => (hosting && String(mod.PUBLIC_URL || "").startsWith("https:") ? new URL(mod.PUBLIC_URL).origin : null);
+
+  return { keep, logIn, setMachine, unlink, approvePasskey, hosting: () => (hosting ? at.origin : null), address };
 }

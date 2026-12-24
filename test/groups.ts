@@ -3,18 +3,18 @@
 // its notes and files) when they start, and hear what changed in it with the next message they get anyway, never
 // on their own. Its files are a folder every agent in it writes, each change a version, credited to whoever made
 // it. Its owner's tasks, WIP (branches, pull requests), pages and notes can be in it, and its threads are told them.
-// Broadcast sends a message to every thread in it, which isn't told it again as news. Its owner
-// and the people in it see it, nobody else. It all survives a restart.
+// Its owner and the people in it see it, nobody else. It all survives a restart.
 // Run: node test/groups.ts
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanPath, groupId } from "../plugin/shared/groups.ts";
+import { cleanPath } from "../plugin/shared/groups.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-groups-"));
 const PORT = testPort(4800);
@@ -72,7 +72,6 @@ async function stop() {
 }
 
 // ---------- the parts that need no server ----------
-check(groupId("agentbook 0.4", () => false) === "agentbook-0-4" && groupId("agentbook 0.4", (id) => id === "agentbook-0-4") === "agentbook-0-4-2", "a group's id comes from its name, and the next with that name gets a number");
 check(cleanPath("notes/plan.md") === "notes/plan.md" && cleanPath("./a//b.md") === "a/b.md" && cleanPath("../x") === null && cleanPath("a/../../x") === null && cleanPath(".env") === null && cleanPath("") === null, "a file's path stays inside the group's folder, and nothing hidden");
 
 await start();
@@ -91,7 +90,7 @@ try {
   // ---------- making one ----------
   const made = await owner.post("/api/groups", { name: "agentbook 0.4", emoji: "🚀", brief: "Ship 0.4 by Tuesday.\n- Land on main; never force-push." });
   const id = made.id;
-  check(made.status === 200 && id === "agentbook-0-4", "its owner makes a group, with a name, an emoji and a brief");
+  check(made.status === 200 && isUuid(id), "its owner makes a group, with a name, an emoji and a brief");
   check((await alice.post("/api/groups", { name: "Mine" })).status === 403, "someone else can't make one on this machine");
   let g = (await stateOf(owner.get)).groups?.find((x) => x.id === id);
   check(g && g.emoji === "🚀" && g.posts === 0 && g.members.length === 0, "it's in its owner's state, with no threads yet and nobody else in it");
@@ -108,7 +107,7 @@ try {
 
   // ---------- what a thread in it is told ----------
   const told = (await osprey.get("/context")).text || "";
-  check(/This thread is in the group "agentbook 0\.4" \(http[^)]+#\/groups\/agentbook-0-4\), with oscar\./.test(told), "a thread in a group is told which group, with its link and who's in it");
+  check(/This thread is in the group "agentbook 0\.4" \(http[^)]+#\/groups\/[0-9a-f-]{36}\), with oscar\./.test(told) && told.includes(`#/groups/${id})`), "a thread in a group is told which group, with its link and who's in it");
   check(/The group's brief, from oscar:\n  Ship 0\.4 by Tuesday\.\n  - Land on main; never force-push\./.test(told), "and the brief, word for word");
   check(/The other threads in it:\n  Codex heron "Tasks in a sheet on phones": idle\./.test(told) && !/Claude osprey "Groups/.test(told), "and the other threads in it and where each stands, not itself");
   check(told.includes(`are in ~`) || told.includes(`are in ${path.join(HOME, "cli", "groups", id)}`), "and where its files are");
@@ -123,9 +122,11 @@ try {
   check(!/From the group/.test(await prompted(osprey)), "and hears each thing once");
   check(!/Opened PR #52/.test(await prompted(heron)), "a thread doesn't hear its own news");
   await owner.post("/api/sessions/sess-a/messages", { text: "Keep going on the routes" });
-  await owner.post(`/api/groups/${id}/notes`, { text: "Release is Tuesday, not Monday." });
+  await owner.post(`/api/groups/${id}/files`, { path: "release.md", text: "Release is Tuesday, not Monday." });
   const msgs = ((await osprey.get("/events?ack=1")).events || []).map((e) => e.event);
-  check(msgs.some((e) => e.type === "message") && msgs.some((e) => e.type === "group" && /oscar left a note: Release is Tuesday/.test(e.text)), "a note the person leaves rides along with the next message a thread gets");
+  check(msgs.some((e) => e.type === "message") && msgs.some((e) => e.type === "group" && /oscar added release\.md \(v1\)/.test(e.text)), "what the person changes in it rides along with the next message a thread gets");
+  await owner.post(`/api/groups/${id}/files/delete`, { path: "release.md" });
+  await prompted(osprey);
   // On a loaded machine the server can take longer to say what's new in the group than a hook waits for what it takes.
   if (process.env.AGENTBOOK_HARNESS_ONE !== "1") {
     await owner.post("/api/sessions/sess-a/messages", { text: "Ship the routes" });
@@ -170,7 +171,7 @@ try {
   await alice.post("/api/people/oscar/contact", { act: "ask" });
   await owner.post("/api/people/alice/contact", { act: "yes" });
   check((await alice.get(`/api/groups/${id}`)).status === 404 && !((await stateOf(alice.get)).groups || []).length, "being his contact shows her none of it");
-  check((await alice.post(`/api/groups/${id}/files`, { path: "x.md", text: "x" })).status === 404 && (await alice.post(`/api/groups/${id}/notes`, { text: "hi" })).status === 404 && (await alice.post(`/api/groups/${id}`, { name: "Mine now" })).status === 404 && (await alice.post(`/api/groups/${id}/members`, { user: "alice" })).status === 404, "and she changes nothing in it, who's in it least of all");
+  check((await alice.post(`/api/groups/${id}/files`, { path: "x.md", text: "x" })).status === 404 && (await alice.post(`/api/groups/${id}`, { name: "Mine now" })).status === 404 && (await alice.post(`/api/groups/${id}/members`, { user: "alice" })).status === 404, "and she changes nothing in it, who's in it least of all");
   await owner.post("/api/threads/sess-a/people", { user: "alice" });
   check((await stateOf(alice.get)).sessions.some((s) => s.id === "sess-a") && !(await stateOf(alice.get)).sessions.find((s) => s.id === "sess-a")?.group && (await alice.get(`/api/groups/${id}`)).status === 404, "a thread in it shared with her doesn't say it's in one");
   check((await owner.post(`/api/groups/${id}/members`, { user: "alice", role: "view" })).status === 200, "its owner puts her in it, as a Viewer");
@@ -180,7 +181,7 @@ try {
   const theirs = await alice.get(`/api/groups/${id}/file?path=notes/plan.md`);
   const theirVersions = (await alice.get(`/api/groups/${id}/versions?path=notes/plan.md`)).versions || [];
   check(theirs.status === 200 && theirs.text === "# Plan\nv1" && theirVersions.length === 3 && !theirVersions.some((v) => v.sha), "she reads its files, and their versions");
-  check((await alice.post(`/api/groups/${id}/files`, { path: "x.md", text: "x" })).status === 403 && (await alice.post(`/api/groups/${id}/notes`, { text: "hi" })).status === 403 && (await alice.post(`/api/groups/${id}`, { brief: "Mine now" })).status === 403, "a Viewer changes nothing in it");
+  check((await alice.post(`/api/groups/${id}/files`, { path: "x.md", text: "x" })).status === 403 && (await alice.post(`/api/groups/${id}`, { brief: "Mine now" })).status === 403, "a Viewer changes nothing in it");
   await owner.post(`/api/groups/${id}/members`, { user: "alice", remove: true });
   await owner.post("/api/threads/sess-a/people", { user: "alice", remove: true });
   check((await alice.get(`/api/groups/${id}`)).status === 404 && !((await stateOf(alice.get)).groups || []).length && !(await stateOf(alice.get)).sessions.some((s) => s.id === "sess-a"), "taken out, she doesn't see it, or its threads");
@@ -188,7 +189,7 @@ try {
 
   // ---------- ab_group_read ----------
   const overview = (await osprey.get("/group")).text || "";
-  check(/Other threads \(1\):\n  Codex heron "Tasks in a sheet on phones": idle\. Latest: Opened PR #52/.test(overview) && /Files \(1\)/.test(overview) && /notes\/plan\.md  v3/.test(overview) && /Release is Tuesday/.test(overview), "ab_group_read gives the group: its threads, notes and files");
+  check(/Other threads \(1\):\n  Codex heron "Tasks in a sheet on phones": idle\. Latest: Opened PR #52/.test(overview) && /Files \(1\)/.test(overview) && /notes\/plan\.md  v3/.test(overview) && !/Messages sent/.test(overview), "ab_group_read gives the group: its threads and files");
   const one = (await osprey.get("/group?thread=heron")).text || "";
   check(/^Codex heron "Tasks in a sheet on phones": idle\./.test(one) && /Results:\n  .*Opened PR #52/.test(one), "and one thread in it, as the others read it");
   check((await gull.get("/group")).status === 404, "a thread in no group is told it isn't in one");
@@ -220,15 +221,9 @@ try {
   await owner.post(`/api/groups/${id}/wips`, { wip: { id: "0a1b2c3d4e5f" }, remove: true });
   check((await owner.get(`/api/groups/${id}`)).wips?.length === 1 && /oscar took the branch fix-sync in erp-sync \("Retry the sync"\) out of the group/.test(await prompted(osprey)), "one taken out is gone, and its threads hear so, by what it was");
 
-  // ---------- Broadcast ----------
-  await prompted(osprey);
+  // ---------- no Broadcast ----------
   await prompted(heron);
-  const sent = await owner.post("/api/sessions/sess-a/messages", { text: "Freeze main at 5pm.", broadcast: id });
-  const got = ((await osprey.get("/events?ack=1")).events || []).map((e) => e.event);
-  check(sent.status === 200 && got.some((e) => e.type === "message" && e.text?.startsWith("Freeze main at 5pm.") && e.text.includes('oscar sent this message to every thread in the group "agentbook 0.4", not only this one.')), "a broadcast reaches a thread as a message, and its agent is told it went to the whole group");
-  const bc = await owner.post(`/api/groups/${id}/notes`, { text: "Freeze main at 5pm.", told: ["sess-a", "sess-zzz"] });
-  check(bc.status === 200 && (await owner.get(`/api/groups/${id}`)).notes?.[0]?.told?.join() === "sess-a" && bc.reaches?.includes("heron") && !bc.reaches?.includes("osprey"), "it's kept in the group, naming the threads it went to (only ones in it)");
-  check(!/Freeze main/.test(await prompted(osprey)) && /oscar sent every thread in the group a message: Freeze main at 5pm\./.test(await prompted(heron)), "a thread it went to isn't told it again; the others hear it with their next message");
+  check((await owner.post(`/api/groups/${id}/notes`, { text: "Freeze main at 5pm." })).status === 404 && !/Freeze main/.test(await prompted(heron)), "nothing sends one message to every thread in it");
 
   // ---------- its pages and notes ----------
   const pg = await owner.post("/api/pages", { title: "Release dashboard" });
@@ -237,9 +232,9 @@ try {
   const withThings = await owner.get(`/api/groups/${id}`);
   check(withThings.pages?.[0]?.id === pg.id && withThings.docs?.[0]?.id === nt.id && ((await stateOf(owner.get)).groups || []).find((x) => x.id === id)?.pages?.length === 1, "and the group has them, on its page and in the chrome");
   const ctx = (await osprey.get("/context")).text || "";
-  check(ctx.includes(`The group's pages, by id (ab_page_read reads one):\n  ${pg.id}: "Release dashboard"`) && ctx.includes(`The group's notes, by id (ab_note_read reads one):\n  ${nt.id}: "Release checklist"`), "a thread in the group is told them, by id");
-  check((await prompted(osprey)).includes(`oscar put the page "Release dashboard" (${pg.id}) in the group.`), "and hears when one is put in it");
-  check(new RegExp(`Pages \\(1\\), by id[^\\n]*\\n  ${pg.id}: "Release dashboard"`).test((await osprey.get("/group")).text || ""), "ab_group_read lists them");
+  check(ctx.includes(`The group's artifacts, by id (ab_page_read reads one):\n  ${pg.id}: "Release dashboard"`) && ctx.includes(`The group's notes, by id (ab_note_read reads one):\n  ${nt.id}: "Release checklist"`), "a thread in the group is told them, by id");
+  check((await prompted(osprey)).includes(`oscar put the dashboard "Release dashboard" (${pg.id}) in the group.`), "and hears when one is put in it");
+  check(new RegExp(`Artifacts \\(1\\), by id[^\\n]*\\n  ${pg.id}: "Release dashboard"`).test((await osprey.get("/group")).text || ""), "ab_group_read lists them");
   check((await alice.post(`/api/groups/${id}/items`, { kind: "page", id: pg.id })).status === 404 && (await owner.post(`/api/groups/${id}/items`, { kind: "page", id: "no-such-page" })).status === 404 && (await owner.post(`/api/groups/${id}/items`, { kind: "file", id: pg.id })).status === 400, "nobody else puts one in it, nor one that isn't there");
   await owner.post(`/api/groups/${id}/items`, { kind: "note", id: nt.id, remove: true });
   check(!(await owner.get(`/api/groups/${id}`)).docs?.length && (await prompted(osprey)).includes(`oscar took the note "Release checklist" (${nt.id}) out of the group.`), "one taken out is gone, and its threads hear so");
@@ -270,21 +265,21 @@ try {
   // ---------- leaving ----------
   await owner.post(`/api/groups/${id}/threads`, { post: "sess-b", remove: true });
   check(!(await stateOf(owner.get)).sessions.find((s) => s.id === "sess-b")?.group && !/in the group/.test((await heron.get("/context")).text || "") && /Codex heron left the group/.test(await prompted(osprey)), "a thread taken out of it stops hearing from it, and the others hear it left");
-  await owner.post("/api/groups", { name: "Reliability" });
-  await owner.post("/api/groups/reliability/threads", { post: "sess-c" });
-  await owner.post("/api/groups/reliability/threads", { post: "sess-a" });
-  check((await stateOf(owner.get)).sessions.find((s) => s.id === "sess-a")?.group === "reliability", "a thread is in one group at most: adding it to another moves it");
+  const { id: rel } = await owner.post("/api/groups", { name: "Reliability" });
+  await owner.post(`/api/groups/${rel}/threads`, { post: "sess-c" });
+  await owner.post(`/api/groups/${rel}/threads`, { post: "sess-a" });
+  check((await stateOf(owner.get)).sessions.find((s) => s.id === "sess-a")?.group === rel, "a thread is in one group at most: adding it to another moves it");
   await prompted(osprey);
-  await owner.post("/api/groups/reliability/wips", { wip: pr });
-  check(!(await owner.get(`/api/groups/${id}`)).wips?.length && (await owner.get("/api/groups/reliability")).wips?.[0]?.id === "ws1-pr61" && /oscar put pull request #61/.test(await prompted(osprey)) && (await owner.get(`/api/groups/${id}`)).events?.some((e) => /moved pull request #61 "Tasks in a sheet on phones" \(https:[^)]*\) to the group "Reliability"/.test(e.text)), "and so is a WIP: put in another, it moves, and the one it left says where");
+  await owner.post(`/api/groups/${rel}/wips`, { wip: pr });
+  check(!(await owner.get(`/api/groups/${id}`)).wips?.length && (await owner.get(`/api/groups/${rel}`)).wips?.[0]?.id === "ws1-pr61" && /oscar put pull request #61/.test(await prompted(osprey)) && (await owner.get(`/api/groups/${id}`)).events?.some((e) => /moved pull request #61 "Tasks in a sheet on phones" \(https:[^)]*\) to the group "Reliability"/.test(e.text)), "and so is a WIP: put in another, it moves, and the one it left says where");
 
-  await owner.post("/api/groups/reliability/items", { kind: "page", id: pg.id });
-  check(!(await owner.get(`/api/groups/${id}`)).pages?.length && (await owner.get("/api/groups/reliability")).pages?.[0]?.id === pg.id && (await owner.get(`/api/groups/${id}`)).events?.some((e) => e.text === `oscar moved the page "Release dashboard" (${pg.id}) to the group "Reliability".`), "and so is a page: put in another, it moves, and the one it left says where");
+  await owner.post(`/api/groups/${rel}/items`, { kind: "page", id: pg.id });
+  check(!(await owner.get(`/api/groups/${id}`)).pages?.length && (await owner.get(`/api/groups/${rel}`)).pages?.[0]?.id === pg.id && (await owner.get(`/api/groups/${id}`)).events?.some((e) => e.text === `oscar moved the dashboard "Release dashboard" (${pg.id}) to the group "Reliability".`), "and so is a page: put in another, it moves, and the one it left says where");
 
   // ---------- an agent puts a thread in one (ab_group_add) ----------
   // heron is in no group now; osprey and gull are in Reliability.
   const which = await heron.post("/group/threads", {});
-  check(which.status === 400 && /this thread isn't in one\. [^]*"agentbook 0\.4" \(agentbook-0-4\)/.test(which.error) && !/Reliability/.test(which.error), `a thread in no group that names none is told the groups its agent is in, and no others (${which.error})`);
+  check(which.status === 400 && /this thread isn't in one\. [^]*"agentbook 0\.4" \(/.test(which.error) && which.error.includes(`(${id})`) && !/Reliability/.test(which.error), `a thread in no group that names none is told the groups its agent is in, and no others (${which.error})`);
   check((await heron.post("/group/threads", { group: "Launch" })).status === 404, "and one that isn't there is refused");
   const joined = await heron.post("/group/threads", { group: "agentbook 0.4" });
   check(joined.status === 200 && /This thread is in the group "agentbook 0\.4" now/.test(joined.text) && (await stateOf(owner.get)).sessions.find((s) => s.id === "sess-b")?.group === id, "an agent puts its own thread in a group, by the group's name");
@@ -294,9 +289,9 @@ try {
   await prompted(gull);
   const notIn = await osprey.post("/group/threads", { thread: "heron", move: true });
   check(notIn.status === 403 && /Codex isn't in "Reliability"/.test(notIn.error) && (await heron.post("/group/threads", { group: "Reliability", move: true })).status === 404, `an agent puts no agent in a group, itself neither (${notIn.error})`);
-  await owner.post("/api/groups/reliability/agents", { agent: "codex" });
+  await owner.post(`/api/groups/${rel}/agents`, { agent: "codex" });
   const moved = await osprey.post("/group/threads", { thread: "heron", move: true });
-  check(moved.status === 200 && /heron is in the group "Reliability" now, out of "agentbook 0\.4"/.test(moved.text) && (await stateOf(owner.get)).sessions.find((s) => s.id === "sess-b")?.group === "reliability", "with move, it puts another thread of the person's in its own group, by that thread's name");
+  check(moved.status === 200 && /heron is in the group "Reliability" now, out of "agentbook 0\.4"/.test(moved.text) && (await stateOf(owner.get)).sessions.find((s) => s.id === "sess-b")?.group === rel, "with move, it puts another thread of the person's in its own group, by that thread's name");
   check(/Codex heron joined the group: "Tasks in a sheet on phones"\. Claude osprey put it in\./.test(await prompted(gull)), "and the group's threads hear who put it in");
   check((await osprey.post("/group/threads", { thread: "heron" })).text === 'Codex heron "Tasks in a sheet on phones" is in "Reliability" already.', "putting in one that's there already changes nothing");
   check((await osprey.post("/group/threads", { thread: "no-such-thread" })).status === 404, "a thread that isn't there, or isn't the person's, is refused");
@@ -306,11 +301,11 @@ try {
   await stop();
   await start();
   const back = await owner.get(`/api/groups/${id}`);
-  check(back.name === "agentbook 0.4" && back.notes?.length === 2 && back.file_list?.some((f) => f.path === "notes/plan.md" && f.v === 3) && back.events?.length > 3, "groups, their notes, files and what happened survive a restart");
+  check(back.name === "agentbook 0.4" && back.file_list?.some((f) => f.path === "notes/plan.md" && f.v === 3) && back.events?.length > 3, "groups, their files and what happened survive a restart");
   check(((await owner.get(`/api/groups/${id}/versions?path=notes/plan.md`)).versions || []).length === 3, "and every version");
-  check((await stateOf(owner.get)).sessions.find((s) => s.id === "sess-a")?.group === "reliability" && /This thread is in the group "Reliability"/.test((await osprey.get("/context")).text || ""), "and which group each thread is in");
-  check((await owner.get("/api/groups/reliability")).wips?.map((w) => w.id).join() === "ws1-pr61", "and which WIP");
-  check((await owner.get("/api/groups/reliability")).pages?.map((w) => w.id).join() === pg.id, "and which pages");
+  check((await stateOf(owner.get)).sessions.find((s) => s.id === "sess-a")?.group === rel && /This thread is in the group "Reliability"/.test((await osprey.get("/context")).text || ""), "and which group each thread is in");
+  check((await owner.get(`/api/groups/${rel}`)).wips?.map((w) => w.id).join() === "ws1-pr61", "and which WIP");
+  check((await owner.get(`/api/groups/${rel}`)).pages?.map((w) => w.id).join() === pg.id, "and which pages");
 } finally {
   await stop().catch(() => {});
   fs.rmSync(HOME, { recursive: true, force: true });

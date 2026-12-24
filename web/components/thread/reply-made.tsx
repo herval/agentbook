@@ -64,28 +64,27 @@ export const AheadLine = ({ what }: { what: string }) => (
   </span>
 );
 
+// What the button that sends what's picked says, and sending that as one message (`text`: the plan's, or the one that asks
+// for the work in parallel).
+export const sendLabel = ({ picked: { length: n }, kind }: ReplyChoicePlan) => (kind === "cards" ? (n ? `Continue with ${n}` : "Continue") : kind === "todos" ? (n ? `Send ${plural(n, "answer")}` : "Send") : n ? `Send ${plural(n, "choice")}` : "Send choices");
+export const sendPicks = ({ s, m }: ReplyCx, plan: ReplyChoicePlan, text = plan.text) =>
+  goAhead(
+    s.id,
+    plan.keys.map((k) => `${m.id}:${k}`),
+    text,
+    () => clearReplyPicks(m.id, { keepSlot: plan.pickedSlot }),
+  );
+
 // One confirmation bar for a reply with multiple decisions: sends every pick in one message instead of the first click
 // ending the turn before the rest can be picked. With two or more picked in its card, "In parallel" sends the same with
 // a line asking its agent to do them at once (PARALLEL_SAYS). `inside`: at the foot of its to-dos, or of its card, where
 // it waits for a pick when there's nothing to pick elsewhere.
 export function ChoicesBar({ cx, plan, inside = null }: { cx: ReplyCx; plan: ReplyChoicePlan; inside?: "todos" | "next" | null }) {
   if (!plan.batch) return null;
-  const { s, m } = cx;
+  const { m } = cx;
   const n = plan.picked.length;
   const quiet = inside === "next" && plan.nextOnly;
   if (quiet && !n) return null;
-  const label =
-    plan.kind === "cards"
-      ? n
-        ? `Continue with ${n}`
-        : "Continue"
-      : plan.kind === "todos"
-        ? n
-          ? `Send ${plural(n, "answer")}`
-          : "Send"
-        : n
-          ? `Send ${plural(n, "choice")}`
-          : "Send choices";
   const hint = n
     ? `${n} of ${plan.remaining} picked`
     : plan.kind === "cards"
@@ -93,20 +92,13 @@ export function ChoicesBar({ cx, plan, inside = null }: { cx: ReplyCx; plan: Rep
       : plan.kind === "todos"
         ? "Pick one for each, then send."
         : "Pick what you want, then send.";
-  const send = (text: string) =>
-    goAhead(
-      s.id,
-      plan.keys.map((k) => `${m.id}:${k}`),
-      text,
-      () => clearReplyPicks(m.id, { keepSlot: plan.pickedSlot }),
-    );
   return (
     <div className={inside === "todos" ? "rc-ans-go" : inside === "next" ? "sh-next-go" : `rs-confirm${n > 0 ? " is-ready" : ""}`} data-choices-bar={m.id}>
-      <button className="btn btn--dark btn--sm" type="button" disabled={!n} onClick={() => send(plan.text)}>
-        {label}
+      <button className="btn btn--dark btn--sm" type="button" disabled={!n} onClick={() => sendPicks(cx, plan)}>
+        {sendLabel(plan)}
       </button>
       {plan.parallel && (
-        <button className="btn btn--line btn--sm" type="button" title="The same, asking it to do them at once, each in a subagent of its own" onClick={() => send(plan.parallel)}>
+        <button className="btn btn--line btn--sm" type="button" title="A subagent for each" onClick={() => sendPicks(cx, plan, plan.parallel)}>
           In parallel
         </button>
       )}

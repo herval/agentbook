@@ -288,11 +288,14 @@ try {
     try {
       const tab = await browser.openTab(alice.cookie);
       await tab.go("#/");
-      // A new account's first run, when there's a machine to bring threads from.
+      // A new account's first run, when there's a machine to bring threads from: the setup wizard, through each step,
+      // leaving the past where it is, and open.
       if (await tab.js("!!document.querySelector('[data-onboarding]')")) {
-        await until(() => tab.js("!!document.querySelector('[data-ob-skip]:not(:disabled)')"));
-        await tab.js("document.querySelector('[data-ob-skip]').click()");
-        await until(() => tab.js("!document.querySelector('[data-onboarding]')"));
+        await until(() => tab.js(`(() => {
+          if (!document.querySelector("[data-onboarding]")) return true;
+          document.querySelector("[data-sw-open]:not(:disabled), [data-sw-skip], [data-sw-next]")?.click();
+          return null;
+        })()`));
       }
       const copies = async (hash: string, want: string, what: string) => {
         await tab.js(`(window.copied = [], navigator.clipboard.writeText = async (t) => void window.copied.push(t), location.hash = ${JSON.stringify(hash)})`);
@@ -317,6 +320,20 @@ try {
       await browser.close();
     }
   } else console.log("SKIP  no Chrome here (set CHROME to its path)");
+
+  // Pasted in a message, a share link to a thread of its person's lets the agent read it, and one for another account's
+  // agentbook names nothing.
+  await post(alice, "/api/hello", { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-osprey", cwd: BASE });
+  const heard = async () => ((await get(alice, "/api/procs/box-1/events?ack=1&news=1")).events || []).map((e: Json) => e.event.text || "").join("\n") as string;
+  const reads = (thread: string) => get(alice, `/api/procs/box-1/thread?thread=${encodeURIComponent(thread)}`);
+  await heard();
+  check((await reads(talk.id)).status === 404, "before it's linked, the agent can't read the thread");
+  await post(alice, "/api/sessions/sess-osprey/messages", { text: `Whose is ${contentLink(relay.url, { kind: "thread", acct: bob.acct, id: talk.id })}?` });
+  check(!(await heard()).includes("Named:") && (await reads(talk.id)).status === 404, "a link for another account's agentbook names nothing");
+  await post(alice, "/api/sessions/sess-osprey/messages", { text: `Go on from ${talk.link}.` });
+  const told = await heard();
+  check(told.includes(`- ${talk.link}: the thread "Links"`) || told.includes(`- ${talk.link}: the thread "Where links go"`), `a share link tells the agent of the thread (${told.slice(0, 300)})`);
+  check(/Where links go/.test((await reads(talk.id)).text || "") && /Where links go/.test((await reads(talk.link)).text || ""), "and lets the agent read it, by its id or the link");
 
   // Bob resolves the thread, the page and the group alice shares with him.
   const bobThread = await until(async () => { const r = await openUrl(bob, "thread", alice.acct, sharedThread); return r.status === 200 ? r : null; });

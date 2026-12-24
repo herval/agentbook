@@ -139,16 +139,16 @@ try {
   // the gateway's machine, and this machine refuses a folder it doesn't share (one an OpenClaw agent wrote with its
   // workspace's path never ran: "… is outside the folders this machine shares").
   await gw.run(MAIN, "ab_routine_write", { kind: "agent", name: "Hotel prices", prompt: "Check hotel prices in Lisbon for next month.", schedule: "0 9 * * 1" }, { workspaceDir: WORKSPACE });
-  const okq = await until(async () => (await state()).questions.find((q) => q.post === MAIN && q.routine?.rid && !q.answered));
-  const rid = okq?.routine.rid;
-  await post(`/api/questions/${okq?.id}/answer`, { value: "Turn it on" });
+  const wrote = await until(async () => (await state()).routines?.find((r) => r.name === "Hotel prices"));
+  const rid = wrote?.id;
+  check(wrote?.live_v === 1 && !(await state()).questions.some((q) => q.routine?.rid === rid), "a routine it writes for itself is on, with no OK to wait for");
   const ranNow = await post(`/api/routines/${rid}/run`);
   const ran = await until(async () => {
     const x = await get(`/api/routines/${rid}`);
     return x.runs?.[0] && x;
   });
   const started = await until(async () => (await state()).sessions.find((x) => x.id.startsWith("agent:main:agentbook-") && x.routine?.id === rid));
-  check(okq && !ran?.root && ranNow.status === 200 && ran?.runs[0].ok !== false && !ran?.runs[0].error && started, `a routine it writes has no folder, and Run now starts a session of it (${ran?.runs?.[0]?.error || ranNow.error || ""})`);
+  check(!ran?.root && ranNow.status === 200 && ran?.runs[0].ok !== false && !ran?.runs[0].error && started, `a routine it writes has no folder, and Run now starts a session of it (${ran?.runs?.[0]?.error || ranNow.error || ""})`);
 
   // ---------- disconnected ----------
   await post("/api/openclaw", { disconnect: true });

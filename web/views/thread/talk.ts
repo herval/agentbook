@@ -6,7 +6,7 @@ import { create } from "zustand";
 import { getApp } from "../../lib/store.ts";
 import { post, sendStaged } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
-import { getDraft, setDraft } from "../../lib/hooks.ts";
+import { getDraft, putBack, setDraft } from "../../lib/hooks.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
 import { msgsOf, presetGuestBody, setTalkTo, startsOne, talkNamed, talkToNow, targetName, threadForReply } from "../../components/thread/guest-rows.ts";
@@ -15,6 +15,7 @@ import { getCompose } from "../../components/bar/compose.ts";
 import { launchMode } from "../../components/bar/compose-state.ts";
 import { getPresets, presetUsed } from "../../components/bar/presets.tsx";
 import { askToShare } from "../../components/people/ShareAsk.tsx";
+import type { UnderPost } from "../../components/thread/types.ts";
 
 export { talkAgents, talkNamed, talkRows, talkTarget, talkToNow, setTalkTo, useTalkTo } from "../../components/thread/guest-rows.ts";
 
@@ -27,12 +28,11 @@ const sending = (key: string, on: boolean) =>
     else keys.delete(key);
     return { keys };
   });
-// What didn't go goes back in its box, before anything typed since.
-const putBack = (key: string, text: string) => setDraft(key, [text, getDraft(key).trim()].filter(Boolean).join("\n\n"));
 
 // What you wrote, to each it goes to: an agent in it gets it in its thread; one that isn't, or a preset, joins with it.
-// `how`: the model, effort and mode picked for a preset, else its own. -> the last answer, as post() gives it.
-export async function sendTalk(id: string, mid: string, to: string[], how?: { model: string; effort: string; mode: string }): Promise<Reply> {
+// `how`: the model, effort and mode picked for a preset, else its own. `under`: the feed post it was written under.
+// -> the last answer, as post() gives it.
+export async function sendTalk(id: string, mid: string, to: string[], how?: { model: string; effort: string; mode: string }, under?: UnderPost): Promise<Reply> {
   let r: Reply = { ok: true, data: {} };
   for (const t of to) {
     const x = t.slice(t.indexOf(":") + 1);
@@ -42,7 +42,7 @@ export async function sendTalk(id: string, mid: string, to: string[], how?: { mo
       toast(error);
       return { ok: false, data: { error } };
     }
-    r = await post(`/api/talks/${encodeURIComponent(id)}/send`, { mid, ...(preset ? presetGuestBody(preset, how) : t.startsWith("agent:") ? { agent: x, mode: launchMode(x, getCompose().modePick)?.pick } : t.startsWith("join:") ? { join: x } : { thread: x }) });
+    r = await post(`/api/talks/${encodeURIComponent(id)}/send`, { mid, ...under, ...(preset ? presetGuestBody(preset, how) : t.startsWith("agent:") ? { agent: x, mode: launchMode(x, getCompose().modePick)?.pick } : t.startsWith("join:") ? { join: x } : { thread: x }) });
     if (!r.ok) break;
     if (preset) void presetUsed(preset.bird);
   }
@@ -51,22 +51,22 @@ export async function sendTalk(id: string, mid: string, to: string[], how?: { mo
 
 // The composer, with You picked: a thread of yours, and the agents its text names join it. `files`: what's attached
 // to the box (uploaded here); `workspace`, `people`: the composer's picks. The composer clears its box first, and
-// puts what was in it back when this says it didn't start (false).
-export async function startTalk(text: string, files: File[] = [], { workspace, people }: { workspace?: string; people?: { user: string; role: string }[] } = {}): Promise<boolean> {
+// puts what was in it back when this says it didn't start (""). -> its id.
+export async function startTalk(text: string, files: File[] = [], { workspace, people }: { workspace?: string; people?: { user: string; role: string }[] } = {}): Promise<string> {
   text = text.trim();
-  if (!text) return false;
+  if (!text) return "";
   const to = talkNamed(text, null);
   try {
     const ids = await sendStaged(files, null);
     const r = await post("/api/talks", { text: saidWith(text, files), workspace: workspace || undefined, people, files: ids });
-    if (!r.ok) return false;
+    if (!r.ok) return "";
     const names = to.map(targetName);
     const went = await sendTalk(r.data.id, r.data.mid, to);
     if (went.ok) toast(names.length ? `Started with ${names.join(" and ")}.` : "Started.");
-    return true;
+    return r.data.id;
   } catch (err) {
     toast(err.message);
-    return false;
+    return "";
   }
 }
 
@@ -97,8 +97,7 @@ export async function replyTalk(id: string, text: string): Promise<boolean> {
       const asIs = to.filter((t) => t.startsWith("join:")).map(targetName);
       const went = await sendTalk(id, r.data.mid, to);
       if (went.ok && (joins.length || asIs.length)) toast([joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} this thread, in a thread of ${joins.length > 1 ? "their" : "its"} own.` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} this thread, as ${asIs.length > 1 ? "they are" : "it is"}.` : ""].filter(Boolean).join(" "));
-      const route = getApp().route;
-      if (route.name === "session" && route.id === id) reloadThread();
+      if (getApp().open?.id === id) reloadThread();
       // Contacts it names who can't see it: the bar over the box offers to share it with them.
       void askToShare(id, text);
     }

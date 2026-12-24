@@ -17,6 +17,7 @@ import type { State } from "../plugin/shared/types.ts";
 import { type Agentbook, spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-notes-"));
 fs.mkdirSync(path.join(HOME, "cli"), { recursive: true });
@@ -144,7 +145,7 @@ try {
 
   // ---------- you write a note ----------
   const made = await owner.post("/api/notes", { title: "Soft launch: the first 20", emoji: "🚀", text: "## Why now\n\nBefore it's public, 10–20 people should use it for two weeks." });
-  check(made.status === 200 && made.id === "soft-launch-the-first-20", "a note's id comes from its title");
+  check(made.status === 200 && isUuid(made.id), "a note's id is unique, not made from its title");
   const id = made.id;
   let note = await owner.get(`/api/notes/${id}`);
   check(note.version === 1 && note.emoji === "🚀" && /10–20 people/.test(note.text) && note.comments.length === 0, "it's v1, with its markdown");

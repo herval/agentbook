@@ -4,6 +4,7 @@
 //
 // What changes while it's open shows as it does. Its #name is a page's id, or an element's, so a link opens it there.
 
+import "../themes/editor.ts";
 import { BoardError, applyBoard, pageOf, pagesOf } from "../../plugin/shared/board.ts";
 import type { Board, BoardEdit } from "../../plugin/shared/board.ts";
 import { el, homeBy, isOpen, say } from "../sheet/ui.ts";

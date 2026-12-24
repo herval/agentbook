@@ -54,6 +54,7 @@ interface DdOpts {
   delay: number;
   scopes: string[] | null;
   computes?: boolean;
+  samples?: (values: number[], query: string, times: number[]) => (number | null)[];
 }
 
 export async function startDatadog({ apiKey = "dd-api-0123456789abcdef", appKey = "dd-app-0123456789abcdef0123", scopes = ["timeseries_query", "apm_read", "monitors_read", "events_read", "metrics_read"], port = 0 }: { apiKey?: string; appKey?: string; scopes?: string[] | null; port?: number } = {}) {
@@ -85,7 +86,7 @@ export async function startDatadog({ apiKey = "dd-api-0123456789abcdef", appKey 
       const times: number[] = [];
       for (let t = Math.ceil(a.from / interval) * interval; t < a.to; t += interval) times.push(t);
       const series: { group_tags: string[]; query_index: number; unit: ({ short_name: string; name: string } | null)[] | null }[] = [];
-      const values: number[][] = [];
+      const values: (number | null)[][] = [];
       const qs = a.queries;
       for (const q of qs) if (/no\.such\.metric/.test(q.query)) return send(400, { errors: [`Error parsing query: unknown metric in ${q.query}`] });
       const by = /by \{service\}/.test(qs[0].query);
@@ -105,7 +106,8 @@ export async function startDatadog({ apiKey = "dd-api-0123456789abcdef", appKey 
         } else
           for (const [i, q] of qs.entries()) {
             series.push({ group_tags: svc ? [`service:${svc}`] : [], query_index: i, unit: kindOf(q.query) === "duration" ? [{ short_name: "ms", name: "millisecond" }, null] : null });
-            values.push(times.map((t) => at(q, t)));
+            const points = times.map((t) => at(q, t));
+            values.push(opts.samples ? opts.samples(points, q.query, times) : points);
           }
       }
       return send(200, { data: { type: "timeseries_response", attributes: { series, times, values } } });

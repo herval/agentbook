@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // What needs you, answered from a compact feed, in a real browser (web/views/feed/CompactThread.tsx): a yellow box under
-// each row that needs you, with what it asks and its buttons; what doesn't fit opens in the box first; answered, the
-// row is an ordinary one again.
+// each row that needs you, with what it asks and its buttons; a question that takes more is whole from the start, and
+// folds; a reply that asks opens first; answered, the row is an ordinary one again. And a row says what its thread is
+// on: tasks, a page, a group.
 // Run: node test/compact-asks-ui.ts
 
 import fs from "node:fs";
@@ -121,9 +122,9 @@ try {
     await thread(name, title);
     await req("POST", `/api/procs/p-${name}/questions`, { body });
   };
-  const ends = async (name: string, title: string, line: string, text: string, replies: string[] = []) => {
+  const ends = async (name: string, title: string, line: string, text: string, replies: string[] = [], verdict = "needs_you") => {
     await thread(name, title);
-    await req("POST", `/api/procs/p-${name}/shape`, { body: { verdict: "needs_you", line } });
+    await req("POST", `/api/procs/p-${name}/shape`, { body: { verdict, line } });
     if (replies.length) await req("POST", `/api/procs/p-${name}/shape`, { body: { replies } });
     await req("POST", `/api/procs/p-${name}/messages`, { body: { from: "agent", text } });
     await req("POST", `/api/procs/p-${name}/status`, { body: { state: "idle", turn: "end" } });
@@ -136,13 +137,30 @@ try {
   await ask("kite", "Clean the build", { kind: "permission", title: "Allow Bash?", tool_name: "Bash", preview: "cd /srv/app\nrm -rf build\nmake all", request_id: "r2" });
   await ask("heron", "Ship the queue", { title: "Merge the queue change now?", options: ["Merge now", "Merge after the next release", "Not yet"] });
   await ask("finch", "Build the menubar", { title: "Which icon?", options: ["Outline|matches the system icons", "Filled"], default: "Outline", until: "23:45" });
-  await ask("plover", "Forecast the bill", { kind: "text", title: "What growth should it assume?" });
+  await ask("plover", "Forecast the bill", { kind: "text", title: "What growth should it assume?", default: "9%" });
+  await ask("snipe", "Split the tests", { kind: "multi", title: "Which run every night?", options: ["Unit", "Browser", "Load"] });
+  await req("POST", "/api/procs/p-snipe/questions", { body: { kind: "text", title: "At what time?" } });
+  // A subthread's, and a tool with a name wider than a phone.
+  const TOOL = "mcp__claude_ai_Google_Drive__download_file_content";
+  await thread("quail", "Watch the queue");
+  await ask("swift", "Check the alarms", { kind: "permission", title: "Allow the download?", tool_name: TOOL, preview: "fileId: 1Zk3\nexportMimeType: text/csv", request_id: "r3" });
+  await req("POST", "/api/sessions/swift-0001/from", { cookie, body: { from: "quail-0001" } });
   await ends("dunlin", "What's in the renewal", "3 clauses matter", "The rest is the same as last year's.", ["Renew it", "Not now"]);
-  await ends("tern", "Book the venue", "Three things to check first", "1. The date still works.\n2. The deposit is fine.\n3. Forty chairs are enough.");
+  await ends("tern", "Book the venue", "Three things to check first", "1. The date still works.\n2. The deposit is fine.\n3. Forty chairs are enough.", [], "blocked");
   await fails("egret", "Speed up the importer", "rate_limit", "You've hit your limit, which resets at 14:00");
   await fails("osprey", "Hello world", "authentication_failed", "Not logged in");
   await thread("lark", "Dinner on Friday");
   await req("POST", "/api/procs/p-lark/status", { body: { state: "idle", turn: "end" } });
+  // The queue's thread is on a group, a page and a task, and the one that asks on the group; the dinner's on nothing.
+  await thread("robin", "Drain the queue overnight");
+  await req("POST", "/api/procs/p-robin/status", { body: { state: "idle", turn: "end" } });
+  const billing = await req("POST", "/api/groups", { cookie, body: { name: "Billing", brief: "Invoices and the queue behind them." } });
+  const queuePage = await req("POST", "/api/pages", { cookie, body: { title: "A page about the queue and everything that waits in line behind it until Tuesday" } });
+  const queueTask = await req("POST", "/api/tasks", { cookie, body: { text: "Empty the queue" } });
+  const idOf = (r: Json) => r.id || r.group?.id || r.page?.id || r.task?.id;
+  for (const post of ["robin-0001", "heron-0001"]) await req("POST", `/api/groups/${idOf(billing)}/threads`, { cookie, body: { post } });
+  await req("POST", `/api/pages/${idOf(queuePage)}/threads`, { cookie, body: { post: "robin-0001" } });
+  await req("POST", `/api/tasks/${idOf(queueTask)}/link`, { cookie, body: { post: "robin-0001" } });
 
   const browser = await connectChrome();
   const boxOf = (name: string) => `document.querySelector('[data-row-ask="${name}-0001"]')`;
@@ -152,20 +170,23 @@ try {
     await until(() => tab.js("!!document.querySelector('[data-thread], .act-row, .compose')"));
     await tab.js("localStorage.setItem('agentbook.feedView', 'compact')");
     await tab.cdp("Page.reload");
-    await until(() => tab.js("document.querySelectorAll('[data-row-ask]').length === 9"));
+    await until(() => tab.js("document.querySelectorAll('[data-row-ask]').length === 11"));
     return tab;
   };
   const said = (tab: Tab, name: string): Promise<string> => tab.js(`${boxOf(name)}?.innerText.replace(/\\s+/g, " ").trim() ?? null`);
   const buttons = (tab: Tab, name: string): Promise<string> => tab.js(`[...(${boxOf(name)}?.querySelectorAll("button, a.btn") || [])].map((b) => b.textContent.trim()).filter(Boolean).join("|")`);
   const press = (tab: Tab, name: string, label: string) => tab.js(`[...${boxOf(name)}.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click()`);
-  const row = (tab: Tab, name: string): Promise<string> => tab.js(`(() => { const a = document.querySelector('.feed-rows a.act-row[href*="${name}-0001"]'); return a ? a.innerText.replace(/\\s+/g, " ") : null; })()`);
+  const rowOf = (name: string) => `document.querySelector('.feed-rows .act-row:has(a[href*="${name}-0001"]), .feed-rows a.act-row[href*="${name}-0001"]')`;
+  const row = (tab: Tab, name: string): Promise<string> => tab.js(`(() => { const a = ${rowOf(name)}; return a ? a.innerText.replace(/\\s+/g, " ") : null; })()`);
 
   const tab = await open(1280, 1600, false);
-  check((await tab.js("document.querySelectorAll('[data-row-ask]').length")) === 9, "every thread that needs you has a box under its row, and the idle one has none");
+  check((await tab.js("document.querySelectorAll('[data-row-ask]').length")) === 11, "every thread that needs you has a box under its row, and the idle one has none");
   check((await tab.js("document.querySelectorAll('.feed-rows .act-row .chip--sun').length")) === 0, "no row says Needs you over a box that says it");
   check((await tab.js("[...document.querySelectorAll('.feed-rows .act-row .chip')].filter((c) => c.textContent.trim() === 'Idle').length")) === 0 && /Dinner on Friday/.test(await row(tab, "lark")), `an idle thread's row doesn't say Idle (${await row(tab, "lark")})`);
   check((await said(tab, "wren"))?.startsWith("Wants to use Bash terraform apply -target=module.sinks Apply the plan") && (await buttons(tab, "wren")) === "Allow|Deny", `a command, whole, with Allow and Deny (${await said(tab, "wren")})`);
-  check((await buttons(tab, "kite")) === "See it all" && (await said(tab, "kite")) === "Wants to use Bash cd /srv/app… See it all", `a command of several lines says how it starts, with no Allow until it's read (${await said(tab, "kite")})`);
+  check(/^Wants to use Bash .*cd \/srv\/app rm -rf build make all Allow Deny/.test(await said(tab, "kite")) && (await buttons(tab, "kite")) === "Allow|Deny|Show less", `a command of several lines is there whole, with Allow and Deny (${await said(tab, "kite")})`);
+  check((await buttons(tab, "snipe")) === "Skip|Unit|Browser|Load|Send your choices|Show less" && /1 more after this/.test(await said(tab, "snipe")), `so is a list to pick several from, which says how many more it asks (${await said(tab, "snipe")})`);
+  check((await said(tab, "quail"))?.startsWith(`Claude swift wants to use ${TOOL}`), `a subthread's is on its parent's row, by its name (${await said(tab, "quail")})`);
   check((await buttons(tab, "heron")) === "Merge now|Merge after the next release|Not yet|Skip", "a choice, as its buttons, and Skip");
   check((await said(tab, "dunlin"))?.startsWith("3 clauses matter") && (await buttons(tab, "dunlin")) === "Renew it|Not now|Read it|Dismiss", `one that asks in its reply: its line, the replies it suggests, the reply to read, and Dismiss (${await buttons(tab, "dunlin")})`);
   check((await buttons(tab, "tern")) === "Read it|Reply|Dismiss", "with none to suggest, its reply to read, Reply, and Dismiss");
@@ -178,12 +199,34 @@ try {
   check(colors.size === 1, `all in the same yellow (${[...colors].join(", ")})`);
   await tab.shot("compact-asks-desktop");
 
-  // Opened in place, and shut again.
-  await press(tab, "kite", "See it all");
-  await until(async () => /rm -rf build/.test(await said(tab, "kite")));
-  check(/rm -rf build/.test(await said(tab, "kite")) && /Allow/.test(await buttons(tab, "kite")), "read whole, it can be allowed");
+  // What a thread is on, in its row: links of their own, over the row's, which opens the thread everywhere else.
+  const on = (t: Tab, name: string): Promise<Json> => t.js(`(() => {
+    const r = ${rowOf(name)}, chips = [...r.querySelectorAll(".put-in > .chip")], box = r.getBoundingClientRect();
+    const at = (e) => { const b = e.getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest("a")?.getAttribute("href") || ""; };
+    r.scrollIntoView({ block: "center" });
+    return {
+      chips: chips.map((c) => c.lastElementChild.textContent.trim()).join("|"),
+      edits: r.querySelectorAll(".put-add, .put-x").length,
+      own: chips.every((c) => at(c) === c.getAttribute("href")),
+      thread: [r.querySelector(".av"), r.querySelector("b"), r.querySelector("small")].every((e) => at(e).includes("${name}-0001")),
+      inside: chips.every((c) => { const b = c.getBoundingClientRect(); return b.left >= box.left && b.right <= box.right && b.height < 24; }) && document.documentElement.scrollWidth <= innerWidth,
+      tall: Math.round(box.height),
+    };
+  })()`);
+  const all = "Empty the queue|A page about the queue and everything that waits in line behind it until Tuesday|Billing";
+  await until(async () => (await on(tab, "robin")).chips === all, 5e3);
+  const [robinOn, heronOn, larkOn] = [await on(tab, "robin"), await on(tab, "heron"), await on(tab, "lark")];
+  check(robinOn.chips === all && !robinOn.edits && robinOn.inside, `a row says the task, page and group its thread is on, with no + or × (${JSON.stringify(robinOn)})`);
+  check(robinOn.own && robinOn.thread, "each chip opens what it names, and the rest of the row the thread");
+  check(heronOn.tall - larkOn.tall <= 2 && robinOn.tall - larkOn.tall <= 22, `one is beside who and where, so the row is no taller, and three take a line more at most (${heronOn.tall}, ${robinOn.tall}, and ${larkOn.tall} on nothing)`);
+  check(heronOn.chips === "Billing" && heronOn.own && heronOn.thread, `so does one with a box under it (${JSON.stringify(heronOn)})`);
+  check(!larkOn.chips && !larkOn.edits && larkOn.thread, `one on nothing has none (${JSON.stringify(larkOn)})`);
+
+  // Folded in place, and opened again.
   await press(tab, "kite", "Show less");
-  check((await until(async () => (await buttons(tab, "kite")) === "See it all")) === true, "and it folds back");
+  check((await until(async () => (await said(tab, "kite")) === "Wants to use Bash cd /srv/app… Show all")) === true, `folded, a command says how it starts, with no Allow (${await said(tab, "kite")})`);
+  await press(tab, "kite", "Show all");
+  check((await until(async () => /rm -rf build/.test(await said(tab, "kite")) && /Allow/.test(await buttons(tab, "kite")))) === true, "and it opens again");
   await press(tab, "finch", "Compare");
   const marked = await until(() => tab.js(`[...${boxOf("finch")}.querySelectorAll(".poll-opt")].map((o) => o.innerText.replace(/\\s+/g, " ").trim()).join("|")`));
   check(marked === "Outline matches the system icons Default|Filled", `Compare says what each option means, and which is the default (${marked})`);
@@ -201,8 +244,21 @@ try {
   check((await answered("wren"))?.value === "allow", "Allow allows it");
   await press(tab, "heron", "Not yet");
   check((await answered("heron"))?.value === "Not yet", "a choice is sent as it's written");
-  await tab.js(`(() => { const f = ${boxOf("plover")}.querySelector("form"); f.querySelector("input").value = "12%"; f.requestSubmit(); })()`);
-  check((await answered("plover"))?.value === "12%", "so are your own words");
+  const line = `${boxOf("plover")}.querySelector("ab-box")`;
+  const write = async (text: string) => {
+    await tab.js(`(() => { ${line}.focus(); getSelection().selectAllChildren(${line}); document.execCommand("insertText", false, ${JSON.stringify(text)}); })()`);
+    for (const type of ["keyDown", "keyUp"]) await tab.cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+  };
+  check((await tab.js(`${line}.textContent`)) === "9%", "a question for words has its default in its box");
+  await write("x".repeat(2001));
+  const over = await until(() => tab.js(`[...document.querySelectorAll(".toast")].map((x) => x.innerText).find((x) => /1 character over/.test(x))`));
+  check(!!over && (await tab.js(`${line}.textContent.length`)) === 2001, `an answer too long to send stays there, and says by how much (${over})`);
+  await write("12%");
+  check((await answered("plover"))?.value === "12%", "so are your own words, with Enter");
+  await press(tab, "snipe", "Unit");
+  await press(tab, "snipe", "Load");
+  await press(tab, "snipe", "Send 2 choices");
+  check((await answered("snipe"))?.value === "Unit, Load" && !!(await until(async () => /^At what time\?/.test(await said(tab, "snipe")))), `so are several, and its next question comes (${await said(tab, "snipe")})`);
   check(!!(await until(() => tab.js(`!${boxOf("wren")} && !${boxOf("heron")} && !${boxOf("plover")}`))), "their boxes go");
   check(!/Needs you/.test((await row(tab, "wren")) || "Needs you"), `and the row is an ordinary one (${await row(tab, "wren")})`);
   await press(tab, "dunlin", "Renew it");
@@ -217,8 +273,13 @@ try {
 
   const phone = await browser.openTab(`${URL}/`, cookie, 390, 844, true);
   await until(() => phone.js("document.querySelectorAll('[data-row-ask]').length >= 3"));
-  const fits = (await phone.js(`(() => { const b = ${boxOf("kite")}.getBoundingClientRect(); const r = document.querySelector('.feed-rows a.act-row[href*="kite-0001"] .av').getBoundingClientRect(); return { wide: document.documentElement.scrollWidth, left: Math.abs(b.left - r.left), right: b.right }; })()`)) as Json;
+  const fits = (await phone.js(`(() => { const b = ${boxOf("kite")}.getBoundingClientRect(); const r = ${rowOf("kite")}.querySelector(".av").getBoundingClientRect(); return { wide: document.documentElement.scrollWidth, left: Math.abs(b.left - r.left), right: b.right }; })()`)) as Json;
   check(fits.wide <= 390 && fits.left < 2 && fits.right <= 390, `on a phone the box is as wide as the row, and the page no wider than the screen (${JSON.stringify(fits)})`);
+  const out = (await phone.js(`[...document.querySelectorAll("[data-row-ask]")].flatMap((b) => [...b.querySelectorAll(":not(.cmd *, svg *)")].filter((el) => el.getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5 || (el.matches(".ask-flag, .ask-row") && el.scrollWidth > el.clientWidth + 1)).map((el) => b.dataset.rowAsk + " " + (el.className || el.tagName)))`)) as string[];
+  check((await said(phone, "quail"))?.includes(TOOL) && !out.length, `nor does anything stick out of a box, with a tool's name that long (${JSON.stringify(out)})`);
+  const small = await on(phone, "robin");
+  check(small.chips === all && !small.edits && small.inside && small.own && small.thread, `a row on a phone has the chips too, inside the row (${JSON.stringify(small)})`);
+  await sleep(200);
   await phone.shot("compact-asks-phone");
 } finally {
   ws?.close();

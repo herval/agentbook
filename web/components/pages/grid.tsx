@@ -1,6 +1,7 @@
 // A page's widgets on it (app.ts widgetCard, widgetGrid): each in its card, with who last changed it and the routine
 // that keeps it; narrowed by the page's filters; a widget of its own in a sandboxed frame that hears the page; the
 // live routines that run while it's open; and editing it by hand.
+import { DashboardGrid, HtmlPanel } from "@open-relics/react";
 import { useEffect, useRef, useState } from "react";
 import type { ComponentType, FormEvent, ReactNode } from "react";
 import { post } from "../../lib/api.ts";
@@ -207,10 +208,14 @@ interface WFrameProps {
   w: Widget;
   latest?: boolean;
   self?: unknown;
+  height?: number;
 }
 export function WFrame(x: WFrameProps) {
   const on = theirsOn("page", x.p);
-  return useMayOpen(on) ? <WFrameOpen {...x} /> : <AskToOpen on={on!} who={x.p.owner} what="widget" />;
+  if (!useMayOpen(on)) return <AskToOpen on={on!} who={x.p.owner} what="widget" />;
+  return <HtmlPanel panel={x.w} data={{ height: 160, ...x.w.data, data: x.self }} host={{
+    renderFrame: (frame) => frame.kind === "live" && <WFrameOpen {...x} self={frame.data} height={frame.height} />,
+  }} />;
 }
 function WFrameOpen(x: WFrameProps) {
   const { p, w } = x;
@@ -219,17 +224,17 @@ function WFrameOpen(x: WFrameProps) {
   const kept = useKept(key);
   const [gone, setGone] = useState("");
   // Its document went away while it's on the page: its code opened something else in its place.
-  if (gone === src) return <p className="muted">This widget tried to open another page in its place, so it was stopped.</p>;
+  if (gone === src) return <p className="muted">Widget stopped after a redirect.</p>;
   if (kept === undefined) return <div className="wg-frame" style={{ height: `${heightOf(key, 160)}px` }} />;
   return <WIframe key={src} {...x} src={src} name={kept} gone={() => setGone(src)} />;
 }
 // The frame itself, made once for an address, with the theme agentbook had and what it keeps in this browser as they were
 // then: it hears of a change after.
 const owns = new WeakMap<HTMLIFrameElement, () => unknown>();
-function WIframe({ p, w, latest = true, self, src, name, gone }: WFrameProps & { src: string; name: string; gone: () => void }) {
+function WIframe({ p, w, latest = true, self, height, src, name, gone }: WFrameProps & { src: string; name: string; gone: () => void }) {
   const key = `${p.id}/${w.id}`;
   const ref = useRef<HTMLIFrameElement>(null);
-  const [made] = useState(() => ({ src: themed(src), name, height: heightOf(key, (w.data as { height?: number })?.height || 160) }));
+  const [made] = useState(() => ({ src: themed(src), name, height: heightOf(key, height || 160) }));
   const now = useRef(self);
   now.current = self;
   useEffect(() => {
@@ -255,7 +260,7 @@ function WIframe({ p, w, latest = true, self, src, name, gone }: WFrameProps & {
   useEffect(() => {
     if (self !== undefined) tellFrames(ref.current);
   }, [self]);
-  return <iframe ref={ref} className="wg-frame" sandbox="allow-scripts" name={made.name} data-page={p.id} data-wid={w.id} src={made.src} title={w.title || "A widget of its own"} style={{ height: `${made.height}px` }} />;
+  return <iframe ref={ref} className="wg-frame" sandbox="allow-scripts" name={made.name} data-page={p.id} data-wid={w.id} src={made.src} title={w.title || "Widget"} style={{ height: `${made.height}px` }} />;
 }
 const pageNow = (pid: string) => (getApp().data?.pages || []).find((x) => x.id === pid) as unknown as PageRec | undefined;
 // What a widget of its own knows of its page: the filters on it, and its widgets (their data, not their code),
@@ -471,33 +476,15 @@ export function WidgetCard({ p, w: given, latest = true, edit = null, stacked = 
   );
 }
 
-// The first widget of a stack places and sizes the column, on the original and on a shared copy.
-export function widgetColumns<W extends { stack?: string | null; width?: string | null }>(widgets: W[], card: (w: W, stacked: boolean) => ReactNode) {
-  const stacked = new Set<string>();
-  const cards: ReactNode[] = [];
-  for (const w of widgets) {
-    if (!w.stack) cards.push(card(w, false));
-    else if (!stacked.has(w.stack)) {
-      stacked.add(w.stack);
-      cards.push(
-        <div key={`stack:${w.stack}`} className="wg-col" data-span={WIDTH_COLS[w.width || ""] || 4}>
-          {widgets.filter((x) => x.stack === w.stack).map((x) => card(x, true))}
-        </div>,
-      );
-    }
-  }
-  return cards;
-}
-
 export function WidgetGrid({ p, widgets, card: Card = WidgetCard, edit = null, latest = true, filters = {} }: { p: PageRec; widgets: EditW[]; card?: ComponentType<CardProps> } & Omit<CardProps, "p" | "w" | "stacked">) {
   const L = usePageUi((s) => s.live[p.id]);
   useEffect(() => tellFrames());
   void L;
   return (
-    <div className="wg-grid">
-      {widgetColumns(widgets, (w, stacked) => <Card key={w.id} p={p} w={w} edit={edit} latest={latest} filters={filters} stacked={stacked} />)}
+    <DashboardGrid panels={widgets} className="wg-grid" stackClassName="wg-col"
+      renderPanel={(w, stacked) => <Card p={p} w={w} edit={edit} latest={latest} filters={filters} stacked={stacked} />}>
       {edit ? <AddWidgetBar /> : null}
-    </div>
+    </DashboardGrid>
   );
 }
 
