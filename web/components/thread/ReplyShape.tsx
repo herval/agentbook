@@ -71,9 +71,11 @@ const ATT_ICON: Record<string, IconName> = { note: "note", table: "grid", metric
 // Changes line (opening that turn's diffs; one file, in the viewer, as it is now, its diff a button away), the pull
 // requests it opened (on GitHub), what it attached or changed of what it keeps in view (ab_attach: opened under the
 // row, where the reply that says "attached to the thread" is read; a link, where it goes), and the files it sent (in
-// the viewer), but for pictures, which its conversation shows as themselves (msg-pics.ts). Nothing the agent writes:
-// agentbook's data, matched to the turn by time.
-function ThingsRow({ s, t, mid }: { s: Thread; t: { from: string; to: string } | null; mid: string }) {
+// the viewer), but for pictures, which its conversation shows as themselves, and those on the reply already
+// (msg-pics.ts). Nothing the agent writes: agentbook's data, matched to the turn by time.
+function ThingsRow({ s, t, m }: { s: Thread; t: { from: string; to: string } | null; m: Message }) {
+  const mid = m.id;
+  const on = new Set((m.files || []).map((f) => f.id));
   const files = useApp((st) => (st.open?.detail?.id === s.id ? (st.open.detail as ThreadDetail).files : null)) || s.last_files || [];
   const opened = useReply((st) => st.open);
   if (!t) return null;
@@ -121,7 +123,7 @@ function ThingsRow({ s, t, mid }: { s: Thread; t: { from: string; to: string } |
     );
   }
   for (const f of (Array.isArray(files) ? files : []) as FileRecord[])
-    if (f.from !== "human" && !f.embedded && !(isPicFile(f) && !f.draft) && within(f.at, t))
+    if (f.from !== "human" && !f.embedded && !(isPicFile(f) && !f.draft) && !on.has(f.id) && within(f.at, t))
       chips.push(
         <a className="chip rc-thing" href={`/api/files/${f.id}`} target="_blank" rel="noopener" key={`f${f.id}`} {...fileData(f)} onClick={openOnClick}>
           <Icon name="file" />
@@ -438,8 +440,8 @@ export function verdictPin(msgs: Message[], s: Thread): { pin: ReactNode; pinOf:
 // replies it suggests, `replies`), the path it took and what it read for you, and the checks, last and small. A gist
 // from an older plugin isn't drawn: the text is there.
 // On a card (`card`) its text isn't folded in it: the card's conversation folds as a whole, to its newest (Fold).
-// `pics`: the pictures its agent sent in its turn (msg-pics.ts), under its words, first of what its turn made.
-export function ShapedBody({ m, s, text, runs, act, replies = null, card = false, pics = null }: { m: Message; s: Thread; text: string; runs: MdRun | null; act: boolean; replies?: string[] | null; card?: boolean; pics?: ReactNode }) {
+// `files`: those its agent sent in its turn (msg-pics.ts), under its words, first of what its turn made.
+export function ShapedBody({ m, s, text, runs, act, replies = null, card = false, files = null }: { m: Message; s: Thread; text: string; runs: MdRun | null; act: boolean; replies?: string[] | null; card?: boolean; files?: ReactNode }) {
   const { sh, cx, plan, yours, t } = useShape({ m, s, act, replies });
   const v = sh.verdict;
   const open = useMsgOpen(m.id);
@@ -466,7 +468,7 @@ export function ShapedBody({ m, s, text, runs, act, replies = null, card = false
   const bar = plan.batch ? <ChoicesBar cx={cx} plan={plan} inside={insideYours ? "todos" : plan.anchor === "next" ? "next" : null} /> : null;
   const after = (
     <>
-      {pics}
+      {files}
       {sh.move && <MoveBlock cx={cx} mv={sh.move} />}
       {(sh.drafts || []).map((d, i) => (d.kind === "handover" ? <HandoverCard cx={cx} d={d} i={i} key={`h${i}`} /> : <DraftCard cx={cx} d={d} i={i} key={`d${i}`} />))}
       {plan.anchor === "drafts" && bar}
@@ -493,7 +495,7 @@ export function ShapedBody({ m, s, text, runs, act, replies = null, card = false
           <WChart d={sh.chart} title={sh.chart.title} />
         </div>
       )}
-      <ThingsRow s={s} t={t} mid={m.id} />
+      <ThingsRow s={s} t={t} m={m} />
       <YoursBlock cx={cx} yours={yours} footer={insideYours ? bar : null} />
       {plan.anchor === "todos" && !insideYours && bar}
       {hasNextCard(sh) && <NextCard cx={cx} calls={v.calls || []} open={v.open || []} replies={sh.replies} bar={plan.anchor === "next" ? bar : null} />}

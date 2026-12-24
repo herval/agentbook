@@ -276,6 +276,7 @@ export function workRecords(id: string): Rec[] {
   const tidy = tidier(relay.infoOf(p.D)?.machine?.home, p.s.cwd);
   const byTurn = new Map<number, Row[]>();
   for (const st of (work.steps(p.D, p.local)?.steps || []) as Row[]) {
+    if (st.aside) continue;
     const t = Number(st.turn) || 0;
     byTurn.set(t, [...(byTurn.get(t) || []), st]);
   }

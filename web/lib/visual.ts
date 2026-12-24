@@ -407,6 +407,7 @@ export interface StepIn {
   kind?: string;
   title?: string;
   text?: string;
+  aside?: boolean;
 }
 export function stepKind(st: StepIn | null): string {
   const t = st?.tool || "";
@@ -433,7 +434,7 @@ export interface Block {
   steps: StepIn[];
 }
 export function blocksOf(steps: StepIn[], end = Date.now()): Block[] {
-  const list = [...(steps || [])].filter((s) => Number.isFinite(ms(s.at))).sort((a, b) => ms(a.at) - ms(b.at));
+  const list = [...(steps || [])].filter((s) => !s.aside && Number.isFinite(ms(s.at))).sort((a, b) => ms(a.at) - ms(b.at));
   const out: Block[] = [];
   const push = (kind: string, a: number, b: number, st: StepIn | null) => {
     if (!(b > a)) return;

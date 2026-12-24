@@ -20,6 +20,9 @@ export interface Step {
   at: string | null;
   kind: "say" | "tool";
   text?: string;
+  // Something it said on its own once its turn was over (Hermes's note of what its self-improvement review changed):
+  // never its reply, nor what it's on.
+  aside?: boolean;
   tool?: string;
   title?: string;
   done?: string | null;
@@ -108,9 +111,9 @@ export function blank(): DriverDigest {
   return { steps: [], byId: new Map(), plan: null, turn: 0, tools: 0, errors: 0, worked: 0, context: 0, model: null, ai_title: null, n: 0, edits: [], commits: [], prs: {}, skill_uses: {}, mcp_uses: {}, asked: new Map() };
 }
 
-export function addSay(d: Digest, { id, at, text }: { id: string; at: string | null; text: string | null | undefined }) {
+export function addSay(d: Digest, { id, at, text, aside }: { id: string; at: string | null; text: string | null | undefined; aside?: boolean }) {
   if (!text?.trim()) return;
-  d.steps.push({ id, turn: d.turn, at, kind: "say", text: said(text) });
+  d.steps.push({ id, turn: d.turn, at, kind: "say", text: said(text), ...(aside ? { aside } : {}) });
   trim(d);
 }
 // `args`: what the tool was asked, as an object or its JSON.
@@ -239,7 +242,7 @@ export type Live = ReturnType<typeof liveOf>;
 export type Summary = ReturnType<typeof summaryOf> & { mode?: Mode };
 export function liveOf(d: Digest | null | undefined) {
   if (!d) return null;
-  const turn = d.steps.filter((x) => x.turn === d.turn);
+  const turn = d.steps.filter((x) => x.turn === d.turn && !x.aside);
   const step = [...turn].reverse().find((x) => x.kind === "tool" && !x.done) || turn.at(-1) || null;
   return { step: liveStep(step), plan: d.plan, steps: d.tools, turn_steps: turn.filter((x) => x.kind === "tool").length, turn_start: turn[0]?.at || null };
 }

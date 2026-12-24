@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // agentbook's channel in Hermes, in Chrome: the machine's Agents table has a Channel button beside Hermes, whose dialog
 // installs the plugin and says how the channel is; with it on, the composer sends Hermes's threads to the gateway unless
-// another place is picked or named, and what Hermes asks there can be allowed from then on. Another machine has a Hermes
-// too, on the page first, so this one's is "tower~hermes" there.
+// another place is picked or named, what Hermes asks there can be allowed from then on, files Hermes hands over show
+// in the reply that says so, and what its self-improvement review changed shows with Thinking on alone. Another machine has a Hermes too, on the page first, so this one's is "tower~hermes" there.
 // Run: node test/hermes-channel-ui.ts
 import fs from "node:fs";
 import path from "node:path";
@@ -136,6 +136,35 @@ try {
   await tab.js(`${chip}.click()`);
   await until(() => tab.js(`${row("Set in Hermes")} ? (${row("Set in Hermes")}.click(), true) : null`));
   check(await until(async () => !(await isOn())) && await until(() => tab.js(`${chip}?.textContent === "Mode"`)), "and off it again", String(await tab.js(`${chip}?.textContent`)));
+
+  // ---------- files it hands over ----------
+  const write = async (text: string, reply: string) => {
+    await t.req("POST", `/api/sessions/${id}/messages`, { cookie: t.cookie, body: { text } });
+    return until(async () => (await t.req("GET", `/api/sessions/${id}`, { cookie: t.cookie })).messages?.some((m: { from: string; text: string }) => m.from === "agent" && m.text === reply));
+  };
+  check((await write("Attach the videos", "Attached both here.")) && (await write("Learn from that", "Done: Learn from that")), "Hermes hands over two videos, and goes on");
+  // Its reply's bubble: the files in it.
+  const inReply = `JSON.stringify([...([...document.querySelectorAll('.cmt-agent')].find((x) => x.textContent.includes("Attached both here."))?.querySelectorAll("a.file") || [])].map((x) => x.dataset.name))`;
+  const both = '["cut.mp4","cut-hands.mp4"]';
+  for (const [where, on, at] of [["its thread's page", tab, `#/threads/${id}?page=1`], ["a phone", phone, `#/threads/${id}?page=1`], ["its card on the feed", tab, "#/?sort=activity"]] as const) {
+    await on.go(at);
+    check(await until(async () => (await on.js(inReply)) === both), `on ${where}, the reply has both, though newer messages came after`, String(await on.js(`${inReply} + document.querySelector("#convo, .comments")?.innerText`)));
+    await on.shot(`files-${where.replace(/\W+/g, "-")}`);
+  }
+
+  // ---------- what its self-improvement review changed ----------
+  const note = `document.body.innerText.includes("Skill 'readme' patched")`;
+  const thinking = `document.querySelector("[data-thinking]")`;
+  check(!(await tab.js(note)), "its card on the feed says nothing of what Hermes learned");
+  await tab.go(`#/threads/${id}?page=1`);
+  const order = `[...document.querySelectorAll("#convo .cmt")].map((x) => x.textContent.includes("Done: Learn from that") ? "reply" : x.textContent.includes("Skill 'readme' patched") ? "note" : "").filter(Boolean).join()`;
+  check(await until(async () => (await tab.js(order)) === "reply,note"), "its thread's page does, under the reply, with Thinking on", String(await tab.js(order)));
+  await tab.shot("note-thinking-on");
+  await tab.js(`${thinking}.click()`);
+  check((await until(() => tab.js(`!(${note})`))) && (await tab.js(order)) === "reply", "and not with Thinking off", String(await tab.js(order)));
+  await tab.shot("note-thinking-off");
+  await tab.js(`${thinking}.click()`);
+  check(await until(() => tab.js(note)), "until Thinking is on again");
   gateway.kill();
   await tab.go("#/people/oscar/agents");
   await until(() => tab.js(`${button}.length === 1`));

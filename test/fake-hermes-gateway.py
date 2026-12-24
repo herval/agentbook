@@ -8,6 +8,8 @@ state.db as Hermes does, a session a chat, and answers a chat by what it says:
   Ask me …         asks a question with two choices, and says "You chose <answer>."
   Headline: T      calls agentbook's ab_post tool with it, and says what the tool did
   Chart …          sends FAKE_HERMES_DIR/chart.txt with its reply, "Here it is."
+  Attach …         hands over cut.mp4 and cut-hands.mp4 with agentbook's ab_file tool, then says "Attached both here."
+  Learn …          says "Done: <text>", then what its self-improvement review changed, in Portuguese; /refine says that too
   Wait …           holds its turn until /steer (says "Steered: <guidance>") or /stop
   Fail …           says why it failed, and keeps only that it did
   /status, /new    answered in words its database doesn't have; /new asks first, then opens another session of the chat
@@ -124,6 +126,9 @@ module("approval")
 module("approval.gate", resolve_gateway_approval_card=lambda session, choice, request: approvals.pop(request).set_result(choice))
 module("approval.clarify_gateway", SKIPPED="skipped", get_pending=lambda ask: None, resolve_gateway_clarify=lambda ask, text: questions.pop(ask).set_result(text))
 module("approval.slash_confirm", resolve=lambda session, confirm, choice: hermes.confirmed(confirm, choice))
+REVIEW = "💾 Revisão de autoaperfeiçoamento: {summary}"
+module("agent")
+module("agent.i18n", t=lambda key, **what: REVIEW.format(**what) if key == "display.review.summary_callback" else key)
 module("hermes_cli")
 module("hermes_cli.commands", gateway_help_lines=lambda: ["`/status` -- Show session info", "`/new [name]` -- Start a new session", "`/stop` -- Stop the running turn", "`/steer <prompt>` -- Guide the running turn"])
 
@@ -178,6 +183,9 @@ class Hermes:
                 self.confirms[cid] = chat
                 await adapter.send_slash_confirm(chat, "Confirm /new", "⚠️ **Confirm /new**\n\nThis starts a fresh session.\n\nChoose:\n• **Approve Once**", f"agent:main:agentbook:dm:{chat}", cid)
                 return
+            if command == "/refine":
+                await adapter.send(chat, "Reviewing this conversation.", reply_to=event.message_id)
+                return await self.review(adapter, chat)
             return await adapter.send(chat, "Session: fine", reply_to=event.message_id)
         asyncio.create_task(self.turn(adapter, event))
 
@@ -206,6 +214,12 @@ class Hermes:
                 log(chat=chat, sent=f, ok=sent.success, error=sent.error)
         self.turns.discard(chat)
         await adapter.on_processing_complete(event, outcome)
+        if text.startswith("Learn"):
+            await self.review(adapter, chat)
+
+    async def review(self, adapter, chat):
+        sent = await adapter.send(chat, REVIEW.format(summary="Skill 'readme' patched"), metadata={"_interim_send": True})
+        log(chat=chat, reviewed=sent.success)
 
     async def answer(self, adapter, chat, text, files):
         loop = asyncio.get_running_loop()
@@ -239,6 +253,12 @@ class Hermes:
             said = await asyncio.to_thread(self.tools["ab_post"], args)
             self.ran(chat, "ab_post", args, said)
             return f"The tool said: {said}"
+        if first.startswith("Attach"):
+            for name in ("cut.mp4", "cut-hands.mp4"):
+                (FAKE / name).write_bytes(b"\0" * 2048)
+                args = {"path": str(FAKE / name)}
+                self.ran(chat, "ab_file", args, await asyncio.to_thread(self.tools["ab_file"], args))
+            return "Attached both here."
         if first.startswith("Chart"):
             files.append(str(FAKE / "chart.txt"))
             return "Here it is."
