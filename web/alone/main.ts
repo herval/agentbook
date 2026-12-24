@@ -32,6 +32,15 @@ window.relicAlone = Object.freeze({ top, at: says.at, says });
 const send = (to: Window, m: object) => to.postMessage({ relic: 1, agentbook: 1, ...m }, "*");
 const openTab = window.open.bind(window);
 
+// Chrome gives a file a localStorage that's empty and keeps nothing when the page asks before the browser has taken the
+// page in, and every opening of a file can lose that race (IsRequestValid in dom_storage_context_wrapper.cc). Cookies are
+// answered only after that, so asking for them first, here before the page's own scripts, waits for as long as it takes.
+if (!inside) {
+  try {
+    void document.cookie;
+  } catch {}
+}
+
 /* ---------- its files ---------- */
 
 const paths = inside ? inside.paths : Object.keys(says.files);
