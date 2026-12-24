@@ -25,6 +25,7 @@ let count = 0;
 for await (const line of createInterface({ input: process.stdin })) {
   const m = JSON.parse(line);
   log(m);
+  if (flag("exit")) process.exit();
   const id = m.request_id;
   const p = m.request;
   if (m.type === "control_response") {

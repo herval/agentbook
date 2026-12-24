@@ -305,6 +305,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     holdMs: (post) => holdMs(post),
     resumeDir: (s) => resumeDir(s),
     extraDirs: (s) => extraDirs(s),
+    pathRefusal: (dir, post) => gate.pathRefusal(dir, { post }),
     groupNews: (post) => groupNews(post),
     launchId: () => launchId(),
     resuming: (s) => resuming(s),
@@ -5672,15 +5673,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   };
   // A code block of one of a post's messages, run in its folder (runs.ts), and one running, stopped.
   commands["post.run"] = async (args, c) => codeRuns.start(args, c?.by || null);
-  commands["post.mcp_app"] = async ({ post, step, call, find, instance }) => {
+  commands["post.mcp_app"] = async ({ post, step, call }) => {
     const s = state.sessions[post];
     const rt = s && !s.cloud && !s.off && rtOf(s);
-    // Claude starts a helper in the original project. A folder the machine keeps out stays out,
-    // even if the owner trusted the project in Claude Code before denying access in agentbook.
-    if (rt?.mcpApps && await gate.pathRefusal(resumeDir(s), { post })) return no(403, "The machine blocks access to the thread's folder.");
-    if (find && !step && !call && !instance && rt?.mcpApps) return rt.mcpApps(s);
-    if (!step || find || !rt?.mcpApp) return no(404, "No MCP app for this thread.");
-    return rt.mcpApp(s, step, call, instance);
+    if (!rt?.mcpApp) return no(404, "No MCP app for this thread.");
+    return rt.mcpApp(s, step, call);
   };
   commands["post.run_stop"] = async (args) => codeRuns.stop(args);
   // A routine for no page and no thread runs its commands in the home folder.

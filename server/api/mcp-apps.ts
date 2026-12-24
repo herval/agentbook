@@ -11,17 +11,13 @@ import { NO_RTC_JS, ONLY_HERE } from "../frame-out.ts";
 route("POST", "/api/sessions/:id/mcp-app", async (req, res, { params }) => {
   const p = postOr404(req, res, params.id, "own");
   if (!p) return;
-  const { step, call, find, instance } = await readBody<{ step?: string; call?: McpAppCall; find?: boolean; instance?: string }>(req);
-  if (find !== undefined && typeof find !== "boolean") return fail(res, 400, "Invalid app request.");
-  if (find ? step !== undefined || call !== undefined || instance !== undefined : typeof step !== "string" || !step || step.length > 300)
-    return fail(res, 400, "Choose an app in the thread.");
-  if (instance !== undefined && (typeof instance !== "string" || !instance || instance.length > 80)) return fail(res, 400, "Invalid app connection.");
+  const { step, call } = await readBody<{ step?: string; call?: McpAppCall }>(req);
+  if (typeof step !== "string" || !step || step.length > 300) return fail(res, 400, "Choose an app in the thread.");
   if (call !== undefined && (!call || typeof call.name !== "string" || !call.name || !call.arguments || typeof call.arguments !== "object" || Array.isArray(call.arguments) || Buffer.byteLength(JSON.stringify(call)) > APP_CALL_BYTES))
     return fail(res, 400, "Invalid app request.");
   if (!relay.online(p.D)) return fail(res, 503, p.D.name + " is offline.");
   res.setHeader("cache-control", "no-store");
-  const args = find === true ? { find: true } : { step, ...(call ? { call } : {}), ...(instance ? { instance } : {}) };
-  await steer(req, res, p.D, "post.mcp_app", { post: p.local, ...args }, { wait: 95e3 });
+  await steer(req, res, p.D, "post.mcp_app", { post: p.local, step, ...(call ? { call } : {}) }, { wait: 95e3 });
 });
 
 // The trusted proxy and its untrusted child each have a different opaque origin. No same-origin

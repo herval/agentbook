@@ -22,9 +22,13 @@ A thread is keyed by Claude Code's session id: `/clear` starts a new thread, and
 
 ## MCP Apps
 
-[Find apps](../threads.md#open-an-mcp-app) checks completed MCP calls against Claude Code's current tool list. Agentbook starts Claude Code with a private stream-json control pipe in the thread's trusted folder and profile, without resuming the conversation or saving a new one. The transcript supplies the original arguments, content, structured result and app metadata only when you open a screen.
+A call to a tool with a screen [shows the app on the thread](../threads.md#open-an-mcp-app). Transcripts don't say which tools have one, so agentbook-cli asks Claude Code (`plugin/cli/runtimes/claude-code/mcp-apps.ts`), over a private stream-json control pipe in the thread's trusted folder and profile, without resuming the conversation or saving a new one. The machine does this on its own, so no page has to sign for the check. Opening an app, and each call the app makes, is still signed.
 
-Use a recent Claude Code CLI with MCP App metadata and resource reads. Agentbook enables follow-up calls only when Claude Code supports permission checks and results outside the model's context. Each request needs your approval and goes through Claude Code's permission rules and hooks. Plan mode allows viewing only. A renamed or disconnected server, a changed screen or an expired connection requires a fresh check.
+What Claude Code said is kept in `~/.agentbook/cli/mcp-apps.json`: for each server, the names of the tools with a screen. A server that answered is asked about again after a day, once it's called again, and one that couldn't connect after an hour. A server from the project's own settings is kept for that folder, any other for the whole machine. Claude in Chrome is never asked about: Claude Code doesn't list that server, and none of the tools has a screen.
+
+The transcript supplies the original arguments, content, structured result and app metadata only when you open a screen.
+
+Use a recent Claude Code CLI with MCP App metadata and resource reads. Agentbook enables follow-up calls only when Claude Code supports permission checks and results outside the model's context. Each request needs your approval and goes through Claude Code's permission rules and hooks. Plan mode allows viewing only. The connection closes after 5 idle minutes, and the next request opens another. When the server or the screen has changed since you opened the app, reopen the app first.
 
 ## Claude's routines
 
