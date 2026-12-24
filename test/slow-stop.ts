@@ -15,6 +15,7 @@ import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 import { WAKE_SHOWN_MS, wakes } from "../plugin/shared/reducers/launches.ts";
+import { emptyState, publicState } from "../plugin/shared/store.ts";
 import type { Launch, Session } from "../plugin/shared/types.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
@@ -192,6 +193,25 @@ try {
   check(!of({}, {}, Date.now() + WAKE_SHOWN_MS) && !of({ turn_started: at }) && !of({}, { error: "no" }) && !of({ id: "other" }) && !of({}, { resume: false }), "not after a minute, once its turn started, nor when it failed");
   check(of({ slept: "2020-01-01T00:00:00.000Z" }) && !of({ slept: at }), "nor once it's archived, which puts it to sleep, though it slept before you wrote to it too");
   check(of({}, { prompt: "/clear" }) && !of({}, { prompt: "/clear", arrived: true } as Partial<Launch>) && of({}, { arrived: true } as Partial<Launch>), "one woken with a slash command only until its session is up, as that can start no turn");
+
+  // A machine's list of threads, with every resume it ever made: which one is waking shows, and the old ones are gone
+  // through once for the list, not once for each thread in it (thousands by thousands, on every change).
+  const state = emptyState();
+  const THREADS = 200;
+  const OLD = 500;
+  for (let i = 0; i < THREADS; i++) state.sessions[`s${i}`] = { id: `s${i}`, agent: "claude", state: "idle", started: at, updated: at, updates: [], attachments: {} } as unknown as Session;
+  let read = 0;
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const resume = (id: string, post: string, when: string) => {
+    state.launches[id] = { ...launch, id, at: when } as Launch;
+    Object.defineProperty(state.launches[id], "post", { enumerable: true, get: () => (read++, post) });
+  };
+  for (let i = 0; i < OLD; i++) resume(`old${i}`, `s${i % THREADS}`, ago(WAKE_SHOWN_MS + 1000 + i * 60e3));
+  resume("new", "s7", ago(2000));
+  const list = publicState(state).sessions;
+  const waking = list.filter((s) => s.waking).map((s) => s.id);
+  check(list.length === THREADS && waking.join() === "s7" && list.find((s) => s.id === "s7").effective === "working", `of a list of threads, the one just written to is waking, and none by an old resume (${waking.join()})`);
+  check(read < (OLD + THREADS) * 5, `and each old resume is looked at once for the list, not for each thread (${read} looks at ${OLD + 1} resumes, for ${THREADS} threads)`);
 } finally {
   server.kill();
 }
