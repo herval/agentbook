@@ -1,0 +1,234 @@
+// How far a thread on Admin reaches (plugin/shared/admin.ts): turned on inside a group, a task, a page or a doc, that
+// one's threads; on the feed, all of its person's. Either way only those on its own machine (its callers say so), and
+// always the ones it started.
+//
+// What it's inside is what its person made so: they put it there, or it was started there. What an agent can do itself
+// (link its thread to a task, answer a comment, write a page) moves nothing here, so none widens its own reach. And one
+// turned on inside something is off once it's in nothing (offOutside), never on over the feed.
+
+import { plural } from "../../plugin/shared/text.ts";
+import type { AdminPlace } from "../../plugin/shared/admin.ts";
+import type { Launch, Task } from "../../plugin/shared/types.ts";
+import { atLeast } from "../../plugin/shared/roles.ts";
+import { commentThread, noteTies } from "../api/notes.ts";
+import { startedBy } from "../api/agent-threads.ts";
+import { together } from "../api/guests.ts";
+import { threadPages } from "../api/pages.ts";
+import { putIn } from "../api/task-ship.ts";
+import { groupMay } from "./may.ts";
+import { ownerOf, postRef } from "./refs.ts";
+import { signedOnly } from "./commands.ts";
+import { log, relay, state, store } from "./state.ts";
+import type { Device } from "../relay.ts";
+import type { PostRef } from "./types.ts";
+
+// Made again only once something changed, here or on a machine (as threadPages is).
+const stamp = () => `${state.seq} ${holds} ${relay.idsVersion()} ${[...relay.devices.values()].map((D) => `${D.id}:${D.store.state.seq}`).join(" ")}`;
+// The tasks a start on Admin is for, by its launch, while it's on its way: they have it once its machine took it
+// (task.send), and its agent can be at work before that.
+const starting = new Map<string, string[]>();
+let holds = 0;
+export function holdStart(launch: string, tasks: Task[]): () => void {
+  starting.set(launch, tasks.map((t) => t.id));
+  holds++;
+  return () => {
+    if (starting.delete(launch)) holds++;
+  };
+}
+let at = "";
+let inside: Map<string, AdminPlace[]> | null = null;
+let reached = new Map<string, Reach | null>();
+function fresh(): void {
+  const now = stamp();
+  if (now === at) return;
+  at = now;
+  inside = null;
+  reached = new Map();
+}
+
+/* ---------- what a thread is inside ---------- */
+
+const postOfLaunch = (id: string | null | undefined): string | null => {
+  const r = id ? relay.resolve(id) : null;
+  const post = r?.D.store.state.launches[r.local]?.post;
+  return post ? relay.idOf(r!.D, post) : null;
+};
+function insideAll(): Map<string, AdminPlace[]> {
+  const out = new Map<string, AdminPlace[]>();
+  const put = (post: string | null | undefined, x: AdminPlace) => {
+    if (!post) return;
+    const has = out.get(post) || [];
+    if (!has.some((y) => y.kind === x.kind && y.id === x.id)) out.set(post, [...has, x]);
+  };
+  for (const [post, m] of Object.entries(state.group_posts || {})) {
+    const g = state.groups[m.group];
+    if (g) put(post, { kind: "group", id: g.id, name: g.name });
+  }
+  // Sent to it, or linked by a person: not by the agent (ab_tasks), nor a to-do its thread keeps (ab_todo).
+  for (const t of Object.values(state.tasks)) {
+    if (t.removed || t.scope) continue;
+    for (const e of t.posts || []) if (e.by !== "agent") put(e.post, { kind: "task", id: t.id, name: t.text });
+    // One it was just sent to, which no page has linked to the thread it became yet (task.linked).
+    for (const e of t.sent) if (!e.post) put(postOfLaunch(e.launch), { kind: "task", id: t.id, name: t.text });
+  }
+  for (const [launch, ids] of starting) for (const t of ids.map((id) => state.tasks[id])) if (t && !t.removed && !t.scope) put(postOfLaunch(launch), { kind: "task", id: t.id, name: t.text });
+  // The page its person put it on by hand (none, once they took it off), else the one it was started from, or for.
+  const byHand = state.page_posts || {};
+  const page = (post: string, id: string | null | undefined) => {
+    const p = id ? state.pages[id] : null;
+    if (p) put(post, { kind: "page", id: p.id, name: p.title });
+  };
+  for (const [post, m] of Object.entries(byHand)) page(post, m.page);
+  for (const D of relay.devices.values())
+    for (const l of Object.values(D.store.state.launches)) {
+      if (!l.post) continue;
+      const post = relay.idOf(D, l.post);
+      // The group one was started on Admin in, until the group has it (groupsHear). It's held to it from its first turn.
+      const g = l.admin && l.group ? state.groups[l.group] : null;
+      if (g && !g.archived && !state.group_posts?.[post] && !state.group_launched?.[relay.idOf(D, l.id)] && atLeast(groupMay(ownerOf(D), g), "edit")) put(post, { kind: "group", id: g.id, name: g.name });
+      if (!l.page) continue;
+      if (!byHand[post]) page(post, l.page === "new" ? state.page_versions.find((v) => v.v === 1 && v.by?.post === post)?.page : l.page);
+    }
+  // A comment on a doc that started it. One it answered, or was named in, doesn't count.
+  for (const n of Object.values(state.notes)) for (const c of n.comments) if (c.launch) put(postOfLaunch(c.launch), { kind: "note", id: n.id, name: n.title });
+  return out;
+}
+export function placesOf(p: PostRef): AdminPlace[] {
+  fresh();
+  return (inside ||= insideAll()).get(p.id) || [];
+}
+
+// What one that's starting is inside: the group, the page and the tasks it starts on. (A page it's to make is none yet.)
+export function startsIn({ group, page, tasks = [] }: { group?: string | null; page?: string | null; tasks?: Task[] }): AdminPlace[] {
+  const g = group ? state.groups[group] : null;
+  const p = page && page !== "new" ? state.pages[page] : null;
+  return [
+    ...(g ? [{ kind: "group" as const, id: g.id, name: g.name }] : []),
+    ...(p ? [{ kind: "page" as const, id: p.id, name: p.title }] : []),
+    ...tasks.filter((t) => !t.removed && !t.scope).map((t) => ({ kind: "task" as const, id: t.id, name: t.text })),
+  ];
+}
+// What a start on Admin (Launch.admin) runs, in words (null: all its person's threads), or false when what it was for is
+// gone: what its agent is told before its session is there.
+export function startWords(D: Device, l: Launch): { where: string | null } | false {
+  if (!l.admin_in) return { where: null };
+  const lid = relay.idOf(D, l.id);
+  const on = starting.get(lid);
+  const places = startsIn({ group: l.group, page: l.page, tasks: Object.values(state.tasks).filter((t) => on?.includes(t.id) || t.sent.some((e) => e.launch === lid)) });
+  return places.length > 0 && { where: placeWords(places) };
+}
+
+/* ---------- on Admin, and over what ---------- */
+
+// What it runs the threads of, on Admin, or would if its person turned that on now; none: all of theirs.
+// One turned on over the feed isn't held to a task or a page it's given afterwards, but is to a group it's put in.
+export const heldTo = (p: PostRef): AdminPlace[] => heldIn(placesOf(p), p.s);
+const heldIn = (all: AdminPlace[], s: { admin?: boolean; admin_in?: boolean }): AdminPlace[] => (s.admin && !s.admin_in ? all.filter((x) => x.kind === "group") : all);
+// The same on a person's rows of their own threads (`admin_places`), for the page to say; and off, on one that's out of
+// what it was on for.
+export function sayPlaces(rows: { id: string; admin?: boolean; admin_in?: boolean; admin_places?: AdminPlace[] }[]): void {
+  fresh();
+  inside ||= insideAll();
+  for (const s of rows) {
+    const held = heldIn(inside.get(s.id) || [], s);
+    if (held.length) s.admin_places = held.map((x) => ({ ...x, name: short(x.name) }));
+    else if (s.admin_in) delete s.admin;
+  }
+}
+// Whether a thread runs others of its person's, as its machine has it.
+export const onAdmin = (p: PostRef | null | undefined): boolean => !!p?.s.admin && !p.s.cloud && !p.s.off && (!p.s.admin_in || placesOf(p).length > 0);
+
+interface Reach {
+  places: AdminPlace[];
+  posts: Set<string>;
+}
+// The threads in one: put there, started there, or working there.
+function threadsIn(x: AdminPlace): string[] {
+  if (x.kind === "group") return Object.keys(state.group_posts).filter((post) => state.group_posts[post].group === x.id);
+  if (x.kind === "task") {
+    const t = state.tasks[x.id];
+    return t ? [...putIn(t), ...t.sent.flatMap((e) => (!e.post && postOfLaunch(e.launch)) || [])] : [];
+  }
+  if (x.kind === "page") {
+    const on = threadPages();
+    return [...Object.keys(on).filter((post) => on[post] === x.id), ...(state.pages[x.id]?.comments || []).flatMap((c) => commentThread(c) || [])];
+  }
+  const n = state.notes[x.id];
+  return n ? noteTies(n).filter((e) => e.how === "comment" || e.how === "wrote").map((e) => e.id) : [];
+}
+// What a thread on Admin is held to, and the threads in that; null when it's all of its person's.
+export function reachOf(by: PostRef): Reach | null {
+  fresh();
+  const had = reached.get(by.id);
+  if (had !== undefined) return had;
+  const places = heldTo(by);
+  const r = places.length ? { places, posts: new Set(places.flatMap(threadsIn)) } : null;
+  reached.set(by.id, r);
+  return r;
+}
+// Whether one is in it: itself, or through the thread it's a guest in, or one that started it.
+function within(posts: Set<string>, p: PostRef): boolean {
+  const seen = new Set<string>();
+  for (let x: PostRef | null = p; x && !seen.has(x.id); ) {
+    if (posts.has(x.id) || posts.has(together(x.id)[0])) return true;
+    seen.add(x.id);
+    x = x.s.started_from && x.s.from_by !== "you" && !x.s.side_at ? postRef(relay.idOf(x.D, x.s.started_from)) : null;
+  }
+  return false;
+}
+// Whether thread `by` is on Admin and `p` is one it runs. (On another machine, it only reads it.)
+export function runsThread(by: PostRef | null | undefined, p: PostRef | null | undefined): boolean {
+  if (!by || !p || !onAdmin(by) || ownerOf(p.D)?.id !== ownerOf(by.D)?.id) return false;
+  const r = reachOf(by);
+  return !r || within(r.posts, p) || (p.D === by.D && startedBy(p.D.store.state, p.local, by.local));
+}
+
+/* ---------- in words, for agents ---------- */
+
+const KIND = { group: "group", task: "task", page: "artifact", note: "doc" };
+const short = (s: string) => {
+  const t = String(s || "").replace(/\s+/g, " ").trim();
+  return t.length > 80 ? `${t.slice(0, 79)}…` : t;
+};
+// 'in the group "Launch" and on the task "Fix login"'.
+export const placeWords = (places: AdminPlace[]): string => {
+  const said = places.slice(0, 4).map((x) => `${x.kind === "group" ? "in" : "on"} the ${KIND[x.kind]} "${short(x.name)}"`);
+  return [...said, ...(places.length > 4 ? [plural(places.length - 4, "other thing")] : [])].join(" and ");
+};
+// Why a thread on Admin doesn't reach another of its person's.
+export const outOfReach = (by: PostRef, name: string, person: string): string => `${name} isn't ${placeWords(reachOf(by)?.places || [])}, and ${person} put this thread on Admin for the threads there. Only ${person} can put ${name} there, or turn Admin on over all their threads, from one that's in no group, task or page.`;
+
+/* ---------- off, once it's out of what it was on for ---------- */
+
+// Ops that can take a thread out of something, or take the thing away (a group, a page or a doc is only ever archived,
+// and still holds its threads).
+const LEAVES = new Set(["group.post", "task.link", "task.remove", "task.scope", "page.post", "record.put", "record.machine"]);
+let due = false;
+function offOutside(): void {
+  due = false;
+  for (const D of relay.devices.values()) {
+    if (signedOnly(D)) continue;
+    for (const s of Object.values(D.store.state.sessions)) {
+      if (!s.admin || !s.admin_in) continue;
+      const p = postRef(relay.idOf(D, s.id));
+      if (!p || p.D !== D || placesOf(p).length) continue;
+      // onAdmin says no already: this has its machine, and the thread, know.
+      relay.command(D, "post.mode", { post: s.id, mode: null }, { by: ownerOf(D)?.username || null, wait: 0 }).catch((e) => log(`admin: ${s.id} is out of what it was on for, and ${D.name} wasn't told: ${(e as Error).message}`));
+    }
+  }
+}
+function offSoon(): void {
+  if (due) return;
+  due = true;
+  setImmediate(offOutside);
+}
+store.onChange((op) => {
+  if (LEAVES.has(op.t)) offSoon();
+});
+// And one that starts on Admin when what it was for is gone meanwhile (its machine was off).
+export function reachHears(D: Device, op: { t?: string; lid?: string; proc?: string }): void {
+  if (op?.t !== "session.hello" && op?.t !== "launch.started") return;
+  const st = D.store.state;
+  const l = op.t === "launch.started" ? st.launches[op.lid!] : st.launches[st.sessions[st.procs[op.proc!]]?.launch || ""];
+  if (l?.admin_in) offSoon();
+}

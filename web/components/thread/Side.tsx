@@ -6,7 +6,7 @@
 // it, are in its head, as on its card.
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { agentName, appName, drivenBy, fromNow, kindCaps, postOwner, routineWhen, runtimeOfRow, threadName, tildeOn, workspaces } from "../../lib/agents.ts";
+import { agentName, appName, drivenBy, fromNow, kindCaps, postOwner, routineWhen, runtimeOfRow, threadName, tildeOn, typedIn, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agoText, dayTime, model, plural, tokens } from "../../lib/format.ts";
 import { agentHref, routineHref, workspaceHref } from "../../lib/route.ts";
@@ -16,7 +16,7 @@ import { toast } from "../../lib/toast.ts";
 import type { Thread } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { myRoutines } from "../bar/bell.ts";
-import { modeName } from "../bar/compose-state.ts";
+import { ADMIN_ROW, modeName } from "../bar/compose-state.ts";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
@@ -24,7 +24,8 @@ import { useStartedFrom } from "../post/util.tsx";
 import { ThreadRows } from "../ThreadRow.tsx";
 import { useWorld, wipHref, wipOfPost } from "../worktrees/wips.ts";
 import { applyCloud, OffButton, teleport } from "./Actions.tsx";
-import { modesOf, modeWaits, ranOn, switchesHere, switchTo } from "./switches.ts";
+import { ADMIN } from "../../../plugin/shared/admin.ts";
+import { modeSetIn, modesOf, modeWaits, offersAdmin, ranOn, switchesHere, switchTo } from "./switches.ts";
 import { PR_CHIP, openPrLink, prReady, prsOf, subPrsOf } from "./Results.tsx";
 import { loopAct, useLoopBusy } from "../post/Loops.tsx";
 import { SubsCard, useSubs } from "./Subs.tsx";
@@ -116,24 +117,28 @@ export function ModelRow({ s }: { s: Thread }) {
 }
 
 // The mode it's in (shared/runtimes.ts's Mode): how much it does without asking. Full access, which never asks, in the
-// warning color. Where agentbook can switch it, a picker, as Model is: from its next turn, or at once where its
-// runtime switches a live session's mode.
+// warning color, and Admin, on which it runs its person's other threads too (shared/admin.ts). Where agentbook can
+// switch it, a picker, as Model is: from its next turn, or at once where its runtime switches a live session's mode.
+// One whose mode is its own app's to set is put on Admin or taken off it here.
 export function ModeRow({ s }: { s: Thread }) {
   const [refused, setRefused] = useState(0);
-  const modes = switchesHere(s) ? modesOf(s) : [];
-  if (!modes.length)
+  const here = switchesHere(s);
+  const modes = here ? modesOf(s) : [];
+  const admin = !!s.admin;
+  const apart = !modes.length && (admin ? s.mine !== false : here && offersAdmin(s));
+  if (!modes.length && !apart)
     return s.mode ? (
       <>
         <dt>Mode</dt>
         <dd className={s.mode === "full" ? "mode-full" : undefined}>{s.mode === "full" ? "Full access, never asks" : modeName(s.mode)}</dd>
       </>
     ) : null;
-  const pick = s.mode_pick || s.mode || "";
+  const pick = admin ? ADMIN : apart ? "" : s.mode_pick || s.mode || "";
   const waits = modeWaits(s);
   return (
     <>
       <dt>Mode</dt>
-      <dd className={pick === "full" ? "mode-full" : undefined}>
+      <dd className={pick === "full" || admin ? "mode-full" : undefined}>
         <select
           key={`${pick}|${refused}`}
           className="model-pick"
@@ -148,15 +153,16 @@ export function ModeRow({ s }: { s: Thread }) {
             });
           }}
         >
-          {!s.mode && <option value="">Not known</option>}
+          {apart ? <option value="">Set in {here ? modeSetIn(s) : typedIn(s)}</option> : !s.mode && <option value="">Not known</option>}
           {/* A select is as wide as its longest option: names only, as Model's are. */}
           {modes.map((x) => (
             <option key={x} value={x}>
               {x === "full" ? "Full access" : modeName(x)}
             </option>
           ))}
+          {(admin || offersAdmin(s)) && <option value={ADMIN}>{ADMIN_ROW.text}</option>}
         </select>
-        {s.mode_pick && <small className="model-next">{waits ? `${modeName(s.mode_pick)} from its next turn` : `Switching to ${modeName(s.mode_pick)}…`}</small>}
+        {s.mode_pick && <small className="model-next">{waits ? `${s.mode_pick === "full" ? "Full access" : modeName(s.mode_pick)} from the next turn` : `Switching to ${modeName(s.mode_pick)}…`}</small>}
       </dd>
     </>
   );

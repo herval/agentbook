@@ -9,6 +9,7 @@ import { groupStyle, pageStyle } from "../../lib/format.ts";
 import { agentOf, getApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { AgentRow, GroupRow, PageData, PageRow } from "../../lib/types.ts";
+import { ADMIN } from "../../../plugin/shared/admin.ts";
 import { presetId, samePreset } from "../../../plugin/shared/presets.ts";
 import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
 import type { Preset } from "../../../plugin/shared/types.ts";
@@ -17,8 +18,8 @@ import { groupThreads } from "../groups/groups.ts";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
-import { cloneTitle, composeAgents, launchBranch, launchEffort, launchMode, launchModel, onItsMachine, pickedGroup, placeAt, postGroups, postPages, withBranches, writesPage } from "./compose-state.ts";
-import type { LaunchItem, Project, useComposeUi } from "./compose-state.ts";
+import { cloneTitle, composeAgents, launchBranch, launchEffort, launchMode, launchModel, onItsMachine, pickedGroup, placeAt, postGroups, postPages, startAdmin, withBranches, writesPage } from "./compose-state.ts";
+import type { LaunchItem, Project, StartMode, useComposeUi } from "./compose-state.ts";
 import { GATEWAY_WS, setCompose, setComposeMode } from "./compose.ts";
 import type { ComposePicks } from "./compose.ts";
 import { applyPreset, fixedAgent, nextBird, PRESET, presetAsPicked, presetHere, presetItems, presetMenuRows, removePreset, renamePreset, SAVE_AS, savePreset, wsPicked } from "./presets.tsx";
@@ -196,7 +197,8 @@ export function launchAt({ data, picks, lists, hereWs = null, gatewayAt = "", ga
 }
 
 // What the row needs of its composer besides: who can be picked, where a thread can go, and whose picks these are.
-export interface LaunchModel extends ReturnType<typeof launchAt> {
+export interface LaunchModel extends Omit<ReturnType<typeof launchAt>, "mode"> {
+  mode: StartMode | null;
   agentId: string | null;
   canYou: boolean;
   you: boolean;
@@ -231,7 +233,8 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
   const selected = choices.find((p) => presetId(p) === m.chosen && samePreset(presetAsPicked(p), current));
   const savedNow = you ? null : selected ?? available.find((p) => samePreset(presetAsPicked(p), current));
   const newBird = nextBird(presets.list);
-  const canSave = !you && !fixedAgent(agentOf(pick));
+  // A preset never starts one on Admin: that's picked for one thread.
+  const canSave = !you && !fixedAgent(agentOf(pick)) && mode?.pick !== ADMIN;
 
   // The agent picks its machine too: the Agent menu lists every machine's agents, under each machine's name. A
   // task's, a worktree's or a routine's own composer keeps its picks for it alone.
@@ -240,7 +243,10 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
     const toWs = (s: ComposePicks, ws: string): Partial<ComposePicks> => (tid ? { taskPicks: { ...s.taskPicks, [tid]: { ...s.taskPicks[tid], ws } } } : wsPicked(s, pick, ws, placeAt(draft, m.hereWs, m.pageId)));
     // Not a pick: what it adds is.
     if (kind === "ws" && value === ADD_WS) return addWorkspace((id) => setCompose((s) => toWs(s, id)));
-    if (kind === "mode") return setComposeMode(pick, value === mode?.def ? "" : value);
+    if (kind === "mode") {
+      startAdmin(draft, value === ADMIN ? pick : null);
+      return value && value !== ADMIN ? setComposeMode(pick, value === mode?.def ? "" : value) : undefined;
+    }
     const agent = pick;
     setCompose((s) => {
       if (kind === "ws") return toWs(s, value);
@@ -382,12 +388,13 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
       key="mode"
       id={`${draft}:mode`}
       label="Mode"
-      title={mode.full ? "Full access: runs commands and edits without asking" : "Mode"}
+      title={mode.title || (mode.full ? "Full access: runs commands and edits without asking" : "Mode")}
       cls={mode.full ? "pk--full" : ""}
       face={
         <>
           <Icon name="hand" />
           <span className="opt-v">{mode.shown}</span>
+          {mode.where && <span className="opt-sub opt-where">{mode.where}</span>}
         </>
       }
       rows={mode.rows}

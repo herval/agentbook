@@ -218,6 +218,7 @@ try {
     "a thread's folder, branch and mode are in the command the passkey signs");
   check((await opens({ with: { root: "/etc" } })).status === 409 && (await opens({ with: { clone: "https://example.com/other.git" } })).status === 409,
     "a folder or a repository the page doesn't offer is refused");
+  check((await opens({ with: { mode: "admin" } })).status === 409, "Chrome starts none on Admin");
   check((await opens({ with: { page: "not-a-page" } })).status === 409 && (await opens({ with: { group: "not-a-group" } })).status === 409, "and so is a page or a group");
   check((await opens({}, clean)).status === 403, "another person cannot start the owner's agent");
   // Naming a task or a group puts the thread on it, so one someone else is on would show them the thread.

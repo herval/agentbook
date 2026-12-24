@@ -45,6 +45,7 @@ import { bellSources } from "../core/bell.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import { setElsewhere, threadRole } from "../core/follows.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
+import { unasked } from "../../plugin/shared/admin.ts";
 import { fullAccessGuards } from "../core/guards.ts";
 import { agentRef, isOwner, namedAgentRef, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
 import { askedFor, keyOf, rec, recordSources, setWhoOf, threadRecord, type Rec, type Someone } from "../publish.ts";
@@ -144,13 +145,13 @@ elsewhere.ask = (space, name, uid, remove, role) => {
   // writes nothing there, but may be let to any time.
   const full =
     sp.kind === "group"
-      ? postsIn(groupState(), sp.id).find((s) => s.mode === "full")
+      ? postsIn(groupState(), sp.id).find(unasked)
       : sp.kind === "note"
         ? noteTies(thing(space) as never)
             .map((t) => postRef(t.id)?.s)
-            .find((s) => s?.mode === "full")
+            .find(unasked)
         : null;
-  if (full) return { error: `"${full.label || full.title || "A thread"}" ${sp.kind === "group" ? "in it" : "tied to it"} runs in Full access. Someone on another agentbook can't be in ${sp.kind === "group" ? "a group with a thread" : "a note tied to a thread"} in Full access, since what they write reaches it: change its mode first.`, status: 409 };
+  if (full) return { error: `"${full.label || full.title || "A thread"}" ${sp.kind === "group" ? "in the group" : "tied to the note"} ${full.admin ? "is on Admin" : "runs in Full access"}. Someone on another agentbook can't be in ${sp.kind === "group" ? "a group with a thread" : "a note tied to a thread"} ${full.admin ? "on Admin" : "in Full access"}, since what they write reaches that thread. Change the thread's mode first.`, status: 409 };
   // What they'd do in it, as picked; asked again with another while they haven't answered, that one.
   people().setSpacePerson(space, uid, "asked", now(), role);
   const as = roleOf(people().spacePerson(space, uid) || {});
@@ -483,25 +484,25 @@ const elsewhereIn = (space: string) =>
     .spacePeople({ space })
     .map((r) => accounts.byId(r.user_id)?.username)
     .filter(Boolean);
-fullAccessGuards.push(({ post, group }) => {
+fullAccessGuards.push(({ post, group, page }) => {
   const gid = group || (post ? state.group_posts?.[post]?.group : null);
   if (gid) {
     const them = elsewhereIn(`group:${gid}`);
-    if (them.length) return `It's in the group "${state.groups[gid]?.name || gid}" with @${them.join(", @")} on another agentbook: what they write reaches its threads, so none of them runs in Full access while they're in it.`;
+    if (them.length) return `@${them.join(", @")} on another agentbook ${them.length === 1 ? "is" : "are"} in the group "${state.groups[gid]?.name || gid}". What they write reaches the group's threads, so none of those runs in Full access or on Admin.`;
   }
   // A thread is on a page its person put it on, started it from, or that it wrote (threadPages): it reads what's there.
-  const pid = post ? threadPages()[post] : null;
+  const pid = page || (post ? threadPages()[post] : null);
   const pg = pid ? state.pages[pid] : null;
   if (pg) {
     const them = elsewhereIn(`page:${pg.id}`);
-    if (them.length) return `It's on the ${typeOfPage(pg)} "${pg.title}", which @${them.join(", @")} on another agentbook ${them.length === 1 ? "is" : "are"} on too: what they write there reaches it, so it doesn't run in Full access while they are.`;
+    if (them.length) return `@${them.join(", @")} on another agentbook ${them.length === 1 ? "is" : "are"} on the ${typeOfPage(pg)} "${pg.title}". What they write there reaches the thread, so no Full access or Admin.`;
   }
   // A note's threads (in its comments, that wrote it, that name or read it) read what the people on it write there.
   if (post) {
     for (const n of Object.values(state.notes) as Row[]) {
       if (n.archived) continue;
       const them = elsewhereIn(`note:${n.id}`);
-      if (them.length && noteTies(n as never).some((t) => t.id === post)) return `It's tied to the note "${n.title}", which @${them.join(", @")} on another agentbook ${them.length === 1 ? "is" : "are"} on too: what they write there reaches it, so it doesn't run in Full access while they are.`;
+      if (them.length && noteTies(n as never).some((t) => t.id === post)) return `@${them.join(", @")} on another agentbook ${them.length === 1 ? "is" : "are"} on the note "${n.title}". What they write there reaches the thread, so no Full access or Admin.`;
     }
   }
   return null;

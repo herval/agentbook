@@ -653,6 +653,10 @@ try {
   check(groupCard?.type === "group" && groupCard.title === "Ledger import" && groupCard.members >= 2 && groupCard.threads?.some((t: Json) => t.id === thread?.id && t.by === "@alice"), `on bob's People, her group: its name, how many are in it, and her thread in it as hers (${JSON.stringify(groupCard)?.slice(0, 300)})`);
   const fullRefused = await post(alice, `/api/sessions/${encodeURIComponent(thread?.id)}/mode`, { mode: "full" });
   check(fullRefused.status === 403 && /another agentbook/.test(fullRefused.error || ""), `alice's thread in it can't go to Full access while they're in it (${fullRefused.status} ${fullRefused.error || ""})`);
+  const adminRefused = await post(alice, `/api/sessions/${encodeURIComponent(thread?.id)}/mode`, { mode: "admin" });
+  check(adminRefused.status === 403 && /another agentbook/.test(adminRefused.error || ""), `nor be put on Admin (${adminRefused.status} ${adminRefused.error || ""})`);
+  const startRefused = await post(alice, "/api/launch", { agent: thread?.agent, prompt: "Run the import", mode: "admin", group: gid, admin_in: true });
+  check(startRefused.status === 403 && /another agentbook/.test(startRefused.error || ""), `nor can one start on Admin there (${startRefused.status} ${startRefused.error || ""})`);
 
   // bob's thread, put in it: to carol through alice's connection, signed by bob.
   turn(bob, "bob-1", "970101", "check the ledger totals", "BOB-SAID the totals match.");

@@ -28,14 +28,16 @@ import { hasShape } from "./ReplyShape.tsx";
 import { useSubs } from "./Subs.tsx";
 import { SubLines } from "./SubTabs.tsx";
 
-// What its agent said while it worked: its words between your message and its reply, as its steps have them. Not
-// what it said last in a turn that's over (that's its reply), nor words its reply says again.
+// What its agent said while it worked: its words between your message and its reply, as its steps have them, and what
+// it said on its own after a turn (`aside`). Not what it said last in a turn that's over (that's its reply), nor words
+// its reply says again.
 export function saidWhileWorking(s: Pick<Thread, "busy" | "state"> & { messages: Message[] }, { steps = [], turn = 0 }: { steps?: Step[]; turn?: number } = {}): Step[] {
   const going = s.busy || s.state === "working";
-  const last = new Map(steps.map((st) => [st.turn, st]));
+  const last = new Map(steps.filter((st) => !st.aside).map((st) => [st.turn, st]));
   const flat = (t: string | null | undefined) => String(t || "").replace(/\s+/g, " ").trim();
   const replies = s.messages.filter((m) => m.from !== "human" && m.text).map((m) => ({ at: m.at, text: flat(m.text) }));
   return steps.filter((st) => {
+    if (st.aside) return true;
     if (st.kind !== "say" || (last.get(st.turn) === st && (st.turn < turn || !going))) return false;
     const text = flat(st.text).replace(/…$/, "");
     return !replies.some((r) => r.at >= st.at && r.text.includes(text));
@@ -172,7 +174,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
   const from = (detail.older && s.messages[0]?.at) || "";
   const apps = s.mine === false || s.cloud || s.off || s.rt?.kind === "cloud" ? [] : steps.filter((st) => st.mcpApp && st.done && !st.error && st.done >= from);
   const ended = subs.filter((x) => settledAt(x) && settledAt(x) >= from);
-  // Its agent's pictures in its replies (msg-pics.ts).
+  // Its agent's files in its replies (msg-pics.ts).
   const said = foldPics(own, knownFiles(s));
   const convo = [
     ...said.map((m, i): Item => ({ at: m.at, agent: m.from !== "human", said: true, m, i })),

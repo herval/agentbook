@@ -144,7 +144,7 @@ export function SubFoot({ parent, x }: { parent: Thread; x: Sub }) {
 /* ---------- a thread of its own: its latest messages, its question, what it's on ---------- */
 
 const MSGS_SHOWN = 3;
-// How many it reads for those: the pictures its agent sent on their own show in the reply after them (msg-pics.ts), so
+// How many it reads for those: the files its agent sent on their own show in the reply after them (msg-pics.ts), so
 // up to twelve of those too, as many as a card has.
 const MSGS_READ = MSGS_SHOWN + 12;
 const MSGS_MOST = 200; // as many as q/thread gives at once

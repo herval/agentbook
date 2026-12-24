@@ -41,6 +41,15 @@ export const signingOf = (D: Device) => {
 // taken off on it): its gate says so, and takes nothing that can run something until it keeps its owner's. One whose
 // server is itself (agentbook up) takes commands unsigned, as does an agentbook-cli from before it said either way.
 export const needsKeys = (D: Device) => !signingOf(D) && relay.infoOf(D)?.machine?.gate?.server_here === false;
+// A machine that runs only what its person signs with their passkey, which nothing an agent sends is.
+export const signedOnly = (D: Device): boolean => !!signingOf(D) || linkedHere(D) || needsKeys(D);
+// Whether what an agent on it asks of its other threads there goes in: its own server is on it, and it takes that
+// server's commands unsigned. So a thread there can be on Admin (shared/admin.ts), turned on from any page of its
+// person's: one on another machine of theirs has them sign that, as any mode above Ask.
+export const runsItself = (D: Device): boolean => {
+  const g = relay.infoOf(D)?.machine?.gate;
+  return linkedHere(D) ? g?.server_here === true && !g.signed?.keys?.length : !signingOf(D) && !needsKeys(D);
+};
 // The passkeys that may sign for a person, for the page to offer (and only those).
 export const keysOf = (uid: string) => accounts.passkeys(uid).map((k) => k.id);
 // How long a browser's key its passkey signed may sign for D, in hours, when D takes one now:

@@ -48,7 +48,7 @@ const useNowOf = (id: string) => useApp((s) => nowOf(id, s));
 // step it's on, as its machine picks it (liveOf): a tool still running, or the last of its turn.
 export function stepNow(live: Live | null, got: Pick<Steps, "steps" | "turn"> | null): Live | null {
   if (!live || !got?.steps?.length) return live;
-  const turn = got.steps.filter((x) => x.turn === got.turn);
+  const turn = got.steps.filter((x) => x.turn === got.turn && !x.aside);
   const step = turn.findLast((x) => x.kind === "tool" && !x.done) || turn.at(-1);
   if (!step || (live.step ? (step.at || "") < (live.step.at || "") : live.turn_start && live.turn_start > (step.at || ""))) return live;
   return { ...live, step, steps: Math.max(live.steps || 0, got.steps.filter((x) => x.kind === "tool").length) };

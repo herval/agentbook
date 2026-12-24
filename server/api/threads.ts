@@ -4,6 +4,7 @@ import { privateBrowserThread } from "./browser.ts";
 import { prOfUrl, prUrl } from "../integrations/pulls.ts";
 import { expandMentions, mentionNote } from "../../plugin/shared/mentions.ts";
 import { conversationOf } from "../../plugin/shared/store.ts";
+import { ADMIN } from "../../plugin/shared/admin.ts";
 import { isMode, RUNTIMES, runtimeOfThread, threadCapsOf } from "../../plugin/shared/runtimes.ts";
 import { RUN_CODE_MAX } from "../../plugin/shared/protocol.ts";
 import { unaccepted } from "../../plugin/shared/full-access.ts";
@@ -15,9 +16,10 @@ import { fail, modelName, ok, readBody, route, str } from "../core/http.ts";
 import { noFullAccess } from "../core/guards.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
+import { placesOf, placeWords } from "../core/reach.ts";
 import { agentOfPost, deviceFor, isOwner, markAll, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
 import { postOr404, seesPost } from "../core/follows.ts";
-import { canStart, isSpokePage, readOf, signedOr428, steer } from "../core/commands.ts";
+import { canStart, isSpokePage, readOf, runsItself, signedOr428, steer } from "../core/commands.ts";
 import { connectors, mcp, news } from "../core/services.ts";
 import { aroundThread, threadDetail } from "./views.ts";
 import { prLooked, watchPrs } from "./prs.ts";
@@ -354,11 +356,16 @@ route("POST", "/api/sessions/:id/mode", async (req, res, { params }) => {
   const b = await readBody<{ mode?: string }>(req);
   const p = postOr404(req, res, params.id, "own");
   if (!p) return;
-  if (b.mode && !isMode(b.mode)) return fail(res, 400, "That isn't a mode.");
-  const shared = b.mode === "full" ? noFullAccess({ post: p.id }) : null;
+  const admin = b.mode === ADMIN;
+  if (b.mode && !admin && !isMode(b.mode)) return fail(res, 400, "That isn't a mode.");
+  const shared = b.mode === "full" || admin ? noFullAccess({ post: p.id }) : null;
   if (shared) return fail(res, 403, shared);
+  // Admin reaches the other threads on its machine, which one that takes only what its person signs lets nobody do.
+  if (admin && !runsItself(p.D)) return fail(res, 409, `${p.D.name} runs only what you sign with your passkey, so no thread there can be on Admin.`);
   if (p.s.cloud) return fail(res, 409, "It runs in the cloud. Pick its mode there.");
-  await steer(req, res, p.D, "post.mode", { post: p.local, mode: b.mode || null });
+  // Inside a group, a task, a page or a doc, for that one's threads; on the feed, for all of them (core/reach.ts).
+  const where = admin ? placeWords(placesOf(p)) : "";
+  await steer(req, res, p.D, "post.mode", { post: p.local, mode: b.mode || null, ...(where ? { where } : {}) });
 });
 // Take a thread over from Claude Desktop, its owner only: it ends there, and what they send next resumes it on its
 // machine, the way they pick.
@@ -541,6 +548,9 @@ route("POST", "/api/launches/:id/retry", async (req, res, { params }) => {
   if (relay.waiting(D).some((x) => x.kind === "post.start" && x.args.lid === lid)) return fail(res, 409, `It's on its way to ${D.name} again.`);
   if (!canStart(res, D, String(c.args.agent))) return;
   const { ok: _ok, again: _again, ...args } = c.args;
+  const page = args.page && args.page !== "new" ? String(args.page) : null;
+  const shared = args.admin ? noFullAccess({ group: args.group ? String(args.group) : null, page }) : null;
+  if (shared) return fail(res, 403, shared);
   await steer(req, res, D, "post.start", { ...args, ...(l ? { again: true } : {}) }, { wait: 60e3, sending: () => !l && relay.archiveStart(D, lid), done: (x) => ({ ...x, lid: relay.idOf(D, String(x.lid || lid)) }) });
 });
 // Your answer to a question on one of your posts: to its machine, which hands it to its agent. A question the

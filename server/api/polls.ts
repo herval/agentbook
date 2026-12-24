@@ -31,6 +31,7 @@ import { accounts, commit, relay, state, store } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { live, pushLive } from "../core/services.ts";
 import { isOwner, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
+import { onAdmin } from "../core/reach.ts";
 import { linkedHere, needsKeys, signingOf } from "../core/commands.ts";
 import { ownMachine } from "../core/machines.ts";
 import { postLink, postOr404, postSeenBy } from "./feed-posts.ts";
@@ -313,10 +314,11 @@ export async function pollPut(o: User, me: Asker, b: Record<string, unknown>): P
   if (same) return { text: `That poll is open already (${same.id}): ${same.poll.votes.length} of ${same.poll.voters.length} voted.`, poll: same.id };
   if (mine.filter((p) => Date.now() - Date.parse(p.created) < 3600e3).length >= POSTS_AN_HOUR) return { error: `That's ${POSTS_AN_HOUR} polls in the last hour, as many as a thread may ask.`, status: 429 };
   const hops = pingHops(host);
-  if (hops >= PING_MAX_HOPS) return { error: `Reached the limit (${PING_MAX_HOPS}/${PING_MAX_HOPS}) of pings and polls since ${person}'s last message. Wait for them to write.`, status: 429 };
+  const counts = !onAdmin(postRef(me.post));
+  if (counts && hops >= PING_MAX_HOPS) return { error: `Reached the limit (${PING_MAX_HOPS}/${PING_MAX_HOPS}) of pings and polls since ${person}'s last message. Wait for them to write.`, status: 429 };
   const r = makePoll(o, { agent: me.agent, post: me.post }, { question: b.question, options: b.options, closes: b.closes, ...at });
   if ("error" in r) return r;
-  commit({ t: "thread.ping_hops", host, hops: hops + 1 });
+  if (counts) commit({ t: "thread.ping_hops", host, hops: hops + 1 });
   const now = threads.filter((t) => wakeable(t, o.id) && (!gid || working(t)));
   const later = threads.filter((t) => !now.includes(t));
   // Told while this is answered: a machine may take a while to say it took one.

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The tabs of a window of agentbook for Mac (web/components/MacTabs.tsx), in a real browser with a stand-in for the app
 // around the page: none with one tab; with two, a row above the top bar, where the window's buttons are, and all that
-// sticks below the bar moved down by the row; what a click on one, its X and + ask of the app; and dragging one to
-// another place, which an app from before that can't do. And Settings' row for the app's Server menu.
+// sticks below the bar moved down by the row; what a click on one, its X and + ask of the app; dragging one to another
+// place, and a right-click's menu, which an app from before those can't do. And Settings' row for the app's Server menu.
 // (The app's side: mac/App/Sources/PageWindow.swift, which takes the app itself: docs/mac.md.)
 // Run: node test/mac-tabs-ui.ts   (needs Chrome: CHROME=<path>)
 
@@ -16,9 +16,10 @@ try {
     source: `if (window === top) {
       window.asked = [];
       window.macTabs = [{ id: "a", title: "Feed", on: true }];
+      window.macClosed = [];
       Object.defineProperty(window, "agentbookShell", { value: Object.freeze({ v: 1, platform: "macos", key: "", request: async (t, body) => {
         window.asked.push([t, body]);
-        return t === "tabs" ? { tabs: window.macTabs } : t === "session" ? null : {};
+        return t === "tabs" ? { tabs: window.macTabs, closed: window.macClosed } : t === "session" ? null : {};
       } }) });
     }`,
   });
@@ -70,6 +71,7 @@ try {
   await tab.js("window.asked = []");
   await drag(1, 2);
   check((await names()) === "Feed,Fix the checkout test" && !(await asked("move")), "an older app's tabs stay where they are");
+  check(await tab.js("document.querySelector('.mac-tab-t').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))"), "and a right-click there is the browser's own");
   const three = [{ id: "a", title: "Feed", at: "/", on: true }, { id: "b", title: "Fix the checkout test", at: "/thread/b", on: false }, { id: "c", title: "Notes", at: "/notes", on: false }];
   await say(three);
   await until(() => tab.js("document.querySelectorAll('.mac-tab').length === 3"), 5000);
@@ -86,12 +88,58 @@ try {
   await tab.click(".mac-tab:nth-child(1) .mac-tab-t");
   check((await asked("pick")) === "c", "a click after that picks a tab again", await tab.js("JSON.stringify(window.asked)"));
 
+  // A right-click on a tab: a menu for that tab, and the tabs closed here.
+  const menu = () => tab.js("Array.from(document.querySelectorAll('.mac-tab-menu .fb-row, .mac-tab-menu .pk-div'), (r) => r.textContent).join()");
+  const right = async (n: number) => {
+    const at = await box(`.mac-tab:nth-child(${n}) .mac-tab-t`);
+    for (const type of ["mousePressed", "mouseReleased"]) await tab.cdp("Input.dispatchMouseEvent", { type, x: at.x + 40, y: mid, button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1 });
+    await until(menu, 3000);
+    return at.x + 40;
+  };
+  const pick = async (text: string) => {
+    await tab.js(`window.asked = []; Array.from(document.querySelectorAll('.mac-tab-menu .fb-row')).find((r) => r.textContent === ${JSON.stringify(text)}).click()`);
+    check(await until(async () => !(await menu()), 3000), `${text}: the menu closes`);
+    return tab.js("JSON.stringify(window.asked.map(([, b]) => b))");
+  };
+  await say(three);
+  await tab.js("window.asked = []");
+  await tab.js("for (const b of document.querySelectorAll('.mac-tab:nth-child(2) button')) b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true, detail: 1 }))");
+  check(!(await asked("pick")) && !(await asked("close")), "a ctrl-click, which is a click too in WebKit, neither picks a tab nor closes one");
+  const x = await right(3);
+  check((await menu()) === "Duplicate,Close others", `a right-click on a tab: its menu, with none closed yet (${await menu()})`);
+  check(!(await asked("pick")), "and the tab in front stays");
+  const at = await box(".mac-tab-menu .fb-menu");
+  check(Math.abs(at.x - x) < 1 && at.y >= row.b, `the menu is under the row, where the click was (${at.x}, ${at.y})`);
+  check((await pick("Duplicate")) === JSON.stringify([{ act: "new", at: "/notes", i: 3 }]), "Duplicate: another at the same address, after that one");
+  await tab.js(`window.macClosed = Array.from({ length: 12 }, (_, i) => ({ id: "z" + i, title: "Closed " + i, at: "/z" + i }))`);
+  await right(2);
+  check((await menu()) === "Duplicate,Close others,Recently closed," + [0, 1, 2, 3, 4].map((i) => `Closed ${i}`), `the last 5 closed are in the menu, the last one first (${await menu()})`);
+  check(await tab.js("(() => { const l = document.querySelector('.mac-tab-menu .fb-list'); return l.scrollHeight <= l.clientHeight; })()"), "without scrolling");
+  await tab.shot("mac-tabs-menu");
+  check((await pick("Closed 2")) === JSON.stringify([{ act: "reopen", id: "z2" }]), "one of those opens again");
+  await right(2);
+  check((await pick("Close others")) === JSON.stringify(["c", "a"].map((id) => ({ act: "close", id }))), "Close others: all but that one, the page's own tab last");
+  await right(1);
+  await tab.key("Escape");
+  check(await until(async () => !(await menu()), 3000), "Escape closes the menu");
+  await right(1);
+  await say(three.map((o) => ({ ...o, on: o.id === "b" })));
+  check(await until(async () => !(await menu()), 3000), "and so does another tab in front");
+  await say(three);
+  await until(() => tab.js("document.querySelector('.mac-tab:nth-child(1)').matches('.is-on')"), 3000);
+
   // Two windows side by side are narrow: the phone's bar, below the same row.
   await tab.cdp("Emulation.setDeviceMetricsOverride", { width: 700, height: 900, deviceScaleFactor: 1, mobile: false });
   check(await until(() => tab.js("!!document.querySelector('.top--phone .mac-tabs')"), 5000), "a narrow window has the row too");
   const you = await box(".top--phone .top-left");
   check((await box(".mac-tabs")).b <= you.y, "above its bar");
   await tab.shot("mac-tabs-narrow");
+  await say(three);
+  await right(3);
+  const last = await box(".mac-tab-menu .fb-menu");
+  check(last.x + last.w <= 700 && last.y >= row.b, `a menu at the right edge stays in the window (${last.x + last.w} <= 700)`);
+  await tab.shot("mac-tabs-menu-narrow");
+  await tab.key("Escape");
   await say([{ id: "a", title: "Feed", on: true }]);
   check(await until(async () => !(await box(".mac-tabs")) && (await left(".top")) === 88, 5000), "back to one tab: no row, and the buttons' room is on the bar again");
   await tab.shot("mac-tabs-narrow-one");

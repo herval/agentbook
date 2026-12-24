@@ -10,6 +10,7 @@ import type { Device } from "../relay.ts";
 import type { Group, GroupFile, Question } from "../../plugin/shared/types.ts";
 import { accounts, blobs, commit, firstAdmin, log, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
+import { unasked } from "../../plugin/shared/admin.ts";
 import { noFullAccess } from "../core/guards.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
@@ -383,8 +384,8 @@ route("POST", "/api/groups/:id/threads", async (req, res, { params }) => {
   const theirs = !!p && b.remove && atLeast(groupMay(req.user, g), "own") && state.group_posts[p.id]?.group === g.id;
   if (!p || !(isOwner(req, p.D) || theirs)) return fail(res, 404, "No such thread of yours.");
   if (!b.remove && !groupOr404(req, res, g.id, "edit")) return;
-  const shared = !b.remove && p.s.mode === "full" ? noFullAccess({ group: g.id }) : null;
-  if (shared) return fail(res, 403, `${shared} Take it out of Full access first.`);
+  const shared = !b.remove && unasked(p.s) ? noFullAccess({ group: g.id }) : null;
+  if (shared) return fail(res, 403, `${shared} Pick another mode for ${whoOf(p.id)} first.`);
   if (b.remove) {
     if (state.group_posts[p.id]?.group === g.id) await groupPost(null, p, byYou(req));
   } else await groupPost(g.id, p, byYou(req));

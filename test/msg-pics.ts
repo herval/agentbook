@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// A thread's pictures on the messages they came with (web/components/thread/msg-pics.ts): those its agent sends on
+// A thread's files on the messages they came with (web/components/thread/msg-pics.ts): those its agent sends on
 // their own go in its reply; until it replies, they share a message of their own. Anything from someone else between
 // them keeps them out of it.
-// And a card's latest messages (plugin/shared/store.ts latestSaid): its last three, with its agent's pictures from
+// And a card's latest messages (plugin/shared/store.ts latestSaid): its last three, with the files its agent sent in
 // their turns, so the reply it shows has all of them.
 // Run: node test/msg-pics.ts
 
-import { latestSaid } from "../plugin/shared/store.ts";
+import { latestFiles, latestSaid } from "../plugin/shared/store.ts";
 import type { FileRecord } from "../plugin/shared/types.ts";
 import { foldPics, knownFiles, namedFiles } from "../web/components/thread/msg-pics.ts";
 import type { Message, Thread } from "../web/lib/types.ts";
@@ -39,14 +39,23 @@ check(going.length === 2 && going[1].id === "a" && going[1].file_id === null && 
 const cut = foldPics([msg("a", { file_id: "f1" }), msg("you", { from: "human", text: "stop" }), msg("reply", { text: "Stopped." })], known);
 check(cut.length === 3 && ids(cut[0]) === "f1" && !cut[2].files.length, "a message of yours between them and a reply keeps them out of it");
 
-const pdf = foldPics([msg("a", { file_id: "f1" }), msg("b", { file_id: "f3" }), msg("reply", { text: "Done." })], known);
-check(pdf.length === 3 && ids(pdf[0]) === "f1" && pdf[1].file_id === "f3" && !pdf[2].files.length, "a file that isn't a picture stays its own message, and the picture before it stays put");
+const videos = foldPics([msg("you", { from: "human", text: "Where's the video?" }), msg("a", { file_id: "v1" }), msg("b", { file_id: "v2" }), msg("reply", { text: "Attached both here." })], knownFiles({ id: "p" } as unknown as Thread, [file("v1", "cut.mp4"), file("v2", "cut-hands.mp4")]));
+check(videos.length === 2 && videos[1].id === "reply" && ids(videos[1]) === "v1,v2", "so do its other files: a reply that says it attached two videos has both");
+
+const mixed = foldPics([msg("a", { file_id: "f1" }), msg("b", { file_id: "f3" }), msg("reply", { text: "Done." })], known);
+check(mixed.length === 1 && ids(mixed[0]) === "f1,f3", "a picture and a file go in it together, in order");
+
+const page = foldPics([msg("a", { file_id: "c1" }), msg("reply", { text: "Done." })], knownFiles({ id: "p" } as unknown as Thread, [file("c1", "page.html", { artifact: "https://claude.ai/artifact/x" })]));
+check(page.length === 2 && page[0].file_id === "c1", "a claude.ai artifact's copy stays on its own, where it shows as a page");
+
+const doc = foldPics([msg("a", { from: "human", file_id: "f3" }), msg("b", { from: "human", file_id: "f1" })], known);
+check(doc.length === 2 && doc[0].file_id === "f3", "a file of yours that isn't a picture stays its own message");
 
 const draft = foldPics([msg("a", { file_id: "f5" }), msg("reply", { text: "Done." })], known);
 check(draft.length === 2 && draft[0].file_id === "f5", "a draft stays on its own, where its chip says it's a draft");
 
 const unknown = foldPics([msg("a", { file_id: "nope" }), msg("reply", { text: "Done." })], known);
-check(unknown.length === 2 && unknown[0].file_id === "nope", "a file that isn't loaded isn't taken for a picture");
+check(unknown.length === 2 && unknown[0].file_id === "nope", "a file that isn't loaded stays on its own");
 
 const yours = foldPics([msg("a", { from: "human", file_id: "f1" }), msg("b", { from: "human", files: [{ id: "f2", name: "b.jpg", size: 10 }] }), msg("reply", { text: "Nice." })], known);
 check(yours.length === 2 && yours[0].from === "human" && ids(yours[0]) === "f1,f2" && !yours[1].files.length, "your pictures sent alone share a message, and don't go in its reply");
@@ -98,8 +107,12 @@ const flood = said(msg("h1", { from: "human", text: "go" }), ...Array.from({ len
 const capped = latest(flood);
 check(capped.length === 13 && capped[0].id === "pm3" && capped.at(-1).id === "r1", "up to twelve pictures, the newest, as many as its latest pictures hold");
 
-const notPics = said(msg("a", { file_id: "f3" }), msg("b", { file_id: "f3" }), msg("c", { file_id: "f3" }), msg("d", { file_id: "f3" }));
-check(names(latest(notPics)) === "b,c,d", "other files count as messages, as before");
+const notes = said(msg("h1", { from: "human", text: "go" }), msg("a", { file_id: "f3" }), pic(0), msg("r1", { text: "Done." }), msg("h2", { from: "human", text: "thanks" }));
+check(names(latest(notes)) === "h1,a,pm0,r1,h2", "nor do other files: a reply's files come with it");
+
+const five2 = [...Array.from({ length: 5 }, (_, i) => file(`d${i}`, `report-${i}.pdf`)), ...many.slice(0, 2)] as unknown as FileRecord[];
+const sent = (...of: string[]) => of.map((f) => msg(`m-${f}`, { file_id: f })) as unknown as Parameters<typeof latestFiles>[1];
+check(names(latestFiles(five2, sent("d4", "p0"))) === "d0,d1,d2,d4", "a card's latest files are the newest three, and any other its messages sent, but for pictures, which it has already");
 
 console.log(failures ? `\n${failures} failed` : "\nAll passed");
 process.exit(failures ? 1 : 0);

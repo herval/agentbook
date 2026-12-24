@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // agentbook's channel in Hermes, in Chrome: the machine's Agents table has a Channel button beside Hermes, whose dialog
 // installs the plugin and says how the channel is; with it on, the composer sends Hermes's threads to the gateway unless
-// another place is picked or named, and what Hermes asks there can be allowed from then on. Another machine has a Hermes
-// too, on the page first, so this one's is "tower~hermes" there.
+// another place is picked or named, what Hermes asks there can be allowed from then on, files Hermes hands over show
+// in the reply that says so, and what its self-improvement review changed shows with Thinking on alone. Another machine has a Hermes too, on the page first, so this one's is "tower~hermes" there.
 // Run: node test/hermes-channel-ui.ts
 import fs from "node:fs";
 import path from "node:path";
 import { check, start, until } from "./harness-chrome.ts";
 import { hermesHome } from "./harness-hermes.ts";
+import { stateOf } from "./harness-state.ts";
 
 let H: ReturnType<typeof hermesHome>;
 const t = await start("hermes-channel", 7840, 25, (home) => {
@@ -52,19 +53,25 @@ try {
   // ---------- a thread in the gateway ----------
   const shop = await t.req("POST", "/api/workspaces", { cookie: t.cookie, body: { name: "Shop", folder: { machine: "tower", path: t.project } } });
   await tab.go("#/");
-  const pick = (id: string) => `document.querySelector('.launch-opts [data-pk$=":${id}"] button')`;
+  // The composer's own, not those under a thread's box: a gateway thread's has Admin.
+  const pick = (id: string) => `document.querySelector('[data-launch] [data-pk$=":${id}"] button')`;
   const row = (words: string) => `[...document.querySelectorAll('[role="menu"] [data-pk-value]')].find((x) => x.textContent.includes(${JSON.stringify(words)}))`;
   await until(() => tab.js(`!!${pick("agent")}`));
   await tab.js(`${pick("agent")}.click()`);
   check(await until(() => tab.js(`${row("Hermes")} ? (${row("Hermes")}.click(), true) : null`)), "Hermes can be picked for a thread");
-  const at = `document.querySelector('.launch-opts [data-pk$=":ws"]')?.textContent`;
-  const goes = (where: string) => until(() => tab.js(`${at} === ${JSON.stringify(where)} && !!${pick("mode")} === ${where !== "Hermes gateway"}`), 8000);
+  const at = `document.querySelector('[data-launch] [data-pk$=":ws"]')?.textContent`;
+  const goes = (where: string) => until(() => tab.js(`${at} === ${JSON.stringify(where)} && (${pick("mode")}?.innerText.trim() === "Mode") === ${where === "Hermes gateway"}`), 8000);
   const choose = async (kind: string, words: string) => {
     await until(() => tab.js(`${pick(kind)} ? (${pick(kind)}.click(), true) : null`));
     return until(() => tab.js(`${row(words)} ? (${row(words)}.click(), true) : null`));
   };
-  check(await goes("Hermes gateway"), "and goes to the gateway unless told otherwise, with no mode to set", String(await tab.js(at)));
+  check(await goes("Hermes gateway"), "and goes to the gateway unless told otherwise, with no mode of agentbook's", String(await tab.js(at)));
   await tab.shot("gateway-default");
+  await tab.js(`${pick("mode")}.click()`);
+  const startModes = await until(() => tab.js(`(() => { const r = [...document.querySelectorAll('[role="menu"] [data-pk-value]')].map((x) => x.textContent); return r.length ? r.join("|") : null; })()`));
+  check(/^Set in Hermes\|Admin/.test(String(startModes)) && String(startModes).split("|").length === 2 && !/never asks/.test(String(startModes)), "but Admin, beside what's set in Hermes", String(startModes));
+  await tab.shot("gateway-start-admin");
+  await tab.js(`document.querySelector('[role="menu"] [data-pk-value=""]')?.click()`);
   await tab.js(`${pick("ws")}.click()`);
   check(await until(() => tab.js(`!!${row("Hermes gateway")} && !!${row("Shop")}`)), "the workspaces are beside it");
   await tab.shot("gateway-menu");
@@ -97,8 +104,8 @@ try {
   await tab.js(`[...document.querySelectorAll('.compose button')].find((b) => /Start/.test(b.textContent + (b.getAttribute("aria-label") || ""))).click()`);
   const heard = await until(async () => H.lines("gateway.jsonl").find((x) => x.text?.startsWith("Delete the build folder")));
   check(heard, "Start thread goes to the gateway");
-  const id = await until(async () => (await t.req("GET", "/api/state", { cookie: t.cookie })).sessions?.find((s: { id: string }) => s.id.startsWith("gw_"))?.id);
-  await tab.go(`#/s/${id}`);
+  const id = await until(async () => (await stateOf((p) => t.req("GET", p, { cookie: t.cookie }))).sessions?.find((s: { title?: string }) => s.title?.startsWith("Delete the build folder"))?.id);
+  await tab.go(`#/threads/${id}`);
   check(await until(() => tab.js(`document.body.innerText.includes("rm -rf build")`)), "and what Hermes asks is on its thread", String(await tab.js("document.body.innerText.slice(0, 700)")));
   await tab.shot("gateway-asks");
   const card = `document.querySelector('.ask-acts')`;
@@ -110,13 +117,54 @@ try {
   await until(() => phone.js(`${button}.length === 1`));
   await phone.shot("channel-phone");
   check(await phone.js("document.documentElement.scrollWidth <= innerWidth"), "the table fits a phone");
-  await phone.go(`#/s/${id}`);
+  await phone.go(`#/threads/${id}`);
   await until(() => phone.js(`!!${card}`));
   await phone.js(`${card}.scrollIntoView({ block: "center" })`);
   await phone.shot("always-phone");
   check(await phone.js("document.documentElement.scrollWidth <= innerWidth"), "and so does the card that asks");
   await tab.js(`[...${card}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Always allow").click()`);
   check(await until(async () => H.lines("gateway.jsonl").some((x) => x.choice === "always")), "pressing it tells Hermes always");
+  // Its mode is Hermes's to set, so its Mode chip has Admin (shared/admin.ts) and nothing else of agentbook's.
+  const chip = `document.querySelector('[data-pk="thread:${id}:mode"] button')`;
+  await until(() => tab.js(`${chip} ? (${chip}.click(), true) : null`));
+  const modes = await until(() => tab.js(`(() => { const r = [...document.querySelectorAll('[role="menu"] [data-pk-value]')].map((x) => x.textContent); return r.length ? r.join("|") : null; })()`));
+  check(/^Set in Hermes\|Admin/.test(String(modes)) && String(modes).split("|").length === 2 && !/never asks/.test(String(modes)), "a gateway thread's Mode chip has Admin, beside what's set in Hermes", String(modes));
+  await tab.shot("gateway-admin");
+  await tab.js(`${row("Admin")}.click()`);
+  const isOn = async () => (await t.req("GET", `/api/sessions/${id}`, { cookie: t.cookie })).admin === true;
+  check(await until(isOn) && await until(() => tab.js(`${chip}?.textContent === "Admin"`)), "picked, the thread is on Admin", String(await tab.js(`${chip}?.textContent`)));
+  await tab.js(`${chip}.click()`);
+  await until(() => tab.js(`${row("Set in Hermes")} ? (${row("Set in Hermes")}.click(), true) : null`));
+  check(await until(async () => !(await isOn())) && await until(() => tab.js(`${chip}?.textContent === "Mode"`)), "and off it again", String(await tab.js(`${chip}?.textContent`)));
+
+  // ---------- files it hands over ----------
+  const write = async (text: string, reply: string) => {
+    await t.req("POST", `/api/sessions/${id}/messages`, { cookie: t.cookie, body: { text } });
+    return until(async () => (await t.req("GET", `/api/sessions/${id}`, { cookie: t.cookie })).messages?.some((m: { from: string; text: string }) => m.from === "agent" && m.text === reply));
+  };
+  check((await write("Attach the videos", "Attached both here.")) && (await write("Learn from that", "Done: Learn from that")), "Hermes hands over two videos, and goes on");
+  // Its reply's bubble: the files in it.
+  const inReply = `JSON.stringify([...([...document.querySelectorAll('.cmt-agent')].find((x) => x.textContent.includes("Attached both here."))?.querySelectorAll("a.file") || [])].map((x) => x.dataset.name))`;
+  const both = '["cut.mp4","cut-hands.mp4"]';
+  for (const [where, on, at] of [["its thread's page", tab, `#/threads/${id}?page=1`], ["a phone", phone, `#/threads/${id}?page=1`], ["its card on the feed", tab, "#/?sort=activity"]] as const) {
+    await on.go(at);
+    check(await until(async () => (await on.js(inReply)) === both), `on ${where}, the reply has both, though newer messages came after`, String(await on.js(`${inReply} + document.querySelector("#convo, .comments")?.innerText`)));
+    await on.shot(`files-${where.replace(/\W+/g, "-")}`);
+  }
+
+  // ---------- what its self-improvement review changed ----------
+  const note = `document.body.innerText.includes("Skill 'readme' patched")`;
+  const thinking = `document.querySelector("[data-thinking]")`;
+  check(!(await tab.js(note)), "its card on the feed says nothing of what Hermes learned");
+  await tab.go(`#/threads/${id}?page=1`);
+  const order = `[...document.querySelectorAll("#convo .cmt")].map((x) => x.textContent.includes("Done: Learn from that") ? "reply" : x.textContent.includes("Skill 'readme' patched") ? "note" : "").filter(Boolean).join()`;
+  check(await until(async () => (await tab.js(order)) === "reply,note"), "its thread's page does, under the reply, with Thinking on", String(await tab.js(order)));
+  await tab.shot("note-thinking-on");
+  await tab.js(`${thinking}.click()`);
+  check((await until(() => tab.js(`!(${note})`))) && (await tab.js(order)) === "reply", "and not with Thinking off", String(await tab.js(order)));
+  await tab.shot("note-thinking-off");
+  await tab.js(`${thinking}.click()`);
+  check(await until(() => tab.js(note)), "until Thinking is on again");
   gateway.kill();
   await tab.go("#/people/oscar/agents");
   await until(() => tab.js(`${button}.length === 1`));

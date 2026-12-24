@@ -4,6 +4,9 @@
 // asked of a machine, the boxes sending), and what the rest of the page does to its picks. Composer.tsx draws it.
 import { create } from "zustand";
 import { agentName, DEFAULT_KIND, hiddenAgent, kindCaps, machineInfo, repoName, seniority, startable, tildeOn } from "../../lib/agents.ts";
+import { ADMIN, takesAdmin } from "../../../plugin/shared/admin.ts";
+import type { AdminPlace } from "../../../plugin/shared/admin.ts";
+import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
 import { threadRoleOf } from "../../../plugin/shared/roles.ts";
 import type { Role } from "../../../plugin/shared/roles.ts";
@@ -38,8 +41,12 @@ interface ComposeUi {
   branchLists: Record<string, BranchList | false | null>;
   sending: Record<string, boolean>;
   gatewayAt: string;
+  // The boxes whose next thread starts on Admin, by their draft key: the agent that's picked for. It's for that one
+  // thread, so unlike the other modes it isn't kept as what the agent's next one starts with, nor by a reload.
+  adminAt: Record<string, string | null>;
 }
-export const useComposeUi = create<ComposeUi>(() => ({ cloudOpen: false, sheetOpen: null, branchLists: {}, sending: {}, gatewayAt: "" }));
+export const useComposeUi = create<ComposeUi>(() => ({ cloudOpen: false, sheetOpen: null, branchLists: {}, sending: {}, gatewayAt: "", adminAt: {} }));
+export const startAdmin = (draft: string, agent: string | null) => useComposeUi.setState((s) => ({ adminAt: { ...s.adminAt, [draft]: agent } }));
 // Where a composer is, when that names a folder of its own (a workspace's page or filter, a page): a thread goes there
 // unless you pick the agent's gateway, which `gatewayAt` keeps for that place and agent alone, until a reload. Null
 // where nothing does, and the agent's own pick decides (compose.ts's gatewayPick).
@@ -195,6 +202,11 @@ export const MODE_ROWS: Record<Mode, { text: string; note: string }> = {
   plan: { text: "Plan", note: "reads and plans, changes nothing" },
   full: { text: "Full", note: "never asks" },
 };
+// Admin (shared/admin.ts), the last of a thread's modes.
+export const ADMIN_ROW = { text: "Admin" };
+// Which threads it runs there: one in a group, on a task, a page or a doc, only those; on the feed, all of yours on its
+// machine.
+export const adminOver = (places: AdminPlace[] | null | undefined, machine: string) => (places?.length ? `runs the threads ${places.map((x) => `${x.kind === "group" ? "in" : "on"} ${x.name}`).join(" and ")}` : `runs all your threads on ${machine}`);
 export const modeName = (m: Mode) => MODE_ROWS[m]?.text || m;
 export function launchMode(agentId: string, modePick: Record<string, string>) {
   const a = agentOf(agentId);
@@ -204,6 +216,30 @@ export function launchMode(agentId: string, modePick: Record<string, string>) {
   const pick: Mode = modes.find((x) => x === modePick[agentId]) || def;
   const rows = modes.map((x) => ({ value: x, text: MODE_ROWS[x].text, note: x === def ? `default · ${MODE_ROWS[x].note}` : MODE_ROWS[x].note, on: x === pick }));
   return { pick, def, full: pick === "full", shown: MODE_ROWS[pick].text, rows };
+}
+
+// How much a new thread may do, with Admin after its agent's own modes: over the group, tasks or page it starts on
+// (`places`), as the menu and the chip say (`where`). An app's own gateway, whose approvals are the app's, has Admin
+// alone. `on`: picked for this one.
+export interface StartMode {
+  pick: Mode | typeof ADMIN | "";
+  def: Mode | "";
+  full: boolean;
+  shown: string;
+  where?: string;
+  title?: string;
+  rows: { value: string; text: string; note?: string; on: boolean }[];
+}
+export function startMode(agentId: string, mode: ReturnType<typeof launchMode>, places: AdminPlace[], on: boolean): StartMode | null {
+  const a = agentOf(agentId);
+  const machine = a.machine || data()?.machine || "";
+  if (!takesAdmin(a.kind) || a.repos || machineInfo(machine).no_admin) return mode;
+  const over = adminOver(places, machine);
+  const row = { value: ADMIN, ...ADMIN_ROW, note: mode ? `never asks, ${over}` : over, on };
+  const own = mode ? mode.rows.map((r) => (on ? { ...r, on: false } : r)) : [{ value: "", text: `Set in ${isRuntimeId(a.kind) ? RUNTIMES[a.kind].name : agentName(agentId)}`, on: !on }];
+  const rows = [...own, row];
+  if (!on) return mode ? { ...mode, rows } : { pick: "", def: "", full: false, shown: "Mode", rows };
+  return { pick: ADMIN, def: mode?.def || "", full: true, shown: ADMIN_ROW.text, where: places.length ? places.map((x) => `${x.kind === "group" ? "in" : "on"} ${x.name}`).join(" and ") : `on ${machine}`, title: `Admin: ${row.note}`, rows };
 }
 
 // Who a new thread starts shared with: its agent's people, or, once you've changed that here, who you picked, for this one

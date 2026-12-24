@@ -10,6 +10,8 @@ export interface PingRef {
   from_agent: string;
   hop: number;
   max_hops?: number;
+  // From a thread on Admin (../admin.ts), by its id on its machine, which both are on.
+  admin?: string;
 }
 // How many peer pings a thread or talk's agents have sent each other since its person last wrote there.
 export interface ThreadPings {

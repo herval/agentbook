@@ -5,6 +5,7 @@ import { expandMentions, groupsIn, mentionNote, tasksIn } from "../../plugin/sha
 import { routineDetail } from "../../plugin/shared/routines.ts";
 import { agentRoutineNote, myRoutineNote, threadKey } from "../../plugin/shared/routine-threads.ts";
 import type { AgentRoutine, AgentRoutineRun } from "../../plugin/shared/routine-threads.ts";
+import { ADMIN, takesAdmin } from "../../plugin/shared/admin.ts";
 import { capsOf, isMode } from "../../plugin/shared/runtimes.ts";
 import type { Mode } from "../../plugin/shared/runtimes.ts";
 import { commit, relay, state } from "../core/state.ts";
@@ -13,7 +14,8 @@ import { noFullAccess } from "../core/guards.ts";
 import type { Answer, ReadAnswer } from "../core/types.ts";
 import { agentRef, deviceFor, isOwner, postRef, viewerName } from "../core/refs.ts";
 import { seesPost } from "../core/follows.ts";
-import { canStart, readOf, steer } from "../core/commands.ts";
+import { canStart, readOf, runsItself, steer } from "../core/commands.ts";
+import { holdStart, placeWords, startsIn } from "../core/reach.ts";
 import { uploadsOf } from "./threads.ts";
 import { groupsNamed, tasksNamed, workspacesNamed } from "./workspaces.ts";
 import { agentsByMachine, agentsNamed, peopleNamed, presetsNamed, threadsNamed } from "./mentions.ts";
@@ -38,10 +40,15 @@ interface LaunchBody {
   machine?: string;
   model?: string;
   effort?: string;
+  // One of its agent's modes, or Admin (shared/admin.ts), over the group, task or page it starts in, or over the feed.
+  // `admin_in`: whether the page said it's in one of those, so one that's gone meanwhile doesn't make it the feed.
   mode?: string;
+  admin_in?: boolean;
   // In its app's own gateway (Hermes's, over agentbook's channel there), with no folder.
   gateway?: boolean;
   task?: string | { text?: string };
+  // The task it's for, by its id: the thread goes on it.
+  on_task?: string;
   on_my_routine?: string;
   on_routine?: string;
   group?: string;
@@ -115,10 +122,17 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   if (b.model && !model) return fail(res, 400, "That isn't a model name.");
   const effort = b.effort ? str(b.effort, 20).trim() : undefined;
   if (effort && !/^[a-z]+$/.test(effort)) return fail(res, 400, "That isn't an effort level.");
-  const mode = modeFor(b, D.store.state.agents[agent]);
+  const admin = b.mode === ADMIN;
+  const kind = D.store.state.agents[agent]?.kind;
+  if (admin && !takesAdmin(kind)) return fail(res, 400, `${D.store.state.agents[agent]?.name || agent} can't start on Admin: no agentbook tools there.`);
+  if (admin && !runsItself(D)) return fail(res, 409, `${D.name} runs only what you sign with your passkey, so no thread there can be on Admin.`);
+  // Admin comes with Full access, but in an app's own gateway, whose approvals are the app's.
+  const mode = modeFor(admin ? { mode: !b.gateway && capsOf(kind).modes.includes("full") ? "full" : "" } : b, D.store.state.agents[agent]);
   if (mode === false) return fail(res, 400, `${D.store.state.agents[agent]?.name || agent} can't start in that mode.`);
   // The tasks it names (@task:<id>): it goes on each, as one sent from it does, and its agent is told the first.
   const namedTasks = tasksIn(prompt, tasksNamed(req.user, prompt)).map((x) => x.task).filter((t) => atLeast(taskMay(req.user, t), "edit"));
+  const forTask = state.tasks[str(b.on_task, 80)];
+  const onTasks = forTask && !forTask.removed && !namedTasks.includes(forTask) && atLeast(taskMay(req.user, forTask), "edit") ? [forTask, ...namedTasks] : namedTasks;
   const task = str(typeof b.task === "object" ? b.task?.text : b.task, 500).trim() || namedTasks[0]?.text || undefined;
   // One of agentbook's routines it's on, from its page (routine-threads.ts, below): one of a page's goes as a thread for
   // its page, which it can change, being its person's.
@@ -138,8 +152,10 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   const group = b.group ? state.groups[str(b.group, 80)] : groupsIn(prompt, groupsNamed(req, prompt)).map((x) => x.group).find((x) => atLeast(groupMay(req.user, x), "edit")) || null;
   if (b.group && (!inGroup(req, group) || group.archived)) return fail(res, 404, "No such group.");
   if (b.group && !groupOr404(req, res, group!.id, "edit")) return;
-  const shared = mode === "full" && group ? noFullAccess({ group: group.id }) : null;
+  const shared = admin ? noFullAccess({ group: group?.id, page: page === "new" ? null : page }) : mode === "full" && group ? noFullAccess({ group: group.id }) : null;
   if (shared) return fail(res, 403, shared);
+  const places = admin ? startsIn({ group: group?.id, page, tasks: onTasks }) : [];
+  if (admin && b.admin_in && !places.length) return fail(res, 409, "Couldn't start on Admin: the group, task or page is gone, or you can't edit there.");
   // A thread on a routine, from its page (routine-threads.ts): one of this agent's own (`on_routine`, its job), or one
   // of agentbook's (`on_my_routine`). Its agent is told which, how it stands and how it changes it, and the routine's
   // page lists the thread.
@@ -165,6 +181,7 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   if (model) args.model = model;
   if (effort) args.effort = effort;
   if (mode) args.mode = mode;
+  if (admin) Object.assign(args, { admin: true, ...(places.length ? { where: placeWords(places) } : {}) });
   if (b.gateway === true) args.gateway = true;
   if (task) args.task = task;
   if (page) args.page = page;
@@ -185,15 +202,25 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   // routine it's on.
   const after = (r) => {
     if (onRoutine && r.lid) commit({ t: "routine.thread", key: onRoutine.key, lid: r.lid, agent: relay.idOf(D, agent), user: req.user.id });
-    for (const t of namedTasks) if (r.lid && !(t.sent || []).some((e) => e.launch === r.lid)) commit({ t: "task.send", tid: t.id, launch: r.lid, agent: relay.idOf(D, agent), user: req.user.id });
-    if (namedTasks.length) flagsSoon(req.user.id);
+    for (const t of onTasks) if (r.lid && !(t.sent || []).some((e) => e.launch === r.lid)) commit({ t: "task.send", tid: t.id, launch: r.lid, agent: relay.idOf(D, agent), user: req.user.id });
+    if (onTasks.length) flagsSoon(req.user.id);
     if (r.lid) noteRefs(named.notes, { launch: r.lid });
   };
   // On the page it's for, and what its routine keeps, to change them (the rest of what it's started for: steer).
   if (page && page !== "new") putOn(req, "page", page, relay.idOf(D, agent), { needs: "edit" });
   if (myRoutine) routineOn(req, myRoutine, relay.idOf(D, agent), { needs: "edit" });
-  const sending = shareWith ? (a: Record<string, unknown>) => commit({ t: "launch.people", lid: relay.idOf(D, String(a.lid || lid)), people: shareWith, by: viewerName(req) }) : null;
-  await steer(req, res, D, "post.start", args, { wait: 60e3, done: (r) => ({ ...r, lid: relay.idOf(D, r.lid || lid) }), after, sending });
+  // One on Admin is held to its tasks from its first turn, which can come before they have it (`after`).
+  let started: (() => void) | null = null;
+  const sending = (a: Record<string, unknown>) => {
+    const id = relay.idOf(D, String(a.lid || lid));
+    if (shareWith) commit({ t: "launch.people", lid: id, people: shareWith, by: viewerName(req) });
+    if (admin) started = holdStart(id, onTasks);
+  };
+  try {
+    await steer(req, res, D, "post.start", args, { wait: 60e3, done: (r) => ({ ...r, lid: relay.idOf(D, r.lid || lid) }), after, sending });
+  } finally {
+    (started as (() => void) | null)?.();
+  }
 });
 
 // The mode a thread starts in (runtimes.ts's Mode): undefined for none picked (its agent's own default), false for one
