@@ -175,7 +175,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
   const finder = useAppFinder(s.id, calls.filter((st) => st.mcpAppCandidate));
   const ended = subs.filter((x) => settledAt(x) && settledAt(x) >= from);
   // Its agent's pictures in its replies (msg-pics.ts).
-  const said = foldPics(own, knownFiles(s, s.files));
+  const said = foldPics(own, knownFiles(s));
   const convo = [
     ...said.map((m, i): Item => ({ at: m.at, agent: m.from !== "human", said: true, m, i })),
     ...(thinking ? workNotes : []).map((st): Item => ({ at: st.at, agent: true, say: st })),
