@@ -18,6 +18,7 @@ export const shape = <const S extends Schema>({ part, said, ...t }: ShapeTool<S>
     async run(args, { call, who }) {
       if (who.sub) return text(parentsOnly("the reply that ends a turn, where this shows,"));
       const r = await call("POST", "/shape", part(args));
+      if (r?.held) return text([r.held, ...(r.notes || [])].join(" "));
       if (r?.notes?.length) return text(`It shows on the reply that ends your turn. ${r.notes.join(" ")}`);
       return text(typeof said === "function" ? said(args) : said);
     },

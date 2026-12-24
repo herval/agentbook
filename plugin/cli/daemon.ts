@@ -94,6 +94,7 @@ import { ATTACHABLE, cleanData, noteLines } from "../shared/widgets.ts";
 import { LIMITS as SHAPE_LIMITS, localPictures, shapeOf, withDraft } from "../shared/shapes.ts";
 import { reachOf } from "./reach.ts";
 import { createWork, WORK_OPS } from "./work.ts";
+import { HELD_SAYS, createHeldVerdicts } from "./held-verdicts.ts";
 import { createHistory, outOf } from "./history.ts";
 import { createHold, IDLE_MIN } from "./hold.ts";
 import { onSprite, whereHere } from "../shared/where.ts";
@@ -229,8 +230,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = o && "post" in o ? o.post : null;
     if (post && keptOff.has(post) && !state.sessions[post]) return;
     if (isOff(post) && o.t !== "session.off") return;
-    return store.commit(op);
+    const logged = store.commit(op);
+    heldVerdicts.after(o);
+    return logged;
   };
+  const heldVerdicts = createHeldVerdicts({ state, commit });
   const configOfAgent = (id: string): AgentConfig | undefined => {
     const a = state.agents[id];
     return a?.config_dir && AGENT_CONFIGS[a.kind] && !isDefaultAgentConfig(a.kind as RuntimeId, a.config_dir) ? { id: a.id, name: a.name, kind: a.kind as RuntimeId, configDir: a.config_dir } : undefined;
@@ -2361,12 +2365,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (!a.error && a.id) h.to = a.id;
     }
     if (r.shape.drafts) r.shape.drafts = withDraft(state.sessions[post]?.shape?.drafts, r.shape.drafts[0]);
-    commit({ t: "session.shape", post, shape: r.shape });
+    // One that says it needs you, with nothing to answer yet, waits for that (held-verdicts.ts).
+    const { shape, held } = heldVerdicts.take(post, r.shape);
+    if (Object.keys(shape).length) commit({ t: "session.shape", post, shape });
     // Its pictures on this machine (a compare's screenshots, a card's mockup) go up for the server to keep, as a
     // reply's `![](/tmp/shot.png)` does.
     const s = state.sessions[post];
     if (s) for (const url of new Set(localPictures(r.shape))) sendPicture(post, url, readLocalPicture(s, url));
-    ok(res, r.notes?.length ? { ok: true, notes: r.notes } : { ok: true });
+    ok(res, { ok: true, ...(held ? { held: HELD_SAYS } : {}), ...(r.notes?.length ? { notes: r.notes } : {}) });
   });
 
   route("POST", "/api/procs/:proc/questions", async (req, res, { params }) => {
@@ -2424,6 +2430,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const text = str(b.text, 4000).trim();
     if (!text) return fail(res, 400, "text is required");
     const r = await ask("POST", "/todos", { ...agentMe(post), text, note: b.note ? str(b.note, 4000) : undefined, answers: Array.isArray(b.answers) ? b.answers.slice(0, 4) : undefined, new: b.new, later: b.later === true });
+    if (r.thread && Array.isArray(b.answers) && b.answers.length) heldVerdicts.todo(post);
     r.error ? fail(res, r.status === 409 ? 409 : 502, r.error) : ok(res, r);
   });
   // The person's Tasks as an agent reads them (ab_tasks), from the server. The agent ticks off what's done, and
