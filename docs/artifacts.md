@@ -155,7 +155,7 @@ Its rows have versions too. A minute after the last change to them (ten minutes 
 - **A doc** has its tabs, files, formulas, diagrams and figures. The notes to agents about it aren't in it.
 - What needs agentbook isn't there: adding files, asking an agent, or a fresh answer from a connector.
 
-Most are under 1 MB before their own pictures. A doc or a dashboard with a Mermaid diagram is 3 to 7 MB, since what draws the diagram goes in the file. An agent can get one too: `/api/pages/<id>/download?as=html`, or `/api/notes/<id>/download?as=html` for a doc.
+Most are under 1 MB before their own pictures. A doc or a dashboard with a Mermaid diagram is 3 to 7 MB, since what draws the diagram goes in the file.
 
 ## Open Relics
 
