@@ -10,6 +10,7 @@ import { agoText, cap, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { go, passkeysHref, personHref, useRoute } from "../../lib/route.ts";
 import { makePasskey, passkeysOff, sessionEnd, untilText } from "../../lib/passkeys.ts";
+import { namesText } from "../../lib/passkey-ask.ts";
 import { signOut } from "../../lib/session.ts";
 import { getApp, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -29,7 +30,8 @@ import { day } from "../agents/words.ts";
 import { copyText, useSessionKey } from "./signing.ts";
 import { BrowsersBox } from "./Browsers.tsx";
 import { ConnectedAppsBox } from "./ConnectedApps.tsx";
-import { PhonesBox, ShellBox } from "./Phones.tsx";
+import { PhonesBox, ShellBox, signOutElsewhere } from "./Phones.tsx";
+import type { Phones } from "./Phones.tsx";
 import { PostKeysBox } from "./PostKeys.tsx";
 import { SetAct, SetCard, SetDialog, SetRow, SetRows, SetSwitch } from "./SetRows.tsx";
 import { inBrowser, shell, thisDevice } from "../../lib/shell.ts";
@@ -49,7 +51,8 @@ export function Field({ name, label, type = "text", ref, ...rest }: { name: stri
   );
 }
 // A button that asks once more before it does what it does: the first press says what it'll do ("Remove it?").
-export function SureButton({ ask, className = "btn btn--sm", title, disabled = false, run, children }: { ask: string; className?: string; title?: string; disabled?: boolean; run: () => unknown; children: ReactNode }) {
+// `label`: what it does, said in full where its own word alone doesn't ("Sign out everywhere else").
+export function SureButton({ ask, className = "btn btn--sm", title, label, disabled = false, run, children }: { ask: string; className?: string; title?: string; label?: string; disabled?: boolean; run: () => unknown; children: ReactNode }) {
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
@@ -57,6 +60,7 @@ export function SureButton({ ask, className = "btn btn--sm", title, disabled = f
       className={className}
       type="button"
       title={title}
+      aria-label={sure ? undefined : label}
       disabled={busy || disabled}
       onClick={async () => {
         if (!sure) return setSure(true);
@@ -415,12 +419,15 @@ function UpdatesBox() {
   );
 }
 
-// Signing out of this browser (and forgetting its passkey key), or of every other one.
-function SignOutBox() {
+// Signing out of this browser (and forgetting its passkey key), or everywhere else, which removes the phones and Macs
+// with agentbook's app: a second press says yes to that.
+function SignOutBox({ phones, reload }: { phones: Phones; reload: () => unknown }) {
+  const others = (phones.data?.phones || []).filter((p) => !p.here).map((p) => p.name);
   const elsewhere = async () => {
-    const r = await post("/api/me/signout-everywhere", {});
-    if (r.ok) toast("Signed out everywhere else.");
+    await signOutElsewhere();
+    await Promise.all([phones.reload(), reload()]);
   };
+  const label = "Sign out everywhere else";
   const out = (run: () => Promise<void>, label: string) => (
     <button className="btn btn--sm" type="button" aria-label={label} onClick={() => void run()}>
       Sign out
@@ -430,7 +437,19 @@ function SignOutBox() {
     <SetCard id="signout" title="Signing out">
       <SetRows>
         <SetRow name={cap(thisDevice())} end={out(signOut, `Sign out of ${thisDevice()}`)} />
-        <SetRow name="Everywhere else" end={out(elsewhere, "Sign out everywhere else")} />
+        <SetRow
+          name="Everywhere else"
+          note={others.length ? `Also removes ${namesText(others)}.` : null}
+          end={
+            others.length ? (
+              <SureButton ask={`${label}?`} label={label} run={elsewhere}>
+                Sign out
+              </SureButton>
+            ) : (
+              out(elsewhere, label)
+            )
+          }
+        />
       </SetRows>
     </SetCard>
   );
@@ -531,6 +550,7 @@ export function SettingsNav({ username, sub, keys, apps }: { username: string; s
 
 export function SettingsCards({ keys, apps, reload }: { keys: Passkeys | null; apps: Loaded<ConnectedApps>; reload: () => unknown }) {
   const sub = useRoute().sub;
+  const phones: Phones = useLoad("/api/phones");
   // A direct link to a card and jumps back to another Settings card scroll after the cards have rendered.
   useEffect(() => {
     const k = useSetNav.getState().jump || (LINKED.includes(sub) ? sub : null);
@@ -550,7 +570,7 @@ export function SettingsCards({ keys, apps, reload }: { keys: Passkeys | null; a
         <ThemeBox />
       </div>
       <div>
-        <PhonesBox reload={reload} />
+        <PhonesBox phones={phones} reload={reload} />
       </div>
       <div>
         <BrowsersBox />
@@ -568,7 +588,7 @@ export function SettingsCards({ keys, apps, reload }: { keys: Passkeys | null; a
         <UpdatesBox />
       </div>
       <div>
-        <SignOutBox />
+        <SignOutBox phones={phones} reload={reload} />
       </div>
       <div>
         <DeleteBox />

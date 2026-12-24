@@ -4,7 +4,8 @@
 // laptop that takes only signed commands takes once your browser's passkey signs it in; and it signs the phone in again.
 // Its notifications: what an agent asks goes to it sealed, once, through what stands for agentbook-relay, with the
 // buttons that answer it; a 12-hour key its key signed answers from the lock screen; and what you saw to is taken back.
-// Removed, it's signed out and hears nothing more.
+// Removed, it's signed out and hears nothing more; and signing out everywhere else removes every phone, their keys with
+// one signature.
 // Run: node test/phones.ts
 
 import { spawn, spawnSync } from "node:child_process";
@@ -518,15 +519,14 @@ try {
   const itself = await signed(inHand, `/api/passkeys/${encodeURIComponent(third.record.id)}/remove`, {}, (e) => signPayload(third, e, site));
   check(itself.final.removed === true && itself.final.sent?.includes("laptop") && (await inHand.get("/api/phones")).status === 401 && (await browser.get("/api/phones")).phones.length === 1, `removed from its own app, it's off the laptop too, and signed out (${itself.final.error || JSON.stringify(itself.final)})`);
 
-  // Signed out everywhere else: the phone stays on the list, and hears nothing until it signs in again.
+  // Signed out in its own app: the phone stays on the list, and hears nothing until it signs in again.
   answer = 200;
   check((await app.post("/api/phones/push", where)).notifies === true, "a phone that takes notifications again");
   const cleared2 = () => notes().filter((p) => p.note.kind === "clear");
   const had = cleared2().length;
-  await browser.post("/api/me/signout-everywhere");
-  check((await chrome.send("home")).status === 401 && !(await browser.get("/api/browsers")).browsers?.length, "signing out everywhere else removes all Chrome profiles");
+  await app.post("/api/auth/logout");
   const [out] = (await browser.get("/api/phones")).phones;
-  check(out?.id === id && !out.seen && !out.notifies && (await app.get("/api/phones")).status === 401, `signs the phone out, which stays on the list and takes no more notifications (${JSON.stringify(out)})`);
+  check(out?.id === id && !out.seen && !out.notifies && (await app.get("/api/phones")).status === 401, `signed out in its own app, the phone stays on the list and takes no more notifications (${JSON.stringify(out)})`);
   check(await until(() => cleared2().length > had && cleared2().at(-1)?.note.badge === 0, 2000), `what was up on it is taken back (${JSON.stringify(cleared2().at(-1)?.note)})`);
   await sleep(3200);
   await ask({ title: "Signed out?", kind: "approve" });
@@ -538,13 +538,37 @@ try {
   await ask({ title: "Signed in?", kind: "approve" });
   check(await until(askedAt("Signed in?"), 4000), `once it signs in again, it does (${fresh.error || "ok"})`);
   check(!askedAt("Signed out?")(), "and what was asked meanwhile isn't news");
-  await app.post("/api/auth/logout");
-  check((await browser.get("/api/phones")).phones[0]?.notifies === false, "signing out in its own app stops them too");
 
   const off = await browser.post(`/api/phones/${id}/remove`);
   check(off.key === key.record.id && (await app.get("/api/phones")).status === 401 && (await signin(key)).status === 410, "removed, it's signed out, and its key signs it in no more");
   const gone = await signed(browser, `/api/passkeys/${encodeURIComponent(key.record.id)}/remove`, {}, (e) => signPayload(mine, e, site));
   check(gone.final.status === 200, `and its key comes off the laptop as any passkey does (${gone.final.error || "ok"})`);
+
+  // ---------- signed out everywhere else ----------
+  const onLaptop = async () => ((await browser.get("/api/machines/laptop")).gate.signed.keys as Json[]).map((k) => k.name).join();
+  const before3 = await onLaptop();
+  const [fourth, fifth, sixth] = [4, 5, 6].map((n) => makePasskey(-7, `phone ${n}`));
+  const lost = await addPhone(fourth);
+  const lostToo = await addPhone(fifth);
+  check((await onLaptop()) === `${before3},agentbook on iPhone,agentbook on iPhone 2` && (await lost.post("/api/phones/push", where)).notifies === true, "two more phones, their keys on the laptop");
+  const swept = await browser.post("/api/me/signout-everywhere");
+  check((await chrome.send("home")).status === 401 && !(await browser.get("/api/browsers")).browsers?.length, "signing out everywhere else removes all Chrome profiles");
+  check(swept.phones?.map((p: Json) => p.name).join() === "iPhone,iPhone 2" && !(await browser.get("/api/phones")).phones.length && (await lost.get("/api/phones")).status === 401 && (await lostToo.get("/api/phones")).status === 401, `and all phones (${JSON.stringify(swept.phones?.map((p: Json) => p.name))})`);
+  check((await signin(fourth)).status === 410 && (await signin(fifth)).status === 410, "whose keys sign them in no more");
+  const ids = swept.phones.map((p: Json) => p.key);
+  const theirOwn = await signed(browser, "/api/passkeys/remove", { ids }, (e) => signPayload(makePasskey(), e, site));
+  check(theirOwn.final.status === 409 && (await onLaptop()) !== before3, `their keys come off only signed with a passkey of yours (${theirOwn.final.error})`);
+  const both = await signed(browser, "/api/passkeys/remove", { ids }, (e) => signPayload(mine, e, site));
+  check(both.first.sign?.remove?.join() === [fourth, fifth].map((k) => k.record.id).join() && both.final.removed === true && both.final.sent?.join() === "laptop" && (await onLaptop()) === before3, `one signature takes them all off, on the laptop too (${both.final.error || JSON.stringify(both.final)})`);
+  check((await browser.get("/api/passkeys")).passkeys.map((k: Json) => k.name).join() === before3, "and off the page's list, which keeps the others");
+  // From a phone's app: that phone stays, and its own key takes the others' off.
+  const here = await addPhone(fourth);
+  const there = await addPhone(sixth);
+  const fromPhone = await here.post("/api/me/signout-everywhere");
+  const [stays, ...more] = (await here.get("/api/phones")).phones;
+  check(fromPhone.phones?.length === 1 && stays?.here && !more.length && (await there.get("/api/phones")).status === 401 && (await browser.get("/api/phones")).status === 401, "from a phone's app, that phone stays signed in, and all else is out");
+  const itsOwn = await signed(here, "/api/passkeys/remove", { ids: [sixth.record.id] }, (e) => signPayload(fourth, e, site));
+  check(itsOwn.final.removed === true, `and its key takes the others' off (${itsOwn.final.error || "ok"})`);
 } catch (e) {
   check(false, `test crashed: ${e.stack || e}`);
 } finally {

@@ -72,7 +72,7 @@ node test/design-systems.ts # Design systems: the tokens, one of Claude's, follo
 node test/alone-ui.ts   # an artifact as one HTML file: each type's, opened from a disk in a real browser with no network
 node test/relics.ts   # Open Relics packages: each type in from the standard's examples (test/relics/) and out again with nothing lost, and what an agent makes of one; relics-ui.ts (Import and Download, in a real browser)
 node test/onboarding-ui.ts # the setup wizard someone new gets (theme, agents, history, mode), and the card a machine added later gets, in a real browser
-node test/phone-app-ui.ts # the page in agentbook's app, in a real browser with a stand-in for a phone: signing in by itself, signing out for good, and removing the phone in your hand
+node test/phone-app-ui.ts # the page in agentbook's app, in a real browser with a stand-in for a phone: signing in by itself, signing out for good, removing the phone in your hand, and signing out everywhere else in a browser, which removes it
 node test/mac-tabs-ui.ts # the tabs of agentbook for Mac's window, above the page's top bar, in a real browser with a stand-in for the app
 node test/modes-ui.ts # the app's mode: the row that picks it, a group's and an agent's page in each, threads beside other screens, and a phone's cards, in a real browser
 node test/workbench-ui.ts # the Workbench's tabs: a new thread's, a file's and a subthread's, what's read while each shows, and its panel's edge, in a real browser
@@ -99,7 +99,7 @@ node test/github.ts    # GitHub as a connector: each person's pull requests read
 node test/connected-apps.ts # Claude and ChatGPT connected over OAuth, with stand-ins: the address, your passkey, tokens, taking one off; app-server.ts (the program they call, alone); connected-apps-ui.ts (Settings and the page a sign-in goes to, in a real browser)
 node test/mcp-connectors.ts # MCP servers on Connectors, with stand-ins for the companies: each way of signing in, ab_mcp's list and calls, Ask first, a sign-in renewed or ended, the log, and that no key is kept as it is; mcp-client.ts (the client, both versions of MCP); mcp-hubs.ts (between your hubs, and on a spoke); mcp-servers-ui.ts (Add, a server's panel, a thread that asks, in a real browser)
 node test/passkey-list.ts # who can change your list of passkeys: not someone with your sign-in alone; every one of them lost
-node test/phones.ts    # a phone with the app: pairing, its key on a machine, signing in again, sealed notifications and what each opens, signing out everywhere else, removing it
+node test/phones.ts    # a phone with the app: pairing, its key on a machine, signing in again, sealed notifications and what each opens, removing it, and signing out everywhere else, which removes them all with one signature
 node test/github-app.ts # signing in with GitHub: making the app, the Device Flow, renewing a sign-in, nothing of the app's secrets kept
 ```
 

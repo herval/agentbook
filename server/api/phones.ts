@@ -194,17 +194,27 @@ route("GET", "/api/phones", (req, res) => {
   const prints = new Map(accounts.passkeys(req.user.id, true).map((k) => [k.id, fingerprint(k.spki)]));
   ok(res, { phones: phones.of(req.user.id).map((p) => ({ id: p.id, name: p.name, platform: p.platform, key: p.key, created: p.created, seen: p.seen, notifies: !!p.push, fingerprint: prints.get(p.key) || null, ...(p.id === here ? { here: true } : {}) })) });
 });
-// Off: signed out, and nothing more goes to it, at once. Its key comes off your machines as any passkey does, signed by
-// another (the page goes on with /api/passkeys/:id/remove).
-route("POST", "/api/phones/:id/remove", (req, res, { params }) => {
-  const p = phones.get(req.user.id, params.id);
-  if (!p) return fail(res, 404, "No such phone of yours.");
-  accounts.endSessionHashed(p.session);
-  phones.remove(p.id);
+// Phones of theirs off, at once: signed out, what's up on them taken back, and nothing more goes to them. -> each, with
+// its key while that's on the list: it comes off there, and your machines, as any passkey does, signed by another
+// (./passkeys.ts).
+export function dropPhones(uid: string, which: (p: PhoneRow) => boolean): { name: string; key: string | null }[] {
+  const gone = phones.of(uid).filter(which);
+  phonePush.quiet(uid, which);
+  for (const p of gone) {
+    accounts.endSessionHashed(p.session);
+    phones.remove(p.id);
+    log(`phone: ${p.name} removed`);
+  }
   live.check();
   terminals.check();
-  log(`phone: ${p.name} removed`);
-  ok(res, { key: accounts.passkeys(req.user.id, true).some((k) => k.id === p.key) ? p.key : null });
+  const listed = new Set(accounts.passkeys(uid, true).map((k) => k.id));
+  return gone.map((p) => ({ name: p.name, key: listed.has(p.key) ? p.key : null }));
+}
+// One of them (the page goes on with /api/passkeys/:id/remove).
+route("POST", "/api/phones/:id/remove", (req, res, { params }) => {
+  const [p] = dropPhones(req.user.id, (x) => x.id === params.id);
+  if (!p) return fail(res, 404, "No such phone of yours.");
+  ok(res, { key: p.key });
 });
 // What waits on you, for the Mac app's menu: what your phones are told of, newest first, with the turns that ended on you
 // in the last day.

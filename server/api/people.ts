@@ -23,7 +23,7 @@ import { connectors, dashboards, images, live, mcp, phonePush, pushLive, search,
 import { viewForReq } from "./views.ts";
 import { logRefused, said } from "./cli.ts";
 import { PAGE_OK, pinFor } from "./passkeys.ts";
-import { phoneOf } from "./phones.ts";
+import { dropPhones, phoneOf } from "./phones.ts";
 import { devicesOf } from "./machines.ts";
 import { machineOfDevice } from "../core/machines.ts";
 import { terminals } from "./terminals.ts";
@@ -182,13 +182,16 @@ route("POST", "/api/me/presets", async (req, res) => {
   else return fail(res, 400, "Say which preset to save, remove, rename or mark used.");
   ok(res, { presets: presetsOf(req.user.id), ...(saved ? { saved } : {}) });
 });
+// Everywhere but here: other browsers, Chrome's profiles, and the phones and Macs with agentbook's app. Those are
+// removed, as each would sign in again by itself, with its key. -> them, with the keys the page goes on to take off,
+// signed (POST /api/passkeys/remove).
 route("POST", "/api/me/signout-everywhere", (req, res) => {
   const here = phoneOf(req)?.id;
-  phonePush.quiet(req.user.id, (p) => p.id !== here);
+  const phones = dropPhones(req.user.id, (p) => p.id !== here);
   accounts.endAllSessions(req.user.id, cookieToken(req));
   disconnectBrowsers(req.user.id);
   terminals.check();
-  ok(res);
+  ok(res, { phones });
 });
 
 // Everyone here, each saying whether they're the request's person's contact (who can be put on something of theirs).

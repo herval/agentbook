@@ -135,12 +135,12 @@ route("POST", "/api/passkeys/:id/rename", async (req, res, { params }) => {
 });
 // A request is complete for a machine once its gate reports the requested fingerprint change.
 type ChangeResult = { sent: string[]; pending: { machine: string; reason: string }[] };
-async function deliver(machines: Device[], fp: string, adding: boolean, command: (d: Device) => Promise<Answer>): Promise<ChangeResult> {
+async function deliver(machines: Device[], fps: string[], adding: boolean, command: (d: Device) => Promise<Answer>): Promise<ChangeResult> {
   const results = await Promise.all(machines.map(async d => {
     const answer = await command(d).catch((): Answer => ({ error: "Could not reach this machine." }));
     if (answer?.error) return { machine: d.name, reason: answer.error };
     if (answer?.queued) return { machine: d.name, reason: "Queued. Refresh when the machine is back online." };
-    if (trustedKeys(d).includes(fp) !== adding) return { machine: d.name, reason: "Waiting for the machine to confirm. Refresh to check." };
+    if (fps.some(fp => trustedKeys(d).includes(fp) !== adding)) return { machine: d.name, reason: "Waiting for the machine to confirm. Refresh to check." };
     return { machine: d.name, reason: "" };
   }));
   return { sent: results.filter(r => !r.reason).map(r => r.machine), pending: results.filter(r => r.reason) };
@@ -162,10 +162,10 @@ export function signedHere(req: Req, res: Res, b: SignedBody, change: { add?: Pa
   return why ? no(403, why) : b.signed;
 }
 const added = ({ id, alg, spki, name }: PasskeyKey) => ({ id, alg, spki, ...(name ? { name } : {}) });
-// A signed change of one key, to each of `machines` that keeps the passkey that signed it.
-const carry = (req: Req, machines: Device[], key: PasskeyKey, adding: boolean, signed: Signed) => {
+// A signed change, of a key or a few, to each of `machines` that keeps the passkey that signed it.
+const carry = (req: Req, machines: Device[], keys: PasskeyKey[], adding: boolean, signed: Signed) => {
   const signer = accounts.passkeys(req.user.id, true).find((k) => k.id === signed.sig.key);
-  return deliver(machines, fingerprint(key.spki), adding, async d => {
+  return deliver(machines, keys.map((k) => fingerprint(k.spki)), adding, async d => {
     if (!signer || !trustedKeys(d).includes(fingerprint(signer.spki))) return { error: "Approve with a passkey this machine trusts." };
     // A queued addition could restore a key after its owner removed it on this page.
     if (adding && !relay.online(d)) return { error: "Offline. Retry approval when this machine is back online." };
@@ -176,7 +176,7 @@ const carry = (req: Req, machines: Device[], key: PasskeyKey, adding: boolean, s
 export async function bring(req: Req, key: PasskeyKey, signed: Signed | "first"): Promise<ChangeResult> {
   const fp = fingerprint(key.spki);
   const machines = machinesFor(req.user.id).filter(d => trustedKeys(d).length && !trustedKeys(d).includes(fp));
-  if (signed !== "first") return carry(req, machines, key, true, signed);
+  if (signed !== "first") return carry(req, machines, [key], true, signed);
   return { sent: [], pending: machines.map(d => ({ machine: d.name, reason: "Approve with a passkey this machine trusts." })) };
 }
 // On the machine this page runs on, its person puts one that waits on the list with no passkey (agentbook keys recover):
@@ -191,16 +191,18 @@ export function approvePasskey(fp: string): { name: string } | null {
   return { name: key.name || "your passkey" };
 }
 
-async function signedChange(req: Req, res: Res, machines: Device[], key: ReturnType<typeof accounts.passkeys>[number], adding: boolean, b: SignedBody & { machine?: string }) {
-  const fp = fingerprint(key.spki);
-  const { id } = key;
-  const add = adding ? [added(key)] : [];
-  const remove = adding ? [] : [id];
-  const changes = machines.filter(d => trustedKeys(d).includes(fp) !== adding);
+type Key = ReturnType<typeof accounts.passkeys>[number];
+// Keys of theirs added to `machines`, or taken off them, with one signature for them all.
+async function signedChange(req: Req, res: Res, machines: Device[], keys: Key[], adding: boolean, b: SignedBody & { machine?: string }) {
+  const ids = keys.map(k => k.id);
+  const fps = keys.map(k => fingerprint(k.spki));
+  const add = adding ? keys.map(added) : [];
+  const remove = adding ? [] : ids;
+  const changes = machines.filter(d => fps.some(fp => trustedKeys(d).includes(fp) !== adding));
   if (!changes.length) return { sent: machines.map(d => d.name), pending: [] };
-  const mine = accounts.passkeys(req.user.id, !adding).filter(k => !k.removing || k.id === id);
+  const mine = accounts.passkeys(req.user.id, !adding).filter(k => !k.removing || ids.includes(k.id));
   const target = adding && b.machine ? signingOf(changes[0])?.machine : undefined;
-  const signers = mine.filter(k => (!adding || k.id !== id) && changes.some(d => trustedKeys(d).includes(fingerprint(k.spki))));
+  const signers = mine.filter(k => (!adding || !ids.includes(k.id)) && changes.some(d => trustedKeys(d).includes(fingerprint(k.spki))));
   if (!signers.length) return void fail(res, 409, "No registered passkey can approve this change. Open Settings → Passkeys and recover a key on the machine.");
   if (!b.signed) return void fail(res, 428, "Approve with a passkey the machine already trusts.", {
     sign: { v: 1, kind: "keys.change", ...(target ? { machine: target } : {}), add, remove, at: new Date().toISOString() }, keys: signers.map(k => k.id), ...(changes.length === 1 ? { signs_for: changes[0].name } : {}),
@@ -218,9 +220,9 @@ async function signedChange(req: Req, res: Res, machines: Device[], key: ReturnT
       return site?.origin && trustedKeys(d).includes(fingerprint(signer.spki)) && !assertionRefusal(envelope, sig, { keys: [signer], origin: site.origin, rpId: site.rp_id || new URL(site.origin).hostname });
     });
     if (!valid) return void fail(res, 403, "Could not verify the passkey that approved this removal.");
-    accounts.markRemoving(req.user.id, id);
+    for (const id of ids) accounts.markRemoving(req.user.id, id);
   }
-  return carry(req, changes, key, adding, { envelope, sig });
+  return carry(req, changes, keys, adding, { envelope, sig });
 }
 // Signed in: one that waits joins your list here and goes to your machines; one on the list goes to those that don't
 // keep it yet, or to `machine`.
@@ -238,7 +240,7 @@ route("POST", "/api/passkeys/:id/spread", async (req, res, { params }) => {
   if (!key) return fail(res, 404, "No such passkey of yours.");
   const machines = machinesFor(req.user.id).filter(d => b.machine === undefined || b.machine === d.name);
   if (b.machine !== undefined && !machines.length) return fail(res, 404, "No such machine of yours.");
-  const result = await signedChange(req, res, machines, key, true, b);
+  const result = await signedChange(req, res, machines, [key], true, b);
   if (result) ok(res, result);
 });
 route("POST", "/api/passkeys/:id/remove", async (req, res, { params }) => {
@@ -247,35 +249,46 @@ route("POST", "/api/passkeys/:id/remove", async (req, res, { params }) => {
   if (accounts.removeWaitingPasskey(req.user.id, params.id)) return ok(res, { removed: true, sent: [], pending: [] });
   const key = accounts.passkeys(req.user.id, true).find(k => k.id === params.id);
   if (!key) return fail(res, 404, "No such passkey of yours.");
-  const fp = fingerprint(key.spki);
+  await takeOff(req, res, [key], b);
+});
+// A few at once, with one signature: the keys of the phones that Sign out everywhere else removed (./people.ts).
+route("POST", "/api/passkeys/remove", async (req, res) => {
+  const b = await readBody<SignedBody & { ids?: string[] }>(req);
+  const keys = accounts.passkeys(req.user.id, true).filter(k => Array.isArray(b.ids) && b.ids.includes(k.id));
+  if (!keys.length) return fail(res, 404, "No such passkey of yours.");
+  await takeOff(req, res, keys, b);
+});
+async function takeOff(req: Req, res: Res, keys: Key[], b: SignedBody) {
+  const ids = keys.map(k => k.id);
+  const fps = keys.map(k => fingerprint(k.spki));
   const all = machinesFor(req.user.id);
-  const approving = all.filter(d => approvalInFlight(d, key.id));
+  const approving = all.filter(d => ids.some(id => approvalInFlight(d, id)));
   if (approving.length) return fail(res, 409, `An approval is still awaiting confirmation on ${approving.map(d => d.name).join(", ")}. Retry removal once it returns.`);
-  const machines = all.filter(d => trustedKeys(d).includes(fp));
+  const machines = all.filter(d => fps.some(fp => trustedKeys(d).includes(fp)));
   const primary = machines.filter(d => !linkedHere(d));
-  const alternatives = new Set(accounts.passkeys(req.user.id).filter(k => k.id !== key.id).map(k => fingerprint(k.spki)));
+  const alternatives = new Set(accounts.passkeys(req.user.id).filter(k => !ids.includes(k.id)).map(k => fingerprint(k.spki)));
   const alone = primary.filter(d => !trustedKeys(d).some(f => alternatives.has(f))).map(d => d.name);
-  if (alone.length) return fail(res, 409, `${alone.join(", ")} ${alone.length === 1 ? "keeps" : "keep"} only this passkey. Approve another passkey there first.`);
+  if (alone.length) return fail(res, 409, `${alone.join(", ")} ${alone.length === 1 ? "keeps" : "keep"} only ${ids.length === 1 ? "this passkey" : "these passkeys"}. Approve another passkey there first.`);
   // With no machine of this page's own to check who takes it off, this page does: once, as what's left is telling your
   // other machines.
-  if (!primary.length && !key.removing) {
-    if (!signedHere(req, res, b, { remove: [key.id] })) return;
-    accounts.markRemoving(req.user.id, key.id);
+  if (!primary.length && keys.some(k => !k.removing)) {
+    if (!signedHere(req, res, b, { remove: ids })) return;
+    for (const id of ids) accounts.markRemoving(req.user.id, id);
   }
-  const result = await signedChange(req, res, primary, key, false, b);
+  const result = await signedChange(req, res, primary, keys, false, b);
   if (!result) return;
   // A phone's key (./phones.ts): the phone is off with it.
   const tables = storage.use(PhoneTables);
-  const phone = tables.byKey(key.id);
-  if (phone) {
+  for (const phone of ids.map(id => tables.byKey(id))) {
+    if (!phone) continue;
     accounts.endSessionHashed(phone.session);
     tables.remove(phone.id);
     live.check();
     terminals.check();
   }
   // A linked page may take access away even when the person lost the old passkey.
-  const linked = await deliver(machines.filter(linkedHere), fp, false, d => relay.command(d, "keys.vouch", { forget: [key.id] }, { by: viewerName(req), wait: 15e3 }));
+  const linked = await deliver(machines.filter(linkedHere), fps, false, d => relay.command(d, "keys.vouch", { forget: ids }, { by: viewerName(req), wait: 15e3 }));
   const pending = [...result.pending, ...linked.pending];
-  if (!pending.length) accounts.removePasskey(req.user.id, key.id);
+  if (!pending.length) for (const id of ids) accounts.removePasskey(req.user.id, id);
   ok(res, { removed: !pending.length, sent: [...result.sent, ...linked.sent], pending });
-});
+}

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getJSON, post } from "../../lib/api.ts";
 import { agoText, cap } from "../../lib/format.ts";
-import { useLoad } from "../../lib/hooks.ts";
+import type { Loaded } from "../../lib/hooks.ts";
 import { isMobileSurface } from "../../lib/install.ts";
 import { useInstall } from "../../lib/install-store.ts";
 import { namesText } from "../../lib/passkey-ask.ts";
@@ -34,17 +34,31 @@ type Pairing = { state: "waiting" | "added" | "over" } | { state: "asking"; name
 // A Mac's browser, where agentbook for Mac opens agentbook:// links. Not an iPad, which says it's a Mac too.
 const onMac = () => /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2;
 type Change = { pending?: { machine: string; reason: string }[] };
+// The machines that couldn't take a key off yet: " brick still trusts iPhone's key until back online."
+const stillTrust = (r: Change, key: string) => {
+  const left = (r.pending || []).map((x) => x.machine);
+  return left.length ? ` ${namesText(left)} still ${left.length === 1 ? "trusts" : "trust"} ${key} until back online.` : "";
+};
+// Sign out everywhere else. The phones and Macs with agentbook's app are off with it, all but this one, and one signature
+// takes their keys off this page and your machines.
+export async function signOutElsewhere() {
+  const r = await post<{ phones: { name: string; key: string | null }[] }>("/api/me/signout-everywhere");
+  if (!r.ok) return;
+  const gone = r.data.phones.filter((p) => p.key);
+  const names = namesText(gone.map((p) => p.name));
+  const off = gone.length ? await post<Change>("/api/passkeys/remove", { ids: gone.map((p) => p.key) }) : null;
+  toast(`Signed out everywhere else.${!off ? "" : off.ok ? stillTrust(off.data, `${names}'s ${gone.length === 1 ? "key" : "keys"}`) : ` Still to remove under Passkeys: ${names}.`}`);
+}
 
-export function PhonesBox({ reload: reloadKeys }: { reload: () => unknown }) {
-  const { data, reload } = useLoad<{ phones: Phone[] }>("/api/phones");
+export type Phones = Loaded<{ phones: Phone[] }>;
+export function PhonesBox({ phones: { data, reload }, reload: reloadKeys }: { phones: Phones; reload: () => unknown }) {
   const [adding, setAdding] = useState<"phone" | "mac" | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const phones = data?.phones;
   if (!phones) return null;
   const removeKey = async (p: Phone) => {
     const k = await post<Change>(`/api/passkeys/${encodeURIComponent(p.key)}/remove`);
-    const left = k.ok ? (k.data.pending || []).map((x) => x.machine) : [];
-    if (k.ok) toast(left.length ? `${p.name} removed. ${namesText(left)} still ${left.length === 1 ? "trusts" : "trust"} ${p.name}'s key until back online.` : `${p.name} removed.`);
+    if (k.ok) toast(`${p.name} removed.${stillTrust(k.data, `${p.name}'s key`)}`);
     return k.ok;
   };
   const remove = async (p: Phone) => {
