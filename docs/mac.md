@@ -55,7 +55,9 @@ The hub treats a paired Mac as a phone with two differences. A Mac is told at on
 
 ## Window and tabs
 
-Each tab is the hub's page in a web view of its own ([PageTab.swift](../mac/App/Sources/PageTab.swift)), and [PageWindow.swift](../mac/App/Sources/PageWindow.swift) shows the one in front. A new one opens with ⌘T, the + beside the tabs, a ⌘-click on a link (behind the one in front), ⌘↵ in ⌘K, or a link that asks for a window. The page's title names the tab. With two or more, the page draws them in a row above its top bar ([MacTabs.tsx](../web/components/MacTabs.tsx)); the app tells every tab's page what's open. ⌘⇧] and ⌘⇧[ go to the next and the previous one, as ⌃⇥ and ⌃⇧⇥ do. A hub older than that shows no tabs, though the keys still go through them.
+Each tab is the hub's page in a web view of its own ([PageTab.swift](../mac/App/Sources/PageTab.swift)), and [PageWindow.swift](../mac/App/Sources/PageWindow.swift) shows the one in front. A new one opens with ⌘T, the + beside the tabs, a ⌘-click on a link (behind the one in front), ⌘↵ in ⌘K, or a link that asks for a window. The page's title names the tab. With two or more, the page draws them in a row above its top bar ([MacTabs.tsx](../web/components/MacTabs.tsx)); the app tells every tab's page what's open. ⌘⇧] and ⌘⇧[ go to the next and the previous one, as ⌃⇥ and ⌃⇧⇥ do, ⌘1 to ⌘8 to that one, and ⌘9 to the last. ⌘⇧T opens the last closed one again where it was; a window knows the last 20. Drag a tab to move it along the row. A hub older than that shows no tabs, though the keys still go through them.
+
+What the row looks like and does is the page's, so changing it takes no new build of the app. The app does what the page asks with `tabs` ([shell.ts](../web/lib/shell.ts)): list the tabs and the closed ones with the address of each, open one at an address and a place in the row, and pick, move, close or reopen one. The page also gets every key before the menu does, so it can take a shortcut over with `preventDefault`. The app keeps its own all the same: the page gets no key while it loads, nor while the keyboard is in a frame, such as an artifact's. An app from before `move` leaves `at` out of its tabs, and the page then lets you drag none.
 
 A new tab's page takes a moment to load, and a web view is blank until then. So the tab before it stays on screen, under a row that already shows the new one in front, until the new page has drawn its top bar (4 seconds after it loads at the latest).
 
@@ -88,7 +90,7 @@ This builds from a clean tree. It signs everything with the team's Developer ID,
 
 ## Test
 
-`node test/mac-runtime.ts` covers taking over, going back, pruning, and the refusals in `update`. `node test/phones.ts` covers a Mac's pairing and notifications. `node test/mac-tabs-ui.ts` covers the row of tabs, in a real browser. `node test/hubs.ts` covers the list of servers, and `node test/no-page.ts` turning agentbook off.
+`node test/mac-runtime.ts` covers taking over, going back, pruning, and the refusals in `update`. `node test/phones.ts` covers a Mac's pairing and notifications. `node test/mac-tabs-ui.ts` covers the row of tabs and dragging one, in a real browser. `node test/hubs.ts` covers the list of servers, and `node test/no-page.ts` turning agentbook off.
 
 To try the app without touching the agentbook you use, point it at a scratch folder and ports. `AGENTBOOK_MAC_MENU` makes a Debug build write its menu, and what each window shows, to a file every 2 seconds. Leave out `AGENTBOOK_HOME`, which a session agentbook runs has: with it, the scratch agentbook is your account's, and takes the place of the one you use.
 

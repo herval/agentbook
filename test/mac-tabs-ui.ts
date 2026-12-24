@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The tabs of a window of agentbook for Mac (web/components/MacTabs.tsx), in a real browser with a stand-in for the app
 // around the page: none with one tab; with two, a row above the top bar, where the window's buttons are, and all that
-// sticks below the bar moved down by the row; and what a click on one, its X and + ask of the app. And Settings' row for
-// the app's Server menu.
+// sticks below the bar moved down by the row; what a click on one, its X and + ask of the app; and dragging one to
+// another place, which an app from before that can't do. And Settings' row for the app's Server menu.
 // (The app's side: mac/App/Sources/PageWindow.swift, which takes the app itself: docs/mac.md.)
 // Run: node test/mac-tabs-ui.ts   (needs Chrome: CHROME=<path>)
 
@@ -54,6 +54,37 @@ try {
   await tab.js("window.asked = []");
   await tab.click(".mac-tab-new");
   check(await tab.js(`window.asked.some(([t, b]) => t === "tabs" && b.act === "new")`), "+ asks for a new one");
+
+  // Dragged to another place. An app that doesn't say where a tab is knows no move.
+  const mid = row.y + row.h - 15;
+  const drag = async (from: number, to: number, drop = true) => {
+    const at = await box(`.mac-tab:nth-child(${from}) .mac-tab-t`);
+    const step = (await box(".mac-tab:nth-child(2)")).x - (await box(".mac-tab:nth-child(1)")).x;
+    const mouse = (type: string, x: number) => tab.cdp("Input.dispatchMouseEvent", { type, x, y: mid, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    await mouse("mousePressed", at.x + 20);
+    for (const part of [0.2, 0.6, 1]) await mouse("mouseMoved", at.x + 20 + (to - from) * step * part);
+    if (drop) await mouse("mouseReleased", at.x + 20 + (to - from) * step);
+    return () => mouse("mouseReleased", at.x + 20 + (to - from) * step);
+  };
+  const names = () => tab.js("Array.from(document.querySelectorAll('.mac-tab-t'), (b) => b.textContent).join()");
+  await tab.js("window.asked = []");
+  await drag(1, 2);
+  check((await names()) === "Feed,Fix the checkout test" && !(await asked("move")), "an older app's tabs stay where they are");
+  const three = [{ id: "a", title: "Feed", at: "/", on: true }, { id: "b", title: "Fix the checkout test", at: "/thread/b", on: false }, { id: "c", title: "Notes", at: "/notes", on: false }];
+  await say(three);
+  await until(() => tab.js("document.querySelectorAll('.mac-tab').length === 3"), 5000);
+  await tab.js("window.asked = []");
+  const places = () => tab.js("Array.from(document.querySelectorAll('.mac-tab'), (t) => Math.round(t.getBoundingClientRect().x))");
+  const was = await places();
+  const drop = await drag(3, 1, false);
+  check(await until(async () => String(await places()) === String([was[1], was[2], was[0]]), 3000), `a tab dragged over the others: they make room (${was} to ${await places()})`);
+  await tab.shot("mac-tabs-dragged");
+  await drop();
+  check(await until(async () => (await names()) === "Notes,Feed,Fix the checkout test", 3000), `dropped, the tab is in its new place (${await names()})`);
+  check(String(await places()) === String(was), "and none jumps");
+  check(await tab.js(`JSON.stringify(window.asked) === JSON.stringify([["tabs", { act: "move", id: "c", i: 0 }]])`), "the app is asked to move that tab, and not to bring it to the front", await tab.js("JSON.stringify(window.asked)"));
+  await tab.click(".mac-tab:nth-child(1) .mac-tab-t");
+  check((await asked("pick")) === "c", "a click after that picks a tab again", await tab.js("JSON.stringify(window.asked)"));
 
   // Two windows side by side are narrow: the phone's bar, below the same row.
   await tab.cdp("Emulation.setDeviceMetricsOverride", { width: 700, height: 900, deviceScaleFactor: 1, mobile: false });

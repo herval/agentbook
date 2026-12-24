@@ -42,6 +42,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         _ = menu("File", [
             item("New Window", #selector(newWindow), "n", to: self),
             item("New Tab", #selector(newTab), "t", to: self),
+            item("Reopen Closed Tab", #selector(reopenTab), "t", [.command, .shift], to: self),
             .separator(),
             item("Close Tab", #selector(closeTab), "w", to: self),
             item("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]),
@@ -70,13 +71,19 @@ final class MainMenu: NSObject, NSMenuItemValidation {
             // ⌃⇥ and ⌃⇧⇥ too: an item has one shortcut, so these have items that don't show.
             also(item("Show Next Tab", #selector(nextTab), "\t", .control, to: self)),
             also(item("Show Previous Tab", #selector(previousTab), "\u{19}", [.control, .shift], to: self)),
-        ])
+        ] + (1...9).map { n in
+            let i = also(item("Show Tab \(n)", #selector(showTab), "\(n)", to: self))
+            i.tag = n
+            return i
+        })
         NSApp.mainMenu = main
     }
 
     @objc private func newWindow() { PageWindow.add() }
     @objc private func newTab() { PageWindow.last.newTab() }
+    @objc private func reopenTab() { PageWindow.key?.reopen() }
     @objc private func nextTab() { PageWindow.key?.step(1) }
+    @objc private func showTab(_ i: NSMenuItem) { PageWindow.key?.pick(i.tag) }
     @objc private func previousTab() { PageWindow.key?.step(-1) }
     /// The tab in front, or with one left, or another window in front, the window.
     @objc private func closeTab() {
@@ -86,7 +93,8 @@ final class MainMenu: NSObject, NSMenuItemValidation {
     func validateMenuItem(_ i: NSMenuItem) -> Bool {
         switch i.action {
         case #selector(newWindow), #selector(newTab): PageWindow.canAdd
-        case #selector(nextTab), #selector(previousTab): PageWindow.key?.hasTabs ?? false
+        case #selector(reopenTab): PageWindow.key?.canReopen ?? false
+        case #selector(nextTab), #selector(previousTab), #selector(showTab): PageWindow.key?.hasTabs ?? false
         default: true
         }
     }
