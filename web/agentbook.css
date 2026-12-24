@@ -193,20 +193,22 @@ a.chip:hover, button.chip:hover { text-decoration: none; filter: brightness(0.97
 .top { position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); column-gap: 16px; align-items: center; height: 60px; padding: 0 16px; background: var(--card); box-shadow: 0 1px 0 var(--line); }
 .top-left { display: flex; align-items: center; gap: 12px; }
 /* agentbook for Mac, with the window's close, minimize and zoom buttons on the page's top bar (mac/App/Sources/PageTab.swift) */
-:root[data-mac-bar] :is(.top, .drawer-head) { padding-left: 88px; }
-/* and with more than one tab open, the tabs in a row of the top bar's own, under the rest of it (MacTabs.tsx). --tabs is
-   the row's height, for all that sticks below the bar */
+:root[data-mac-bar]:not([data-mac-tabs]) .top, :root[data-mac-bar] .drawer-head, :root[data-mac-bar] .mac-tabs { padding-left: 88px; }
+/* and with more than one tab open, the tabs in a row above the top bar, as all of the page is the tab's (MacTabs.tsx),
+   with the window's buttons on that row. --tabs is the row's height, for all that sticks below the bar */
 :root { --tabs: 0px; }
-:root[data-mac-tabs] { --tabs: 36px; }
-:root[data-mac-tabs] .top { grid-template-rows: 60px var(--tabs); height: calc(60px + var(--tabs)); }
-.mac-tabs { display: flex; position: absolute; top: 60px; right: 0; left: 0; box-sizing: border-box; height: var(--tabs); align-items: center; gap: 2px; padding: 0 10px; border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent); color: var(--ab-logo, var(--ink)); }
-.mac-tab { display: flex; flex: 0 1 220px; align-items: center; min-width: 44px; height: 28px; border-radius: var(--ab-mini, 8px); }
+:root[data-mac-tabs] { --tabs: 40px; }
+:root[data-mac-tabs] .top { height: calc(60px + var(--tabs)); padding-top: var(--tabs); }
+.mac-tabs { display: flex; position: absolute; top: 0; right: 0; left: 0; height: var(--tabs); align-items: center; gap: 2px; padding: 0 10px; background: color-mix(in srgb, currentColor 9%, transparent); color: var(--ab-logo, var(--ink)); }
+/* the one in front is the top bar's color, and joined to it */
+.mac-tab { display: flex; flex: 0 1 220px; align-items: center; align-self: flex-end; min-width: 44px; height: 34px; border-radius: var(--ab-mini, 8px) var(--ab-mini, 8px) 0 0; }
 .mac-tab:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
-.mac-tab.is-on { background: color-mix(in srgb, currentColor 12%, transparent); }
+.mac-tab.is-on { background: var(--ab-top, var(--card)); }
 .mac-tabs button { border: 0; background: none; color: inherit; font: inherit; }
 .mac-tab-t { flex: 1; min-width: 0; height: 100%; padding: 0 0 0 10px; overflow: hidden; font-size: 0.8125rem; text-align: left; text-overflow: ellipsis; white-space: nowrap; opacity: 0.7; }
 .mac-tab.is-on .mac-tab-t { font-weight: 600; opacity: 1; }
 .mac-tab-x, .mac-tab-new { display: grid; flex: none; place-items: center; width: 22px; height: 22px; margin: 0 3px; border-radius: 6px; }
+.mac-tabs .mac-tab-new { align-self: flex-end; margin-bottom: 6px; }
 .mac-tab-x { opacity: 0; }
 .mac-tab:is(:hover, .is-on) .mac-tab-x, .mac-tab-x:focus-visible { opacity: 0.7; }
 .mac-tabs :is(.mac-tab-x, .mac-tab-new):hover { background: color-mix(in srgb, currentColor 12%, transparent); opacity: 1; }

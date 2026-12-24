@@ -53,6 +53,8 @@ export const shell = (): Shell | null => (typeof window === "undefined" ? null :
 // This page at `hash`, from agentbook for Mac, in the browser, where your passkeys sign: the app keeps only the page's
 // "/" to its own window (isPage in mac/App/Sources/PageTab.swift).
 export const inBrowser = (hash: string): void => void window.open(`${location.origin}/index.html${hash}`);
+// What the app calls its list of hubs (the `hubs` ask): on a Mac, the Server menu.
+export const hubsName = (): string => (shell()?.platform === "macos" ? "Server" : "Hubs");
 // Ask it, where nobody waits for the answer.
 export function tellShell<K extends keyof ShellAsks>(t: K, body: ShellAsks[K]["ask"]): void {
   void shell()
