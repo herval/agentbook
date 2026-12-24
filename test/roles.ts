@@ -118,7 +118,7 @@ const SAYS = JSON.stringify({ capabilities: { db: { rules: [{ path: "votes", rea
 const b64 = (s: string) => Buffer.from(s).toString("base64");
 
 try {
-  const up = await until(async () => (await fetch(`${BASE}/api/health`).catch(() => null))?.ok);
+  const up = await until(async () => (await fetch(`${BASE}/api/health`).catch(() => null))?.ok, 20e3); // over 8 s on a slow machine with other tests running
   check(!!up, "agentbook-server starts", serverErr.slice(-400));
   for (const [who] of [...ON].reverse()) await post(who, "/api/auth/test-person", { test: SETUP, username: who, display_name: who[0].toUpperCase() + who.slice(1) });
   for (const who of ["ed", "cam", "vic", "kim"]) {
