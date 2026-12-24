@@ -440,6 +440,8 @@ export interface Step {
   tool?: string;
   title?: string;
   text?: string;
+  // Said on its own once its turn was over (Hermes's self-improvement notes): never its reply, nor what it's on.
+  aside?: boolean;
   done?: string | null;
   error?: string | null;
   images?: number;

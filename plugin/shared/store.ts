@@ -12,7 +12,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { isPicture, lifeKept, lifeOf } from "./life.ts";
+import { goesInReply, isPicture, lifeKept, lifeOf } from "./life.ts";
 import { isCorrupt, Storage, STORAGE_FILE } from "./storage.ts";
 import { REWRITE } from "./storage/store.ts";
 import { HOME } from "./home.ts";
@@ -794,19 +794,20 @@ function feedOf(messages: Message[] = [], files: FileRecord[] = [], questions: Q
   const said = messages.filter((m) => !m.queued);
   const shown = files.filter((f) => !f.embedded && !f.pending);
   const pics = shown.filter(isPicture);
-  return { messages: said.length, last_messages: latestSaid(said, shown), files: shown.length, last_files: shown.slice(0, 3), pictures: pics.length, last_pictures: pics.slice(0, COVER), life: s ? lifeOf(s, { messages, questions, files: shown }) : null };
+  const last = latestSaid(said, shown);
+  return { messages: said.length, last_messages: last, files: shown.length, last_files: latestFiles(shown, last), pictures: pics.length, last_pictures: pics.slice(0, COVER), life: s ? lifeOf(s, { messages, questions, files: shown }) : null };
 }
-// Its latest messages, as its card shows them: its last three, and the pictures its agent sent on their own in their
+// Its latest messages, as its card shows them: its last three, and the files its agent sent on their own in their
 // turns, which its card shows in its replies (web/components/thread/msg-pics.ts), up to COVER of them.
 export function latestSaid(said: Message[], files: FileRecord[]): Message[] {
-  const pics = new Set(files.filter(isPicture).map((f) => f.id));
+  const inReply = new Set(files.filter(goesInReply).map((f) => f.id));
   let i = said.length;
   let n = 0;
   let extra = 0;
   let oldest: Message | null = null;
   for (; i > 0; i--) {
     const m = said[i - 1];
-    if (m.from !== "human" && !m.text && m.file_id && pics.has(m.file_id)) {
+    if (m.from !== "human" && !m.text && m.file_id && inReply.has(m.file_id)) {
       // Before the oldest of the three, only when that's the reply they go in.
       if (extra >= COVER || (n >= 3 && oldest?.from === "human")) break;
       extra++;
@@ -817,6 +818,12 @@ export function latestSaid(said: Message[], files: FileRecord[]): Message[] {
     }
   }
   return said.slice(i);
+}
+// Its latest files: the newest three, and the others its latest messages sent, whose names its card shows there (their
+// pictures are among its latest pictures).
+export function latestFiles(files: FileRecord[], last: Message[]): FileRecord[] {
+  const sent = new Set(last.map((m) => m.file_id).filter(Boolean));
+  return files.filter((f, i) => i < 3 || (sent.has(f.id) && !isPicture(f)));
 }
 
 // Its pictures, newest first: as kept when its history went out of memory, or from its files.
@@ -968,7 +975,7 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
       last_messages: said,
       ...(queueOf[s.id] ? { queue: queueOf[s.id] } : {}),
       files: out ? out.files : (filesBy[s.id] || []).length,
-      last_files: out ? out.last_files : (filesBy[s.id] || []).slice(0, 3),
+      last_files: out ? out.last_files : latestFiles(filesBy[s.id] || [], said),
       ...picturesOf(out, filesBy[s.id] || []),
       life: out ? (out.life ?? null) : lifeKept(s, { messages: msgs, questions: asked[s.id] || [], files: filesBy[s.id] || [] }),
       updates: s.updates.slice(-5),

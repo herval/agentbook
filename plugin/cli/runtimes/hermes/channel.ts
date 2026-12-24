@@ -46,6 +46,8 @@ export interface ChannelPost {
   id: string;
   text: string;
   job?: string | null;
+  // Said on its own after a turn, about itself (its self-improvement review's note): not a message.
+  aside?: boolean;
 }
 export interface ToolAnswer {
   text: string;
@@ -190,7 +192,7 @@ export function createChannel({ home, bin, args, env, ctx, on }: Options) {
   function hear(s: net.Socket, m: Record<string, any>) {
     if (m.t === "took") return taking.get(m.id)?.();
     if (m.t === "turn") return on.turn(String(m.chat), !!m.on);
-    if (m.t === "post") return on.post({ chat: String(m.chat), id: String(m.id), text: String(m.text ?? ""), job: m.job || null });
+    if (m.t === "post") return on.post({ chat: String(m.chat), id: String(m.id), text: String(m.text ?? ""), job: m.job || null, aside: !!m.aside });
     if (m.t === "ask") return on.ask(m as unknown as ChannelAsk);
     if (m.t === "commands") return on.commands(Array.isArray(m.lines) ? m.lines.map(String) : []);
     if (m.t !== "call") return;

@@ -15,6 +15,9 @@ type LifeThread = Pick<Session, "id"> & Partial<Pick<Session, "started" | "busy"
 
 const PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
 export const isPicture = (f: { name?: string | null; type?: string | null } | null | undefined): boolean => PICTURE.test(f?.name || "") || /^image\//.test(f?.type || "");
+// A file its agent sent on its own (ab_file) that shows in its reply: not a draft, whose chip says it's one, nor the
+// copy of a claude.ai artifact, which is a page of its own in the conversation.
+export const goesInReply = (f: { draft?: boolean; artifact?: string } | null | undefined): boolean => !!f && !f.draft && !f.artifact;
 
 export const LIFE = { spans: 40, waits: 12, marks: 30, text: 80 };
 const short = (t: unknown): string => {

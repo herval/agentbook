@@ -95,6 +95,7 @@ class AgentbookAdapter(BasePlatformAdapter):
         self._loop = None
         self._dedup = MessageDeduplicator()
         self._quiet = set()
+        self._refining = set()
         self._calls = {}
         self._chats = set()
         self._hearing = set()
@@ -181,6 +182,8 @@ class AgentbookAdapter(BasePlatformAdapter):
         self._chats.add(chat)
         if quiet:
             self._quiet.add(message_id)
+        if text.startswith("/refine"):
+            self._refining.add(chat)
         source = self.build_source(chat_id=chat, chat_name="agentbook", chat_type="dm", user_id=OWNER, user_name=OWNER, message_id=message_id)
         try:
             await self.handle_message(MessageEvent(text=text, message_type=MessageType.TEXT, source=source, message_id=message_id))
@@ -198,7 +201,13 @@ class AgentbookAdapter(BasePlatformAdapter):
         # What Hermes answers to a Stop or a steer agentbook sent: the thread shows both already.
         if reply_to in self._quiet:
             return self._sent(True, mid)
-        return self._sent(self._out("post", chat=chat_id, id=mid, text=content, job=(metadata or {}).get("job_id")), mid)
+        # What Hermes changed in its own memory and skills after a turn is an aside, not a message: its thread shows it
+        # with Thinking on. What /refine asked for is its answer.
+        aside = reviewed(content)
+        if aside and chat_id in self._refining:
+            self._refining.discard(chat_id)
+            aside = False
+        return self._sent(self._out("post", chat=chat_id, id=mid, text=content, job=(metadata or {}).get("job_id"), aside=aside), mid)
 
     async def _file(self, chat_id, path, caption=None, file_name=None):
         answer = await self.call(chat_id, "ab_file", {"path": str(path), **({"title": title} if (title := caption or file_name) else {})})
@@ -273,6 +282,18 @@ def tool(name):
         return json.dumps({"error" if answer.get("error") else "result": answer.get("text", "")}, ensure_ascii=False)
 
     return run
+
+
+def reviewed(text):
+    """Whether it's Hermes's note of what its self-improvement review did ("💾 Self-improvement review: …"), in its language."""
+    heads = ["💾 Self-improvement review:"]
+    try:
+        from agent.i18n import t
+
+        heads.append(t("display.review.summary_callback", summary="").strip())
+    except Exception:
+        pass
+    return text.lstrip().startswith(tuple(h for h in heads if h))
 
 
 def unhinted(question):

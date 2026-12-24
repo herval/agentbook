@@ -499,11 +499,25 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
   // Your marks on a picture: the copy with them on it, as a picture, over what you said about each.
   const marked = you && !!sent.length && MARKS_HEAD.test(m.text || "") && marksQuote(typedText(m.text));
   const fileOf = (f: Message["files"][number]) => ({ ...f, title: known.get(f.id)?.title || f.name, from: m.from, post: s.id }) as unknown as Parameters<typeof FileChip>[0]["f"];
-  // Its pictures as themselves (in a reply, those its agent sent on their own in its turn: msg-pics.ts), its other
-  // files as chips.
+  // Its pictures as themselves, its other files as chips (in a reply, those its agent sent on their own in its turn
+  // too: msg-pics.ts).
   const pics = marked ? [] : sent.filter(isPicFile);
   const chips = marked ? [] : sent.filter((f) => !isPicFile(f));
   const picsNode = pics.length > 0 ? <Cover pics={pics.map(fileOf)} count={pics.length} msg /> : null;
+  const chipsNode = chips.length > 0 && (
+    <div className="msg-files">
+      {chips.map((f) => (
+        <FileChip key={f.id} f={fileOf(f)} />
+      ))}
+    </div>
+  );
+  const sentNode =
+    picsNode || chipsNode ? (
+      <>
+        {picsNode}
+        {chipsNode}
+      </>
+    ) : null;
   let pictured = pics.length > 0;
   if (m.file_id) {
     const f = known.get(m.file_id);
@@ -543,28 +557,19 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
         <SaidText text={text} s={t} />
       )
     ) : shaped ? (
-      <ShapedBody m={m} s={t} text={text} runs={runs} act={canAct} replies={m.shape.replies} card={card} pics={picsNode} />
+      <ShapedBody m={m} s={t} text={text} runs={runs} act={canAct} replies={m.shape.replies} card={card} files={sentNode} />
     ) : text ? (
       <Markdown text={text} peek={peekOf(t)} pics={postPics(s)} from={s.id} run={runs} />
     ) : raw && !chat && !failure && hasShape(m) ? (
       <p className="muted">It wrote nothing, only what agentbook draws.</p>
     ) : null;
   }
-  // A reply with its turn's shape has its pictures under its words, with what else its turn made (ShapedBody).
+  // A reply with its turn's shape has its files under its words, with what else its turn made (ShapedBody).
   const files = marked ? (
     <div className="msg-files marks-sent">{sent.map((f) => (isImage(f.name) ? <MarkedPic key={f.id} f={fileOf(f)} /> : <FileChip key={f.id} f={fileOf(f)} />))}</div>
-  ) : (picsNode && !shaped) || chips.length ? (
-    <>
-      {!shaped && picsNode}
-      {chips.length > 0 && (
-        <div className="msg-files">
-          {chips.map((f) => (
-            <FileChip key={f.id} f={fileOf(f)} />
-          ))}
-        </div>
-      )}
-    </>
-  ) : null;
+  ) : shaped ? null : (
+    sentNode
+  );
   const retry = failure && canAct && s.state === "idle" && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
   const failed = failure ? <TurnRetryBox title={failure.title} text={failure.text} onRetry={retry ? () => sayToThread(s.id, "Retry", { toastIt: false }) : undefined} /> : null;
   if (chat)
@@ -578,8 +583,8 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
       </div>
     );
   // One with its turn's shape folds in it (ShapedBody), so what it made stays in view; a long one without, as before,
-  // unless it has pictures, which its fold would hide.
-  const long = !card && !failure && !shaped && !pics.length && folds(m, last);
+  // unless it has files, which its fold would hide.
+  const long = !card && !failure && !shaped && !sentNode && folds(m, last);
   const isOpen = long && open;
   // What it suggests you say, under it, unless they're lines of its card (NextCard).
   const picks = raw || (shaped && !failure && hasNextCard(m.shape)) ? [] : (m.shape?.replies || []).filter((r) => !failure || r !== "Retry");

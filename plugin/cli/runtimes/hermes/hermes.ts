@@ -60,9 +60,10 @@ import { CONFIRM_KEY } from "../../../shared/agent-answers.ts";
 import { shown as shownWorkers, stateOf } from "../../workers.ts";
 import type { Worker } from "../../workers.ts";
 import { createChannel } from "./channel.ts";
+import type { ChannelPost } from "./channel.ts";
 import type { AnswerEvent, PermissionEvent } from "../../../shared/types.ts";
 import type { Hosted, PastSession, Runtime, RuntimeContext, SlashCommand, SlashCommands, StartRequest } from "../runtime.ts";
-import { CLI_HOME } from "../../../shared/store.ts";
+import { CLI_HOME, conversationOf } from "../../../shared/store.ts";
 import { agentDataHome, bindAgentCallback } from "../../agent-context.ts";
 import { hermesHomeLive, hermesProfileArgs, hermesProfiles } from "./profile.ts";
 import { hermesRoutines } from "./cron.ts";
@@ -196,7 +197,17 @@ interface Conv {
   // Its chat on agentbook's channel, for one that's on it, and the last things Hermes said there that its database has.
   chat?: string | null;
   texts: string[];
+  // How many of its notes are among its steps (weave).
+  noted: number;
 }
+// What Hermes said on its own after a turn of a thread (channel.ts's aside).
+interface Note {
+  id: string;
+  at: string;
+  text: string;
+}
+const NOTES_KEPT = 200; // a thread
+const CHANNEL_FROM = "2026-12-21";
 
 export function createHermes(): Runtime {
   const config = currentAgentConfig();
@@ -224,6 +235,10 @@ export function createHermes(): Runtime {
   // Its slash commands as this Hermes (this profile: skills differ) last listed them, for a thread whose session isn't
   // open over ACP yet.
   const commandsFile = path.join(agentDataHome(CLI_HOME), "hermes-commands.json");
+  // Its notes, by thread, oldest first: kept here, as its database doesn't have them and a thread's steps are read from
+  // there again each time agentbook-cli starts.
+  const notesFile = path.join(agentDataHome(CLI_HOME), "hermes-notes.json");
+  let notes: Record<string, Note[]> | null = null;
 
   /* ---------- the database ---------- */
 
@@ -243,7 +258,7 @@ export function createHermes(): Runtime {
 
   const post = (id) => ctx.state.sessions[id];
   const conv = (id: string): Conv => {
-    if (!posts.has(id)) posts.set(id, { last: new Map(), digest: blank(), busy: false, source: null, sessions: new Set([id]), rows: 0, replied: "", texts: [] });
+    if (!posts.has(id)) posts.set(id, { last: new Map(), digest: blank(), busy: false, source: null, sessions: new Set([id]), rows: 0, replied: "", texts: [], noted: 0 });
     return posts.get(id);
   };
 
@@ -285,12 +300,53 @@ export function createHermes(): Runtime {
     return post(id);
   }
 
+  // Notes from before they were asides are messages of their threads: they move once, while there's no file yet. Only
+  // Hermes's English ones, as the words are all there is to tell them by, on the threads that went on since there's a
+  // channel (CHANNEL_FROM).
+  function readNotes() {
+    if (notes) return;
+    if (fs.existsSync(notesFile)) {
+      try {
+        notes = JSON.parse(fs.readFileSync(notesFile, "utf8")) || {};
+      } catch (e) {
+        log(`hermes: couldn't read its notes: ${e.message}`);
+      }
+      notes ||= {};
+      return;
+    }
+    notes = {};
+    for (const s of Object.values(ctx.state.sessions)) {
+      if (s.agent !== AGENT || !(s.updated >= CHANNEL_FROM)) continue;
+      const old = conversationOf(ctx.state, s.id).filter((m) => m.from === "agent" && !m.command && !m.shape && m.text.startsWith("💾 Self-improvement review:"));
+      if (old.length) notes[s.id] = old.map((m) => ({ id: `n${m.id}`, at: m.at, text: m.text }));
+    }
+    if (!keepNotes()) return;
+    for (const [id, list] of Object.entries(notes)) ctx.emit({ e: "fact", op: { t: "message.drop", post: id, mids: list.map((n) => n.id.slice(1)) } });
+  }
+  function keepNotes(): boolean {
+    try {
+      fs.mkdirSync(path.dirname(notesFile), { recursive: true });
+      fs.writeFileSync(`${notesFile}.tmp`, JSON.stringify(Object.fromEntries(Object.entries(notes).filter(([id]) => post(id)).map(([id, list]) => [id, list.slice(-NOTES_KEPT)]))));
+      fs.renameSync(`${notesFile}.tmp`, notesFile);
+      return true;
+    } catch (e) {
+      log(`hermes: couldn't keep its notes: ${e.message}`);
+      return false;
+    }
+  }
+  // A thread's notes from before `at` (all of them, without one) that aren't among its steps yet, put there.
+  function weave(id: string, at?: string | null) {
+    const c = conv(id);
+    for (const list = notes?.[id] || []; c.noted < list.length && (!at || list[c.noted].at < at); c.noted++) addSay(c.digest, { ...list[c.noted], aside: true });
+  }
+
   // Fold new message rows into their thread. `live`: they happened now, so they join its conversation.
   function take(id, session, rows, live) {
     const c = conv(id);
     c.rows += rows.length;
     for (const m of rows) {
       c.last.set(session, Math.max(c.last.get(session) || 0, m.id));
+      weave(id, iso(m.timestamp));
       if (m.display_kind === "hidden") continue;
       const cron = c.source === "cron";
       const { text, calls } = fold(c.digest, cron && m.role === "assistant" && nothingNew(textOf(m.content)) ? { ...m, content: "" } : m, post(id)?.cwd);
@@ -398,7 +454,7 @@ export function createHermes(): Runtime {
         }
         busy.set(id, busy.get(id) || leased.has(row.id) || running.has(id) || acpTurns.has(id) || (!!c.chat && turning.has(c.chat) && !commanded.has(c.chat)));
       }
-      for (const [id, b] of busy) setBusy(id, b);
+      for (const [id, b] of busy) (weave(id), setBusy(id, b));
       noteWorkers(subs, leased);
       lastError = null;
     } catch (e) {
@@ -754,6 +810,17 @@ export function createHermes(): Runtime {
     }
     commanded.delete(chat);
   }
+  // What it says on its own after a turn: among its thread's steps, not its messages.
+  function aside(p: ChannelPost) {
+    readNotes();
+    sync();
+    const id = chats.get(p.chat);
+    if (!id || !post(id)) return;
+    (notes[id] ||= []).push({ id: `n${p.id}`, at: new Date().toISOString(), text: p.text });
+    keepNotes();
+    weave(id);
+    ctx.emit({ e: "changed", thread: id });
+  }
   const hearSoon = (chat: string) => void setTimeout(bindAgentCallback(() => hear(chat)), KEPT_MS).unref?.();
 
   const channel = createChannel({
@@ -779,6 +846,7 @@ export function createHermes(): Runtime {
       post(p) {
         if (!p.text.trim() || (p.job && saidByJob(p.text))) return;
         if (p.chat === HOME_CHAT) homeThread();
+        if (p.aside) return aside(p);
         heard.set(p.chat, [...(heard.get(p.chat) || []), p.text]);
         hearSoon(p.chat);
       },
@@ -944,6 +1012,7 @@ export function createHermes(): Runtime {
           }
           if (!hasHermes()) return;
           ctx.emit({ e: "agent", agent: AGENT, name: NAME, kind: "hermes" });
+          readNotes();
           sync();
           for (const s of Object.values(ctx.state.sessions)) if (s.agent === AGENT && ctx.pending(s.id).length) ctx.deliver(s.id);
         },

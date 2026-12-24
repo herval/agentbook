@@ -186,6 +186,21 @@ try {
   check(listed.runs === true && listed.list?.some((c) => c.name === "status") && listed.list.find((c) => c.name === "new")?.hint === "[name]" && !listed.list.some((c) => c.name === "stop" || c.name === "steer"), `its slash commands are the gateway's, but Stop's and steering's (${JSON.stringify(listed.list?.map((c) => c.name))})`);
   await post(`/api/sessions/${id}/messages`, { text: "/status", command: "status" });
   check(await says(id, "agent: Session: fine"), "what a command prints is said");
+  const reviews = async () => (await said(id)).filter((x) => /Skill 'readme' patched/.test(x)).length;
+  await write(id, "Learn this");
+  check(await says(id, "agent: Done: Learn this") && (await until(() => heard().some((x) => x.reviewed))), "after a turn Hermes says what its self-improvement review changed");
+  // Its steps from "Learn this" on: what each says, and whether it's an aside.
+  const learned = async () => {
+    const all: Json[] = (await get(`/api/sessions/${id}/steps`)).steps || [];
+    return all.slice(all.findIndex((x) => x.text === "Done: Learn this")).map((x) => `${x.text}${x.aside ? " (aside)" : ""}`);
+  };
+  const NOTE = "💾 Revisão de autoaperfeiçoamento: Skill 'readme' patched (aside)";
+  check(await until(async () => (await learned()).join() === `Done: Learn this,${NOTE}`), `an aside among the thread's steps (${(await learned()).join()})`);
+  await post(`/api/sessions/${id}/messages`, { text: "/status", command: "status" });
+  check((await until(async () => (await times(id, "agent: Session: fine")) === 2)) && (await reviews()) === 0, "and not a message");
+  check((await thread(id))?.last_messages?.at(-1)?.text === "Session: fine" && !/readme/.test(JSON.stringify((await thread(id))?.live || "")), "nor what the thread is on");
+  await post(`/api/sessions/${id}/messages`, { text: "/refine", command: "refine" });
+  check(await until(async () => (await reviews()) === 1), "unless /refine asked for it");
   await write(id, "Fail this one");
   check(await says(id, "agent: The model provider refused the key."), "and why a turn failed");
   await until(async () => !(await thread(id))?.busy);
@@ -232,9 +247,27 @@ try {
   const began = await early;
   check(began.lid && (await until(async () => (await state()).sessions.find((x) => x.launch === began.lid)?.id?.startsWith("gw_"))), `one started while it restarts waits for it (${began.status} ${began.error || ""})`);
   const told = lines("calls.jsonl").filter((c) => c.cmd === "plugins" && c.args[1] === "enable").length;
+  // One from before they were asides: a message of the thread, with nothing kept beside it.
+  const before = (await learned()).slice(0, 3);
+  const OLD = "💾 Self-improvement review: Memory updated";
+  const at = Date.now() / 1000;
+  const session = db.prepare("SELECT id FROM sessions WHERE chat_id = (SELECT chat_id FROM sessions WHERE id = ?) ORDER BY started_at DESC LIMIT 1").get(id) as { id: string };
+  db.prepare("INSERT INTO messages (session_id, role, content, timestamp, active) VALUES (?, 'assistant', ?, ?, 1)").run(session.id, OLD, at);
+  db.prepare("UPDATE sessions SET last_activity_at = ? WHERE id = ?").run(at, session.id);
+  check(await says(id, `agent: ${OLD}`), "an old note is a message");
   server.kill();
   await ended(server);
+  const kept = fs.readdirSync(HOME, { recursive: true }).map(String).filter((f) => path.basename(f) === "hermes-notes.json");
+  const notes = JSON.parse(fs.readFileSync(path.join(HOME, kept[0]), "utf8"));
   await startServer();
+  check((await until(async () => (await learned()).slice(0, 3).join() === before.join())) && before[1] === NOTE, `agentbook restarted, a note is where it was (${(await learned()).slice(0, 3).join()})`);
+  check((await said(id)).includes(`agent: ${OLD}`), "and messages stay messages once there's a file of notes");
+  server.kill();
+  await ended(server);
+  fs.rmSync(path.join(HOME, kept[0]));
+  await startServer();
+  check(kept.length === 1 && notes[id]?.length === 1 && (await until(async () => !(await said(id)).includes(`agent: ${OLD}`) && (await learned()).includes(`${OLD} (aside)`))), `without one, the old notes move there (${(await learned()).at(-1)})`);
+  check((await said(id)).includes("agent: Done: Learn this") && (await reviews()) === 1, "and nothing else does");
   check((await channel("on")) && lines("calls.jsonl").filter((c) => c.cmd === "plugins" && c.args[1] === "enable").length === told, "agentbook restarted, the gateway finds it, with nothing installed again");
   await write(id, "Still here");
   check((await says(id, "agent: Done: Still here")) && !lines("calls.jsonl").some((c) => c.cmd === "chat"), "and its threads go on over the channel");
@@ -243,9 +276,9 @@ try {
   server.kill();
   await ended(server);
   fs.appendFileSync(path.join(PLUGIN, "adapter.py"), "# older\n");
-  const before = lines("calls.jsonl").length;
+  const calls = lines("calls.jsonl").length;
   await startServer();
-  const fresh = await until(() => !fs.readFileSync(path.join(PLUGIN, "adapter.py"), "utf8").endsWith("# older\n") && lines("calls.jsonl").slice(before).some((c) => c.cmd === "plugins"));
+  const fresh = await until(() => !fs.readFileSync(path.join(PLUGIN, "adapter.py"), "utf8").endsWith("# older\n") && lines("calls.jsonl").slice(calls).some((c) => c.cmd === "plugins"));
   check(fresh && JSON.parse(fs.readFileSync(path.join(PLUGIN, "link.json"), "utf8")).token === link.token, "a copy that isn't this agentbook's is written again, and Hermes told");
 
   // ---------- removed ----------
