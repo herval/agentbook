@@ -95,7 +95,7 @@ function AgentChip({ s, fresh }: { s: Thread; fresh: NewSub | null }) {
   );
 }
 
-export function SwitchChips({ s }: { s: Thread }) {
+export function SwitchChips({ s, reading = false }: { s: Thread; reading?: boolean }) {
   // What the menus read of the page, item by item, not every update of the rows.
   useApp(useShallow((st) => callReads(s, st)));
   useReplyTo((st) => st.fresh[s.id]);
@@ -108,7 +108,7 @@ export function SwitchChips({ s }: { s: Thread }) {
   if (s.mine === false) return null;
   const agent = takesWords(s) || fresh || hasReplyPicker(s) ? <AgentChip key="agent" s={s} fresh={fresh} /> : null;
   if (fresh && !fresh.from) return <NewChips s={s} fresh={fresh} agent={agent} />;
-  if (id !== s.id && !rec) return agent && <Chips>{agent}</Chips>;
+  if (id === s.id ? reading : !rec) return agent && <Chips>{agent}</Chips>;
   const r = id === s.id ? s : ({ ...rec, ...row } as Thread);
   return <ThreadChips r={r} fresh={fresh} setFresh={(f) => setFresh(s.id, f)} beside={sideOk(r)} agent={agent} takeOver={takesOver(r) && <TakeOver r={r} />} />;
 }

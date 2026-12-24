@@ -8081,7 +8081,7 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .cm-reply .wb-replycard { max-width: none; padding: 2px 5px 2px 4px; border-radius: 25px; box-shadow: none; }
 .cm-reply .wb-replycard .text-box :is(textarea, ab-box) { min-height: 42px; padding-top: 10px; padding-left: 14px; font-size: 1rem; }
 /* a thread you can't write to: why, or nothing at all */
-.cm-reply .wb-replycard:empty:not(.cm-nobox) { display: none; }
+.wb-replycard:empty:not(.cm-nobox) { display: none; }
 .cm-reply .ended { margin: 0; padding: 11px 16px; }
 /* who it goes to, with several agents */
 .cm-reply .to-row { margin: 8px 12px 0 14px; }
