@@ -1,7 +1,13 @@
 // The text a host can show on failure. Raw RPC errors can contain private tool data or credentials.
 import type { McpAppResult } from "../../../shared/mcp-apps.ts";
 
-export class AppError extends Error {}
+export class AppError extends Error {
+  status: number;
+  constructor(message: string, status = 502) {
+    super(message);
+    this.status = status;
+  }
+}
 export type Obj = Record<string, unknown>;
 export const isObject = (x: unknown): x is Obj => !!x && typeof x === "object" && !Array.isArray(x);
 export const object = (x: unknown): Obj => isObject(x) ? x : {};

@@ -20,7 +20,7 @@ import { AskBlock, InConvo, askSpot, askerOf } from "../post/Ask.tsx";
 import { PollInConvo } from "../post/Poll.tsx";
 import { Bubble, peekOf, pollShown } from "./Bubble.tsx";
 import { EditsBubble } from "./Changes.tsx";
-import { McpApp, useAppFinder } from "./McpApp.tsx";
+import { McpApp } from "./McpApp.tsx";
 import { Answered } from "./guest-convo.tsx";
 import { setThreadUi, useThreadUi } from "./page-ui.ts";
 import { foldPics, knownFiles } from "./msg-pics.ts";
@@ -170,19 +170,14 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
   const going = new Set(subs.filter((x) => x.kind === "side" && !x.thread && runs(x) && x.from).map((x) => x.from));
   // Those over before the messages read so far show once those are ("Show earlier messages").
   const from = (detail.older && s.messages[0]?.at) || "";
-  const calls = s.mine === false || s.cloud || s.off || s.rt?.kind === "cloud" ? [] :
-    steps.filter((st) => (st.mcpApp || st.mcpAppCandidate) && st.done && !st.error && st.done >= from);
-  const finder = useAppFinder(s.id, calls.filter((st) => st.mcpAppCandidate));
+  const apps = s.mine === false || s.cloud || s.off || s.rt?.kind === "cloud" ? [] : steps.filter((st) => st.mcpApp && st.done && !st.error && st.done >= from);
   const ended = subs.filter((x) => settledAt(x) && settledAt(x) >= from);
   // Its agent's pictures in its replies (msg-pics.ts).
   const said = foldPics(own, knownFiles(s, s.files));
   const convo = [
     ...said.map((m, i): Item => ({ at: m.at, agent: m.from !== "human", said: true, m, i })),
     ...(thinking ? workNotes : []).map((st): Item => ({ at: st.at, agent: true, say: st })),
-    ...calls.flatMap((st): Item[] => {
-      const label = st.mcpApp || finder.labels.get(st.id);
-      return label ? [{ at: st.done, agent: true, open: !!st.mcpAppCandidate, app: { ...st, mcpApp: label } }] : [];
-    }),
+    ...apps.map((app): Item => ({ at: app.done, agent: true, app })),
     ...asks.map((x): Item => ({ at: askSpot(x, own), agent: true, open: !x.answered, q: x })),
     // Those older than the messages read so far show once those are.
     ...(s.polls || []).filter((p) => p.created >= from).map((p): Item => ({ at: p.created, agent: !!p.poster.agent, open: !p.poll.closed, poll: p })),
@@ -220,7 +215,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
         {shown.length ? (
           shown.map((c, i) => {
             const after = shown[i - 1]?.agent && !shown[i - 1].subs;
-            if (c.app) return <McpApp key={JSON.stringify([s.id, c.app.id, finder.instance])} thread={s.id} step={c.app} instance={finder.instance} />;
+            if (c.app) return <McpApp key={JSON.stringify([s.id, c.app.id])} thread={s.id} step={c.app} />;
             if (c.subs) return <SubLines key={`sub:${c.subs[0].id}`} s={t} list={c.subs} />;
             if (c.say) return <SayBubble key={`say:${c.say.id}`} st={c.say} s={s} more={after} />;
             if (c.edits) return <EditsBubble key={`ed:${c.edits[0].id}`} list={c.edits} s={s} more={after} canWrite={canWrite} />;
@@ -235,7 +230,6 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
         ) : (
           <p className="muted">{s.rt?.syncing ? `Copying its conversation from ${s.rt.name}…` : "No messages yet."}</p>
         )}
-        {finder.control}
       </div>
     </>
   );

@@ -54,6 +54,8 @@ export interface ClaudeHost {
   // Where a thread resumes, its group's folder, and what changed in its group since it last heard.
   resumeDir: (s: Session) => string;
   extraDirs: (s: Session) => string[];
+  // Why this machine keeps a thread out of a folder, or nothing.
+  pathRefusal: (dir: string, post: string) => Promise<unknown>;
   groupNews: (post: string) => Promise<string | null>;
   // Starts: a new launch's id, whether a resume is on its way, and how long one may take.
   launchId: () => string;

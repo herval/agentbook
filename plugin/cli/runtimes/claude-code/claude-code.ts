@@ -268,7 +268,12 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
       }
       return null;
     },
-    read: async (post) => (session(post) ? transcripts.digest(session(post)) : null),
+    read: async (post) => {
+      const s = session(post);
+      const d = s ? transcripts.digest(s) : null;
+      if (d) apps.mark(s);
+      return d;
+    },
     live: (s) => transcripts.live(s),
     summary: (s) => {
       transcripts.digest(s);
@@ -307,7 +312,6 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
       // Its own SendMessage, by the subagent's id: the message waits in that subagent's inbox for its next tool call.
       reach: (_post, w) => (w.agent ? `SendMessage with to: "${w.agent}"` : null),
     },
-    mcpApps: apps.find,
     mcpApp: apps.open,
     dispose: apps.dispose,
     files: {

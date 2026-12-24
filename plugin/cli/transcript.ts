@@ -251,7 +251,7 @@ const isInterrupt = (e) => {
 // edits and images. `workers`: those subagents as workers (noteWorker). `ran`: the slash commands it ran, and what
 // each printed (noteRan).
 function blank(file) {
-  return { file, offset: 0, partial: Buffer.alloc(0), cut: false, n: 0, turn: 0, turns: [], steps: [], plan: null, model: null, ai_title: null, prs: {}, worked: 0, tools: 0, errors: 0, context: 0, skills: null, skill_uses: {}, mcp: null, mcp_uses: {}, edits: [], commits: [], shots: new Map(), pictures: new Set(), subs: null, workers: null, ran: [], changed: true };
+  return { file, offset: 0, partial: Buffer.alloc(0), cut: false, n: 0, turn: 0, turns: [], steps: [], plan: null, model: null, ai_title: null, prs: {}, worked: 0, tools: 0, errors: 0, context: 0, skills: null, skill_uses: {}, mcp: null, mcp_uses: {}, edits: [], commits: [], shots: new Map(), pictures: new Set(), subs: null, workers: null, ran: [], mcpCalls: [], changed: true };
 }
 
 // A slash command it ran, and what it printed. Claude Code keeps one that runs here
@@ -696,7 +696,7 @@ function take(d, e, cwd, span) {
         const lines = mcpLines.get(step);
         if (lines && !e.toolResultScreened && !e.toolUseResult?.backgroundTaskId && !e.mcpMeta?.isError) {
           lines.result = span;
-          step.mcpAppCandidate = true;
+          d.mcpCalls.push(step);
         }
         noteResult(d, { tool: step.tool, id: b.tool_use_id, at, r: e.toolUseResult, src: { file: d.file, ...span }, step, turn: step.turn, cwd });
         const shots = imagesIn(b).length;
@@ -1068,12 +1068,15 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
   // Its MCP servers, as they are now (mcpList), or null when it isn't known from the start.
   const mcps = (s) => mcpList(digests[s.id]);
 
+  // Its calls to MCP tools (not agentbook's) that came back with a result: the ones that may have a screen.
+  const mcpCalls = (s): import("./runtimes/kit/steps.ts").Step[] => digests[s.id]?.mcpCalls || [];
+
   // Look up both sides again by id. A rewrite or a fork must never substitute another call.
   function mcpCall(s, id: string) {
     const d = digest(s);
     const step = d?.byId?.get(id);
     const lines = mcpLines.get(step);
-    if (!step?.mcpAppCandidate || step.error || !lines?.result || lines.use.len + lines.result.len > 4 * 1024 * 1024) return null;
+    if (!step || step.error || !lines?.result || lines.use.len + lines.result.len > 4 * 1024 * 1024) return null;
     const a = lineAt({ file: d.file, ...lines.use });
     const r = lineAt({ file: d.file, ...lines.result });
     if (a?.type !== "assistant" || r?.type !== "user" || a.isSidechain || r.isSidechain || r.toolResultScreened) return null;
@@ -1180,5 +1183,5 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return { ask: w.ask, replies: w.replies };
   }
 
-  return { digest, poll, live, interrupted, prompted, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCall, images, pasted, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
+  return { digest, poll, live, interrupted, prompted, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCalls, mcpCall, images, pasted, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
 }

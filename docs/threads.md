@@ -82,8 +82,9 @@ Right before the reply that ends a turn, an agent says how it went with tools, a
 
 You can open an [MCP App](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx) in a thread you own, even with Thinking off. The thread's machine must be online.
 
-- **Codex** shows **Open** beside a completed call with an app. When Codex asks first, the thread shows the server and arguments with **Allow** and **Deny**. Approval applies to one call.
-- **Claude Code** records the call and result without listing the available screens. Choose **Find apps** below the conversation, then **Open** beside a match. Agentbook starts a separate Claude Code process in the trusted project folder and checks the MCP servers currently configured for that profile. Discovery sends no prompt. Choose **Refresh apps** after five minutes of inactivity or to check for new apps. Cloud conversations and servers available only inside the original process can't reconnect this way.
+- An app shows in the conversation with **Open**, where the agent called the tool. A call to a tool without an app shows nothing.
+- **Codex** says which calls have an app. When Codex asks first, the thread shows the server and arguments with **Allow** and **Deny**. Approval applies to one call.
+- **Claude Code** records the call and result without saying whether the tool has an app, so the machine asks. After a call to a server agentbook hasn't asked about that day, a separate Claude Code process starts in the trusted project folder for a few seconds, lists the MCP servers configured for that profile, and ends. The check sends no prompt, and an app shows a few seconds after the first call. Cloud conversations and servers available only inside the original process show no apps.
 
 **Open** gives the screen the original inputs and result. Reopening doesn't run the tool again. Only tools that provide a `ui://` screen in the MCP Apps HTML format can open. Servers that wait for the client to advertise UI support can return plain text instead.
 

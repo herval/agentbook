@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { appNetwork } from "../../../plugin/shared/mcp-apps.ts";
-import type { McpAppCall, McpAppList, McpAppResult, McpAppView } from "../../../plugin/shared/mcp-apps.ts";
+import type { McpAppCall, McpAppResult, McpAppView } from "../../../plugin/shared/mcp-apps.ts";
 import { post } from "../../lib/api.ts";
 import { plural } from "../../lib/format.ts";
 import { toast } from "../../lib/toast.ts";
@@ -17,55 +17,6 @@ import type { AppAction } from "./mcp-host.ts";
 import { notionPageTool, notionPreview, recentPages } from "./mcp-notion.ts";
 
 const endpoint = (thread: string) => "/api/sessions/" + encodeURIComponent(thread) + "/mcp-app";
-
-// Claude Code omits UI descriptors from the transcript. Looking them up starts a local Claude
-// process, so wait for a click. Keep the reply in this conversation only, even on navigation.
-export function useAppFinder(thread: string, candidates: Step[]) {
-  const [reply, found] = useState<(McpAppList & { thread: string }) | null>(null);
-  const list = reply?.thread === thread ? reply : null;
-  const [busy, checking] = useState(false);
-  const [message, report] = useState("");
-  const current = useRef(0);
-  useEffect(() => {
-    found(null);
-    checking(false);
-    report("");
-    return () => { current.current++; };
-  }, [thread]);
-
-  async function find() {
-    const ticket = ++current.current;
-    checking(true);
-    report("");
-    try {
-      const { data } = await post<McpAppList>(endpoint(thread), { find: true }, { quiet: true });
-      if (ticket !== current.current) return;
-      if (!data?.apps) return report(data?.error || "Claude Code couldn't check for apps.");
-      found({ thread, apps: data.apps, instance: data.instance });
-      const matches = new Set(data.apps.map((a) => a.step));
-      const last = candidates.findLast((st) => matches.has(st.id));
-      if (!last) return report("No apps found.");
-      requestAnimationFrame(() => {
-        if (ticket === current.current) document.querySelector('[data-mcp-app="' + CSS.escape(last.id) + '"]')?.scrollIntoView({ block: "nearest" });
-      });
-    } catch {
-      if (ticket === current.current) report("Couldn't reach agentbook.");
-    } finally {
-      if (ticket === current.current) checking(false);
-    }
-  }
-
-  const labels = new Map(list?.apps.map(({ step, label }) => [step, label]));
-  const control = candidates.length > 0 && (
-    <div className="mcp-find">
-      <button type="button" className="more-c" data-mcp-find disabled={busy} onClick={() => void find()}>
-        <Icon name="grid" /> {busy ? "Finding apps…" : labels.size ? "Refresh apps" : "Find apps"}
-      </button>
-      <span role="status">{message}</span>
-    </div>
-  );
-  return { labels, instance: list?.instance, control };
-}
 
 // Keep the list in this open card only. Reading titles goes through the same one-call
 // confirmation and signed, connector-scoped endpoint as a request from a sandboxed app.
@@ -113,7 +64,7 @@ function NotionCard({ preview, confirm, call }: {
 
 // Keep the view out of previews and shared feeds. Opening is deliberate: an app runs third-party code
 // and may need a passkey. Reopening replays the original result, never the last button press.
-export function McpApp({ thread, step, instance }: { thread: string; step: Step; instance?: string }) {
+export function McpApp({ thread, step }: { thread: string; step: Step }) {
   const [view, show] = useState<McpAppView | null>(null);
   const [online, allow] = useState<boolean | null>(null);
   const sites = [...new Set(Object.values(appNetwork(view?.ui?.csp, location.hostname)).flat())];
@@ -152,7 +103,7 @@ export function McpApp({ thread, step, instance }: { thread: string; step: Step;
     fail("");
     loading(true);
     try {
-      const { data } = await post<{ view: McpAppView }>(url, { step: step.id, instance }, { quiet: true });
+      const { data } = await post<{ view: McpAppView }>(url, { step: step.id }, { quiet: true });
       if (data?.view) {
         const network = appNetwork(data.view.ui?.csp, location.hostname);
         allow(Object.values(network).some((list) => list.length) ? null : false);
@@ -167,7 +118,7 @@ export function McpApp({ thread, step, instance }: { thread: string; step: Step;
   }
 
   async function callTool(call: McpAppCall) {
-    const { data } = await post<{ result: McpAppResult }>(url, { step: step.id, instance, call }, { quiet: true }).catch(() => ({ data: null }));
+    const { data } = await post<{ result: McpAppResult }>(url, { step: step.id, call }, { quiet: true }).catch(() => ({ data: null }));
     if (data?.result) return data.result;
     throw new Error(data?.error || "No confirmation received. Check before repeating the call.");
   }
@@ -187,7 +138,7 @@ export function McpApp({ thread, step, instance }: { thread: string; step: Step;
         requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-draft="' + CSS.escape(key) + '"]')?.focus());
       },
     });
-  }, [view, online, thread, url, step.id, instance]);
+  }, [view, online, thread, url, step.id]);
 
   return (
     <section className="mcp-app" aria-label={label.title} data-mcp-app={step.id}>
