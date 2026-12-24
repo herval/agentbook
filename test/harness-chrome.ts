@@ -132,8 +132,10 @@ export async function browserFor(name: string, URL: string, cookie: string, exte
       await mouse("mouseMoved", x, y, { button: "none", buttons: 0 });
       for (const type of ["mousePressed", "mouseReleased"]) await mouse(type, x, y, { clickCount: 1, ...more });
     };
-    // A finger's tap.
+    // A finger's tap, once the frame has been drawn twice: Chrome finds what's under a finger in what it drew last, and a
+    // tap on a frame that has only just come landed on nothing 2 times in 100.
     const tap = async (x: number, y: number) => {
+      await js("new Promise((done) => (requestAnimationFrame(() => requestAnimationFrame(done)), setTimeout(done, 500)))");
       await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }, sid);
       await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, sid);
       await sleep(60);
