@@ -41,21 +41,45 @@ enum Run {
         p.standardOutput = pipe
         p.standardError = pipe
         p.standardInput = FileHandle.nullDevice
+        let ended = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in ended.signal() }
         try p.run()
-        var data = Data()
-        let reading = DispatchQueue(label: "run.read")
-        let group = DispatchGroup()
-        group.enter()
-        reading.async {
-            data = pipe.fileHandleForReading.readDataToEndOfFile()
-            group.leave()
+        let printed = Printed(pipe)
+        if ended.wait(timeout: .now() + timeout) == .timedOut {
+            p.terminate()
+            // An interactive shell takes no notice of that.
+            if ended.wait(timeout: .now() + 2) == .timedOut { kill(p.processIdentifier, SIGKILL) }
+            p.waitUntilExit()
         }
-        if group.wait(timeout: .now() + timeout) == .timedOut { p.terminate() }
-        p.waitUntilExit()
-        group.wait()
-        let text = String(decoding: data, as: UTF8.self)
+        // What it printed is all in the pipe by now. A program it left running (a shell's startup file starts one, say)
+        // keeps the pipe open, for hours maybe: not waited for.
+        let text = printed.text(within: 1)
         guard p.terminationStatus == 0 else { throw Failed(status: p.terminationStatus, output: text) }
         return text
+    }
+
+    /// What comes out of a pipe. It's read to its end even after nobody wants the rest: a program left running would
+    /// stop at a pipe that's full or closed.
+    private final class Printed: @unchecked Sendable {
+        private let lock = NSLock()
+        private let whole = DispatchSemaphore(value: 0)
+        /// None once it's taken.
+        private var data: Data? = Data()
+
+        init(_ pipe: Pipe) {
+            DispatchQueue(label: "run.read").async { [self] in
+                while case let more = pipe.fileHandleForReading.availableData, !more.isEmpty { lock.withLock { data?.append(more) } }
+                whole.signal()
+            }
+        }
+
+        func text(within seconds: TimeInterval) -> String {
+            _ = whole.wait(timeout: .now() + seconds)
+            return lock.withLock {
+                defer { data = nil }
+                return String(decoding: data ?? Data(), as: UTF8.self)
+            }
+        }
     }
 
     /// The same, off the main thread.

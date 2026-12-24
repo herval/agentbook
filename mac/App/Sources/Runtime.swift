@@ -181,9 +181,13 @@ final class Runtime {
     /// bin/agentbook), and the app hasn't been told otherwise.
     private func runningCheckout() async -> String? {
         guard !UserDefaults.standard.bool(forKey: "carried"), let h = await health() else { return nil }
-        // A machine whose page is elsewhere says its root only to a caller with its key: then the command line of what
-        // listens on the port says (node …/plugin/cli/main.mjs run).
-        let root = h.root ?? listening().flatMap { $0.split(separator: " ").map(String.init).first { $0.hasSuffix("/plugin/cli/main.mjs") } }.map { URL(fileURLWithPath: $0).deletingLastPathComponent().deletingLastPathComponent().path }
+        var root = h.root
+        if root == nil {
+            // A machine whose page is elsewhere says its root only to a caller with its key: then the command line of
+            // what listens on the port says (node …/plugin/cli/main.mjs run).
+            let main = await listening()?.split(separator: " ").map(String.init).first { $0.hasSuffix("/plugin/cli/main.mjs") }
+            root = main.map { URL(fileURLWithPath: $0).deletingLastPathComponent().deletingLastPathComponent().path }
+        }
         guard let root else { return nil }
         let repo = URL(fileURLWithPath: root).deletingLastPathComponent()
         let fm = FileManager.default
@@ -191,9 +195,9 @@ final class Runtime {
         return repo.path
     }
 
-    private func listening() -> String? {
-        guard let pid = (try? Run.output("/usr/sbin/lsof", ["-nP", "-t", "-iTCP:\(port)", "-sTCP:LISTEN"], timeout: 5))?.split(separator: "\n").first else { return nil }
-        return try? Run.output("/bin/ps", ["-o", "command=", "-p", String(pid)], timeout: 5).trimmingCharacters(in: .whitespacesAndNewlines)
+    private func listening() async -> String? {
+        guard let pid = (try? await Run.async("/usr/sbin/lsof", ["-nP", "-t", "-iTCP:\(port)", "-sTCP:LISTEN"], timeout: 5))?.split(separator: "\n").first else { return nil }
+        return try? await Run.async("/bin/ps", ["-o", "command=", "-p", String(pid)], timeout: 5).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The version's folder, copied in once (whole, then renamed, so a half copy is never one).
