@@ -8258,6 +8258,7 @@ select.cn-api-model { padding: 1px 4px; border: 1px solid var(--line-2); border-
 .cn-brand--todoist { background: #fdebe8; color: #c62f1c; }
 .cn-brand--excalidraw { background: #eeedfc; color: #5a54c4; }
 .cn-brand--notion, .cn-brand--vercel { background: light-dark(#f0f0ef, var(--well)); color: var(--ink); }
+.cn-brand--sociallite { background: light-dark(#f3f9d9, var(--well)); color: var(--ink); }
 /* a button of a row's own, over what the row's name covers */
 .set-over { position: relative; z-index: 1; }
 /* Add: a box that searches or takes an address, over every connector by what it's for, two to a line */

@@ -49,6 +49,7 @@ export const KNOWN_MCPS: KnownMcp[] = [
   { id: "posthog", name: "PostHog", url: "https://mcp.posthog.com/mcp", issuer: "https://oauth.posthog.com" },
   { id: "todoist", name: "Todoist", url: "https://ai.todoist.net/mcp", issuer: "https://todoist.com" },
   { id: "excalidraw", name: "Excalidraw", url: "https://mcp.excalidraw.com/mcp" },
+  { id: "sociallite", name: "Sociallite", url: "https://sociallite.io/mcp", issuer: "https://sociallite.io" },
 ];
 // The servers of tools that have a connector of their own (server/integrations/connectors/): agents use them through
 // it, with its key, and it stays one row on the page.

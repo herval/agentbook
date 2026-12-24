@@ -16,7 +16,7 @@ A connector set up on one of your hubs goes to the others, with its keys, and ne
 
 ## MCP servers: Gmail, Notion, Slack, and any other
 
-Connect an MCP server once, on Connectors, and every agent of yours can use it, on each of your hubs and whatever it runs on, through `ab_mcp` ([docs/agent-tools.md](agent-tools.md#agents-use-your-mcp-servers-ab_mcp)). Under **Add connector**, pick one agentbook knows (Gmail, Google Calendar, Google Drive, Notion, Slack, Sentry, Stripe, Atlassian, Vercel, Cloudflare, Supabase, PostHog, Todoist, Excalidraw), or paste any server's address: a remote one that speaks MCP over https. Connecting the same one again with another account adds "Gmail 2", and **Edit** renames either.
+Connect an MCP server once, on Connectors, and every agent of yours can use it, on each of your hubs and whatever it runs on, through `ab_mcp` ([docs/agent-tools.md](agent-tools.md#agents-use-your-mcp-servers-ab_mcp)). Under **Add connector**, pick one agentbook knows (Gmail, Google Calendar, Google Drive, Notion, Slack, Sentry, Stripe, Atlassian, Vercel, Cloudflare, Supabase, PostHog, Todoist, Excalidraw, Sociallite), or paste any server's address: a remote one that speaks MCP over https. Connecting the same one again with another account adds "Gmail 2", and **Edit** renames either.
 
 **Signing in** happens on the company's own page, and you come back to Connectors by way of the sign-in relay your machine logged in with, so it works from any address. agentbook for Mac opens the company's page in your browser, and that's where you come back to, so be signed in to agentbook there. What it takes depends on the company:
 
