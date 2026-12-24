@@ -1,4 +1,5 @@
 // A real Agentbook thread, Claude's transcript format and control pipe, and the same app as Codex.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { check, start, until } from "./harness-chrome.ts";
@@ -79,6 +80,33 @@ try {
   const kept = fs.readFileSync(file("cli/mcp-apps.json"), "utf8");
   check(JSON.parse(kept)[""].weather.apps.forecast === "forecast" && !/private-(?!query)|Lisbon/.test(kept), "what's known is kept for the next start, without settings or results", kept);
 
+  // A worktree has no trust of its own, and the repo it's of does.
+  const repo = path.join(HOME, "dev", "repo");
+  const tree = path.join(repo, ".claude", "worktrees", "side");
+  const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.test", ...a], { cwd: repo, stdio: "ignore" });
+  fs.mkdirSync(repo, { recursive: true });
+  git("init", "-b", "main");
+  git("commit", "--allow-empty", "-m", "first");
+  git("worktree", "add", tree, "-b", "side");
+  const trust = (dirs: string[]) => fs.writeFileSync(file(".claude.json"), JSON.stringify({ projects: Object.fromEntries(dirs.map((d) => [d, { hasTrustDialogAccepted: true }])) }));
+  const side = file("sess-b.jsonl");
+  const said = (id: string, name: string) => fs.appendFileSync(side, [
+    { type: "assistant", uuid: id, message: { content: [{ type: "tool_use", name, id, input: {} }] } },
+    { type: "user", sourceToolAssistantUUID: id, message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } },
+  ].map((e) => JSON.stringify({ sessionId: "sess-b", timestamp: new Date().toISOString(), cwd: tree, ...e }) + "\n").join(""));
+  const sideStep = async (id: string) => ((await req("GET", "/api/sessions/sess-b/steps", { cookie })).steps || []).find((s: any) => s.id === id);
+  said("side-forecast", "mcp__weather__forecast");
+  said("side-new", "mcp__late__thing");
+  await t.hello({ proc: "box-2", label: "heron", session_id: "sess-b", cwd: tree, root: repo, repo: "repo", branch: "side", transcript: side });
+  await until(async () => (await sideStep("side-new"))?.done, 8000);
+  await quiet();
+  check(helpers() === 2 && !(await sideStep("side-forecast"))?.mcpApp, "a worktree of a repo that isn't trusted shows nothing and starts no helper");
+  trust([project, repo]);
+  said("side-more", "mcp__weather__plain");
+  check(await until(async () => (await sideStep("side-forecast"))?.mcpApp, 8000) && await until(async () => helpers() === 3, 8000) && log().filter((m) => m.args).at(-1).cwd === repo,
+    "a worktree of a trusted repo shows apps, and Claude Code is asked in the repo", JSON.stringify(log().filter((m) => m.args).map((m) => m.cwd)));
+  await quiet();
+
   const tab = await t.openTab(cookie, 390, 844);
   await tab.go("#/threads/sess-a");
   await tab.js('localStorage.setItem("agentbook.thinking", "0")');
@@ -86,7 +114,7 @@ try {
   const look = () => tab.js('document.querySelector("#convo")?.innerText || document.body.innerText.slice(-700)');
   const has = (s: string) => until(async () => String(await look()).includes(s), 6000);
   check(await has("forecast") && await tab.js('document.querySelectorAll(".mcp-app").length === 2') && !/Find apps|plain/.test(await look()), "the thread shows the apps and nothing for the other calls", await look());
-  check(!calls("mcp_read_resource").length && helpers() === 2, "viewing a thread starts no helper");
+  check(!calls("mcp_read_resource").length && helpers() === 3, "viewing a thread starts no helper");
   await tab.shot("claude-mcp-app-closed");
   await tab.click('[data-mcp-app="forecast-step"] button[aria-expanded]');
   check(await has('"day": 3') && calls("mcp_read_resource").length === 1, "the sandbox receives Claude's original input, structured result and metadata", await look());
