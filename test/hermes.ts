@@ -392,8 +392,28 @@ try {
   const toFull = await post(`/api/sessions/${msid}/mode`, { mode: "full" });
   const setFull = calls().findLast((c) => c.method === "session/set_mode") as Call & { params: { modeId?: string } };
   check(toFull.status === 200 && toFull.now === true && setFull?.params.modeId === "dont_ask" && (await state()).sessions.find((x) => x.id === msid)?.mode === "full", "switched between turns it switches at once, Full access as Don't Ask");
+  // One started on Global (shared/global.ts): Hermes hears that with its first prompt, since it's given no other context.
+  const gAt = calls().length;
+  const globalStart = await post("/api/launch", { prompt: "Run the week", agent: "hermes", root: project, mode: "global" });
+  const gsid = await until(async () => (await state()).sessions.find((x) => x.agent === "hermes" && x.launch === globalStart.lid)?.id);
+  await until(async () => (await detail(gsid)).messages?.some((m) => m.from === "agent"));
+  const prompts = () => calls().slice(gAt).filter((c) => c.method === "session/prompt" && c.params.sessionId === gsid).map((c) => JSON.stringify(c.params));
+  const gs = await detail(gsid);
+  check(globalStart.status === 200 && gs.global === true && gs.mode === "full" && /put this thread on Global: you run/.test(prompts()[0] || ""), `one starts on Global, in Full access, told so with its first prompt (${JSON.stringify([globalStart.status, gs.global, gs.mode, prompts()[0]?.slice(0, 200)])})`);
+  const saidFirst = gs.messages.filter((m) => m.from === "human").map((m) => m.text);
+  check(saidFirst.length === 1 && saidFirst[0] === "Run the week", `which shows as you wrote it (${JSON.stringify(saidFirst.map((t) => t.slice(0, 80)))})`);
+  await post(`/api/sessions/${gsid}/messages`, { text: "And the next" });
+  await until(() => prompts().length > 1);
+  check(prompts().length === 2 && !/put this thread on Global/.test(prompts()[1]), "and only once");
+  await post(`/api/sessions/${gsid}/mode`, { mode: "auto" });
   const terminal = (await state()).sessions.find((x) => x.id === CLI);
-  check(terminal?.rt?.modes === false && (await post(`/api/sessions/${CLI}/mode`, { mode: "auto" })).status === 409, "a terminal session's mode stays Hermes's, with no Mode chip");
+  check(terminal?.rt?.modes === false && (await post(`/api/sessions/${CLI}/mode`, { mode: "auto" })).status === 409, "a terminal session's mode stays Hermes's");
+  // Global (shared/global.ts) is agentbook's own, so it goes on beside whatever Hermes has it on, and off again.
+  const cliOn = await post(`/api/sessions/${CLI}/mode`, { mode: "global" });
+  const onGlobal = await detail(CLI);
+  check(cliOn.status === 200 && onGlobal.global === true && !onGlobal.mode && !onGlobal.mode_pick, "but it can be put on Global, with its mode left to Hermes");
+  const cliOff = await post(`/api/sessions/${CLI}/mode`, { mode: "" });
+  check(cliOff.status === 200 && !(await detail(CLI)).global, "and taken off it");
 
   // ---------- steering a turn ----------
   await post(`/api/sessions/${msid}/messages`, { text: "Draft it, then this waits for you" });
@@ -422,6 +442,15 @@ try {
   check(resumed?.args.includes("--resume") && resumed.args.includes(CLI) && resumed.text === "Run it again" && resumed.cwd === realProject, "writing on a terminal session continues it with hermes chat --resume, in its folder");
   const again = await until(async () => (await detail(CLI)).messages?.find((m) => m.text === "Resumed: Run it again"));
   check(again?.from === "agent" && (await detail(CLI)).messages.filter((m) => m.text === "Run it again").length === 1, "its reply shows, and your message once");
+  // Put on Global, it hears what it may do now with the next message, once, and yours still shows as you wrote it.
+  await post(`/api/sessions/${CLI}/mode`, { mode: "global" });
+  await post(`/api/sessions/${CLI}/messages`, { text: "Look after the others" });
+  const globalRun = await until(() => calls().find((c) => c.cmd === "chat" && String(c.text).includes("Look after the others")));
+  check(/put this thread on Global/.test(globalRun?.text || "") && /ab_threads/.test(globalRun?.text || ""), "put on Global, it's told with your next message");
+  await until(async () => (await state()).sessions.find((x) => x.id === CLI)?.effective !== "working");
+  const shownAs = (await detail(CLI)).messages.filter((m) => m.from === "human" && m.text.includes("Look after the others"));
+  check(shownAs.length === 1 && shownAs[0].text === "Look after the others", `which shows once, as you wrote it (${JSON.stringify(shownAs.map((m) => m.text.slice(0, 80)))})`);
+  await post(`/api/sessions/${CLI}/mode`, { mode: "" });
 
   // ---------- working, and stopping ----------
   db.prepare("INSERT INTO session_turn_leases (conversation_id, holder, expires_at) VALUES (?, 'pid=1:tui', ?)").run(CLI, Date.now() / 1000 + 300);

@@ -35,6 +35,10 @@ export function adopt(state: State, l: Launch, key: string): void {
   // A side thread: started from the thread it forked, and its own from when it was made (its transcript has that
   // thread's conversation before it: transcript.ts).
   if (l.side_of && state.sessions[key] && l.side_of !== key) Object.assign(state.sessions[key], { started_from: l.side_of, side_at: l.at });
+  // One a thread on Global started: a subthread of that one, as any an agent starts.
+  if (l.started_from && state.sessions[key] && l.started_from !== key) state.sessions[key].started_from = l.started_from;
+  // Its person started it on Global (../global.ts).
+  if (l.global && state.sessions[key]) Object.assign(state.sessions[key], { global: true, ...(l.global_in ? { global_in: true } : {}) });
   // Posted as private or public, unlike its agent: the post keeps that.
   if (l.visibility && state.sessions[key] && state.sessions[key].visibility == null) state.sessions[key].visibility = l.visibility;
   // The mode it was started in: kept for when its session comes back (a runtime sets it again then).
@@ -66,7 +70,8 @@ export function applyLaunch(state: State, op: LaunchOp, now: Iso): void {
       // with `model` and `effort`, what starting it again needs. `routine`: the routine it's a run of
       // ({ id, name }, routines.ts). `user`: who started it, when that wasn't the machine's owner (back when an owner could
       // let others operate an agent). `side_of`: a side thread's, the thread whose conversation it goes on from (claude --fork-session).
-      state.launches[op.lid] = { id: op.lid, agent: op.agent, root: op.root, cwd: op.cwd || null, branch: op.branch || null, prompt: op.prompt, files: op.files || [], at: now, post: op.post || null, resume: !!op.resume, named: !!op.named, teleport: op.teleport || null, mirrored: !!op.teleport, visibility: op.visibility || null, cloning: op.cloning || null, step: op.step || null, task: op.task || null, page: op.page || null, group: op.group || null, model: op.model || null, effort: op.effort || null, mode: op.mode || null, routine: op.routine || null, ...(op.noted ? { noted: true } : {}), ...(typeof op.own === "string" ? { own: op.own } : {}), ...(op.user ? { user: op.user } : {}), ...(op.side_of ? { side_of: op.side_of } : {}), ...(op.bird ? { bird: op.bird } : {}), error: null };
+      // `started_from`: the thread on Global that started it (../global.ts). `global`: its person started it on Global.
+      state.launches[op.lid] = { id: op.lid, agent: op.agent, root: op.root, cwd: op.cwd || null, branch: op.branch || null, prompt: op.prompt, files: op.files || [], at: now, post: op.post || null, resume: !!op.resume, named: !!op.named, teleport: op.teleport || null, mirrored: !!op.teleport, visibility: op.visibility || null, cloning: op.cloning || null, step: op.step || null, task: op.task || null, page: op.page || null, group: op.group || null, model: op.model || null, effort: op.effort || null, mode: op.mode || null, routine: op.routine || null, ...(op.noted ? { noted: true } : {}), ...(typeof op.own === "string" ? { own: op.own } : {}), ...(op.user ? { user: op.user } : {}), ...(op.side_of ? { side_of: op.side_of } : {}), ...(op.started_from ? { started_from: op.started_from } : {}), ...(op.global ? { global: true, ...(op.global_in ? { global_in: true } : {}) } : {}), ...(op.bird ? { bird: op.bird } : {}), error: null };
       break;
     }
     case "launch.cloned": {

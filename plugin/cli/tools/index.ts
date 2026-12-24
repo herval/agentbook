@@ -55,6 +55,7 @@ import pipelineStep from "./pipeline-step.ts";
 import search from "./search.ts";
 import groupWrite from "./group-write.ts";
 import groupAdd from "./group-add.ts";
+import threads from "./threads.ts";
 import threadArchive from "./thread-archive.ts";
 import show from "./show.ts";
 import keepOff from "./keep-off.ts";
@@ -124,6 +125,7 @@ export const TOOLS: Tool[] = [
   groupWrite,
   groupAdd,
   show,
+  threads,
   threadArchive,
   keepOff,
 ];
