@@ -1,20 +1,30 @@
 // The box a message is written in, the same wherever you write one: under a thread and on its card (ReplyBox), in a
 // thread of a person's own (TalkReplyBox), under a subagent or a command (SubPane), under a post (PostReplies), on a line
-// of a diff (diff-view.tsx), on a pull request (PullActs.tsx), and wherever words alone go (WordsBox: to a person, in a
-// comment on a doc or a page, as an answer). The words (MsgBox: @ to name things, pasted pictures, a draft that's kept),
-// Attach, and the button that sends; not your picture, since only you write in it. What a box has of its own goes in
-// `extra` (Poll) and `children` (a button that says more than Send: ReplyBox's SendSplit); what's under it, whoever draws
-// it adds. It goes in a form, which sends it.
+// of a diff (diff-view.tsx), on a pull request (PullActs.tsx), on a spot of a picture (viewer-marks.tsx), as a pipeline's
+// decision (pipelines/Run.tsx), and wherever words alone go (WordsBox: to a person, in a comment on a doc or a page, as an
+// answer). The words (MsgBox: @ to name things, pasted pictures, a draft that's kept), Attach, and the button that sends;
+// not your picture, since only you write in it. What a box has of its own goes in `extra` (Poll, a second way to go) and
+// `children` (a button that says more than Send: ReplyBox's SendSplit); what's under it, whoever draws it adds. It goes in
+// a form, which sends it.
 import type { ReactNode } from "react";
 import { pickFile } from "../lib/api.ts";
 import { Icon } from "./Icon.tsx";
+import type { IconName } from "./Icon.tsx";
 import { MsgBox } from "./MsgBox.tsx";
 import type { MsgBoxProps } from "./MsgBox.tsx";
 import { stage } from "./thread/staged.tsx";
 
 // Send, as every box has it: the word beside the arrow, or on a phone the arrow alone. `to`: who gets it, said on the
-// button where a conversation has several to tell apart (`named`), else in what it says to a screen reader.
-export function SendButton({ to, named = false, off = false }: { to?: string; named?: boolean; off?: boolean }) {
+// button where a conversation has several to tell apart (`named`), else in what it says to a screen reader. `says`: a box
+// whose words don't go out as they are says what its button does instead (Approve, Add), on a phone too.
+export function SendButton({ to, named = false, says, icon, off = false }: { to?: string; named?: boolean; says?: string; icon?: IconName; off?: boolean }) {
+  if (says)
+    return (
+      <button className="btn btn--dark reply-send send-to-agent" type="submit" disabled={off}>
+        {icon && <Icon name={icon} />}
+        <span>{says}</span>
+      </button>
+    );
   const label = to ? `Send to ${to}` : "Send";
   return (
     <button className={`btn btn--dark reply-send${named ? " send-to-agent" : ""}`} type="submit" aria-label={label} title={label} disabled={off}>

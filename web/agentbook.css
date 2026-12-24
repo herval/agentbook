@@ -1401,7 +1401,7 @@ body.compose-sheet-open { overflow: hidden; }
 .cmd .md-link { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(233, 237, 242, 0.55); }
 .cmd .md-link:hover { text-decoration-color: var(--on-ink); }
 .ask .poll-opt { background: light-dark(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.07)); }
-.ask .btn:not(.btn--dark), .ask .cmt-in .text-box { background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.07)); }
+.ask .btn:not(.btn--dark), :is(.ask, .pipe-decision) .cmt-in .text-box { background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.07)); }
 /* Your own words, in the message box (Ask.tsx's AnswerBox). */
 .ask .cmt-form { margin-top: 10px; }
 .ask-form { display: flex; gap: 8px; margin-top: 10px; }
@@ -1769,14 +1769,7 @@ label.held-mark { margin: -4px 0 -4px -6px; padding: 6px 10px 6px 6px; cursor: p
 .marks-chip b { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #6a4fd1; color: #fff; font-size: 11.5px; }
 .marks-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .marks-chip i { color: var(--ink-3); }
-.mark-pop { position: fixed; z-index: 2; width: min(280px, calc(100vw - 16px)); margin: 0; padding: 10px; border-radius: 14px; background: var(--card); box-shadow: 0 12px 36px rgba(18, 24, 33, 0.24), 0 0 0 1px var(--line); }
-.mark-pop-h { display: flex; align-items: center; gap: 7px; margin: 0 0 7px; color: var(--ink-2); font-size: 0.78125rem; font-weight: 600; }
-.mark-pop-h b { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #6a4fd1; color: #fff; font-size: 11px; }
-.mark-pop textarea { display: block; width: 100%; min-height: 58px; max-height: 200px; padding: 8px 10px; border: 0; border-radius: 9px; background: var(--well); color: var(--ink); font: 0.875rem/1.45 var(--font); resize: none; }
-.mark-pop textarea:focus { outline: none; box-shadow: inset 0 0 0 1.5px #6a4fd1; }
-.mark-pop .rp-send { justify-content: flex-end; }
-.mark-pop .rp-send .btn { height: 1.875rem; padding: 0 12px; font-size: 0.8125rem; }
-.mark-pop .rp-quiet svg.i { width: 14px; height: 14px; }
+.mark-pop { position: fixed; z-index: 2; width: min(340px, calc(100vw - 16px)); margin: 0; padding: 8px 10px; border-radius: 27px; background: var(--card); box-shadow: 0 12px 36px rgba(18, 24, 33, 0.24), 0 0 0 1px var(--line); }
 @media (max-width: 600px) {
   .marks-pic img { max-height: calc(100vh - 190px); }
   .mark { width: 30px; height: 30px; margin: -15px 0 0 -15px; }
@@ -2299,9 +2292,10 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-in .text-box .icon-btn { width: 30px; height: 30px; margin: 4px 0; border-radius: 8px; }
 /* Poll and Attach side by side where they're under the words, with the way to send at the far end */
 .cmt-in .text-acts > [data-poll-new] + .icon-btn { margin-right: auto; }
-/* One button under the words is the way to send, so it's at that end alone too. A second way (Reply and resolve) is the
-   shape and size of Send, right beside it; under the words the two take half the line each, or a line each where one is
-   too short for both. */
+/* One button under the words is the way to send, so it's at that end alone too. A second way (Reply and resolve, Reject)
+   is the shape and size of Send, right beside it; under the words the two take half the line each, or a line each where
+   one is too short for both. They go under sooner than Send alone does: a phone has no room for words beside the two. */
+.cmt-in .text-box:has(> .text-acts > .btn--line) ab-box { flex-basis: 12rem; }
 .cmt-in .text-acts > :only-child { margin-left: auto; }
 .cmt-in .text-acts > .btn--line { border-radius: 15px; }
 .cmt-in .text-acts:has(> .btn--line) { flex-wrap: wrap; gap: 0 4px; }

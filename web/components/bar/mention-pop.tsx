@@ -1,7 +1,8 @@
 // The @ list of a message box (MsgBox): what it can name, just above the box (below it when there's no room), in
 // one .mention-pop on the page's body, or in what the box is in that holds its pops (`data-pops`: Chrome's side panel,
-// where the app's styles reach only there). Its rows are lib/mentions.tsx's mentionRows; the box keeps which is picked and
-// its keys (↑ ↓ move, Enter or Tab picks, Esc closes). Ported from the old page's mentionDraw.
+// where the app's styles reach only there; a dialog, which covers the page's body). Its rows are lib/mentions.tsx's
+// mentionRows; the box keeps which is picked and its keys (↑ ↓ move, Enter or Tab picks, Esc closes). Ported from the old
+// page's mentionDraw.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { isAgentPick, namedStyle, NamedRow } from "../../lib/mentions.tsx";
@@ -90,6 +91,6 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
         <span>Esc closes</span>
       </div>
     </div>,
-    box.closest("[data-pops]") || document.body,
+    box.closest("[data-pops], dialog") || document.body,
   );
 }

@@ -383,7 +383,7 @@ export function FileViewer() {
   useEffect(() => {
     if (!open || !multi) return;
     const key = (e: KeyboardEvent) => {
-      if (e.target instanceof Element && e.target.matches("video, audio, textarea, input")) return;
+      if (e.target instanceof Element && e.target.closest("video, audio, textarea, input, ab-box")) return;
       const { i } = useViewer.getState();
       if (e.key === "ArrowLeft") showFile(i - 1);
       if (e.key === "ArrowRight") showFile(i + 1);
@@ -398,9 +398,7 @@ export function FileViewer() {
     const m = f && markable(f) && markSet();
     if (m) {
       m.pins = m.pins.filter((p) => p.text.trim());
-      const one = m.pins.length === 1;
-      const st = f.staged;
-      if (m.pins.length && !s.kept) toast(`Kept your ${one ? "comment" : plural(m.pins.length, "comment")} on that picture: open it again to ${st ? "add" : "send"} ${one ? "it" : "them"}${st ? " to your message" : ""}.`);
+      if (m.pins.length && !s.kept) toast(`Kept ${plural(m.pins.length, "comment")} on that picture. Reopen to ${f.staged ? "add to your message" : "send"}.`);
     }
     useViewer.setState({ open: false, kept: false, markOpen: null });
   };

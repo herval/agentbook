@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pendingGate } from "../../../plugin/shared/pipelines.ts";
 import type { Pipeline, PipelineRun, PipelineScope, PipelineVisit, PipelineWorker } from "../../../plugin/shared/pipelines.ts";
 import { clock, dur } from "../../lib/format.ts";
+import { plainMentions } from "../../lib/mentions.tsx";
 import { Icon } from "../Icon.tsx";
 import { labels } from "./data.ts";
 import { attemptStatus, diagram, stageTitle, title, wire, type Box, type Diagram, type Point } from "./diagram.ts";
@@ -101,7 +102,7 @@ function Visit({ visit: v, summarized }: { visit: PipelineVisit; summarized: boo
     {v.error && !summarized && <div className="pipe-error">{v.error}</div>}
     {v.result && !summarized && <div className="pipe-text">{v.result}</div>}
     {v.reason && <p>{v.reason}</p>}
-    {v.decisions.map((d) => <div key={d.gate}><strong>{title(d.gate)} · {d.rejected ? "Rejected" : "Approved"} · {d.by} · {clock(d.at)}</strong><div className="pipe-text">{d.answer}</div></div>)}
+    {v.decisions.map((d) => <div key={d.gate}><strong>{title(d.gate)} · {d.rejected ? "Rejected" : "Approved"} · {d.by} · {clock(d.at)}</strong><div className="pipe-text">{plainMentions(d.answer)}</div></div>)}
   </div>;
 }
 

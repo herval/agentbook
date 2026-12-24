@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import path from "node:path";
 import { spawnTied } from "./harness.ts";
-import { check, start, until } from "./harness-chrome.ts";
+import { check, sleep, start, until } from "./harness-chrome.ts";
 import { reviewCheckout } from "./harness-pipelines.ts";
 
 let agent: ChildProcess;
@@ -75,14 +75,27 @@ try {
   const id = query.get("run");
   const run = await until(async () => (await req("GET", `${endpoint}?view=run&machine=work&folder=${source.folder}&id=${id}`, { cookie })).run?.post);
   assert.ok(run, "Thread assigned");
-  const report = (stage: string, version: number, extra = {}) => req("POST", `/api/procs/${encodeURIComponent("codex:" + run.split("~").at(-1))}/pipeline-step`, {
+  const reportOn = (run: string, id: string, stage: string, version: number, extra = {}) => req("POST", `/api/procs/${encodeURIComponent("codex:" + run.split("~").at(-1))}/pipeline-step`, {
     body: { run: id, stage, version, result: "Keyboard focus issue", status: "done", ...extra },
   });
+  const report = (stage: string, version: number, extra = {}) => reportOn(run, id, stage, version, extra);
   assert.equal((await report("inspect", 1, { edge: 1, reason: "Verify focus" })).status, 200);
   const pending = await report("verify", 2);
   assert.equal(pending.status, 200);
   assert.match(pending.instruction, /profile under Pipelines → Runs/);
   check(await until(() => desktop.js("!!document.querySelector('.pipe-decision')")), "the running map updates without a reload");
+  // The box a message is written in, where only the two buttons decide.
+  const words = () => desktop.js("document.querySelector('.pipe-decision ab-box')?.value ?? null") as Promise<string | null>;
+  const status = async () => (await req("GET", `${endpoint}?view=run&machine=work&folder=${source.folder}&id=${id}`, { cookie })).run?.status;
+  assert.ok(await desktop.click(".pipe-decision ab-box"), "Decision box");
+  await desktop.type("Keep the focus ring");
+  await desktop.key("Enter");
+  await sleep(600);
+  check((await status()) === "waiting" && /^Keep the focus ring\n/.test(String(await words())), "Enter starts a line and decides nothing", JSON.stringify([await status(), await words()]));
+  await desktop.js(`location.hash = ${JSON.stringify(pipelines + "?view=runs")}`);
+  await until(async () => (await words()) === null);
+  await desktop.js(`location.hash = ${JSON.stringify(hash)}`);
+  check(await until(async () => /^Keep the focus ring/.test(String(await words()))), "what you wrote is there when you come back", String(await words()));
 
   const phone = await openTab(cookie, 390, 844);
   await phone.go("#/people/oscar/routines");
@@ -94,13 +107,16 @@ try {
   check(await until(() => phone.js(`location.hash === ${JSON.stringify(hash)} && !!document.querySelector('.pipe-decision')`)), "old Settings links preserve the exact approval");
   query.delete("workspace");
   await phone.go(`#/workspaces/${ws.id}/pipelines?${query}`);
-  assert.ok(await phone.click(".pipe-decision textarea"), "Pending decision on a phone");
+  assert.ok(await phone.click(".pipe-decision ab-box"), "Pending decision on a phone");
   check(await phone.js(`location.hash === ${JSON.stringify(hash)} && !!document.querySelector('${tab}.is-on')`), "old workspace links open the same approval on the profile");
-  check(await phone.js("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.pipe-decision button').disabled"), "evidence fits the phone and approval needs an answer");
+  check(await phone.js("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.pipe-decision [type=submit]').disabled"), "evidence fits the phone and approval needs an answer");
+  const two = (await phone.js(`[...document.querySelectorAll(".pipe-decision .text-acts .btn")].map((b) => { const r = b.getBoundingClientRect(); return [b.innerText.trim(), Math.round(r.top), Math.round(r.width)]; })`)) as [string, number, number][];
+  check(two.length === 2 && two[0][0] === "Reject" && two[1][0] === "Approve" && two[0][1] === two[1][1] && Math.abs(two[0][2] - two[1][2]) <= 1 && two[0][2] > 130, "Reject and Approve take half the line each", JSON.stringify(two));
   await phone.shot("profile-approval-phone");
   await phone.type("Do not proceed");
   await phone.click(".pipe-decision .btn--line");
   check(await until(() => phone.js("!!document.querySelector('.pipe-state.is-rejected')")), "reject closes the workflow");
+  check((await req("GET", `${endpoint}?view=run&machine=work&folder=${source.folder}&id=${id}`, { cookie })).run?.visits.at(-1).decisions.at(-1)?.answer === "Do not proceed", "with what you wrote");
   // A background tab stops polling and refreshes as soon as you return.
   await desktop.cdp("Page.bringToFront");
   check(await until(() => desktop.js("!!document.querySelector('.pipe-state.is-rejected')")), "the desktop shows the phone's decision on return");
@@ -110,6 +126,22 @@ try {
   check(await phone.js("document.querySelector('.pipe-inspect.show')?.innerText.includes('Verify focus')"), "the earlier attempt still shows the branch reason");
   await phone.go(pipelines + "?view=runs");
   check(await until(() => phone.js(`document.querySelector(".pipe-list .pipe-select")?.hash === ${JSON.stringify(hash)} && document.documentElement.scrollWidth <= innerWidth`)), "All workspaces shows the run with the right target on a phone");
+  // Another run, approved: what you wrote goes with the click, and the box empties.
+  const folder = `machine=work&folder=${source.folder}`;
+  const catalog = await req("GET", `${endpoint}?view=catalog&${folder}`, { cookie });
+  const next = crypto.randomUUID();
+  assert.equal((await req("POST", endpoint, { cookie, body: { machine: "work", folder: source.folder, action: "run", id: next, agent: "codex", version: 0, input: "slow second look", revision: catalog.revision, path: catalog.pipelines[0].path } })).status, 200);
+  const nextRun = () => req("GET", `${endpoint}?view=run&${folder}&id=${next}`, { cookie }).then((r) => r.run);
+  const nextThread = await until(async () => (await nextRun())?.post);
+  assert.ok(nextThread, "Second thread assigned");
+  assert.equal((await reportOn(nextThread, next, "inspect", 1, { edge: 1, reason: "Verify focus" })).status, 200);
+  assert.equal((await reportOn(nextThread, next, "verify", 2)).status, 200);
+  query.set("run", next);
+  await phone.go(`${pipelines}?workspace=${ws.id}&${query}`);
+  assert.ok(await phone.click(".pipe-decision ab-box"), "Second decision");
+  await phone.type("Include both findings");
+  assert.ok(await phone.click(".pipe-decision [type=submit]"), "Approve");
+  check(await until(async () => (await nextRun())?.visits.some((v) => v.decisions.some((d) => d.answer === "Include both findings" && !d.rejected))) && await until(() => phone.js("!document.querySelector('.pipe-decision') && !document.querySelector('.pipe-state.is-rejected')")), "Approve takes what you wrote and the workflow goes on", JSON.stringify((await nextRun())?.visits.at(-1)));
   await phone.shot("profile-runs-phone");
   await phone.go(pipelines + "?workspace=missing");
   check(await until(() => phone.js(`document.querySelector(".pipes")?.innerText.includes("Workspace unavailable") && !document.querySelector(".pipe-row")`)), "a missing workspace never falls back to another checkout");
