@@ -10,7 +10,6 @@ export interface ModalStep {
   onBack?: () => void;
 }
 export const MODAL_FORM = "viewer modal modal--add modal--form";
-export const MODAL_SMALL = `${MODAL_FORM} modal--small`;
 
 export function ModalHead({ mark, title, onBack, onClose }: ModalStep & { mark?: ReactNode; title: ReactNode }) {
   return (

@@ -25,7 +25,7 @@ import { setCompose, useCompose } from "./bar/compose.ts";
 import type { ComposePicks } from "./bar/compose.ts";
 import { agentFor, agentsFor, goesTo, launchAt, launchChips } from "./bar/launch-opts.tsx";
 import { hereScopeOf, useBar } from "./bar/scope.ts";
-import { groupById, groupMine, groupThreads } from "./groups/groups.ts";
+import { groupById, groupMine } from "./groups/groups.ts";
 import { Icon } from "./Icon.tsx";
 import { MenuPick } from "./MenuPick.tsx";
 import { MsgBox } from "./MsgBox.tsx";

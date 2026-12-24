@@ -8,7 +8,6 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
 import { appsHost } from "../plugin/shared/connected-apps/process.ts";
 import type { AppsAddress, AppServer, Opened } from "../plugin/shared/connected-apps/process.ts";
 import { appOf, backOk, CHALLENGE, hashToken, VERIFIER } from "../plugin/shared/connected-apps/wire.ts";
@@ -441,4 +440,3 @@ export function createConnectedApps({ storage, dir, page, log, person, tools, in
     },
   };
 }
-export type ConnectedApps = ReturnType<typeof createConnectedApps>;

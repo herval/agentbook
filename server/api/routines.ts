@@ -32,7 +32,7 @@ import { everyWords, watchText, WATCH_HOURLY } from "../../plugin/shared/watch.t
 import type { RoutineWatch, WatchEvent, WatchItem } from "../../plugin/shared/types.ts";
 import type { WatchTest } from "../integrations/watching.ts";
 import { titleOf } from "./cli.ts";
-import { notKept, pageKeptBy, pageLink, pageOr404, pageOwner, pageOwnerName, pageReachable, pageRoot, pageSeen, pageWrite, pagesSeenBy } from "./pages.ts";
+import { notKept, pageKeptBy, pageOr404, pageOwner, pageOwnerName, pageReachable, pageRoot, pageSeen, pageWrite, pagesSeenBy } from "./pages.ts";
 import { launchId, writesPages } from "./launch.ts";
 import { routineOn } from "./agents-on.ts";
 import { actingAs, agentSees, agentSeesRoutine } from "../core/acting.ts";

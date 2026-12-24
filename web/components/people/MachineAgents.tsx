@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { RUNTIMES, capsOf, isRuntimeId } from "../../../plugin/shared/runtimes.ts";
 import type { RuntimeUpdate } from "../../../plugin/shared/runtimes.ts";
-import { connecting, fromNow, inactiveAgent, offlineWhy, tildeOn, workspaces } from "../../lib/agents.ts";
+import { connecting, inactiveAgent, offlineWhy, tildeOn, workspaces } from "../../lib/agents.ts";
 import { getJSON, post } from "../../lib/api.ts";
-import { agoText, baseId, clock, plural } from "../../lib/format.ts";
+import { baseId, clock, plural } from "../../lib/format.ts";
 import { cloudName, cloudOf } from "../../lib/images.ts";
 import { useRoute, workspaceHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
@@ -19,7 +19,6 @@ import { AcpManageForm } from "../agents/AcpCatalog.tsx";
 import { AgentActivation } from "../agents/AgentList.tsx";
 import { AgentNameCell } from "../agents/AgentName.tsx";
 import { doneOf, idleOf } from "../agents/words.ts";
-import { cloudAct } from "../machines/Machine.tsx";
 import { RuntimeChannel } from "../machines/RuntimeChannel.tsx";
 import { openAddWs } from "../workspaces/addws.ts";
 import { wipGroups } from "../worktrees/wips.ts";
@@ -357,28 +356,6 @@ function WorkspacesTable({ list, machine, groups }: { list: Ws[]; machine: strin
         })}
       </tbody>
     </table>
-  );
-}
-
-export function WakeButton({ name, reload, label = "Wake" }: { name: string; reload: () => unknown; label?: string }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <button
-      type="button"
-      className="btn btn--sm btn--line"
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        try {
-          await cloudAct("wake", name);
-          reload();
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      {busy ? "Waking…" : label}
-    </button>
   );
 }
 

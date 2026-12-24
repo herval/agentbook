@@ -63,13 +63,13 @@ export function WelcomeCards() {
   return (
     <>
       {mine.map((m) => (
-        <WelcomeCard key={m.name} machine={m.name} here={!!m.here} online={m.online !== false} first={(machines || []).filter((x) => x.mine).length < 2} />
+        <WelcomeCard key={m.name} machine={m.name} online={m.online !== false} />
       ))}
     </>
   );
 }
 
-function WelcomeCard({ machine, here, online, first }: { machine: string; here: boolean; online: boolean; first: boolean }) {
+function WelcomeCard({ machine, online }: { machine: string; online: boolean }) {
   const me = useApp((s) => s.me);
   const [h, setH] = useState<HistoryRead | null>(null);
   const [rt, setRt] = useState<Runtimes | null>(null);
@@ -78,7 +78,6 @@ function WelcomeCard({ machine, here, online, first }: { machine: string; here: 
   const alive = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout>>(null);
   const m = encodeURIComponent(machine);
-  const name = me?.display_name?.split(" ")[0] || me?.username || "";
 
   const load = useCallback(async () => {
     const [hist, runtimes] = await Promise.all([getJSON<HistoryRead>(`/api/history?machine=${m}`).catch(() => null), getJSON<Runtimes>(`/api/runtimes?machine=${m}`).catch(() => null)]);
@@ -129,10 +128,10 @@ function WelcomeCard({ machine, here, online, first }: { machine: string; here: 
     return <Progress h={h} onDismiss={dismiss} />;
   }
   if (!h.pending) return null;
-  return <Pick h={h} rt={rt} machine={machine} here={here} first={first} name={name} username={me?.username || ""} onPicked={load} />;
+  return <Pick h={h} rt={rt} machine={machine} username={me?.username || ""} onPicked={load} />;
 }
 
-function Pick({ h, rt, machine, here, first, name, username, onPicked }: { h: HistoryRead; rt: Runtimes | null; machine: string; here: boolean; first: boolean; name: string; username: string; onPicked: () => void }) {
+function Pick({ h, rt, machine, username, onPicked }: { h: HistoryRead; rt: Runtimes | null; machine: string; username: string; onPicked: () => void }) {
   const [range, setRange] = useState<Range>(30);
   const [offAgents, setOffAgents] = useState<Set<string>>(new Set());
   const [outFolders, setOutFolders] = useState<Set<string>>(new Set());
@@ -172,9 +171,7 @@ function Pick({ h, rt, machine, here, first, name, username, onPicked }: { h: Hi
   };
   return (
     <section className="card ob-card" aria-label={`Set up ${machine}`}>
-      <div className="ob-hello">
-        {first && here ? <h1>Welcome{name ? `, ${name}` : ""}</h1> : <h1 className="ob-h1-sm">Configure {machine}</h1>}
-      </div>
+      <h1 className="ob-hello">Configure {machine}</h1>
 
       <div className="ob-h">
         {hasPast && <span className="n">1</span>}

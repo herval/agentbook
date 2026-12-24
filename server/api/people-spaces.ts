@@ -25,7 +25,7 @@ import { STEERS, cleanPath, postsIn } from "../../plugin/shared/groups.ts";
 import { typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { contributes, pageRole } from "../../plugin/shared/pages.ts";
 import { groupRole } from "../../plugin/shared/groups.ts";
-import { aRole, atLeast, isRole, isRoleOn, roleFrom, roleOf, ROLE_WORDS, ROLES_ON } from "../../plugin/shared/roles.ts";
+import { aRole, atLeast, isRole, isRoleOn, roleOf, ROLE_WORDS, ROLES_ON } from "../../plugin/shared/roles.ts";
 import type { Role } from "../../plugin/shared/roles.ts";
 import { setAgentOn } from "../../plugin/shared/agents-on.ts";
 import type { AgentOn, AgentSet, HasAgents } from "../../plugin/shared/agents-on.ts";

@@ -45,7 +45,7 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-edition] .pm-me .you { --hue: var(--bg); --tint: var(--ink); }
 :root[data-edition] .top-dot { box-shadow: 0 0 0 2px var(--ab-top); }
 :root[data-edition] .top :is(.top-you, .top-back, .top-thread) { color: var(--ab-logo); }
-:root[data-edition] :is(.btn, .nav a, .nav-head, .post-acts button, .post-acts a, .live, .search, .seg, .chip, .pill, .token, .opt, .composer-chip) { border-radius: var(--ab-mini); }
+:root[data-edition] :is(.btn, .nav a, .nav-head, .post-acts button, .post-acts a, .live, .search, .seg, .chip, .pill, .token, .opt) { border-radius: var(--ab-mini); }
 :root[data-edition] :is(.pill.is-on, .compose-fab) { background-color: var(--ab-cta); color: var(--ab-label); }
 :root[data-edition] :is(.btn--dark, .pill.is-on, .compose-fab):enabled:hover { filter: brightness(.94); }
 :root[data-edition] :is(.btn--dark, .compose-fab, .needs-pill, .pill) { border-radius: var(--ab-shape); }

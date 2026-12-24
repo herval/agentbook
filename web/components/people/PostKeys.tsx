@@ -6,7 +6,6 @@ import { useState } from "react";
 import { post } from "../../lib/api.ts";
 import { agoText, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { toast } from "../../lib/toast.ts";
 import { SetAct, SetCard, SetDialog, SetRow, SetRows, SetSwitch } from "./SetRows.tsx";
 import { SureButton } from "./Settings.tsx";
 import { copyText } from "./signing.ts";

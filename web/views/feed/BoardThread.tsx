@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { hueVars, isTalkId } from "../../lib/format.ts";
 import { replaceHash, threadHref, threadPageHref } from "../../lib/route.ts";
-import { getApp, useApp } from "../../lib/store.ts";
+import { getApp } from "../../lib/store.ts";
 import { useOpenThread } from "../../lib/thread.ts";
 import { StatusChip } from "../../components/Chips.tsx";
 import { Icon } from "../../components/Icon.tsx";

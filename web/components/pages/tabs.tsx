@@ -17,7 +17,7 @@ import { byRowRank, openRoutineForm, routinesHref, rowOfRoutine, useRoutineUi } 
 import { DashCard, OldPanelCard, QueryControls } from "./dash.tsx";
 import { ArtifactFrame, FileDiff, isArtifact } from "./artifact.tsx";
 import { ByAvatar, NarrowBar, useLivePoll, WidgetGrid } from "./grid.tsx";
-import { byName, hasQueries, widgetFilters, onPageMachine, pagePost, routineName, when } from "./pages.ts";
+import { byName, hasQueries, widgetFilters, pagePost, routineName, when } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
 import { changeEdit, getPageUi, setPageUi, useEdit, usePageDetail, usePageUi } from "./state.ts";
 import { threadName } from "../../lib/agents.ts";
@@ -439,4 +439,3 @@ export function RoutinesTab({ p }: { p: PageRec }) {
     </div>
   );
 }
-

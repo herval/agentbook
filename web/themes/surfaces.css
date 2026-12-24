@@ -9,8 +9,8 @@
 
   /* Page and section headings, including headers in the compact views. */
   :is(.page-h, .prof-name h1, .pg-title h1, .box > h3, .card > h2, .viewer-t, .wip-title, .wip-threads-h, .tk-h,
-      .board-h, .cm-title h2, .wb-title, .machine-card h2, .pin-words > b, .tk-name, .nh-title, .myrt-head h1, .wg-h h3,
-      .rail-h, .lh-h, .lh-title .mp-now, .post-title, .auth-card h1, .ob-title, .drawer-title, h2.cm-title, .pin-t, .sec-h > h2) {
+      .board-h, .cm-title h2, .wb-title, .machine-card h2, .pin-words > b, .nh-title, .myrt-head h1, .wg-h h3,
+      .rail-h, .lh-h, .lh-title .mp-now, .post-title, .auth-card h1, h2.cm-title, .pin-t, .sec-h > h2) {
     font-family: var(--ab-head);
     font-weight: var(--ab-weight);
     font-style: var(--title-style);

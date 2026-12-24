@@ -331,4 +331,3 @@ export function createChannel({ home, bin, args, env, ctx, on }: Options) {
     confirm: (chat: string, session: string, confirm: string, choice: "once" | "always" | "cancel") => tell("confirm", { chat, session, confirm, choice }),
   };
 }
-export type HermesChannel = ReturnType<typeof createChannel>;

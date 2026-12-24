@@ -20,8 +20,7 @@ export interface AgentOn {
   by?: string | null;
   off?: Iso | null;
 }
-// The things with such a list, as the log names them, and the fields of their ops.
-export type AgentThing = "pages" | "notes" | "groups" | "tasks";
+// The fields of an op that changes such a list.
 export interface AgentSet {
   agent: string;
   role?: Role;

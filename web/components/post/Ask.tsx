@@ -10,7 +10,7 @@ import type { Reply } from "../../lib/api.ts";
 import { ago, clock, hueVars, plural, tooLong } from "../../lib/format.ts";
 import { startDraft } from "../../lib/hooks.ts";
 import { toast } from "../../lib/toast.ts";
-import { threadRow, useThreadRecord, useThreadRow } from "../../lib/store.ts";
+import { threadRow, useThreadRecord } from "../../lib/store.ts";
 import type { Message, Question, Thread } from "../../lib/types.ts";
 import { seen } from "./util.tsx";
 import { Avatar } from "../Avatar.tsx";

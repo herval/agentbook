@@ -21,7 +21,6 @@ import type { McpWhich } from "./mcp.ts";
 
 export type ConnectorCategory = "tools" | "tasks" | "data" | "cloud" | "apis";
 export const CATEGORY_LABELS: Record<ConnectorCategory, string> = { tools: "Tools", tasks: "Tasks & code", data: "Data", cloud: "Cloud", apis: "APIs" };
-export const CATEGORY_TAG: Record<ConnectorCategory, string> = { tools: "Tools", tasks: "Tasks", data: "Data", cloud: "Cloud", apis: "APIs" };
 
 export const KIND_NAMES: Record<string, string> = { linear: "Linear", github: "GitHub", datadog: "Datadog", boat: "boat", exe: "exe.dev", sprites: "Fly.io", openai: "OpenAI", gemini: "Gemini", jev: "Jev" };
 // A cloud's, on Add machine: what its machines cost while nothing runs on them.

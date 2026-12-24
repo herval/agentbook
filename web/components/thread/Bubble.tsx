@@ -2,7 +2,7 @@
 // slash command's output, a file it sent; with what agentbook draws for a reply (its turn's shape, link cards, the
 // replies it suggests), a message that couldn't be delivered, and what you sent on the side.
 import { type ReactNode, useContext } from "react";
-import { agentName, drivenBy, inactiveAgent, kindCaps, pingFrom, postOwner, resumable, runtimeOfRow, threadName, typedIn } from "../../lib/agents.ts";
+import { agentName, inactiveAgent, kindCaps, pingFrom, postOwner, resumable, runtimeOfRow, threadName, typedIn } from "../../lib/agents.ts";
 import { ThemedThread } from "./page-ui.ts";
 import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
@@ -10,12 +10,12 @@ import { HOOK_HEADER } from "../../../plugin/shared/hooks.ts";
 import { postHref } from "../post/FeedPostCard.tsx";
 import { post } from "../../lib/api.ts";
 import { waits } from "../../lib/agents.ts";
-import { ago, clock, hueVars } from "../../lib/format.ts";
+import { clock, hueVars } from "../../lib/format.ts";
 import { isImage, postPics } from "../../lib/markdown.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { routineHref } from "../../lib/route.ts";
 import { MARKS_HEAD, dvQuote, marksQuote } from "../../lib/said.ts";
-import { agentOf, allRows, getApp, threadRow, useApp } from "../../lib/store.ts";
+import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";

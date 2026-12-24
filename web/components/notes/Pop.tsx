@@ -7,7 +7,7 @@ import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { threadName, wsWhere } from "../../lib/agents.ts";
 import { pageWhat } from "../../lib/artifacts.ts";
-import { esc, plural, reEsc } from "../../lib/format.ts";
+import { esc, reEsc } from "../../lib/format.ts";
 import { MachineChip } from "../../lib/mentions.tsx";
 import { getApp } from "../../lib/store.ts";
 import { Avatar, ThingFace } from "../Avatar.tsx";

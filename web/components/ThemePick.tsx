@@ -6,7 +6,7 @@ import { post } from "../lib/api.ts";
 import { usePref } from "../lib/hooks.ts";
 import { getApp, setApp, useApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
-import { applyTheme, currentEdition, currentTheme, THEME_PREF } from "../lib/theme.ts";
+import { applyTheme, currentTheme, THEME_PREF } from "../lib/theme.ts";
 import type { Theme } from "../lib/theme.ts";
 import { findEdition } from "../themes/catalog.ts";
 import type { Edition } from "../themes/catalog.ts";

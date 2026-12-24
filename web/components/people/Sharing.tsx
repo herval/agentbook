@@ -14,7 +14,7 @@ import { ROLES_ON, ROLE_WORDS, aRole, atLeast } from "../../../plugin/shared/rol
 import type { May, Role } from "../../../plugin/shared/roles.ts";
 import { inactiveAgent, many, sortAgents } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
-import { agoText, listText, plural } from "../../lib/format.ts";
+import { listText, plural } from "../../lib/format.ts";
 import { agentHref, noteHref, personHref } from "../../lib/route.ts";
 import { loadPeople } from "../../lib/session.ts";
 import { personOf, setApp, useApp } from "../../lib/store.ts";

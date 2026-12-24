@@ -18,7 +18,7 @@ import type { IconName } from "./Icon.tsx";
 import { agentsByUse } from "./LeftNav.tsx";
 import { ModePicker } from "./ModePicker.tsx";
 import { Sheet } from "./Sheet.tsx";
-import { ctxN, feedScope, feedSort, feedStatus, feedViewOf, HERE, hereAsk, hereFilterOf, hereScopeOf, hereSort, isHere, lensOf, narrowHere, narrowTo, pruneScope, SCOPED, scopeN, scopePicks, setBar, stateN, useBar } from "./bar/scope.ts";
+import { ctxN, feedScope, feedSort, feedStatus, HERE, hereAsk, hereFilterOf, hereScopeOf, hereSort, isHere, lensOf, narrowHere, narrowTo, pruneScope, SCOPED, scopeN, scopePicks, setBar, stateN, useBar } from "./bar/scope.ts";
 import type { FeedSort, Lens, ScopeKey, ScopeName } from "./bar/scope.ts";
 import { GrIco, PgIco } from "./tasks/Chips.tsx";
 import { inScope, ticked } from "./tasks/tasks.ts";

@@ -6,7 +6,7 @@ import { getJSON, post } from "../../lib/api.ts";
 import { agoText, clock, dayTime, plural } from "../../lib/format.ts";
 import { copyText } from "../people/signing.ts";
 import { ensurePasskey, passkeysOff } from "../../lib/passkeys.ts";
-import { agentHref, go, personHref, setupHref, useRoute } from "../../lib/route.ts";
+import { agentHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { DeviceRequest, OpenClawSetup, RuntimeRow, Runtimes } from "../../lib/types.ts";

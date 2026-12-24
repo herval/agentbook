@@ -15,7 +15,6 @@ import { takesWords } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agentOf, threadRow, useApp, useThreadRow } from "../../lib/store.ts";
 import type { Thread } from "../../lib/types.ts";
-import type { Mode } from "../../../plugin/shared/runtimes.ts";
 import { Avatar } from "../Avatar.tsx";
 import { getCompose } from "../bar/compose.ts";
 import { composeAgents, launchEffort, launchMode, launchModel } from "../bar/compose-state.ts";

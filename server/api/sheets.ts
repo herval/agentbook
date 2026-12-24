@@ -16,7 +16,7 @@ import { typeOfFiles, typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { fileType, mb } from "../../plugin/shared/artifacts.ts";
 import { ROW_BYTES, ROWS_BYTES, ROWS_MAX, RowsError } from "../../plugin/shared/app-rows.ts";
 import { COLUMNS_MAX, SHAPE, SHEET_JSON, SHEET_KEPT, SHEET_ROWS, isFormula, isSpill, newId, rowsGiven, shapeFrom, shapeSays, shapeText, valueOf } from "../../plugin/shared/sheet.ts";
-import type { Cell, SheetRow, Shape } from "../../plugin/shared/sheet.ts";
+import type { Cell, Shape } from "../../plugin/shared/sheet.ts";
 import { bookFrom, rowsIn as rowsOfTab, wordsOf } from "../../plugin/shared/sheet-book.ts";
 import type { Book } from "../../plugin/shared/sheet-book.ts";
 import { EditError, applyEdits, changesIn, runsOf } from "../../plugin/shared/sheet-edits.ts";
@@ -25,7 +25,7 @@ import { addressed, indexOf, kept, mended } from "../../plugin/shared/sheet-refs
 import { sha256 } from "../../plugin/shared/hash.ts";
 import type { ArtifactFiles, By, Page, PageRows } from "../../plugin/shared/types.ts";
 import { blobs, log, state, storage } from "../core/state.ts";
-import { firesHere, machineName, recordMachine } from "../core/machines.ts";
+import { machineName, recordMachine } from "../core/machines.ts";
 import { pageOwner } from "../core/may.ts";
 import { bring } from "../page-bytes.ts";
 import { Calc, TooSlow, hasFormulas } from "../sheet-calc.ts";

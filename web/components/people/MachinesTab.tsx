@@ -1,7 +1,6 @@
 // Your profile's Machines tab: a row per machine, with whether it's on, its role and the cloud it runs in, or, in yellow,
 // what waits for you there. Pressing one opens its panel (machines/MachinePanel.tsx), at ?machine=<name>, and what's
 // done from there is a step of the same modal (&open=<step>). Under them, the ones this page isn't linked with.
-import { useState } from "react";
 import type { ReactNode } from "react";
 import { RUNTIMES, isRuntimeId } from "../../../plugin/shared/runtimes.ts";
 import { inactiveAgent, tildeOn, workspaces } from "../../lib/agents.ts";

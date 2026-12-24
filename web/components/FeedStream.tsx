@@ -15,15 +15,14 @@ import { NARROW, useChrome, useMedia } from "../lib/chrome.ts";
 import { MODE_KEY } from "../lib/app-mode.ts";
 import { FEED_N, loadFeed, showFresh, useFeedList } from "../lib/feed.ts";
 import { usePref } from "../lib/hooks.ts";
-import { useRoute } from "../lib/route.ts";
 import type { FeedList, FPostRow, LaunchRow as Launch, PageRow, TaskRow, TheirCard, Thread } from "../lib/types.ts";
 import { Icon } from "./Icon.tsx";
 import { Keyed } from "./Keyed.tsx";
 import { ScopeBar, useBarSet } from "./ScopeBar.tsx";
 import { FeedCards, FeedMore } from "./ThreadCard.tsx";
 import { LaunchRow, PageRowLine } from "./ThreadRow.tsx";
-import { feedSort, feedViewOf, hereSort, useStreamAsk } from "./bar/scope.ts";
-import type { FeedSort, HereName } from "./bar/scope.ts";
+import { feedViewOf, useStreamAsk } from "./bar/scope.ts";
+import type { HereName } from "./bar/scope.ts";
 import { BoardOpen, FeedBoard } from "../views/feed/Board.tsx";
 import { Chat } from "../views/feed/Chat.tsx";
 import { CompactThread } from "../views/feed/CompactThread.tsx";
@@ -90,15 +89,12 @@ export function FeedStream(props: StreamProps) {
   );
 }
 function Stream({ name, id = "", acts, empty, always = false, compose = {} }: StreamProps) {
-  const route = useRoute();
   const q = useChrome((c) => c.q);
   const topMid = useChrome((c) => c.topMid);
   const narrow = useMedia(NARROW);
   const [viewKept] = usePref(MODE_KEY, "cards");
-  const [sortKept] = usePref("feedSort", "started");
   const bar = useBarSet(name);
   const view = feedViewOf(viewKept, name, bar.status);
-  const sort: FeedSort = name === "feed" ? feedSort(route, sortKept) : hereSort(sortKept);
   const ask = useStreamAsk(name, id, view, q);
   // Compact, Board, Pictures, Inbox, Workbench and Chat ask for 100 at a time, Cards 20.
   const nAt = useRef<{ ask: string; n: number } | null>(null);

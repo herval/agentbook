@@ -20,11 +20,10 @@ export interface Set {
 // A text's weight by its size, and a bold's.
 export const weightOf = (size: number, bold?: boolean): number => (size >= 40 ? (bold ? 700 : 600) : bold ? 650 : size >= 24 ? 500 : 400);
 
-// How wide a word is: the browser's, or a test's own.
-export type Measure = (text: string, font: string) => number;
+// How wide a word is, as the browser draws it.
 let ink: CanvasRenderingContext2D | null = null;
 const widths = new Map<string, Map<string, number>>();
-const inBrowser: Measure = (text, font) => {
+const measure = (text: string, font: string): number => {
   let of = widths.get(font);
   if (!of) widths.set(font, (of = new Map()));
   let w = of.get(text);
@@ -37,8 +36,6 @@ const inBrowser: Measure = (text, font) => {
   }
   return w;
 };
-let measure: Measure = inBrowser;
-export const measureBy = (m: Measure): void => void (measure = m);
 export const fontOf = (r: Run, size: number, weight = 0): string => `${r.italic ? "italic " : ""}${weight || weightOf(size, r.bold)} ${r.code ? size * 0.92 : size}px ${r.code ? MONO : FACE}`;
 
 // `width` 0: each line as long as it is. `bold`: all of it, as a table's head is.

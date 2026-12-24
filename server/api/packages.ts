@@ -12,7 +12,6 @@
 
 import crypto from "node:crypto";
 import zlib from "node:zlib";
-import { levelsAt } from "../../plugin/shared/app-rows.ts";
 import { typeOfFiles } from "../../plugin/shared/artifact-type.ts";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, artifactPath, fileType } from "../../plugin/shared/artifacts.ts";
 import { BOARD_JSON, BOARD_MARK } from "../../plugin/shared/board.ts";

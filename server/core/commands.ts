@@ -74,9 +74,6 @@ export function toSign(D: Device, kind: string, args: Record<string, unknown>, b
   const now = Date.now();
   return { v: 1, machine: s.machine, cid: `s${crypto.randomBytes(12).toString("base64url")}`, kind, args, by, at: new Date(now).toISOString(), expires: new Date(now + relay.lifetimeOf(kind, wait)).toISOString() };
 }
-// Whether D takes a command with nobody's passkey: what goes for someone it isn't signed by (an Editor of a thread, in
-// ../api/thread-roles.ts) goes only then.
-export const takesUnsigned = (D: Device, kind: string, args: Record<string, unknown>): boolean => !needsSignature({ kind, args }, SIGNED_KINDS) || (!toSign(D, kind, args, null, 0) && !linkedHere(D) && !needsKeys(D));
 // The signed command a request carries for D, checked for what it says (D checks the signature itself): its
 // { envelope, sig }, or { error }.
 export function signedFrom(body: SignedBody, D: Device, kind: string | null, by: string | null): { envelope: Envelope; sig: PasskeySignature } | { error: string } {

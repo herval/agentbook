@@ -421,7 +421,7 @@ try {
       follows: [...c.querySelectorAll(".ob-row .t b")].map((x) => x.textContent),
       installs: [...c.querySelectorAll(".setup-row")].map((x) => [x.querySelector("b").textContent, x.querySelector(".setup-line .btn")?.textContent].join(": ")),
       text: c.textContent,
-      captions: c.querySelectorAll(".ob-hello p, .ob-note").length,
+      captions: c.querySelectorAll(".ob-hello + p, .ob-note").length,
       over: c.scrollWidth - c.clientWidth,
     };
   })()`)) as Json;

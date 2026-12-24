@@ -48,7 +48,7 @@ import { Hl } from "../../components/post/util.tsx";
 import "../../components/thread/card-parts.tsx";
 import { ArchiveIcon, archivable, archiveThread } from "../../components/thread/Actions.tsx";
 import { Bubble } from "../../components/thread/Bubble.tsx";
-import { ChangesSection, EditFold } from "../../components/thread/Changes.tsx";
+import { EditFold } from "../../components/thread/Changes.tsx";
 import { Convo, ConvoOpts, useThinking } from "../../components/thread/Convo.tsx";
 import { ChgSize, writable } from "../../components/thread/diff-view.tsx";
 import { EdTabs, LANES, startOf, startTitle, WbChanges, WbCommit, WbFile, WbPanel, WbViews, closeEd, edKey, keepEd, laneOf, needsYou, openEd, showEd, syncEd, useEdOn, useWbView } from "./WbIde.tsx";

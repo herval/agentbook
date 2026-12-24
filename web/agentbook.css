@@ -1431,7 +1431,6 @@ body.compose-sheet-open { overflow: hidden; }
 @media (max-width: 560px) { .ask-secret-name { flex-basis: 100%; } }
 @media (hover: none) { .ask-form[data-signin] input { font-size: 1rem; } } /* under 16px, a phone zooms in on the code box */
 .post--ask { background: var(--card); }
-.is-sending { opacity: 0.55; pointer-events: none; }
 .answer { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .live-acts { display: flex; flex: none; gap: 6px; margin-left: auto; }
@@ -3020,7 +3019,6 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .modal--form .cmd code { flex: 1; min-width: 0; font: inherit; overflow-wrap: anywhere; }
 .modal--form .cmd .btn { flex: none; background: color-mix(in srgb, var(--on-ink) 14%, transparent); color: inherit; }
 .modal--form .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.modal--small { width: min(440px, calc(100vw - 32px)); }
 @media (max-width: 560px) {
   .modal--form .two { grid-template-columns: minmax(0, 1fr); }
   .modal-f { flex-wrap: wrap; }
@@ -4009,7 +4007,6 @@ a.task-text { cursor: pointer; }
 .chip--people > span:not(.av) { margin-left: 5px; }
 .wf .chip--people { margin-right: 6px; background: none; padding: 0; }
 .task-text .chip--people { vertical-align: 1px; }
-.tk-seen-note { margin: 4px 0 8px; font-size: 0.8125rem; }
 .tk-sec { padding: 14px 20px 8px; }
 .tk-h { display: flex; align-items: center; gap: 8px; min-height: 28px; margin: 0 0 6px; font-size: 0.9375rem; font-weight: 650; }
 .tk-h .n { color: var(--ink-3); font-weight: 500; }
@@ -4195,13 +4192,11 @@ a.task-text { cursor: pointer; }
 .rp-code .dv-t td.code { width: 100%; padding-left: 8px; }
 .rp-code tr.is-at td { box-shadow: inset 0 -1px 0 var(--line-2); }
 .rp-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-.rp-foot .btn, .rp-send .btn { height: 1.875rem; padding: 0 11px; font-size: 0.8125rem; }
-.rp-foot .btn svg.i, .rp-send .btn svg.i { width: 14px; height: 14px; }
-.rp-foot .btn[disabled], .rp-send .btn[disabled] { opacity: 0.45; cursor: default; }
+.rp-foot .btn { height: 1.875rem; padding: 0 11px; font-size: 0.8125rem; }
+.rp-foot .btn svg.i { width: 14px; height: 14px; }
+.rp-foot .btn[disabled] { opacity: 0.45; cursor: default; }
 .rp-form { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .thread > .rp-form:first-child, .chg-body > .rp-form { border-top: 0; }
-.rp-send { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
-.rp-send .muted { margin-right: auto; font-size: 0.78125rem; }
 .rp-quiet { display: inline-flex; align-items: center; gap: 5px; height: 1.875rem; padding: 0 10px; border: 0; border-radius: 9px; background: none; color: var(--ink-2); font-size: 0.8125rem; }
 .rp-quiet:hover { background: var(--well); color: var(--ink); }
 .rp-quiet[disabled] { opacity: 0.45; }
@@ -4219,10 +4214,6 @@ a.task-text { cursor: pointer; }
 .wip-tab > .rp-form { margin-top: 14px; padding-top: 0; border-top: 0; }
 .chg-body > .rp-foot { margin: 8px 0 2px; padding-top: 0; border-top: 0; }
 .chg-body > .rp-told { margin-top: 8px; }
-@media (max-width: 520px) {
-  .rp-send { justify-content: flex-end; }
-  .rp-send .muted { flex-basis: 100%; }
-}
 .thread-c > time { color: var(--ink-3); font-size: 0.78125rem; }
 .thread-c .md { margin-top: 2px; color: var(--ink-2); }
 .thread-c .md > :first-child { margin-top: 0; }
@@ -4842,7 +4833,6 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .ctb p.muted { color: var(--ink-3); font-size: 0.78125rem; }
 .role { flex: none; padding: 2px 9px; border-radius: 7px; background: var(--well); color: var(--ink-2); font-size: 0.78125rem; font-weight: 600; }
 .role--owner { background: var(--ink); color: var(--on-ink); }
-.icon-gap { flex: none; width: 36px; }
 /* Who's on something of yours, wherever it's shared (Sharing.tsx): its rows are .ctb's. --sm: in a panel or a rail. */
 .sharing-h { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 0.875rem; font-weight: 650; }
 .sharing-h .muted { font-weight: 500; }
@@ -4886,7 +4876,6 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .their-page .their-share { margin-top: 0; }
 .their-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .their-send input { flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--line-2); border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 0.84375rem; }
-.pg-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 .pg-feed { max-width: 712px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
 
@@ -6661,8 +6650,6 @@ a.pin-open:hover { text-decoration: none; }
 .fl-box .pk-menu .fb-list > .pk-div:first-child { margin-top: 0; padding-top: 4px; border-top: 0; }
 .fl-box .pk-more { padding-left: 33px; }
 .fl-box .fb-row.is-on + .pk-more, .fl-box .pk-more--on { color: var(--ink-2); }
-.fl-box .fb-row--warn .fb-nm { color: var(--red); }
-.fl-box .fb-row--warn > svg.i { color: var(--red); }
 /* Your invite link, at the top of your Contacts: the one you give, over the Add box where you paste theirs. */
 .fl-invite { margin: 2px 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--well); }
 p.fl-invite--off { color: var(--ink-3); font-size: 0.8125rem; line-height: 1.4; }
@@ -7007,10 +6994,7 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .ob-user .me { cursor: default; }
 .ob-card { padding: 18px 20px; }
 .ob-card:has(> .ob-go) { padding-bottom: 0; }
-.ob-hello h1 { margin: 0; font-size: 1.375rem; font-weight: 700; letter-spacing: -0.01em; }
-.ob-hello h1.ob-h1-sm { font-size: 1.125rem; }
-.ob-hello p { margin: 4px 0 0; color: var(--ink-2); font-size: 0.875rem; line-height: 1.45; }
-.ob-hello p b { color: var(--ink); font-weight: 600; }
+.ob-hello { margin: 0; font-size: 1.125rem; font-weight: 700; letter-spacing: -0.01em; }
 .ob-h { display: flex; align-items: baseline; gap: 9px; margin: 14px 0 6px; }
 .ob-h h2 { margin: 0; font-size: 0.90625rem; font-weight: 650; }
 .ob-h .n { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); color: var(--on-ink); font-size: 11.5px; font-weight: 700; transform: translateY(-1px); }
@@ -7081,7 +7065,6 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 @media (max-width: 700px) {
   .ob-card { padding: 16px 14px; border-radius: 16px; }
   .ob-card:has(> .ob-go) { padding-bottom: 0; }
-  .ob-hello h1 { font-size: 1.25rem; }
   .ob-row .t .c { display: block; margin: 1px 0 0; }
   .ob-range .seg { display: flex; width: 100%; }
   .ob-range .seg button { flex: 1; padding: 6px 4px; }
@@ -7694,8 +7677,6 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .prr-acts .btn { gap: 6px; padding: 4px 10px; border-radius: 8px; font-size: 0.78125rem; }
 .prr-acts .btn svg.i { width: 13px; height: 13px; }
 .wb-pane--about .side-acts .btn svg.i { width: 14px; height: 14px; }
-/* Its terminal and its preview fill the pane, edge to edge. */
-.wb-pane--terminal, .wb-pane--preview { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
 .term-pane { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .term-pane .term-head { height: 40px; padding: 0 6px 0 14px; gap: 8px; }
 .term-pane .term-where small { display: none; }

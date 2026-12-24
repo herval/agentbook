@@ -2,7 +2,7 @@
 // arrow's path. What's drawn (draw.ts), pressed (edit.ts) and checked (check.ts) is this.
 
 import { hasBox, elementFrom, pageOf, stacked } from "../../plugin/shared/board.ts";
-import type { ArrowEl, Board, Data, El, End, Side, TableEl } from "../../plugin/shared/board.ts";
+import type { Board, Data, El, End, Side, TableEl } from "../../plugin/shared/board.ts";
 import { inWay, middle, offLine, offPoints, route } from "./route.ts";
 import type { At, Path, Point, Rect } from "./route.ts";
 import { room } from "./shape.ts";

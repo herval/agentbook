@@ -15,7 +15,7 @@ import { plural } from "../../plugin/shared/text.ts";
 import { commit, relay, state } from "../core/state.ts";
 import { str } from "../core/http.ts";
 import type { AgentRef, Answer, Asker, PostRef, Reply } from "../core/types.ts";
-import { ownerOf, postRef, threadNameOf } from "../core/refs.ts";
+import { postRef, threadNameOf } from "../core/refs.ts";
 import { agentInGroup, agentOnTask, personOf } from "../core/acting.ts";
 import { agentPageRole } from "../core/may.ts";
 import { onAdmin, outOfReach, placeWords, reachOf, runsThread } from "../core/reach.ts";

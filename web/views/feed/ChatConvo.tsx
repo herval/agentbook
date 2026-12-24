@@ -13,7 +13,6 @@
 // Nothing here is about the work: its steps, changes, branch, pull request and what it ran are in the Workbench, a button
 // away. What a reply has besides its words (a picture, what it decided, what's next) is more messages under it
 // (ChatShape.tsx). The subagents it has at work are named at the end while they are, and open there.
-import { useState } from "react";
 import type { ReactNode } from "react";
 import { pingFrom, threadName, workspaces } from "../../lib/agents.ts";
 import { answersBy, askWords, atWork, chatLines, firstOpen, hasParts, routineRun, saysOf } from "../../lib/chat.ts";

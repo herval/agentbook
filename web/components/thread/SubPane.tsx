@@ -4,7 +4,7 @@
 // they wrote and what you wrote back, each message of theirs held until you send it on to the agent or reject it, and
 // once sent on, the agent's answer; its box replies to them. On a thread of a person's own, theirs is a card among its
 // messages (PersonCard). Its agent's background tasks aren't threads, so none opens here: BgTasks.tsx has them.
-import { Fragment, useEffect, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { post } from "../../lib/api.ts";
@@ -14,7 +14,7 @@ import { toast } from "../../lib/toast.ts";
 import { threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { useReadInView } from "../../lib/read.ts";
-import { SUB_KINDS, firstPara, hrefOf, runs, talks } from "../../lib/subs.ts";
+import { SUB_KINDS, firstPara, hrefOf, runs } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import type { Message, PersonSaid, Question, Thread } from "../../lib/types.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";

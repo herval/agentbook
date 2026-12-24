@@ -3261,7 +3261,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   route("GET", "/api/procs/:proc/search", async (req, res, { params, query }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
-    await askOr(res, "POST", "/thread/search", { post, agent: state.sessions[post].agent, q: query.get("q") || "", by: query.get("by") || null, workspace: query.get("workspace") || null, since: query.get("since") || null, everyone: query.get("everyone") === "1", n: query.get("n") || null }, undefined, "search results");
+    await askOr(res, "POST", "/thread/search", { post, agent: state.sessions[post].agent, q: query.get("q") || "", by: query.get("by") || null, workspace: query.get("workspace") || null, since: query.get("since") || null, n: query.get("n") || null }, undefined, "search results");
   });
   // A file it writes into the group's folder: a version on the server, then in the folder here.
   route("POST", "/api/procs/:proc/group/files", async (req, res, { params }) => {

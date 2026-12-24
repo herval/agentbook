@@ -10,7 +10,7 @@
 //
 // It's put in as text, by itself: everything is in this one closure.
 
-import { ALONE_JS, ALONE_SAYS, BRIDGE_JS, aloneDocument, dataUrl, isHtml, known, pathFrom } from "../../plugin/shared/alone.ts";
+import { ALONE_JS, ALONE_SAYS, BRIDGE_JS, aloneDocument, dataUrl, known, pathFrom } from "../../plugin/shared/alone.ts";
 import type { Kept, Says } from "../../plugin/shared/alone.ts";
 import { RowsError, idOf, merged, parentOf, queryFrom, runQuery } from "../../plugin/shared/app-rows.ts";
 import { isRelicMessage, opOf } from "../../plugin/shared/relic.ts";

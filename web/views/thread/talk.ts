@@ -6,7 +6,7 @@ import { create } from "zustand";
 import { getApp } from "../../lib/store.ts";
 import { post, sendStaged } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
-import { getDraft, putBack, setDraft } from "../../lib/hooks.ts";
+import { putBack, setDraft } from "../../lib/hooks.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
 import { msgsOf, presetGuestBody, setTalkTo, startsOne, talkNamed, talkToNow, targetName, threadForReply } from "../../components/thread/guest-rows.ts";
