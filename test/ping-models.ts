@@ -7,6 +7,7 @@
 // Claude and Codex are stand-ins.
 // Run: node test/ping-models.ts
 
+import "./harness-home.ts";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
