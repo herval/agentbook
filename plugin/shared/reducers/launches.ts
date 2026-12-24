@@ -23,6 +23,9 @@ export const WAKE_SHOWN_MS = 60e3;
 // or its session says hello for a slash command, which can start no turn.
 export const wakes = (s: Pick<Session, "id" | "turn_started" | "failed" | "slept">, l: Launch, now = Date.now()): boolean =>
   !!l.resume && l.post === s.id && !l.error && !(l.arrived && l.prompt?.startsWith("/")) && !((s.turn_started || "") >= l.at) && !((s.failed?.at || "") >= l.at) && !((s.slept || "") >= l.at) && now - Date.parse(l.at) < WAKE_SHOWN_MS;
+// The resumes that can still be waking a thread: those of the last minute, a few at most. A machine keeps every resume it
+// ever made, thousands, so a list of its threads picks these out once, rather than each thread going through them all.
+export const wakesNow = (launches: Record<string, Launch>, now = Date.now()): Launch[] => Object.values(launches).filter((l) => l.resume && l.post && !l.error && now - Date.parse(l.at) < WAKE_SHOWN_MS);
 
 // A session takes over the launch it answers: the placeholder goes, and its files join the post. (One started in a
 // group joins it on the server, which keeps groups.)
