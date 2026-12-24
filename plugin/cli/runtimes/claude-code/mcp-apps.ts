@@ -23,7 +23,7 @@ type Seen = { at: number; again: number; name: string; apps: Record<string, stri
 
 const HOUR = 3600e3;
 const DAY = 24 * HOUR;
-// How soon a folder that isn't trusted (or is kept out) is looked at again.
+// How soon a folder is looked at again for whether it's trusted, or kept out.
 const AGAIN_MS = Number(process.env.AGENTBOOK_APPS_AGAIN_MS || 60e3);
 const sources = new Set(["user", "project", "local", "plugin", "managed", "enterprise", "claudeai"]);
 // Claude Code's own server for Chrome, which it never lists and which has no screens.
@@ -95,11 +95,28 @@ export function claudeApps(h: Pick<ClaudeHost, "transcripts" | "resumeDir" | "pa
   const held = new Map<string, number>(); // a folder Claude Code couldn't be asked in -> when to try again
   let looking: Client | true | null = null;
 
+  // Where Claude Code is asked: the thread's folder or, for a worktree nobody trusted by itself, the checkout
+  // it's a worktree of, when that's trusted.
+  function place(s: Session) {
+    try {
+      return [h.resumeDir(s), s.root].find((d) => d && fs.existsSync(d) && isTrusted(d)) || null;
+    } catch {
+      return null; // Claude Code's settings can't be read now
+    }
+  }
+  // The same, as of a moment ago: a thread at work is read several times a second.
+  const places = new Map<string, { dir: string | null; until: number }>();
+  function placeNow(s: Session) {
+    const key = JSON.stringify([h.resumeDir(s), s.root]);
+    if (!(places.get(key)?.until > Date.now())) places.set(key, { dir: place(s), until: Date.now() + AGAIN_MS });
+    return places.get(key).dir;
+  }
+
   async function folder(s: Session) {
-    const dir = h.resumeDir(s);
-    if (s.cloud || s.off || !s.session_id || !dir || !isTrusted(dir)) throw new AppError("Open the folder in Claude Code and accept the trust prompt first.");
+    const dir = s.cloud || s.off || !s.session_id ? null : place(s);
+    if (!dir) throw new AppError("Open the folder in Claude Code and accept the trust prompt first.");
     // A folder the machine keeps out stays out, even one trusted in Claude Code before that.
-    if (await h.pathRefusal(dir, s.id)) throw new AppError("The machine blocks access to the thread's folder.", 403);
+    for (const d of new Set([h.resumeDir(s), dir])) if (await h.pathRefusal(d, s.id)) throw new AppError("The machine blocks access to the thread's folder.", 403);
     return fs.realpathSync(dir);
   }
 
@@ -110,10 +127,11 @@ export function claudeApps(h: Pick<ClaudeHost, "transcripts" | "resumeDir" | "pa
 
   // Marks a thread's calls, from what's known, and asks about the servers that aren't.
   function mark(s: Session) {
-    if (s.cloud || s.off) return;
-    const dir = h.resumeDir(s);
+    const calls = s.cloud || s.off ? [] : h.transcripts.mcpCalls(s);
+    const dir = calls.length ? placeNow(s) : null;
+    if (!dir) return;
     let ask = false;
-    for (const st of h.transcripts.mcpCalls(s)) {
+    for (const st of calls) {
       const { key, tool } = mcpTool(st.tool);
       if (key === BUILT_IN) continue;
       const k = known(dir, key);
@@ -121,7 +139,7 @@ export function claudeApps(h: Pick<ClaudeHost, "transcripts" | "resumeDir" | "pa
       if (!k || (Date.now() - k.at > k.again && (k.again === HOUR || Date.parse(st.done) > k.at))) ask = true;
       if (k?.apps[tool] && !st.mcpApp) st.mcpApp = { server: k.name, title: k.name, tool: k.apps[tool] };
     }
-    if (!ask || !dir || Date.now() < (held.get(dir) || 0)) return;
+    if (!ask || Date.now() < (held.get(dir) || 0)) return;
     if (waiting.has(dir)) return void waiting.get(dir).set(s.id, s);
     waiting.set(dir, new Map([[s.id, s]]));
     void look();
