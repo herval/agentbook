@@ -8,8 +8,9 @@
 // - what it's linked to (`links`): any number of agents, pages and threads. Each shows it, and each run is told
 //   about them. Where a run goes is its own choice: a new thread each time, or continuing one thread (`thread`), a
 //   message to it that resumes it if it ended. A code routine for a page (`page`) writes the widgets it keeps there.
-// Its owner OKs each version an agent writes before it runs: a new routine, and every change to its code and
-// reach, or its prompt, agent, folder and model. What the owner makes or changes themselves needs no OK.
+// An agent's version runs with no OK while it's nothing the agent couldn't do without asking (runsUnasked): a prompt it
+// runs itself, or code that reaches nothing. Its owner OKs the rest before it runs: code that runs commands or calls
+// tools, another agent's prompt, and a change to a routine they made. What they make or change themselves needs no OK.
 //
 // A routine: { id, kind, owner, page, thread, links: [{ kind: "agent" | "page" | "note" | "thread", id }], name, about, cant_keep, schedule, on, keeps: [widget ids], live_v (the
 // version that runs: the newest one OK'd), code_v (the newest), ok_at, timeout, agent, by: { agent, post } |
@@ -107,7 +108,7 @@ type Running = { has(rid: string): boolean } | null | undefined;
 export type RoutineOp =
   | (RoutineInput & { t: "routine.write"; rid: string; machine?: string | null; home?: string | null; owner?: string | null; page?: string | null; thread?: string | null; by?: By | null; summary?: string; test?: RoutineTest | null })
   | { t: "routine.test"; rid: string; v: number; test: RoutineTest | null }
-  | { t: "routine.ok"; rid: string; v: number; use?: boolean; by?: By | null; signed?: SignedRoutineOk | null }
+  | { t: "routine.ok"; rid: string; v: number; use?: boolean; by?: By | null; signed?: SignedRoutineOk | null; unasked?: boolean }
   | { t: "routine.signed"; rid: string; v: number; signed?: SignedRoutineOk | null }
   | { t: "routine.on"; rid: string; on?: boolean }
   // Whether its runs post to its person's feed.
@@ -409,6 +410,22 @@ export const diffText = (d: LineDiff, max = 6000): string => d.lines.map((l) => 
 
 const versionsOf = (state: Pick<State, "routine_code">, rid: string): RoutineCode[] => state.routine_code.filter((c) => c.routine === rid);
 export const versionOf = (state: Pick<State, "routine_code">, rid: string, v: number): RoutineCode | null => state.routine_code.find((c) => c.routine === rid && c.v === v) || null;
+// Code that reaches nothing (no tools, no commands): a routine's test run, or one that only fetches and writes its page.
+export const reachesNothing = (reach: Partial<RoutineReach> | null | undefined): boolean => !reach || ((!Array.isArray(reach.tools) || !reach.tools.length) && (!Array.isArray(reach.commands) || !reach.commands.length));
+// Whether an agent's version runs without its owner's OK: one that does nothing the agent couldn't do without asking.
+// - An agent routine's prompt that the agent runs itself (`self`: it, or its own thread, in a folder of its thread's or
+//   one it named): each run is that agent, with the permissions it has in any thread. One written in a thread in Ask or
+//   Plan runs only in that thread. Its machine has to have it on record (gate.ts), since a machine that keeps passkeys
+//   runs it unsigned for that.
+// - Code that reaches nothing (no command, no tool), which its test ran already. What does reach something runs with
+//   none of the questions the agent would be asked.
+// Never one its owner made, nor one whose last version they turned down: writing it again doesn't turn it on.
+export function runsUnasked(state: Pick<State, "routine_code">, r: Routine, c: RoutineCode, by: string | null, self: boolean): boolean {
+  if (!by || r.by?.agent !== by) return false;
+  if (versionsOf(state, r.id).some((x) => x.passed === "kept" && x.v > (r.live_v || 0))) return false;
+  if (c.watch?.check && !reachesNothing(c.watch.check.reach)) return false;
+  return r.kind === "agent" ? self : reachesNothing(c.reach);
+}
 export const waiting = (state: Pick<State, "routine_code">, r: Routine): RoutineCode | null => versionsOf(state, r.id).find((c) => c.v > (r.live_v || 0) && !c.ok && !c.passed) || null;
 
 // The page origin a passkey assertion was signed on, decoded without Node-only APIs so web/ can share this module.
@@ -454,7 +471,7 @@ export function withRoutineSig(ok: RoutineOk, signed: SignedRoutineOk, at: Iso):
   const origin = sigOrigin(signed.sig);
   const clean = plainSig(signed);
   if (origin) sigs[origin] = { ...clean, at };
-  return { at: ok.at, by: ok.by, signed: clean, ...(Object.keys(sigs).length ? { sigs } : {}) };
+  return { at: ok.at, by: ok.by, ...(ok.unasked ? { unasked: true } : {}), signed: clean, ...(Object.keys(sigs).length ? { sigs } : {}) };
 }
 // Merge two copies of a routine version's OK from different hubs: keep every origin's newest signature.
 export function mergeRoutineOk(have: RoutineOk | null | undefined, got: RoutineOk | null | undefined): RoutineOk | null {
@@ -472,7 +489,7 @@ export function mergeRoutineOk(have: RoutineOk | null | undefined, got: RoutineO
     .sort((x, y) => String(x.at || "").localeCompare(String(y.at || "")))
     .pop();
   const signed = latest ? plainSig(latest) : have.signed || got.signed;
-  return { at: have.at || got.at, by: have.by || got.by, ...(signed ? { signed } : {}), ...(Object.keys(sigs).length ? { sigs } : {}) };
+  return { at: have.at || got.at, by: have.by || got.by, ...(have.unasked || got.unasked ? { unasked: true } : {}), ...(signed ? { signed } : {}), ...(Object.keys(sigs).length ? { sigs } : {}) };
 }
 // Whether another hub's copy of the same routine_code row adds an OK, a pass, or a new/newer origin signature.
 export function routineCodeGains(have: RoutineCode, got: RoutineCode): boolean {
@@ -540,7 +557,7 @@ export function applyRoutine(state: Pick<State, "routines" | "routine_code" | "r
       if (!c || c.ok || c.passed) break;
       if (op.use) {
         // `signed`: its owner's passkey's OK of it, which its runs carry to a machine that keeps their keys.
-        const base: RoutineOk = { at: now, by: op.by || null };
+        const base: RoutineOk = { at: now, by: op.by || null, ...(op.unasked ? { unasked: true } : {}) };
         c.ok = op.signed ? withRoutineSig(base, op.signed, now) : base;
         for (const o of versionsOf(state, r.id)) if (o.v < c.v && o.v > (r.live_v || 0) && !o.ok && !o.passed) o.passed = "newer";
         r.live_v = c.v;
@@ -759,7 +776,7 @@ export function routineDetail(state: RoutineState & Pick<State, "routine_runs">,
     versions: versions.map((c) => {
       const before = versions.find((o) => o.v < c.v);
       const d = before ? lineDiff(bodyOf(before), bodyOf(c)) : null;
-      return { v: c.v, at: c.at, by: c.by, summary: c.summary, code: c.code, reach: c.reach, prompt: c.prompt, agent: c.agent, root: c.root, model: c.model, watch: c.watch, test: c.test, ok: c.ok ? { at: c.ok.at, by: c.ok.by, signed: okSignatures(c.ok).length > 0 } : null, passed: c.passed, live: c.v === r.live_v, diff: d, from: before?.v || null, also: runChanges(before, c) };
+      return { v: c.v, at: c.at, by: c.by, summary: c.summary, code: c.code, reach: c.reach, prompt: c.prompt, agent: c.agent, root: c.root, model: c.model, watch: c.watch, test: c.test, ok: c.ok ? { at: c.ok.at, by: c.ok.by, signed: okSignatures(c.ok).length > 0, ...(c.ok.unasked ? { unasked: true } : {}) } : null, passed: c.passed, live: c.v === r.live_v, diff: d, from: before?.v || null, also: runChanges(before, c) };
     }),
     change: w
       ? r.kind !== "code"

@@ -227,7 +227,7 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
     );
   const failing = r.live_v && r.fails >= 2;
   const fixing = useFix(r, !!failing);
-  // A code routine on a page of yours: an agent that can write pages fixes it, its fix waiting for your OK here.
+  // A code routine on a page of yours: an agent that can write pages fixes it, a fix that reaches something waiting for your OK here.
   const askFix =
     r.kind === "code" && page && page.mine !== false && !fixing?.going ? (
       <Act
@@ -236,8 +236,8 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
           const agent = onPageMachine(page, r.agent);
           const use = agentOf(agent).kind && !agentOf(agent).offline ? agent : pageWriters()[0]?.id;
           if (!use) return toast("No agent that can write pages is online."), false;
-          const prompt = `The routine "${r.name}" (routine "${r.id}") on the page "${page.title}" is failing. The last run said:\n\n${(r.last?.error || "").slice(0, 1500)}\n\nRead it with ab_routine_read, find why, and fix it with ab_routine_write, testing with test: true until it works. I'll OK the fix on agentbook. If the problem isn't in its code (an expired key, a VPN, a server that's down), don't change it: say so, and leave me a to-do with ab_todo.`;
-          const l = await launchForPage(page, use, prompt, `Asked ${agentName(use)} to fix ${r.name}. The fix waits for your OK here.`);
+          const prompt = `The routine "${r.name}" (routine "${r.id}") on the page "${page.title}" is failing. The last run said:\n\n${(r.last?.error || "").slice(0, 1500)}\n\nRead it with ab_routine_read, find why, and fix it with ab_routine_write, testing with test: true until it works. If the fix needs my OK, I'll give it on agentbook. If the problem isn't in its code (an expired key, a VPN, a server that's down), don't change it: say so, and leave me a to-do with ab_todo.`;
+          const l = await launchForPage(page, use, prompt, `Asked ${agentName(use)} to fix ${r.name}.`);
           // The routine keeps which thread that is, so its page shows how it's going, and what stopped it.
           if (!l?.lid) return false;
           await post(`/api/routines/${encodeURIComponent(r.id)}/fix`, { launch: l.lid, agent: use });
@@ -249,7 +249,7 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
       </Act>
     ) : null;
   // A thread on it, with an agent that has agentbook's tools: it's told which routine (routine-threads.ts), and
-  // changes it with ab_routine_write, for your OK.
+  // changes it with ab_routine_write, for your OK where that's needed (runsUnasked).
   const talks = !r.archived && (!r.page || !!page?.can_edit);
   return (
     <>
@@ -529,7 +529,7 @@ function Versions({ r }: { r: Full }) {
   const sel = Number(picked) || r.live_v || r.code_v;
   const c = r.versions.find((x) => x.v === sel) || r.versions[0];
   if (!c) return null;
-  const status = (x: Full["versions"][number]) => (x.live ? "runs now" : x.ok ? `OK'd ${clock(x.ok.at)}` : x.passed === "kept" ? "kept out" : x.passed ? "passed over" : "waits for your OK");
+  const status = (x: Full["versions"][number]) => (x.live ? "runs now" : x.ok ? `${x.ok.unasked ? "turned on" : "OK'd"} ${clock(x.ok.at)}` : x.passed === "kept" ? "kept out" : x.passed ? "passed over" : "waits for your OK");
   const diff = c.diff as RoutineDiff | undefined;
   const also = (c as { also?: string[] }).also;
   return (

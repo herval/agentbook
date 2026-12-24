@@ -71,6 +71,8 @@ interface Hello {
 // What a machine's CLI sends with what it asks for its agents (askFor): who asks, by its ids there, and the fields of
 // what it asks, as its agent's tool sent them. The rest are the fields of what reads them (a note's, a group's...).
 interface AskBody {
+  // The prompts this machine has on record as the asking agent's own (gate.ts wrotePrompt), with a routine it writes.
+  wrote?: unknown;
   post?: string;
   launch?: string;
   agent?: string;
@@ -598,7 +600,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     case "routines/read":
       return routinesReadForAgent(o, me, str(b.page, 120), b.routine ? str(b.routine, 60) : null);
     case "routines/write":
-      return routinesWriteForAgent(D, o, me, str(b.page, 120), b.write || {});
+      return routinesWriteForAgent(D, o, me, str(b.page, 120), b.write || {}, b.wrote);
     case "group/list":
     case "group/news":
     case "group/file":

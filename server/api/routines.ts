@@ -5,14 +5,15 @@ import { changedWith, typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { writeChanges } from "../../plugin/shared/pages.ts";
 import { mentionNote } from "../../plugin/shared/mentions.ts";
 import { ARTIFACT_DATA, ARTIFACT_DATA_MAX } from "../../plugin/shared/artifacts.ts";
-import { allRoutines, applyRoutine, diffText, everyText, keepsDocs, watcherMemo, lineDiff, linkedTo, nextAt, okSignatures, reachAdded, reachFrom, reachText, routineDetail, routineInput, routineLinks, routineSummary, routinesOfPage, runChanges, runsPerDay, scheduleText, soundsLikeWrite, unwatched, versionOf, waiting } from "../../plugin/shared/routines.ts";
+import { allRoutines, applyRoutine, diffText, everyText, keepsDocs, watcherMemo, lineDiff, linkedTo, nextAt, okSignatures, reachAdded, reachFrom, reachText, routineDetail, routineInput, routineLinks, routineSummary, routinesOfPage, runChanges, runsPerDay, runsUnasked, scheduleText, soundsLikeWrite, unwatched, versionOf, waiting } from "../../plugin/shared/routines.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
 import type { May } from "../../plugin/shared/roles.ts";
 import { mayNot, noteMay, noteRole, pageMay, agentMayNot, notThere } from "../core/may.ts";
 import { threadKey } from "../../plugin/shared/routine-threads.ts";
 import { machineName, uuidv7 } from "../../plugin/shared/ids.ts";
 import { threadCapsOf } from "../../plugin/shared/runtimes.ts";
-import { digestOf, fingerprint, routineRunnable, signedOrigin } from "../../plugin/shared/signed.ts";
+import { digestOf, fingerprint, NOT_WRITTEN_HERE, routineRunnable, signedOrigin } from "../../plugin/shared/signed.ts";
+import type { WrotePrompt } from "../../plugin/shared/signed.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { ExecArgs } from "../routines.ts";
@@ -192,16 +193,19 @@ async function routineLaunch(r: Routine, c, why) {
   const signedRun = (D) => {
     if (!signingOf(D)) return null;
     const okd = okFor(r.id, routineRunnable(c), D);
+    // Its agent's own, which that machine has on record: no OK, and it says the rest itself just the same.
+    if (!okd && c.ok?.unasked) return { prompt: c.prompt, routine: { ...routine, why }, wrote: true };
     if (!okd) throw new Error(`${D.name} requires a passkey signature from this page to run this routine.`);
     return { prompt: c.prompt, routine: { ...routine, why }, ok: okd };
   };
+  const held = ({ routine, ok, wrote }: ReturnType<typeof signedRun>) => ({ routine, ...(wrote ? { wrote } : { ok }) });
   if (r.thread) {
     const p = postRef(r.thread);
     if (!p) throw new Error("The thread is gone.");
     if (ownerOf(p.D)?.id !== routineOwner(r)) throw new Error(`The thread isn't ${by || "its owner"}'s.`);
     if (p.s.state === "done" && (!p.s.session_id || !threadCapsOf(p.s).resumes)) throw new Error("The thread has ended, and agentbook can't resume it.");
     const sr = signedRun(p.D);
-    const x = (await relay.command(p.D, "post.deliver", sr ? { post: p.local, text: sr.prompt, routine: sr.routine, ok: sr.ok } : { post: p.local, text: routinePrompt(r, c, why), routine }, { by, wait: 60e3 })) as Answer;
+    const x = (await relay.command(p.D, "post.deliver", sr ? { post: p.local, ...held(sr), text: sr.prompt } : { post: p.local, text: routinePrompt(r, c, why), routine }, { by, wait: 60e3 })) as Answer;
     if (x?.error) throw new Error(x.error);
     return { post: p.id, ...(x?.lid ? { lid: relay.idOf(p.D, x.lid) } : {}) };
   }
@@ -220,7 +224,7 @@ async function routineLaunch(r: Routine, c, why) {
   const lid = launchId();
   const sr = signedRun(a.D);
   const prompt = sr ? sr.prompt : routinePrompt(r, c, why, writes);
-  const args: Record<string, unknown> = sr ? { lid, agent: a.local, prompt, routine: sr.routine, ok: sr.ok } : { lid, agent: a.local, prompt, routine };
+  const args: Record<string, unknown> = sr ? { lid, agent: a.local, prompt, ...held(sr) } : { lid, agent: a.local, prompt, routine };
   // Its folder, or its page's or its doc's (one of its own there, as for a comment's thread), or the machine's home (its gate decides, as for any start); none for an agent that
   // works in its own workspace (OpenClaw's), as the composer sends none.
   const root = !takesFolders(a.D, a.local) ? null : c.root || (page || doc ? null : relay.infoOf(a.D).machine?.home || null);
@@ -528,15 +532,18 @@ async function ensureLinkedSigning(req: Viewer, res: Res, r: Routine, c: Routine
   }
   return true;
 }
+// Whether version c of r runs with no OK, as its agent's own (runsUnasked): until the machine it runs on says it has no
+// record of an agent there writing it (its settings were started over), and it's signed for like any other.
+const unasked = (r: Routine, c: RoutineCode) => !!c.ok?.unasked && !(r.last && r.last.v === c.v && r.last.error?.includes(NOT_WRITTEN_HERE));
 // Which target machine(s) need a passkey signature from this page before running version c of r.
 function targetsNeedingSign(r: Routine, c: RoutineCode): Device[] {
   const out: Device[] = [];
   const main = routineTarget(r, c);
-  if (main && (signingOf(main) ? !okFor(r.id, routineRunnable(c), main) : linkedHere(main))) out.push(main);
+  if (main && (signingOf(main) ? !unasked(r, c) && !okFor(r.id, routineRunnable(c), main) : linkedHere(main))) out.push(main);
   if (c.watch?.source === "check" && c.watch.check) {
     const uid = routineOwner(r);
     const chk = uid ? checkMachine(uid, c.watch, r) : null;
-    if (chk && (signingOf(chk) ? !okForCheck(r.id, routineRunnable(c.watch.check), chk) : linkedHere(chk)) && !out.includes(chk)) out.push(chk);
+    if (chk && (signingOf(chk) ? !unasked(r, c) && !okForCheck(r.id, routineRunnable(c.watch.check), chk) : linkedHere(chk)) && !out.includes(chk)) out.push(chk);
   }
   return out;
 }
@@ -583,6 +590,26 @@ function routineOk(rid: string, v, use, user, signed = null) {
     if (q) return settleRoutineQuestion(D, q, use ? q.routine.yes : q.options.find((o) => o.label !== q.routine.yes)?.label || "No", user, signed);
   }
   commit({ t: "routine.ok", rid, v, use, by: { user }, ...(signed ? { signed } : {}) });
+}
+// Whether a version an agent just wrote runs with no OK (runsUnasked), on machine D, which its thread is on: `wrote`, the
+// prompts that machine has on record as the agent's own.
+function ownVersion(D: Device, o: User, me: Asker, r: Routine, c: RoutineCode, wrote: WrotePrompt[]): boolean {
+  // Run by the agent that wrote it: a thread of its own each time, or into the thread it's writing in.
+  const itself = agentRef(c.agent || r.agent || "")?.id === me.agent && (!r.thread || r.thread === me.post);
+  const hash = r.kind === "agent" ? digestOf(routineRunnable(c)) : null;
+  const self = itself && wrote.some((w) => w?.hash === hash && (!c.root || w.roots?.includes(c.root)) && (r.thread ? w.here : w.alone));
+  // Its code, and a watcher's check, run where it was written: that machine is the one that knows it.
+  if (r.kind === "code" && routineMachine(r) !== D) return false;
+  if (c.watch?.source === "check" && checkMachine(o.id, c.watch, r) !== D) return false;
+  return runsUnasked(state, r, c, me.agent, self);
+}
+// It's on, with a line on its thread saying so; the question an older version of it was waiting on has nothing to ask.
+function turnOnUnasked(r: Routine, c: RoutineCode, me: Asker) {
+  const was = r.live_v;
+  for (const D of relay.devices.values()) for (const q of D.store.state.questions.filter((x) => !x.answered && x.routine?.rid === r.id)) D.store.commit({ t: "question.answer", qid: q.id, value: null, by: "skipped" });
+  commit({ t: "routine.ok", rid: r.id, v: c.v, use: true, by: { agent: me.agent, post: me.post }, unasked: true });
+  const p = me.post && postRef(me.post);
+  if (p) relay.commitTo(p.D, { t: "session.update", post: p.local, text: was ? `“${r.name}” now runs v${c.v}.` : `Turned on “${r.name}”: ${scheduleText(r.schedule)}.`, link: routineLink(r.id) });
 }
 // The answer to a routine's question: the routine uses the version or keeps the one that runs, the question closes
 // on its post, and the post's agent hears it: from a machine that keeps its owner's keys, as what they signed says.
@@ -919,7 +946,8 @@ export function routinesReadForAgent(o: User, me: Asker, id: string, one) {
 }
 // An agent makes or changes a routine: for a page its person keeps, for a thread (its own: "this"), or by itself.
 // A test runs code once (on its machine, where its MCP servers are), or shows an agent routine's prompt as it would
-// be sent; a save waits for the owner's OK.
+// be sent. A save that does nothing the agent couldn't do without asking is on (runsUnasked), and the rest waits for the
+// owner's OK. `onRecord`: the prompts its machine has as its own (WrotePrompt).
 // An agent removes a routine it wrote, when its person asks, or puts it back: one it made or wrote a version of, its
 // person's. One someone else wrote stays theirs, or the person's on agentbook. Removing archives it (archiveRoutine),
 // so a restore brings it back as it was.
@@ -948,7 +976,7 @@ function routineArchiveForAgent(o: User, me: Asker, p: Page, b) {
   archiveRoutine(r, { agent: me.agent, post: me.post });
   return { removed: r.id, name: r.name, kind: r.kind, page: r.page, keeps: r.keeps || [], url: routineLink(r.id) };
 }
-export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: string, b) {
+export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: string, b, onRecord: unknown = null) {
   const agent = me.agent;
   const post = me.post;
   const p = pid ? state.pages[pid] : null;
@@ -1051,6 +1079,8 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
   r = state.routines[rid];
   if (!r) return { error: "That routine couldn't be made.", status: 400 };
   let test = null;
+  const newest = versionOf(state, rid, r.code_v);
+  const own = !!newest && !newest.ok && !newest.passed && ownVersion(D, o, me, r, newest, Array.isArray(onRecord) ? (onRecord as WrotePrompt[]) : []);
   if (r.code_v !== before) {
     if (r.kind === "code") {
       // The OK shows how the new version did: the agent's own test of this same code, or one now.
@@ -1058,10 +1088,12 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
       test = routines.testedAlready(c.code, c.reach, r.keeps) || (await routines.test({ rid, page: r.page, code: c.code, reach: c.reach, keeps: r.keeps, timeout: r.timeout, run: (args) => routineExec(args, routineMachine(r) || D) }));
       commit({ t: "routine.test", rid, v: r.code_v, test: testKept(test) });
     }
-    askRoutineOk(rid, post);
+    if (!own) askRoutineOk(rid, post);
   }
+  // One that waited, written again as it was, is on too.
+  if (own) turnOnUnasked(r, versionOf(state, rid, r.code_v), me);
   const w = waiting(state, r);
   const c = versionOf(state, rid, r.code_v);
   if (r.schedule?.kind === "watch") connectors.watcherChanged(o.id, (c?.watch || versionOf(state, rid, r.live_v)?.watch)?.source || "github");
-  return { id: rid, kind: r.kind, name: r.name, page: r.page, thread: r.thread, code_v: r.code_v, live_v: r.live_v, waiting: w ? w.v : null, test: test && testKept(test), test_words: test ? testWords(test) : null, reach: r.kind === "code" ? reachText(c?.reach) : null, runs_as: r.kind === "agent" ? agentRef(c?.agent)?.a.name || c?.agent : null, every: scheduleText(r.schedule), url: routineLink(rid) };
+  return { id: rid, kind: r.kind, name: r.name, page: r.page, thread: r.thread, code_v: r.code_v, live_v: r.live_v, waiting: w ? w.v : null, unasked: own, test: test && testKept(test), test_words: test ? testWords(test) : null, reach: r.kind === "code" ? reachText(c?.reach) : null, runs_as: r.kind === "agent" ? agentRef(c?.agent)?.a.name || c?.agent : null, every: scheduleText(r.schedule), url: routineLink(rid) };
 }

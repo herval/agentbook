@@ -14,6 +14,7 @@
 
 import { sha256Bytes } from "./hash.ts";
 import crypto from "node:crypto";
+import { reachesNothing } from "./routines.ts";
 import type { Iso, PasskeySignature, RoutineReach } from "./types.ts";
 
 // A passkey as a machine keeps it: its id, its algorithm (COSE: -7 ES256, -8 Ed25519, -257 RS256) and its public key
@@ -105,8 +106,19 @@ export const fingerprint = (spki: string | null | undefined): string => crypto.c
 // `x`: a version, or a run's fields.
 // A watcher's check runs as a code routine's code does, and its OK carries its hash as `check` (RoutineOkEnvelope).
 export const routineRunnable = (x: { code?: unknown; reach?: RoutineReach | null; prompt?: unknown }): { code: string; reach: RoutineReach } | { prompt: string } => (x.code != null ? { code: String(x.code), reach: x.reach || { tools: [], commands: [] } } : { prompt: String(x.prompt || "") });
-// A run that reaches nothing (no tools, no commands): a routine's test run, which needs no OK.
-const reachesNothing = (reach: Partial<RoutineReach> | null | undefined): boolean => !reach || ((!Array.isArray(reach.tools) || !reach.tools.length) && (!Array.isArray(reach.commands) || !reach.commands.length));
+
+// A prompt a machine has on record as its own agent's (gate.ts), as it tells its server when an agent writes a routine:
+// its hash (routineRunnable), the folders it takes a run of it in, whether the thread writing now is the one that wrote
+// it, where it may go too, and whether it may start a thread of its own (not one written in a thread that asks).
+export interface WrotePrompt {
+  hash: string;
+  roots: string[];
+  here: boolean;
+  alone: boolean;
+}
+// What a machine says of a run sent as an agent's own that it has no record of an agent there writing: it runs again
+// once its owner signs it.
+export const NOT_WRITTEN_HERE = "this routine came from the server and no agent here wrote it, so it runs only once its owner OKs this version";
 
 // Whether a command needs a signature (its own, or a routine OK it carries), given the kinds that do. Skipping a
 // question, or closing it with its thread, approves nothing; nor does a routine's run that reaches nothing.
