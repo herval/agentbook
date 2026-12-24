@@ -10,6 +10,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { levelsAt, mayRead, mayWrite, appSays, pathProblem, runQuery, queryFrom, merged, rowsMark } from "../plugin/shared/app-rows.ts";
 import type { AppSays, RowsWho } from "../plugin/shared/app-rows.ts";
+import dataTool from "../plugin/cli/tools/artifact-data.ts";
+import { localDisk } from "../plugin/cli/tools/disk.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
 
 /* ---------- rules, paths and queries, on their own ---------- */
@@ -134,6 +136,21 @@ try {
   const put = await tool({ writes: [{ path: "tasks/two", data: { text: "Write it up", at: 2 } }, { path: "tasks/one", data: { done: true }, merge: true }] });
   check(put.wrote === 2 && (await tool({ path: "tasks", where: [["done", "==", true]] })).rows.map((r: { path: string }) => r.path).join() === "tasks/one", "writes rows, and asks for some of them", put.text);
   check((await tool({ writes: [{ path: "tasks/three", data: { at: 3 } }, { path: "nope", data: {} }] })).status === 400 && (await tool({ path: "tasks/three" })).row === null, "a batch with one that can't be is refused whole");
+  // As ab_artifact_data itself has it, which sends a whiteboard's pictures with its elements: a page's rows may be called that too.
+  const sent: string[] = [];
+  const call = async (method: string, p: string, body?: unknown) => {
+    sent.push(JSON.stringify(body));
+    const r = await req(method, `/api/procs/box-1${p}`, { body });
+    if (r.status >= 400) throw new Error(String(r.error));
+    return r;
+  };
+  const byTool = (writes: object[]) => Promise.resolve(dataTool.run({ artifact: id, writes } as never, { call, disk: localDisk, where: t.project } as never)).then((r) => r as { content: { text?: string }[]; isError?: boolean }, (e: Error) => ({ content: [{ text: e.message }], isError: true }));
+  fs.mkdirSync(path.join(t.project, "img"), { recursive: true });
+  fs.writeFileSync(path.join(t.project, "img", "cu.png"), "the agent's own");
+  const metals = await byTool([{ path: "elements/fe", data: { name: "Iron", src: "img/fe.png" } }, { path: "elements/cu", data: { name: "Copper", src: "img/cu.png" } }]);
+  const shown = (await tool({ path: "elements" })).rows as { path: string; data: Record<string, unknown> }[];
+  check(!metals.isError && shown?.map((r) => r.data.src).join() === "img/cu.png,img/fe.png" && !sent.some((b) => b.includes('"pictures"')), "a page's rows in a collection called elements name its own pictures, wherever those are", metals.content[0].text);
+  await byTool(shown.map((r) => ({ path: r.path, delete: true })));
   check((await req("GET", `/api/procs/box-1/pages/${id}`)).keeps?.rows >= 4, "and reading the app says it keeps some");
 
   /* ---------- in the browser: two people ---------- */

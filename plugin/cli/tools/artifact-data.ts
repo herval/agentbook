@@ -17,22 +17,32 @@ function writesIn(json: unknown): Write[] | null {
   return json && typeof json === "object" ? Object.entries(json).map(([path, data]) => ({ path, data })) : null;
 }
 
-// The pictures a whiteboard's elements name by a path where the agent works (src: "/tmp/shop.png"), which go up with the
-// writes: each one's bytes as base64, by that path.
-async function picturesIn(writes: Write[], disk: Disk, where: string): Promise<{ pictures?: Record<string, string> } | { error: string }> {
-  const pictures: Record<string, string> = {};
-  for (const w of writes) {
+// The pictures a whiteboard's elements name by a path where the agent works (src: "/tmp/shop.png"), each with the row that
+// does.
+interface Named {
+  row: string;
+  src: string;
+}
+const picturesNamed = (writes: Write[]): Named[] =>
+  writes.flatMap((w) => {
     const src = (w.data as { src?: unknown } | null | undefined)?.src;
-    if (!String(w.path).startsWith(ELEMENTS) || typeof src !== "string" || /^([a-z]+:|\/?_blob\/)/i.test(src) || !isPictureFile(src) || pictures[src]) continue;
+    return String(w.path).startsWith(ELEMENTS) && typeof src === "string" && !/^([a-z]+:|\/?_blob\/)/i.test(src) && isPictureFile(src) ? [{ row: String(w.path), src }] : [];
+  });
+// They go up with the writes: each one's bytes as base64, by its path.
+type Pictures = { pictures?: Record<string, string> } | { error: string };
+async function picturesIn(named: Named[], disk: Disk, where: string): Promise<Pictures> {
+  const pictures: Record<string, string> = {};
+  for (const { row, src } of named) {
+    if (pictures[src]) continue;
     const p = pathOn(disk, where, src);
     const secret = refusal(path.resolve(p));
     if (secret) return { error: secret };
     const st = await disk.stat(p);
-    if (!st) return { error: `${w.path}: there's no picture at ${p}.` };
-    if (st.size > PICTURE_BYTES) return { error: `${w.path}: ${p} is ${mb(st.size)}, and a picture on a whiteboard is ${mb(PICTURE_BYTES)} at most. Make a smaller one.` };
+    if (!st) return { error: `${row}: there's no picture at ${p}.` };
+    if (st.size > PICTURE_BYTES) return { error: `${row}: ${p} is ${mb(st.size)}, and a picture on a whiteboard is ${mb(PICTURE_BYTES)} at most. Make a smaller one.` };
     pictures[src] = (await disk.read(p)).toString("base64");
   }
-  return Object.keys(pictures).length ? { pictures } : {};
+  return { pictures };
 }
 
 // What's in a filter: the field and the operator, then a value of any plain kind, or a list of them (in, not-in).
@@ -79,7 +89,9 @@ You read and write as your person does: what the page's rules keep from them, an
       if (!got?.length) return err(`${p} has no rows: [{ path, data }], or { "tasks/t1": { … } }.`);
       writes = got;
     }
-    const pictures = writes ? await picturesIn(writes, disk, where) : {};
+    // Another page may have rows called elements too, whose pictures are its own business.
+    const named = picturesNamed(writes || []);
+    const pictures: Pictures = named.length && (await call("POST", "/artifacts/data", { artifact: String(args.artifact) })).board ? await picturesIn(named, disk, where) : {};
     if ("error" in pictures) return err(pictures.error);
     const r = await call("POST", "/artifacts/data", { artifact: String(args.artifact), ...(writes ? { writes, ...pictures } : { path: args.path, where: args.where, order: args.order, limit: args.limit, offset: args.offset }) }, { timeout: 60000 });
     if (writes) return text(`${[r.wrote ? `Wrote ${r.wrote} row${r.wrote === 1 ? "" : "s"}` : "", r.deleted ? `${r.wrote ? "took out" : "Took out"} ${r.deleted}` : ""].filter(Boolean).join(", ")} in "${r.title}" (${r.rows} in all): ${r.url}`);
