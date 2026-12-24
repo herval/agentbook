@@ -22,7 +22,6 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import type { BiStream, Connection, Endpoint } from "@number0/iroh";
-import { probed } from "../apart/probe.ts";
 import { ConnectionSide, type OutboxRow, type Person } from "../shared/contacts-connection/db.ts";
 import { commentRecord, signRecord } from "../shared/contacts-connection/sign.ts";
 import { ALPN, frame, LIMITS, MAX_BYTES, unframe, VERSION, WHO, type Kind, type Message } from "../shared/contacts-connection/wire.ts";
@@ -35,7 +34,8 @@ for (let i = 2; i < process.argv.length; i += 2) args.set(process.argv[i].replac
 const DIR = path.resolve(args.get("dir") || ".");
 const log = (line: string) => process.stdout.write(`${new Date().toISOString().slice(11, 19)} contacts: ${line}\n`);
 
-await probed(DIR);
+// --probe: what this process may do, as it runs, for test/contacts-connection.ts. Only then may it read what says so (spawn.ts).
+if (args.has("probe")) await (await import("../apart/probe.ts")).probed(DIR);
 
 const ACCOUNT = args.get("account") || "";
 const RELAY = (args.get("relay") || "").replace(/\/+$/, "");

@@ -1,7 +1,7 @@
 // Starting your contacts connection (plugin/contacts-connection/main.ts) as a process of its own, held to its folder by
 // Node's permission model: it reads its own code, what it shares with the page (plugin/shared/contacts-connection/, and
-// SQLite's quiet loader), the relay's certificate checks (plugin/shared/relay-verify.ts), what says how it's held for
-// the tests (plugin/apart/probe.ts) and the iroh package, and reads and writes only its folder; no child processes, no workers, no code from strings. Its environment has nothing
+// SQLite's quiet loader), the relay's certificate checks (plugin/shared/relay-verify.ts) and the iroh package, and
+// reads and writes only its folder; no child processes, no workers, no code from strings. Its environment has nothing
 // of the page's. It stops when the process that started it does (its stdin closes). agentbook-cli hands it to the page
 // (plugin/shared/contacts-connection/process.ts).
 
@@ -49,13 +49,13 @@ export function spawnConnection(o: ConnectionStart): (ConnectionProcess & { chil
     `--allow-fs-read=${VERIFY}`,
     `--allow-fs-read=${SHARED}/*`,
     `--allow-fs-read=${SQLITE}`,
-    `--allow-fs-read=${PROBE}`,
     `--allow-fs-read=${irohDir}/*`,
     "--allow-addons",
     "--disallow-code-generation-from-strings",
     "--disable-warning=SecurityWarning",
     "--disable-warning=ExperimentalWarning",
   ];
+  if (o.probe) flags.push(`--allow-fs-read=${PROBE}`);
   if (o.iroh.mode === "local") flags.push(`--allow-fs-read=${o.iroh.dir}/*`, `--allow-fs-write=${o.iroh.dir}/*`);
   const args = [...flags, MAIN, "--dir", o.dir, "--account", o.account, "--relay", o.relay, "--iroh", o.iroh.mode, "--iroh-module", pathToFileURL(mod).href];
   if (o.iroh.mode === "local") args.push("--iroh-dir", o.iroh.dir);
