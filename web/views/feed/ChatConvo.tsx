@@ -89,7 +89,7 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
   const theirs = inTabs(subs.filter((x) => x.kind !== "person"), true);
   const own = s.messages.filter((m) => !theirs.has(m.id) && !pollShown(m, s));
   const polls = (s.polls || []).filter((p) => !detail.older || p.created >= (said[0]?.at || ""));
-  const shown = foldPics(own, knownFiles(s, s.files));
+  const shown = foldPics(own, knownFiles(s));
   const messages = shown.filter((m) => !isEmpty(m));
   const whoOf = (m: Message) => {
     if (isNote(m, t)) return null;
