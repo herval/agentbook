@@ -73,7 +73,6 @@ final class Runtime {
     /// turn it on. agentbook-cli takes the mark away as it starts.
     private var mark: URL { home.appending(path: "cli/off") }
     private var off: Bool { FileManager.default.fileExists(atPath: mark.path) }
-    private var retry: Task<Void, Never>?
 
     // MARK: What to run (This Mac in the menu)
 
@@ -122,12 +121,35 @@ final class Runtime {
         return try await Run.async(node(dir), [cli(dir)] + words, timeout: 180)
     }
 
+    // MARK: One after another
+
+    /// The last of these to be asked for, under way or done.
+    private var last: Task<Void, Never>?
+    /// The version that waits for agents, to be tried again.
+    private var retry: Task<Void, Never>?
+
+    /// Starting, restarting and turning off go one after another: a version that takes another's place is marked as one
+    /// that doesn't start when agentbook is stopped meanwhile. What you ask for last holds, so a version that waits for
+    /// agents isn't tried again by itself once you've asked for something else.
+    private func act(_ what: @escaping @MainActor () async -> Void) async {
+        let before = last
+        let task = Task {
+            await before?.value
+            retry?.cancel()
+            await what()
+        }
+        last = task
+        await task.value
+    }
+
     // MARK: Starting
 
     /// As the app opens: not while it's off.
     func launch() async {
-        if off, await health() == nil { return state = .off }
-        await start()
+        await act { [self] in
+            if off, await health() == nil { return state = .off }
+            await begin()
+        }
     }
 
     /// Whether agentbook answers here within 20 seconds: its commands give one 8 seconds to start.
@@ -148,8 +170,9 @@ final class Runtime {
     }
 
     /// `switching`: from a checkout to the one carried, or back.
-    func start(switching: Bool = false) async {
-        retry?.cancel()
+    func start(switching: Bool = false) async { await act { [self] in await begin(switching: switching) } }
+
+    private func begin(switching: Bool = false) async {
         try? FileManager.default.removeItem(at: mark)
         state = .starting
         if checkout == nil, !switching, let repo = await runningCheckout() {
@@ -223,7 +246,12 @@ final class Runtime {
                 state = .waiting("agentbook \(version) waits for agents to finish.")
                 retry = Task {
                     try? await Task.sleep(for: .seconds(30))
-                    if !Task.isCancelled { await use(dir, version: version) }
+                    guard !Task.isCancelled else { return }
+                    await act { [self] in
+                        // Turned off in a terminal meanwhile.
+                        if off, await health() == nil { return state = .off }
+                        await use(dir, version: version)
+                    }
                 }
             case "bad":
                 // The last good one runs in its place, unless there's none.
@@ -284,29 +312,35 @@ final class Runtime {
     // MARK: From the menu
 
     func restart() async {
-        guard await health() != nil else { return await start() }
-        state = .starting
-        do {
-            _ = try await agentbook(["restart", "--webui"])
-        } catch {
-            // It stops the one that ran first: what answers now is the new one, slow to start.
-            guard await answers() else { return await failed(error.localizedDescription) }
+        await act { [self] in
+            guard await health() != nil else { return await begin() }
+            var waits = false
+            if case .waiting = state { waits = true }
+            state = .starting
+            do {
+                _ = try await agentbook(["restart", "--webui"])
+            } catch {
+                // It stops the one that ran first: what answers now is the new one, slow to start.
+                guard await answers() else { return await failed(error.localizedDescription) }
+            }
+            // The version that waited is still to come.
+            if waits { return await begin() }
+            await refresh()
         }
-        await refresh()
     }
 
     private var stopping = false
     /// Off, and no agent's hook starts it again (`agentbook-cli off`).
     func turnOff() async {
-        guard !stopping else { return }
-        retry?.cancel()
-        stopping = true
-        do {
-            _ = try await agentbook(["off"])
-            state = .off
-        } catch { await failed(error.localizedDescription) }
-        stopping = false
-        await refresh(keep: true)
+        await act { [self] in
+            stopping = true
+            do {
+                _ = try await agentbook(["off"])
+                state = .off
+            } catch { await failed(error.localizedDescription) }
+            stopping = false
+            await refresh(keep: true)
+        }
     }
 
     func showLog() {

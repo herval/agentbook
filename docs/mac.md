@@ -32,6 +32,8 @@ If agentbook is already running from a checkout (a git work tree with `bin/agent
 
 **This Mac** in the menu shows what runs here, and changes it: the agentbook the app carries (**Bundled agentbook**), a checkout (**Checkout…**, which with one picked shows while you hold ⌥), or none (**Off**). Off is `agentbook-cli off`: it stops agentbook and leaves a file, `cli/off`, in agentbook's folder. While that's there, neither an agent's hook nor the app opening starts agentbook again, and this Mac's agents aren't followed. Starting it yourself takes the file away: another choice in **This Mac**, this Mac in **Server**, or `agentbook webui`.
 
+What you pick wins over a new version that waits for agents, which the app tries again every 30 seconds. After **Off**, the app doesn't try again until you start agentbook. **Restart** restarts the version that runs, and the new one goes on waiting. If the new version is taking over at that moment, your choice follows as soon as that's done.
+
 The app honours `AGENTBOOK_ROOT`, `AGENTBOOK_RUNTIMES` and `AGENTBOOK_PORT`, as agentbook-cli does, and reads PATH from your login shell.
 
 ## The server
