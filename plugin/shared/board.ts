@@ -399,9 +399,35 @@ export function difference(was: Data, now: Data): Data {
   return out;
 }
 
-// A board with edits made in it, all of them or a BoardError that says why none. `strict`: what's put there is checked as
-// new (problemWith), where what was wrong before stays as it was.
-export function applyBoard(was: Board, edits: unknown): BoardDone {
+// An element that came from elsewhere may be wrong (problemWith), and is kept as it came. An undo puts it back and a copy of
+// it is pasted, where a new one is refused: so whoever has a board keeps the wrong ones it has had beside it, each by all
+// it says but its place. A Set does.
+export interface Known {
+  has(like: string): boolean;
+  add(like: string): unknown;
+}
+export function remember(known: Known, id: string, d: Data): void {
+  if (problemWith(id, d)) known.add(likeness(d));
+}
+// What a copy gets of its own (web/board/change.ts, pasted), and what's right there: anything else counts as what it says.
+const isAt = (v: unknown): boolean => typeof v === "number" && Math.abs(v) <= FAR;
+const joins = (v: unknown, d: Data): boolean => d.type === "arrow" && !!end(v);
+const PLACE: Record<string, (v: unknown, d: Data) => boolean> = {
+  x: isAt,
+  y: isAt,
+  from: joins,
+  to: joins,
+  page: (v) => typeof v === "string" && PAGE_ID.test(v),
+  groups: (v) => Array.isArray(v) && v.length <= GROUPS_MAX && v.every((g) => typeof g === "string" && g.length <= 40),
+  locked: (v) => typeof v === "boolean",
+};
+const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+const likeness = (d: Data): string => JSON.stringify(sorted(Object.fromEntries(Object.entries(d).filter(([k, v]) => !(Object.hasOwn(PLACE, k) && PLACE[k](v, d))))));
+
+// A board with edits made in it, all of them or a BoardError that says why none. An element is checked as it's put or changed
+// (problemWith). What was wrong with it before is no reason to refuse a change, and with `known`, one that's wrong may be put
+// where there is one like it, or was: `known` gets those that these edits take off or change.
+export function applyBoard(was: Board, edits: unknown, known?: Known): BoardDone {
   if (!Array.isArray(edits) || !edits.length) refuse("there's nothing to change.");
   if ((edits as unknown[]).length > 10_000) refuse("that's over 10,000 changes at once.");
   let meta = was.meta;
@@ -412,15 +438,25 @@ export function applyBoard(was: Board, edits: unknown): BoardDone {
   const get = (path: string): Data | undefined => (path === PAGES ? (Object.keys(pages).length ? pages : undefined) : elements.get(path.slice(ELEMENTS.length)));
   const put = (path: string, data: Data | null) => {
     paths.add(path);
-    if (path === PAGES) pages = data || {};
-    else if (data) elements.set(path.slice(ELEMENTS.length), data);
-    else elements.delete(path.slice(ELEMENTS.length));
+    if (path === PAGES) return void (pages = data || {});
+    const id = path.slice(ELEMENTS.length);
+    const had = elements.get(id);
+    if (known && had) remember(known, id, had);
+    if (data) elements.set(id, data);
+    else elements.delete(id);
+  };
+  let looked = false;
+  const isKnown = (data: Data): boolean => {
+    if (!known) return false;
+    if (!looked) for (const [id, d] of was.elements) remember(known, id, d);
+    looked = true;
+    return known.has(likeness(data));
   };
   const check = (path: string, data: Data, had?: Data) => {
     if (path === PAGES) return;
     const id = path.slice(ELEMENTS.length);
     const wrong = problemWith(id, data);
-    if (wrong && !(had && problemWith(id, had))) refuse(wrong);
+    if (wrong && !(had && problemWith(id, had)) && !isKnown(data)) refuse(wrong);
   };
   for (const e of edits as Partial<Record<"put" | "set" | "remove" | "data" | "stack" | "ids" | "order" | "more", unknown>>[]) {
     if (!isObj(e)) refuse("a change isn't one.");

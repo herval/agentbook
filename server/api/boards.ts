@@ -12,13 +12,13 @@
 import { SHEET_KEPT, SHEET_ROWS, isObj } from "../../plugin/shared/sheet.ts";
 import { typeOfFiles, typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { artifactPath, fileType, mb } from "../../plugin/shared/artifacts.ts";
-import { BOARD_BYTES, BOARD_JSON, BoardError, ELEMENTS, ELEMENTS_MAX, META, PAGES, PICTURES, PICTURES_MAX, PICTURE_BYTES, PICTURE_TYPES, applyBoard, boardFrom, boardRows, boardSays, boardText, boardTooMuch, boardWords, isElement, isPictureFile, orderOf, pageOf, pagesOf, pictureFile, pictureId, picturesOn, problemWith } from "../../plugin/shared/board.ts";
-import type { Board, Data } from "../../plugin/shared/board.ts";
+import { BOARD_BYTES, BOARD_JSON, BoardError, ELEMENTS, ELEMENTS_MAX, META, PAGES, PICTURES, PICTURES_MAX, PICTURE_BYTES, PICTURE_TYPES, applyBoard, boardFrom, boardRows, boardSays, boardText, boardTooMuch, boardWords, isElement, isPictureFile, orderOf, pageOf, pagesOf, pictureFile, pictureId, picturesOn, problemWith, remember } from "../../plugin/shared/board.ts";
+import type { Board, Data, Known } from "../../plugin/shared/board.ts";
 import { extOf } from "../../plugin/shared/canvas.ts";
 import { RowsError } from "../../plugin/shared/app-rows.ts";
 import { sha256 } from "../../plugin/shared/hash.ts";
 import type { ArtifactFiles, By, Page, PageRows } from "../../plugin/shared/types.ts";
-import { blobs, storage } from "../core/state.ts";
+import { blobs, state, storage } from "../core/state.ts";
 import { machineName, recordMachine } from "../core/machines.ts";
 import { pageOwner } from "../core/may.ts";
 import { bring } from "../page-bytes.ts";
@@ -216,6 +216,36 @@ filesBy((p) => {
 
 /* ---------- its edits ---------- */
 
+// The wrong elements a board has had (applyBoard's `known`), by a hash of what each was: those its edits took off or changed
+// since agentbook started, and the ones in its last versions, which are read once one is asked for that isn't among those.
+const VERSIONS_READ = 20;
+function knownFrom(page: string): Known {
+  const had = new Set<string>();
+  let older: PageRows[] | null = null; // the versions left to read, the oldest first
+  const known: Known = {
+    add(like) {
+      had.add(sha256(like));
+      if (had.size > 20_000) had.delete(had.values().next().value!);
+    },
+    has(like) {
+      const key = sha256(like);
+      older ||= state.page_versions.flatMap((v) => (v.page === page && v.snapshot.rows ? [v.snapshot.rows] : [])).slice(-VERSIONS_READ);
+      while (!had.has(key) && older.length) for (const [path, d] of rowsIn(older.pop()!) || []) if (isElement(path)) remember(known, path.slice(ELEMENTS.length), d);
+      return had.has(key);
+    },
+  };
+  return known;
+}
+// The few boards last changed keep theirs.
+const knowns = new Map<string, Known>();
+function knownOn(page: string): Known {
+  const known = knowns.get(page) || knownFrom(page);
+  knowns.delete(page);
+  knowns.set(page, known);
+  if (knowns.size > 8) knowns.delete(knowns.keys().next().value!);
+  return known;
+}
+
 let tell: (page: string, paths: string[]) => void = () => {};
 export const boardTells = (f: typeof tell) => void (tell = f);
 const made = new Set<string>(); // the edits made lately, by the keys their frames gave them
@@ -230,7 +260,7 @@ export async function boardCall(p: Page, op: string, a: Data, edits: boolean, by
   const key = typeof a.key === "string" && a.key ? `${p.id} ${a.key.slice(0, 80)}` : "";
   if (key && made.has(key)) return changedSince(p, a, META);
   try {
-    const done = applyBoard(boardOf(p), a.edits);
+    const done = applyBoard(boardOf(p), a.edits, knownOn(p.id));
     save(p, done.board, done.paths, by);
   } catch (e) {
     throw e instanceof BoardError ? new RowsError("invalid_argument", `Couldn't save: ${e.message}`) : e;

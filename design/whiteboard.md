@@ -16,7 +16,7 @@ An app whose rows are a board (plugin/shared/board.ts):
 
 **Why not their code.** Open Artifacts' arrows need a WebAssembly module and their editor is some 83,000 lines with a framework of its own. Ours is plain TypeScript in the frame, as a Sheet's grid is, and shares that one's live rows and menus.
 
-Two ways of reading an element: `elementFrom` draws anything, filling in what it lacks and bringing in what's out of bounds, so a board from elsewhere always opens. `problemWith` refuses what a person or an agent here writes wrong, with why. An element that came wrong can still be changed.
+Two ways of reading an element: `elementFrom` draws anything, filling in what it lacks and bringing in what's out of bounds, so a board from elsewhere always opens. `problemWith` refuses what a person or an agent here writes wrong, with why. An element that came wrong can still be changed, copied, and put back by an undo.
 
 ## Edits
 

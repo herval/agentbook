@@ -500,6 +500,34 @@ await on(`document.querySelectorAll("#stage > g").length === 1500`, "one of 1,50
 const took = await f.js(`(async () => { const b = document.querySelector("#board"); const r = document.querySelector('[data-id="e1"]').getBoundingClientRect(); b.setPointerCapture = () => {}; const go = (type, x, y) => b.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: "mouse", button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" ? 0 : 1, clientX: x, clientY: y, bubbles: true })); const [x, y] = [r.x + r.width / 2, r.y + r.height / 2]; go("pointerdown", x, y); const t0 = performance.now(); for (let i = 1; i <= 20; i++) { go("pointermove", x + i * 2, y + i); await new Promise((r) => requestAnimationFrame(r)) } const ms = (performance.now() - t0) / 20; go("pointerup", x + 40, y + 20); return Math.round(ms) })()`);
 check(took < 60, "and a drag on it keeps up", `${took} ms a frame`);
 
+// ---------- one from elsewhere ----------
+const theirs = { "elements/e1": { type: "shape", x: 0, y: 0, w: 200, h: 120, color: "blue", text: "Shop", shadow: true }, "elements/e2": { type: "frame", x: 300, y: 0, w: 260, h: 160, name: "Checkout" } };
+const came = await t.req("POST", "/api/pages/artifact", { cookie: me, body: { files: inBase64({ "board.json": JSON.stringify({ v: 1, title: "From elsewhere", asIs: true }), "rows.json": JSON.stringify(theirs) }), title: "From elsewhere" } });
+const q = await t.openTab(undefined, 1200, 800);
+await q.go(`#/pages/${came.id}`);
+f = await nextFrame();
+await on(`${words("e1")} === "Shop" && ${words("e2")} === "Frame"`, "one with a field and a type there aren't here opens");
+const shop = await mid("e1");
+await f.click(shop.x, shop.y);
+await key("Delete");
+await kept((x) => !x.e1, "and can be taken off", came.id);
+await key("z", CMD);
+await kept((x) => JSON.stringify(x.e1) === JSON.stringify(theirs["elements/e1"]), "what's taken off comes back with undo, as it was", came.id);
+await on(`${words("e1")} === "Shop"`, "and is drawn");
+await key("Escape");
+await f.click(shop.x, shop.y);
+await f.js(`(() => { const d = new DataTransfer(); document.activeElement.dispatchEvent(new ClipboardEvent("cut", { clipboardData: d, bubbles: true, cancelable: true })); window.copied = d })()`);
+await kept((x) => !x.e1, "or cut", came.id);
+await f.js(`document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: window.copied, bubbles: true, cancelable: true }))`);
+await kept((x) => Object.values(x).some((d) => d.shadow === true && d.text === "Shop" && d.x === 24), "one that's cut can be pasted", came.id);
+await key("Escape");
+const checkout = await mid("e2");
+await f.click(checkout.x, checkout.y);
+await key("d", CMD);
+await kept((x) => Object.values(x).filter((d) => d.type === "frame" && d.name === "Checkout").length === 2, "and Cmd+D makes another", came.id);
+const wrongs = await f.js(`document.querySelector("#say")?.textContent || ""`);
+check(!wrongs, "with nothing said to be wrong", wrongs);
+
 // ---------- full screen, and a comment ----------
 await t.req("POST", `/api/pages/${made.id}/comments`, { cookie: me, body: { text: "Is the red one still sold?" } });
 const w = await t.openTab(undefined, 1400, 900);

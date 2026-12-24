@@ -35,7 +35,7 @@ import { idIn } from "./harness-ids.ts";
 
 // These are a browser's, whose types aren't this file's (tsconfig.json).
 const frame = (name: string) => import(`../web/board/${name}.ts`);
-const [{ hit, sceneOf }, { drawnLine, resized }, { checked }] = await Promise.all(["scene", "change", "check"].map(frame));
+const [{ hit, sceneOf }, { copied, drawnLine, pasted, resized }, { checked }] = await Promise.all(["scene", "change", "check"].map(frame));
 
 let failures = 0;
 const check = (cond: unknown, label: string, more: unknown = "") => {
@@ -166,9 +166,132 @@ check(all(applyBoard(done.board, done.back).board) === all(sample()), "and all o
   const moved = applyBoard(odd, [{ stack: "front", ids: ["a"] }]);
   check(all(step(moved.board, moved.back).board) === all(odd), "an imported one with a long name stays in its place too", stacked(step(moved.board, moved.back).board));
 }
+// A board from elsewhere has what no new element here may: a field and a type there aren't, a size out of bounds.
+const THEIRS: Record<string, Json> = {
+  e1: { type: "shape", ...at, text: "Shop", shadow: { blur: 4, x: 1 } },
+  e2: { type: "frame", ...at, name: "Checkout" },
+  e3: { type: "text", x: 0, y: 200, text: "Big", size: 900 },
+  e4: { type: "arrow", from: "e1", to: "e2", curve: 3 },
+};
+const cameWith = (rows: Record<string, Json>): Board => boardFrom([[META, { v: 1, title: "", order: Object.keys(rows) }], ...Object.entries(rows).map(([id, d]): [string, Json] => [`elements/${id}`, d])]);
+{
+  const came = cameWith(THEIRS);
+  const make = (b: Board, list: BoardEdit[], known = new Set<string>()): { board: Board; back: BoardEdit[]; why: string } => {
+    try {
+      return { ...applyBoard(b, list, known), why: "" };
+    } catch (e) {
+      return { board: b, back: [], why: (e as Error).message };
+    }
+  };
+  const known = new Set<string>();
+  const off = make(came, Object.keys(THEIRS).map((id) => ({ remove: `elements/${id}` })), known);
+  const back = make(off.board, off.back, known);
+  check(!off.board.elements.size && !back.why && all(back.board) === all(came), "what came from elsewhere, with what there isn't here, is put back as it was once it's taken off", back.why);
+  const right = make(came, [{ set: "elements/e1", data: { shadow: GONE } }, { set: "elements/e3", data: { size: "m" } }], known);
+  const wrongAgain = make(right.board, right.back, known);
+  check(!right.why && !wrongAgain.why && all(wrongAgain.board) === all(came), "or once what's wrong with it is changed", wrongAgain.why);
+  const { edits: copies, ids } = pasted(came, copied(came, ["e1", "e2", "e3"]), 24, 24, "p2") as { edits: BoardEdit[]; ids: string[] };
+  const twice = make(came, copies);
+  const [shop, frameToo, , arrow] = ids.map((id) => twice.board.elements.get(id));
+  check(!twice.why && ids.length === 4 && same(shop, { ...THEIRS.e1, x: 24, y: 24, page: "p2" }) && frameToo?.name === "Checkout" && arrow?.curve === 3 && arrow.from === ids[0] && arrow.to === ids[1], "it can be copied, with the arrow between", twice.why || [shop, frameToo, arrow]);
+  check(!make(off.board, copies, known).why && make(off.board, copies).why, "and pasted once it's gone, where it's known to have been", make(off.board, copies, known).why);
+  const NEW: [string, Json, RegExp][] = [
+    ["the same field, with something else in it", { ...THEIRS.e1, shadow: { blur: 5, x: 1 } }, /"shadow" isn't a field of a shape/],
+    ["one like it with other words", { ...THEIRS.e1, text: "Sold" }, /"shadow" isn't a field of a shape/],
+    ["one with more of what there isn't", { ...THEIRS.e2, glow: 1 }, /type is one of/],
+    ["one like it at no place", { ...THEIRS.e1, x: "9" }, /"shadow" isn't a field of a shape/],
+    ["one like it out of bounds", { ...THEIRS.e1, x: 2e6 }, /"shadow" isn't a field of a shape/],
+    ["an arrow like theirs from nowhere", { ...THEIRS.e4, from: { id: "e1" } }, /"curve" isn't a field of an arrow/],
+    ["one like it with more in its groups than names", { ...THEIRS.e1, groups: ["x".repeat(300_000)] }, /holds up to 200 KB/],
+    ["one like it on no page", { ...THEIRS.e1, page: { id: "p1" } }, /"shadow" isn't a field of a shape/],
+  ];
+  const through = NEW.filter(([, data, re]) => !re.test(make(came, [{ put: "elements/e9", data }], known).why)).map(([label]) => label);
+  check(!through.length, "but a new one is checked as ever, on a board that has such a one", through);
+}
 check(done.paths.length === 5 && applyBoard(sample(), [{ set: "elements/e3", data: { x: 24 } }]).paths.length === 0, "only what changed is said to have");
 check(!applyBoard(done.board, [{ set: "elements/e4", data: { x: 9 } }]).board.elements.has("e4"), "one that was taken off while you moved it stays off");
 check(/isn't on the board/.test(badly([{ put: "board/meta", data: {} }])) && /isn't on the board/.test(badly([{ put: "data/x", data: {} }])) && /3,000 elements/.test(badly(Array.from({ length: ELEMENTS_MAX }, (_, i) => ({ put: `elements/x${i}`, data: { type: "shape", ...at } })))), "nothing else can be written, nor more than it holds");
+
+// ---------- undo, in the page ----------
+{
+  // The page's own (web/board/store.ts), with a server that has the board and may refuse.
+  let there = cameWith({ ...THEIRS, e5: { type: "shape", ...at, text: "Five" } });
+  let rev = 1;
+  let refuses = "";
+  const lately = new Set<string>();
+  const changes = (paths: string[]) => ({ rev: ++rev, rows: paths.filter((x) => x === META || there.elements.has(x.slice(9))).map((x) => [x, x === META ? there.meta : there.elements.get(x.slice(9))]), ids: { elements: [...there.elements.keys()] } });
+  const theirEdit = (list: BoardEdit[]) => {
+    const made = applyBoard(there, list, lately);
+    there = made.board;
+    return changes(made.paths);
+  };
+  const call = async (_op: string, a: Json) => {
+    if (refuses) throw { code: "invalid_argument", message: refuses };
+    return theirEdit(a.edits);
+  };
+  (globalThis as Json).window = { agentbookFrame: { call } };
+  const { Store } = await frame("store");
+  delete (globalThis as Json).window;
+  const said: string[] = [];
+  const store = new Store(() => {}, (m: string) => said.push(m));
+  store.canEdit = true;
+  store.take(changes([META, ...[...there.elements.keys()].map((id) => `elements/${id}`)]));
+  const settled = async () => {
+    for (let i = 0; i < 100 && store.saving; i++) await sleep(5);
+  };
+  // First, as nothing done here has met it yet.
+  const copy = pasted(store.now, copied(store.now, ["e2"]), 24, 24, "p1");
+  store.take(theirEdit([{ remove: "elements/e2" }]));
+  store.edit(copy.edits);
+  await settled();
+  check(there.elements.get(copy.ids[0])?.name === "Checkout" && !there.elements.has("e2"), "what came from elsewhere and was copied can be pasted after somebody else took it off", said);
+  store.undo();
+  await settled();
+  there = { ...there, elements: new Map(there.elements).set("e2", THEIRS.e2) };
+  store.take(changes(["elements/e2"]));
+  const was = all(there);
+  store.edit([{ remove: "elements/e1" }, { remove: "elements/e4" }]);
+  await settled();
+  store.undo();
+  await settled();
+  check(all(there) === was && all(store.now) === was && !said.length, "one taken off is back with Undo, on the server too", said);
+  store.redo();
+  await settled();
+  check(!there.elements.has("e1") && store.undoes, "and gone again with Redo", said);
+
+  refuses = "Couldn't save: the whiteboard is full.";
+  store.undo();
+  await settled();
+  check(said.length === 1 && store.undoes && !store.redoes && !store.now.elements.has("e1"), "an undo the server refuses says why, and is there to try again", said);
+  refuses = "";
+  store.undo();
+  await settled();
+  check(all(there) === was && all(store.now) === was, "which works once it may", said);
+
+  // Full, by what somebody else added meanwhile: that's known here, before it's sent.
+  store.edit([{ set: "elements/e5", data: { text: "Older" } }]);
+  store.edit([{ remove: "elements/e5" }]);
+  await settled();
+  const others = Array.from({ length: ELEMENTS_MAX - there.elements.size }, (_, i) => `elements/x${i}`);
+  store.take(theirEdit(others.map((put) => ({ put, data: { type: "shape", ...at } }))));
+  said.length = 0;
+  store.undo();
+  check(/^Couldn't undo: a whiteboard holds up to 3,000 elements/.test(said[0]) && store.undoes, "so does one that can't be made here", said);
+  store.take(theirEdit(others.map((remove) => ({ remove }))));
+  store.undo();
+  await settled();
+  check(there.elements.get("e5")?.text === "Older" && said.length === 1, "and is made once there's room", said);
+  store.redo();
+  await settled();
+  store.take(theirEdit(others.map((put) => ({ put, data: { type: "shape", ...at } }))));
+  const before = store.now;
+  store.undo();
+  store.undo();
+  check(said.length === 3 && store.now === before, "refused twice, it's let go", said);
+  store.undo();
+  await settled();
+  check(said.length === 3 && all(there) !== was, "for the one before it", said);
+}
 
 // ---------- arrows ----------
 const box = (x: number, y: number, w = 100, h = 60): { box: Rect } => ({ box: { x, y, w, h } });
@@ -467,6 +590,33 @@ try {
     if (process.env.AGENTBOOK_SHOT_DIR) look.pictures.forEach((p, i) => fs.writeFileSync(path.join(process.env.AGENTBOOK_SHOT_DIR!, `board-look-${i}.jpg`), Buffer.from(p.data!, "base64")));
     check(look.pictures.length === 2 && /Now: e7 .*need \d+ px more height/.test(look.text) && /e6 .* and e7 .* overlap/.test(look.text) && /e8 goes to e99, which isn't on the board/.test(look.text), "a look says what's cut, what overlaps and which arrow goes nowhere, with a picture of each page", look.text);
   }
+
+  // ---------- one from elsewhere ----------
+  const named = (els: Record<string, Json>) => Object.fromEntries(Object.entries(els).map(([k, d]) => [`elements/${k}`, d]));
+  fs.mkdirSync(path.join(project, "theirs"), { recursive: true });
+  fs.writeFileSync(path.join(project, "theirs", "board.json"), JSON.stringify({ asIs: true }));
+  fs.writeFileSync(path.join(project, "theirs", "rows.json"), JSON.stringify(named(THEIRS)));
+  const from = idIn((await run(writeTool, { title: "From elsewhere", path: "theirs" })).text);
+  const change = (list: object[], pid = from) => req("POST", `/api/pages/${pid}/use`, { op: "board.edit", args: { key: `k${Math.random()}`, edits: list, since: 0, marks: {} } }, me);
+  const its = async () => JSON.stringify(sorted(Object.fromEntries(Object.entries(await rowsAt(from)).filter(([p]) => p !== META))));
+  const off = Object.keys(THEIRS).map((k) => ({ remove: `elements/${k}` }));
+  await change(off);
+  const none = await its();
+  const back = await change(Object.entries(named(THEIRS)).map(([put, data]) => ({ put, data })));
+  check(none === "{}" && (await its()) === JSON.stringify(sorted(named(THEIRS))), "elements from elsewhere, taken off, are put back as they were", back.error?.message || none);
+  const pastes = [{ put: "elements/e8.a", data: { ...THEIRS.e1, x: 24, y: 24 } }, { put: "elements/e9.a", data: { ...THEIRS.e2, x: 24, page: "p2" } }];
+  const copy1 = await change(pastes);
+  await change([...off, { remove: "elements/e8.a" }, { remove: "elements/e9.a" }]);
+  const copy2 = await change(pastes);
+  check(!copy1.error && !copy2.error && Object.keys(JSON.parse(await its())).join() === "elements/e8.a,elements/e9.a", "and copied, or pasted once they're gone", copy1.error?.message || copy2.error?.message);
+  const NEW = [await change([{ put: "elements/e9", data: { ...THEIRS.e1, shadow: 1 } }]), await change([{ put: "elements/e9", data: THEIRS.e1 }], made.id), await run(dataTool, { artifact: from, writes: [{ path: "elements/e9", data: THEIRS.e1 }] })];
+  check(NEW.every((r) => /e9: "shadow" isn't a field of a shape/.test(r.error?.message || r.text)) && !JSON.parse(await its())["elements/e9"], "a new one is refused as ever, one like it on another board too, and an agent's", NEW.map((r) => r.text));
+  for (let i = 0; i < 60 && Object.keys(await rowsAt(from, (await page(from)).version)).length !== 3; i++) await sleep(100);
+  await server.restart("agentbook-server");
+  for (let i = 0; i < 100 && !(await fetch(`${URL_}/api/health`).then((r) => r.ok, () => false)); i++) await sleep(100);
+  // One that has none like it on the board.
+  const since = await change([{ put: "elements/e3", data: THEIRS.e3 }]);
+  check(!since.error && JSON.parse(await its())["elements/e3"]?.size === 900, "and one taken off before agentbook started again is put back", since.text);
 } finally {
   server.kill("SIGTERM");
   await sleep(300);

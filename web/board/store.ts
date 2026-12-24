@@ -1,7 +1,7 @@
 // A whiteboard's rows in its frame (web/sheet/live.ts): a board, changed by the edits of plugin/shared/board.ts. An edit
 // says only the fields that changed.
 
-import { BoardError, ELEMENTS, META, PAGES, applyBoard, boardFrom, isElement } from "../../plugin/shared/board.ts";
+import { BoardError, ELEMENTS, META, PAGES, applyBoard, boardFrom, isElement, remember } from "../../plugin/shared/board.ts";
 import type { Board, BoardDone, BoardEdit, Data } from "../../plugin/shared/board.ts";
 import { Live } from "../sheet/live.ts";
 import type { Changes } from "../sheet/live.ts";
@@ -24,18 +24,23 @@ export function take(was: Board, c: Changes): Board {
 }
 export class Store extends Live<Board, BoardEdit, BoardDone> {
   constructor(then: () => void, say: (message: string) => void) {
+    const known = new Set<string>(); // the wrong elements there were, for an undo or a paste
     super(
       {
         rows: "_board/rows.json",
         op: "board",
         from: boardFrom,
-        take,
+        take(was, c) {
+          const now = take(was, c);
+          if (now !== was) for (const [id, d] of was.elements) if (now.elements.get(id) !== d) remember(known, id, d);
+          return now;
+        },
         ids: (b) => [
           ["elements", [...b.elements.keys()]],
           ["board", Object.keys(b.pages).length ? ["pages"] : []],
         ],
         make(b, edits) {
-          const done = applyBoard(b, edits);
+          const done = applyBoard(b, edits, known);
           return { done, now: done.board };
         },
         refuses: BoardError,

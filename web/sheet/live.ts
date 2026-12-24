@@ -22,6 +22,7 @@ interface Waiting<E> {
   key: string;
   edits: E[];
   back: E[]; // what undoes them
+  steps: E[][] | null; // which steps they were the last of, when it's an undo or a redo
 }
 // How one kind is made of its rows, and changed.
 export interface How<T, E, D extends { back: E[] }> {
@@ -47,6 +48,7 @@ export class Live<T, E, D extends { back: E[] }> {
   #sending = false;
   #undo: E[][] = [];
   #redo: E[][] = [];
+  #refused: E[] | null = null; // the last step of theirs that was
   // What to do once some changed, and what to say when an edit can't be made.
   #then: () => void;
   #say: (message: string) => void;
@@ -147,7 +149,7 @@ export class Live<T, E, D extends { back: E[] }> {
     if (!undoes) this.#redo = [];
     if (this.#undo.length > UNDO_MAX) this.#undo.shift();
     this.now = made.now;
-    this.#waiting.push({ key: crypto.getRandomValues(new Uint32Array(3)).join("-"), edits, back: done.back });
+    this.#waiting.push({ key: crypto.getRandomValues(new Uint32Array(3)).join("-"), edits, back: done.back, steps: undoes === "undo" ? this.#undo : undoes ? this.#redo : null });
     this.#then();
     void this.#send();
     return done;
@@ -159,12 +161,24 @@ export class Live<T, E, D extends { back: E[] }> {
     return this.#redo.length > 0;
   }
   undo(): D | null {
-    const back = this.#undo.pop();
-    return back ? this.edit(back, "undo") : null;
+    return this.#step(this.#undo, "undo");
   }
   redo(): D | null {
-    const again = this.#redo.pop();
-    return again ? this.edit(again, "redo") : null;
+    return this.#step(this.#redo, "redo");
+  }
+  #step(steps: E[][], undoes: "undo" | "redo"): D | null {
+    const step = steps.pop();
+    if (!step) return null;
+    const done = this.edit(step, undoes);
+    if (!done) this.#keep(steps, step);
+    return done;
+  }
+  // One that's refused is there to try again, as what's in its way may go. Refused once more, it isn't: those before it have
+  // their turn.
+  #keep(steps: E[][], step: E[]): void {
+    if (step !== this.#refused) steps.push(step);
+    this.#refused = step;
+    this.#then();
   }
   // The first that's waiting. One that the server may have made, its answer lost, goes again by the same key, and is made
   // once.
@@ -185,6 +199,7 @@ export class Live<T, E, D extends { back: E[] }> {
       } else {
         this.#waiting.shift();
         for (const list of [this.#undo, this.#redo]) if (list.includes(first.back)) list.splice(list.indexOf(first.back), 1);
+        if (first.steps) this.#keep(first.steps, first.edits);
         this.#say(message || "Couldn't save.");
         this.#made();
       }
