@@ -62,6 +62,7 @@
       "ab_when",
       "ab_pipeline_step",
       "ab_search",
+      "ab_threads",
       "ab_thread_archive",
       "ab_keep_off",
       "ab_vault"

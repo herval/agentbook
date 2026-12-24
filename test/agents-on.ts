@@ -218,6 +218,8 @@ try {
     "thread/ping": (x) => [{ to: x.thread, text: "hello" }, { to: "wren", text: "hello" }],
     "thread/answer": (x) => [{ thread: x.thread }, { thread: "wren" }, { thread: x.thread, answer: "Yes" }],
     "thread/archive": (x) => [{ thread: x.thread }, { thread: "wren" }],
+    // From a thread that isn't on Global, so it lists none, starts none and stops none.
+    "thread/run": (x) => [{ do: "list" }, { do: "stop", thread: x.thread }, { do: "stop", thread: "wren" }, { do: "start", prompt: "hello" }],
     "thread/search": () => [{ q: "zebras" }, { q: "zebras", everyone: true }],
     "thread/when": (x) => [{ threads: [x.thread] }, { tasks: [x.task] }, { tasks: ["feed the zebras"] }],
     "fposts/read": (x) => [{}, { write: { id: x.post } }, { write: { id: "zebra" } }],

@@ -65,6 +65,11 @@ export interface Launch {
   user?: string;
   // A side thread's: the thread it goes on from.
   side_of?: string;
+  // The thread on Global that started it (../global.ts).
+  started_from?: string;
+  // Its person started it on Global; `global_in`: inside a group, a task or a page (as Session's).
+  global?: boolean;
+  global_in?: boolean;
   // Started from a preset: its name, which its thread's name takes with a number ("gannet 9": presetName).
   bird?: string | null;
   error: string | null;

@@ -298,6 +298,15 @@ try {
   check(started.ask?.status === 428 && !/No such file/.test(String(started.final?.error)) && hasShot("alpha"), `and so does one sent with a new thread on alpha (${started.final?.status} ${started.final?.error || ""})`);
   const toBeta = await signedSend(A, "/api/sessions/beta-1/messages", { text: "and the build" }, phoneA, onA);
   check(toBeta.ask?.status === 428 && toBeta.final?.status === 200, `and the other way: signed on alpha's page, beta takes it, though it keeps its own page's passkey (${toBeta.final?.status} ${toBeta.final?.error || ""})`);
+  // Global (shared/global.ts), from either page: alpha runs its own threads, so it's asked for as Full access is. beta takes
+  // what can run something only signed from its own page too, so an agent there reaches no other thread.
+  const globalOn = await post(B, "/api/sessions/alpha-1/mode", { mode: "global" });
+  check(globalOn.status === 428 && globalOn.sign?.kind === "post.mode", `putting alpha's thread on Global from beta's page asks your passkey there to sign it (${globalOn.status} ${globalOn.error || ""})`);
+  const globalOff = await post(A, "/api/sessions/beta-1/mode", { mode: "global" });
+  check(globalOff.status === 409 && /passkey/.test(globalOff.error || ""), `and beta, which signs on its own page as well, has no Global (${globalOff.status} ${globalOff.error || ""})`);
+  const betaClaude = (await page(A)).agents?.find((a: Json) => a.machine === "beta" && a.kind === "claude");
+  const startOff = await post(A, "/api/launch", { agent: betaClaude?.id, machine: "beta", root: project, prompt: "run the rest", mode: "global" });
+  check(startOff.status === 409 && /passkey/.test(startOff.error || ""), `so none starts on Global there (${startOff.status} ${startOff.error || ""})`);
   check(/takes what's signed on http:\/\/localhost:\d+ \(1 key\), a page of this machine's person's/.test(logOf("alpha")) && /takes what's signed on http:\/\/localhost:\d+ \(1 key\), a page of this machine's person's/.test(logOf("beta")), "each machine's gate says it took the other's page's passkeys, with no Sign once");
   const rowOf = async (base: string, name: string) => (await get(base, "/api/devices")).devices?.find((d: Json) => d.name === name);
   const betaRow = await until(async () => {

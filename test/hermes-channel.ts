@@ -197,6 +197,15 @@ try {
   await write(id, "Start over");
   check((await says(id, "agent: Done: Start over")) && (await state()).sessions.filter((x) => x.id.startsWith("gw_")).length === 1, "after /new the chat stays on its thread");
 
+  // On Global (shared/global.ts): told so with its first prompt, its approvals still Hermes's.
+  const runs = await post("/api/launch", { prompt: "Run the week", agent: "hermes", gateway: true, mode: "global" });
+  const gid = await until(async () => (await state()).sessions.find((x) => x.launch === runs.lid)?.id, 20000);
+  await says(gid, "agent: Done:");
+  const onIt = (await state()).sessions.find((x) => x.id === gid);
+  const heardOn = heard().find((x) => x.text?.includes("Run the week"))?.text || "";
+  check(runs.status === 200 && onIt?.global === true && !onIt.mode && /put this thread on Global: you run/.test(heardOn), `one starts there on Global, told so, with no mode of agentbook's (${JSON.stringify([runs, onIt?.global, onIt?.mode, heardOn.slice(0, 200)])})`);
+  check((await times(gid, "human: Run the week")) === 1, `and what you wrote shows once, as you wrote it (${(await said(gid)).join(" | ").slice(0, 300)})`);
+
   // ---------- Hermes writes on its own ----------
   const deliver = (d: object) => {
     fs.writeFileSync(path.join(FAKE, "deliver.tmp"), JSON.stringify(d));

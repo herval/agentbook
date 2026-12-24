@@ -32,9 +32,10 @@ import type { PageSeen } from "../policy.ts";
 import type { CodeRun, Iso, Launch, NewsItem, Page, Question, RoutineRef, Task, VerdictKind } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
 import type { Req, Viewer } from "../core/http.ts";
+import { sayPlaces } from "../core/reach.ts";
 import { firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, quietThread, runOf, viewerName, agentOfPost } from "../core/refs.ts";
 import { agentOnFeed, followsPerson, liveAccount, rolesOn, seesPost, seesWork, sharedOf, sharesOf, threadPeopleRows, throughOf, knowsAgent, agentPeopleRows, seesAgent } from "../core/follows.ts";
-import { signingOf } from "../core/commands.ts";
+import { runsItself, signingOf } from "../core/commands.ts";
 import { spokeAsking } from "../core/machines.ts";
 import { cloud, connectors, dashboards, images, imagesOf, live, pushLive } from "../core/services.ts";
 import { ghFor, workspaceView } from "./prs.ts";
@@ -156,6 +157,8 @@ interface MachineRow {
   update?: unknown;
   waiting?: number;
   signs?: boolean;
+  // No thread there can be on Global (runsItself).
+  no_global?: true;
   cloud?: ReturnType<typeof cloudView>;
   people?: number;
 }
@@ -423,6 +426,7 @@ export function viewForReq(req: Viewer): View {
             ...(minfo?.history ? { history: minfo.history } : {}),
             waiting: held.length,
             signs: !!signingOf(D),
+            ...(runsItself(D) ? {} : { no_global: true }),
             ...(cloudView(D) ? { cloud: cloudView(D) } : runsOn(D) ? { runs_on: runsOn(D) } : {}),
             ...(state.boxes?.[D.id] ? { people: Object.keys(state.boxes[D.id].members).length } : {}),
           }
@@ -480,6 +484,8 @@ export function viewForReq(req: Viewer): View {
   // And who sees one of yours through a group, a page, a task or a doc it's in, which its row says too.
   const through = req.user ? throughOf(req.user.id, v.sessions.filter((s) => s.mine !== false).map((s) => s.id)) : null;
   if (through?.size) for (const s of v.sessions) if (s.mine !== false && through.has(s.id)) s.through = through.get(s.id);
+  // What each of yours runs the threads of on Global, or would.
+  if (req.user) sayPlaces(v.sessions.filter((s) => s.mine !== false));
   // The groups they see (theirs, and the ones they're in), and the group each thread they see is in. Others' count
   // only the threads in them they see.
   v.groups = groupsOf(req);
@@ -803,6 +809,7 @@ export function threadDetail(req: Viewer, id: string) {
   const names = namesFor(req, [d]);
   if (names) d.title = titleNamed(d.title, ...names);
   const detail = { ...withGuests(req, p, relay.qualify(p.D, d)), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { ...runOf(p), people: threadPeopleRows(p.id), through: throughOf(req.user?.id || ownerOf(p.D)?.id, [p.id]).get(p.id) } : rolesOn(req, p.id)), ...moreOf(req, p.id) };
+  if (mine && req.user) sayPlaces([detail]);
   return { p, mine, detail };
 }
 // The code blocks of a thread's messages that were run (post.run), each as its latest run went: as its machine kept

@@ -1079,6 +1079,9 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
 .pk-menu--up { top: auto; bottom: calc(100% + 6px); }
 .pk-menu--fixed { position: fixed; } /* in a column that scrolls on its own: over the window, not cut to the column */
 .pk-menu [hidden] { display: none; }
+/* A mode's name stays whole, and so does what's beside Global, which names a group, a task or a page: onto a second line. */
+[data-pk$=":mode"] .pk-menu .fb-nm { flex: 0 0 auto; }
+[data-pk$=":mode"] .pk-menu .fb-n { flex: 1 1 0; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; text-align: right; }
 .pk-div { margin: 4px 2px 0; padding: 8px 8px 3px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 0.75rem; font-weight: 600; }
 /* A menu's "12 more: type to find one", under its rows' names, until you type. */
 .pk-more { margin: 0; padding: 4px 8px 6px 39px; color: var(--ink-3); font-size: 0.78125rem; }
@@ -1123,7 +1126,9 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
 .compose--rail .launch-opts .opt:hover, .compose--rail .launch-opts .opt[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
 .compose--rail .launch-opts .opt.is-set:not(:hover):not([aria-expanded="true"]) { background: var(--well); }
 .compose--rail .launch-opts .opt-v--strong { color: var(--ink); font-weight: 650; }
-.compose--rail .launch-opts .opt-sub { color: var(--ink-3); font-weight: 450; }
+.compose--rail .launch-opts .opt-sub { font-weight: 450; }
+.compose--rail .launch-opts .opt-sub:not(.opt-where) { color: var(--ink-3); }
+.launch-opts .opt-where { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .compose--rail .launch-opts .opt-pair { display: inline-flex; flex: none; align-items: center; gap: 0; border-radius: 9px; background: var(--well); }
 .compose--rail .launch-opts .opt-pair .opt { background: none; padding: 0 7px; }
 .compose--rail .launch-opts .opt-pair .opt:first-child { padding-left: 9px; }
@@ -1146,7 +1151,7 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
   .compose--rail .compose-send { min-width: 30px; height: 30px; margin: 5px 0 5px 2px; }
   .compose--rail .launch-opts { gap: 5px; }
   .compose--rail .launch-opts .opt { height: 1.75rem; padding: 0 8px; font-size: 0.75rem; }
-  .compose--rail .launch-opts .opt-sub { display: none; }
+  .compose--rail .launch-opts .opt-sub:not(.opt-where) { display: none; }
 }
 /* What needs you, on a phone (NeedsSheet.tsx): a yellow pill across from the pencil, and the sheet it opens. */
 .needs-pill { position: fixed; bottom: calc(25px + env(safe-area-inset-bottom, 0px)); left: 16px; z-index: 28; display: inline-flex; align-items: center; gap: 7px; height: 44px; padding: 0 16px 0 13px; border: 0; border-radius: 999px; background: var(--sun); color: var(--on-sun); font-size: 0.875rem; font-weight: 700; box-shadow: 0 8px 24px rgba(18, 24, 33, 0.22), 0 2px 6px rgba(18, 24, 33, 0.14); transition: transform 0.14s ease; }
@@ -1269,7 +1274,7 @@ body.compose-sheet-open { overflow: hidden; }
 .compose--sheet .compose-sheet-picks .opt.is-set:not(:hover):not([aria-expanded="true"]) { background: var(--well); color: var(--ink); }
 .compose--sheet .compose-sheet-picks .opt-v { min-width: 0; max-width: 150px; }
 .compose--sheet .compose-sheet-picks .opt-v--strong { color: var(--ink); font-weight: 650; }
-.compose--sheet .compose-sheet-picks .opt-sub { display: none; }
+.compose--sheet .compose-sheet-picks .opt-sub:not(.opt-where) { display: none; }
 .compose--sheet .compose-sheet-picks .opt .av { flex: none; width: 18px; height: 18px; font-size: 9.5px; }
 .compose--sheet .compose-sheet-picks .opt .pg-ico,
 .compose--sheet .compose-sheet-picks .opt .gr-ico { flex: none; width: 18px; height: 18px; font-size: 11px; }

@@ -70,7 +70,7 @@ export type SessionOp =
   // The model picked for its next turn; null once it's switched.
   | { t: "session.model"; post: string; model: string | null }
   // `pick`: what's picked for its next turn (null undoes it); `mode`/`effort`: what it's in now.
-  | { t: "session.mode"; post: string; pick?: Mode | null; mode?: Mode }
+  | { t: "session.mode"; post: string; pick?: Mode | null; mode?: Mode; global?: boolean; global_in?: boolean }
   | { t: "session.effort"; post: string; pick?: string | null; effort?: string }
   // A copy Claude Code started on a resume (`copy`: its session id, or the start of it) is this thread; with `follow`,
   // the thread goes on in it.
@@ -111,7 +111,7 @@ export type AgentOp =
 
 export type LaunchOp =
   // A thread started from agentbook, until its session says hello (store.ts's apply says what each field is for).
-  | ({ t: "launch.add"; lid: string; agent: string; prompt: string; files?: string[]; post?: string | null; resume?: boolean; named?: boolean; teleport?: string | null; visibility?: Visibility | null; cloning?: string | null; step?: string | null; task?: string | null; page?: string | null; group?: string | null; model?: string | null; effort?: string | null; mode?: Mode | null; routine?: RoutineRef | null; noted?: boolean; own?: string; user?: string | null; side_of?: string; bird?: string | null } & Omit<Where, "repo">)
+  | ({ t: "launch.add"; lid: string; agent: string; prompt: string; files?: string[]; post?: string | null; resume?: boolean; named?: boolean; teleport?: string | null; visibility?: Visibility | null; cloning?: string | null; step?: string | null; task?: string | null; page?: string | null; group?: string | null; model?: string | null; effort?: string | null; mode?: Mode | null; routine?: RoutineRef | null; noted?: boolean; own?: string; user?: string | null; side_of?: string; started_from?: string; global?: boolean; global_in?: boolean; bird?: string | null } & Omit<Where, "repo">)
   | { t: "launch.cloned"; lid: string }
   // What it's doing before its session is up, and how far it got (`done` of `total` files).
   | { t: "launch.step"; lid: string; step: string | null; done?: number; total?: number }

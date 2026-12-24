@@ -31,7 +31,8 @@ export const NEWS_CHARS = 2000;
 export const PING_MAX_HOPS = 6;
 // The most a machine takes from its server as that cap.
 export const PING_MAX_HOPS_LIMIT = 20;
-export const PING_HEAD = /^\[Peer message from [^\]]+\]\n\n/;
+// The line a ping goes in under: a peer's, or a thread's on Global (global.ts, globalHeader).
+export const PING_HEAD = /^\[(?:Peer message|Message) from [^\]]+\]\n\n/;
 export function pingHeader(ping: PingRef, host: string, maxHops: number): string {
   const from = String(wholeName(ping.from_label, ping.from_agent) || "a peer").replace(/[\r\n\]]/g, " ");
   const id = String(host || "").replace(/[\r\n\]]/g, " ");

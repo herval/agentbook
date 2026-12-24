@@ -26,6 +26,7 @@ import { isSpokePage, linkedHere } from "../core/commands.ts";
 import { recordMachine, spokeAsking } from "../core/machines.ts";
 import { linkTo } from "../core/links.ts";
 import type { Asker, Reply } from "../core/types.ts";
+import { heldTo, onGlobal, placeWords, startWords } from "../core/reach.ts";
 import { agentRef, allPosts, markAll, ownerName, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { seesPost, threadPeople, throughOf } from "../core/follows.ts";
 import { apis, connectors, dashboards, live, vault } from "../core/services.ts";
@@ -49,6 +50,7 @@ import { actingAs, agentSees, agentSeesTask, agentsHeld, asHeld } from "../core/
 import { atLeast } from "../../plugin/shared/roles.ts";
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
 import { blobOk, groupAsk, groupBlobOf, groupFacts, seesGroup } from "./groups.ts";
+import { globalThreadsFor } from "./global-threads.ts";
 import { guestFacts, handoverAgentFor, handoverAgents, threadPingFor, threadReadFor } from "./guests.ts";
 import { threadAnswerFor } from "./answers.ts";
 import { whenFor } from "./hooks.ts";
@@ -630,6 +632,9 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return groupAddFor(D, o, me, b);
     case "thread/archive":
       return threadArchiveFor(D, o, me, b);
+    // ab_threads: a thread on Global looking over its person's threads, starting one or stopping one.
+    case "thread/run":
+      return globalThreadsFor(D, o, me, b as Record<string, unknown>);
     // Posts on its person's feed (ab_feed_post, ab_feed_read): the agent's, as this thread posts them.
     case "fposts/put":
       return postPut(o, { agent: me.agent, post: me.post }, b.write && typeof b.write === "object" ? (b.write as Record<string, unknown>) : {});
@@ -671,9 +676,12 @@ function contextFacts(D: Device, o: User, me: Asker, b: AskBody) {
   // One of those this agent isn't on has no name for it.
   const seen = (w: Share) => !!w.whose || w.kind === "machine" || w.kind === "thread" || (w.kind === "page" ? !!pageMay(o, state.pages[w.id]) : w.kind === "note" ? !!noteMay(o, state.notes[w.id]) : w.kind === "group" ? seesGroup(o, state.groups[w.id]) : agentSeesTask(o, state.tasks[w.id]));
   const through = me.post && o ? (throughOf(o.id, [me.post]).get(me.post) || []).map((x) => `@${x.user}, through ${x.by.map((w) => `${w.whose ? `@${w.whose}'s` : seen(w) ? "the" : w.kind === "page" ? "an" : "a"} ${w.kind === "note" ? "doc" : w.kind !== "page" ? w.kind : !w.whose && seen(w) ? typeOfPage(state.pages[w.id]) : "artifact"}${seen(w) ? ` "${aLine(w.name, 80)}"` : ""}`).join(" and ")}${x.more ? `, with ${x.more} more ${x.more === 1 ? "person" : "people"} in it` : ""}`) : [];
+  // What it runs on Global, in words (null: all its person's threads), or false when it's off (core/reach.ts).
+  const mine = me.post ? postRef(me.post) : null;
+  const global = mine ? onGlobal(mine) && { where: placeWords(heldTo(mine)) || null } : !!l?.global && startWords(D, l);
   // The names in its person's Vault it may use, when there are any (`agentbook-cli vault run`).
   const keys = o && !vaultRefusal(D) ? vault.names(o.id).map((k) => k.name) : [];
-  return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility: "private", people, through, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys };
+  return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility: "private", people, through, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys, global };
 }
 // A thread's folder as its workspace is named: the repo's, for a worktree inside it.
 const folderName = (root: string | null | undefined): string | null => {
