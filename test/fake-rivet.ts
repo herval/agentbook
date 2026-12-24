@@ -1,7 +1,7 @@
 // A stand-in for a Rivet endpoint that runs a pi() actor (@rivet-dev/pi), in the test's own process: the control
 // plane's actor list, which only checks the token, and the gateway's actions (POST /gateway/{name}/action/{action}),
 // with the few of pi()'s actions agentbook calls. Each key is an actor with one conversation, its root (id 1), whose
-// entries hold Pi's messages. What its agent does is the test's: `say`, `call` and `result` add entries, and `end`
+// entries hold Pi's messages, and with a numbering of its own from 1, as each actor's storage has. What its agent does is the test's: `say`, `call` and `result` add entries, and `end`
 // ends the run, with a failure or none. A submission starts a run. Every request is in `calls`. What it answers when
 // something isn't there is what Rivet's docs say (https://rivet.dev/docs/api/error-codes/): 404 with namespace.not_found
 // or actor.not_found. `failNext` makes the next call of an action fail, as a request that broke on the way.
@@ -26,6 +26,7 @@ interface Entry {
 // An actor, as the fake keeps it: its entries, its live state (`run` while one goes), what was submitted to it.
 export interface FakeActor {
   key: string;
+  seq: number; // the last entry, task or submission id it gave
   entries: Entry[];
   live: { run?: { taskId: number; inputs: number[]; turns: number }; runFailure?: { taskId: number; inputs: number[]; reason: string; detail?: string } };
   submitted: Json[];
@@ -35,7 +36,6 @@ export async function fakeRivet({ token = TOKEN, namespace = NAMESPACE, actor = 
   const calls: { method: string; path: string; query: Record<string, string>; body: Json; token: string | undefined; auth: string | undefined }[] = [];
   const actors = new Map<string, FakeActor>();
   const failing = new Set<string>();
-  let seq = 0; // entry, task and submission ids, as Pi Durable numbers them
   const readBody = (req: http.IncomingMessage) =>
     new Promise<string>((resolve) => {
       let s = "";
@@ -43,7 +43,7 @@ export async function fakeRivet({ token = TOKEN, namespace = NAMESPACE, actor = 
       req.on("end", () => resolve(s));
     });
   const append = (a: FakeActor, kind: string, message: Json) => {
-    const e = { id: ++seq, conversationId: ROOT, kind, model: [{ ...message, timestamp: Date.now() }] };
+    const e = { id: ++a.seq, conversationId: ROOT, kind, model: [{ ...message, timestamp: Date.now() }] };
     a.entries.push(e);
     return e;
   };
@@ -75,7 +75,7 @@ export async function fakeRivet({ token = TOKEN, namespace = NAMESPACE, actor = 
       if (q.get("rvt-method") !== "getOrCreate") return send(404, { group: "actor", code: "not_found", message: "The actor does not exist or was destroyed." });
       if (!q.get("rvt-runner")) return send(400, { group: "guard", code: "query_invalid_params", message: "getOrCreate needs rvt-runner" });
       if (q.get("rvt-runner") !== pool) return send(400, { group: "actor", code: "no_runners_available", message: `No runners in pool ${q.get("rvt-runner")}` });
-      actors.set(key, (a = { key, entries: [], live: {}, submitted: [] }));
+      actors.set(key, (a = { key, seq: 0, entries: [], live: {}, submitted: [] }));
     }
     if (failing.delete(action)) return send(500, { group: "core", code: "internal_error", message: "An internal error occurred" });
     const args = (body?.args || []) as Json[];
@@ -87,9 +87,9 @@ export async function fakeRivet({ token = TOKEN, namespace = NAMESPACE, actor = 
       a.submitted.push(draft);
       const content = draft.content;
       const placed = append(a, "pi.user", { role: "user", content });
-      const id = ++seq;
+      const id = ++a.seq;
       if (a.live.run) a.live.run.inputs.push(id);
-      else a.live = { run: { taskId: ++seq, inputs: [id], turns: 0 } };
+      else a.live = { run: { taskId: ++a.seq, inputs: [id], turns: 0 } };
       return out({ type: "input", id, conversationId: ROOT, status: "placed", entry: placed.id, ...(draft.requestId ? { requestId: draft.requestId } : {}) });
     }
     if (action === "conversation.watch") return out({ value: { conversation: { id: ROOT }, entries: a.entries.slice(-50), docs: { "pi.live": a.live } } });

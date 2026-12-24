@@ -27,7 +27,7 @@ const rivet = await fakeRivet();
 const endpoint = rivet.url.replace("http://", `http://${NAMESPACE}:${TOKEN}@`);
 
 // A runtime connected to a stand-in for agentbook-cli's core: the threads it knows of, and what it was told.
-type Event = { e: string; thread?: string };
+type Event = { e: string; thread?: string; mid?: string; text?: string };
 function runtime(sessions: Record<string, { id: string; proc: string; state: string; launch?: string }> = {}) {
   const events: Event[] = [];
   const rt = createRivet();
@@ -77,17 +77,25 @@ try {
   check(!events.some((e) => e.e === "gone" && e.thread !== id), "and no other thread");
 
   // ---------- a restart ----------
-  const idle = (await started(rt, "One", "lidle0")).id;
-  const working = (await started(rt, "Two", "lwork0")).id;
+  const session = (id: string, state: string, launch: string) => ({ [id]: { id, proc: `rivet:${id}`, state, launch } });
+  const { rt: rt2, events: said } = runtime();
+  const starting = async (prompt: string, lid: string) => (await started(rt2, prompt, lid)).id;
+  const idle = await starting("One", "lidle0");
+  const working = await starting("Two", "lwork0");
+  const over = await starting("Three", "lover0");
+  rivet.say(idle, "One done.");
+  rivet.say(working, "Two going.");
   await sleep(700); // the look each start makes
+  const mids = said.filter((e) => e.e === "message" && /^(One done|Two going)\.$/.test(e.text || "")).map((e) => e.mid);
+  check(mids.length === 2 && mids[0] !== mids[1], `each actor numbers its messages from 1, and two threads' first replies have ids of their own (${mids.join(", ")})`);
   const before = { idle: calls(idle), working: calls(working) };
-  runtime({
-    [idle]: { id: idle, proc: `rivet:${idle}`, state: "idle", launch: "lidle0" },
-    [working]: { id: working, proc: `rivet:${working}`, state: "working", launch: "lwork0" },
-  });
+  rivet.end(over);
+  const { events: after } = runtime({ ...session(idle, "idle", "lidle0"), ...session(working, "working", "lwork0"), ...session(over, "working", "lover0") });
   await sleep(500);
   check(calls(idle) === before.idle, "after a restart, an idle thread's actor isn't asked anything, so a sleeping one stays asleep");
   check(calls(working) > before.working, "a working thread's is");
+  const turns = (id: string) => after.filter((e) => e.thread === id && /^turn/.test(e.e)).map((e) => e.e).join();
+  check(turns(over) === "turn.end" && turns(working) === "", `one whose run ended while agentbook-cli was down stops working, and one still going goes on (${turns(over) || "nothing"}; ${turns(working) || "nothing"})`);
 } catch (err) {
   failures++;
   console.log(`FAIL  ${err.stack}`);

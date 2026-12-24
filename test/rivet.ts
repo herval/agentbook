@@ -169,13 +169,33 @@ try {
   check(await until(async () => (await thread(id))?.state === "idle"), "and it's idle, with no failure to tell");
   check(!(await detail(id)).messages.some((m) => /stopped: aborted/.test(m.text || "")), "as you stopped it");
 
+  // Two threads more: one that answered, and one whose run goes on.
+  const lid2 = (await post("/api/launch", { prompt: "Name three birds", agent: "rivet" })).lid;
+  const id2 = await threadOf("rivet", lid2);
+  await until(() => rivet.actors.get(id2)?.submitted.length);
+  rivet.say(id2, "Wren, heron, kite.");
+  rivet.end(id2);
+  check(await said(id2, "Wren, heron, kite."), "a second thread's first reply shows on that thread");
+  const lid3 = (await post("/api/launch", { prompt: "Count to ten", agent: "rivet" })).lid;
+  const id3 = await threadOf("rivet", lid3);
+  await until(() => rivet.actors.get(id3)?.submitted.length);
+  rivet.say(id3, "One to nine.");
+  await said(id3, "One to nine.");
+
   // A restart neither loses nor repeats anything.
   await post(`/api/sessions/${id}/messages`, { text: "One more thing" });
   await until(async () => (await thread(id))?.state === "working");
   await stopServer();
   rivet.say(key, "Said while agentbook-cli was down.");
+  rivet.say(id3, "Ten.");
+  rivet.end(id3);
   await startServer();
   check(await said(id, "Said while agentbook-cli was down."), "what it said while agentbook-cli was down shows when it's back");
+  check(await said(id3, "Ten."), "on the thread it said it on");
+  check(await until(async () => (await thread(id3))?.state === "idle"), "a thread whose run ended meanwhile is idle");
+  const texts = async (x: string) => (await detail(x)).messages.map((m) => m.text).join(" | ");
+  const [second, third] = [await texts(id2), await texts(id3)];
+  check(second === "Name three birds | Wren, heron, kite." && third === "Count to ten | One to nine. | Ten.", `and each thread keeps its own messages, though every actor numbers them from 1 (${second}; ${third})`);
   const all = (await detail(id)).messages;
   const once = (text) => all.filter((m) => m.text === text).length === 1;
   check(once("Write isPalindrome and test it") && once("Ignore case too") && once("Done: all tests pass.") && once("One more thing") && all.filter((m) => /model error/.test(m.text || "")).length === 1, "and nothing comes twice");

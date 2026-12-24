@@ -73,7 +73,7 @@ interface Conv {
   digest: DriverDigest;
   root: number | null;
   last: number;
-  busy: boolean;
+  busy: boolean | null; // whether a run goes, as last read; null until it's read once (a restart)
   ended: boolean;
   timer: ReturnType<typeof setTimeout> | null;
   pulling: Promise<void> | null;
@@ -113,7 +113,7 @@ export function createRivet(): Runtime {
   const convs = new Map<string, Conv>(); // post -> what's been read of its conversation
   let lastError: string | null = null;
 
-  const conv = (id: string): Conv => convs.get(id) || convs.set(id, { digest: blank(), root: null, last: 0, busy: false, ended: false, timer: null, pulling: null, looked: 0, asked: 0, failure: null }).get(id);
+  const conv = (id: string): Conv => convs.get(id) || convs.set(id, { digest: blank(), root: null, last: 0, busy: null, ended: false, timer: null, pulling: null, looked: 0, asked: 0, failure: null }).get(id);
   const post = (id: string) => ctx.state.sessions[id];
   const mine = (s: Session | undefined) => runtimeOfProc(s?.proc) === AGENT;
   const connected = () => !!kept.read().url;
@@ -197,8 +197,11 @@ export function createRivet(): Runtime {
 
   function setBusy(id: string, busy: boolean) {
     const c = conv(id);
-    if (!post(id)) return;
-    if (busy === c.busy) return;
+    const s = post(id);
+    if (!s) return;
+    // Read for the first time since a restart: its thread says what it was doing then, which may have ended meanwhile.
+    const was = c.busy ?? (!!s.busy || s.state === "working");
+    if (busy === was) return void (c.busy = busy);
     ctx.emit(busy ? { e: "turn.start", thread: id } : { e: "turn.end", thread: id, text: "Waiting for your next message" });
     c.busy = busy;
     ctx.emit({ e: "changed", thread: id, save: !busy });
@@ -223,7 +226,8 @@ export function createRivet(): Runtime {
 
   // What was said since last time, oldest first, a page at a time. After a restart everything comes again: what's on
   // the post already stays as it is. What you wrote comes back as its own entry: what agentbook sent it is an echo,
-  // which the core drops, and so is one already on the post from before a restart.
+  // which the core drops, and so is one already on the post from before a restart. Each actor numbers its entries from
+  // 1, so a message's id has its thread's in it (before 2026-12-24 it didn't, and one already on the post keeps that).
   async function entries(id: string, root: number) {
     const c = conv(id);
     const had = ctx.state.messages.filter((m) => m.post === id);
@@ -239,7 +243,7 @@ export function createRivet(): Runtime {
       for (const entry of page?.items || []) {
         if (entry.id <= c.last) continue;
         c.last = entry.id;
-        const mid = `rivet-${entry.id}`;
+        const mid = known.has(`rivet-${entry.id}`) ? `rivet-${entry.id}` : `rivet-${id}-${entry.id}`;
         for (const m of entry.model || []) {
           const at = iso(m.timestamp) || new Date().toISOString();
           if (m.role === "user") {
@@ -273,8 +277,8 @@ export function createRivet(): Runtime {
     const f = live.runFailure;
     if (f && f.taskId !== c.failure) {
       c.failure = f.taskId;
-      const mid = `rivet-run-${f.taskId}`;
-      if (!QUIET_ENDS.has(f.reason) && !ctx.state.messages.some((m) => m.post === id && m.id === mid)) ctx.emit({ e: "failed", thread: id, mid, why: short(`${f.reason.replace(/_/g, " ")}${f.detail ? `: ${f.detail}` : ""}`, 300) });
+      const mid = `rivet-run-${id}-${f.taskId}`;
+      if (!QUIET_ENDS.has(f.reason) && !ctx.state.messages.some((m) => m.post === id && (m.id === mid || m.id === `rivet-run-${f.taskId}`))) ctx.emit({ e: "failed", thread: id, mid, why: short(`${f.reason.replace(/_/g, " ")}${f.detail ? `: ${f.detail}` : ""}`, 300) });
     }
     if (live.run) c.asked = 0;
     setBusy(id, !!live.run || settling(c));
