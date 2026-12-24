@@ -393,6 +393,13 @@ function workIn(saved) {
     .map((x) => ({ id: String(x.id), kind: String(x.kind || ""), label: String(x.label || "").slice(0, 300), started: x.startedAt ? new Date(x.startedAt).toISOString() : null }));
 }
 
+// What of that is still going. Claude Code saves the list as turns go: one cut off by a usage limit left a command there
+// for days after it had failed, so the thread said it was working on it, with a Stop that found nothing to stop.
+// `over` says whether the transcript has heard an id end. That's final for a command or a monitor, not for a subagent,
+// which ends each time it answers and goes on when it's sent a message (SendMessage).
+type Over = (id: string) => boolean;
+const stillGoing = (list: WorkItem[], over: Over) => list.filter((x) => x.kind === "agent" || !over(x.id));
+
 // A session as `claude agents --json --all` lists it (the fields read here). `id`: its job's, under ~/.claude/jobs;
 // `kind`: "background" or "interactive"; `state`: running, blocked, stopped, failed…; `status`: busy, waiting…
 export interface ClaudeAgentRow {
@@ -620,15 +627,17 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
 
   // Work a background session has going on its own, outside its turn: background shells, monitors, subagents,
   // scheduled wakeups. Claude Code counts it in the session's saved state, and leaves the count there when the session
-  // stops, so only a running one's says anything.
-  function backgroundWork(sessionId: string | null | undefined) {
+  // stops, so only a running one's says anything. `over`: what has ended (stillGoing).
+  function backgroundWork(sessionId: string | null | undefined, over: Over) {
     const a = info(sessionId);
     if (!a || !running(a)) return 0;
-    const f = savedState(a.id)?.inFlight || {};
-    return Math.max((f.tasks || 0) + (f.queued || 0), f.kinds?.length || 0);
+    const saved = savedState(a.id);
+    const f = saved?.inFlight || {};
+    const listed = workIn(saved);
+    return Math.max(0, Math.max((f.tasks || 0) + (f.queued || 0), f.kinds?.length || 0) - (listed.length - stillGoing(listed, over).length));
   }
   // The same work by name, between turns, as of the last refresh (workIn).
-  const workOf = (sessionId: string | null | undefined) => (sessionId && works.get(sessionId)) || [];
+  const workOf = (sessionId: string | null | undefined, over: Over) => stillGoing((sessionId && works.get(sessionId)) || [], over);
 
   // Continue a conversation in the background with `prompt` as its next message. A background session
   // that's still running (idle between turns) is stopped first, so it continues rather than being copied.

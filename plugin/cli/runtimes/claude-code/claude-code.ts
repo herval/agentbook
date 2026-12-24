@@ -285,9 +285,9 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
     resumeCommand: () => null,
     // What it has going between its turns: what Claude Code lists for a background session, and for any other, what
     // its transcript says (leftBy).
-    going: (s) => [...claude.workOf(s.session_id).map((w) => ({ id: w.id, kind: w.kind, title: transcripts.taskTitle(s, w.id) || w.label, started: w.started })), ...leftBy(s)],
+    going: (s) => [...claude.workOf(s.session_id, transcripts.over(s)).map((w) => ({ id: w.id, kind: w.kind, title: transcripts.taskTitle(s, w.id) || w.label, started: w.started })), ...leftBy(s)],
     // As its saved state says now (going's list is a refresh old, and the turn that ends it can be shorter than that).
-    goingNow: (s) => claude.backgroundWork(s.session_id) > 0 || leftBy(s).length > 0,
+    goingNow: (s) => claude.backgroundWork(s.session_id, transcripts.over(s)) > 0 || leftBy(s).length > 0,
     left: (s) => leftOver(s).map(({ pids, pgid, ...g }) => g),
     stopLeft: (s, id, sent) => (/^pg:\d+$/.test(id) ? h.detached.stop(Number(id.slice(3)), sessionIds(s), transcripts.spawns(s), { spare: s.pid ? [s.pid] : [], sent }) : Promise.resolve({ error: "It isn't running anymore." })),
     // A background session switching models (or effort, or mode) takes what you sent when agentbook wakes it on the new one.

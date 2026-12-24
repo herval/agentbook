@@ -572,7 +572,7 @@ function workerResult(d, b, r, at) {
 // Claude Code's notices that something it left running stopped (<task-notification>), one or more in a text, after a
 // preamble of its own. It queues each when it happens, and hands it over as a message, or mid-turn; the first says when.
 function noticesIn(d, text, at) {
-  if (typeof text !== "string" || !(d.workers || d.bg?.size)) return;
+  if (typeof text !== "string") return;
   for (const notice of text.match(/<task-notification>[\s\S]*?<\/task-notification>/g) || []) workerNotice(d, notice, at || new Date().toISOString());
 }
 function workerNotice(d, text, at) {
@@ -583,7 +583,7 @@ function workerNotice(d, text, at) {
   const status = /<status>([^<]+)<\/status>/.exec(text)?.[1];
   // Not a subagent: a command or a monitor it left running (noteLeft). A notice with no status is news of one that
   // runs on (a monitor's event, a command still running after 30 minutes).
-  if (!w) return void (task && status && d.bg?.delete(task));
+  if (!w) return void (task && status && noteOver(d, task, at));
   const state = stateOf(status);
   const why = /<summary>[^<]*? failed: ([^<]+)<\/summary>/.exec(text)?.[1];
   settle(w, state, at, state === "failed" && why ? short(why, 300) : null);
@@ -599,12 +599,22 @@ function workerNotice(d, text, at) {
 // Code this is all there is. A monitor that isn't persistent ends at its timeout, which leaves no notice.
 function noteLeft(d, step, r, at) {
   if (!r || typeof r !== "object") return;
-  if (step.tool === "TaskStop" || step.tool === "KillShell") return void d.bg?.delete(String(r.task_id || r.shell_id || ""));
+  if (step.tool === "TaskStop" || step.tool === "KillShell") return void noteOver(d, String(r.task_id || r.shell_id || ""), at);
   const monitor = step.tool === "Monitor";
   const id = monitor ? r.taskId : r.backgroundTaskId;
   if (!id) return;
   (d.bg ||= new Map()).set(String(id), { id: String(id), kind: monitor ? "monitor" : "shell", title: step.title, started: at, until: monitor && !r.persistent && r.timeoutMs > 0 ? Date.parse(at) + r.timeoutMs : null });
   if (d.bg.size > 200) d.bg.delete(d.bg.keys().next().value);
+}
+
+// One of them ended. Its id and when are kept, whether or not its start was read: Claude Code's own list for a
+// background session can go on naming it (over).
+function noteOver(d, id, at) {
+  d.bg?.delete(id);
+  if (!id || d.over?.has(id)) return;
+  (d.over ||= new Map()).set(id, Date.parse(at) || Date.now());
+  if (d.over.size > 200) d.over.delete(d.over.keys().next().value);
+  d.changed = true;
 }
 
 // The turn something happened in, by its time: a subagent in the background works on into later turns.
@@ -1102,6 +1112,11 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
   // What it left running in the background and hasn't heard the end of (noteLeft): [{ id, kind, title, started }].
   const left = (s) => [...(digests[s.id]?.bg?.values() || [])].filter((x) => !x.until || x.until > Date.now()).map(({ until, ...x }) => x);
 
+  // Whether its transcript says something it left running, by Claude Code's id for it, has ended (noteOver).
+  const over = (s) => (id: string) => !!digests[s.id]?.over?.has(id);
+  // When the last of them did, in ms (0: none has).
+  const lastOver = (s) => Math.max(0, ...(digests[s.id]?.over?.values() || []));
+
   // Its Bash calls that set something going on its own, oldest first (noteSpawn).
   const spawns = (s): Spawn[] => [...(digests[s.id]?.spawns?.values() || [])];
 
@@ -1183,5 +1198,5 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return { ask: w.ask, replies: w.replies };
   }
 
-  return { digest, poll, live, interrupted, prompted, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCalls, mcpCall, images, pasted, pictures, taskTitle, left, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
+  return { digest, poll, live, interrupted, prompted, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCalls, mcpCall, images, pasted, pictures, taskTitle, left, over, lastOver, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
 }
