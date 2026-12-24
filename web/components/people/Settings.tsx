@@ -1,6 +1,6 @@
 // Your settings, on your profile (#/people/<you>/settings): a menu on the left that jumps to each, and each in its own
-// card of plain rows (SetRows.tsx): Threads, App, Appearance (the theme), Phones, Passkeys, Post keys, Updates (agentbook
-// on your machines), Signing out and Delete account. Vault and Connectors have their own pages. Agents
+// card of plain rows (SetRows.tsx): Threads, App, Appearance (the theme), Phones, Passkeys, Connected apps
+// (Claude and ChatGPT), Post keys, Updates (agentbook on your machines), Signing out and Delete account. Vault and Connectors have their own pages. Agents
 // are managed on the profile’s Agents tab.
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -13,7 +13,8 @@ import { makePasskey, passkeysOff, sessionEnd, untilText } from "../../lib/passk
 import { signedOut } from "../../lib/session.ts";
 import { getApp, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { AuthInfo, MachineRow, Passkeys } from "../../lib/types.ts";
+import type { Loaded } from "../../lib/hooks.ts";
+import type { AuthInfo, ConnectedApps, MachineRow, Passkeys } from "../../lib/types.ts";
 
 type Prefs = NonNullable<AuthInfo["prefs"]>;
 type PrefKey = "auto_archive" | "private_terminals" | "agent_thread_titles";
@@ -26,12 +27,15 @@ import { machinesBehind } from "../machines/UpdateBanner.tsx";
 import { updateCli, updateSays } from "../machines/cli-update.tsx";
 import { day } from "../agents/words.ts";
 import { copyText, useSessionKey } from "./signing.ts";
+import { ConnectedAppsBox } from "./ConnectedApps.tsx";
 import { PhonesBox, ShellBox } from "./Phones.tsx";
 import { PostKeysBox } from "./PostKeys.tsx";
 import { SetAct, SetCard, SetDialog, SetRow, SetRows, SetSwitch } from "./SetRows.tsx";
 import { shell } from "../../lib/shell.ts";
 
-// Keep the selected card while navigating from a direct Passkeys link to the main Settings page.
+// The cards with an address of their own (#/people/<you>/settings/passkeys).
+const LINKED = ["passkeys", "connected-apps"];
+// Keep the selected card while navigating from a direct link to one to the main Settings page.
 const useSetNav = create<{ on: string | null; jump: string | null }>(() => ({ on: null, jump: null }));
 
 // A field with its label (the old page's `field`).
@@ -452,7 +456,7 @@ function DeleteBox() {
   );
 }
 
-export function SettingsNav({ username, sub, keys }: { username: string; sub?: string | null; keys: Passkeys | null }) {
+export function SettingsNav({ username, sub, keys, apps }: { username: string; sub?: string | null; keys: Passkeys | null; apps: ConnectedApps | null }) {
   const connectors = useApp((s) => s.data?.connectors);
   // Vault's count: its keys, once more as Settings opens (Vault.tsx).
   const vault = useLoad<{ keys?: unknown[] }>("/api/vault", sub);
@@ -471,6 +475,7 @@ export function SettingsNav({ username, sub, keys }: { username: string; sub?: s
     ["appearance", "status", "Appearance"],
     ["phones", "phone", "Phones"],
     ["passkeys", "key", "Passkeys", keys?.passkeys?.length],
+    ...(apps?.able || apps?.apps.length ? [["connected-apps", "link", "Connected apps", apps.apps.length] as [string, IconName, string, number]] : []),
     ["postkeys", "spark", "Post keys"],
     ["vault", "lock", "Vault", vault.data?.keys?.length],
     ["connectors", "plug", "Connectors", (connectors || []).length],
@@ -508,11 +513,11 @@ export function SettingsNav({ username, sub, keys }: { username: string; sub?: s
   );
 }
 
-export function SettingsCards({ keys, reload }: { keys: Passkeys | null; reload: () => unknown }) {
+export function SettingsCards({ keys, apps, reload }: { keys: Passkeys | null; apps: Loaded<ConnectedApps>; reload: () => unknown }) {
   const sub = useRoute().sub;
-  // The direct Passkeys link and jumps back to another Settings card scroll after the cards have rendered.
+  // A direct link to a card and jumps back to another Settings card scroll after the cards have rendered.
   useEffect(() => {
-    const k = useSetNav.getState().jump || (sub === "passkeys" ? "passkeys" : null);
+    const k = useSetNav.getState().jump || (LINKED.includes(sub) ? sub : null);
     if (!k) return;
     useSetNav.setState({ jump: null });
     requestAnimationFrame(() => document.getElementById(`set-${k}`)?.scrollIntoView({ block: "start" }));
@@ -533,6 +538,9 @@ export function SettingsCards({ keys, reload }: { keys: Passkeys | null; reload:
       </div>
       <div>
         <PasskeysBox keys={keys} reload={reload} />
+      </div>
+      <div>
+        <ConnectedAppsBox apps={apps} />
       </div>
       <div>
         <PostKeysBox />

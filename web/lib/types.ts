@@ -53,6 +53,37 @@ export interface Passkeys {
   passkeys: { id: string; name: string; created: string; fingerprint: string; removing?: boolean; waiting?: boolean; recover?: { machine: string | null; command: string } }[];
   machines?: { name: string; keys: string[]; online: boolean; source: string | null }[];
 }
+// The apps you connect, Claude and ChatGPT (/api/connected-apps, server/connected-apps.ts). `signin`: when sign-in closes,
+// while it's open. `error`: why apps can't reach the address, and `link`, where Tailscale asks you to allow it.
+export interface ConnectedApps {
+  able: boolean;
+  address: string | null;
+  signin: string | null;
+  error: string | null;
+  link: string | null;
+  // Whether there's anything an app with Control can do.
+  controls: boolean;
+  apps: ConnectedApp[];
+}
+export interface ConnectedApp {
+  id: string;
+  name: string;
+  control: boolean;
+  created: string;
+  used: string | null;
+  // Why it can't call any more.
+  ended: string | null;
+  calls_today: number;
+}
+// One that's signing in (/api/connected-apps/requests/:id): whether you have a passkey that connects it, and `origin`, the
+// page it signs on. `kept`: those are the ones the machine this page runs on keeps.
+export interface AppSignIn {
+  request: { id: string; client: string; name: string; controls: boolean; until: string };
+  machine: string | null;
+  passkey: boolean;
+  kept: boolean;
+  origin: string;
+}
 export interface RemoteInfo {
   handle: string;
   reach: { ok: boolean; at: number } | null;

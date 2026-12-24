@@ -16,7 +16,7 @@ import { connectorsMine } from "./connectors.ts";
 // a session cookie alone doesn't do it. Unsigned, it's answered with what to sign
 // (428, as a machine's signed commands are: the page signs it and sends it again): { v: 1, kind, user, ...about, at }.
 // It holds on this page, within five minutes, once. -> true when it's confirmed; else it has answered.
-// `kept`: the passkeys that count, and the page and site they sign on, when that isn't this page's own list, and
+// `kept`: the passkeys that count, and the page and site they sign on, when that isn't this page's own list and
 // whichever page the request says it's from (./connected-apps.ts).
 const confirmedOnce = new Set();
 export function confirmed(req: Req, res: Res, b: SignedBody, kind: string, about: Record<string, unknown> = {}, kept: KeptPasskeys | null = null) {
