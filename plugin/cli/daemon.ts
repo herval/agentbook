@@ -100,6 +100,7 @@ import { LIMITS as SHAPE_LIMITS, localPictures, shapeOf, withDraft } from "../sh
 import { reachOf } from "./reach.ts";
 import { createWork, WORK_OPS } from "./work.ts";
 import { HELD_SAYS, createHeldVerdicts } from "./held-verdicts.ts";
+import { createWebPages, webSaid } from "./web-pages.ts";
 import { createHistory, outOf } from "./history.ts";
 import { createHold, IDLE_MIN } from "./hold.ts";
 import { onSprite, whereHere } from "../shared/where.ts";
@@ -243,11 +244,22 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = o && "post" in o ? o.post : null;
     if (post && keptOff.has(post) && !state.sessions[post]) return;
     if (isOff(post) && o.t !== "session.off") return;
-    const logged = store.commit(op);
+    const logged = store.commit(webPages.on(op as Op) as OpOf<T>);
     heldVerdicts.after(o);
     return logged;
   };
   const heldVerdicts = createHeldVerdicts({ state, commit });
+  // What asks its person something says which web page that's about (web-pages.ts): the one its browser is on, which most
+  // runtimes say on its live line.
+  const webPages = createWebPages({
+    state,
+    web(s, sub) {
+      const rt = rtOf(s);
+      if (rt?.web) return rt.web(s, sub);
+      const at = sub ? null : rt?.live(s)?.web?.find((p) => !p.sub);
+      return at ? { by: "", at, tabs: new Map(at.tab ? [[at.tab, at]] : []), now: true } : null;
+    },
+  });
   const configOfAgent = (id: string): AgentConfig | undefined => {
     const a = state.agents[id];
     return a?.config_dir && AGENT_CONFIGS[a.kind] && !isDefaultAgentConfig(a.kind as RuntimeId, a.config_dir) ? { id: a.id, name: a.name, kind: a.kind as RuntimeId, configDir: a.config_dir } : undefined;
@@ -2389,7 +2401,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = postOf(res, params.proc);
     if (!post) return;
     const r = shapeOf(b);
-    if (r.error) return fail(res, 400, r.error);
+    const page = webSaid(b.url);
+    if (r.error || page.error) return fail(res, 400, r.error || page.error);
+    if (page.web !== undefined) r.shape.web = page.web;
     // A handover names the agent it goes to as the agent wrote it: the server says which of its person's agents that
     // is, by its id, for the page's button, or why none (it can't be reached: as written, the page finds it by name).
     const h = r.shape.drafts?.[0]?.kind === "handover" ? r.shape.drafts[0] : null;
@@ -2414,6 +2428,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = postOf(res, params.proc);
     if (!post) return;
     if (!b.title) return fail(res, 400, "title is required");
+    const page = webSaid(b.url);
+    if (page.error) return fail(res, 400, page.error);
     // "secret": a key it needs, by the name it'll use it as (ab_ask): its card takes the value into the person's Vault,
     // never into the question. Only where there's a Vault to keep it (the server says, as it lists the names), and
     // not for one they have already: the agent hears that instead.
@@ -2424,7 +2440,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const v = await ask("POST", "/vault/list", {});
       if (v.error || v.why) return fail(res, 409, `There's no Vault to ask for a key into from here: ${v.why || v.error}`);
       if ((v.keys || []).some((k) => k?.name === name)) return ok(res, { exists: name, cli: vaultCliShown() });
-      const op = commit({ t: "question.ask", post, kind: "secret", title: str(b.title, 300), detail: str(b.detail, 1000), preview: "", options: [], default: null, until: null, key: secretKey(name), ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}) });
+      const op = commit({ t: "question.ask", post, kind: "secret", title: str(b.title, 300), detail: str(b.detail, 1000), preview: "", options: [], default: null, until: null, key: secretKey(name), ...(page.web !== undefined ? { web: page.web } : {}), ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}) });
       return ok(res, { id: op.qid, name, cli: vaultCliShown() });
     }
     // "multi": a poll where you pick several (the answer is their labels, joined with ", ").
@@ -2444,6 +2460,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       request_id: b.request_id ? str(b.request_id, 20) : null,
       tool_name: b.tool_name ? str(b.tool_name, 60) : null,
       other: !!b.other, // a poll that takes an answer of your own too
+      ...(page.web !== undefined ? { web: page.web } : {}), // the web page it's about, as its agent says
       ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}), // one of its subagents asked it
     });
     ok(res, { id: op.qid });
@@ -2825,7 +2842,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
     if (approved && !r.ask) apiYes.add(String(b.approved));
     if (r.ask) {
-      const op = commit({ t: "question.ask", post, kind: "approve", title: str(r.ask.title, 300), detail: str(r.ask.detail, 1000), preview: str(r.ask.preview, 4000), options: options(["Run it", "Don't"]), default: null, until: null, key: str(r.ask.key, 60) });
+      const op = commit({ t: "question.ask", post, kind: "approve", title: str(r.ask.title, 300), detail: str(r.ask.detail, 1000), preview: str(r.ask.preview, 4000), options: options(["Run it", "Don't"]), default: null, until: null, key: str(r.ask.key, 60), web: null });
       return ok(res, { asked: { question: op.qid, usd: r.ask.usd, title: r.ask.title } });
     }
     where.api = String(r.api || b.api);

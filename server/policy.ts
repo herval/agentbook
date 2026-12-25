@@ -128,6 +128,18 @@ const POST: (keyof PostView)[] = ["id", "agent", "label", "title", "own_title", 
 const WORK: (keyof PostView)[] = ["plan", "files", "last_files", "pictures", "last_pictures", "runs"];
 const MESSAGE = ["id", "post", "from", "via", "text", "file_id", "files", "at", "shape", "user"] as const satisfies readonly (keyof Message)[];
 const FILE = ["id", "post", "from", "name", "title", "size", "draft", "at"] as const satisfies readonly (keyof FileRecord)[];
+// The web page its browser is on, or that a reply asks something about, is its owner's: it's open in their Chrome.
+const messageForOthers = (m: Message) => {
+  const out = pick(m, MESSAGE);
+  if (!out.shape || !("web" in out.shape)) return out;
+  const { web, ...shape } = out.shape;
+  return { ...out, shape };
+};
+const liveForOthers = (live: LiveLine | null | undefined): LiveLine | null => {
+  if (!live) return null;
+  const { web, ...rest } = live;
+  return rest;
+};
 // Of an agent: who it is, what runs it, and how its posts others may see are going. Not its folders, models,
 // routines, or why agentbook can't reach it.
 const AGENT: (keyof AgentView)[] = ["id", "name", "kind", "runtime", "glyph", "created", "bio", "avatar", "avatar_default", "machine", "host", "offline", "inactive"];
@@ -142,8 +154,8 @@ export function postForOthers(s: PostView, ownerName: string, work = true, { nam
   // Waiting on its owner (a question, a permission prompt) isn't something others can help with.
   if (out.effective === "needs") out.effective = "waiting";
   // What its owner queued for after its turn (queue-for-later-plan.md) isn't said yet: it's theirs until it goes.
-  if (Array.isArray(s.messages)) out.messages = s.messages.filter((m) => !m.queued).map((m) => pick(m, MESSAGE));
-  if (Array.isArray(s.last_messages)) out.last_messages = s.last_messages.filter((m) => !m.queued).map((m) => pick(m, MESSAGE));
+  if (Array.isArray(s.messages)) out.messages = s.messages.filter((m) => !m.queued).map(messageForOthers);
+  if (Array.isArray(s.last_messages)) out.last_messages = s.last_messages.filter((m) => !m.queued).map(messageForOthers);
   if (work) {
     if (Array.isArray(s.files)) out.files = s.files.map((f) => pick(f, FILE));
     if (Array.isArray(s.last_files)) out.last_files = s.last_files.map((f) => pick(f, FILE));
@@ -402,7 +414,7 @@ export function viewFor<V extends MachineView>(view: V, owner: boolean, ownerNam
     launches: [],
     folders: [],
     cloning: [],
-    live: Object.fromEntries(Object.entries(view.live || {}).filter(([id]) => work.has(id))),
+    live: Object.fromEntries(Object.entries(view.live || {}).filter(([id]) => work.has(id)).map(([id, live]) => [id, liveForOthers(live)])),
   };
   return others;
 }
@@ -411,7 +423,7 @@ export function viewFor<V extends MachineView>(view: V, owner: boolean, ownerNam
 // its agent (postForOthers).
 export function detailFor<T extends PostDetail>(detail: T, owner: boolean, ownerName: string, work = true, follow: Follow = {}) {
   if (owner) return { ...detail, mine: true };
-  return { ...postForOthers(detail, ownerName, work, follow), questions: [], files: work ? (detail.files || []).map((f) => pick(f, FILE)) : [], live: work ? detail.live : null };
+  return { ...postForOthers(detail, ownerName, work, follow), questions: [], files: work ? (detail.files || []).map((f) => pick(f, FILE)) : [], live: work ? liveForOthers(detail.live) : null };
 }
 
 // A file listed for someone other than its owner (on an agent's profile): what it is, not where it's kept.

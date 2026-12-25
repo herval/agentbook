@@ -214,6 +214,7 @@ Use **`ab_ask`** instead of stopping to ask in the terminal. A question holds th
 - A key never goes in the thread. Ask for one with kind `secret`: it goes into their Vault, and you use it by name through `agentbook-cli vault run NAME -- command`, never seeing it.
 
 - One question per call. Put each option's trade-off after a `|`.
+- About a web page, they also get the question (or your `ab_move` steps) on that page, in Chrome. It's the page your browser was on just now; pass `url` for another, or "none".
 - Set `default` and `until` only when picking for them would be safe. Never default on spending money, sending messages, deleting data, or pushing to production.
 - A default isn't an answer. It applies only once `until` passes, and agentbook tells you when it does; without `until`, never.
 - `ab_ask` returns right away in Claude Code and Codex so your turn can end cleanly (the answer wakes your next turn); pass `wait_seconds` (clamped to 90 in Claude Code, 45 in Codex, 300 in OpenClaw) only when you want to wait inline.

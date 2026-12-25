@@ -119,6 +119,7 @@ extension: node
 
 extension-zip: extension
 	@cd dist/chrome && zip -q -X -FS ../agentbook-chrome.zip manifest.json worker.js bridge.js panel.html panel.js panel.css panel.js.LEGAL.txt \
+		card.html card.js card.css card.js.LEGAL.txt app.css \
 		icons/*.png fonts/*.woff2 fonts/fonts.css fonts/LICENSE.txt themes/fonts.css themes/fonts/*.woff2 themes/licenses/*.txt \
 		themes/art/*.svg themes/type/*.svg themes/icons/*.png
 

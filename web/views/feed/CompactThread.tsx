@@ -20,6 +20,7 @@ import { needsYouIn } from "../../lib/subs.ts";
 import type { Message, Question, Thread } from "../../lib/types.ts";
 import { ASKING_WORDS } from "../../components/bar/bell.ts";
 import { AnswerBox, AskBlock, choicesOf, threadQs, useAnswering, usesOf, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { AskPage } from "../../components/post/AskPage.tsx";
 import { seen } from "../../components/post/util.tsx";
 import { quickOk } from "../../components/thread/Bubble.tsx";
 import { DismissAsk } from "../../components/thread/DismissAsk.tsx";
@@ -140,7 +141,8 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
             {" "}
             <code>{a.how ? q.preview.trim() : startOf(q.preview)}</code>
           </>
-        ) : null}
+        ) : null}{" "}
+        {q.web ? <AskPage page={q.web} /> : null}
         {a.how && q.detail ? <small>{plainMentions(q.detail)}</small> : null}
       </p>
       <div className="ask-row-acts">
@@ -204,7 +206,8 @@ function AskingBox({ t, on }: { t: Thread; on: Thread }) {
             </>
           )}
           {a.kind === "blocked" && a.line ? "Blocked: " : null}
-          {a.line ? plainMentions(a.line) : t === on ? (ASKING_WORDS[a.kind] || "needs you").replace(/^./, (c) => c.toUpperCase()) : ASKING_WORDS[a.kind] || "needs you"}
+          {a.line ? plainMentions(a.line) : t === on ? (ASKING_WORDS[a.kind] || "needs you").replace(/^./, (c) => c.toUpperCase()) : ASKING_WORDS[a.kind] || "needs you"}{" "}
+          {m?.shape?.web ? <AskPage page={m.shape.web} /> : null}
         </p>
       )}
       {read ? (

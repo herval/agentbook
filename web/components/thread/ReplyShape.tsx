@@ -11,10 +11,12 @@ import { useApp } from "../../lib/store.ts";
 import type { FileRecord, Message, TaskRow, Thread, ThreadDetail } from "../../lib/types.ts";
 import { openPeek } from "../../lib/viewer.ts";
 import type { Attachment as AttachmentRec, PostPr, ShapeCheck, TurnShape } from "../../../plugin/shared/types.ts";
+import { sameWebPage } from "../../../plugin/shared/web-page.ts";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import type { MdRun } from "../Markdown.tsx";
+import { AskPage } from "../post/AskPage.tsx";
 import { Hl } from "../post/util.tsx";
 import { TaskTick } from "../tasks/TaskRow.tsx";
 import { peekOf } from "./Bubble.tsx";
@@ -384,14 +386,16 @@ export function useShape({ m, s, act, replies = null }: { m: Message | null | un
   return { sh, cx, plan, yours, t };
 }
 
-// A reply's verdict: its chip and its line, and Dismiss while that's what has the thread on Needs you (`at`: the
-// reply's).
-function VerdictLine({ v, s, at }: { v: NonNullable<TurnShape["verdict"]>; s: Thread; at: string }) {
+// A reply's verdict: its chip and its line, with the web page it asks something on unless a step of its links there, and
+// Dismiss while that's what has the thread on Needs you (`at`: the reply's).
+function VerdictLine({ sh, s, at }: { sh: TurnShape; s: Thread; at: string }) {
+  const { verdict: v, web, move } = sh;
+  const page = web && (v.kind === "needs_you" || v.kind === "blocked") && !move?.steps.some((x) => sameWebPage(web.url, x.link)) ? web : null;
   return (
     <p className="verdict">
       <span className={`vchip vchip--${v.kind}`}>{VERDICT_WORD[v.kind] || v.kind}</span>
       <b>
-        <Hl text={v.line} />
+        <Hl text={v.line} /> {page && <AskPage page={page} />}
       </b>
       <DismissAsk s={s} at={at} />
     </p>
@@ -405,7 +409,7 @@ export function verdictPin(msgs: Message[], s: Thread): { pin: ReactNode; pinOf:
   return {
     pin: (
       <div className="md">
-        <VerdictLine v={m.shape.verdict} s={s} at={m.at} />
+        <VerdictLine sh={m.shape} s={s} at={m.at} />
       </div>
     ),
     pinOf: `[data-msg="${CSS.escape(m.id)}"] .verdict`,
@@ -442,7 +446,7 @@ export function ShapedBody({ m, s, text, runs, act, replies = null, card = false
   const moreRun = useMemo(() => runs && { ...runs, first: codeBlockCount(lead) }, [runs?.post, runs?.mid, runs?.play, lead]);
   const head = v ? (
     <div className="md">
-      <VerdictLine v={v} s={s} at={m.at} />
+      <VerdictLine sh={sh} s={s} at={m.at} />
     </div>
   ) : null;
   const insideYours = plan.anchor === "todos" && plan.kind === "todos";

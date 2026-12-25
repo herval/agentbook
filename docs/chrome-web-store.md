@@ -81,6 +81,7 @@ fly apps destroy agentbook-chrome-review   # once the listing is approved
   • Point to a page or an embedded frame: Pick a heading, button, field or frame control, so your agent works on exactly that element.
   • Review changes before they happen: Filling a field, clicking a control, opening an unknown address or closing a tab shows you the site, the control and the new text, and waits for your approval.
   • Share masked screenshots: Form fields, editable regions and embedded frames that the extension detects are masked in Chrome before you see the preview. The image leaves Chrome only when you choose Attach or Share once. Masking can’t detect everything, so check the preview.
+  • Answer on the page: When an agent is stuck on a web page or asks about one, the question shows on that page, with its buttons and a box for your own words. The page can’t read it or click it.
   • Unattended runs, with limits: Confirm one turn of up to 10 minutes or 40 browser actions on the tabs listed. During the run, your agent can follow links on those sites, use navigation controls and fill empty text fields without asking. Submitting forms, overwriting text and closing tabs are blocked. Stop ends the run at any time.
 
   SELF-HOSTED AND PRIVATE
@@ -98,7 +99,7 @@ fly apps destroy agentbook-chrome-review   # once the listing is approved
 
 - **Single purpose description:**
   ```text
-  Connects Chrome's side panel to the user's self-hosted Agentbook hub, so their coding agents (Claude Code and Codex) can read, organize and act on the open tabs of the current Chrome window, with the user's approval or within limits the user confirms.
+  Connects Chrome's side panel to the user's self-hosted Agentbook hub, so their coding agents (Claude Code and Codex) can read, organize and act on the open tabs of the current Chrome window, with the user's approval or within limits the user confirms, and ask the user on the page a question is about.
   ```
 
 - **Permission justifications:**
@@ -108,7 +109,7 @@ fly apps destroy agentbook-chrome-review   # once the listing is approved
     ```
   - **`tabs`**:
     ```text
-    Lists the titles and query-stripped addresses of non-incognito HTTP/HTTPS tabs in the current Chrome window for the user's private browser threads, opens, focuses and closes tabs within the permissions the user set, and checks which tab is active before a visible-tab screenshot.
+    Lists the titles and query-stripped addresses of non-incognito HTTP/HTTPS tabs in the current Chrome window for the user's private browser threads, opens, focuses and closes tabs within the permissions the user set, and checks which tab is active before a visible-tab screenshot. Finds, inside Chrome, the tab a question from the user's agent is about, to show the question there; the hub isn't told which tabs are open.
     ```
   - **`tabGroups`**:
     ```text
@@ -116,11 +117,11 @@ fly apps destroy agentbook-chrome-review   # once the listing is approved
     ```
   - **`scripting`**:
     ```text
-    Runs isolated-world scripts on HTTP/HTTPS pages and frames in the user's window to read visible text and control labels, highlight elements, mask form fields and iframes before a screenshot preview, and carry out clicks and text fills the user approved (or, in an unattended run the user confirmed, navigation controls and empty text fields on the listed tabs). Also runs bridge.js on the user's own Agentbook tab during pairing and passkey signing.
+    Runs isolated-world scripts on HTTP/HTTPS pages and frames in the user's window to read visible text and control labels, highlight elements, mask form fields and iframes before a screenshot preview, and carry out clicks and text fills the user approved (or, in an unattended run the user confirmed, navigation controls and empty text fields on the listed tabs). Also places an extension frame with a question from the user's agent on the page that question is about, and runs bridge.js on the user's own Agentbook tab during pairing and passkey signing.
     ```
   - **`webNavigation`**:
     ```text
-    Identifies the loaded HTTP/HTTPS documents and frames inside open tabs, so that a frame the user pointed to or the agent read can't be swapped by a navigation or reload before an approved action runs.
+    Identifies the loaded HTTP/HTTPS documents and frames inside open tabs, so that a frame the user pointed to or the agent read can't be swapped by a navigation or reload before an approved action runs. Also tells a link or a sign-in, which keeps an agent's question on the tab, from an address the user types, which takes it off.
     ```
   - **`activeTab`**:
     ```text
@@ -128,7 +129,7 @@ fly apps destroy agentbook-chrome-review   # once the listing is approved
     ```
   - **`storage`**:
     ```text
-    Stores the paired Agentbook hub's address, the random 256-bit pairing credential (restricted to trusted extension contexts) and the light, dark or system appearance in chrome.storage.local. Remembers which thread each tab's panel had in chrome.storage.session, until the tab or Chrome closes.
+    Stores the paired Agentbook hub's address, the random 256-bit pairing credential (restricted to trusted extension contexts) and the light, dark or system appearance in chrome.storage.local. Remembers which thread each tab's panel had, the questions waiting on web pages and an answer being written in chrome.storage.session, until the tab or Chrome closes.
     ```
   - **`host_permissions` (`https://*/*`, `http://*/*`)**:
     ```text

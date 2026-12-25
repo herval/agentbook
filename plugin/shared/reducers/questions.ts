@@ -34,6 +34,7 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
         routine: op.routine || null, // the OK for a page routine's version: { rid, v, yes } (routines.ts)
         ...(op.mcp ? { mcp: op.mcp } : {}), // a call to an MCP server's tool that asks first (ab_mcp)
         ...(op.sub?.id ? { sub: { id: String(op.sub.id), title: String(op.sub.title || "") } } : {}), // a subagent of its agent asked it
+        ...(op.web ? { web: op.web } : {}), // the web page it's about
         asked: now,
         answered: null,
         value: null,

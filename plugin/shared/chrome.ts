@@ -1,5 +1,8 @@
 // The Chrome profile owns an independent, revocable connection. Its secret
 // never travels through a page, a QR code, a phone, a URL or a thread.
+import type { ThemeId } from "./themes.ts";
+import type { Agent, Message, Question, WebPage } from "./types.ts";
+
 export const chromePairVersion = 1;
 export const chromeNames = ["Chrome on macOS", "Chrome on Windows", "Chrome on Linux", "Chrome on ChromeOS", "Chrome"] as const;
 export type ChromeName = typeof chromeNames[number];
@@ -54,6 +57,28 @@ export type PresetChange = { save: object } | { remove: string } | { rename: str
 export const threadSettings = ["model", "effort", "mode"] as const;
 export type ThreadSetting = typeof threadSettings[number];
 
+// Something that waits for the person and is about a web page, which the extension shows on that page (extension/needs.ts):
+// a question of an agent's, or the reply that left them something to do.
+export interface PageNeed {
+  // The same for as long as that waits: "q:<question>", or "t:<thread>:<when it was said>".
+  key: string;
+  // Where it shows: the page it's about, and those its steps are on.
+  pages: WebPage[];
+  at: string;
+  thread: { id: string; title: string; label: string };
+  agent: Pick<Agent, "id" | "name" | "kind" | "avatar" | "avatar_default">;
+  question?: Question;
+  reply?: Message;
+}
+export interface PageNeeds {
+  needs: PageNeed[];
+  // The pages the person's agents are at work on right now, in any browser: nothing shows there meanwhile.
+  working: WebPage[];
+  theme?: ThemeId;
+  // What the next call says it has (`known`), to be answered once there's something else.
+  rev: string;
+}
+
 export type ChromeCall =
   | { op: "begin"; way: "tab" | "phone"; name: ChromeName }
   | { op: "poll" | "cancel" }
@@ -67,7 +92,9 @@ export type ChromeCall =
   | { op: "set"; post: string; what: ThreadSetting; value: string }
   | { op: "watch"; post: string }
   | { op: "thread"; post: string; before?: string }
-  | { op: "say"; post: string; text: string; files?: string[] }
+  // `need`: from what waits on a web page, by its key. `own`: what the person wrote of it, "" for a button their agent made.
+  | { op: "say"; post: string; text: string; files?: string[]; need?: string; own?: string }
   | { op: "stop"; post: string }
-  | { op: "answer"; question: string; value: string }
+  | { op: "answer"; question: string; value?: string; skip?: boolean }
+  | { op: "needs"; known?: string }
   | { op: "channel"; post: string; client: string; action: string; id?: string; value?: string };

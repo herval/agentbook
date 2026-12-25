@@ -1,7 +1,7 @@
 // Runs only in the isolated world of an Agentbook document. The profile
 // credential never enters this tab, including when a passkey is required.
 import { signWithPasskey } from "../web/lib/passkey-sign.ts";
-import { fromPanel } from "./home.ts";
+import { fromCard, fromPanel } from "./home.ts";
 
 export interface Challenge {
   kind: string;
@@ -68,7 +68,7 @@ if (!bridge.agentbookBridge && location.pathname === "/" && window === top) {
   });
 
   chrome.runtime.onMessage.addListener((call: Call, sender, reply) => {
-    if (!fromPanel(sender) && (sender.id !== chrome.runtime.id || sender.tab || sender.url !== chrome.runtime.getURL("worker.js"))) return;
+    if (!fromPanel(sender) && !fromCard(sender) && (sender.id !== chrome.runtime.id || sender.tab || sender.url !== chrome.runtime.getURL("worker.js"))) return;
     if (!["account", "authorize", "sign"].includes(call?.op)) return;
     void serve(call).then(reply, (e) => reply({ status: 400, data: { error: e.message } }));
     return true;

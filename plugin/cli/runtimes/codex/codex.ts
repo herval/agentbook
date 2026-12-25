@@ -51,6 +51,7 @@ import type { RpcMessage } from "../kit/rpc.ts";
 import { poll } from "../kit/poll.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
 import { blank as blankDigest, KEEP, liveOf, short, summaryOf } from "../kit/steps.ts";
+import { noteWeb, webAsked } from "../../web-pages.ts";
 import { countMcp, mcpKey, mcpSorted } from "../../../shared/mcps.ts";
 import type { Digest, Step } from "../kit/steps.ts";
 import type { CodexFileChange } from "../../../shared/diff.ts";
@@ -681,8 +682,11 @@ export function createCodex(): Runtime {
         if (item.type === "mcpToolCall") countMcp((d.mcp_uses ||= {}), `mcp__${mcpKey(item.server)}__${item.tool}`, item.arguments);
       } else step.title = title;
       if (item.type === "fileChange") th.changes = { ...(th.changes || {}), [item.id]: item.changes as { path: string }[] };
+      const call = item.type === "mcpToolCall" && { turn: d.turn, n: d.tools, tool: `mcp__${item.server}__${item.tool}`, input: item.arguments };
+      if (call && !completed) webAsked(d, call);
       if (completed) {
         step.done = at;
+        if (call) noteWeb(d, { ...call, text: textOf((item.result as { content?: unknown } | null)?.content) || (item.error as { message?: string } | null)?.message });
         if (failed(item)) {
           step.error = errorOf(item);
           d.errors++;

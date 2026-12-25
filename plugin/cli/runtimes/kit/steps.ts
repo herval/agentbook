@@ -6,6 +6,7 @@ import { argEdits, COMMITS, filesChanged, noteEdit } from "../../changes.ts";
 import { notePrs } from "../../../shared/prs.ts";
 import { answerIn, countMcp } from "../../../shared/mcps.ts";
 import { askedTitle, describeTool, liveStep, said, seenTitle, seenTool, stepLink } from "../../transcript.ts";
+import { liveWeb, noteWeb, usesBrowser, webAsked, webNow, type WebSeen } from "../../web-pages.ts";
 import type { PlanItem, PostPr, Session } from "../../../shared/types.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 import type { KeptEdit as Edit, NewEdit } from "../../../shared/diff.ts";
@@ -85,6 +86,9 @@ export interface Digest {
   quiet?: Set<string>;
   // Its whole history, not only its latest (skillUses).
   whole?: boolean;
+  // The browser it used last (web-pages.ts), and what its tools still running there were asked.
+  web?: WebSeen | null;
+  browsing?: Map<string, unknown>;
 }
 // A driver's digest, as blank makes it: with the tool calls it waits on to say they're done.
 export interface DriverDigest extends Digest {
@@ -126,6 +130,8 @@ export function addTool(d: DriverDigest, { id, at, name, args, cwd }: { id: stri
   trim(d);
   for (const k of skillsOf(name, args)) d.skill_uses[k] = (d.skill_uses[k] || 0) + 1;
   countMcp((d.mcp_uses ||= {}), name, args);
+  if (usesBrowser(name, args)) (d.browsing ||= new Map()).set(id, args);
+  webAsked(d, { turn: d.turn, n: d.tools, tool: name, input: args });
   const edits = argEdits(name, args, cwd);
   const command = ALIASES[String(name || "").toLowerCase()]?.[0] === "Bash" ? String(parsed(args).command ?? parsed(args).cmd ?? "") : "";
   if (edits.length || COMMITS.test(command) || /\bgh\s+pr\b/.test(command)) d.asked.set(id, { edits, commits: COMMITS.test(command), command, cwd });
@@ -148,6 +154,8 @@ export function toolDone(d: DriverDigest, id: string, { at, error, output }: { a
     d.errors++;
   }
   step.title = askedTitle(step, output);
+  if (d.browsing?.has(id)) noteWeb(d, { turn: d.turn, n: d.tools, tool: step.tool, input: d.browsing.get(id), text: output || error });
+  d.browsing?.delete(id);
   const asked = d.asked.get(id);
   d.asked.delete(id);
   if (!asked || error) return;
@@ -244,7 +252,7 @@ export function liveOf(d: Digest | null | undefined) {
   if (!d) return null;
   const turn = d.steps.filter((x) => x.turn === d.turn && !x.aside);
   const step = [...turn].reverse().find((x) => x.kind === "tool" && !x.done) || turn.at(-1) || null;
-  return { step: liveStep(step), plan: d.plan, steps: d.tools, turn_steps: turn.filter((x) => x.kind === "tool").length, turn_start: turn[0]?.at || null };
+  return { step: liveStep(step), plan: d.plan, steps: d.tools, turn_steps: turn.filter((x) => x.kind === "tool").length, turn_start: turn[0]?.at || null, ...liveWeb(webNow(d.web, d.turn, d.tools)) };
 }
 export function summaryOf(d: Digest | null | undefined, s?: Session | null) {
   if (!d) return null;
