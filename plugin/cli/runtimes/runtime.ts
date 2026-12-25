@@ -218,7 +218,8 @@ export interface SendOpts {
 
 // The models a thread of it can run on, and the one it starts on.
 export interface Models {
-  list: { id: string; name?: string; efforts?: string[]; effort?: string | null }[];
+  // `by`: who serves it, for a runtime whose models come from several.
+  list: { id: string; name?: string; by?: string; efforts?: string[]; effort?: string | null }[];
   default?: string | null;
   efforts?: string[];
   effort?: string | null;

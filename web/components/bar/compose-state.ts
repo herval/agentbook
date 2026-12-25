@@ -18,6 +18,7 @@ import { getDraft, setDraft } from "../../lib/hooks.ts";
 import { canEdit } from "../../lib/may.ts";
 import { agentOf, getApp, useApp } from "../../lib/store.ts";
 import type { AgentRow, AgentSeen, BranchList, GroupRow, PageRow } from "../../lib/types.ts";
+import type { MenuRow } from "../MenuPick.tsx";
 import { writesPages } from "../pages/pages.ts";
 import { useSendTask } from "../tasks/tasks.ts";
 import { wips } from "../worktrees/wips.ts";
@@ -167,6 +168,11 @@ export function launchBranch(p: Project, branchPick: Record<string, string>) {
 // What a branch pick asks the server for.
 export { branchRequest } from "../../../plugin/shared/presets.ts";
 
+// Rows for its models, under who serves them where that's more than one (Hermes's providers).
+export function modelRows<T extends { by?: string }>(list: T[], row: (m: T) => MenuRow): MenuRow[] {
+  const several = new Set(list.map((m) => m.by)).size > 1;
+  return list.flatMap((m, i) => [...(several && m.by !== list[i - 1]?.by ? [{ divider: m.by || "" }] : []), row(m)]);
+}
 // The models in an agent's picker (Claude Code's aliases, Codex's models), in its order, its default marked.
 // A default the picker doesn't list (a full model id in your settings) goes first. `pick`: "" for its default.
 export function launchModel(agentId: string, modelPick: Record<string, string>) {
@@ -175,7 +181,7 @@ export function launchModel(agentId: string, modelPick: Record<string, string>) 
   const pick = m.list.some((x) => x.id === modelPick[agentId] && x.id !== m.default) ? modelPick[agentId] : "";
   const def = m.default ? modelName(agentId, m.default) : "Default model";
   const listed = m.list.some((x) => x.id === m.default);
-  const rows = [...(listed ? [] : [{ value: "", text: def, note: m.default ? "default" : "", on: !pick }]), ...m.list.map((x) => (x.id === m.default ? { value: "", text: x.name, note: "default", on: !pick } : { value: x.id, text: x.name, on: x.id === pick }))];
+  const rows = [...(listed ? [] : [{ value: "", text: def, note: m.default ? "default" : "", on: !pick }]), ...modelRows(m.list, (x) => (x.id === m.default ? { value: "", text: x.name, note: "default", on: !pick } : { value: x.id, text: x.name, on: x.id === pick }))];
   return { pick, shown: pick ? modelName(agentId, pick) : def, rows };
 }
 

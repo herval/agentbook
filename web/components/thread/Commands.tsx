@@ -99,7 +99,7 @@ export async function cmdToSend(threadId: string, text: string, draftKey = `c:${
   const a = agentOf(s?.agent);
   const models = a.models?.list;
   // A /model its runtime takes as a command, with the models it lists (shared/runtimes.ts): one of those, by id or name.
-  if (c.name === "model" && kindCaps(a.kind)?.commands && kindCaps(a.kind)?.models && models?.length) {
+  if (c.name === "model" && kindCaps(a.kind)?.commands && kindCaps(a.kind)?.models && !kindCaps(a.kind)?.modelArgs && models?.length) {
     const want = c.args.toLowerCase();
     const m = models.find((x) => x.id.toLowerCase() === want || x.name.toLowerCase() === want);
     if (!m)

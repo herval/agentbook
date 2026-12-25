@@ -7,7 +7,7 @@ import type { AgentSeen, Thread } from "../../lib/types.ts";
 import { effortsOf } from "../../../plugin/shared/api.ts";
 import { ADMIN } from "../../../plugin/shared/admin.ts";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
-import { ADMIN_ROW, adminOver, effortName, MODE_ROWS, modelName } from "../bar/compose-state.ts";
+import { ADMIN_ROW, adminOver, effortName, MODE_ROWS, modelName, modelRows as rowsOf } from "../bar/compose-state.ts";
 import { accessSetting, effortSetting, RunFace, runWords, SettingsChip } from "../bar/SettingsChip.tsx";
 import type { RunSays, Setting } from "../bar/SettingsChip.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
@@ -71,8 +71,8 @@ export function threadRun({ r, models, who, fresh = null, setFresh, beside = fal
     setFresh?.({ agent: r.agent, from: r.id, by: "model", mode: "", ...fresh, model: v, effort });
   };
   const modelRows: MenuRow[] = beside
-    ? [...(own ? [] : [{ value: "", text: r.model ? named(r.model) : "Default", on: !fresh?.model }]), ...list.map((x) => ({ value: x.id, text: x.name, note: x.id === own && fresh?.model ? "now" : "", on: x.id === modelNow }))]
-    : [...(ran ? [] : [{ value: "", text: r.model ? named(r.model) : "Default", on: !r.model_pick }]), ...list.map((x) => ({ value: x.id === ran ? "" : x.id, text: x.name, note: x.id === ran && r.model_pick ? "now" : "", on: x.id === modelNow })), later];
+    ? [...(own ? [] : [{ value: "", text: r.model ? named(r.model) : "Default", on: !fresh?.model }]), ...rowsOf(list, (x) => ({ value: x.id, text: x.name, note: x.id === own && fresh?.model ? "now" : "", on: x.id === modelNow }))]
+    : [...(ran ? [] : [{ value: "", text: r.model ? named(r.model) : "Default", on: !r.model_pick }]), ...rowsOf(list, (x) => ({ value: x.id === ran ? "" : x.id, text: x.name, note: x.id === ran && r.model_pick ? "now" : "", on: x.id === modelNow })), later];
   if (list.length && (here || beside)) settings.push({ key: "model", label: "Model", rows: modelRows, onPick: pickModel, face: <span className="opt-v">{shown}</span> });
 
   const over = adminOver(r.admin_places, machineOf(r));

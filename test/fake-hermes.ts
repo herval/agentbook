@@ -11,7 +11,8 @@
 //                                as each opens: /help and /version it answers only over ACP, writing nothing to the
 //                                database; /retry says the last prompt again, as a turn. Its modes are Hermes's ACP
 //                                modes (default, accept_edits, dont_ask), switched with session/set_mode while a session
-//                                is idle only. A prompt that "waits" holds its turn until /steer guides it, and then says
+//                                is idle only. session/set_model takes one of the models it lists as "provider:model";
+//                                "dear-1" asks permission first, and "shut-1" is refused. A prompt that "waits" holds its turn until /steer guides it, and then says
 //                                "Steered: <guidance>"; /steer with no turn running is a prompt. Three fail as Hermes
 //                                1.0's do, the prompt's error only "Internal error" with the code admitted_turn_failed:
 //                                "Fail: signed out" says why over ACP alone, "Fail: key refused" says a reply first and
@@ -50,7 +51,7 @@ export interface ToolResult {
 interface AcpMessage {
   id?: number;
   method?: string;
-  params?: { sessionId?: string; cwd?: string; mcpServers?: McpServer[]; prompt?: { type: string; text: string }[]; modeId?: string };
+  params?: { sessionId?: string; cwd?: string; mcpServers?: McpServer[]; prompt?: { type: string; text: string }[]; modeId?: string; modelId?: string };
   result?: unknown;
 }
 // More of a message in the database: the tool calls it made, or the call it answers.
@@ -157,6 +158,9 @@ if (args[0] === "plugins") {
   const modes = new Map<string, string>(); // session -> its mode
   const MODES = ["default", "accept_edits", "dont_ask"];
   const modeState = (sid: string) => ({ currentModeId: modes.get(sid) || "default", availableModes: MODES.map((id) => ({ id, name: id })) });
+  const LISTED = [["nous", "Nous Portal", "gpt-6-luna"], ["nous", "Nous Portal", "dear-1"], ["nous", "Nous Portal", "shut-1"], ["openai-codex", "ChatGPT", "gpt-6.3-astra"], ["openai-codex", "ChatGPT", "gpt-6-luna"], ["custom:relay", "My relay", "llama3:8b"]];
+  const DEFAULT = "gpt-6.3-astra";
+  const modelState = () => ({ currentModelId: `openai-codex:${DEFAULT}`, availableModels: LISTED.map(([slug, by, m]) => ({ modelId: `${slug}:${m}`, name: `${by} · ${m}`, description: `Provider: ${by}${m === DEFAULT ? " • current" : ""}` })) });
   let nextId = 1000;
   const ask = (method: string, params: object) => new Promise<{ outcome?: { outcome?: string; optionId?: string } }>((resolve) => (waiting.set(nextId, resolve), send({ id: nextId++, method, params })));
   const http = fs.existsSync(path.join(process.env.FAKE_HERMES_DIR, "http"));
@@ -287,19 +291,29 @@ if (args[0] === "plugins") {
         return send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, mcpCapabilities: { http, sse: false } } } });
       case "session/new": {
         const sid = crypto.randomUUID();
-        db.prepare("INSERT INTO sessions (id, source, created_source, cwd, started_at, last_activity_at, hidden) VALUES (?, 'local', 'acp', ?, ?, ?, 0)").run(sid, p.cwd, now(), now());
+        db.prepare("INSERT INTO sessions (id, source, created_source, cwd, started_at, last_activity_at, model, hidden) VALUES (?, 'local', 'acp', ?, ?, ?, ?, 0)").run(sid, p.cwd, now(), now(), DEFAULT);
         servers.set(sid, p.mcpServers || []);
         listCommands(sid);
-        return send({ id: m.id, result: { sessionId: sid, modes: modeState(sid) } });
+        return send({ id: m.id, result: { sessionId: sid, modes: modeState(sid), models: modelState() } });
       }
       case "session/load":
         servers.set(p.sessionId, p.mcpServers || []);
         listCommands(p.sessionId);
-        return send({ id: m.id, result: { modes: modeState(p.sessionId) } });
+        return send({ id: m.id, result: { modes: modeState(p.sessionId), models: modelState() } });
       case "session/set_mode": {
         const busy = (db.prepare("SELECT COUNT(*) AS n FROM session_turn_leases WHERE conversation_id = ?").get(p.sessionId) as { n: number }).n > 0;
         if (!MODES.includes(p.modeId) || busy) return send({ id: m.id, error: { code: -32602, message: busy ? "Mode: the session is busy" : "invalid_params" } });
         modes.set(p.sessionId, p.modeId);
+        return send({ id: m.id, result: {} });
+      }
+      case "session/set_model": {
+        const name = p.modelId.replace(/^(custom:[^:]+|[^:]+):/, "");
+        if (name === "shut-1") return send({ id: m.id, error: { code: -32603, message: "Internal error", data: { details: "Nous Portal has closed shut-1." } } });
+        if (name === "dear-1") {
+          const r = await ask("session/request_permission", { sessionId: p.sessionId, toolCall: { toolCallId: "model-1", title: "Expensive Model Warning: dear-1 costs $90 per million tokens.", kind: "other" }, options: [{ optionId: "allow_once", name: "Allow once", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] });
+          if (r.outcome?.optionId !== "allow_once") return send({ id: m.id, error: { code: -32603, message: "Internal error", data: { details: "model_switch_cancelled" } } });
+        }
+        db.prepare("UPDATE sessions SET model = ? WHERE id = ?").run(name, p.sessionId);
         return send({ id: m.id, result: {} });
       }
       case "session/prompt": {

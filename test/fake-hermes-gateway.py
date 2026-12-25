@@ -13,6 +13,7 @@ state.db as Hermes does, a session a chat, and answers a chat by what it says:
   Wait …           holds its turn until /steer (says "Steered: <guidance>") or /stop
   Fail …           says why it failed, and keeps only that it did
   /status, /new    answered in words its database doesn't have; /new asks first, then opens another session of the chat
+  /model X         puts the chat on X, and says so in the chat's next message; asks first for "dear-1", refuses "shut-1"
   anything else    runs a command and says "Done: <text>"
 
 FAKE_HERMES_DIR/deliver.json ({chat, text, job}) is sent once, as a scheduled job's result is.
@@ -129,7 +130,20 @@ module("approval.slash_confirm", resolve=lambda session, confirm, choice: hermes
 REVIEW = "💾 Revisão de autoaperfeiçoamento: {summary}"
 module("agent")
 module("agent.i18n", t=lambda key, **what: REVIEW.format(**what) if key == "display.review.summary_callback" else key)
+PROVIDERS = [
+    {"slug": "nous", "name": "Nous Portal", "models": ["gpt-6-luna", "dear-1", "shut-1"]},
+    {"slug": "openai-codex", "name": "ChatGPT", "models": ["gpt-6.3-astra", "gpt-6-luna"]},
+    {"slug": "relay", "name": "My relay", "is_user_defined": True, "models": [{"id": "llama3:8b"}, "not a name"]},
+]
+DEFAULT = "gpt-6.3-astra"
+
+
+def build_models_payload(context, *, explicit_only, include_unconfigured, picker_hints, canonical_order, pricing, capabilities, refresh, probe_custom_providers, probe_current_custom_provider, max_models):
+    return {"providers": PROVIDERS, "model": DEFAULT, "provider": "openai-codex"}
+
+
 module("hermes_cli")
+module("hermes_cli.inventory", load_picker_context=dict, build_models_payload=build_models_payload)
 module("hermes_cli.commands", gateway_help_lines=lambda: ["`/status` -- Show session info", "`/new [name]` -- Start a new session", "`/stop` -- Stop the running turn", "`/steer <prompt>` -- Guide the running turn"])
 
 
@@ -138,14 +152,39 @@ class Hermes:
         self.db = sqlite3.connect(HOME / "state.db", isolation_level=None)
         self.db.execute("PRAGMA busy_timeout = 5000")
         self.sessions, self.holds, self.early, self.turns = {}, {}, {}, set()
-        self.adapter, self.tools, self.confirms = None, {}, {}
+        self.adapter, self.tools, self.confirms, self.notes = None, {}, {}, {}
 
     async def confirmed(self, cid, choice):
-        chat = self.confirms.pop(cid)
-        if choice == "cancel":
-            return "Cancelled."
+        goes = self.confirms.pop(cid)
+        return "Cancelled." if choice == "cancel" else goes()
+
+    def renew(self, chat):
         self.session(chat, fresh=True)
         return "Started a new session."
+
+    def switched(self, chat, name, provider):
+        was = self.db.execute("SELECT model FROM sessions WHERE id = ?", (self.session(chat),)).fetchone()[0]
+        self.db.execute("UPDATE sessions SET model = ? WHERE id = ?", (name, self.session(chat)))
+        self.notes[chat] = f"[Note: model was just switched from {was} to {name} via {provider}. Adjust your self-identification accordingly.]\n\n"
+        return f"Model switched to `{name}`\nProvider: {provider}"
+
+    async def model(self, adapter, event, rest):
+        chat, (name, *flags) = event.source.chat_id, rest.split(" ")
+        provider = flags[flags.index("--provider") + 1] if "--provider" in flags else ""
+        await adapter.on_processing_start(event)
+        await asyncio.sleep(0.1)
+        if name == "shut-1":
+            self.session(chat)
+            await adapter.send(chat, "Error: Nous Portal has closed shut-1.", reply_to=event.message_id)
+        elif name == "dear-1":
+            cid = uuid.uuid4().hex
+            self.confirms[cid] = lambda: self.switched(chat, name, provider)
+            await adapter.send_slash_confirm(chat, "Expensive Model Warning", "⚠️ **Expensive Model Warning**\n\ndear-1 costs $90 per million tokens.\n\nChoose:\n• **Approve Once**", f"agent:main:agentbook:dm:{chat}", cid)
+        else:
+            await adapter.send(chat, self.switched(chat, name, provider), reply_to=event.message_id)
+        # As Hermes does, its command is over a moment after its answer.
+        await asyncio.sleep(0.3)
+        await adapter.on_processing_complete(event, Outcome.SUCCESS)
 
     def session(self, chat, fresh=False):
         if chat not in self.sessions:
@@ -154,7 +193,7 @@ class Hermes:
                 self.sessions[chat] = row[0]
         if fresh or chat not in self.sessions:
             self.sessions[chat] = sid = f"gw_{uuid.uuid4().hex[:10]}"
-            self.db.execute("INSERT INTO sessions (id, source, chat_id, title, started_at, last_activity_at, cwd) VALUES (?, 'agentbook', ?, NULL, ?, ?, NULL)", (sid, chat, time.time(), time.time()))
+            self.db.execute("INSERT INTO sessions (id, source, chat_id, title, started_at, last_activity_at, cwd, model) VALUES (?, 'agentbook', ?, NULL, ?, ?, NULL, ?)", (sid, chat, time.time(), time.time(), DEFAULT))
         return self.sessions[chat]
 
     def write(self, chat, role, content, calls=None, call=None, kind=None):
@@ -180,9 +219,11 @@ class Hermes:
                 return await adapter.send(chat, "Stopped." if command == "/stop" else "Steer queued.", reply_to=event.message_id)
             if command == "/new":
                 cid = uuid.uuid4().hex
-                self.confirms[cid] = chat
+                self.confirms[cid] = lambda: self.renew(chat)
                 await adapter.send_slash_confirm(chat, "Confirm /new", "⚠️ **Confirm /new**\n\nThis starts a fresh session.\n\nChoose:\n• **Approve Once**", f"agent:main:agentbook:dm:{chat}", cid)
                 return
+            if command == "/model":
+                return asyncio.create_task(self.model(adapter, event, rest))
             if command == "/refine":
                 await adapter.send(chat, "Reviewing this conversation.", reply_to=event.message_id)
                 return await self.review(adapter, chat)
@@ -196,7 +237,7 @@ class Hermes:
         await adapter.on_processing_start(event)
         # As Hermes does, it opens the session a moment later.
         await asyncio.sleep(0.2)
-        self.write(chat, "user", text)
+        self.write(chat, "user", self.notes.pop(chat, "") + text)
         outcome, files = Outcome.SUCCESS, []
         try:
             reply = await self.answer(adapter, chat, text, files)

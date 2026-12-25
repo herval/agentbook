@@ -607,7 +607,8 @@ export interface AgentRoutines {
 }
 
 export interface AgentModels {
-  list?: { id: string; name: string; efforts?: string[]; effort?: string }[];
+  // `by`: who serves it, for an agent with several (Hermes's).
+  list?: { id: string; name: string; by?: string; efforts?: string[]; effort?: string }[];
   default?: string;
   efforts?: string[];
   effort?: string;

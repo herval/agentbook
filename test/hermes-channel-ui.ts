@@ -112,12 +112,23 @@ try {
   check(await goes("Shop"), "another agent keeps its workspace", String(await tab.js(at)));
   await choose("agent", "Hermes");
   await goes("Hermes gateway");
+  // The models Hermes lists, under who serves them; the one it starts on is marked.
+  const listed = `[...document.querySelectorAll('[role="menu"] .pk-div, [role="menu"] [data-pk-value]')].map((x) => x.innerText.replace(/\\s+/g, " ").trim()).join("|")`;
+  const MODELS = "ChatGPT|gpt-6.3-astra default|gpt-6-luna|Nous Portal|gpt-6-luna|dear-1|shut-1|My relay|llama3:8b";
+  await set("model");
+  check(await until(async () => (await tab.js(listed)) === MODELS), "its models are in the settings chip, by who serves them", String(await tab.js(listed)));
+  await tab.shot("model-new-post");
+  await tab.js(`${row("llama3:8b")}.click()`);
+  await shut();
+  check(await until(() => tab.js(`${pick("agent")}.textContent.includes("llama3:8b")`)), "and the chip says the one you pick", String(await tab.js(`${pick("agent")}.textContent`)));
   await tab.click(".compose ab-box, .compose [contenteditable], .compose textarea");
   await tab.type("Delete the build folder");
   await tab.shot("gateway-typed");
   await tab.js(`[...document.querySelectorAll('.compose button')].find((b) => /Start/.test(b.textContent + (b.getAttribute("aria-label") || ""))).click()`);
   const heard = await until(async () => H.lines("gateway.jsonl").find((x) => x.text?.startsWith("Delete the build folder")));
   check(heard, "Start thread goes to the gateway");
+  const before = H.lines("gateway.jsonl").filter((x) => x.text).at(-2)?.text;
+  check(before === "/model llama3:8b --provider custom:relay --session", "on that model", before);
   const id = await until(async () => (await stateOf((p) => t.req("GET", p, { cookie: t.cookie }))).sessions?.find((s: { title?: string }) => s.title?.startsWith("Delete the build folder"))?.id);
   await tab.go(`#/threads/${id}`);
   check(await until(() => tab.js(`document.body.innerText.includes("rm -rf build")`)), "and what Hermes asks is on its thread", String(await tab.js("document.body.innerText.slice(0, 700)")));
@@ -152,12 +163,34 @@ try {
   check(await until(async () => !(await isOn())) && await until(() => tab.js(`!!${chip} && !${chip}.querySelector("[data-access]")`)), "and off it again", String(await tab.js(`${chip}?.getAttribute("aria-label")`)));
   await shut();
 
+  // ---------- its model ----------
+  await until(async () => !(await t.req("GET", `/api/sessions/${id}`, { cookie: t.cookie })).busy);
+  const openModels = async (on: typeof tab) => {
+    await until(() => on.js(`${chip} ? (document.querySelector(".run-menu") || ${chip}.click(), true) : null`));
+    await until(() => on.js(`(() => { const x = document.querySelector('.run-menu [data-set="model"]'); return x ? (x.click(), true) : null; })()`));
+    return until(() => on.js(`!!${row("llama3:8b")}`));
+  };
+  check(await openModels(tab), "a thread's chip has them too", String(await tab.js("document.querySelector('.run-menu')?.innerText")));
+  const now = String(await tab.js(listed));
+  check(now === MODELS.replace(" default", ""), "in the same order", now);
+  check(await tab.js(`${row("llama3:8b")}.getAttribute("aria-checked") === "true"`), "with the one the thread is on ticked", String(await tab.js(`${row("llama3:8b")}.outerHTML`)));
+  await tab.shot("model-thread");
+  await tab.js(`${row("gpt-6.3-astra")}.click()`);
+  await shut();
+  const picked = async () => (await t.req("GET", `/api/sessions/${id}`, { cookie: t.cookie })).model_pick;
+  check((await until(async () => (await picked()) === "gpt-6.3-astra")) && (await until(() => tab.js(`${chip}.textContent.includes("gpt-6.3-astra")`))), "one picked there is the thread's next", String(await tab.js(`${chip}?.textContent`)));
+  await phone.go(`#/threads/${id}`);
+  check(await openModels(phone), "and on a phone");
+  await phone.shot("model-phone");
+  check(await phone.js("document.documentElement.scrollWidth <= innerWidth"), "where the list fits");
+
   // ---------- files it hands over ----------
   const write = async (text: string, reply: string) => {
     await t.req("POST", `/api/sessions/${id}/messages`, { cookie: t.cookie, body: { text } });
     return until(async () => (await t.req("GET", `/api/sessions/${id}`, { cookie: t.cookie })).messages?.some((m: { from: string; text: string }) => m.from === "agent" && m.text === reply));
   };
   check((await write("Attach the videos", "Attached both here.")) && (await write("Learn from that", "Done: Learn from that")), "Hermes hands over two videos, and goes on");
+  check((await until(async () => !(await picked()))) && H.lines("gateway.jsonl").some((x) => x.text === "/model gpt-6.3-astra --provider openai-codex --session"), "on the model picked for its next turn", String(await picked()));
   // Its reply's bubble: the files in it.
   const inReply = `JSON.stringify([...([...document.querySelectorAll('.cmt-agent')].find((x) => x.textContent.includes("Attached both here."))?.querySelectorAll("a.file") || [])].map((x) => x.dataset.name))`;
   const both = '["cut.mp4","cut-hands.mp4"]';

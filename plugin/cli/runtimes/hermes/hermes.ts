@@ -27,6 +27,9 @@
 //   of them (foundAgents), which runs each as a Hermes added with that folder is run, this same runtime over it.
 // - An ACP thread's mode is one of Hermes's ACP modes (HERMES_MODES), set as its session starts or loads, and
 //   switched between turns: Hermes switches an idle session's only, so a switch asked mid-turn waits for its end.
+// - A thread's model is one of those Hermes lists (models.ts), set before its first prompt, or before the message that
+//   starts its next turn: over ACP with session/set_model, in its gateway with Hermes's own /model, for that chat
+//   alone. Hermes may ask before it uses one (a costly one), on the thread, and the message waits for the answer.
 // - What you write while an ACP turn of agentbook's runs steers it (Hermes's /steer). Mid-turn in any other session
 //   (a terminal's, or one working in Hermes elsewhere) it waits for the turn to end.
 // - With `openai_runtime: codex_app_server`, each conversation runs in a Codex thread Hermes opens, which agentbook's
@@ -61,13 +64,15 @@ import { CONFIRM_KEY } from "../../../shared/agent-answers.ts";
 import { shown as shownWorkers, stateOf } from "../../workers.ts";
 import type { Worker } from "../../workers.ts";
 import { createChannel } from "./channel.ts";
-import type { ChannelPost } from "./channel.ts";
+import type { ChannelAsk, ChannelPost } from "./channel.ts";
 import type { AnswerEvent, PermissionEvent } from "../../../shared/types.ts";
 import type { Hosted, PastSession, Runtime, RuntimeContext, SlashCommand, SlashCommands, StartRequest } from "../runtime.ts";
 import { CLI_HOME, conversationOf } from "../../../shared/store.ts";
 import { agentDataHome, bindAgentCallback } from "../../agent-context.ts";
 import { hermesHomeLive, hermesProfileArgs, hermesProfiles } from "./profile.ts";
 import { hermesRoutines } from "./cron.ts";
+import { createModels } from "./models.ts";
+import type { AcpModels } from "./models.ts";
 import { hermesWorkspace } from "./workspace.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 
@@ -104,6 +109,10 @@ const CHAT_CONFIRM = CONFIRM_KEY;
 const CONFIRMS = { "Approve once": "once", "Always approve": "always", Cancel: "cancel" } as const;
 // What you wrote mid-turn, as Hermes keeps that (display_kind "steer"): in a marker, after where the message came from.
 const steerWords = (t: string) => (/\[OUT-OF-BAND USER MESSAGE[^\n]*\n([\s\S]*?)\[\/OUT-OF-BAND USER MESSAGE\]/.exec(t)?.[1] ?? t).trim().replace(/^Gateway message origin \([^\n]*\n(?:[^\n]+\n)+\n/, "").trim();
+// What Hermes puts before the first message after its model changed, and keeps as part of that.
+const MODEL_NOTE = /^\[Note: (?:model was just|the session model override was)[\s\S]*?Adjust your self-identification accordingly\.\]\s*/;
+// How long Hermes has to say how a /model went: it may look the model up online first.
+const SWITCH_MS = 60e3;
 // How long after Hermes says something its database is read for it, before it's taken for what the database hasn't.
 const KEPT_MS = 1500;
 // A message's words, without its files (Hermes sends those on their own) and its Markdown.
@@ -231,6 +240,7 @@ export function createHermes(): Runtime {
   // there again each time agentbook-cli starts.
   const notesFile = path.join(agentDataHome(CLI_HOME), "hermes-notes.json");
   let notes: Record<string, Note[]> | null = null;
+  const models = createModels({ log, changed: () => ctx?.emit({ e: "changed" }) });
 
   /* ---------- the database ---------- */
 
@@ -269,7 +279,9 @@ export function createHermes(): Runtime {
     const c = conv(id);
     c.source = row.source || c.source;
     if (row.title) c.digest.ai_title = short(row.title, 120);
-    if (row.model) c.digest.model = row.model;
+    // Its name alone is kept there: one picked by its provider too stays that one.
+    const ran = c.digest.model || post(id)?.model;
+    if (row.model) c.digest.model = ran && models.partsOf(ran).model === row.model ? ran : row.model;
     if (post(id) && !lid) return post(id);
     const cwd = row.cwd || parse(row.model_config)?.cwd || "";
     const g = ctx.gitInfo(cwd);
@@ -371,7 +383,7 @@ export function createHermes(): Runtime {
   function fold(d, m, cwd) {
     const at = iso(m.timestamp) || new Date().toISOString();
     const steer = m.role === "user" && m.display_kind === "steer";
-    const text = steer ? steerWords(textOf(m.content)) : textOf(m.content).trim();
+    const text = steer ? steerWords(textOf(m.content)) : m.role === "user" ? textOf(m.content).trim().replace(MODEL_NOTE, "") : textOf(m.content).trim();
     const calls = m.role === "assistant" ? parse(m.tool_calls) || [] : [];
     if (m.role === "user") d.turn += steer ? 0 : 1;
     else if (m.role === "assistant") {
@@ -438,13 +450,13 @@ export function createHermes(): Runtime {
             ensurePost(id, byId.get(id) || row, { prompt: first ? textOf(first.content) : undefined });
           }
         } else {
+          const ran = c.digest.model;
           ensurePost(id, byId.get(id) || row);
-          if (rowsNew.length) {
-            take(id, row.id, rowsNew, read || row.started_at > BOOT);
-            ctx.emit({ e: "changed", thread: id });
-          }
+          if (rowsNew.length) take(id, row.id, rowsNew, read || row.started_at > BOOT);
+          const moved = read && c.digest.model !== ran; // on another model, by a /model typed to Hermes
+          if (rowsNew.length || moved) ctx.emit({ e: "changed", thread: id, ...(moved ? { save: true } : {}) });
         }
-        busy.set(id, busy.get(id) || leased.has(row.id) || running.has(id) || acpTurns.has(id) || (!!c.chat && turning.has(c.chat) && !commanded.has(c.chat)));
+        busy.set(id, busy.get(id) || leased.has(row.id) || running.has(id) || acpTurns.has(id) || askedModel.has(id) || (!!c.chat && turning.has(c.chat) && !commanded.has(c.chat) && !answers.has(c.chat)));
       }
       for (const [id, b] of busy) (weave(id), setBusy(id, b));
       noteWorkers(subs, leased);
@@ -560,6 +572,8 @@ export function createHermes(): Runtime {
       if (!post(id)) return null;
       const tc = p.toolCall || {};
       const input = (tc.rawInput || {}) as Record<string, string>;
+      // Asked before it uses a model, outside any turn: the thread works till then, as the end of a turn closes what's asked.
+      if (switching.has(id)) (askedModel.add(id), setBusy(id, true));
       ctx.emit({ e: "ask", thread: id, kind: "permission", request_id: key, title: "Allow this?", tool_name: tc.kind === "execute" ? "Terminal" : String(tc.title || NAME), detail: String(tc.title || "Hermes wants to go ahead with this."), preview: input.command || input.path || "" });
       return id;
     },
@@ -637,10 +651,11 @@ export function createHermes(): Runtime {
     if (!loading.has(sessionId)) {
       const cwd = post(id)?.cwd || os.homedir();
       const load = a.rpc
-        .call<{ modes?: { currentModeId?: string } }>("session/load", { sessionId, cwd, mcpServers: acp.equip(ctx, a, `hermes:${id}`, cwd) })
+        .call<{ modes?: { currentModeId?: string }; models?: AcpModels }>("session/load", { sessionId, cwd, mcpServers: acp.equip(ctx, a, `hermes:${id}`, cwd) })
         .then(async (r) => {
           a.open.add(sessionId);
           noteMode(sessionId, r);
+          models.noteAcp(r?.models, false);
           await inMode(a, sessionId, post(id)?.mode).catch((e) => log(`hermes: couldn't put ${sessionId} in its mode: ${e.message}`));
         })
         .finally(() => loading.delete(sessionId));
@@ -673,6 +688,49 @@ export function createHermes(): Runtime {
       ctx.emit({ e: "fact", op: { t: "session.mode", post: id, pick: null } });
     }
   }
+
+  /* ---------- its model ---------- */
+
+  const switching = new Set<string>(); // threads being switched to a model
+  const askedModel = new Set<string>(); // those of them Hermes asked about first, over ACP
+  // A thread on another model from now on, between turns. Rejects with why Hermes left it as it was.
+  async function toModel(id: string, to: string) {
+    switching.add(id);
+    try {
+      const chat = chatOf(id);
+      if (chat) await chatModel(chat, to);
+      else {
+        const { model, provider } = models.partsOf(to);
+        const a = await attach(id, newest(id));
+        await a.rpc.call("session/set_model", { sessionId: newest(id), modelId: provider ? `${provider}:${model}` : model }, 0).catch((e) => {
+          throw /model_switch_cancelled/.test(e.message) ? new Error("that model wasn't allowed.") : e;
+        });
+      }
+      conv(id).digest.model = to;
+      ctx.emit({ e: "changed", thread: id, save: true });
+    } finally {
+      switching.delete(id);
+      if (askedModel.delete(id)) setBusy(id, false);
+    }
+  }
+  const says = (id: string, text: string) => ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text });
+  // A model picked for a thread, taken up before what starts its next turn goes: whether that's to wait (`holds`). It
+  // waits in the thread's queue, as Hermes may ask there first, and goes once this is over, however it went.
+  function takesPick(id: string): boolean {
+    if (switching.has(id)) return true;
+    const to = post(id)?.model_pick;
+    if (!to || conv(id).busy || acpTurns.has(id) || modelRefused(id) || !ctx.pending(id).some((x) => x.event.type !== "permission")) return false;
+    const done = () => ctx.emit({ e: "fact", op: { t: "session.model", post: id, model: null } });
+    void toModel(id, to)
+      .then(done, (e) => {
+        if (e === GATEWAY_LEFT) return; // once that's back
+        says(id, `Couldn't switch to ${models.partsOf(to).model}: ${e.message}`);
+        done();
+      })
+      .finally(() => ctx.deliver(id));
+    return true;
+  }
+  const modelRefused = (id: string) => (chatOf(id) || posts.get(id)?.source === "acp" ? null : "Pick this thread's model in Hermes. agentbook switches models only in the threads started here.");
 
   // Send a prompt over ACP, and keep the thread working until its turn ends. A slash command (`command`) Hermes
   // answers itself writes nothing to its database: what it said over ACP goes on the thread as what it printed,
@@ -741,6 +799,7 @@ export function createHermes(): Runtime {
   const starting = new Map<string, string>(); // a chat whose thread is starting -> its launch
   const turning = new Set<string>(); // chats Hermes works on
   const commanded = new Map<string, string>(); // chat -> the slash command whose answer it waits for
+  const answers = new Map<string, { said(text: string): void; asked(a: ChannelAsk): boolean; answered(): void; left(): void }>(); // chat -> what waits for how its /model went
   const heard = new Map<string, string[]>(); // chat -> what Hermes said there that its database may not have
   let chatCommands: SlashCommands = { list: [], off: [] };
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -813,6 +872,43 @@ export function createHermes(): Runtime {
     weave(id);
     ctx.emit({ e: "changed", thread: id });
   }
+  // A chat on another model, with Hermes's /model for that chat alone: what Hermes says to that isn't on the thread, but
+  // for why it didn't switch. What it asks first is the thread's to answer; a chat without one yet (`starts`) says no.
+  const GATEWAY_LEFT = new Error("Hermes's gateway stopped.");
+  async function chatModel(chat: string, to: string, starts = false) {
+    const { model, provider } = models.partsOf(to);
+    const on = (): string | undefined => all("SELECT model FROM sessions WHERE source = ? AND chat_id = ? ORDER BY started_at DESC, id DESC LIMIT 1", CHANNEL, chat)[0]?.model;
+    const was = on();
+    let timer: NodeJS.Timeout;
+    let first = "";
+    try {
+      const said = await new Promise<string>((resolve, reject) => {
+        const wait = (why = "Hermes didn't answer in a minute.") => void (timer = setTimeout(() => reject(new Error(first || why)), SWITCH_MS));
+        wait();
+        answers.set(chat, {
+          said: resolve,
+          asked(a) {
+            if (!starts) return (clearTimeout(timer), false); // it waits for an answer now
+            first = `Hermes asks first. ${aboutOf(a) || a.question || ""}`.trim();
+            channel.confirm(chat, a.session, a.confirm, "cancel");
+            return true;
+          },
+          answered: () => wait("the answer came too late. Hermes waits 5 minutes for one."),
+          left: () => reject(GATEWAY_LEFT),
+        });
+        channel.send(chat, `/model ${model}${provider ? ` --provider ${provider}` : ""} --session`).catch(reject);
+      });
+      // Its command is over a moment after its answer: what's sent before that would steer it.
+      for (const until = Date.now() + 5e3; turning.has(chat) && Date.now() < until; ) await sleep(50);
+      // Left as it was: a chat of its own from before, or a new one, made with the default or none.
+      const now = on();
+      if (now !== model && (!now || now === (was || models.starts()))) throw new Error(first || short(said.replace(/^\W*(?:Error:\s*)?/i, ""), 300));
+    } finally {
+      clearTimeout(timer);
+      answers.delete(chat);
+    }
+  }
+  const aboutOf = (a: ChannelAsk) => short((a.why || "").split(/\n\s*\n/)[1] || "", 1000);
   const hearSoon = (chat: string) => void setTimeout(bindAgentCallback(() => hear(chat)), KEPT_MS).unref?.();
 
   const channel = createChannel({
@@ -823,7 +919,10 @@ export function createHermes(): Runtime {
     ctx: () => ctx,
     on: {
       linked() {
-        if (!channel.connected()) turning.clear();
+        if (!channel.connected()) {
+          turning.clear();
+          for (const x of [...answers.values()]) x.left();
+        }
         ctx.emit({ e: "changed" });
         for (const s of Object.values(ctx.state.sessions)) if (s.agent === AGENT && ctx.pending(s.id).length) ctx.deliver(s.id);
       },
@@ -833,22 +932,24 @@ export function createHermes(): Runtime {
         const id = chats.get(chat);
         if (!id || !post(id)) return;
         if (!on) (sync(), hearSoon(chat));
-        else if (!commanded.has(chat)) setBusy(id, true);
+        else if (!commanded.has(chat) && !answers.has(chat)) setBusy(id, true);
       },
       post(p) {
         if (!p.text.trim() || (p.job && saidByJob(p.text))) return;
         if (p.chat === HOME_CHAT) homeThread();
         if (p.aside) return aside(p);
+        if (!p.job && answers.has(p.chat)) return answers.get(p.chat).said(p.text);
         heard.set(p.chat, [...(heard.get(p.chat) || []), p.text]);
         hearSoon(p.chat);
       },
       async ask(a) {
+        if (a.kind === "confirm" && answers.get(a.chat)?.asked(a)) return;
         const id = await threadFor(a.chat);
         if (!id) return;
         if (a.kind === "approve") return void ctx.emit({ e: "ask", thread: id, kind: "permission", request_id: `${CHAT_ASK}${a.session}|${a.request}`, title: "Allow this?", tool_name: "Terminal", detail: short(a.why || "Hermes wants to run this.", 1000), preview: short(a.command, 2000), ...(a.why && a.choices?.includes("always") ? { always: short(a.why, 200) } : {}) });
         if (a.kind === "confirm") {
-          const about = (a.why || "").split(/\n\s*\n/)[1] || null;
-          return void ctx.emit({ e: "ask", thread: id, kind: "choice", title: short(a.question || "Go on?", 300), detail: about && short(about, 1000), options: Object.keys(CONFIRMS).map((label) => ({ label, detail: null })), key: `${CHAT_CONFIRM}${a.session}|${a.confirm}` });
+          const about = aboutOf(a) || null;
+          return void ctx.emit({ e: "ask", thread: id, kind: "choice", title: short(a.question || "Go on?", 300), detail: about, options: Object.keys(CONFIRMS).map((label) => ({ label, detail: null })), key: `${CHAT_CONFIRM}${a.session}|${a.confirm}` });
         }
         // An option too long for a button keeps its words beside it, and those are the answer.
         const options = (a.choices || []).slice(0, 6).map((c) => ({ label: short(c, 80), detail: c.length > 80 ? c : null }));
@@ -864,17 +965,20 @@ export function createHermes(): Runtime {
         return { text: (r?.result?.content || []).map((c) => c.text || "").join("\n"), error: !!r?.result?.isError };
       },
       commands: (lines) => void (chatCommands = chatCommandsOf(lines)),
+      models: (list, starts) => models.note(list, starts),
     },
   });
 
   // A thread in Hermes's gateway: a chat of its own there, whose first message opens its session.
-  async function startChat({ prompt, shown = prompt, lid }: StartRequest) {
+  async function startChat({ prompt, shown = prompt, lid, model }: StartRequest) {
     while (!channel.connected() && channel.up()) await sleep(200);
     if (!channel.connected()) throw new Error(`Hermes's gateway isn't running on ${ctx.machine}.`);
     const chat = `t-${uuidv7()}`;
     starting.set(chat, lid);
     let id: string;
+    let unswitched: Error | null = null;
     try {
+      if (model) unswitched = await chatModel(chat, model, true).then(() => null, (e) => e);
       await channel.send(chat, prompt);
       let row = null;
       for (const until = Date.now() + 30e3; !row && Date.now() < until; await sleep(150)) row = all(`SELECT id, source, title, started_at, last_activity_at, cwd, model, model_config, git_branch FROM sessions WHERE source = ? AND chat_id = ? ORDER BY started_at LIMIT 1`, CHANNEL, chat)[0];
@@ -886,9 +990,11 @@ export function createHermes(): Runtime {
       c.last.set(id, 0);
       rootOf.set(id, id);
       chats.set(chat, id);
+      if (model && !unswitched) c.digest.model = model;
       ensurePost(id, row, { lid, prompt });
       ctx.emit({ e: "message", thread: id, from: "human", via: "dash", text: shown, resume: lid });
       ctx.echo(id, prompt);
+      if (unswitched) says(id, unstarted(model, unswitched));
     } finally {
       starting.delete(chat);
     }
@@ -920,6 +1026,7 @@ export function createHermes(): Runtime {
     const q = ctx.state.questions.find((x) => x.id === e.question_id);
     if (q?.key?.startsWith(CHAT_CONFIRM)) {
       const at = q.key.lastIndexOf("|");
+      answers.get(chatOf(id))?.answered();
       channel.confirm(chatOf(id), q.key.slice(CHAT_CONFIRM.length, at), q.key.slice(at + 1), CONFIRMS[String(e.value)] || "cancel");
       return true;
     }
@@ -930,6 +1037,7 @@ export function createHermes(): Runtime {
   }
 
   const newest = (id) => [...conv(id).sessions].at(-1) || id;
+  const unstarted = (model: string, e: Error) => `Couldn't start on ${models.partsOf(model).model}, so this thread is on Hermes's default model: ${e.message}`;
   // Why a conversation takes no messages from here, if it doesn't.
   function blocked(id: string) {
     const src = posts.get(id)?.source;
@@ -949,14 +1057,15 @@ export function createHermes(): Runtime {
 
   async function start(req: StartRequest) {
     if (req.gateway) return startChat(req);
-    const { cwd, prompt, shown = prompt, lid, mode } = req;
+    const { cwd, prompt, shown = prompt, lid, mode, model } = req;
     startFolder(cwd);
     const a = await acp.start();
     // Its thread doesn't exist until Hermes names the session: the tools write to the launch's until then.
-    const r = await a.rpc.call<{ sessionId: string; modes?: { currentModeId?: string } }>("session/new", { cwd, mcpServers: acp.equip(ctx, a, `launch:${lid}`, cwd) });
+    const r = await a.rpc.call<{ sessionId: string; modes?: { currentModeId?: string }; models?: AcpModels }>("session/new", { cwd, mcpServers: acp.equip(ctx, a, `launch:${lid}`, cwd) });
     const id = r.sessionId;
     a.open.add(id);
     noteMode(id, r);
+    models.noteAcp(r.models, true);
     const unmoded = await inMode(a, id, mode).then(() => null, (e) => e.message);
     rootOf.set(id, id);
     conv(id).source = "acp";
@@ -965,7 +1074,9 @@ export function createHermes(): Runtime {
     ctx.emit({ e: "message", thread: id, from: "human", via: "dash", text: shown, resume: lid });
     ctx.echo(id, prompt);
     if (unmoded) ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text: `agentbook couldn't put Hermes in ${MODE_NAMES[mode]} mode, so it starts in ${MODE_NAMES[modeOf.get(id)] || "its own"}: ${unmoded}` });
-    acpPrompt(id, id, prompt);
+    // Hermes may ask on the thread before it uses that model.
+    if (model) void toModel(id, model).catch((e) => says(id, unstarted(model, e))).then(() => acpPrompt(id, id, prompt)).finally(() => ctx.deliver(id));
+    else acpPrompt(id, id, prompt);
     return { id };
   }
 
@@ -1027,8 +1138,9 @@ export function createHermes(): Runtime {
     // Over ACP and in its gateway: `hermes chat --resume` takes what you write as a prompt.
     commands: { ready: (s) => (conv(s.id).source === "acp" || chatOf(s.id) ? true : "terminal"), list: async (s) => (chatOf(s.id) ? chatCommands : listCommands(s)) },
     // While its provider changes, and mid-turn but in an ACP turn of agentbook's or a chat, which take what you write as
-    // a steer; a chat, while Hermes's gateway is away.
-    holds: (id) => runtimeProviders.changing("hermes") || (chatOf(id) ? !channel.connected() : !!posts.get(id)?.busy && !acpTurns.has(id)),
+    // a steer; a chat, while Hermes's gateway is away; and while it's switched to the model picked for it.
+    holds: (id) => runtimeProviders.changing("hermes") || (chatOf(id) ? !channel.connected() : !!posts.get(id)?.busy && !acpTurns.has(id)) || takesPick(id),
+    models: { list: () => models.list(), refuse: (s) => modelRefused(s.id) },
     // Over ACP only: a terminal session takes none from `hermes chat --resume`, and a channel's is its channel's.
     switches: {
       refuse: (s, what) => (what === "mode" && posts.get(s.id)?.source !== "acp" ? "agentbook switches the mode of a Hermes thread it started here only. Set this one's in Hermes." : null),

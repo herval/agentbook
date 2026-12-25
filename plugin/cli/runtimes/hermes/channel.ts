@@ -19,6 +19,7 @@ import { CLI_HOME } from "../../../shared/store.ts";
 import { agentDataHome, bindAgentCallback } from "../../agent-context.ts";
 import type { ChannelState } from "../../../shared/runtimes.ts";
 import type { RuntimeContext } from "../runtime.ts";
+import type { HermesModel } from "./models.ts";
 
 const SOURCE = () => path.join(PLUGIN_ROOT, "hermes", "agentbook");
 const CODE = ["plugin.yaml", "__init__.py", "adapter.py"];
@@ -60,6 +61,7 @@ interface Handlers {
   ask(a: ChannelAsk): void;
   call(chat: string, tool: string, args: Record<string, unknown>, cwd: string | null): Promise<ToolAnswer>;
   commands(lines: string[]): void;
+  models(list: HermesModel[], starts: { model: string; provider: string } | null): void;
 }
 interface Options {
   home: () => string;
@@ -195,6 +197,10 @@ export function createChannel({ home, bin, args, env, ctx, on }: Options) {
     if (m.t === "post") return on.post({ chat: String(m.chat), id: String(m.id), text: String(m.text ?? ""), job: m.job || null, aside: !!m.aside });
     if (m.t === "ask") return on.ask(m as unknown as ChannelAsk);
     if (m.t === "commands") return on.commands(Array.isArray(m.lines) ? m.lines.map(String) : []);
+    if (m.t === "models") {
+      const list = (Array.isArray(m.list) ? m.list : []).map((x) => ({ model: String(x?.model || ""), provider: String(x?.provider || ""), by: String(x?.by || "") }));
+      return on.models(list, m.model ? { model: String(m.model), provider: String(m.provider || "") } : null);
+    }
     if (m.t !== "call") return;
     void on.call(String(m.chat), String(m.tool), m.args || {}, m.cwd || null)
       .catch((e): ToolAnswer => ({ text: e.message, error: true }))

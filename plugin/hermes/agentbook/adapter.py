@@ -31,6 +31,7 @@ import hmac
 import json
 import logging
 import os
+import time
 import uuid
 from pathlib import Path
 
@@ -46,6 +47,7 @@ HOME = "home"  # the chat scheduled jobs and send_message write to when they nam
 BACKOFF = (0.5, 1, 2, 5)
 LIMIT = 16 << 20
 AWAY = "agentbook isn't connected"
+LIST_EVERY = 600  # seconds between two looks at Hermes's models, which another sign-in or default changes
 
 _adapters = []
 
@@ -99,6 +101,7 @@ class AgentbookAdapter(BasePlatformAdapter):
         self._calls = {}
         self._chats = set()
         self._hearing = set()
+        self._listed = None
 
     async def connect(self, *, is_reconnect=False):
         # agentbook-cli may be off, or restarting: it's dialed until it answers, and the channel is on meanwhile.
@@ -133,6 +136,8 @@ class AgentbookAdapter(BasePlatformAdapter):
                 reader, self._writer = await dial()
                 tries = 0
                 self._out("commands", lines=commands())
+                self._listed = None
+                self._soon(self._list())
                 while raw := await reader.readline():
                     await self._take(json.loads(raw))
             except (OSError, ValueError, asyncio.TimeoutError) as e:
@@ -148,6 +153,20 @@ class AgentbookAdapter(BasePlatformAdapter):
         self._writer.write(line(t, **what))
         return True
 
+    def _soon(self, doing):
+        task = asyncio.create_task(doing)
+        self._hearing.add(task)
+        task.add_done_callback(self._hearing.discard)
+
+    async def _list(self):
+        """The models of its picker, as the gateway connects, and after a turn when that was a while ago."""
+        if self._listed is not None and time.monotonic() - self._listed < LIST_EVERY:
+            return
+        self._listed = time.monotonic()
+        found = await asyncio.to_thread(models)
+        if found:
+            self._out("models", **found)
+
     # ---- what agentbook says
 
     async def _take(self, m):
@@ -156,9 +175,7 @@ class AgentbookAdapter(BasePlatformAdapter):
             self._out("took", id=m["id"])
             if not self._dedup.is_duplicate(m["id"]):
                 # Not awaited: a turn's tools are answered on this same connection.
-                task = asyncio.create_task(self._hear(m["chat"], m["text"], m["id"], m.get("quiet")))
-                self._hearing.add(task)
-                task.add_done_callback(self._hearing.discard)
+                self._soon(self._hear(m["chat"], m["text"], m["id"], m.get("quiet")))
         elif t == "approve":
             from approval.gate import resolve_gateway_approval_card
 
@@ -232,6 +249,7 @@ class AgentbookAdapter(BasePlatformAdapter):
 
     async def on_processing_complete(self, event, outcome):
         self._out("turn", chat=event.source.chat_id, on=False, how=outcome.value)
+        self._soon(self._list())
 
     async def _send_exec_approval_prompt(self, prompt):
         mid = uuid.uuid4().hex
@@ -337,6 +355,30 @@ def commands():
         return gateway_help_lines()
     except Exception:
         return []
+
+
+def models():
+    """The models Hermes's own picker has, each with who serves it, and the one a new chat starts on. From what Hermes
+    has on disk, so no provider is asked."""
+    try:
+        from hermes_cli.inventory import build_models_payload, load_picker_context
+
+        found = build_models_payload(
+            load_picker_context(), explicit_only=True, include_unconfigured=False, picker_hints=False, canonical_order=True,
+            pricing=False, capabilities=False, refresh=False, probe_custom_providers=False, probe_current_custom_provider=False, max_models=200)
+        rows = []
+        for provider in found.get("providers") or []:
+            slug = str(provider.get("slug") or "")
+            # An endpoint of its person's own, as its ACP server names one too.
+            if provider.get("is_user_defined") and not slug.startswith("custom:"):
+                slug = f"custom:{slug}"
+            for m in provider.get("models") or []:
+                name = (m.get("id") or m.get("model") or m.get("name")) if isinstance(m, dict) else m
+                rows.append({"model": str(name or ""), "provider": slug, "by": str(provider.get("name") or slug)})
+        return {"list": rows, "model": str(found.get("model") or ""), "provider": str(found.get("provider") or "")}
+    except Exception as e:
+        logger.info("agentbook: couldn't list the models: %s", e)
+        return None
 
 
 async def send_once(config, chat_id, message, *, thread_id=None, media_files=None, force_document=False):

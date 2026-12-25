@@ -70,6 +70,8 @@ export interface RuntimeCaps {
   // Whether agentbook can switch a thread's model, and its effort (how hard its model thinks).
   models: boolean;
   efforts: boolean;
+  // Whether its own /model takes more than a model's name (Hermes's: --global, reset), so one typed goes to it as typed.
+  modelArgs: boolean;
   // Whether agentbook can switch a thread's mode once it runs: from its next turn ("next"), or at once ("now").
   switchesMode: false | "next" | "now";
   // The modes a thread can start in (MODES), in that order: none for one whose agent never asks (Devin, a cloud's),
@@ -203,6 +205,7 @@ const LOCAL: RuntimeCaps = {
   side: false,
   models: false,
   efforts: false,
+  modelArgs: false,
   switchesMode: false,
   modes: [],
   fullApart: false,
@@ -268,7 +271,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     name: "Hermes",
     procs: ["hermes"],
     // Its ACP modes have no Plan; what you write mid-turn steers a turn agentbook runs over ACP, and waits otherwise.
-    caps: { ...LOCAL, modes: ["ask", "auto", "full"], switchesMode: "now", commands: "wait", installs: true, channel: true, jobThreads: true },
+    caps: { ...LOCAL, models: true, modelArgs: true, modes: ["ask", "auto", "full"], switchesMode: "now", commands: "wait", installs: true, channel: true, jobThreads: true },
     about: "Agent in Hermes",
     scheduler: "Hermes",
     told: {

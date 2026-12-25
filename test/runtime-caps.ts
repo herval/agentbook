@@ -40,7 +40,8 @@ check(which((c) => c.installs) === "claude-code,codex,hermes,dsh,antigravity,gro
 check(which((c) => c.channel) === "hermes", "one adds agentbook to Hermes as a chat channel");
 check(which((c) => c.avatars) === "openclaw", "only OpenClaw gives its agents pictures to go back to (AVATAR_FROM)");
 check(kinds((c) => c.side) === "claude-code,codex", "side threads go on from Claude Code and Codex threads");
-check(kinds((c) => c.commands && c.models) === "claude-code,codex,grok,acp", "a /model is checked against the models of Claude Code, Codex, Grok and ACP");
+check(kinds((c) => c.commands && c.models && !c.modelArgs) === "claude-code,codex,grok,acp", "a /model is checked against the models of Claude Code, Codex, Grok and ACP");
+check(which((c) => c.modelArgs) === "hermes", "and Hermes's goes to Hermes as typed");
 check(
   all
     .filter((r) => r.procs.length && r.caps.commands)
