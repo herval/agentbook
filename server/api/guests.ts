@@ -32,6 +32,7 @@ import { threadsLinked } from "../core/links.ts";
 import { viewForReq } from "./views.ts";
 import { postLink, titleOf } from "./cli.ts";
 import { uploadsOf } from "./threads.ts";
+import { backFor } from "./archive.ts";
 import { workspacesNamed } from "./workspaces.ts";
 import { agentByMachine, agentsByMachine, agentsNamed, peopleNamed, presetsNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy } from "./pages.ts";
@@ -480,7 +481,7 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
     noteRefs(notes, { post: gp.id });
     const note = [mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, gp.id, { ping: true }), presets: presetsNamed(req.user, text), people: peopleNamed(req.user, text) }), joinBrief(p, gp, req.user), under?.note(relay.idOf(gp.D, gp.s.agent))].filter(Boolean).join("\n\n");
     const busy = effectiveOf(gp.D.store.state, gp.local) === "working";
-    await steer(req, res, gp.D, "post.deliver", { post: gp.local, text, files, note, ...(busy ? { queue: true } : {}) }, { after: () => under?.keep(), done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
+    await steer(req, res, gp.D, "post.deliver", { post: gp.local, text, files, note, ...(busy ? { queue: true } : {}) }, { after: () => { under?.keep(); backFor(p); }, done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
     // Its machine wouldn't take it (or wants it signed first, and the page asks again): it isn't in it.
     if (res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });
     return;
@@ -517,7 +518,7 @@ export async function bringIn(req: Req, res: Res, p: PostRef, known: AgentRef, b
     noteRefs(notes, { launch: gid });
     kept?.(a);
   };
-  await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: text, files, ...place.args, note, ...(mode ? { mode } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(bird ? { bird } : {}), ...(own === undefined ? {} : { own }) }, { wait: 60e3, sending, after, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
+  await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: text, files, ...place.args, note, ...(mode ? { mode } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(bird ? { bird } : {}), ...(own === undefined ? {} : { own }) }, { wait: 60e3, sending, after: (out) => { after?.(out); backFor(p); }, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
   // Its machine wouldn't start it: it isn't one.
   if (gid && res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });
 }

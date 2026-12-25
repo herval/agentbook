@@ -25,7 +25,7 @@ import { connectors, mcp, news } from "../core/services.ts";
 import { aroundThread, threadDetail } from "./views.ts";
 import { prLooked, watchPrs } from "./prs.ts";
 import { workOf } from "./queries.ts";
-import { archiveOff, archiveThread, unarchiveThread } from "./archive.ts";
+import { archiveOff, archiveThread, backFor, unarchiveThread } from "./archive.ts";
 import { mentionLinks, workspacesNamed } from "./workspaces.ts";
 import { agentsByMachine, agentsNamed, peopleNamed, presetsNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy, postPage } from "./pages.ts";
@@ -156,7 +156,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
     const shared = mode === "full" ? noFullAccess({ post: p.id }) : null;
     if (shared) return fail(res, 403, shared);
     const note = [about, mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), { tasks: {}, groups: {}, notes: notesNamed(req.user, said), threads: threadsNamed(req, said), agents: agentsNamed(req, said, p.id, { ping: true }), presets: presetsNamed(req.user, said), people: peopleNamed(req.user, said) })].filter(Boolean).join("\n\n");
-    return steer(req, res, p.D, "post.side", { post: p.local, text, files, ...(note ? { note } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(mode ? { mode } : {}), ...own }, { wait: 60e3, after: () => under?.keep(), done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
+    return steer(req, res, p.D, "post.side", { post: p.local, text, files, ...(note ? { note } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(mode ? { mode } : {}), ...own }, { wait: 60e3, after: () => { under?.keep(); backFor(p); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
   }
   // `command`: a slash command's name, when the text is one its agent runs.
   const command = typeof b.command === "string" && /^[\w:.-]{1,100}$/.test(b.command) ? b.command : null;

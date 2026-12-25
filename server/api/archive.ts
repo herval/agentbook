@@ -60,6 +60,15 @@ export function unarchiveThread(p: PostRef): number {
   flagsSoon(ownerOf(p.D)?.id);
   return kids.length;
 }
+// A subthread its person starts in an archived thread `p` brings back the thread it's listed under (the topmost), as
+// writing there does: with that archived, the subthread had a card of its own (server/feed.ts's nestOf). The others
+// under it stay archived. Not one they stopped following, which stays archived until they follow it again.
+export function backFor(p: PostRef): void {
+  const top = topOf(p) || p;
+  if (!top.s.archived || top.s.off) return;
+  markAll(top, "post", { t: "session.flag", archived: false });
+  flagsSoon(ownerOf(top.D)?.id);
+}
 // The thread right over a thread, by the page's id (its topmost is topOf's): the
 // one it went on from (a side thread) or that started it, or that its person said it went on from; else the one it's
 // a guest in, not a thread of a person's own (talks.ts), whose guests are its agents.

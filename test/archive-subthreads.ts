@@ -2,7 +2,8 @@
 // Archiving a thread archives its subthreads with it: the threads it went on to or started (a side thread, a task),
 // the ones its person said went on from it, its guests, and theirs, however far down, each as it is archived itself
 // (what it asks you closed). Not the thread it's a subthread of, nor what it started when it's a subthread itself, nor a thread of its own. Unarchive brings back the
-// ones that went with it, not one archived on its own before.
+// ones that went with it, not one archived on its own before. A subthread started in an archived thread brings that
+// thread back, so the new one is on its card.
 // Run: node test/archive-subthreads.ts
 
 import fs from "node:fs";
@@ -111,6 +112,33 @@ try {
   check((await from(finch, kite)).status === 200 && (await under())[finch] === egret, "finch, once it went on from kite, a guest in egret, is under egret");
   check((await flag(kite, true)).status === 200 && !(await archived()).has(finch), "so archiving kite leaves finch");
   check((await flag(egret, true)).subs === 3 && (await until(async () => (await archived()).has(finch))), "and archiving egret takes it, with wren and tern");
+
+  // ---------- a subthread started in an archived one ----------
+  // egret is archived, and what's under it. Each way to start a subthread there brings egret back, so the new one is on
+  // egret's card and not on one of its own; what else is under it stays archived.
+  const [heron, dunlin] = await Promise.all(["heron", "dunlin"].map((x, i) => hello(`box-1${i}`, x)));
+  const claude = ((await stateOf(me.get)).sessions as Json[]).find((s) => s.id === egret).agent;
+  const starts: [string, () => Promise<Json>][] = [
+    ["a thread of yours that joins it", () => me.post(`/api/sessions/${egret}/guests`, { thread: heron, text: "@heron is the cart's tax right?" })],
+    ["an agent you @ in its box", () => me.post(`/api/sessions/${egret}/guests`, { agent: claude, text: "@Claude check the cart's coupons" })],
+    ["a side thread", () => me.post(`/api/sessions/${egret}/messages`, { text: "What did the cart cost before?", side: true })],
+    ["a side thread of kite's, which is under it", () => me.post(`/api/sessions/${kite}/messages`, { text: "And with tax?", side: true })],
+  ];
+  for (const [what, start] of starts) {
+    if (!(await archived()).has(egret)) await flag(egret, true);
+    check(!!(await until(async () => (await archived()).has(egret))), `egret is archived before ${what}`);
+    const r = await start();
+    const came = await until(async () => {
+      const x = await archived();
+      return x.has(egret) ? null : x;
+    });
+    check(r.status === 200 && !!came, `${what} brings egret back`, r);
+    check(!!came && [wren, tern, finch].every((id) => came.has(id)), "and leaves archived what else is under it", [...(came || [])]);
+    const cards = await feedKeys();
+    check(cards.includes(`thread:${egret}`) && cards.filter((k: string) => k.startsWith("thread:")).every((k: string) => [egret, dunlin].includes(k.slice(7))), "on the feed, the new one has no card of its own", cards);
+  }
+  await flag(egret, true);
+  check((await me.post(`/api/sessions/${egret}/guests`, { agent: claude, text: "" })).status === 400 && (await archived()).has(egret), "one that couldn't start leaves egret archived");
 } finally {
   server.kill();
 }
