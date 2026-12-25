@@ -43,23 +43,30 @@ const PAGE = (relayHost: string) => `<!doctype html>
 </main>
 <script>
 const say = document.getElementById("say"), go = document.getElementById("go");
+let next;
 async function look() {
   const s = await fetch("/api/first-run/status").then((r) => r.json()).catch(() => null);
   if (!s) { say.textContent = "Starting your agentbook…"; go.disabled = true; return setTimeout(() => location.reload(), 1000); }
   if (s.state === "done") { say.textContent = "Connected! Opening your agentbook…"; go.disabled = true; return setTimeout(() => location.reload(), 700); }
-  if (s.state === "failed") { say.textContent = s.error; say.className = "err"; go.disabled = false; return; }
+  if (s.state === "failed") { say.textContent = s.error; say.className = "err"; go.textContent = "Sign in with Google"; go.disabled = false; return; }
   if (s.state === "waiting") {
-    go.disabled = true;
-    say.innerHTML = "Finish signing in on the relay tab that opened, check it shows <code></code>, and click Add it. Your agentbook will open here automatically.";
+    // The tab may be closed by now: the button opens the same sign-in again.
+    go.textContent = "Reopen sign-in page";
+    go.disabled = false;
+    say.innerHTML = "Sign in on the page that opened, and add this machine if the code there is <code></code>.";
     say.querySelector("code").textContent = s.code;
   }
-  setTimeout(look, 800);
+  // One at a time, however often the button is pressed.
+  clearTimeout(next);
+  next = setTimeout(look, 800);
 }
 go.onclick = async () => {
   go.disabled = true;
   const r = await fetch("/api/first-run/start", { method: "POST" }).then((r) => r.json()).catch(() => ({ error: "agentbook didn't answer. Try again." }));
   if (r.error) { say.textContent = r.error; say.className = "err"; go.disabled = false; return; }
-  window.open(r.url, "_blank") || (location.href = r.url);
+  // agentbook for Mac opens both a new window and an address that isn't its page's in the browser, and gives back no
+  // window: asked for both, it opened two tabs. An address is opened however long the code took.
+  if (/\\bagentbook-app\\//.test(navigator.userAgent) || !window.open(r.url, "_blank")) location.href = r.url;
   look();
 };
 look();

@@ -12,6 +12,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import vm from "node:vm";
 import { fakeRelay } from "./fake-relay.ts";
 import { usersIn } from "../plugin/shared/storage/before.ts";
 import { poolPort, spawnTied, testPort, cliKey } from "./harness.ts";
@@ -104,6 +105,26 @@ try {
   const again = (await (await fetch(PAGE + "/api/first-run/start", { method: "POST" })).json()) as Json;
   check(again.code === started.code && relay.machines(ada.acct).length === 0, "a second click is the same login, and nothing's linked before a yes");
   check(((await (await fetch(PAGE + "/api/first-run/status")).json()) as Json).state === "waiting", "the page waits for the yes");
+
+  // What the page's button opens, by its own script. agentbook for Mac opens a new window and an address elsewhere in
+  // the browser, each a tab of its own, and gives back no window.
+  const press = async (agent: string, windows: boolean) => {
+    const opened: string[] = [];
+    const el = () => ({ textContent: "", innerHTML: "", className: "", disabled: false, onclick: null as (() => Promise<void>) | null, querySelector: () => ({ textContent: "" }) });
+    const [say, go] = [el(), el()];
+    const location = { reload: () => {}, set href(u: string) { opened.push(`address ${u}`); } };
+    const window = { open: (u: string) => (opened.push(`window ${u}`), windows ? {} : null) };
+    vm.runInNewContext(/<script>([\s\S]+)<\/script>/.exec(html || "")![1], { document: { getElementById: (id: string) => (id === "go" ? go : say) }, navigator: { userAgent: agent }, location, window, fetch: (p: string, o?: RequestInit) => fetch(PAGE + p, o), setTimeout: () => 0, clearTimeout: () => {} });
+    await until(async () => go.textContent);
+    await go.onclick!();
+    await until(async () => !go.disabled, 5e3);
+    return { opened, button: go.textContent, off: go.disabled };
+  };
+  const [mac, browser, blocked] = [await press("Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) agentbook-app/1", false), await press("Mozilla/5.0 (Macintosh) Safari/605.1.15", true), await press("Mozilla/5.0 (Macintosh) Safari/605.1.15", false)];
+  check(mac.opened.length === 1 && mac.opened[0] === `address ${started.url}`, `in agentbook for Mac it opens the relay's page once (${mac.opened.join(", ")})`);
+  check(browser.opened.join() === `window ${started.url}`, "in a browser, in a window of its own");
+  check(blocked.opened.join() === [`window ${started.url}`, `address ${started.url}`].join(), "or in place of this page, where the browser blocks that");
+  check(!mac.off && mac.button === "Reopen sign-in page", "and while it waits, the button opens the same page again, for a tab that was closed");
 
   relay.approve(started.code);
   const home = path.join(ROOT, "accounts", ada.acct);
