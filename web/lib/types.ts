@@ -264,7 +264,7 @@ export interface MachineGate {
   starts_per_hour: number;
   ask_here?: string[];
   waiting?: number;
-  signed?: { keys: { fingerprint: string }[]; sites?: { origin: string; name?: string | null; keys: { fingerprint: string }[] }[] } | null;
+  signed?: { keys: { fingerprint: string }[]; sites?: { machine?: string | null; origin: string; also?: string[]; name?: string | null; keys: { fingerprint: string }[] }[] } | null;
   server_here?: boolean;
 }
 // A line of what a machine did with what it was asked: the command's kind, from whom, when, where, and how it went.

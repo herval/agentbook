@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { machineLogin } from "../plugin/shared/machine-login.ts";
 import { HOME as AGENTBOOK_HOME } from "../plugin/shared/home.ts";
+import { asLocalhost, pageAt, type PageAt } from "../plugin/shared/hosts.ts";
 
 // Its data folder: AGENTBOOK_SERVER_HOME, else server/ in agentbook's data folder (~/.agentbook/server).
 export const SERVER_HOME = process.env.AGENTBOOK_SERVER_HOME || path.join(AGENTBOOK_HOME, "server");
@@ -34,6 +35,12 @@ export function setPublicUrl(url: string | null): void {
   PUBLIC_ORIGIN = new URL(PUBLIC_URL).origin;
 }
 setPublicUrl(process.env.AGENTBOOK_SERVER_URL || null);
+// Where its person signs with a passkey on this page, the address it goes by first: that one, and this computer's own
+// (localhost, never an IP address: no browser has passkeys there), where it answers too while it has another.
+export function pageAts(): PageAt[] {
+  const here = ["127.0.0.1", "::1", "localhost", "0.0.0.0", "::"].includes(HOST) ? [`http://localhost:${PORT}`] : [];
+  return [...new Set([new URL(asLocalhost(PUBLIC_URL)).origin, ...here])].map(pageAt);
+}
 // Where agents' HTML previews are served from, if not here: AGENTBOOK_PREVIEW_URL (preview.agentbook.example), the
 // same server under another name, so a post's page could never be on the page's own origin, even outside its
 // sandbox. That name serves previews and nothing else.

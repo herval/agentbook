@@ -22,6 +22,7 @@ import { spawnAppServer } from "../appserver/spawn.ts";
 import { spawnConnection } from "../contacts-connection/spawn.ts";
 import { setAppsHost } from "../shared/connected-apps/process.ts";
 import type { KeptPasskeys } from "../shared/connected-apps/process.ts";
+import { pageAt } from "../shared/hosts.ts";
 import { setConnectionSpawner } from "../shared/contacts-connection/process.ts";
 import { setPhoneAddress } from "../shared/page-address.ts";
 import { createPageAddress, isKept } from "./page-address.ts";
@@ -76,7 +77,7 @@ export function hubPage({ me, hubs, mesh, page, started }: { me: string | null; 
   return page && started ? "stop" : null;
 }
 // The passkeys a gate keeps (its keys()), as the page asks for them.
-export const keptPasskeys = (k: { keys: KeptPasskeys["keys"]; origin: string | null; rp_id: string | null } | undefined): KeptPasskeys | null => (k?.keys.length && k.origin && k.rp_id ? { keys: k.keys, origin: k.origin, rpId: k.rp_id } : null);
+export const keptPasskeys = (k: { keys: KeptPasskeys["keys"]; origin: string | null; rp_id: string | null; also?: string[] } | undefined): KeptPasskeys | null => (k?.keys.length && k.origin && k.rp_id ? { keys: k.keys, origin: k.origin, rpId: k.rp_id, also: (k.also || []).map(pageAt) } : null);
 export const pageUrl = () => `http://127.0.0.1:${Number(process.env.AGENTBOOK_SERVER_PORT || 4310)}`;
 // The checkout of agentbook whose server this serves the page with: this code's own, else the one `agentbook webui`
 // last ran from (cli/settings.json, `page_from`). Null when there's neither. -> its folder

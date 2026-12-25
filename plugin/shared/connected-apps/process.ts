@@ -2,6 +2,7 @@
 // under server/ runs anything (test/server-isolation.ts). The agentbook-cli that loads the page (plugin/cli/webui.ts)
 // hands it both through here; a page running without one (agentbook-server on its own) has neither.
 
+import type { PageAt } from "../hosts.ts";
 import type { PasskeyKey } from "../signed.ts";
 import type { FromAppServer, ToAppServer } from "./wire.ts";
 
@@ -27,12 +28,13 @@ export interface AppsAddress {
   close(now: () => Opened | null, target: number, keep: (x: null) => void, still?: () => boolean): Promise<void>;
   recheck(now: () => Opened | null, target: number): Promise<void>;
 }
-// Passkeys that connect an app, and the page and site they sign on: the ones this machine keeps of its person's
-// (plugin/cli/gate.ts), where it keeps any (server/api/connected-apps.ts).
+// Passkeys that connect an app, and the page and site they sign on (`also`: the page's other addresses): the ones this
+// machine keeps of its person's (plugin/cli/gate.ts), where it keeps any (server/api/connected-apps.ts).
 export interface KeptPasskeys {
   keys: PasskeyKey[];
   origin: string;
   rpId: string;
+  also?: PageAt[];
 }
 export interface AppsHost {
   // Null while this machine keeps none.

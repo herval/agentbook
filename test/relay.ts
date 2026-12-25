@@ -133,6 +133,17 @@ try {
   turnOff();
   await new Promise((r) => setTimeout(r, 400)); // the stand-in's last wait for commands ends
 
+  // Started again while its last wait for commands is still open here, on a connection nobody reads any more: what comes
+  // next goes to the wait it opens now.
+  const left = relay.takeCommands(D, 5000, { closed: false });
+  relay.hello(D, { protocol: 1 });
+  const wait = relay.takeCommands(D, 5000, { closed: false });
+  const sent = relay.command(D, "post.stop", { post: "p2" }, { by: "oscar", wait: 5000 });
+  const [before, now] = [await left, await wait];
+  for (const c of now) relay.result(D, c.cid, { ok: true });
+  check(!before.length && now.some((c) => c.args?.post === "p2") && !(await sent).error, "a command for a machine that just started again goes to its new connection, not the one it left");
+  check(!D.polls && !D.waiters.size, "and nothing waits on that one any more");
+
   // Logged out: nothing of it stays.
   relay.forget(D);
   const gone = await relay.read(D, "read.folders", { path: "/x" });

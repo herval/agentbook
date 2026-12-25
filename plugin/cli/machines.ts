@@ -11,6 +11,7 @@
 // On a machine logged in to a page elsewhere (`agentbook-cli login <server>`), and on no account: that page.
 
 import type { MachineLogin } from "../shared/machine-login.ts";
+import { isLocalhost } from "../shared/hosts.ts";
 import type { PeerRow } from "../shared/storage/peers.ts";
 
 export interface MachinePage {
@@ -24,7 +25,7 @@ export interface MachinePage {
 
 // A page at localhost opens only on its own machine. (The tests' machines are all on one: AGENTBOOK_PHONE_LOCAL=1, as
 // for a phone in server/api/phones.ts.)
-const opensHere = (page: string) => process.env.AGENTBOOK_PHONE_LOCAL === "1" || !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(page);
+const opensHere = (page: string) => process.env.AGENTBOOK_PHONE_LOCAL === "1" || !isLocalhost(page);
 
 export function machinePages({ login, page, peers, hubs, server }: { login: MachineLogin | null; page: string | null; peers: PeerRow[]; hubs: { machines: string[]; primary?: string } | null; server: string | null }): MachinePage[] {
   if (!login) return server && !page ? [{ id: server, name: new URL(server).hostname, page: server, here: false, hub: true, primary: false }] : [];

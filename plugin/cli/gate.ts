@@ -19,7 +19,7 @@
 // Each command goes through these, in order: it's a kind this CLI knows, with only the fields its kind takes; once
 // the machine keeps its owner's passkeys (`keys`, with the page and site they sign on), one that can run something is
 // signed by one of them, for this machine, in time (one from another machine of its person's, on that machine's page,
-// with the keys this machine took for it as they linked: `sites`, keys.vouch); its kind isn't turned off here;
+// with the keys this machine took for it as they linked: `sites`, takeSite); its kind isn't turned off here;
 // it's its owner's (one that steers needs `by` to be them); it's inside what the machine shares (`folders`, the clone
 // folder, the checkouts its agents worked in, and for one about a post, that post's folder and the files it touched),
 // as the path really is, so `..` or a symlink can't lead out, and never inside .git; it's within limits (new posts an
@@ -31,7 +31,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { checkCommand, COMMANDS, READS } from "../shared/protocol.ts";
-import { digestOf, needsSignature, NOT_WRITTEN_HERE, routineRunnable, SIGNED_KINDS } from "../shared/signed.ts";
+import { isLocalhost, pageAt, type PageAt } from "../shared/hosts.ts";
+import { canonical, digestOf, needsSignature, NOT_WRITTEN_HERE, routineRunnable, SIGNED_KINDS } from "../shared/signed.ts";
 import { PING_MAX_HOPS, PING_MAX_HOPS_LIMIT, pingHeader } from "../shared/guests.ts";
 import { ADMIN_WAKES, adminHeader } from "../shared/admin.ts";
 import { starterHeader } from "../shared/subthreads.ts";
@@ -39,19 +40,27 @@ import { pollHeader } from "../shared/polls.ts";
 import { hookHeader } from "../shared/hooks.ts";
 import type { Hook } from "../shared/types.ts";
 import { keepsDocs, unwatched } from "../shared/routines.ts";
-import { changeRefusal, fingerprint, hubsRefusal, isKey, okRefusal, pinOf, SESSION_HOURS, signatureRefusal, vouchRefusal } from "./signatures.ts";
+import { alsoOf, changeRefusal, fingerprint, hubsRefusal, isKey, okRefusal, pinOf, SESSION_HOURS, signatureRefusal, vouchRefusal } from "./signatures.ts";
 import type { HubList, WrotePrompt } from "../shared/signed.ts";
-import type { Passkey } from "./signatures.ts";
+import type { Passkey, Pinned } from "./signatures.ts";
+import type { From as PageFrom } from "./page-keys.ts";
 import type { AuditLine } from "../shared/ops.ts";
 import type { HistoryPick } from "../shared/history.ts";
+import type { PeerRow } from "../shared/storage/peers.ts";
 import { secretFileRefusal } from "./redact.ts";
 
-// Another page of its person's whose signatures it takes, on what comes from that page's machine (keys.vouch): the
-// page, the site its passkeys are for, their public halves, the machine whose page it is, when it was vouched for,
-// and when that page last changed its keys here (`keys_at`: a passkey taken off or added there).
+// Another page of its person's whose signatures it takes, on what comes from that page's machine (takeSite, keys.vouch).
+// `machine`: that machine's id on the relay, which says whose page it is. The relay signs it, so no machine can say
+// another's, and one taken off the account comes back with a new one, once its person says yes to it on the relay's
+// page. Its address says nothing (each page not given one is at its own computer's localhost), nor does its `name`.
+// Then the page's address, the site its passkeys are for, its other addresses as that page says them (`also`: an
+// agentbook from before 0.8.3 says none, and is asked again as this machine next connects), its passkeys' public halves,
+// when it was taken, and when that page last changed its keys here (`keys_at`: a passkey taken off or added there).
 export interface Site {
+  machine?: string;
   origin: string;
   rp_id: string;
+  also?: PageAt[];
   keys: Passkey[];
   name?: string;
   at: string;
@@ -75,15 +84,21 @@ const originOf = (u) => {
     return null;
   }
 };
-// The page a command came from, as this machine took it (keys.vouch): `from` is that page's address, or { url, peer }
-// with the name this machine links its machine by, for a link made on another address than its page's own.
-type From = string | { url?: string | null; peer?: string | null } | null;
-const siteFrom = (sites: Site[], from: From): Site | null => {
-  const { url = null, peer = null } = typeof from === "string" ? { url: from } : from || {};
-  return sites.find((x) => x.origin === originOf(url)) || (peer ? sites.find((x) => x.name === peer) : null) || null;
+// The page a command came from, as this machine took it: `from` is its machine's id on the relay, the name this machine
+// links it by (`peer`), and its page's address. The last two only find a page kept from before those said their machine.
+type From = Partial<PageFrom>;
+const siteFrom = (sites: Site[], { machine, peer, url }: From): Site | null => {
+  const old = machine ? sites.filter((x) => !x.machine) : sites;
+  return (machine && sites.find((x) => x.machine === machine)) || (peer && old.find((x) => x.name === peer)) || (!isLocalhost(url) && old.find((x) => x.origin === originOf(url))) || null;
 };
-const tookOf = (s: { took?: string[] }): string[] => (Array.isArray(s.took) ? s.took : []);
-const tookWith = (s: { took?: string[] }, ...page: (string | undefined)[]) => [...new Set([...tookOf(s), ...page.filter(Boolean)])];
+const listOf = <T>(x: T[] | undefined): T[] => (Array.isArray(x) ? x : []);
+// Whether it took that machine's page's passkeys before, whatever it keeps of them now.
+const tookBefore = (s: GateSettings, from: From): boolean =>
+  !!siteFrom(s.sites, from) || (!!from.machine && listOf(s.took_from).includes(from.machine)) || listOf(s.took).some((x) => x === from.peer || (x === originOf(from.url) && !isLocalhost(x)));
+// A page it took, or stops taking: not one to take unsigned again.
+const tookWith = (s: GateSettings, x: Pick<Site, "machine" | "origin" | "name">): Partial<GateSettings> =>
+  x.machine ? { took_from: [...new Set([...listOf(s.took_from), x.machine])] } : { took: [...new Set([...listOf(s.took), x.origin, ...(x.name ? [x.name] : [])])] };
+const pageOf = (x: Site): Pinned => ({ keys: x.keys, origin: x.origin, rpId: x.rp_id, also: alsoOf(x) });
 const isSite = (x) => !!x && typeof x.origin === "string" && typeof x.rp_id === "string" && typeof x.at === "string" && Array.isArray(x.keys) && x.keys.length > 0 && x.keys.every(isKey);
 // What gate.json says, with DEFAULTS for what it doesn't. `machine`: this machine's id in what's signed for it
 // (machineId). `keys_at`: when the last change of keys it took was made. What its person said at login or since:
@@ -105,9 +120,13 @@ export interface GateSettings {
   rp_id: string | null;
   sites: Site[];
   sites_at?: string;
-  // The pages whose passkeys it took (takeSite, vouch) or stopped taking (unvouch), by address: it takes one of these
-  // unsigned no more, until it's logged in again on the machine (retake) or the page's machine is unlinked.
+  // The machines whose page's passkeys it took (takeSite, vouch) or stopped taking (unvouch), by their ids on the relay:
+  // it takes one of these unsigned no more, until it's logged in again on the machine (retake).
+  took_from?: string[];
+  // The same by the page's address and its machine's name, from before those were ids, until `linked` has their ids.
   took?: string[];
+  // The pages of machines it isn't linked to now, as it kept them: nothing signed there is taken meanwhile (linked).
+  left?: Site[];
   signed: string[];
   session_hours: number;
   redact: boolean;
@@ -227,8 +246,10 @@ interface GateOpts {
   // Any thread here that's followed, the same; and whether an agent started one from another (shared/subthreads.ts).
   threadOf?: (post: string) => { label?: string | null; agent?: string | null } | null;
   startedBy?: (post: string, by: string) => boolean;
+  // The addresses of this machine's own page, when this process serves it.
+  ownPage?: () => string[];
 }
-export function createGate({ home, roots = () => [], readRoots = roots, postOf = async () => null, report = () => {}, notify = () => {}, log = () => {}, hosted = () => false, hookOf = () => null, hookTaken = () => {}, adminOf = () => null, threadOf = adminOf, startedBy = () => false }: GateOpts) {
+export function createGate({ home, roots = () => [], readRoots = roots, postOf = async () => null, report = () => {}, notify = () => {}, log = () => {}, hosted = () => false, hookOf = () => null, hookTaken = () => {}, adminOf = () => null, threadOf = adminOf, startedBy = () => false, ownPage = () => [] }: GateOpts) {
   const dir = path.join(home, "cli");
   const file = path.join(dir, "gate.json");
   const auditFile = path.join(dir, "audit.jsonl");
@@ -251,6 +272,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     const s: GateSettings = { ...DEFAULTS, ...saved, commands: { ...DEFAULTS.commands, ...(saved.commands || {}) } };
     for (const k of ["folders", "never", "ask_here", "keys", "sites"]) if (!Array.isArray(s[k])) s[k] = [];
     s.sites = s.sites.filter(isSite);
+    s.left = listOf(s.left).filter(isSite);
     if (!Array.isArray(s.signed)) s.signed = SIGNED_KINDS;
     // A side thread tells an agent something as its owner, as a message does: a list saved before it signs it alike.
     if (s.signed.includes("post.deliver") && !s.signed.includes("post.side")) s.signed = [...s.signed, "post.side"];
@@ -505,8 +527,8 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
   // Why a routine's run (or the notice that its owner answered about it) doesn't hold with the OK it carries, or
   // null. A run that holds is what the OK covers: an agent's gets its words about the run from here, made of what
   // was signed, rather than from the server; a notice says what the OK says.
-  function routineRefusal(c, pinned: { keys: Passkey[]; origin: string; rpId: string } | null) {
-    if (!pinned) return "it came from another machine of yours whose page this machine takes nothing signed on: OK that page on this machine's own (Sign once, in Machines)";
+  function routineRefusal(c, pinned: Pinned | null) {
+    if (!pinned) return "this machine takes nothing signed on the page that sent the run: open that page's machine in Machines here and press Sign";
     const a = c.args;
     const e = a.ok?.envelope || {};
     if (c.kind === "post.notify") {
@@ -523,8 +545,8 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
   // Why a run of a routine its agent wrote for itself (`wrote`, in place of an OK) isn't one, or null: it's a prompt this
   // machine has on record, to the agent that wrote it or into the thread it wrote it in, and it's held to that as a run
   // with an OK is held to what the OK names.
-  function wroteRefusal(c, pinned: { keys: Passkey[]; origin: string; rpId: string } | null) {
-    if (!pinned) return "it came from another machine of yours whose page this machine takes nothing signed on: OK that page on this machine's own (Sign once, in Machines)";
+  function wroteRefusal(c, pinned: Pinned | null) {
+    if (!pinned) return "this machine takes nothing signed on the page that sent the run: open that page's machine in Machines here and press Sign";
     const a = c.args;
     const rid = String(a.routine?.id || "");
     if (!/^[A-Za-z0-9_][\w.-]*$/.test(rid)) return "it isn't a routine's run";
@@ -746,6 +768,13 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     }
   };
 
+  // What its owner's passkeys signed is taken at each address of the page they were made on, when that's this machine's
+  // own: at its localhost, and at the one it has for their phone.
+  const alsoHere = (s: GateSettings): PageAt[] => {
+    const at = ownPage();
+    return at.includes(s.origin) ? at.filter((o) => o !== s.origin).map(pageAt) : [];
+  };
+
   // A page's keys here, changed by `change`, as of `at`: { keys } left, the page gone with none.
   function siteKeys(from: From, change, at) {
     const s = settings();
@@ -756,7 +785,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     const keys_at = site.keys_at && Date.parse(site.keys_at) > Date.parse(at) ? site.keys_at : at;
     const sites = keys.length ? s.sites.map((x) => (x === site ? { ...x, keys, keys_at } : x)) : s.sites.filter((x) => x !== site);
     // A page left with none isn't taken again unsigned (takeSite), whether it was taken unsigned or by Sign once.
-    save(keys.length ? { sites } : { sites, took: tookWith(s, site.origin, site.name) });
+    save(keys.length ? { sites } : { sites, ...tookWith(s, site) });
     log(keys.length ? `gate: takes ${keys.length} key${keys.length === 1 ? "" : "s"} signed on ${site.origin} now` : `gate: takes nothing signed on ${site.origin} now: its last key there was taken off`);
     return { keys: keys.length };
   }
@@ -770,7 +799,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
   // another machine is, whatever this machine's own server is; `from`: that machine's page (siteFrom).
   // `firstKeys`: your passkeys on a linked page, as that page said them just now, for a list of hubs signed there to
   // reach a machine that keeps no list yet (one new since there were hubs): never kept, and never for anything else.
-  async function check(c, { owner = null, elsewhere = false, from = null, firstKeys = [] }: { owner?: string | null; elsewhere?: boolean; from?: From; firstKeys?: { keys: Passkey[]; origin: string; rpId: string }[] } = {}) {
+  async function check(c, { owner = null, elsewhere = false, from = null, firstKeys = [] }: { owner?: string | null; elsewhere?: boolean; from?: From | null; firstKeys?: Pinned[] } = {}) {
     const away = elsewhere || hosted();
     const refuse = (why, status = 403) => {
       const r = typeof why === "string" ? { error: why, status } : why;
@@ -782,16 +811,18 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     const s = settings();
     // Signed by its owner's passkey, once this machine keeps their keys: checked as it
     // came, before anything here trims it.
-    const pinned = { keys: s.keys, origin: s.origin, rpId: s.rp_id };
-    // From another machine of its person's: signed on that machine's page, with the keys this machine took for that
-    // page as they linked (keys.vouch), or on this machine's own.
-    const site = elsewhere ? s.sites.find((x) => x.keys.some((k) => k.id === c.sig?.key)) : null;
-    const signedOn = site ? { keys: site.keys, origin: site.origin, rpId: site.rp_id } : pinned;
-    // The page it came from, as this machine took it (keys.vouch), when it came from another machine of yours.
+    const pinned: Pinned = { keys: s.keys, origin: s.origin, rpId: s.rp_id, also: alsoHere(s) };
+    // The page it came from, as this machine took it (takeSite), when it came from another machine of yours.
     const fromSite = elsewhere && from ? siteFrom(s.sites, from) : null;
+    // From another machine of its person's: signed on that machine's page, with the keys this machine took for that
+    // page as they linked, or on another page it takes, or this machine's own. That machine's first, as any page can
+    // say a passkey of its own has the id of one on another.
+    const signs = (x: Site | null) => !!x?.keys.some((k) => k.id === c.sig?.key);
+    const site = !elsewhere ? null : signs(fromSite) ? fromSite : s.sites.find(signs);
+    const signedOn = site ? pageOf(site) : pinned;
     // A routine's OK is signed on the page its routine is on: from another machine of yours, that machine's page, by
     // the keys this machine took for it; none when it took nothing from there.
-    const okOn = !elsewhere ? pinned : fromSite ? { keys: fromSite.keys, origin: fromSite.origin, rpId: fromSite.rp_id } : null;
+    const okOn = !elsewhere ? pinned : fromSite ? pageOf(fromSite) : null;
     const who = s.owner || owner;
     // Its files are named after its id.
     if (c.kind === "page_routine.run" && !/^[A-Za-z0-9_][\w.-]*$/.test(c.args.rid)) return refuse("that isn't a routine's id", 400);
@@ -848,13 +879,13 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (c.kind === "keys.change") {
       const target = c.args.change?.envelope?.machine;
       if (target !== undefined && target !== machineId()) return refuse("this passkey change is for another machine");
-      const why = fromSite ? changeRefusal(c.args.change, { keys: fromSite.keys, origin: fromSite.origin, rpId: fromSite.rp_id, since: fromSite.keys_at || null }) : s.keys.length ? changeRefusal(c.args.change, { ...pinned, since: s.keys_at || null }) : "this machine keeps no keys to change yet";
+      const why = fromSite ? changeRefusal(c.args.change, { ...pageOf(fromSite), since: fromSite.keys_at || null }) : s.keys.length ? changeRefusal(c.args.change, { ...pinned, since: s.keys_at || null }) : "this machine keeps no keys to change yet";
       if (why) return refuse(why);
     }
     // Your hubs, signed once for every machine of yours: by a key this machine keeps, for its own page or another page
     // of yours, whichever page hands it on; or, on a machine whose server is itself that keeps no keys, as its page says.
     if (c.kind === "mesh.hubs") {
-      const on = [...(s.keys.length ? [pinned] : []), ...s.sites.map((x) => ({ keys: x.keys, origin: x.origin, rpId: x.rp_id })), ...(s.hubs ? [] : firstKeys)];
+      const on = [...(s.keys.length ? [pinned] : []), ...s.sites.map(pageOf), ...(s.hubs ? [] : firstKeys)];
       const why = hubsRefusal(c.args.list, { on, since: s.hubs?.at || null, unsigned: !away && !s.keys.length });
       if (why) return refuse(why);
     }
@@ -990,8 +1021,9 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
         redact: s.redact !== false,
         waiting: asking.size,
         // `sessions`: the longest a browser's key its passkey signed may sign for it, in hours (0: the passkey, every time).
-        // `sites`: the other pages of its person's whose signatures it takes (keys.vouch), each with its keys.
-        signed: s.keys.length || s.sites.length ? { machine: machineId(), origin: s.origin, rp_id: s.rp_id, kinds: s.signed, keys: s.keys.map((k) => ({ name: k.name || null, fingerprint: fingerprint(k.spki) })), sessions: s.session_hours, sites: s.sites.map((x) => ({ origin: x.origin, name: x.name || null, keys: x.keys.map((k) => ({ name: k.name || null, fingerprint: fingerprint(k.spki) })) })) } : null,
+        // `sites`: the other pages of its person's whose signatures it takes, each with its machine's id on the relay,
+        // its addresses and its keys.
+        signed: s.keys.length || s.sites.length ? { machine: machineId(), origin: s.origin, also: alsoHere(s).map((a) => a.origin), rp_id: s.rp_id, kinds: s.signed, keys: s.keys.map((k) => ({ name: k.name || null, fingerprint: fingerprint(k.spki) })), sessions: s.session_hours, sites: s.sites.map((x) => ({ machine: x.machine || null, origin: x.origin, also: alsoOf(x).map((a) => a.origin), name: x.name || null, keys: x.keys.map((k) => ({ name: k.name || null, fingerprint: fingerprint(k.spki) })) })) } : null,
         machine: machineId(),
         // Whether its server is on this machine: then it takes commands unsigned while it keeps no keys.
         server_here: !hosted(),
@@ -1015,7 +1047,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     // as agentbook-cli keys shows and exports them.
     keys() {
       const s = settings();
-      return { v: 1, machine: machineId(), origin: s.origin, rp_id: s.rp_id, keys: s.keys.map((k) => ({ ...k, fingerprint: fingerprint(k.spki) })), sites: s.sites.map((x) => ({ origin: x.origin, name: x.name || null, at: x.at, keys: x.keys.map((k) => ({ name: k.name || null, fingerprint: fingerprint(k.spki) })) })) };
+      return { v: 1, machine: machineId(), origin: s.origin, also: alsoHere(s).map((a) => a.origin), rp_id: s.rp_id, keys: s.keys.map((k) => ({ ...k, fingerprint: fingerprint(k.spki) })), sites: s.sites.map((x) => ({ machine: x.machine || null, origin: x.origin, also: alsoOf(x).map((a) => a.origin), name: x.name || null, at: x.at, keys: x.keys.map((k) => ({ name: k.name || null, fingerprint: fingerprint(k.spki) })) })) };
     },
     // Keep more keys: from another machine (agentbook-cli keys export | import), or as a login pinned them. The page
     // and site come with the first; keys signed on another page aren't taken alongside them.
@@ -1092,18 +1124,21 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       return { keys: keys.length };
     },
     // Another page of its person's whose signatures it takes now (keys.vouch, as its gate checked it), in place of what
-    // it took for that page before, at whichever address that was; or one it stops taking (`drop`: its address).
+    // it took for that machine's page before.
     vouch(v) {
       const e = v.envelope;
-      const site = pinOf(e.site);
+      const { origin, rp_id, also, keys: said } = pinOf(e.site);
       const s = settings();
+      const machine = typeof e.site.machine === "string" && e.site.machine ? e.site.machine.slice(0, 120) : undefined;
       const name = typeof e.name === "string" ? e.name.slice(0, 80) : undefined;
-      const keys = site.keys.map((k) => ({ ...k, added: new Date().toISOString() }));
-      save({ sites: [...s.sites.filter((x) => x.origin !== site.origin && !(name && x.name === name)), { origin: site.origin, rp_id: site.rp_id, keys, ...(name ? { name } : {}), at: e.at, keys_at: e.at }], sites_at: e.at, took: tookWith(s, site.origin) });
-      log(`gate: takes what's signed on ${site.origin} (${keys.length} key${keys.length === 1 ? "" : "s"})`);
+      const keys = said.map((k) => ({ ...k, added: new Date().toISOString() }));
+      const site: Site = { ...(machine ? { machine } : {}), origin, rp_id, also, keys, ...(name ? { name } : {}), at: e.at, keys_at: e.at };
+      const was = siteFrom(s.sites, { machine, peer: name, url: origin });
+      save({ sites: [...s.sites.filter((x) => x !== was), site], sites_at: e.at, left: s.left.filter((x) => x.machine !== machine), ...tookWith(s, site) });
+      log(`gate: takes what's signed on ${name ? `${name}'s page, ` : ""}${origin} (${keys.length} key${keys.length === 1 ? "" : "s"})`);
       return { sites: settings().sites.length };
     },
-    // What another page of its person's said of its own keys here (`from`: its address), as its gate checked it: some
+    // What another page of its person's said of its own keys here (`from`: its machine), as its gate checked it: some
     // taken off there (forget), or a change signed by one it takes for that page (changeSite). A page left with none
     // goes: what's signed there is refused until you Sign once again. Either is dated, so a change from before it
     // can't be sent again to put a key back.
@@ -1116,48 +1151,70 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       return siteKeys(from, (keys) => [...keys.filter((k) => !e.remove.includes(k.id) && !add.some((a) => a.id === k.id)), ...add], e.at);
     },
     // A page of its person's, with no Sign once (page-keys.ts): your passkeys there, as that page said them over the
-    // connection its certificate proved yours, taken while this machine keeps none of that page's. After that, a change
-    // of them comes signed by one it keeps (changeSite). Each page once: one whose keys were all taken off since (a
-    // lost phone takes them off unsigned), or that it was told to stop taking, is taken again only once its person logs
-    // this machine in again, on it (retake), or Signs once for it, so a sign-in stolen there can't swap in a passkey.
-    // A page that moved (its person gave it an address for their phone) is taken at the new address in place of the old
-    // one, with the passkeys kept from there and no other: nothing signed says it moved, so whoever took that machine over
-    // could say so. One left with none is known by its machine's name too, so moving doesn't make it new.
-    takeSite(from: From, page: { origin: string; rp_id: string; keys: unknown[] }): { keys: number } | { error: string } | null {
-      const s = settings();
-      if (originOf(page.origin) !== page.origin || s.sites.some((x) => x.origin === page.origin)) return null;
+    // connection its certificate proved yours, taken the first time that machine says them. After that, a change of them
+    // comes signed by one it keeps (changeSite), and a page heard from again (at another address, or linked again after
+    // it was set aside: linked) is taken with the ones it kept and still has, and no other: a passkey added there since
+    // is nobody's word but that machine's, and whoever took it over could say one. So one whose keys were all taken off
+    // (a lost phone takes them off unsigned), or that it was told to stop taking, is taken again only once its person
+    // logs this machine in again, on it (retake), or Signs once for it.
+    takeSite(from: From, page: { origin: string; rp_id: string; also?: unknown; keys: unknown[] }): { keys: number } | { error: string } | null {
+      const { machine, peer } = from;
       const said = page.keys.filter(isKey);
-      if (!said.length) return null;
-      const was = siteFrom(s.sites, from);
-      // Back at its own machine's address, where nothing is signed for this one: kept as it was, until it's at one again.
-      if (was && !page.origin.startsWith("https:")) return null;
+      if (!machine || originOf(page.origin) !== page.origin || !said.length) return null;
+      const s = settings();
       const at = new Date().toISOString();
-      const name = typeof from === "object" && from?.peer ? from.peer.slice(0, 80) : undefined;
-      let keys: Passkey[] = [];
-      if (was) keys = was.keys.filter((x) => said.some((k) => k.id === x.id && k.spki === x.spki));
-      else if (!tookOf(s).some((x) => x === page.origin || x === name)) keys = said.map(({ id, alg, spki, name }) => ({ id, alg, spki, ...(typeof name === "string" ? { name: name.slice(0, 80) } : {}), added: at }));
+      const kept = siteFrom(s.sites, from) || s.left.find((x) => x.machine === machine) || null;
+      const keys: Passkey[] = kept || tookBefore(s, from)
+        ? listOf(kept?.keys).filter((x) => said.some((k) => k.id === x.id && k.spki === x.spki))
+        : said.map(({ id, alg, spki, name }) => ({ id, alg, spki, ...(typeof name === "string" ? { name: name.slice(0, 80) } : {}), added: at }));
       if (!keys.length) return { error: "This machine took your passkeys on that page before, and keeps none of them now." };
-      const site = { origin: page.origin, rp_id: page.rp_id, keys, ...(name ? { name } : {}), at, keys_at: was?.keys_at || at };
-      save({ sites: [...s.sites.filter((x) => x !== was), site], took: tookWith(s, page.origin) });
-      log(`gate: takes what's signed on ${page.origin} (${keys.length} key${keys.length === 1 ? "" : "s"}), a page of this machine's person's`);
+      const site: Site = { machine, origin: page.origin, rp_id: page.rp_id, ...(Array.isArray(page.also) ? { also: alsoOf(page) } : {}), keys, ...(peer ? { name: peer.slice(0, 80) } : {}), at, keys_at: kept?.keys_at || at };
+      if (kept && s.sites.includes(kept) && canonical({ ...kept, at }) === canonical(site)) return { keys: keys.length };
+      save({ sites: [...s.sites.filter((x) => x !== kept), site], left: s.left.filter((x) => x.machine !== machine), ...tookWith(s, site) });
+      log(`gate: takes what's signed on ${peer ? `${peer}'s page, ` : ""}${page.origin} (${keys.length} key${keys.length === 1 ? "" : "s"}), a page of this machine's person's`);
       return { keys: keys.length };
     },
+    // Whether it took that machine's page's passkeys before (takeSite, vouch), whatever it keeps of them now.
+    tookBefore: (from: From): boolean => tookBefore(settings(), from),
     // Logged in again on the machine (agentbook login): it takes each page's passkeys unsigned once more.
     retake() {
-      if (settings().took?.length) save({ took: [] });
-    },
-    // The page a linked machine of its person's is at, as this machine took it (keys.vouch), or null.
-    siteOf: (from: From) => siteFrom(settings().sites, from),
-    // A page it stops taking, as you said on its page (keys.vouch drop): not taken again unsigned. `unlinked`: that
-    // page's machine left your account, so one linked again in its place (logged in again, on it) is taken as new.
-    unvouch(origin, { unlinked = false } = {}) {
       const s = settings();
-      const name = s.sites.find((x) => x.origin === origin)?.name;
-      const sites = s.sites.filter((x) => x.origin !== origin);
-      const took = unlinked ? tookOf(s).filter((x) => x !== origin && x !== name) : tookWith(s, origin, name);
-      if (sites.length !== s.sites.length || String(took) !== String(s.took || [])) save({ sites, took });
-      if (sites.length !== s.sites.length) log(`gate: takes nothing signed on ${origin} now`);
-      return { sites: sites.length };
+      if (s.took_from?.length || s.took?.length || s.left.length) save({ took_from: [], took: undefined, left: [] });
+    },
+    // The page a linked machine of its person's is at, as this machine took it, or null.
+    siteOf: (from: From) => siteFrom(settings().sites, from),
+    // The machines of its person's it's linked to now (PeerTables), all of them. It takes nothing signed on the page of
+    // one that isn't among them any more, and sets that page aside with the keys it kept: leaving is that machine's word
+    // too, so one that comes back is the page it was (takeSite), and only one new to the account, with an id of its own,
+    // is taken as new. A page kept from before those said their machine gets its id here. -> how many it set aside.
+    linked(rows: Pick<PeerRow, "machine" | "name" | "site">[]): number {
+      const s = settings();
+      const rowOf = (x: Site) => (x.machine ? rows.find((r) => r.machine === x.machine) : rows.find((r) => r.name === x.name) || rows.find((r) => !isLocalhost(r.site) && r.site === x.origin));
+      const gone = s.sites.filter((x) => !rowOf(x));
+      const sites = s.sites
+        .flatMap((x) => {
+          const r = rowOf(x);
+          return !r ? [] : r.machine === (x.machine ?? null) && r.name === x.name ? [x] : [{ ...x, ...(r.machine ? { machine: r.machine } : {}), name: r.name }];
+        })
+        .filter((x, i, all) => !x.machine || all.findIndex((y) => y.machine === x.machine) === i);
+      if (!gone.length && !s.took && sites.length === s.sites.length && sites.every((x, i) => x === s.sites[i])) return 0;
+      const before = rows.filter((r) => r.machine && listOf(s.took).some((t) => t === r.name || (t === r.site && !isLocalhost(t))));
+      const ids = [...sites, ...before, ...gone].map((x) => x.machine).filter(Boolean);
+      const aside = gone.filter((x) => x.machine);
+      save({ sites, left: [...s.left.filter((x) => !aside.some((g) => g.machine === x.machine)), ...aside], took_from: [...new Set([...listOf(s.took_from), ...ids])], took: undefined });
+      for (const x of gone) log(`gate: takes nothing signed on ${x.name ? `${x.name}'s page, ` : ""}${x.origin} now: this machine isn't linked to it`);
+      return gone.length;
+    },
+    // A page it stops taking, as you said on this machine's own (keys.vouch drop), by its machine's id or its address:
+    // not taken again unsigned.
+    unvouch(which: string) {
+      const s = settings();
+      const gone = s.sites.filter((x) => x.machine === which || x.origin === which);
+      if (gone.length) {
+        save({ sites: s.sites.filter((x) => !gone.includes(x)), ...gone.reduce((t, x) => ({ ...t, ...tookWith({ ...s, ...t }, x) }), {}) });
+        log(`gate: takes nothing signed on ${which} now`);
+      }
+      return { sites: s.sites.length - gone.length };
     },
     audits(n = 50) {
       try {

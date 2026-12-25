@@ -39,6 +39,7 @@ node test/sleep.ts    # background sessions sleeping when idle or too many run, 
 node test/wsl.ts      # in Linux on Windows: Windows' folders on PATH aren't looked in for an agent, and Windows is asked to keep Linux running, with a stand-in for wsl.exe
 node test/page-address.ts # the page's address for a phone: opened, used when made by hand, turned off, with a stand-in for tailscale; phone-address-ui.ts (Add phone, in a real browser)
 node test/page-moves.ts # a page that gets such an address: your other machines take what's signed there, and nothing swapped in
+node test/two-macs.ts # two computers, each with its page at its own localhost: what you sign on either reaches the other's threads, in a real browser on each
 node test/changes.ts  # what a session changed: diffs, edits rebuilt from the file on disk, commands, commits, subagents
 node test/said.ts     # a comment on diff lines, and marks on a picture, as a message: what the agent reads, read back
 node test/hub.ts      # a server and a laptop's CLI: threads, messages that wait, the gate's log

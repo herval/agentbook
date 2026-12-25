@@ -19,14 +19,15 @@
 //   5. Each keeps the other (PeerTables), by its key, and each daemon sends its threads to the other over iroh
 //      (plugin/cli/main.ts). No token: each page takes a call as the machine whose key its connection proved.
 //
-// What can run something goes from one page to another machine only signed with your passkey on that page, which the
-// machine takes once you OK'd that page on its own (`vouch`): one Face ID on each page, for the other. The page asks
-// the other page for your passkeys there (`site`), and has your passkey here sign "also take what's signed on that
-// page, with these keys" for its own machine (keys.vouch), which checks it as a change of keys.
+// What can run something goes from one page to another machine only signed with your passkey on that page. The machine
+// asks that page for your passkeys there (`site`) as they first link, and takes what those sign from then on
+// (plugin/cli/page-keys.ts). One that has none of them left takes them again once you say so on its own page: that asks
+// the other page for them, and has your passkey here sign "also take what's signed on that page, with these keys" for
+// its own machine (keys.vouch), which checks it as a change of keys.
 //
 // A machine with no page of its own (only `agentbook login` ran there, never `agentbook webui`) links the same way, from
 // its daemon (plugin/cli/mesh.ts): its hello says no page (`url` null), so no page sends it threads, and it takes what
-// you sign on any page of yours without Sign once, as that page's certificate says it's yours.
+// you sign on any page of yours the same way.
 //
 // A machine with no iroh (not installed: npm install) links to none of your others, and Machines says why.
 //
@@ -43,6 +44,7 @@ import type { PeerRow } from "../plugin/shared/storage/peers.ts";
 import { machineName } from "../plugin/shared/ids.ts";
 import { machineLogin, relayCall } from "../plugin/shared/machine-login.ts";
 import { createAccountList, hello, HUBS_PATH, LINK_PATH, pageAddress, SITE_PATH, UNLINK_PATH, type Failed } from "../plugin/shared/mesh-link.ts";
+import type { PageAt } from "../plugin/shared/hosts.ts";
 import type { HubList } from "../plugin/shared/signed.ts";
 import { irohWhy, startIroh, type IrohInit, type IrohNode } from "../plugin/shared/iroh.ts";
 import type { MachineLogin, RelayMachine } from "../plugin/shared/machine-login.ts";
@@ -70,11 +72,9 @@ export interface Linked {
   // The newest list of your hubs it keeps, signed (design/hubs-and-spokes.md).
   hubs?: HubList | null;
 }
-// Where your passkeys sign on a page, and their public halves, as that page says.
-export interface Site {
-  machine: string | null;
-  origin: string;
-  rp_id: string;
+// Where your passkeys sign on a page (the address it goes by, and its others), and their public halves, as that page says.
+export interface Site extends PageAt {
+  also: PageAt[];
   keys: { id: string; alg: number; spki: string; name?: string }[];
 }
 // One of your account's machines this page isn't linked with yet, and why, for Machines.
@@ -108,8 +108,8 @@ interface MeshDeps {
   storage: Storage;
   accounts: Pick<Accounts, "requestDevice" | "approveDevice" | "pollDevice" | "passkeys" | "deviceFor">;
   adopt(id: string, old: string, as: { name: string; user_id: string }): void;
-  // This page's address as browsers open it, now (AGENTBOOK_SERVER_URL, or the one for its person's phone).
-  publicUrl: () => string;
+  // This page's addresses as browsers open it, now, the one it goes by first (pageAts in config.ts).
+  ats: () => PageAt[];
   // The account's folder, with this machine's login (machine.json), and the account this page is.
   home: string;
   account: { account: string; person: string; relay: string } | null;
@@ -124,7 +124,7 @@ interface MeshDeps {
   log(line: string): void;
 }
 
-export function createMesh({ storage, accounts, adopt, publicUrl, home, account, adopted, dropped, hubs = null, log }: MeshDeps) {
+export function createMesh({ storage, accounts, adopt, ats, home, account, adopted, dropped, hubs = null, log }: MeshDeps) {
   let machine: string | null = null; // this machine's name, as its daemon says it (setMachine)
   const peers = () => storage.use(PeerTables);
   const people = () => storage.use(AccountTables);
@@ -134,8 +134,8 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
   const acct = saved && saved.account === account?.account ? createAccountList({ home, login: saved, log, unlinked: unlinkedHere }) : null;
   const off = () => acct?.off() ?? null;
   // This page's address as browsers open it (its own machine's, for one only it opens), for your other machines'
-  // Machines and Sign once: your passkeys sign for it.
-  const ownSite = () => pageAddress(publicUrl());
+  // Machines and your passkeys here.
+  const ownSite = () => ats()[0].origin;
   // Why one of the account's machines isn't linked yet, by its id, as linking to it last went.
   const why = new Map<string, string>();
   const linking = new Map<string, Promise<void>>();
@@ -494,17 +494,19 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
   }
 
   // On the machine linked to: the page your passkeys sign on here, and their public halves, for a machine linked to
-  // this one to have its own take what you sign here (GET /api/cli/mesh/site, over iroh).
-  function site(D: Device, uid: string): Site | Failed {
+  // this one to have its own take what you sign here (GET /api/cli/mesh/site, over iroh). `machine`: this one's name,
+  // which an agentbook from before 0.8.3 takes from here (siteOf).
+  function site(D: Device, uid: string): (Site & { machine: string | null }) | Failed {
     if (!peers().get(D.name)) return { error: "Only a machine linked to this one asks for its passkeys.", status: 403 };
-    const url = new URL(publicUrl());
+    const [at, ...also] = ats();
     const keys = accounts.passkeys(uid).map(({ id, alg, spki, name }) => ({ id, alg, spki, ...(name ? { name } : {}) }));
-    return { machine, origin: url.origin, rp_id: url.hostname, keys };
+    return { machine, ...at, also, keys };
   }
 
   // On the page of the machine that's to take another page's signatures: what to have it take for the linked machine
-  // `name`, as that machine's page says, or why not.
-  async function siteOf(name: string): Promise<Site | Failed> {
+  // `name`, as that machine's page says, or why not. Which machine that is (`machine`, its id on the relay, and its
+  // name) is this one's own word of it, never that page's.
+  async function siteOf(name: string): Promise<(Site & { machine: string | null; name: string }) | Failed> {
     const row = peers().get(machineName(name));
     if (!row) return { error: `${name} isn't linked to this machine.`, status: 404 };
     if (!row.site) return { error: `${row.name} has no page: it takes what you sign on this one by itself.`, status: 409 };
@@ -519,7 +521,7 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     if (!r.ok) return { error: `${name}'s page answered: ${got.error || r.status}`, status: 502 };
     if (typeof got.origin !== "string" || typeof got.rp_id !== "string" || !Array.isArray(got.keys)) return { error: `${name}'s page didn't answer as an agentbook page does.`, status: 502 };
     if (!got.keys.length) return { error: `You have no passkey on ${name}'s page yet: make one there (${row.site ? `${row.site}, ` : ""}on your profile), then sign here again.`, status: 409 };
-    return { machine: got.machine ?? null, origin: got.origin, rp_id: got.rp_id, keys: got.keys };
+    return { machine: row.machine, name: row.name, origin: got.origin, rp_id: got.rp_id, also: Array.isArray(got.also) ? got.also : [], keys: got.keys };
   }
 
   // Unlinking `name`: this machine stops sending it its threads and taking its commands (its row goes, and with it its
@@ -598,10 +600,10 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
       machine = machineName(name);
       void start();
     },
-    // The machines this one is linked to: where each one's page is as browsers open it (`site`, if anywhere), whether
-    // this machine sends to it over iroh (it's up here), and how that goes now (`path`: "direct", "relay", or null while
-    // they aren't connected).
-    list: () => peers().list().map(({ name, site, key, added }) => ({ name, site, iroh: !!(key && iroh), path: key && iroh ? iroh.path(key) : null, added })),
+    // The machines this one is linked to: each one's id on the relay (`machine`), where its page is as browsers open it
+    // (`site`, if anywhere), whether this machine sends to it over iroh (it's up here), and how that goes now (`path`:
+    // "direct", "relay", or null while they aren't connected).
+    list: () => peers().list().map(({ name, machine, site, key, added }) => ({ name, machine, site, iroh: !!(key && iroh), path: key && iroh ? iroh.path(key) : null, added })),
     // Why this machine isn't on iroh, when it should be, or null.
     irohWhy: () => (acct && !iroh ? irohWhy() : null),
   };

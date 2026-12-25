@@ -1,9 +1,9 @@
 // Your other machines, linked to this one (../mesh.ts): every machine on your account links to each other one whose
-// page it reaches, by its certificate. Then each machine takes what you sign on the other's page once you OK that page
-// on its own (Sign once, keys.vouch).
+// page it reaches, by its certificate. Then each machine takes what you sign on the other's page, by itself
+// (plugin/cli/page-keys.ts), or once you OK that page on its own (Sign, in Machines: keys.vouch).
 
 import { createMesh, type MeshStatus, type Unlinked } from "../mesh.ts";
-import { ACCOUNT, PUBLIC_URL } from "../config.ts";
+import { ACCOUNT, pageAts } from "../config.ts";
 import { HOME } from "../../plugin/shared/home.ts";
 import { machineName } from "../../plugin/shared/ids.ts";
 import { accounts, blobs, commit, log, relay, state, storage, store } from "../core/state.ts";
@@ -23,7 +23,7 @@ import { cloud, connectors, dashboards, mcp, search, secrets, vault } from "../c
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import { byName, deviceFor, ownerOf, viewerName } from "../core/refs.ts";
-import { keysOf, sayIfSpoke } from "../core/commands.ts";
+import { keysOf, sayIfSpoke, siteHere } from "../core/commands.ts";
 import type { Answer, Reply, SignedBody } from "../core/types.ts";
 import { deviceOf, logRefused } from "./cli.ts";
 import { groupCame } from "./groups.ts";
@@ -49,7 +49,7 @@ const mesh = createMesh({
   storage,
   accounts,
   adopt: (id, old, as) => relay.adopt(id, old, as),
-  publicUrl: () => PUBLIC_URL,
+  ats: pageAts,
   home: HOME,
   account: ACCOUNT,
   adopted: firstAccountMade,
@@ -88,8 +88,8 @@ export function linkedOf(req: Viewer, name: string): { url: string | null; takes
   const why = mesh.whyOf(name);
   const own = mesh.machine() ? deviceFor(req, mesh.machine()) : null;
   const D = deviceFor(req, name);
-  const sitesOf = (M) => (M && relay.infoOf(M)?.machine?.gate?.signed?.sites) || [];
-  return { url: p.site, takes: !!p.site && sitesOf(own).some((x) => x.origin === p.site), signs: sitesOf(D).some((x) => x.origin === new URL(PUBLIC_URL).origin), iroh: p.iroh, path: p.path, linked_at: mesh.linkedAt(name), ...(why ? { why } : {}) };
+  const sitesOf = (M: Device | null) => (M && relay.infoOf(M)?.machine?.gate?.signed?.sites) || [];
+  return { url: p.site, takes: !!p.site && sitesOf(own).some((x) => (x.machine ? x.machine === p.machine : x.origin === p.site)), signs: !!siteHere(sitesOf(D)), iroh: p.iroh, path: p.path, linked_at: mesh.linkedAt(name), ...(why ? { why } : {}) };
 }
 // Your account's machines this page isn't linked with yet, and why, for Machines.
 export const notLinked = (): Unlinked[] => mesh.others();
@@ -111,24 +111,27 @@ route("POST", "/api/mesh/retry", async (req, res) => {
   const s = await mesh.retry();
   ok(res, { status: s, not_linked: mesh.others() });
 });
-// Sign once: this machine takes what you sign on the page of `name`, a machine linked to it, from now on. Its gate
+// Sign, in Machines: this machine takes what you sign on the page of `name`, a machine linked to it, from now on. Its gate
 // takes that signed by a passkey of yours it keeps (428 with what to sign), or, from its own page, as it takes
 // anything from it while it keeps none and its server is itself.
 route("POST", "/api/mesh/:name/vouch", async (req, res, { params }) => {
   const own = mesh.machine() ? deviceFor(req, mesh.machine()) : null;
   if (!own) return fail(res, 409, "This page's own machine isn't connected to it as yours.");
-  if (!relay.online(own)) return fail(res, 409, `${own.name} is off: sign once it's back.`);
+  if (!relay.online(own)) return fail(res, 409, `${own.name} is offline.`);
   const site = await mesh.siteOf(params.name);
   if ("error" in site) return fail(res, site.status, site.error);
   const g = relay.infoOf(own)?.machine?.gate;
   const b = await readBody<SignedBody>(req).catch((): SignedBody => ({}));
-  let vouch;
+  const { name, ...page } = site;
+  const envelope = { v: 1, kind: "keys.vouch", machine: g?.signed?.machine ?? null, name, site: page, at: new Date().toISOString() };
+  let vouch: { envelope: unknown; sig?: unknown } = { envelope };
   if (g?.signed?.keys?.length) {
-    if (!b?.signed) return fail(res, 428, `${own.name} takes what's signed on ${site.machine || params.name}'s page once your passkey signs that here.`, { sign: { v: 1, kind: "keys.vouch", machine: g.signed.machine, name: site.machine || params.name, site: { origin: site.origin, rp_id: site.rp_id, keys: site.keys }, at: new Date().toISOString() }, keys: keysOf(req.user.id) });
+    if (!b?.signed) return fail(res, 428, `${own.name} takes what's signed on ${name}'s page once your passkey signs that here.`, { sign: envelope, keys: keysOf(req.user.id) });
     const e = b.signed.envelope;
-    if (e?.kind !== "keys.vouch" || (e.site as { origin?: string } | undefined)?.origin !== site.origin) return fail(res, 400, "That's signed for something else.");
+    const said = e?.site as Partial<typeof page> | undefined;
+    if (e?.kind !== "keys.vouch" || said?.origin !== page.origin || said?.machine !== page.machine) return fail(res, 400, "That's signed for something else.");
     vouch = { envelope: e, sig: b.signed.sig };
-  } else vouch = { envelope: { v: 1, kind: "keys.vouch", machine: g?.signed?.machine ?? null, name: site.machine || params.name, site: { origin: site.origin, rp_id: site.rp_id, keys: site.keys }, at: new Date().toISOString() } };
+  }
   const r = (await relay.command(own, "keys.vouch", { vouch }, { by: viewerName(req), wait: 20e3 })) as Answer;
   if (r?.error) return fail(res, r.status || 409, r.error);
   log(`mesh: ${own.name} takes what's signed on ${site.origin} (${site.keys.length} key${site.keys.length === 1 ? "" : "s"}), as @${viewerName(req)} said`);

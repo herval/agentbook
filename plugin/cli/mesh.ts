@@ -20,6 +20,7 @@ import { createAccountList, hello, HUBS_PATH, LINK_PATH, pageAddress, UNLINK_PAT
 import { isHubsEnvelope, type HubList } from "../shared/signed.ts";
 import { meshChanged, PeerTables } from "../shared/storage/peers.ts";
 import type { PeerRow } from "../shared/storage/peers.ts";
+import type { From } from "./page-keys.ts";
 
 // How often it renews its certificate (a week long), and hears of the account's machines, besides at start.
 const RENEW_MS = Number(process.env.AGENTBOOK_RENEW_MS || 24 * 3600e3);
@@ -38,7 +39,7 @@ interface Deps {
   owner: (username: string) => void;
   // Your hubs: the newest list this machine keeps, signed, to hand on; and one from another machine of yours (`from`),
   // for its gate to check. -> whether it took it (newer, and signed by your passkey).
-  hubs?: { newest(): HubList | null; take(list: HubList, from: { peer: string; url: string | null }): Promise<boolean> };
+  hubs?: { newest(): HubList | null; take(list: HubList, from: From): Promise<boolean> };
 }
 
 export function createCliMesh({ home, peers, machine, log, owner, hubs = null }: Deps) {
@@ -67,9 +68,9 @@ export function createCliMesh({ home, peers, machine, log, owner, hubs = null }:
   // What a hello waits for of taking the other's hubs: a moment, not its whole answer.
   const soon = <T>(p: Promise<T>) => Promise.race([p, new Promise<void>((r) => setTimeout(r, 5000).unref())]);
   // A list from another machine of yours (`from`: its row): taken if it's newer and signed, then handed to the rest.
-  async function hubsIn(list: unknown, from: { name: string; site: string | null }): Promise<boolean> {
+  async function hubsIn(list: unknown, from: Pick<PeerRow, "name" | "machine" | "site">): Promise<boolean> {
     if (!hubs || !isHubsEnvelope((list as HubList | null)?.envelope)) return false;
-    const took = await hubs.take(list as HubList, { peer: from.name, url: from.site }).catch(() => false);
+    const took = await hubs.take(list as HubList, { machine: from.machine, peer: from.name, url: from.site }).catch(() => false);
     if (!took) return false;
     for (const row of peers().list()) {
       if (row.name === from.name || !row.key || !iroh) continue;
@@ -152,7 +153,7 @@ export function createCliMesh({ home, peers, machine, log, owner, hubs = null }:
       throw Object.assign(new Error(`${m.name} has no page either: run agentbook webui on one of them.`), { final: true });
     }
     // Its hubs first, if they're newer: this machine sends to it as they say from its first send.
-    if (got.hubs) await soon(hubsIn(got.hubs, { name: peers().byMachine(m.id)?.name ?? machineName(cert.name), site }));
+    if (got.hubs) await soon(hubsIn(got.hubs, { name: peers().byMachine(m.id)?.name ?? machineName(cert.name), machine: m.id, site }));
     const kept = keep(cert, key, site);
     if ("error" in kept) throw Object.assign(new Error(kept.error), { final: true });
     ownerOf(got.person);
@@ -167,7 +168,7 @@ export function createCliMesh({ home, peers, machine, log, owner, hubs = null }:
     }
     const site = pageAddress(h.body.url);
     if (!site) return { error: "Neither machine has a page, so they have nothing to send each other: run agentbook webui on one of them.", status: 409 };
-    if (h.body.hubs) await soon(hubsIn(h.body.hubs, { name: peers().byMachine(h.cert.sub)?.name ?? machineName(h.cert.name), site }));
+    if (h.body.hubs) await soon(hubsIn(h.body.hubs, { name: peers().byMachine(h.cert.sub)?.name ?? machineName(h.cert.name), machine: h.cert.sub, site }));
     const kept = keep(h.cert, irohKey, site);
     if ("error" in kept) return kept;
     ownerOf(h.body.person);

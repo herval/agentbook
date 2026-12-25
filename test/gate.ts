@@ -502,7 +502,8 @@ try {
   // Vouching for the other machine's page, on this machine's own (keys.vouch): it takes what's signed there from then on.
   const there = { origin: "https://beta.example", rpId: "beta.example" };
   const betaKey = makePasskey(-7, "alice's phone on beta");
-  const vouchFor = (extra: Record<string, unknown> = {}) => ({ v: 1, kind: "keys.vouch", machine: meshed.machineId(), name: "beta", site: { origin: there.origin, rp_id: there.rpId, keys: [betaKey.record] }, at: new Date().toISOString(), ...extra });
+  const vouchFor = (extra: Record<string, unknown> = {}) => ({ v: 1, kind: "keys.vouch", machine: meshed.machineId(), name: "beta", site: { machine: "m-beta", origin: there.origin, rp_id: there.rpId, keys: [betaKey.record] }, at: new Date().toISOString(), ...extra });
+  const [fromBeta, fromGamma, fromDelta] = ["beta", "gamma", "delta"].map((peer) => ({ machine: `m-${peer}`, peer, url: `https://${peer}.example` }));
   check(/only this machine's own page/.test(await peerWhy("keys.vouch", { vouch: { envelope: vouchFor() } })), "another machine of yours can't vouch for a page itself");
   check(/https, or http at localhost/.test(await peerWhy("keys.vouch", { vouch: { envelope: vouchFor({ site: { origin: "http://10.0.0.2:4310", rp_id: "10.0.0.2", keys: [betaKey.record] } }) } }, false)), "nor can its own page vouch for one passkeys don't sign on");
   check(!(await peerWhy("keys.vouch", { vouch: { envelope: vouchFor() } }, false)), "a machine whose server is on it that keeps no keys takes its own page's word for another page");
@@ -524,7 +525,7 @@ try {
   // Once it keeps keys of its own, a vouch is signed by one of them, for this machine.
   meshed.importKeys({ keys: [passkey.record], origin: site.origin, rp_id: site.rpId });
   const signedVouch = (key: Passkey, extra: Record<string, unknown> = {}) => {
-    const e = vouchFor({ name: "gamma", site: { origin: "https://gamma.example", rp_id: "gamma.example", keys: [makePasskey(-7).record] }, ...extra });
+    const e = vouchFor({ name: "gamma", site: { machine: "m-gamma", origin: "https://gamma.example", rp_id: "gamma.example", keys: [makePasskey(-7).record] }, ...extra });
     return { envelope: e, sig: signPayload(key, e, site) };
   };
   check(/isn't signed/.test(await peerWhy("keys.vouch", { vouch: { envelope: vouchFor() } }, false)), "a machine that keeps keys takes no vouch its passkey didn't sign");
@@ -539,86 +540,201 @@ try {
   // The other page says what's become of its own keys here: one taken off there (forget, unsigned: it only takes
   // away), or one added, signed by one this machine takes for that page. Only that page, of its own keys.
   meshed.vouch({ envelope: vouchFor() });
-  const fromWhy = async (kind: string, args: Record<string, unknown>, from: string | { url: string; peer: string } | null, elsewhere = true) => (await meshed.check({ cid: `g${++n}`, kind, args, by: "alice", at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() }, { owner: "alice", elsewhere, from }))?.error || "";
+  const fromWhy = async (kind: string, args: Record<string, unknown>, from: typeof fromBeta | null, elsewhere = true) => (await meshed.check({ cid: `g${++n}`, kind, args, by: "alice", at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() }, { owner: "alice", elsewhere, from }))?.error || "";
   check(/only the page whose passkeys they are/.test(await fromWhy("keys.vouch", { forget: [betaKey.record.id] }, null, false)), "its own page can't take another page's keys off one by one (it drops the page)");
-  check(/takes nothing signed on the page it came from/.test(await fromWhy("keys.vouch", { forget: [betaKey.record.id] }, "https://delta.example")), "a page it took nothing from has no keys here to take off");
-  check(/only this machine's own page/.test(await fromWhy("keys.vouch", { forget: [betaKey.record.id], drop: there.origin }, there.origin)), "nor does a page drop itself, or another, along with it");
+  check(/takes nothing signed on the page it came from/.test(await fromWhy("keys.vouch", { forget: [betaKey.record.id] }, fromDelta)), "a page it took nothing from has no keys here to take off");
+  check(/only this machine's own page/.test(await fromWhy("keys.vouch", { forget: [betaKey.record.id], drop: there.origin }, fromBeta)), "nor does a page drop itself, or another, along with it");
   meshed.vouch(signedVouch(passkey, { at: new Date().toISOString() }));
-  check(!(await fromWhy("keys.vouch", { forget: [betaKey.record.id] }, "https://gamma.example")) && meshed.forget("https://gamma.example", [betaKey.record.id]).keys === 1 && !(await peerSigned("post.deliver", { post, text: "beta still" }, betaKey, there)), "another page taking beta's key off takes nothing off beta's");
+  check(!(await fromWhy("keys.vouch", { forget: [betaKey.record.id] }, fromGamma)) && meshed.forget(fromGamma, [betaKey.record.id]).keys === 1 && !(await peerSigned("post.deliver", { post, text: "beta still" }, betaKey, there)), "another page taking beta's key off takes nothing off beta's");
   const betaKey2 = makePasskey(-7, "alice's laptop on beta");
   const added = { v: 1, kind: "keys.change", add: [betaKey2.record], remove: [], at: new Date(Date.now() + 1000).toISOString() };
   const addedSigned = { envelope: added, sig: signPayload(betaKey, added, there) };
-  check(/doesn't keep/.test(await fromWhy("keys.change", { change: { envelope: added, sig: signPayload(passkey, added, there) } }, there.origin)), "a key added on beta's page, signed by a key beta's page doesn't have here, is refused");
-  check(/signed on https:\/\/agentbook\.example/.test(await fromWhy("keys.change", { change: { envelope: added, sig: signPayload(betaKey, added, site) } }, there.origin)), "and one signed on another page");
-  check(!(await fromWhy("keys.change", { change: addedSigned }, there.origin)), "one signed there by a key it takes for beta's page goes through");
-  meshed.changeSite(there.origin, addedSigned);
+  check(/doesn't keep/.test(await fromWhy("keys.change", { change: { envelope: added, sig: signPayload(passkey, added, there) } }, fromBeta)), "a key added on beta's page, signed by a key beta's page doesn't have here, is refused");
+  check(/signed on https:\/\/agentbook\.example/.test(await fromWhy("keys.change", { change: { envelope: added, sig: signPayload(betaKey, added, site) } }, fromBeta)), "and one signed on another page");
+  check(!(await fromWhy("keys.change", { change: addedSigned }, fromBeta)), "one signed there by a key it takes for beta's page goes through");
+  meshed.changeSite(fromBeta, addedSigned);
   check(!(await peerSigned("post.deliver", { post, text: "from beta's laptop" }, betaKey2, there)), "and then what that new key signs there steers it");
-  check(/older than the last change/.test(await fromWhy("keys.change", { change: addedSigned }, there.origin)), "the same change can't be sent again");
-  check(!(await fromWhy("keys.vouch", { forget: [betaKey.record.id] }, there.origin)), "beta's page takes a key of its own off, unsigned");
-  meshed.forget(there.origin, [betaKey.record.id]);
-  check(/older than the last change/.test(await fromWhy("keys.change", { change: addedSigned }, there.origin)), "a change dated a little ahead still can't be sent again after a key is taken off");
+  check(/older than the last change/.test(await fromWhy("keys.change", { change: addedSigned }, fromBeta)), "the same change can't be sent again");
+  check(!(await fromWhy("keys.vouch", { forget: [betaKey.record.id] }, fromBeta)), "beta's page takes a key of its own off, unsigned");
+  meshed.forget(fromBeta, [betaKey.record.id]);
+  check(/older than the last change/.test(await fromWhy("keys.change", { change: addedSigned }, fromBeta)), "a change dated a little ahead still can't be sent again after a key is taken off");
   check(/doesn't keep/.test(await peerSigned("post.deliver", { post, text: "lost phone" }, betaKey, there)) && !(await peerSigned("post.deliver", { post, text: "laptop" }, betaKey2, there)), "and what it signed is refused, while the key still there steers it");
-  check(/older than the last change/.test(await fromWhy("keys.change", { change: { envelope: { ...added, add: [betaKey.record], at: new Date(Date.now() - 1000).toISOString() }, sig: signPayload(betaKey2, { ...added, add: [betaKey.record], at: new Date(Date.now() - 1000).toISOString() }, there) } }, there.origin)), "a change dated before it can't put it back");
-  // Linked on another address than its page's (a tailnet IP, say): known by its machine's name.
-  const elsewhereNamed = { url: "http://100.64.0.2:4310", peer: "beta" };
-  check(/takes nothing signed on the page it came from/.test(await fromWhy("keys.vouch", { forget: [betaKey2.record.id] }, { url: elsewhereNamed.url, peer: "delta" })) && !(await fromWhy("keys.vouch", { forget: [betaKey2.record.id] }, elsewhereNamed)), "a page linked on another address than its own is known by its machine's name");
-  meshed.forget(elsewhereNamed, [betaKey2.record.id]);
+  check(/older than the last change/.test(await fromWhy("keys.change", { change: { envelope: { ...added, add: [betaKey.record], at: new Date(Date.now() - 1000).toISOString() }, sig: signPayload(betaKey2, { ...added, add: [betaKey.record], at: new Date(Date.now() - 1000).toISOString() }, there) } }, fromBeta)), "a change dated before it can't put it back");
+  // Whose page it is goes by the machine's id on the relay, not by a name or an address, which anyone can have.
+  const betaMoved = { machine: "m-beta", peer: "beta-2", url: "http://100.64.0.2:4310" };
+  check(/takes nothing signed on the page it came from/.test(await fromWhy("keys.vouch", { forget: [betaKey2.record.id] }, { ...fromBeta, machine: "m-delta" })) && !(await fromWhy("keys.vouch", { forget: [betaKey2.record.id] }, betaMoved)), "a page is known by its machine's id: not by beta's name and address on another, and still under another name and address");
+  meshed.forget(betaMoved, [betaKey2.record.id]);
   check(!meshed.summary().signed?.sites?.some((x) => x.origin === there.origin) && /doesn't keep/.test(await peerSigned("post.deliver", { post, text: "hi" }, betaKey2, there)), "with its last key taken off, beta's page goes: Sign once again to take it");
   meshed.vouch({ envelope: vouchFor() });
   const before = { ...added, at: new Date(Date.now() - 60e3).toISOString() };
-  check(/older than the last change/.test(await fromWhy("keys.change", { change: { envelope: before, sig: signPayload(betaKey, before, there) } }, there.origin)), "and a change from before that vouch can't add a key to it");
+  check(/older than the last change/.test(await fromWhy("keys.change", { change: { envelope: before, sig: signPayload(betaKey, before, there) } }, fromBeta)), "and a change from before that vouch can't add a key to it");
   // A routine on the other page, run here: its OK is signed on that page, by a key this machine took for it.
   const okThere = (key: Passkey, on: { origin: string; rpId: string }) => {
     const e = { v: 1, kind: "routine.ok", rid: "r-there", version: 1, name: "There", use: true, hash: digestOf(routineRunnable({ prompt: "check beta" })) };
     return { envelope: e, sig: signPayload(key, e, on) };
   };
-  const runThere = (ok: unknown, from: string | null, elsewhere = true) => fromWhy("post.deliver", { post, text: "check beta", routine: { id: "r-there", name: "There" }, ok }, from, elsewhere);
-  check(!(await runThere(okThere(betaKey, there), there.origin)), "a routine's run from the other page goes with its OK signed there, by a key this machine took for that page");
-  check(/doesn't keep/.test(await runThere(okThere(passkey, there), there.origin)), "not with one signed there by a key that page didn't have");
-  check(/signed on https:\/\/agentbook\.example/.test(await runThere(okThere(betaKey, site), there.origin)), "nor with one signed on another page");
-  check(/takes nothing signed on/.test(await runThere(okThere(betaKey, there), "https://delta.example")), "and from a page it took nothing from, no OK holds");
+  const runThere = (ok: unknown, from: typeof fromBeta | null, elsewhere = true) => fromWhy("post.deliver", { post, text: "check beta", routine: { id: "r-there", name: "There" }, ok }, from, elsewhere);
+  check(!(await runThere(okThere(betaKey, there), fromBeta)), "a routine's run from the other page goes with its OK signed there, by a key this machine took for that page");
+  check(/doesn't keep/.test(await runThere(okThere(passkey, there), fromBeta)), "not with one signed there by a key that page didn't have");
+  check(/signed on https:\/\/agentbook\.example/.test(await runThere(okThere(betaKey, site), fromBeta)), "nor with one signed on another page");
+  check(/takes nothing signed on/.test(await runThere(okThere(betaKey, there), fromDelta)), "and from a page it took nothing from, no OK holds");
   check(!(await runThere(okThere(passkey, site), null, false)) && /doesn't keep/.test(await runThere(okThere(betaKey, there), null, false)), "its own page's routines still go with an OK signed there, by its own keys");
   check(away.summary().signed?.sites?.length === 0 && /keeps none of its owner's passkeys/.test(await createGate({ home: path.join(BASE, "away-vouch"), hosted: () => true }).check({ cid: `g${++n}`, kind: "keys.vouch", args: { vouch: { envelope: vouchFor() } }, by: "alice", at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() }, { owner: "alice" }).then((r) => r?.error || "")), "a machine whose server is elsewhere that keeps no keys takes no vouch from it");
 
-  // ---------- a page of yours that moved: its person gave it an address for their phone (page-address.ts) ----------
+  // ---------- the pages of your other machines, as each says its passkeys (page-keys.ts) ----------
   {
-    const g = createGate({ home: path.join(BASE, "moved"), hosted: () => false });
-    const [phoneKey, macKey, strangerKey] = ["phone", "Mac", "somebody"].map((name) => makePasskey(-7, name));
-    const [phone, mac, stranger] = [phoneKey, macKey, strangerKey].map((k) => k.record);
-    const [local, away, renamed] = ["http://127.0.0.1:4310", "https://beta.tail0.ts.net:4443", "https://beta2.tail0.ts.net:4443"];
-    const pageOf = (origin: string, ...keys: object[]) => ({ origin, rp_id: new URL(origin).hostname, keys });
-    const take = (origin: string, ...keys: object[]) => g.takeSite({ peer: "beta", url: origin }, pageOf(origin, ...keys));
-    const signOnce = (site: object) => g.vouch({ envelope: { v: 1, kind: "keys.vouch", machine: g.machineId(), name: "beta", site, at: new Date().toISOString() } });
-    // `add` signed by `key` on beta's page at `origin`, `ago` ms back. -> why it isn't taken, or "".
-    const change = async (origin: string, key: Passkey, add: object, ago = 0) => {
-      const envelope = { v: 1, kind: "keys.change", add: [add], remove: [], at: new Date(Date.now() - ago).toISOString() };
-      const signed = { envelope, sig: signPayload(key, envelope, { origin, rpId: new URL(origin).hostname }) };
-      const from = { peer: "beta", url: origin };
-      const r = await g.check({ cid: `g${++n}`, kind: "keys.change", args: { change: signed }, by: "alice", at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() }, { owner: "alice", elsewhere: true, from });
-      if (!r?.error) g.changeSite(from, signed);
-      return r?.error || "";
+    let gates = 0;
+    const [phoneKey, macKey, strangerKey, gammaKey] = ["phone", "Mac", "somebody", "gamma's Mac"].map((name) => makePasskey(-7, name));
+    const [phone, mac, stranger, gammaMac] = [phoneKey, macKey, strangerKey, gammaKey].map((k) => k.record);
+    const HERE = "http://localhost:4310";
+    const [away, renamed] = ["https://beta.tail0.ts.net:4443", "https://beta2.tail0.ts.net:4443"];
+    // A page as it says itself: the address it goes by, and its own computer's while it has another.
+    const pageOf = (origin: string, ...keys: object[]) => ({ origin, rp_id: new URL(origin).hostname, also: origin === HERE ? [] : [{ origin: HERE, rp_id: "localhost" }], keys });
+    const rowOf = (name: string, url: string, machine = `m-${name}`) => ({ machine, name, site: url });
+    // A gate of a machine linked to others: `now` its settings as they are, if it had some.
+    const machineWith = (had: object | null = null, own: string[] = []) => {
+      const home = path.join(BASE, `linked${++gates}`);
+      if (had) {
+        fs.mkdirSync(path.join(home, "cli"), { recursive: true });
+        fs.writeFileSync(path.join(home, "cli", "gate.json"), JSON.stringify(had));
+      }
+      const g = createGate({ home, hosted: () => false, ownPage: () => own });
+      const from = (name: string, url: string, machine = `m-${name}`) => ({ machine, peer: name, url });
+      const send = async (kind: string, args: Record<string, unknown>, by: ReturnType<typeof from> | null, sign: { key: Passkey; at: string } | null = null) => {
+        const c: Signed = { v: 1, machine: g.machineId(), cid: `g${++n}`, kind, args, by: "alice", at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() };
+        if (sign) c.sig = sign.key.sign(c, { origin: sign.at, rpId: new URL(sign.at).hostname });
+        return (await g.check(c, { owner: "alice", elsewhere: !!by, from: by }))?.error || "";
+      };
+      return {
+        g,
+        send,
+        // What `key` signs on `name`'s page at `at`: why it doesn't go in, or "".
+        says: (name: string, key: Passkey, at: string, machine?: string) => send("post.deliver", { post, text: "hi" }, from(name, at, machine), { key, at }),
+        take: (name: string, page: ReturnType<typeof pageOf>, machine?: string) => g.takeSite(from(name, page.origin, machine), page),
+        // `add` signed by `key` on beta's page at `origin`, `ago` ms back. -> why it isn't taken, or "".
+        async change(origin: string, key: Passkey, add: object, ago = 0) {
+          const envelope = { v: 1, kind: "keys.change", add: [add], remove: [], at: new Date(Date.now() - ago).toISOString() };
+          const signed = { envelope, sig: signPayload(key, envelope, { origin, rpId: new URL(origin).hostname }) };
+          const why = await send("keys.change", { change: signed }, from("beta", origin));
+          if (!why) g.changeSite(from("beta", origin), signed);
+          return why;
+        },
+        sites: () => g.keys().sites.map((x) => `${x.name} ${x.origin} ${x.keys.map((k) => k.name).join("+")}`).join(),
+      };
     };
-    const sites = () => g.keys().sites.map((x) => `${x.name} ${x.origin} ${x.keys.map((k) => k.name).join("+")}`).join();
-    take(local, mac);
-    check(sites() === `beta ${local} Mac`, "it takes beta's page's passkeys at the address that page has");
-    const wrong = take(away, stranger);
-    check(wrong && "error" in wrong && sites() === `beta ${local} Mac`, "beta's page at another address, with no passkey known from before: not taken, and the old one stays");
-    take(away, mac, stranger);
-    check(sites() === `beta ${away} Mac`, "with one that is, it's taken there with that one alone, in place of the old address");
-    check(/doesn't keep/.test(await change(away, strangerKey, phone)) && !(await change(away, macKey, phone)) && sites() === `beta ${away} Mac+phone`, "another comes there as anywhere: signed by one it keeps");
-    check(take(local, mac) === null && sites() === `beta ${away} Mac+phone`, "back at its own machine's address, where nothing is signed for this one, it's kept as it was");
-    take(renamed, phone);
-    check(sites() === `beta ${renamed} phone`, "one taken off on the page meanwhile goes as the page moves");
-    check(/older than the last change/.test(await change(renamed, phoneKey, mac, 60e3)), "and a change from before the last one it took is still too old there");
-    g.forget({ peer: "beta", url: renamed }, [phone.id]);
-    const swapped = take(away, stranger);
-    check(swapped && "error" in swapped && !sites(), "one whose passkeys were all taken off isn't new at another address");
-    signOnce(pageOf(renamed, phone));
-    signOnce(pageOf(away, phone));
-    check(sites() === `beta ${away} phone`, "Sign once takes it again, and at another address in place of that one");
-    g.unvouch(away, { unlinked: true });
-    const anew = take(away, stranger);
-    check(anew && "keys" in anew && anew.keys === 1, "and a machine unlinked, then linked again, is taken as new");
+
+    // One that moved: its person gave it an address for their phone (page-address.ts).
+    {
+      const { g, take, change, sites, says } = machineWith();
+      take("beta", pageOf(HERE, mac));
+      check(sites() === `beta ${HERE} Mac`, "it takes beta's page's passkeys at the address that page has");
+      const wrong = take("beta", pageOf(away, stranger));
+      check(wrong && "error" in wrong && sites() === `beta ${HERE} Mac`, "beta's page at another address, with no passkey known from before: not taken, and the old one stays");
+      take("beta", pageOf(away, mac, stranger));
+      check(sites() === `beta ${away} Mac`, "with one that is, it's taken there with that one alone, in place of the old address");
+      check(!(await says("beta", macKey, away)) && !(await says("beta", macKey, HERE)) && /signed on https:\/\/evil/.test(await says("beta", macKey, "https://evil.example")), "then what's signed there goes in, and at beta's own localhost too, which that page says it has; nowhere else");
+      check(/doesn't keep/.test(await change(away, strangerKey, phone)) && !(await change(away, macKey, phone)) && sites() === `beta ${away} Mac+phone`, "another comes there as anywhere: signed by one it keeps");
+      take("beta", pageOf(HERE, mac, phone));
+      check(sites() === `beta ${HERE} Mac+phone` && /signed on https:\/\/beta/.test(await says("beta", macKey, away)), "back at its own machine's address, it's taken there, and nowhere it was");
+      take("beta", pageOf(renamed, phone));
+      check(sites() === `beta ${renamed} phone`, "one taken off on the page meanwhile goes as the page moves");
+      check(/older than the last change/.test(await change(renamed, phoneKey, mac, 60e3)), "and a change from before the last one it took is still too old there");
+      g.forget({ machine: "m-beta" }, [phone.id]);
+      const swapped = take("beta", pageOf(away, stranger));
+      check(swapped && "error" in swapped && !sites(), "one whose passkeys were all taken off isn't new at another address");
+      const signOnce = (page: object) => g.vouch({ envelope: { v: 1, kind: "keys.vouch", machine: g.machineId(), name: "beta", site: { machine: "m-beta", ...page }, at: new Date().toISOString() } });
+      signOnce(pageOf(renamed, phone));
+      signOnce(pageOf(away, phone));
+      check(sites() === `beta ${away} phone`, "Sign once takes it again, and at another address in place of that one");
+      check(take("beta", { ...pageOf(away, phone), also: [{ origin: "https://evil.example", rp_id: "evil.example" }, { origin: "http://localhost:9999", rp_id: "evil.example" }] as never }) && g.settings().sites[0].also.map((x) => `${x.origin} ${x.rp_id}`).join() === "http://localhost:9999 localhost", "of the other addresses a page says, only its own computer's counts");
+    }
+
+    // Unlinked and linked again: no way for a machine to bring its page's passkeys as new.
+    {
+      const { g, take, sites, says } = machineWith();
+      const others = [rowOf("gamma", HERE)];
+      const beta = rowOf("beta", HERE);
+      take("beta", pageOf(HERE, mac, phone));
+      take("gamma", pageOf(HERE, gammaMac));
+      check(g.linked([beta, ...others]) === 0 && sites() === `beta ${HERE} Mac+phone,gamma ${HERE} gamma's Mac`, "two pages at one address, each its own computer's localhost: both are taken, each with its own passkeys");
+      check(!(await says("beta", macKey, HERE)) && !(await says("gamma", gammaKey, HERE)), "and what you sign on either goes in");
+      check(g.linked(others) === 1 && sites() === `gamma ${HERE} gamma's Mac` && /doesn't keep/.test(await says("beta", macKey, HERE)), "a machine that's unlinked has nothing signed on its page taken, and another at the same address stays");
+      const again = take("beta", pageOf(HERE, mac, stranger));
+      check(g.linked([beta, ...others]) === 0 && again && "keys" in again && again.keys === 1 && sites().endsWith(`beta ${HERE} Mac`) && /doesn't keep/.test(await says("beta", strangerKey, HERE)), "linked again, it's the page it was: the passkeys it had here and still has, and none it says for the first time");
+      g.linked(others);
+      const all = take("beta", pageOf(HERE, stranger));
+      check(all && "error" in all && !sites().includes("beta"), "with none of those, nothing is taken");
+      for (const [name, url] of [["beta-2", HERE], ["beta", away], ["gamma", "https://new.example"]]) {
+        const r = take(name, pageOf(url, stranger), "m-beta");
+        check(r && "error" in r && !sites().includes("somebody"), `nor under another name or at another address (${name}, ${url})`);
+      }
+      const moved = take("beta-2", pageOf(away, mac, stranger), "m-beta");
+      check(moved && "keys" in moved && sites().endsWith(`beta-2 ${away} Mac`), "with one it had, it's taken under its new name, at its new address, with that one");
+      const added = take("beta", pageOf(HERE, stranger), "m-beta-new");
+      check(added && "keys" in added && added.keys === 1 && !(await says("beta", strangerKey, HERE, "m-beta-new")), "one taken off your account and added again, which you say yes to on the relay's page, is a new machine: taken as it comes");
+      check(!(await says("beta-2", macKey, away, "m-beta")), "and takes no other's place by its name");
+      g.linked([]);
+      g.retake();
+      const loggedIn = take("beta", pageOf(HERE, stranger));
+      check(loggedIn && "keys" in loggedIn && loggedIn.keys === 1, "logged in again on this machine (agentbook login), it takes each page's as they come");
+      check(take("delta", pageOf(HERE, mac), "") === null, "a machine with no id of its own on the relay has nothing taken");
+    }
+
+    // A passkey's id is the page's word: one that says another page's changes nothing for that page.
+    {
+      const { g, take, says } = machineWith();
+      take("alpha", pageOf(HERE, { ...stranger, id: mac.id }));
+      take("beta", pageOf(HERE, mac));
+      check(!(await says("beta", macKey, HERE)), "a page that says a passkey with the id of beta's stops none of beta's messages");
+      const envelope = hubsEnvelope(["m-alpha", "m-beta"]);
+      const list = { envelope, sig: signPayload(macKey, envelope, { origin: HERE, rpId: "localhost" }) };
+      const hubs = async () => (await g.check({ cid: `g${++n}`, kind: "mesh.hubs", args: { list }, by: "alice", at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() }, { owner: "alice", elsewhere: true }))?.error || "";
+      check(!(await hubs()), "nor your list of hubs signed there");
+    }
+
+    // As 0.8.1 left it: pages by their addresses, a Mac's own at 127.0.0.1, with no machine's id.
+    {
+      const was = "http://127.0.0.1:4310";
+      const at = new Date(Date.now() - 3600e3).toISOString();
+      const old = { owner: "alice", sites: [{ origin: was, rp_id: "127.0.0.1", keys: [{ ...mac, added: at }], name: "beta", at, keys_at: at }, { origin: "https://hub.example", rp_id: "hub.example", keys: [{ ...phone, added: at }], name: "hub", at, keys_at: at }], took: [was, "beta", "https://hub.example", "hub", "delta", "https://delta.example"] };
+      const { g, take, sites, says } = machineWith(old);
+      check(!(await says("hub", phoneKey, "https://hub.example")) && !(await says("beta", macKey, HERE)) && /doesn't keep/.test(await says("beta", strangerKey, HERE)), "settings from 0.8.1 go on as they were, and what's signed at localhost on a page it had at 127.0.0.1 goes in from the first start");
+      const rows = [rowOf("beta", HERE), rowOf("hub", "https://hub.example"), rowOf("delta", "https://delta.example"), rowOf("gamma", HERE)];
+      check(g.linked(rows) === 0 && g.settings().sites.map((x) => x.machine).join() === "m-beta,m-hub" && g.settings().took_from.join() === "m-beta,m-hub,m-delta" && !g.settings().took, `then each page is its machine's, by id (${g.settings().took_from})`);
+      const beta = take("beta", pageOf(HERE, mac, stranger));
+      check(beta && "keys" in beta && beta.keys === 1 && !(await says("beta", macKey, HERE)) && /doesn't keep/.test(await says("beta", strangerKey, HERE)), "beta's page at localhost is the one it had at 127.0.0.1, with the passkey it had: now what's signed there goes in");
+      const delta = take("delta", pageOf("https://delta.example", stranger));
+      check(delta && "error" in delta, "one it had stopped taking stays so");
+      const gamma = take("gamma", pageOf(HERE, gammaMac));
+      check(gamma && "keys" in gamma && !(await says("gamma", gammaKey, HERE)) && sites().split(",").length === 3, "and another Mac at the same address, which 0.8.1 took nothing from, is taken as it comes");
+    }
+    // A page from 0.8.1, which says no other address, and its own as an IP: its person signs at localhost there.
+    {
+      const { g, take, says } = machineWith();
+      const was = "http://127.0.0.1:4310";
+      take("beta", { origin: was, rp_id: "127.0.0.1", keys: [mac] } as never);
+      check(g.settings().sites[0].origin === was && !(await says("beta", macKey, HERE)), "a page of 0.8.1's at 127.0.0.1 has what its person signs at localhost taken");
+      const kept = g.settings().sites[0];
+      take("beta", { origin: was, rp_id: "127.0.0.1", keys: [mac] } as never);
+      check(!kept.also && g.settings().sites[0] === kept, "it isn't down as having said its other addresses, and taking it again as it was writes nothing");
+      take("beta", pageOf(HERE, mac, stranger));
+      check(g.settings().sites.map((x) => `${x.origin} ${x.also?.length} ${x.keys.length}`).join() === `${HERE} 0 1` && !(await says("beta", macKey, HERE)), "once updated it says them, and what's signed there still goes in");
+    }
+
+    // This machine's own page, once it keeps your passkeys: signed at each of the addresses it has now.
+    {
+      const own = [HERE];
+      const { g, send } = machineWith(null, own);
+      g.importKeys({ keys: [mac, phone], origin: HERE, rp_id: "localhost" });
+      const here = (key: Passkey, at: string) => send("post.deliver", { post, text: "hi" }, null, { key, at });
+      check(!(await here(macKey, HERE)) && /signed on/.test(await here(phoneKey, away)), "what's signed on its own page goes in at localhost, and at no address the page doesn't have");
+      own.push(away);
+      check(!(await here(phoneKey, away)) && !(await here(macKey, HERE)) && g.summary().signed.also.join() === away, "once the page has an address for your phone, what's signed there goes in too");
+      own.pop();
+      check(/signed on/.test(await here(phoneKey, away)), "and no more once that's turned off");
+      own.splice(0, 1, "http://localhost:5555");
+      check(!(await here(macKey, HERE)) && /signed on/.test(await here(macKey, "http://localhost:5555")), "one that keeps passkeys for a page elsewhere takes them on that page alone");
+    }
   }
 
   // ---------- what a read reaches, with its server elsewhere ----------
@@ -715,7 +831,7 @@ try {
     check(away1.listing(newcomer).only?.join() === "dev" && !!away1.listing(documents).refused, `with its server elsewhere, the picker shows only the way to its clone folder (${JSON.stringify(away1.listing(newcomer))})`);
     check(/outside the folders/.test(await signedTo(away1, home1)) && !foldersOf(away1), "and a folder added there isn't shared, though it's signed");
     const linked1 = gateOf("linked");
-    const beta1From = { peer: "beta", url: beta1.origin };
+    const beta1From = { machine: "m-beta", peer: "beta", url: beta1.origin };
     linked1.takeSite(beta1From, { origin: beta1.origin, rp_id: beta1.rpId, keys: [signer.record] });
     check(/outside the folders/.test(await signedTo(linked1, beta1, { elsewhere: true, from: beta1From })) && !foldersOf(linked1), "nor one added on another machine's page");
     const seenFrom = { cid: `g${++n}`, kind: "read.folders", args: { path: documents }, by: "alice", at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() };

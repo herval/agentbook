@@ -116,17 +116,18 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
   // (design/hubs-and-spokes.md), whole, with their work and files' bytes, as to its own page, so a hub keeps all of it
   // even once this machine is gone. A machine that isn't a hub (a spoke) gets none of them: the list is this machine's
   // own (gate.ts, Hubs), signed by your passkey, so no other machine can put itself on it. What a hub's page asks is
-  // checked as from elsewhere (gate.ts), by its page's address (`site`) or its name. Over iroh, while this process has
+  // checked as from elsewhere (gate.ts), by its machine's id on the relay (`machine`). Over iroh, while this process has
   // iroh up (../shared/iroh.ts), with no token: the connection is this machine. A machine with no page (`site` null)
   // gets nothing.
   // With no page of its own (mesh), the first of them is also where its sessions' agentbook tools ask what only a
   // page knows (tasks, pages, the feed), and says whose machine this is.
-  const peers = new Map<string, { site: string; key: string; whole: boolean; uplink: Uplink }>();
+  type Hub = { name: string; machine: string | null; site: string; key: string };
+  const peers = new Map<string, Hub & { whole: boolean; uplink: Uplink }>();
   let main: Uplink | null = null;
   const REFUSED_MS = Number(process.env.AGENTBOOK_PEER_REFUSED_MS || 30e3);
   function keepPeers() {
     if (!cli) return;
-    let want: { name: string; site: string; key: string }[];
+    let want: Hub[];
     let linked: string[];
     const node = irohNode();
     let rows: ReturnType<PeerTables["list"]>;
@@ -143,10 +144,10 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
     const whole = !!kept;
     const hubs = new Set(kept?.machines || []);
     const isHub = (r: { machine: string | null } | undefined) => !kept || (!!r?.machine && hubs.has(r.machine));
-    want = node ? rows.filter((r) => r.key && r.site && isHub(r)).map((r) => ({ name: r.name, site: r.site, key: r.key })) : [];
+    want = node ? rows.filter((r) => r.key && r.site && isHub(r)).map((r) => ({ name: r.name, machine: r.machine, site: r.site, key: r.key })) : [];
     let madeWhole = false;
     for (const [name, p] of peers) {
-      if (want.some((w) => w.name === name && w.site === p.site && w.key === p.key) && p.whole === whole) {
+      if (want.some((w) => w.name === name && w.machine === p.machine && w.site === p.site && w.key === p.key) && p.whole === whole) {
         // Linked again with nothing new to send by (the same key): one more try, if its page refused it.
         if (p.uplink.status().signed_out) void p.uplink.tryAgain();
         continue;
@@ -157,12 +158,8 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
       const row = rows.find((r) => r.name === name);
       if (row && !isHub(row)) log(`stopped sending this machine's threads to ${name}: it's a spoke`);
     }
-    // Unlinked, not linked again, whether or not it sent to it: this machine takes nothing more signed on its page, and
-    // takes the passkeys of a page now at that address, as new.
-    cli
-      .forgetUnlinked(rows.map((r) => ({ name: r.name, site: r.site })))
-      .then((n) => n && rows.forEach((r) => r.site && r.key && void takeKeys?.(r.name)))
-      .catch((e) => log(`couldn't stop taking what's signed on unlinked machines' pages: ${e.message}`));
+    // Before any of them connects: this machine takes nothing more signed on the page of one unlinked.
+    cli.linked(rows).catch((e) => log(`couldn't stop taking what's signed on unlinked machines' pages: ${e.message}`));
     // One unlinked, or no hub (any more): the log keeps nothing more for it.
     for (const name of Object.keys(cli.store.held())) if (!linked.includes(name) || !isHub(rows.find((r) => r.name === name))) cli.store.hold(name, null);
     for (const w of want) {
@@ -175,7 +172,7 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
       const keys = () => void takeKeys?.(w.name);
       const own = mesh ? { onOwner: (u) => uplink === main && cli.setOwner(u), onPrefs: (p) => uplink === main && cli.setPrefs(p), onConnect: () => (keys(), uplink === main && cli.connected()) } : { onConnect: keys };
       // A hub with nothing of this machine yet (just made one): its threads' work goes again too, for it.
-      const uplink = createUplink({ store: cli.store, transport, info: cli.info, onSignedOut, onCommand: (c) => cli.onCommand(c, { peer: w.name, url: w.site }), onFresh: cli.fresh, historyFrom: cli.historyFrom, version: VERSION, clean: cli.clean, epoch: epochOf(cli.store), peer: w.name, whole, bytesOf: cli.bytesOf, onReached: (seq) => cli.reached(w.name, seq), ...own, log: (line) => log(`${w.name}: ${line}`) });
+      const uplink = createUplink({ store: cli.store, transport, info: cli.info, onSignedOut, onCommand: (c) => cli.onCommand(c, { machine: w.machine, peer: w.name, url: w.site }), onFresh: cli.fresh, historyFrom: cli.historyFrom, version: VERSION, clean: cli.clean, epoch: epochOf(cli.store), peer: w.name, whole, bytesOf: cli.bytesOf, onReached: (seq) => cli.reached(w.name, seq), ...own, log: (line) => log(`${w.name}: ${line}`) });
       peers.set(w.name, { ...w, whole, uplink });
       uplink.start();
       log(`sending this machine's threads to ${w.name} ${mesh ? "" : "too, "}over iroh, ${whole ? "with their work: it's a hub" : "without their work: no hubs are signed yet"}`);
@@ -267,7 +264,7 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
   else await keepPage(link);
   const machine = machineName(link?.name || process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]);
   const noPage = (why: string) => Promise.reject(Object.assign(new Error(why), { status: 409 }));
-  cli = createCli({ machine, faults, page: () => page?.hosting() || firstRun?.url || null, address: () => page?.address() ?? null, forPhone: () => page?.forPhone() ?? null, unlink: (name, sure) => (page ? page.unlink(name, sure) : noPage("This machine doesn't serve its own page: unlink it from one of your pages, in Machines, or agentbook unlink there.")), approve: (fp) => page?.approvePasskey(fp) ?? null, takeKeys: (name) => takeKeys!(name), pages: () => mesh?.list() ?? null });
+  cli = createCli({ machine, faults, page: () => page?.hosting() || firstRun?.url || null, address: () => page?.address() ?? null, forPhone: () => page?.forPhone() ?? null, unlink: (name, sure) => (page ? page.unlink(name, sure) : noPage("This machine doesn't serve its own page: unlink it from one of your pages, in Machines, or agentbook unlink there.")), approve: (fp) => page?.approvePasskey(fp) ?? null, takeKeys: (name, how) => takeKeys!(name, how), pages: () => mesh?.list() ?? null });
   takeKeys = createPageKeys({ peers: () => cli.store.storage.use(PeerTables), log, keeps: (from) => cli.keepsSite(from), take: (from, site) => cli.takeSite(from, site) });
   page?.setMachine(machine);
   // On your account, with no page here and no server elsewhere: it links to your pages by itself.

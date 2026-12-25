@@ -132,9 +132,9 @@ final class Model {
     func isHere(_ hub: Hub) -> Bool { hub.site.host == "localhost" || hub.id.uuidString == own }
 
     private var moving = false
-    /// Your other machines take only what's signed at the one address they know a page by. So this Mac's hub goes on from
-    /// localhost at the address you use once its agentbook has one (Runtime.page), and at your phone's once one of them
-    /// takes what's signed there. Not while one takes what's signed at localhost.
+    /// A machine of yours with agentbook 0.8.2 or earlier takes only what's signed at one address of a page. So this Mac's
+    /// hub goes on from localhost at the address you use once its agentbook has one (Runtime.page), and at your phone's
+    /// once one of them takes what's signed there. Not while one takes what's signed at localhost, as each does from 0.8.3.
     private func move() async {
         guard let was = hub, was.site.host == "localhost", let to = [Runtime.shared.page, Runtime.shared.phonePage].compactMap({ $0 }).first(where: { $0.scheme == "https" }) else { return }
         guard let a = try? await HubClient(was).get("/api/passkeys"), a.ok, let machines = a.json["machines"]?.array else { return }

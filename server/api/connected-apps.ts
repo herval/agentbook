@@ -6,7 +6,8 @@
 import path from "node:path";
 import { appsHost } from "../../plugin/shared/connected-apps/process.ts";
 import type { KeptPasskeys } from "../../plugin/shared/connected-apps/process.ts";
-import { PUBLIC_URL, SERVER_HOME } from "../config.ts";
+import { asLocalhost } from "../../plugin/shared/hosts.ts";
+import { pageAts, PUBLIC_URL, SERVER_HOME } from "../config.ts";
 import { createConnectedApps, Refused } from "../connected-apps.ts";
 import { APP_INSTRUCTIONS, APP_TOOLS, runAppTool } from "../connected-apps-tools.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
@@ -19,7 +20,7 @@ import { confirmed } from "./images.ts";
 
 // This page's own address, where an app's sign-in comes and a passkey signs. A browser has no passkeys on an IP address,
 // so this machine's own is localhost.
-const pageNow = () => PUBLIC_URL.replace(/^(https?:\/\/)(127\.0\.0\.1|\[::1\])(?=[:/]|$)/, "$1localhost");
+const pageNow = () => asLocalhost(PUBLIC_URL);
 export const connectedApps = createConnectedApps({
   storage,
   dir: path.join(SERVER_HOME, "apps"),
@@ -48,7 +49,7 @@ const own = (method: string, pattern: string, act: Act) =>
   });
 // Their passkeys that count, and the page and site they sign on. Where this machine keeps passkeys, the ones of those on
 // their list, on the page it keeps them for. Else the ones on their list, which changes only with one that's on it
-// (./passkeys.ts), on this page's own address: never whichever page a request says it's from, as the apps' address has
+// (./passkeys.ts), on this page's own addresses: never whichever page a request says it's from, as the apps' address has
 // the page's host name, so a passkey signs there too.
 function theirs(req: Req): KeptPasskeys & { kept: boolean } {
   const mine = accounts.passkeys(req.user.id);
@@ -57,8 +58,8 @@ function theirs(req: Req): KeptPasskeys & { kept: boolean } {
     const on = new Set(mine.map((x) => x.spki));
     return { ...k, keys: k.keys.filter((x) => on.has(x.spki)), kept: true };
   }
-  const at = new URL(pageNow());
-  return { keys: mine, origin: at.origin, rpId: at.hostname, kept: false };
+  const [at, ...also] = pageAts();
+  return { keys: mine, origin: at.origin, rpId: at.rp_id, also, kept: false };
 }
 // Signed with one, which they must have. -> true when it is; else it has answered.
 function signed(req: Req, res: Res, b: SignedBody, kind: string, about: Record<string, unknown>): boolean {

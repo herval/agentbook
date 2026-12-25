@@ -2,6 +2,7 @@
 // what waits for you there. Pressing one opens its panel (machines/MachinePanel.tsx), at ?machine=<name>, and what's
 // done from there is a step of the same modal (&open=<step>). Under them, the ones this page isn't linked with.
 import type { ReactNode } from "react";
+import { isLocalhost } from "../../../plugin/shared/hosts.ts";
 import { RUNTIMES, isRuntimeId } from "../../../plugin/shared/runtimes.ts";
 import { inactiveAgent, tildeOn, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
@@ -324,7 +325,7 @@ const signsAt = hubs?.machines.find((x) => x.hub && x.id === pv?.chosen) || hubs
       {cli && (online || machine?.cli) ? <SetRow name="agentbook-cli" sub={cli.version} end={online ? cli.end : null} note={online ? cli.note : null} /> : null}
       {clones ? <SetRow name="Clones into" end={<code>{tildeOn(name, clones)}</code>} /> : null}
       {connection ? <SetRow name="Contacts connection" end="Here" /> : null}
-      {linked?.url && !here ? (
+      {linked?.url && !here && !isLocalhost(linked.url) ? (
         <SetRow
           name="Page"
           end={
