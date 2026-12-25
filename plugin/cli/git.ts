@@ -5,12 +5,14 @@
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { inRepo } from "../lib/common.ts";
 import { cloneUrl, repoKey, withoutSecrets } from "../shared/repos.ts";
 
 export { cloneUrl, repoKey };
 
 const git = (cwd: string, args: string[], timeout = 30000) =>
   new Promise<string>((resolve, reject) => {
+    if (!inRepo(cwd)) return reject(new Error(`${cwd} isn't a git checkout.`));
     execFile("git", ["-C", cwd, ...args], { encoding: "utf8", timeout }, (err, stdout, stderr) => {
       if (err) reject(new Error(err.killed ? `git ${args[0]} didn't finish in ${timeout >= 60000 ? `${timeout / 60000} minutes` : `${timeout / 1000}s`}, so agentbook stopped it.` : lastWord(stderr) || err.message));
       else resolve(stdout.trim());

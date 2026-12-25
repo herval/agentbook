@@ -421,7 +421,24 @@ export function identity(): Identity {
   return { proc, label, named: !!given, pid, host, agent, ...(process.env.AGENTBOOK_AGENT_ID ? { agent_id: process.env.AGENTBOOK_AGENT_ID } : {}), ...(process.env.CLAUDE_CONFIG_DIR ? { config_dir: process.env.CLAUDE_CONFIG_DIR } : {}) };
 }
 
+// Whether a folder is in a git repo, looked for as git does: a .git in the folder or in one above it, or a bare repo.
+// agentbook runs git only where there's one. On a Mac without Apple's developer tools, git is a placeholder that opens a
+// window offering to install them, and a folder with a thread is looked at several times a minute.
+export function inRepo(dir: string): boolean {
+  if (process.env.GIT_DIR) return true;
+  const has = (d: string, name: string) => fs.existsSync(path.join(d, name));
+  try {
+    for (let d = fs.realpathSync(dir); ; d = path.dirname(d)) {
+      if (has(d, ".git") || ["HEAD", "objects", "refs"].every((name) => has(d, name))) return true;
+      if (path.dirname(d) === d) return false;
+    }
+  } catch {
+    return false; // the folder's gone
+  }
+}
+
 export function gitInfo(cwd: string): { root: string; repo: string; branch: string } {
+  if (!inRepo(cwd)) return { root: cwd, repo: path.basename(cwd), branch: "" };
   const run = (args: string[]): string => {
     try {
       return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", timeout: 1500, stdio: ["ignore", "pipe", "ignore"] }).trim();

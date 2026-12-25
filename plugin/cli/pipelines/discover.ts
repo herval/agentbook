@@ -3,6 +3,7 @@
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { isAbsolute } from "node:path";
+import { inRepo } from "../../lib/common.ts";
 import type { Pipeline, PipelineCatalog } from "../../shared/pipelines.ts";
 import { cardOf, factory } from "./factory.ts";
 import { repoKey } from "../../shared/repos.ts";
@@ -25,6 +26,7 @@ function options(root: string) {
 }
 
 async function git(root: string, args: string[], maxBuffer: number) {
+  if (!inRepo(root)) throw Error("Not a Git checkout.");
   const { stdout } = await exec("git", [...flags, ...args], { ...options(root), encoding: "buffer", maxBuffer });
   return stdout;
 }
