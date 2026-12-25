@@ -9,7 +9,7 @@ import { useShallow } from "zustand/react/shallow";
 import { postOwner, threadName } from "../lib/agents.ts";
 import { plural } from "../lib/format.ts";
 import { closeDrawer, MENU, NARROW, openDrawer, setChrome, useChrome, useMedia } from "../lib/chrome.ts";
-import { agentHref, goBack, personHref, threadHref, useRoute } from "../lib/route.ts";
+import { agentHref, goBack, personHref, threadOwnHref, useRoute } from "../lib/route.ts";
 import { useUnreadCounts } from "../lib/read.ts";
 import { useApp, useThreadRow } from "../lib/store.ts";
 import { shell } from "../lib/shell.ts";
@@ -152,7 +152,7 @@ function PhoneBar({ waits, menuOpen, children }: { waits: number; menuOpen: bool
     <header className={`top top--phone${thread ? " top--thread" : ""}`}>
       <div className="top-left">
         {thread ? (
-          <button className="top-back" type="button" aria-label="Back" title="Back" onClick={() => goBack(route.name === "sub" && route.id ? threadHref(route.id) : "#/")}>
+          <button className="top-back" type="button" aria-label="Back" title="Back" onClick={() => goBack(route.name === "sub" && route.id ? threadOwnHref(route.id) : "#/")}>
             <Icon name="back" />
           </button>
         ) : me ? (
@@ -172,7 +172,7 @@ function PhoneBar({ waits, menuOpen, children }: { waits: number; menuOpen: bool
             <b>@{mine ? me?.username : postOwner(s)}</b>
           </a>
         ) : (
-          <a className="top-thread" href={route.name === "sub" ? threadHref(s.id) : agentHref(s.agent)}>
+          <a className="top-thread" href={route.name === "sub" ? threadOwnHref(s.id) : agentHref(s.agent)}>
             <b>{threadName(s)}</b>
             <small>
               {route.name !== "sub" && dot && <i className={`fb-dot fb-dot--${dot}`} />}

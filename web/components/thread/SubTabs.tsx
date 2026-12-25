@@ -15,7 +15,8 @@ import { NARROW, setChrome } from "../../lib/chrome.ts";
 import { hueVars, plural } from "../../lib/format.ts";
 import { markRead } from "../../lib/read.ts";
 import { threadPageHref } from "../../lib/route.ts";
-import { SUB_KINDS, fullName, inBackground, runs, subAt, tabsOf } from "../../lib/subs.ts";
+import { toEnd } from "../../lib/scroll.ts";
+import { SUB_KINDS, fullName, inBackground, latestTab, needsTab, runs, subAt, tabsOf } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import type { Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
@@ -47,12 +48,13 @@ export interface TabsOn {
   // Where each goes, on a subthread's own page: a link, or null for one that shows under them here.
   href?: (id: string) => string | null;
 }
-// A thread's tabs, and the one that's open. Until you pick one, that's its own; but one that needs you, if it did when
-// this first showed and the thread itself doesn't. What's open never changes under you.
+// A thread's tabs, and the one that's open. Until you pick one, that's the one that needed you as this first showed, else
+// the one with the latest message then (latestTab). What's open never changes under you. `has`: a feed card's, whose own
+// is open unless one needs you: what the card says of the thread is under that.
 export function useSubTabs(s: Thread, all: Sub[], has?: (x: Sub) => boolean): TabsOn {
   const subs = all.filter((x) => !x.above);
   const picked = useTabs((st) => st.at[s.id]);
-  const [first] = useState(() => (s.effective === "needs" || s.open_questions ? "" : subs.find((x) => x.state === "needs")?.id || ""));
+  const [first] = useState(() => (has ? needsTab(s, subs) : latestTab(s, subs)));
   const at = picked ? picked.id : first;
   return {
     tabs: tabsOf(subs, at, has),
@@ -73,14 +75,14 @@ export function openInTab(thread: string, id: string): boolean {
   if (!el) return false;
   pickTab(thread, id);
   if (matchMedia(NARROW).matches) setChrome({ drawer: null });
-  requestAnimationFrame(() => toTabs(el));
+  atItsEnd(el);
   return true;
 }
-// Scrolled back up to its tabs, where the page is past them (they stick to its top).
-const TOP = 60;
-function toTabs(el: HTMLElement) {
-  const top = el.getBoundingClientRect().top - TOP;
-  if (top < 0) window.scrollBy(0, top);
+// A tab opens at its end, where its latest is and its box is under it. On a thread's page that's the window's to scroll;
+// the Workbench, the board's open card and a page's threads column scroll their own, and a feed card stays where it is.
+function atItsEnd(el: HTMLElement | null) {
+  const card = el?.closest<HTMLElement>(".thread-page .post--full");
+  if (card) requestAnimationFrame(() => toEnd(card));
 }
 
 const Dot = ({ needs, on, unread }: { needs: boolean; on: boolean; unread: boolean }) => (needs ? <i className="stab-dot is-needs" title="Needs you" /> : on ? <i className="pulse" title="Working" /> : unread ? <i className="stab-dot is-new" title="Unread" /> : null);
@@ -98,15 +100,14 @@ export function ParentTabs({ s, parent, on, className }: { s: Thread; parent: Th
   const here = new Map(on.tabs.map((y) => [`${s.id}/${y.id}`, y]));
   const mine = [...here].map(([id, y]) => ({ ...y, id }));
   const i = tabs.indexOf(self) + 1;
-  const href = (id: string) => (!id ? threadPageHref(parent.id) : id === self.id || here.has(id) ? null : subAt(tabs, id)?.can.open === "thread" ? threadPageHref(id) : threadPageHref(parent.id, id));
+  const href = (id: string) => (!id ? threadPageHref(parent.id, parent.id) : id === self.id || here.has(id) ? null : subAt(tabs, id)?.can.open === "thread" ? threadPageHref(id) : threadPageHref(parent.id, id));
   return <SubTabs s={parent} on={{ tabs: [...tabs.slice(0, i), ...mine, ...tabs.slice(i)], x: mine.find((y) => here.get(y.id) === on.x) || self, pick: (id) => on.pick(here.get(id)?.id || ""), href }} className={className} />;
 }
 
 // One of them: a link where it goes to another page, else a button.
 const Tab = ({ href, onClick, ...p }: HTMLAttributes<HTMLElement> & { href?: string | null }) => (href ? <a role="tab" href={href} {...p} /> : <button type="button" role="tab" onClick={onClick} {...p} />);
 
-// Where they stick to the top of a page, something over them carries data-tabs-of (the thread's id): what openInTab finds,
-// and how far back the page scrolls as one opens, since a stuck strip's own place doesn't say.
+// Where one can open from a line or a row (openInTab), something by them carries data-tabs-of, the thread's id.
 export function SubTabs({ s, on: { tabs, x, pick, href }, className = "" }: { s: Thread; on: TabsOn; className?: string }) {
   const strip = useRef<HTMLDivElement>(null);
   const at = x?.id || "";
@@ -123,8 +124,7 @@ export function SubTabs({ s, on: { tabs, x, pick, href }, className = "" }: { s:
   if (!tabs.length) return null;
   const open = (id: string) => () => {
     pick(id);
-    const mark = strip.current?.parentElement?.querySelector<HTMLElement>("[data-tabs-of]");
-    if (mark) requestAnimationFrame(() => toTabs(mark));
+    atItsEnd(strip.current);
   };
   return (
     <div className={`stabs ${className}`} role="tablist" aria-label="Subthreads" ref={strip} data-sub-tabs={s.id}>

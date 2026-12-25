@@ -355,10 +355,36 @@ check((await load(`/threads/${EGRET}?changes=1`, `!!document.querySelector('[dat
 await js(`fetch('/api/questions/${ask.id}/answer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: 'Sunday' }) })`);
 check(await until(`!document.querySelector('[data-sub-tab="${PIPER}"] .is-needs')`), "answered, the mark goes");
 
+// With nobody waiting for you, it opens where the latest message is, at the end of it, with the box to go on in view. So
+// does each tab as you open it. Back and a reload go to the tab and the place you left, not to the latest.
+const atEnd = (id: string) => `(() => { const r = document.querySelector('form[data-comment="${id}"]')?.getBoundingClientRect(); return !!r && r.top > 0 && r.bottom <= innerHeight && scrollY > 0 && Math.abs(scrollY + innerHeight - document.documentElement.scrollHeight) < 2; })()`;
+const place = () => js<string>(`JSON.stringify([scrollY, innerHeight, document.documentElement.scrollHeight])`);
+const seen = async () => `${await on()} at ${await place()}`;
+for (const phone of [false, true]) {
+  await cdp("Emulation.setDeviceMetricsOverride", phone ? { width: 390, height: 844, deviceScaleFactor: 2, mobile: true } : { width: 1440, height: 500, deviceScaleFactor: 1, mobile: false });
+  const where = phone ? "on a phone" : "on a computer";
+  check((await load(`/threads/${EGRET}`, `!!document.querySelector('${pane(PIPER)} [data-msg]')`)) && (await on()) === PIPER, `${where}, egret opens on piper, which spoke last (${await seen()})`);
+  check(await until(atEnd(PIPER), 3000), `scrolled to the end, with piper's box in view (${await seen()})`);
+  await pick("");
+  check((await until(`!!document.querySelector('#convo') && ${atEnd(EGRET)}`, 3000)) && (await on()) === "own", `egret's own tab opens at its end too (${await seen()})`);
+  const mid = await js<number>(`(async () => { scrollTo(0, Math.round(scrollY / 2)); await new Promise((r) => setTimeout(r, 400)); return scrollY; })()`);
+  await js(`location.hash = '#/tasks'`);
+  await until(`!document.querySelector('[data-sub-tabs]')`);
+  await js(`history.back()`);
+  const same = `!!document.querySelector('#convo') && Math.abs(scrollY - ${mid}) < 2`;
+  check(mid > 0 && (await until(same)) && (await on()) === "own", `Back goes to egret's own, where you were (${mid}; ${await seen()})`);
+  await cdp("Page.reload");
+  await sleep(500);
+  check((await until(same)) && (await on()) === "own", `and so does a reload (${mid}; ${await seen()})`);
+}
+await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+const toOwn = `[data-sub-tabs="${EGRET}"] a[data-sub-tab=""]`;
+check((await load(`/threads/${PIPER}`, `!!document.querySelector('${toOwn}')`)) && (await click(toOwn)) && (await until(`!!document.querySelector('form[data-comment="${EGRET}"]')`)) && (await on()) === "own", `from piper's page, egret's tab goes to egret's own, though piper spoke last (${await js(`location.hash`)}, ${await on()})`);
+
 // On a phone: the same tabs on one line, which scrolls sideways where they don't fit; the page doesn't. A task's name is
 // on a line of its row, how long it's run under that.
 await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
-check(await load(`/threads/${EGRET}`, `document.querySelectorAll('[data-sub-tab]').length === 2 && !!document.querySelector('${EA1}')`), "egret's page on a phone");
+check(await load(`/threads/${EGRET}?tab=${EGRET}`, `document.querySelectorAll('[data-sub-tab]').length === 2 && !!document.querySelector('${EA1}')`), "egret's page on a phone, on its own tab by a link to that");
 check(await js(`(() => { const el = document.querySelector('[data-sub-tabs]'); return getComputedStyle(el).overflowX === 'auto' && document.documentElement.scrollWidth === 390 && new Set([...el.children].map((t) => t.getBoundingClientRect().top)).size === 1; })()`), "its tabs are one line, and the page doesn't scroll sideways");
 check(await js(`(() => { const b = document.querySelector('${EA1} b'); const m = document.querySelector('${EA1} .sr-m').getBoundingClientRect(); const r = b.getBoundingClientRect(); return b.scrollWidth <= b.clientWidth && m.top >= r.bottom - 2 && m.left >= r.left - 1; })()`), "its subagent's name is whole, with how long it's run under it");
 await js(`document.querySelector('${EA1} [data-bg-toggle]').click()`);
@@ -520,7 +546,7 @@ check(await until(`!!document.querySelector('[data-sub-tab="${IBIS}"]:not(.is-ar
 
 const rbox = `form[data-comment="${EGRET}"] ab-box`;
 const boxValue = () => js<string>(`document.querySelector(${JSON.stringify(rbox)}).value`);
-check(await load(`/threads/${EGRET}`, `!!document.querySelector(${JSON.stringify(rbox)})`), "egret has its reply box");
+check(await load(`/threads/${EGRET}?tab=${EGRET}`, `!!document.querySelector(${JSON.stringify(rbox)})`), "egret has its reply box");
 await click(rbox);
 await cdp("Input.insertText", { text: "Check the index first" });
 await enter();

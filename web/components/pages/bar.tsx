@@ -14,7 +14,7 @@ import { agentName, postOwner, threadName, verb } from "../../lib/agents.ts";
 import { BAR_SHEET, useMedia } from "../../lib/chrome.ts";
 import { ago, agoText, clock, hueVars, plural } from "../../lib/format.ts";
 import { usePref } from "../../lib/hooks.ts";
-import { pageHref, routineHref, threadHref } from "../../lib/route.ts";
+import { pageHref, routineHref, threadHref, threadOwnHref } from "../../lib/route.ts";
 import { threadRow, useApp } from "../../lib/store.ts";
 import type { OpenThread } from "../../lib/store.ts";
 import { useOpenThread } from "../../lib/thread.ts";
@@ -371,7 +371,7 @@ function AskedBy({ s }: { s: Thread }) {
   if (from && !s.side_at)
     return (
       <>
-        <a href={threadHref(from.id)} title={from.title || ""}>
+        <a href={threadOwnHref(from.id)} title={from.title || ""}>
           {from.label ? threadName(from) : "The thread that started it"}
         </a>{" "}
         asked

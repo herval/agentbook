@@ -50,7 +50,8 @@ export function parseRoute(hash: string = location.hash): Route {
   // ?changes=<turn>: open on what that turn changed (a "Changed 3 files" line links there). ?ask=<question>: on
   // that question, in its conversation (Needs you's Answer links there). ?messages=all: at its whole conversation
   // (the feed's View all links there).
-  // ?page=1: on its own page in every mode (threadPageHref). ?tab=<subthread>: with that one's tab open.
+  // ?page=1: on its own page in every mode (threadPageHref). ?tab=<subthread>: with that one's tab open, or its own by
+  // its own id.
   // A subthread that isn't a thread of its own (a subagent, a command it left running), under its parent.
   if ((m = h.match(/^\/threads\/([^/?]+)\/sub\/([^?]+)/))) return { name: "sub", id: m[1], sub: m[2] };
   if ((m = h.match(/^\/(?:threads|posts|sessions)\/([^?]+)(?:\?(.*))?$/))) {
@@ -156,6 +157,15 @@ const enc = encodeURIComponent;
 export const threadHref = (id: string, q = "") => `#/threads/${enc(id)}${q ? `?${q}` : ""}`;
 // A thread on its own page, in the modes that would open it beside the list or over the board too.
 export const threadPageHref = (id: string, tab = "") => threadHref(id, `page=1${tab ? `&tab=${enc(tab)}` : ""}`);
+// A thread with its own tab open, not its latest (lib/subs.ts latestTab): from one of its subthreads, which may be that.
+export const threadOwnHref = (id: string) => threadHref(id, `tab=${enc(id)}`);
+// Whether a thread's address asks for something in it, which its page scrolls to instead of its end: a question, a message,
+// a turn's changes, or its conversation from the start.
+export const aimed = (r: Route) => !!(r.ask || r.msg || r.convo || r.changes);
+// The tab open on a thread's page, in the entry's state: Back and a reload open it again, not the latest by then.
+const TAB = "abTab";
+export const tabKept = (): string | null => (history.state as Record<string, string> | null)?.[TAB] ?? null;
+export const keepTab = (id: string) => history.replaceState({ ...(history.state || {}), [TAB]: id }, "");
 export const agentHref = (id: string | null, tab = "threads") => `#/agents/${enc(id ?? "~private")}${tab === "threads" ? "" : `/${tab}`}`;
 export const personHref = (username: string, tab = "") => `#/people/${enc(username)}${tab ? `/${tab}` : ""}`;
 // Your passkeys in Settings, with one of them open.

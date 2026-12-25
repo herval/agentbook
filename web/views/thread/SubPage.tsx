@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 import { agentName } from "../../lib/agents.ts";
 import { clock, hueVars } from "../../lib/format.ts";
-import { agentHref, threadHref, useRoute } from "../../lib/route.ts";
+import { agentHref, threadHref, threadOwnHref, useRoute } from "../../lib/route.ts";
 import { STATE_WORDS, SUB_KINDS, runs, subAt } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import { useOpenThread } from "../../lib/thread.ts";
@@ -48,7 +48,7 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
     <p className="crumbs crumbs--thread">
       <a href={agentHref(t.agent)}>{agentName(t.agent)}</a>
       <span className="sep">/</span>
-      <a href={threadHref(t.id)}>{t.label}</a>
+      <a href={threadOwnHref(t.id)}>{t.label}</a>
       <span className="sep">/</span>
       <span>Background tasks</span>
     </p>
@@ -60,13 +60,12 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
           {crumbs}
           <article className="card post post--full" style={hueVars(t.agent)}>
             <p className="muted" data-sub-gone>
-              This background task is gone: ended ones are kept for a day. <a href={threadHref(t.id)}>Back to {t.label}</a>
+              This background task is gone: ended ones are kept for a day. <a href={threadOwnHref(t.id)}>Back to {t.label}</a>
             </p>
           </article>
         </main>
       </div>
     );
-  const parentWord = x.kind === "subagent" ? "It reports back to" : x.kind === "process" ? "The agent doesn't hear when it ends:" : "The agent hears when it ends:";
   return (
     <div className="sess-shell">
       <main>
@@ -77,7 +76,7 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
             <span className="sub-of">
               <Icon name={KIND_ICON[x.kind]} />
               <span>
-                {SUB_KINDS[x.kind]} of <a href={threadHref(t.id)}>{t.label}</a>
+                {SUB_KINDS[x.kind]} of <a href={threadOwnHref(t.id)}>{t.label}</a>
               </span>
             </span>
             <span className={`chip${runs(x) ? " chip--live" : x.state === "failed" ? " chip--err" : ""}`}>
@@ -88,8 +87,9 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
           <h1 className="post-title post-title--big">{x.title}</h1>
           <p className="post-text muted sub-about">
             {x.started ? `Started ${clock(x.started)}. ` : ""}
-            {parentWord} {x.kind === "process" ? "stop it here when it's done." : <a href={threadHref(t.id)}>{t.label}</a>}
-            {x.kind === "subagent" && " when it's done."}
+            {x.kind === "subagent" ? "Reports back to " : x.kind === "process" ? "" : "Tells "}
+            <a href={threadOwnHref(t.id)}>{t.label}</a>
+            {x.kind === "subagent" ? "." : x.kind === "process" ? " isn't told when this process ends." : " at the end."}
           </p>
           {x.result && <p className={`post-text sub-result${x.state === "failed" ? " err" : ""}`}>{x.result}</p>}
           <div className="comments">

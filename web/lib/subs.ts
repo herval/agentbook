@@ -324,6 +324,26 @@ export function tabsOf(subs: Sub[], at?: string | null, has: (x: Sub) => boolean
   const open = at ? subAt(subs, at) : null;
   return open && !inBackground(open) && !on.includes(open) ? [...on, open] : on;
 }
+// The tab a thread opens on, by its subthread's address ("" for its own): where you'd go on. That's one that needs you,
+// its own first (needsTab, all that moves a feed card off its own); else the one with the latest message, its own when
+// they're as late. A row has no messages, only when it last changed: while it works that's its latest message (`updated`),
+// but going to sleep changes it too, so after that it's when its last turn ended (`notable_at`). Not one that's archived or
+// still starting, nor a person's, whose box doesn't write to an agent.
+const asks = (s: Thread) => s.effective === "needs" || !!s.open_questions;
+export const needsTab = (s: Thread, subs: Sub[]): string => (asks(s) ? "" : subs.find((x) => x.state === "needs")?.id || "");
+export function latestTab(s: Thread, subs: Sub[]): string {
+  const needs = needsTab(s, subs);
+  if (needs || asks(s)) return needs;
+  const theirs = inTabs(subs);
+  const own = (Array.isArray(s.messages) ? s.messages : s.last_messages || []).filter((m) => !m.queued && !theirs.has(m.id));
+  let [id, at] = ["", latest(s.started, s.turn_ended, ...own.map((m) => m.at))];
+  for (const x of subs) {
+    if (x.above || x.can.open !== "thread" || !talks(x) || x.thread.archived) continue;
+    const said = latest(x.at, x.thread.effective === "working" ? x.thread.updated : x.thread.notable_at);
+    if (said > at) [id, at] = [x.id, said];
+  }
+  return id;
+}
 // The one a tab was opened on: by its address, or the thread a start has become since.
 export const subAt = (list: Sub[], id: string) => list.find((x) => x.id === id) || list.find((x) => !!x.thread?.launch && (x.thread.launch === id || `l:${x.thread.launch}` === id)) || null;
 // Whether a feed card has a tab for it: it runs or needs you, it has a reply you haven't read, or it had a message since

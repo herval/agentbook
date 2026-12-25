@@ -2383,6 +2383,9 @@ if (talkInfo.soloId) {
   check(backLabel === "Archive", "clicking Unarchive brings the solo post back");
 }
 if (talkInfo.withGuestId) {
+  await iphone.load(`${BASE}/#/threads/${talkInfo.withGuestId}`);
+  const talkEnd = await iphone.js<{ y: number; end: number; box: boolean }>(`(() => { const b = document.querySelector('.talk-card.post--full form[data-talk]')?.getBoundingClientRect(); return { y: Math.round(scrollY), end: Math.round(document.documentElement.scrollHeight - innerHeight), box: !!b && b.top > 0 && b.bottom <= innerHeight }; })()`);
+  check(talkEnd.end > 0 && Math.abs(talkEnd.y - talkEnd.end) < 2 && talkEnd.box, `a thread with several agents opens at its end on a phone, with its box in view (${JSON.stringify(talkEnd)})`);
   await desktop.load(`${BASE}/#/threads/${talkInfo.withGuestId}`);
   await desktop.type(editor, "@Claude check the server logs too");
   await sleep(100);
@@ -2540,7 +2543,7 @@ if (talkInfo.withGuestId) {
 }
 
 // Each screen keeps its own place in the window (web/lib/scroll.ts), though they all scroll the same one: a thread
-// opened from far down the Feed starts at its top; Back puts the Feed where it was, not where the thread was scrolled
+// opened from far down the Feed starts at its end, where its box is; Back puts the Feed where it was, not where the thread was scrolled
 // to, nor short of it (the browser put it back while the shorter thread was still drawn); Forward puts the thread
 // where it was; and the Feed opened from a link starts at its top ("Scrolling the thread detail page scrolls the feed").
 // The link it opens is to the thread itself: one to a change of its opens at that change.
@@ -2552,8 +2555,8 @@ if (talkInfo.withGuestId) {
     return a?.getAttribute('href') || '';
   })()`);
   await iphone.open(href);
-  const threadTop = await iphone.js<number>(`Math.round(scrollY)`);
-  check(feedY === 1500 && !!href && threadTop === 0, `a thread opened from 1500px down the Feed starts at its top (${href}: ${threadTop}px)`);
+  const threadEnd = await iphone.js<{ y: number; end: number; box: boolean }>(`(() => { const b = document.querySelector('.post--full form[data-comment]')?.getBoundingClientRect(); return { y: Math.round(scrollY), end: Math.round(document.documentElement.scrollHeight - innerHeight), box: !!b && b.top > 0 && b.bottom <= innerHeight }; })()`);
+  check(feedY === 1500 && !!href && Math.abs(threadEnd.y - threadEnd.end) < 2 && threadEnd.box, `a thread opened from 1500px down the Feed starts at its end, with its box in view (${href}: ${JSON.stringify(threadEnd)})`);
   const threadY = await iphone.js<number>(`(scrollTo(0, document.documentElement.scrollHeight), Math.round(scrollY))`);
   await iphone.js(`history.back()`);
   await sleep(500);

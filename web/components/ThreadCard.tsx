@@ -7,7 +7,7 @@ import { feedMore, feedMoreBusy, nowOf } from "../lib/feed.ts";
 import { hueVars } from "../lib/format.ts";
 import { plainMentions } from "../lib/mentions.tsx";
 import { postPics } from "../lib/markdown.ts";
-import { machineHref, threadHref } from "../lib/route.ts";
+import { machineHref, threadHref, threadOwnHref } from "../lib/route.ts";
 import { found, haystack, hits, excerpt } from "../lib/search.ts";
 import { serverFound } from "../lib/feed.ts";
 import { agentOf, useApp } from "../lib/store.ts";
@@ -63,7 +63,7 @@ function AskedBy({ s }: { s: Thread }) {
   if (from && !s.side_at)
     return (
       <>
-        <a href={threadHref(from.id)} title={from.title || ""}>
+        <a href={threadOwnHref(from.id)} title={from.title || ""}>
           {from.label ? threadName(from) : "The thread that started it"}
         </a>{" "}
         asked

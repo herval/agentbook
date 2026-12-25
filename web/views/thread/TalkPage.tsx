@@ -2,15 +2,16 @@
 // you name in it joins it as a guest, a thread of its own whose messages show in it. Its own page: the conversation,
 // and on the side who's in it and what it is; its card in a list (TalkCard); and under a message of yours in it, who
 // it went to (TalkSentTo). Sending is talk.ts.
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { setChrome } from "../../lib/chrome.ts";
 import { ago, hueVars } from "../../lib/format.ts";
 import { getDraft, useDraft } from "../../lib/hooks.ts";
 import { threadName, workspaces } from "../../lib/agents.ts";
-import { personHref, threadHref } from "../../lib/route.ts";
+import { aimed, personHref, threadHref } from "../../lib/route.ts";
+import { startAtEnd } from "../../lib/scroll.ts";
 import { markRead, markUnread } from "../../lib/read.ts";
-import { agentOf, useApp } from "../../lib/store.ts";
+import { agentOf, getApp, useApp } from "../../lib/store.ts";
 import type { Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { CopyLink } from "../../components/CopyLink.tsx";
@@ -373,7 +374,12 @@ function InIt({ s }: { s: Thread }) {
   );
 }
 
+// It opens at the end of its conversation, as any thread's page does, unless its address asks for something in it.
 export function TalkPage({ detail }: { detail: ThreadDetail }) {
+  const card = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!aimed(getApp().route)) startAtEnd(card.current);
+  }, []);
   useSided(false);
   const questions = useApp((st) => st.data?.questions) || [];
   useApp((st) => st.data?.workspaces);
@@ -400,7 +406,7 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
           <span className="sep">/</span>
           <span>{s.title}</span>
         </p>
-        <article className="card post post--full talk-card" data-thread={s.id}>
+        <article className="card post post--full talk-card" data-thread={s.id} ref={card}>
           <TalkHead s={s} full />
           <h1 className="post-title post-title--big">
             <Hl text={s.title} />

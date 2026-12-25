@@ -2,6 +2,8 @@
 // SubTabs can swap in a subthread; a subthread's own page has its parent's tabs too (ParentTabs). Details, results, time,
 // steps, files and tasks stay in the side column so the conversation stays near the top. A conversation you start with
 // people has a separate TalkPage.
+// It opens on the tab with the latest message (lib/subs.ts latestTab), scrolled to the end, where its box is. Back and a
+// reload go back to the tab and the place it had.
 // ?changes=<turn> opens its Changes on that turn (&at=, &file=: Changes.tsx); ?ask=<id> scrolls to that question, in its
 // subthread's tab when one asked it;
 // ?messages=all shows its whole conversation and scrolls to it; ?tab=<subthread> opens that one's tab.
@@ -11,7 +13,8 @@ import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { hueVars } from "../../lib/format.ts";
 import { useReadInView } from "../../lib/read.ts";
 import { postPics } from "../../lib/markdown.ts";
-import { agentHref, useRoute } from "../../lib/route.ts";
+import { agentHref, aimed, keepTab, tabKept, threadOwnHref, useRoute } from "../../lib/route.ts";
+import { startAtEnd } from "../../lib/scroll.ts";
 import { getApp, useApp } from "../../lib/store.ts";
 import { currentEdition } from "../../lib/theme.ts";
 import { leaveTerminal, preloadTerminal, resumeTerminal } from "../../lib/terminal.ts";
@@ -70,7 +73,7 @@ function AskedBy({ s }: { s: ThreadX }) {
   if (from && !s.side_at)
     return (
       <>
-        <a href={`#/threads/${encodeURIComponent(from.id)}`} title={from.title || ""}>
+        <a href={threadOwnHref(from.id)} title={from.title || ""}>
           {from.label || "The thread that started it"}
         </a>{" "}
         asked
@@ -111,9 +114,11 @@ export function ThreadPage() {
     toAsk.current = route.ask || null;
     toMsg.current = route.msg || null;
     toTab.current = !!(route.ask || route.msg);
-    // Its Changes and its whole conversation are in its own tab.
-    if (id && (route.changes || route.convo)) pickTab(id, "");
-    else if (id && route.tab) pickTab(id, route.tab);
+    if (!id) return;
+    // Its Changes and its whole conversation are in its own tab; a question or a message, in the one found as it's read.
+    if (aimed(route)) return pickTab(id, "");
+    const tab = tabKept() ?? route.tab;
+    if (tab != null) pickTab(id, tab === id ? "" : tab);
   }, [id, route.name === "session" && route.convo, route.name === "session" && route.ask, route.name === "session" && route.msg, route.name === "session" && route.changes, route.name === "session" && route.tab]);
   useEffect(() => {
     if (!detail) return;
@@ -170,7 +175,7 @@ export function ThreadPage() {
     return (
       <>
         <ReadHere id={id} unread={isUnread} />
-        <TalkPage detail={detail} />
+        <TalkPage key={detail.id} detail={detail} />
       </>
     );
   return (
@@ -210,6 +215,11 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
   // Its subthreads, a tab each under its title; `x`, the one open in place of what's its own.
   const tabs = useSubTabs(t, useSubs(t));
   const x = tabs.x;
+  useEffect(() => keepTab(x?.id || ""), [x?.id]);
+  const card = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!aimed(getApp().route)) startAtEnd(card.current);
+  }, []);
   // And, when it's one itself, the thread it's under, whose tabs show instead.
   const parent = useParent(t);
   useReadInView(s.id, unread && !x);
@@ -252,7 +262,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
           <span className="sep">/</span>
           <span>{s.label}</span>
         </p>
-        <article className="card post post--full" style={hueVars(s.agent)}>
+        <article className="card post post--full" style={hueVars(s.agent)} ref={card}>
           {/* Each part in a box of its own (Keyed), as the stylesheet spaces them. */}
           <Keyed k="head">
             <PostHead thread={t} />

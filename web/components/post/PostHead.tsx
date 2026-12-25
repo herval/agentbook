@@ -9,7 +9,7 @@ import { PHONE, useMedia } from "../../lib/chrome.ts";
 import { setDraft } from "../../lib/hooks.ts";
 import { canEdit } from "../../lib/may.ts";
 import { markRead, markUnread } from "../../lib/read.ts";
-import { agentHref, go, groupHref, noteHref, pageHref, personHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
+import { agentHref, go, groupHref, noteHref, pageHref, personHref, taskHref, threadHref, threadOwnHref, workspaceHref } from "../../lib/route.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { statusSubOf } from "../../lib/sub-status.ts";
 import { statusSubVerb } from "../../lib/subs.ts";
@@ -202,7 +202,7 @@ export function GuestOfChip({ hostId }: { hostId: string | null | undefined }) {
     );
   }
   return (
-    <a className="chip chip--from" href={threadHref(host.id)} title={`A guest in ${host.label ? threadName(host) : "a thread"}${host.title ? `: ${host.title}` : ""}`}>
+    <a className="chip chip--from" href={threadOwnHref(host.id)} title={`A guest in ${host.label ? threadName(host) : "a thread"}${host.title ? `: ${host.title}` : ""}`}>
       guest in {host.label ? threadName(host) : "a thread"}
     </a>
   );
@@ -215,7 +215,7 @@ export function FromChip({ thread: s }: { thread: Thread }) {
   const f = from && (top || from);
   if (!f) return null;
   return (
-    <a className="chip chip--from" href={threadHref(f.id)} title={f.title || undefined}>
+    <a className="chip chip--from" href={threadOwnHref(f.id)} title={f.title || undefined}>
       {s.side_at && <Icon name="side" />}
       subthread of {threadName(f)}
     </a>

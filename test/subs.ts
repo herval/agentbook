@@ -7,7 +7,7 @@
 // Run: node test/subs.ts
 
 import { passedFrom, passedNote, passedText } from "../plugin/shared/people-said.ts";
-import { backgroundOf, fullName, inBackground, inTabs, listOrder, needsYouIn, nestsUnder, onCard, parentOf, rowsUnder, runs, saidRuns, settledAt, stateWord, statusSub, statusSubVerb, subAt, subLine, subsOf, tabsOf, talks } from "../web/lib/subs.ts";
+import { backgroundOf, fullName, inBackground, inTabs, latestTab, listOrder, needsTab, needsYouIn, nestsUnder, onCard, parentOf, rowsUnder, runs, saidRuns, settledAt, stateWord, statusSub, statusSubVerb, subAt, subLine, subsOf, tabsOf, talks } from "../web/lib/subs.ts";
 import type { Step, Thread } from "../web/lib/types.ts";
 
 let failures = 0;
@@ -129,6 +129,24 @@ const tabbed = inTabs(tg);
 check(["gm1", "gm2", "gm3", "gm4", "m1"].every((id) => tabbed.has(id)) && !tabbed.has("hm1") && !tabbed.has("m2"), "its parent's conversation leaves out the guest's messages and what you sent on the side once that's a thread; not its own, nor a side start still starting");
 check(tg.find((x) => x.id === "ibis").at === T(40) && tg.find((x) => x.id === "l:l2").at === T(25), "a side thread goes by its latest message; one still starting by what you sent");
 check(talks(tern) && talks(tg.find((x) => x.id === "ibis")) && !talks(tg.find((x) => x.id === "w:ea1")) && !talks(tg.find((x) => x.id === "l:l2")), "a thread of its own's tab is a conversation; a subagent's or a start's isn't");
+// The tab it opens on: the one with the latest message, its own when that's its. A subthread's row has no messages: while
+// it works, when it last changed says when, and after that when its turn ended, not when it went to sleep.
+const opens = (o: object, { own = T(20), ...on }: { own?: string; started?: object[]; guests?: object[]; people?: object[]; messages?: object[] } = {}) => {
+  const p = { ...parent, workers: [], going: [], left: [], effective: "idle", messages: [{ id: "hm0", from: "agent", text: "Done.", at: own }, ...(on.messages || [])], ...o } as unknown as Thread;
+  return latestTab(p, subsOf(p, { launches: [], ...on, messages: p.messages } as never));
+};
+const quiet = { ...task, effective: "idle", busy: false };
+check(opens({}) === "" && opens({}, { started: [side] }) === "" && opens({}, { own: T(13), started: [side] }) === "ibis", "a thread opens on its own tab, or on its side thread's when that spoke last");
+check(opens({}, { own: T(14), started: [side] }) === "", "on its own when both spoke at once");
+check(opens({}, { started: [{ ...quiet, updated: T(50), notable_at: T(19) }] }) === "" && opens({}, { started: [{ ...quiet, updated: T(50), notable_at: T(21) }, side] }) === "starling", "a thread it started goes by when its last turn ended, not when it went to sleep");
+check(opens({}, { started: [{ ...task, updated: T(21), notable_at: T(13) }] }) === "starling" && opens({}, { started: [{ ...task, updated: T(19) }] }) === "", "one at work by its latest message, so it isn't in front only for working");
+const spoke = [{ id: "gm9", guest: "tern", from: "agent", text: "Wren.", at: T(31) }];
+check(opens({}, { guests: [guests[1]], messages: spoke }) === "tern" && opens({ turn_ended: T(32) }, { guests: [guests[1]], messages: spoke }) === "", "a guest by what it said in the conversation, which isn't the thread's own");
+check(opens({}, { started: [{ ...side, archived: true, archived_at: T(40), notable_at: T(30) }] }) === "" && opens({}, { guests: [guests[2], guests[3]] }) === "", "not one that's archived, still starting, or that couldn't start");
+check(opens({}, { started: [{ ...side, effective: "needs" }, { ...quiet, notable_at: T(40) }] }) === "ibis" && opens({ effective: "needs" }, { started: [{ ...side, effective: "needs" }, { ...quiet, notable_at: T(40) }] }) === "" && opens({ open_questions: 1 }, { started: [{ ...quiet, notable_at: T(40) }] }) === "", "one that needs you before any of those, the thread itself first");
+const wrote = (held: boolean) => ({ people: [{ id: "p1", who: "alice@her", handle: null, name: "Alice", from: "them", text: "Hi", at: T(40), passed: null, held }] });
+check(opens({}, wrote(false)) === "" && opens({}, wrote(true)) === "u:alice@her", "someone's who wrote on it only while that's held for you");
+check(needsTab(parent, subsOf(parent, { started: [{ ...quiet, notable_at: T(40) }] } as never)) === "" && needsTab(parent, asks) === "ibis", "a feed card stays on its own, unless one needs you");
 // A subagent that ended stays in the conversation, where it ended, and a thread of its own where it was archived.
 const sas = subsOf({ ...parent, workers: [{ id: "r", title: "Runs", state: "running", started: T(1) }, { id: "d", title: "Done", state: "done", started: T(1), ended: T(5) }, { id: "f", title: "Failed", state: "failed", started: T(2), ended: T(4), error: "API Error" }, { id: "n", title: "No end kept", state: "stopped", started: T(3) }, { id: "a", title: "Going again", state: "done", started: T(1), ended: T(5) }], going: [{ id: "a", kind: "subagent", title: "Going again", started: T(1) }], left: [] } as never);
 const sa = (id: string) => settledAt(sas.find((x) => x.id === `w:${id}`));
