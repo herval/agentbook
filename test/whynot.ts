@@ -4,6 +4,7 @@
 // Run: node test/whynot.ts
 
 import { cloneWhy, codexWhy } from "../plugin/shared/whynot.ts";
+import { codexLimit } from "../web/lib/said.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string): void => {
@@ -21,6 +22,9 @@ check(cloneWhy("https://github.com/acme/shop.git", "something git never said bef
 const codex = codexWhy("unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: a5907340cbb93a94-FRA, request id: req_1", "boat-shop");
 check(/^Codex isn't signed in on boat-shop/.test(codex) && /codex login/.test(codex) && !/cf-ray/.test(codex), `a Codex turn with no sign-in says so (${codex})`);
 check(codexWhy("stream disconnected before completion", "boat-shop") === "stream disconnected before completion", "and anything else is said as Codex said it");
+const limit = "You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 26th, 2026 6:58 PM.";
+check(codexLimit(`Stopped: ${codexWhy(limit, "boat-shop")}`) === limit, "a reply that says Codex's limit gives back what Codex said of it");
+check(codexLimit(`Stopped: ${codexWhy("stream disconnected before completion", "boat-shop")}`) === null && codexLimit("Stopped: the dev server, on port 3000.") === null && codexLimit(null) === null, "any other reply isn't one, nor one that starts the same way");
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
 process.exit(failures ? 1 : 0);

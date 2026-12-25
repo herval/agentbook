@@ -74,3 +74,7 @@ export function saidShort(text: string): string {
   const m = marksQuote(text);
   return m ? `On “${m.name}”: ${m.items.map((x) => `${x.n}. ${x.text}`).join(" ")}` : text;
 }
+
+// What Codex said of its usage limit, from a reply that's its machine's word of one ("Stopped: " and codexWhy's,
+// plugin/shared/whynot.ts), which shows as an error to retry. Null for any other reply.
+export const codexLimit = (reply: string | null | undefined): string | null => String(reply || "").trim().match(/^Stopped: Codex's plan on .+? is out of usage for now: (.+)$/s)?.[1] ?? null;

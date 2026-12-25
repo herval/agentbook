@@ -162,6 +162,13 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
   // A review or a compaction has no message of yours.
   if (!/^(review|compact):/.test(text)) broadcast("item/started", { threadId: t.id, turnId, startedAtMs: Date.now(), item: { type: "userMessage", id: `u-${turnId}`, content: [{ type: "text", text }], clientId } });
   broadcast("turn/plan/updated", { threadId: t.id, turnId, plan: [{ step: "Look around", status: "completed" }, { step: "Do it", status: "inProgress" }] });
+  // "hit the usage limit": its plan is out of usage, which ends the turn with an error, and the thread with it.
+  if (/hit the usage limit/.test(text)) {
+    t.updatedAt = now();
+    setStatus({ type: "systemError" });
+    broadcast("turn/completed", { threadId: t.id, turn: { id: turnId, status: "failed", durationMs: Date.now() - started, items: [], error: { message: "You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 26th, 2026 6:58 PM.", codexErrorInfo: "usageLimitExceeded", additionalDetails: null } } });
+    return;
+  }
   let say = `Done: ${text}`;
   let status = "completed";
   if (/approve/.test(text)) {

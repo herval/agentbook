@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { freePort, spawnTied } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 import { pageCalled } from "./harness-ids.ts";
+import { stateOf } from "./harness-state.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -1295,7 +1296,7 @@ for (let i = 0; i < 40 && !guestLaunch; i++) {
 }
 check(guestLaunch?.status === 200 && JSON.parse(guestLaunch.body).agent === "codex" && JSON.parse(guestLaunch.body).mode === "full", "@Codex in another agent's thread sends Codex's saved Full access mode");
 
-/* ---------- the same retry box for Claude and Antigravity quota errors ---------- */
+/* ---------- the same retry box for Claude, Antigravity and Codex quota errors ---------- */
 const claudeLimit = await fetch(BASE + "/api/procs/demo-osprey/status", {
   method: "POST", headers: { "content-type": "application/json" },
   body: JSON.stringify({ state: "idle", turn: "end", failed: "rate_limit", text: "Usage resets at noon", settle_permissions: true }),
@@ -1321,6 +1322,42 @@ if (sessionFile) {
   }
   check(resumed, "Retry gets an answer in the same thread and disappears from the earlier error");
 }
+
+// Codex's limit ends its thread too, so Retry picks up one that's over: its own thread's, and a guest's in another's.
+const limitBox = `[...document.querySelectorAll('.err-box[role="alert"]')].find((x) => x.querySelector('b')?.textContent === 'Usage limit' && x.textContent.includes('try again at Dec 26th, 2026 6:58 PM'))`;
+async function codexLimited(where: string, id: string, tab = ""): Promise<void> {
+  await iphone.load(`${BASE}/#/threads/${id}`);
+  if (tab) check(await iphone.click(`[data-sub-tab="${tab}"]`), `${where}: opened`);
+  let shown = false;
+  for (let i = 0; i < 60 && !shown; i++) {
+    shown = await iphone.js<boolean>(`!!${limitBox}?.querySelector('.err-box-acts button')`);
+    if (!shown) await sleep(100);
+  }
+  check(shown && await iphone.js<boolean>(`${limitBox}.querySelector('.err-box-acts button').outerHTML === ${JSON.stringify(claudeButton)} && !!${limitBox}.querySelector('a[href="https://chatgpt.com/settings/usage"]') && !document.querySelector('main').textContent.includes('Stopped: Codex')`), `${where}: Codex's limit has Claude's Retry, when the limit ends, and a link to buy more`);
+  await iphone.js(`${limitBox}?.querySelector('.err-box-acts button')?.click()`);
+  let resumed = false;
+  for (let i = 0; shown && i < 60 && !resumed; i++) {
+    resumed = await iphone.js<boolean>(`document.querySelector('main')?.textContent.includes('Done: Retry') && !!${limitBox} && !${limitBox}.querySelector('button')`);
+    if (!resumed) await sleep(100);
+  }
+  check(resumed, `${where}: Retry gets an answer from Codex and leaves the earlier error`);
+}
+const sent = (url: string, body: Json) => iphone.js<Json>(`fetch('${url}', { method: 'POST', headers: { 'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then(r => r.json())`);
+const limited = await sent("/api/launch", { agent: "codex", prompt: "Now hit the usage limit" });
+const guestIn = await sent(`/api/sessions/${QUAIL}/guests`, { agent: "codex", text: "Now hit the usage limit" });
+const talk = await sent("/api/talks", { text: "Now hit the usage limit" });
+const inTalk = await sent(`/api/talks/${talk.id}/send`, { mid: talk.mid, agent: "codex" });
+check(limited.ok && guestIn.ok && inTalk.ok, "Codex starts three threads that hit the limit: its own, a guest's in Claude's, and one in a thread of yours");
+let stopped: Json[] = [];
+for (let i = 0; i < 60 && stopped.length < 3; i++) {
+  const { sessions } = await stateOf((p) => iphone.js<Json>(`fetch(${JSON.stringify(p)}).then((r) => r.json())`));
+  stopped = sessions.filter((x: Json) => x.agent === "codex" && x.prompt === "Now hit the usage limit");
+  if (stopped.length < 3) await sleep(100);
+}
+const hostOf = (x: Json): string | undefined => x.guest_of?.id || x.guest_of;
+await codexLimited("its own thread", stopped.find((x) => !hostOf(x))?.id);
+await codexLimited("a guest's tab", QUAIL, stopped.find((x) => hostOf(x) === QUAIL)?.id);
+await codexLimited("a thread of yours", talk.id);
 
 /* ---------- mobile feed composer: corner FAB + bottom sheet ---------- */
 await desktop.load(`${BASE}/`);

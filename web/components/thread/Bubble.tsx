@@ -14,7 +14,7 @@ import { clock, hueVars } from "../../lib/format.ts";
 import { isImage, postPics } from "../../lib/markdown.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { routineHref } from "../../lib/route.ts";
-import { MARKS_HEAD, dvQuote, marksQuote } from "../../lib/said.ts";
+import { MARKS_HEAD, codexLimit, dvQuote, marksQuote } from "../../lib/said.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
@@ -36,7 +36,8 @@ import { ShapedBody, QuickRow, hasShape, linesOf } from "./ReplyShape.tsx";
 import { hasNextCard } from "./reply-choices.ts";
 import { toggleMsgOpen, useMsgOpen } from "./reply-state.ts";
 import { getDraft } from "../../lib/hooks.ts";
-import { hasReplyPicker, replyMentions, replyPeople, setReplyTo } from "./guest-rows.ts";
+import { hasReplyPicker, msgsOf, replyMentions, replyPeople, setReplyTo } from "./guest-rows.ts";
+import type { Guest } from "./guest-rows.ts";
 import "./Runs.tsx"; // sets mdActions.runs, wherever a message is drawn
 import { sayToThread } from "./send.ts";
 import { SideMark } from "./Subs.tsx";
@@ -198,6 +199,20 @@ function antigravityError(m: SaidMsg, s: Thread) {
   if (text === warning) return null;
   if (/^Individual quota reached\b/.test(warning)) return { title: "Usage limit", text: warning };
   return /^[A-Z_]+ \(code [45]\d\d\):/.test(warning) ? { title: "Antigravity stopped this turn", text: warning } : null;
+}
+// Codex's usage limit ends its turn with a reply that says so, a guest's too.
+function codexError(m: SaidMsg, s: Thread) {
+  if (m.from !== "agent" || m.command || m.file_id || agentOf(m.guest ? m.agent : s.agent).kind !== "codex") return null;
+  const text = codexLimit(m.text);
+  return text ? { title: "Usage limit", text } : null;
+}
+// Whether Retry has a turn to pick up: that error is the last thing said in its thread, which isn't at work. A Codex
+// thread its limit stopped has ended, and goes on with what you send.
+const ownRetry = (m: SaidMsg, s: Thread) => (s.state === "idle" || s.state === "done") && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
+function guestRetry(m: SaidMsg, s: Thread, g: Guest) {
+  const row = threadRow(g.id);
+  if (s.mine === false || g.removed || row?.offline || row?.archived || row?.off || (g.effective !== "idle" && g.effective !== "done")) return false;
+  return (msgsOf(s) as SaidMsg[]).findLast((x) => x.guest === g.id)?.id === m.id;
 }
 // Sending on the side: what you write goes to a side thread, a fork of this thread that goes on
 // from its conversation so far, in the background and in its folder, while this one carries on and never hears of it.
@@ -488,7 +503,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
   ) : sentVia(m, t) ? (
     <span className="via">{sentVia(m, t)}</span>
   ) : null;
-  const failure = antigravityError(m, t);
+  const failure = codexError(m, t) || antigravityError(m, t);
   const canAct = quick && quickOk(m, t);
   let body: ReactNode;
   let shaped = false;
@@ -570,8 +585,8 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
   ) : shaped ? null : (
     sentNode
   );
-  const retry = failure && canAct && s.state === "idle" && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
-  const failed = failure ? <TurnRetryBox title={failure.title} text={failure.text} onRetry={retry ? () => sayToThread(s.id, "Retry", { toastIt: false }) : undefined} /> : null;
+  const retry = failure && (g ? guestRetry(m, t, g as Guest) : canAct && ownRetry(m, t));
+  const failed = failure ? <TurnRetryBox title={failure.title} text={plainParts(failure.text)} onRetry={retry ? () => sayToThread(g?.id || s.id, "Retry", { toastIt: false }) : undefined} /> : null;
   if (chat)
     return (
       <div data-msg={m.id} className="cm-words">
@@ -592,15 +607,14 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     <div data-msg={m.id} className={`cmt ${you ? "" : "cmt-agent"} ${m.command && !you ? "cmt-cmd" : ""} ${shaped ? "cmt-shaped" : ""} ${framed ? "cmt-framed" : ""} ${pictured ? "cmt-pics" : ""} ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={g ? hueVars(aid) : undefined}>
       {you ? sender ? <PersonAvatar who={sender} /> : <YouAvatar /> : <Avatar agent={aid} size="av--sm" />}
       <div className="cmt-wide">
-        <div className={failure ? undefined : "cmt-bub"}>
-          {failed || (
-            <b>{who} {via}</b>
-          )}
+        <div className={failure && !g ? undefined : "cmt-bub"}>
+          {(!failed || g) && <b>{who} {via}</b>}
+          {failed}
           {marked && files}
           {body}
           {!marked && files}
           {/* The web addresses its agent wrote, as cards, on its thread's page. */}
-          {!you && !m.command && !raw && onPage && <LinkCards s={t} text={m.text} />}
+          {!you && !m.command && !raw && !failure && onPage && <LinkCards s={t} text={m.text} />}
         </div>
         {m.via === "side" && <SideMark m={m} s={t} />}
         <div className="cmt-meta">
