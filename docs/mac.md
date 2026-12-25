@@ -2,7 +2,7 @@
 
 agentbook for Mac is a menu bar app that carries agentbook and keeps it running. It shows what waits on you, notifies you as the iPhone app does, opens agentbook's page in a window, and sends a message to a thread from anywhere with ⌃⌥⌘A. Its page can be any of your machines' ([The server](#the-server)). It updates itself, and the agentbook in it.
 
-The app is in [mac/](../mac/). It's Swift, built with XcodeGen, and shares AgentbookKit with the iPhone app (`agentbook-ios/Packages/AgentbookKit`). It needs Apple silicon, because iroh has no Intel build for macOS.
+The app is in [mac/](../mac/). It's Swift, built with XcodeGen, and shares AgentbookKit with the iPhone app (`agentbook-ios/Packages/AgentbookKit`). It needs macOS 15 or later, and Apple silicon, because iroh has no Intel build for macOS.
 
 ## Build
 
