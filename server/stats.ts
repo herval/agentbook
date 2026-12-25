@@ -27,6 +27,7 @@ const ANSWERED = new Set(["human", "comment", "terminal"]);
 
 type Span = [from: number, to: number];
 export interface StatThread {
+  local: string; // its id on its machine
   id: string;
   title: string;
   agent: { id: string; name: string } | null;
@@ -109,6 +110,7 @@ export async function gather(store: StatStore, posts: StatPost[], spentOf: (post
     const merged = Object.values(s.prs || {}).filter((x) => !x.off && x.how !== "branch" && x.gh?.state === "merged" && x.gh.closed);
     out.push({
       ...p,
+      local: s.id,
       started: ms(s.started),
       worked: s.stats?.worked_ms || 0,
       lines: (s.updates || []).filter((u) => u.changes?.add).map((u) => ({ at: ms(u.at), add: u.changes.add })),
@@ -121,6 +123,19 @@ export async function gather(store: StatStore, posts: StatPost[], spentOf: (post
     if (out.length % CHUNK === 0) await rest();
   }
   return out;
+}
+
+// A person's threads, each once. An OpenClaw agent's are on every machine of theirs that reaches its gateway, under one
+// id there, and the server knows them for one (relay.shadowed) only when their agent says where it lives. Of copies,
+// the one with the most in it: a machine that reached the gateway later has less of the history.
+export function once(threads: StatThread[]): StatThread[] {
+  const size = (t: StatThread) => t.said.length + t.turns.length + t.answers.length;
+  const by = new Map<string, StatThread>();
+  for (const t of threads) {
+    const had = by.get(t.local);
+    if (!had || size(t) > size(had)) by.set(t.local, t);
+  }
+  return [...by.values()];
 }
 
 // A time as the person's clock has it, in ms from 1970 there. Their offset is looked up once an hour of history.

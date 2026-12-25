@@ -5,7 +5,7 @@
 // Run: node test/stats.ts
 
 import assert from "node:assert/strict";
-import { clockIn, gather, middle, most, statsOf, turnsOf } from "../server/stats.ts";
+import { clockIn, gather, middle, most, once, statsOf, turnsOf } from "../server/stats.ts";
 import type { StatPost, StatStore } from "../server/stats.ts";
 import type { Spent } from "../plugin/shared/tokens.ts";
 import type { Message, Question, Session } from "../plugin/shared/types.ts";
@@ -118,6 +118,12 @@ const later = (days: number) => statsOf(threads, "7", TZ, NOW + days * 24 * H);
 assert.deepEqual([later(1).now.tokens, later(6).now.cost, later(7).now.tokens, later(7).before?.tokens, later(12).before?.tokens, later(13).before?.tokens, later(13).before?.cost], [3_000_500, 28, 0, 0, 0, 2e6, 28], "11 at night there isn't the next day");
 assert.deepEqual([later(5).spend.since, later(6).spend.since, statsOf(threads, "all", TZ, NOW + 90 * 24 * H).spend.since], ["2026-12-24", null, "2026-12-24"]);
 pass("tokens by model and what they cost, on the person's days, a model with no price saying so, and since when they're counted");
+
+// The same OpenClaw thread on two machines, one with less of its history.
+const copies = [...(await gather({ messages: [from("claw:main", there(25, 9))], questions: [] }, [thread("claw:main", there(25, 9), 0)])), ...(await gather({ messages: [from("claw:main", there(25, 9)), from("claw:main", there(25, 10))], questions: [] }, [{ ...thread("claw:main", there(25, 9), 0), id: "laptop~claw:main" }])), ...threads];
+const [twice, counted] = [statsOf(copies, "7", TZ, NOW).now, statsOf(once(copies), "7", TZ, NOW).now];
+assert.deepEqual([twice.threads, twice.said, counted.threads, counted.said, counted.worked], [5, 6, 4, 5, week.now.worked]);
+pass("a thread two machines have counts once, by the copy with the most in it");
 
 const many = await gather({ messages: [], questions: [] }, Array.from({ length: 8 }, (_, i) => thread(`t${i}`, there(25, 9), (8 - i) * H, {}, { agent: { id: `a${i}`, name: `Agent ${i}` } })));
 const listed = statsOf(many, "7", TZ, NOW).agents;

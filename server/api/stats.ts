@@ -5,7 +5,7 @@ import { STATS_RANGES } from "../../plugin/shared/api.ts";
 import type { StatsRange } from "../../plugin/shared/api.ts";
 import type { Device } from "../relay.ts";
 import { workspacesOf } from "../feed.ts";
-import { gather, statsOf } from "../stats.ts";
+import { gather, once, statsOf } from "../stats.ts";
 import type { StatPost, StatStore, StatThread } from "../stats.ts";
 import { fail, queryRoute, str } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
@@ -36,8 +36,9 @@ async function read(req: Viewer): Promise<StatThread[]> {
   }
   const out: StatThread[] = [];
   for (const [D, posts] of by) out.push(...(await gather(D.store.state as StatStore, posts, (post) => work.spent(D, post))));
-  log("stats:", `${out.length} threads read in ${Math.round(performance.now() - began)} ms`);
-  return out;
+  const threads = once(out);
+  log("stats:", `${threads.length} threads read in ${Math.round(performance.now() - began)} ms`);
+  return threads;
 }
 
 queryRoute("/api/q/stats", async (req, res, { query }) => {
