@@ -67,7 +67,7 @@ import { createGrokSignin } from "./grok-signin.ts";
 import { isProviderRuntime } from "../shared/runtime-providers.ts";
 import { acceptFullAccess, trustFolder } from "./claude-trust.ts";
 import { unaccepted } from "../shared/full-access.ts";
-import { branches, clone, cloneTarget, cloneUrl, commitsSince, currentBranch, goneFolder, placeOf, prepare, remoteOf, repoKey, restoreFolder, scanCheckouts, showCommit } from "./git.ts";
+import { branches, clone, cloneTarget, cloneUrl, commitsSince, currentBranch, goneFolder, placeOf, prepare, remoteIn, remoteOf, repoKey, restoreFolder, scanCheckouts, showCommit } from "./git.ts";
 import { createGate, real, retiredThread } from "./gate.ts";
 import { pinOf } from "./signatures.ts";
 import { createRoutineRunner } from "./routines.ts";
@@ -5345,28 +5345,60 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     return s ? fixAndWake(l, unaccepted, accept) : fixAndStart(l, l.cwd || l.root, accept);
   };
 
+  // What's in a folder; or, while macOS asks its person whether agentbook can open their Desktop, Documents or
+  // Downloads, which of those it's asking about: the first look into one waits until they answer, on the Mac. A read
+  // that waits takes one of the few threads every file here is read with, so while one does, no other starts.
+  const ASKING_MS = Number(process.env.AGENTBOOK_ASKING_MS) || 25e3; // less than the server waits for a read
+  let macAsks = "";
+  async function entriesOf(dir: string): Promise<fs.Dirent[] | string> {
+    const name = path.relative(real(os.homedir()) || os.homedir(), dir).split(path.sep)[0];
+    const guarded = process.platform === "darwin" && ["Desktop", "Documents", "Downloads"].includes(name);
+    if (guarded && macAsks) return macAsks;
+    const read = fs.promises.readdir(dir, { withFileTypes: true });
+    if (!guarded) return read;
+    const slow = setTimeout(() => (macAsks = name), ASKING_MS / 5);
+    const answered = () => {
+      clearTimeout(slow);
+      macAsks = "";
+    };
+    read.then(answered, answered);
+    return Promise.race([read, new Promise<string>((r) => setTimeout(r, ASKING_MS, name).unref())]);
+  }
+
   // This machine's folders, for picking one to add: the folders in `path` (your home folder to start), each
   // marked when it's a git checkout, with the repo it's a clone of. Above the folders the machine shares, only
-  // the ones that lead to them (the gate's `only`).
-  reads["read.folders"] = async ({ path: asked0 }, c: { only?: string[] | null } = {}) => {
+  // the ones that lead to them (the gate's `only`), and none it leaves out (`but`); `pick` is whether this one can be
+  // added. None of its reads is a sync one: everything else here would wait with one that waits for macOS (entriesOf).
+  reads["read.folders"] = async ({ path: asked0 }, c: { only?: string[] | null; but?: string[]; pick?: boolean } = {}) => {
     const home = os.homedir();
     const asked = asked0 || home;
     if (!path.isAbsolute(asked)) return no(400, "A folder's path starts at /.");
-    let dir;
-    let entries;
+    let dir: string;
+    let entries: fs.Dirent[] | string;
     try {
-      dir = fs.realpathSync(asked);
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      dir = await fs.promises.realpath(asked);
+      entries = await entriesOf(dir);
+      if (typeof entries === "string") return no(504, `macOS is asking on ${MACHINE} whether agentbook can open ~/${entries}. Answer there, then try again.`);
     } catch (e) {
-      return no(e.code === "ENOENT" ? 404 : 403, e.code === "ENOENT" ? `There's no folder ${asked} on ${MACHINE}.` : `agentbook can't read ${asked}.`);
+      if (e.code === "ENOENT") return no(404, `There's no folder ${asked} on ${MACHINE}.`);
+      if (e.code === "EPERM" && process.platform === "darwin") return no(403, `macOS keeps agentbook out of ${asked.replace(home, "~")}. Turn on access in System Settings › Privacy & Security › Files & Folders.`);
+      return no(403, `agentbook can't read ${asked}.`);
     }
-    const names = entries.filter((e) => !e.name.startsWith(".") && (e.isDirectory() || (e.isSymbolicLink() && isDir(path.join(dir, e.name)))) && (!c.only || c.only.includes(e.name))).map((e) => e.name);
+    const shown = await Promise.all(entries.map(async (e) => {
+      if (e.name.startsWith(".") || c.but?.includes(e.name) || (c.only && !c.only.includes(e.name))) return false;
+      return e.isDirectory() || (e.isSymbolicLink() && fs.promises.stat(path.join(dir, e.name)).then((s) => s.isDirectory(), () => false));
+    }));
+    const names = entries.filter((_, i) => shown[i]).map((e) => e.name);
     names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
-    const folders = names.slice(0, MAX_FOLDERS).map((name) => {
+    const gitOf = async (p: string) => {
+      if (!(await fs.promises.access(path.join(p, ".git")).then(() => true, () => false))) return { git: false };
+      return { git: true, ...(await fs.promises.readFile(path.join(p, ".git", "config"), "utf8").then(remoteIn, () => null)) };
+    };
+    const folders = await Promise.all(names.slice(0, MAX_FOLDERS).map(async (name) => {
       const p = path.join(dir, name);
-      return { name, path: p, git: fs.existsSync(path.join(p, ".git")), ...(remoteOf(p) || {}) };
-    });
-    return { machine: MACHINE, home, path: dir, parent: dir === path.parse(dir).root ? null : path.dirname(dir), git: fs.existsSync(path.join(dir, ".git")), ...(remoteOf(dir) || {}), folders, more: Math.max(0, names.length - MAX_FOLDERS) };
+      return { name, path: p, ...(await gitOf(p)) };
+    }));
+    return { machine: MACHINE, home, path: dir, parent: dir === path.parse(dir).root ? null : path.dirname(dir), ...(await gitOf(dir)), pick: c.pick, folders, more: Math.max(0, names.length - MAX_FOLDERS) };
   };
   // A checkout's branches, for one the composer has no list of (no session has worked in it yet).
   reads["read.branches"] = async ({ root = "" }) => {

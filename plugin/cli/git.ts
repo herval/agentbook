@@ -270,12 +270,14 @@ export const showCommit = (cwd, sha) => git(cwd, ["show", "--no-color", "--no-ex
 // The repo a checkout is a clone of, from its origin remote (or its first one): { remote, url }, where `remote`
 // is its repoKey and `url` is what clones it. Read from .git/config, so it costs no git process.
 export function remoteOf(root) {
-  let text;
   try {
-    text = fs.readFileSync(path.join(root, ".git", "config"), "utf8");
+    return remoteIn(fs.readFileSync(path.join(root, ".git", "config"), "utf8"));
   } catch {
     return null;
   }
+}
+// The same, from what a .git/config says.
+export function remoteIn(text: string) {
   const urls: Record<string, string> = {};
   let section = null;
   for (const line of text.split("\n")) {
