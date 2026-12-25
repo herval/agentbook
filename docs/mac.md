@@ -4,6 +4,12 @@ agentbook for Mac is a menu bar app that carries agentbook and keeps it running.
 
 The app is in [mac/](../mac/). It's Swift, built with XcodeGen, and shares AgentbookKit with the iPhone app (`agentbook-ios/Packages/AgentbookKit`). It needs macOS 15 or later, and Apple silicon, because iroh has no Intel build for macOS.
 
+## Install
+
+[Download the app](https://useagentbook.com/mac), or take the `.dmg` from the [latest release](https://github.com/herval/agentbook/releases/latest). Open it, drag agentbook to Applications and open it from there. Choose **Sign in with Google** in its window, then pick which agents it follows and how far back their past comes in.
+
+If agentbook already runs from a clone on this Mac, the app keeps that one running ([How the app runs agentbook](#how-the-app-runs-agentbook)).
+
 ## Build
 
 ```sh

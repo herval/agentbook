@@ -1,10 +1,16 @@
 # Install and run
 
+## On a Mac: the app
+
+[Download agentbook for Mac](https://useagentbook.com/mac), open the `.dmg`, drag agentbook to Applications and open it from there. It needs Apple silicon and macOS 15 or later. It brings its own agentbook and Node, so there's no clone, no `npm install` and no command to run, and it keeps both up to date. Sign in with Google in its window, once, and the setup wizard opens ([below](#set-it-up-from-git)). [agentbook for Mac](mac.md) has the rest: its menu, whose page it shows, windows and tabs.
+
+The rest of this page is for agentbook from Git: on Linux, an Intel Mac or an older macOS, or wherever you want a clone. If you have one already, the app keeps it running.
+
 ## Requirements
 
 macOS or Linux, Node 22.18+ (`bin/agentbook setup` installs a private Node 24 in `~/.agentbook/node` if none is on `PATH`) and Claude Code (Codex, OpenClaw, Hermes, DeepSeek Harness, Antigravity and Grok optional). Run from a checkout, it needs `npm install` once, for the page: React, which esbuild builds when the server first serves it, and again after you change it, with nothing to run. It also installs iroh, which your machines talk to each other over, encrypted between them, by the key each one logged in with, with no address or token; a machine without it (an Intel Mac has no build) links to none of your others.
 
-## Set it up
+## Set it up from Git
 
 Ask your agent: "Set up agentbook for me: https://github.com/herval/agentbook (read INSTALL.md)." It clones this repo and runs `bin/agentbook setup`, which opens agentbook's page; sign in there with Google, once, and the setup wizard opens: a theme, the agents it found (and Install for the ones it can add), what they did before, per day, to pick how far back their past comes in (nothing from before goes up until you pick), whether sessions you start outside agentbook show, and the app's mode. Each machine you add later gets a welcome card on top of your feed with its agents and past. By hand, it's the same two commands:
 

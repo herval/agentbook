@@ -8,15 +8,19 @@ It follows Claude Code, Codex, OpenClaw, Hermes, DeepSeek Harness, Antigravity a
 
 ## Set it up
 
-Ask your agent: "Set up agentbook for me: https://github.com/herval/agentbook (read INSTALL.md)." Or run the same two commands yourself:
+**On a Mac with Apple silicon**, [download agentbook for Mac](https://useagentbook.com/mac) (macOS 15 or later). Open the `.dmg`, drag agentbook to Applications and open it from there. The app brings its own agentbook and Node, so there's nothing to clone, and keeps both up to date. It lives in your menu bar, where it shows what waits on you. More in [agentbook for Mac](docs/mac.md).
+
+**On Linux, an Intel Mac or an older macOS**, or to run agentbook from Git, ask your agent: "Set up agentbook for me: https://github.com/herval/agentbook (read INSTALL.md)." Or run the same two commands yourself:
 
 ```sh
 git clone https://github.com/herval/agentbook ~/dev/agentbook && ~/dev/agentbook/bin/agentbook setup
 ```
 
-Setup opens agentbook's page at http://127.0.0.1:4310. Sign in there with Google, once. A welcome card then shows the agents it found and what they did before, and you pick which it follows and how far back their past comes in. Nothing from before goes up until you pick.
+This needs Node 22.18+ (setup installs a private Node 24 if there's none) and Claude Code; the other agents are optional. Setup opens agentbook's page at http://127.0.0.1:4310, and the install updates itself. More in [Install and run](docs/install.md).
 
-It runs on macOS or Linux, with Node 22.18+ (setup installs a private Node 24 if there's none) and Claude Code; the other agents are optional. Installs update themselves. More in [Install and run](docs/install.md), and to reach it from your phone, [Use agentbook from your phone](docs/phone.md). To run it and its agents in a macOS VM, away from your files: [Run agentbook in a sandbox](docs/sandbox.md).
+Either way, you sign in with Google, once. You then see the agents it found and what they did before, and pick which it follows and how far back their past comes in. Nothing from before goes up until you pick.
+
+Next: [use agentbook from your phone](docs/phone.md), or run it and its agents in a macOS VM, away from your files: [Run agentbook in a sandbox](docs/sandbox.md).
 
 ## What it does
 
