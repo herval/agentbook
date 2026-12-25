@@ -52,6 +52,9 @@ function version(name: string, v: string, { broken = false } = {}) {
   fs.cpSync(path.join(REPO, ".claude-plugin", "marketplace.json"), path.join(dir, "agentbook", ".claude-plugin", "marketplace.json"));
   fs.cpSync(BUILT, path.join(dir, "agentbook", "plugin"), { recursive: true });
   fs.writeFileSync(path.join(dir, "runtime.json"), JSON.stringify({ name, version: v }));
+  // Its code says the version in its own plugin.json, which here is this checkout's.
+  const manifest = path.join(dir, "agentbook", "plugin", ".claude-plugin", "plugin.json");
+  fs.writeFileSync(manifest, JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest, "utf8")), version: v }));
   // One whose agentbook-cli doesn't come up: its daemon's launcher ends at once (`runtime use` runs from the bundle).
   if (broken) fs.writeFileSync(path.join(dir, "agentbook", "plugin", "cli", "main.mjs"), "process.exit(3);\n");
   return path.join(dir, "agentbook", "plugin");
