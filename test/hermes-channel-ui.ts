@@ -57,21 +57,35 @@ try {
   const pick = (id: string) => `document.querySelector('[data-launch] [data-pk$=":${id}"] button')`;
   const row = (words: string) => `[...document.querySelectorAll('[role="menu"] [data-pk-value]')].find((x) => x.textContent.includes(${JSON.stringify(words)}))`;
   await until(() => tab.js(`!!${pick("agent")}`));
-  await tab.js(`${pick("agent")}.click()`);
+  // The settings chip's panel, and the switch or the list in it.
+  const set = async (key: string) => {
+    await tab.js(`document.querySelector('.run-menu') || ${pick("agent")}.click()`);
+    await until(() => tab.js(`(() => { const x = document.querySelector('.run-menu [data-set="${key}"]'); x?.matches("button") && x.click(); return !!x; })()`));
+  };
+  const access = (picked = false) => `[...document.querySelectorAll('.run-menu [data-set="mode"] button${picked ? '[aria-checked="true"]' : ""}')].map((x) => x.textContent).join("|")`;
+  const shut = () => tab.js("document.querySelector('.run-menu') && document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  await set("agent");
   check(await until(() => tab.js(`${row("Hermes")} ? (${row("Hermes")}.click(), true) : null`)), "Hermes can be picked for a thread");
   const at = `document.querySelector('[data-launch] [data-pk$=":ws"]')?.textContent`;
-  const goes = (where: string) => until(() => tab.js(`${at} === ${JSON.stringify(where)} && (${pick("mode")}?.innerText.trim() === "Mode") === ${where === "Hermes gateway"}`), 8000);
+  const goes = async (where: string) => {
+    if (!(await until(() => tab.js(`${at} === ${JSON.stringify(where)}`), 8000))) return false;
+    await set("mode");
+    const ok = await until(() => tab.js(`(${access(true)} === "Set in Hermes") === ${where === "Hermes gateway"}`), 8000);
+    await shut();
+    return !!ok;
+  };
   const choose = async (kind: string, words: string) => {
-    await until(() => tab.js(`${pick(kind)} ? (${pick(kind)}.click(), true) : null`));
+    if (kind === "ws") await until(() => tab.js(`${pick(kind)} ? (${pick(kind)}.click(), true) : null`));
+    else await set(kind);
     return until(() => tab.js(`${row(words)} ? (${row(words)}.click(), true) : null`));
   };
   check(await goes("Hermes gateway"), "and goes to the gateway unless told otherwise, with no mode of agentbook's", String(await tab.js(at)));
   await tab.shot("gateway-default");
-  await tab.js(`${pick("mode")}.click()`);
-  const startModes = await until(() => tab.js(`(() => { const r = [...document.querySelectorAll('[role="menu"] [data-pk-value]')].map((x) => x.textContent); return r.length ? r.join("|") : null; })()`));
+  await set("mode");
+  const startModes = await tab.js(access());
   check(/^Set in Hermes\|Admin/.test(String(startModes)) && String(startModes).split("|").length === 2 && !/never asks/.test(String(startModes)), "but Admin, beside what's set in Hermes", String(startModes));
   await tab.shot("gateway-start-admin");
-  await tab.js(`document.querySelector('[role="menu"] [data-pk-value=""]')?.click()`);
+  await shut();
   await tab.js(`${pick("ws")}.click()`);
   check(await until(() => tab.js(`!!${row("Hermes gateway")} && !!${row("Shop")}`)), "the workspaces are beside it");
   await tab.shot("gateway-menu");
@@ -124,18 +138,19 @@ try {
   check(await phone.js("document.documentElement.scrollWidth <= innerWidth"), "and so does the card that asks");
   await tab.js(`[...${card}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Always allow").click()`);
   check(await until(async () => H.lines("gateway.jsonl").some((x) => x.choice === "always")), "pressing it tells Hermes always");
-  // Its mode is Hermes's to set, so its Mode chip has Admin (shared/admin.ts) and nothing else of agentbook's.
-  const chip = `document.querySelector('[data-pk="thread:${id}:mode"] button')`;
+  // Its mode is Hermes's to set, so its panel's Access has Admin (shared/admin.ts) and nothing else of agentbook's.
+  const chip = `document.querySelector('[data-pk="thread:${id}:agent"] button')`;
   await until(() => tab.js(`${chip} ? (${chip}.click(), true) : null`));
-  const modes = await until(() => tab.js(`(() => { const r = [...document.querySelectorAll('[role="menu"] [data-pk-value]')].map((x) => x.textContent); return r.length ? r.join("|") : null; })()`));
-  check(/^Set in Hermes\|Admin/.test(String(modes)) && String(modes).split("|").length === 2 && !/never asks/.test(String(modes)), "a gateway thread's Mode chip has Admin, beside what's set in Hermes", String(modes));
+  const modes = await until(() => tab.js(`${access()} || null`));
+  check(/^Set in Hermes\|Admin/.test(String(modes)) && String(modes).split("|").length === 2 && !/never asks/.test(String(modes)), "a gateway thread's Access has Admin, beside what's set in Hermes", String(modes));
   await tab.shot("gateway-admin");
-  await tab.js(`${row("Admin")}.click()`);
+  const setAccess = (value: string) => tab.js(`document.querySelector('.run-menu [data-set="mode"] [data-pk-value="${value}"]').click()`);
+  await setAccess("admin");
   const isOn = async () => (await t.req("GET", `/api/sessions/${id}`, { cookie: t.cookie })).admin === true;
-  check(await until(isOn) && await until(() => tab.js(`${chip}?.textContent === "Admin"`)), "picked, the thread is on Admin", String(await tab.js(`${chip}?.textContent`)));
-  await tab.js(`${chip}.click()`);
-  await until(() => tab.js(`${row("Set in Hermes")} ? (${row("Set in Hermes")}.click(), true) : null`));
-  check(await until(async () => !(await isOn())) && await until(() => tab.js(`${chip}?.textContent === "Mode"`)), "and off it again", String(await tab.js(`${chip}?.textContent`)));
+  check(await until(isOn) && await until(() => tab.js(`!!${chip}?.querySelector('[data-access="admin"]')`)), "picked, the thread is on Admin", String(await tab.js(`${chip}?.getAttribute("aria-label")`)));
+  await setAccess("");
+  check(await until(async () => !(await isOn())) && await until(() => tab.js(`!!${chip} && !${chip}.querySelector("[data-access]")`)), "and off it again", String(await tab.js(`${chip}?.getAttribute("aria-label")`)));
+  await shut();
 
   // ---------- files it hands over ----------
   const write = async (text: string, reply: string) => {

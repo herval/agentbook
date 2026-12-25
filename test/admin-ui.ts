@@ -149,38 +149,46 @@ try {
 
   const browser = await connectChrome();
   type Tab = Awaited<ReturnType<typeof browser.openTab>>;
-  const CHIP = `[id="thread:${IDLE}:mode"], [data-pk="thread:${IDLE}:mode"]`;
-  const chip = (tab: Tab): Promise<string> => tab.js(`document.querySelector(${JSON.stringify(CHIP)})?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
+  // The settings chip has Admin's key on, and the panel's Access switch is where Admin is picked.
+  const CHIP = `[data-pk="thread:${IDLE}:agent"] > button`;
+  const says = (sel: string) => `document.querySelector(${JSON.stringify(sel)})?.getAttribute("aria-label").split(", ").at(-1) ?? ""`;
+  const chip = (tab: Tab): Promise<string> => tab.js(says(CHIP));
+  const MODES = `[...document.querySelectorAll('.run-menu [data-set="mode"] button')].map((r) => r.title)`;
   const open = async (tab: Tab) => {
-    await tab.js(`(() => { const c = document.querySelector(${JSON.stringify(CHIP)}); (c?.matches("button") ? c : c?.querySelector("button"))?.click(); })()`);
-    return until(() => tab.js(`[...document.querySelectorAll('[role="menuitemradio"]')].map((r) => r.innerText.replace(/\\s+/g, " ").trim())`).then((x) => (x?.length ? x : null)));
+    await tab.js(`document.querySelector(".run-menu") || document.querySelector(${JSON.stringify(CHIP)})?.click()`);
+    return until(() => tab.js(MODES).then((x) => (x?.length ? x : null)));
   };
-  const pick = (tab: Tab, text: string) => tab.js(`[...document.querySelectorAll('[role="menuitemradio"]')].find((r) => r.innerText.trim().startsWith(${JSON.stringify(text)}))?.click()`);
+  const pick = async (tab: Tab, text: string) => {
+    await tab.js(`[...document.querySelectorAll('.run-menu [data-set="mode"] button')].find((r) => r.textContent === ${JSON.stringify(text)})?.click()`);
+    await sleep(100);
+  };
+  const note = (tab: Tab): Promise<string> => tab.js(`document.querySelector(".run-note")?.textContent ?? ""`);
   const fits = (tab: Tab) => tab.js("document.documentElement.scrollWidth <= innerWidth");
 
   const wide = await browser.openTab(`${URL}/#/threads/${IDLE}`, COOKIE, 1280, 900);
   await until(() => chip(wide), 20000);
   const rows = (await open(wide)) as string[];
-  check(/^Admin never asks, runs all your threads on \S+$/.test(rows?.[4] || ""), `on the feed, for all your threads there (${rows?.[4]})`);
-  check(rows?.length === 5 && /^Full /.test(rows[3]) && /^Admin /.test(rows[4]), `Admin is the last mode in the chip's menu, after Full (${rows})`);
+  check(/^Admin: never asks, runs all your threads on \S+$/.test(rows?.[4] || ""), `on the feed, for all your threads there (${rows?.[4]})`);
+  check(rows?.length === 5 && /^Full/.test(rows[3]), `Admin is the last mode in the chip's panel, after Full (${rows})`);
   await wide.shot("admin-menu");
   await pick(wide, "Admin");
   check(!!(await until(async () => (await thread(IDLE)).admin, 8000)), "picked, the thread is on Admin");
   check(!!(await until(async () => /^Admin/.test(await chip(wide)), 8000)), `which its chip says (${await chip(wide)})`);
-  check(await wide.js(`!!document.querySelector(".pk--full")`), "in Full access's color");
+  check(await wide.js(`!!document.querySelector('.cmt-opts .opt-acc--risk[data-access="admin"]')`), "in Full access's color");
   await wide.shot("admin-on");
   const about = await wide.js(`(() => { const s = document.querySelector("[data-mode-pick]"); return s ? { at: s.value, all: [...s.options].map((o) => o.text) } : null; })()`);
   check(!about || (about.at === "admin" && about.all.at(-1) === "Admin"), `and its About too (${JSON.stringify(about)})`);
 
   const phone = await browser.openTab(`${URL}/#/threads/${IDLE}`, COOKIE, 390, 844, true);
   await until(() => chip(phone), 20000);
+  check((await note(wide)).startsWith("Never asks, runs all your threads on "), `and its panel says over what (${await note(wide)})`);
   check(/^Admin/.test(await chip(phone)) && (await fits(phone)), "a phone shows it, and it fits");
   await open(phone);
   await phone.shot("admin-phone");
 
   await open(wide);
   await pick(wide, "Auto");
-  check(!!(await until(async () => !(await thread(IDLE)).admin, 8000)) && !!(await until(async () => /^Auto/.test(await chip(wide)), 8000)), `another mode takes it off (${await chip(wide)})`);
+  check(!!(await until(async () => !(await thread(IDLE)).admin, 8000)) && !!(await until(async () => !/^(Admin|Full|Ask|Plan)/.test(await chip(wide)), 8000)), `another mode takes it off (${await chip(wide)})`);
 
   // In a group, for that one's.
   const group = (await post("/api/groups", { name: "Launch week" })).id;
@@ -192,29 +200,30 @@ try {
     await wide.js(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
     return null;
   }, 10000);
-  check(grouped?.[4] === "Admin never asks, runs the threads in Launch week", `in a group, the menu says so (${grouped?.[4]})`);
-  const cut = await wide.js(`[...document.querySelectorAll('[role="menuitemradio"] :is(.fb-nm, .fb-n)')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.innerText).join()`);
+  check(grouped?.[4] === "Admin: never asks, runs the threads in Launch week", `in a group, the menu says so (${grouped?.[4]})`);
+  const cut = await wide.js(`[...document.querySelectorAll('.run-menu :is(.seg button, .run-note)')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.innerText).join()`);
   check(cut === "", `with nothing in it cut (${cut})`);
   await wide.shot("admin-group");
   await pick(wide, "Admin");
   check(!!(await until(async () => (await thread(IDLE)).admin, 8000)) && !!(await until(async () => /^Admin/.test(await chip(wide)), 8000)), `picked there, the chip says it too (${await chip(wide)})`);
   await wide.shot("admin-group-on");
   // Its menu is still open there, from before.
-  if (!(await phone.js(`!!document.querySelector('[role="menuitemradio"]')`))) await open(phone);
-  await until(() => phone.js(`/Launch week/.test([...document.querySelectorAll('[role="menuitemradio"]')].at(-1)?.innerText || "")`), 8000);
+  if (!(await phone.js(`!!document.querySelector(".run-menu")`))) await open(phone);
+  await until(() => phone.js(`/Launch week/.test(document.querySelector('.run-menu [data-pk-value="admin"]')?.title || "")`), 8000);
   check(await fits(phone), "and the menu fits a phone");
   await phone.shot("admin-group-phone");
   await post(`/api/groups/${group}/threads`, { post: IDLE, remove: true });
   check(!!(await until(async () => !/^Admin/.test(await chip(wide)), 8000)), `out of the group, it's off (${await chip(wide)})`);
 
   // ---------- In the box that starts a thread ----------
-  const MODE = `[data-launch] [data-pk$=":mode"] > button`;
-  const modeChip = (tab: Tab): Promise<string> => tab.js(`document.querySelector(${JSON.stringify(MODE)})?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
+  const MODE = `[data-launch] [data-pk$=":agent"] > button`;
+  const modeChip = (tab: Tab): Promise<string> => tab.js(says(MODE));
+  const over = (tab: Tab): Promise<string> => tab.js(`document.querySelector(${JSON.stringify(MODE)})?.title.split(", ").at(-1) ?? ""`);
   const openMode = async (tab: Tab) => {
-    await tab.js(`document.querySelector(${JSON.stringify(MODE)})?.click()`);
-    return until(() => tab.js(`[...document.querySelectorAll('[role="menuitemradio"]')].map((r) => r.innerText.replace(/\\s+/g, " ").trim())`).then((x) => (x?.length ? (x as string[]) : null)));
+    await tab.js(`document.querySelector(".run-menu") || document.querySelector(${JSON.stringify(MODE)})?.click()`);
+    return until(() => tab.js(MODES).then((x) => (x?.length ? (x as string[]) : null)));
   };
-  const cutOff = (tab: Tab) => tab.js(`[...document.querySelectorAll('[role="menuitemradio"] :is(.fb-nm, .fb-n)')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.innerText).join()`);
+  const cutOff = (tab: Tab) => tab.js(`[...document.querySelectorAll('.run-menu :is(.seg button, .run-note)')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.innerText).join()`);
   // Written and sent as a person does, in the box on the page.
   const start = async (tab: Tab, words: string) => {
     // What the box asks for: test/admin-reach.ts has what comes of that.
@@ -231,12 +240,12 @@ try {
   await until(() => modeChip(feed), 20000);
   const before = await modeChip(feed);
   const starts = await openMode(feed);
-  check(/^Admin never asks, runs all your threads on \S+$/.test(starts?.at(-1) || "") && starts?.length === 5, `a new thread is offered Admin last, for all your threads there (${starts})`);
+  check(/^Admin: never asks, runs all your threads on \S+$/.test(starts?.at(-1) || "") && starts?.length === 5, `a new thread is offered Admin last, for all your threads there (${starts})`);
   check((await cutOff(feed)) === "", "with nothing in the menu cut");
   await feed.shot("start-menu");
   await pick(feed, "Admin");
   await until(async () => /^Admin/.test(await modeChip(feed)));
-  check(/^Admin on \S+$/.test(await modeChip(feed)), `picked, the chip says over what (${await modeChip(feed)})`);
+  check((await modeChip(feed)) === "Admin" && /runs all your threads on \S+\.$/.test(await over(feed)), `picked, the chip says over what (${await over(feed)})`);
   await feed.shot("start-on");
   const wideOne = await start(feed, "Run everything");
   check(wideOne?.mode === "admin" && wideOne.admin_in === false && !wideOne.group, `it starts on Admin over the feed (${JSON.stringify(wideOne)})`);
@@ -252,11 +261,11 @@ try {
     const at = await browser.openTab(`${URL}/#/groups/${group}`, COOKIE, w, h, mobile);
     await until(() => modeChip(at), 20000);
     const menu = await openMode(at);
-    check(menu?.at(-1) === "Admin never asks, runs the threads in Launch week" && (await cutOff(at)) === "", `in a group, for that one's${name} (${menu?.at(-1)})`);
+    check(menu?.at(-1) === "Admin: never asks, runs the threads in Launch week" && (await cutOff(at)) === "", `in a group, for that one's${name} (${menu?.at(-1)})`);
     await at.shot(`start-group-menu${name}`);
     await pick(at, "Admin");
     await until(async () => /^Admin/.test(await modeChip(at)));
-    check((await modeChip(at)) === "Admin in Launch week" && (await fits(at)), `which the chip says, and it fits${name} (${await modeChip(at)})`);
+    check((await modeChip(at)) === "Admin" && (await over(at)).endsWith("runs the threads in Launch week.") && (await note(at)) === "Never asks, runs the threads in Launch week." && (await fits(at)), `which the chip and its panel say, and it fits${name} (${await over(at)}; ${await note(at)})`);
     await at.shot(`start-group${name}`);
     if (mobile) {
       // The same box over the whole screen, from the pencil on the feed.
@@ -268,7 +277,7 @@ try {
       await openMode(at);
       await pick(at, "Admin");
       await until(async () => /^Admin/.test(await modeChip(at)));
-      check(/^Admin on \S+$/.test(await modeChip(at)) && (await fits(at)), `and in the phone's own box, over the feed (${await modeChip(at)})`);
+      check(/runs all your threads on \S+\.$/.test(await over(at)) && (await fits(at)), `and in the phone's own box, over the feed (${await over(at)})`);
       await at.shot("start-sheet-phone");
       continue;
     }

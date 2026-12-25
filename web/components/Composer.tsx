@@ -24,6 +24,7 @@ import type { StartWith } from "./bar/compose-state.ts";
 import { setCompose, useCompose } from "./bar/compose.ts";
 import type { ComposePicks } from "./bar/compose.ts";
 import { agentFor, agentsFor, goesTo, launchAt, launchChips } from "./bar/launch-opts.tsx";
+import { ChipRow } from "./bar/SettingsChip.tsx";
 import { hereScopeOf, useBar } from "./bar/scope.ts";
 import { groupById, groupMine } from "./groups/groups.ts";
 import { Icon } from "./Icon.tsx";
@@ -430,7 +431,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
   const pullFrom: PullFrom = { clone: !!m.clone, root: m.root, agentId: pick, people };
 
   // The row under the box, and the presets as they'd start here.
-  const { choices, savedNow, presetChip, agentChip, modelPair, modeChip, wsPair, whereChip } = launchChips(m, presets, {
+  const { choices, savedNow, runChip, wsPair, whereChip } = launchChips(m, presets, {
     keepFocus: asSheet,
     addWorkspace: (onAdded) => openAddWs({ task: task?.id || null, machine: agentOf(pick).machine || null, onAdded }),
   });
@@ -664,18 +665,16 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
     />
   ) : null;
 
-  // The sheet moves the bookmark, agent and destination above the box.
-  const options = [systemChip, modelPair, modeChip, wsPair, onWip];
-  const line = (asSheet ? options : [presetChip, agentChip, ...options, whereChip]).filter(Boolean);
-  const settings = line.length ? (
-    <div className="compose-bar">
-      <div className="compose-opts">
-        <div className="launch-opts" role="group" aria-label="Thread settings">
-          {line}
-        </div>
-      </div>
-    </div>
-  ) : null;
+  // Under the box, or on a phone's sheet over it, beside the X.
+  const chips = (
+    <ChipRow label="Thread settings" cls={asSheet ? "compose-sheet-picks" : ""}>
+      {runChip}
+      {systemChip}
+      {wsPair}
+      {onWip}
+      {whereChip}
+    </ChipRow>
+  );
 
   const placeholder =
     box ||
@@ -818,11 +817,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
             <div className="compose-sheet-top" onTouchStart={onDragStart} onTouchMove={onDragMove} onTouchEnd={onDragEnd}>
               <div className="compose-sheet-grab" aria-hidden="true" />
               <div className="compose-sheet-head">
-                <div className="compose-sheet-picks">
-                  {presetChip}
-                  {agentChip}
-                  {whereChip}
-                </div>
+                {chips}
                 <button className="compose-sheet-close" type="button" aria-label="Close" title="Close" onClick={() => closeSheet(true)}>
                   <Icon name="x" />
                 </button>
@@ -832,7 +827,6 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
               <div className="text-box">{msgBox}</div>
               {extras}
             </div>
-            {settings}
             <div className="compose-sheet-foot">
               {cloudBtn}
               {attachBtn}
@@ -898,7 +892,9 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
           </div>
         </div>
         {extras}
-        {settings}
+        <div className="compose-bar">
+          <div className="compose-opts">{chips}</div>
+        </div>
       </form>
     </section>
   );

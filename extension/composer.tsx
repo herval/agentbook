@@ -1,17 +1,18 @@
 // The panel's box: the Feed's, with what a page adds. Point to the page, a screenshot, and what the agent may do in the
-// window's tabs (Browser) sit with the chips every new thread has. A thread that's going has only the ones that switch.
+// window's tabs (Browser) are in the box. Under it are the Feed's chips; a thread that's going has only what switches.
 import { Children } from "react";
 import type { ReactNode, RefObject } from "react";
 import type { ThreadQ } from "../plugin/shared/api.ts";
 import { threadName } from "../web/lib/agents.ts";
 import { pickFile } from "../web/lib/api.ts";
-import { Avatar } from "../web/components/Avatar.tsx";
+import { useAgent } from "../web/lib/store.ts";
+import { ChipRow } from "../web/components/bar/SettingsChip.tsx";
 import { Icon as AppIcon } from "../web/components/Icon.tsx";
 import { MenuPick } from "../web/components/MenuPick.tsx";
 import type { MenuRow } from "../web/components/MenuPick.tsx";
 import { MsgBox } from "../web/components/MsgBox.tsx";
 import { stage, StagedChips } from "../web/components/thread/staged.tsx";
-import { ThreadChips } from "../web/components/thread/ThreadChips.tsx";
+import { RunChip, threadRun } from "../web/components/thread/ThreadChips.tsx";
 import type { Mode } from "./actions.ts";
 import { Kit } from "./kit.tsx";
 import type { Launch } from "./launch.ts";
@@ -40,7 +41,8 @@ export function Composer({ input, draft, site, thread, launch, busy, running, st
 }) {
   const { selected, attachment } = tabs;
   const who = thread && threadName(thread);
-  const agent = thread && <span className="opt opt--static" key="agent"><Avatar agent={thread.agent} size="av--xs" /><span className="opt-v opt-v--strong">{who}</span></span>;
+  const models = useAgent(thread?.agent).models;
+  const name = thread && { agent: thread.agent, name: who };
 
   return <Kit data-pops="">
     <form className="card compose compose--rail" onSubmit={(e) => { e.preventDefault(); send(); }}>
@@ -51,6 +53,7 @@ export function Composer({ input, draft, site, thread, launch, busy, running, st
           <Tool label="Point to page" icon={<Icon name="target" />} off={!canPoint} onClick={point} />
           <Tool label="Screenshot" icon={<Icon name="camera" />} off={!canPoint} onClick={screenshot} />
           {full && <Tool label="Attach files" icon={<AppIcon name="clip" />} off={busy} onClick={() => pickFile((list: File[]) => stage(draft, list), true)} />}
+          <BrowserPick mode={mode} setMode={setMode} running={running} locked={locked} />
           <span className="cp-gap" />
           {running && <button className="compose-send cp-stop" type="button" aria-label="Stop" title="Stop" disabled={stopping} onClick={stop}><AppIcon name="stop" /></button>}
           {(!running || canSend) && <button className="compose-send" type="submit" disabled={!canSend}><AppIcon name="arrowUp" /><span className="q-lbl">{thread ? "Send" : "Start"}</span></button>}
@@ -67,17 +70,17 @@ export function Composer({ input, draft, site, thread, launch, busy, running, st
           <button type="button" aria-label="Remove selection" onClick={() => { tabs.selected = undefined; changed(); }}>×</button>
         </span>}
       </StagedChips>
-      <div className="compose-bar"><div className="compose-opts"><div className="launch-opts" role="group" aria-label="Thread settings">
-        {thread ? full ? <ThreadChips r={thread} agent={agent} /> : agent : launch && Children.toArray(launch.chips)}
-        <BrowserChip mode={mode} setMode={setMode} running={running} locked={locked} />
-      </div></div></div>
+      <div className="compose-bar"><div className="compose-opts"><ChipRow label="Thread settings">
+        {thread ? <RunChip id={`thread:${thread.id}`} run={full ? threadRun({ r: thread, models, who: name }) : { says: name, settings: [] }} /> : launch && Children.toArray(launch.chips)}
+      </ChipRow></div></div>
     </form>
   </Kit>;
 }
 
 const browserIcon = { Auto: "screen", Manual: "hand", Unattended: "clock" } as const;
-function BrowserChip({ mode, setMode, running, locked }: { mode: Mode; setMode: (m: Mode) => void; running: boolean; locked: boolean }) {
+function BrowserPick({ mode, setMode, running, locked }: { mode: Mode; setMode: (m: Mode) => void; running: boolean; locked: boolean }) {
   return <MenuPick id="browser" label="Browser" set={mode !== "Auto"} onPick={(v) => setMode(v as Mode)}
-    face={<><Icon name={browserIcon[mode]} /><span className="opt-v">Browser: {mode}</span></>}
+    btnClass={"icon-btn cp-browser" + (mode === "Auto" ? "" : " is-set") + (mode === "Unattended" ? " is-risk" : "")} title={"Browser: " + mode}
+    face={<><Icon name={browserIcon[mode]} />{mode !== "Auto" && <span>{mode}</span>}</>}
     rows={(["Auto", "Manual", "Unattended"] as const).map((m): MenuRow => ({ value: m, text: m, face: <Icon name={browserIcon[m]} />, on: m === mode, off: locked || (m === "Unattended" && running) }))} />;
 }

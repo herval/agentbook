@@ -84,21 +84,23 @@ try {
   const composerTarget = (await send("Target.createTarget", { url: `${url}/#/` })).result.targetId;
   const composerSid = (await send("Target.attachToTarget", { targetId: composerTarget, flatten: true })).result.sessionId;
   const composerJs = async (expression: string) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, composerSid)).result?.result?.value;
-  check(await until(() => composerJs(`!!${element('button[aria-label="Agent: Codex"]')}`)), "the new-thread composer has Codex selected before models arrive");
-  const composerModel = element('.compose button[aria-label^="Model:"]');
-  const composerEffort = element('.compose button[aria-label^="Effort:"]');
-  check(!(await composerJs(`!!${composerModel} || !!${composerEffort}`)), "the unavailable catalog reproduces both missing composer controls");
+  const composerChip = element('.compose [data-pk$=":agent"] > button');
+  const line = (key: string) => element(`.run-menu [data-set="${key}"]`);
+  const lines = `[...document.querySelectorAll('.run-menu [data-set]')].map((x) => x.dataset.set).join()`;
+  check(await until(() => composerJs(`${composerChip}?.getAttribute("aria-label").startsWith("Codex")`)), "the new-thread composer has Codex selected before models arrive");
+  await composerJs(`${composerChip}.click()`);
+  check(await until(() => composerJs(`!!${line("agent")} && !${line("model")} && !${line("effort")}`)), "the unavailable catalog reproduces both missing composer controls");
   fs.writeFileSync(ready, "ready");
-  check(await until(() => composerJs(`!!${composerModel} && !!${composerEffort}`)), "the composer recovers model and effort controls without reloading");
-  const modeAfterEffort = '.compose .opt-pair:has(> [data-pk$=":model"] + [data-pk$=":effort"]) + [data-pk$=":mode"]';
-  check(await composerJs(`!!${element(modeAfterEffort)}`), "Mode sits immediately after the joined model and effort controls on the feed");
-  await composerJs(`${composerModel}.click()`);
+  check(await until(() => composerJs(`!!${line("model")} && !!${line("effort")}`)), "the open panel recovers model and effort without reloading");
+  check(String(await composerJs(lines)).includes("model,effort,mode"), "Access sits right after the model and effort");
+  await composerJs(`${line("model")}.click()`);
   check(await until(() => composerJs('document.querySelectorAll("[role=menu][aria-label=Model] [data-pk-value]").length === 2')), "the composer lists the available models");
   await composerJs(`${element('[data-pk-value="gpt-6-luna"]')}.click()`);
-  await composerJs(`${composerEffort}.click()`);
-  check(await until(() => composerJs(`!!${element('[role=menu][aria-label=Effort] [data-pk-value=minimal]')}`)), "the effort choices follow the selected model");
-  await composerJs(`${element('[role=menu][aria-label=Effort] [data-pk-value=high]')}.click()`);
-  check(await until(() => composerJs(`${composerModel}?.textContent.includes("GPT-6-Luna") && ${composerEffort}?.getAttribute("aria-label") === "Effort: High"`)), "the composer displays the chosen model and effort");
+  const effort = (level: string) => element(`.run-menu [data-set="effort"] [data-pk-value="${level}"]`);
+  check(await until(() => composerJs(`!!${effort("minimal")}`)), "the effort choices follow the selected model");
+  await composerJs(`${effort("high")}.click()`);
+  const chosen = () => composerJs(`/GPT-6-Luna, High effort/.test(${composerChip}?.getAttribute("aria-label"))`);
+  check(await until(chosen), "the chip says the chosen model and effort");
   check(await until(() => js(`${selector}?.options.length === 3`)), "the selector appears with its models on the already open page, without reloading");
   await js(`(() => { const s = ${selector}; s.value = "gpt-6-luna"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
   check(await until(async () => (await fetch(`${url}/api/sessions/th-live`, { headers: { cookie } }).then((r) => r.json() as Promise<Json>)).model_pick === "gpt-6-luna"), "choosing a model in the recovered selector saves it for the next turn");
@@ -106,7 +108,7 @@ try {
   await server.restart("agentbook-cli");
   check(await until(() => js(`${selector}?.options.length === 3 && ${selector}?.value === "gpt-6-luna"`)), "the model selection remains available after Agentbook reconnects");
   await send("Page.reload", {}, composerSid);
-  check(await until(() => composerJs(`${composerModel}?.textContent.includes("GPT-6-Luna") && ${composerEffort}?.getAttribute("aria-label").toLowerCase().includes("high")`)), "the new-thread model and effort survive reconnecting and reloading");
+  check(await until(chosen), "the new-thread model and effort survive reconnecting and reloading");
 } catch (e) {
   check(false, String(e.stack || e));
 } finally {

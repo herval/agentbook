@@ -23,21 +23,25 @@ try {
   const ws = await make("/api/workspaces", { folder: { path: t.project } });
   const tab = await t.openTab(t.cookie, 1440, 900);
   const chip = (key: string) => `[data-launch] [data-pk$=":${key}"] > button`;
-  const pick = async (key: string, value: string) => {
-    await tab.click(chip(key));
-    await tab.click(`.pk-menu [data-pk-value="${value}"]`);
+  // The settings chip's panel has the presets and the access; the workspace has a chip of its own.
+  const pick = async (key: "ws" | "preset" | "mode", value: string) => {
+    await tab.click(chip(key === "ws" ? "ws" : "agent"));
+    await tab.click(`${key === "mode" ? '.run-menu [data-set="mode"]' : ".pk-menu"} [data-pk-value="${value}"]`);
+    await tab.js("document.querySelector('.run-menu') && document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await until(() => tab.js("!document.querySelector('.pk-menu')"), 2000);
   };
+  const says = (bird: string, within = "") => `!!document.querySelector('${within}${chip("agent")}')?.getAttribute('aria-label').startsWith('${bird}: ')`;
   const saved = (where: string) => until(async () => (await get("/api/auth/me")).presets.list.find((p: Json) => p.where === where), 5000);
   const open = async (hash: string) => {
     await tab.go(hash);
-    const first = '[data-launch] .launch-opts > :is([data-save-preset], [data-pk$=":preset"]):first-child';
-    check(await until(() => tab.js(`document.querySelector('${first}')?.offsetWidth > 0 && !document.querySelector('${chip("page")}')`), 5000), `${hash} shows the bookmark before typing and keeps the destination fixed`);
+    const first = '[data-launch] .launch-opts > [data-pk$=":agent"]:first-child';
+    check(await until(() => tab.js(`document.querySelector('${first}')?.offsetWidth > 0 && !document.querySelector('${chip("page")}')`), 5000), `${hash} shows the settings chip before typing and keeps the destination fixed`);
   };
   const draft = async (prompt: string, bird: string) => {
     await tab.click("[data-launch] ab-box");
     await tab.type(prompt);
     await pick("preset", `preset:${bird}`);
-    check(await tab.js(`document.querySelector('${chip("preset")}.is-on')?.textContent === '${bird}'`), `the bookmark shows ${bird}`);
+    check(await tab.js(says(bird)), `the chip says ${bird}`);
   };
   const send = async (prompt: string, bird: string) => {
     await tab.click("[data-launch] [data-start]");
@@ -51,7 +55,7 @@ try {
 
   await open(`#/groups/${group}`);
   await pick("ws", "~group");
-  await tab.click("[data-launch] [data-save-preset]");
+  await pick("preset", "~save");
   const fromGroup = await saved(`group:${group}`);
   check(fromGroup?.ws === "~group", "the first preset saves the group and the group's folder");
   await open(`#/pages/${page}/threads`);
@@ -62,7 +66,7 @@ try {
   await resize(390);
   check(await until(() => tab.js(`document.querySelector('[data-compose-open]')?.textContent.includes('${pagePrompt}')`), 3000), "the phone sheet keeps the draft");
   await resize(1440);
-  check(await until(() => tab.js(`document.querySelector('${chip("preset")}.is-on')?.textContent === '${fromGroup?.bird}'`), 3000), "the sidebar keeps the selected preset after resizing");
+  check(await until(() => tab.js(says(fromGroup?.bird)), 3000), "the sidebar keeps the selected preset after resizing");
   const onPage = await send(pagePrompt, fromGroup?.bird);
   check(onPage?.session && !onPage.error && onPage.page === page && !onPage.group && onPage.root === path.join(t.HOME, "cli", "pages", page), "the group preset keeps the draft on the page and uses the page's folder", JSON.stringify(onPage));
 
@@ -71,7 +75,7 @@ try {
   await pick("ws", ws);
   await pick("preset", "~save");
   const fromPage = await saved(page);
-  check(fromPage?.ws === ws && fromPage.mode === "plan", "the page bookmark saves the page, workspace and mode");
+  check(fromPage?.ws === ws && fromPage.mode === "plan", "a preset saved on a page keeps the page, workspace and mode");
   await open(`#/groups/${group}`);
   await pick("preset", `preset:${fromGroup?.bird}`);
   const groupPrompt = "Plan the release";
@@ -85,9 +89,9 @@ try {
   const inCheckout = () => tab.js(`document.querySelector('${chip("page")}')?.textContent.includes('Checkout')`);
   check(await inCheckout(), "on the feed a preset sets the destination too");
   await tab.js(`location.hash = "#/pages/${page}/threads"`);
-  await until(() => tab.js(`!!document.querySelector('.pg-bar ${chip("preset")}')`), 4000);
+  await until(() => tab.js(`!!document.querySelector('.pg-bar ${chip("agent")}')`), 4000);
   await pick("preset", `preset:${fromPage?.bird}`);
-  check(await tab.js(`document.querySelector('.pg-bar ${chip("preset")}.is-on')?.textContent === '${fromPage?.bird}'`), "the page switched presets");
+  check(await tab.js(says(fromPage?.bird, ".pg-bar ")), "the page switched presets");
   await tab.js('location.hash = "#/"');
   check(await until(inCheckout, 4000), "a choice on the page leaves the feed's destination alone");
 
@@ -104,12 +108,12 @@ try {
   await tab.type(p.slice(0, 4));
   await named(p);
   await tab.key("Enter");
-  check(await until(() => tab.js(`document.querySelector('${chip("preset")}.is-on')?.textContent === '${p}' && !document.querySelector('[data-launch] ab-box').textContent.trim()`), 3000), "one picked at the start sets the composer to the preset, and leaves nothing in the words", await tab.js("document.querySelector('[data-launch]').innerText"));
+  check(await until(() => tab.js(`${says(p)} && !document.querySelector('[data-launch] ab-box').textContent.trim()`), 3000), "one picked at the start sets the composer to the preset, and leaves nothing in the words", await tab.js("document.querySelector('[data-launch]').innerText"));
   await tab.type(`Ask @${g}`);
   rows = await named(g);
   check(rows[0] === "# Presets" && rows[1] === g, "further on it names one", rows.join(" | "));
   await tab.key("Enter");
-  check(await until(() => tab.js(`document.querySelector('${chip("preset")}.is-on')?.textContent === '${p}' && document.querySelector('[data-launch] ab-box').textContent.includes('@${g}')`), 3000), "which stays in the words, and leaves the composer as set", await tab.js("document.querySelector('[data-launch]').innerText"));
+  check(await until(() => tab.js(`${says(p)} && document.querySelector('[data-launch] ab-box').textContent.includes('@${g}')`), 3000), "which stays in the words, and leaves the composer as set", await tab.js("document.querySelector('[data-launch]').innerText"));
   await empty();
 
   // ---------- and in a thread's box ----------
@@ -126,8 +130,9 @@ try {
   const agentChip = '.launch-opts [data-pk="thread:sess-host:agent"] > button';
   const menu = () => tab.js(`[...document.querySelectorAll('.pk-menu .fb-list > *')].map((e) => e.classList.contains('pk-div') ? '# ' + e.textContent : (e.querySelector('.fb-nm-t') || e.querySelector('.fb-nm'))?.textContent)`) as Promise<string[]>;
   await tab.click(agentChip);
+  await tab.click('.run-menu [data-set="agent"]');
   const choices = await menu();
-  check(choices[0] === "# In this thread" && choices[choices.indexOf("# Presets") - 1] !== "# In this thread" && under(choices, "# Presets").sort().join() === [g, p].sort().join() && choices.includes("# New subthread"), "the reply box's Agent menu lists your presets", choices.join(" | "));
+  check(choices[0] === "# In this thread" && choices[choices.indexOf("# Presets") - 1] !== "# In this thread" && under(choices, "# Presets").sort().join() === [g, p].sort().join() && choices.includes("# New subthread"), "the reply box's Agent list has your presets", choices.join(" | "));
   await tab.click(`.pk-menu [data-pk-value="preset:${p}"]`);
   const picked = await tab.js(`[document.querySelector('${agentChip}').textContent, document.querySelector('${box}').dataset.ph || document.querySelector('${box}').getAttribute('aria-placeholder'), document.querySelector('.cmt-form button[type=submit]').innerText.trim()]`) as string[];
   check(picked[0].includes(p) && picked[1] === `What should ${p} do?` && picked[2] === "New subthread", "one picked there starts a subthread with your next message", picked.join(" | "));

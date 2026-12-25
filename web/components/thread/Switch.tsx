@@ -1,5 +1,5 @@
-// Under a thread's reply box: who what you write goes to, and what they run on, as the composer's chips show them for a
-// new thread, with the same menus. The agent menu has who's in the conversation first (callPeople): picking one writes
+// Under a thread's reply box: who what you write goes to, and what they run on, as the composer's chip says it for a new
+// thread, with the same panel. Its Agent list has who's in the conversation first (callPeople): picking one writes
 // to their thread. Then your presets and your other agents: picking one makes the box start a subthread with it (NewSub).
 // So does another model, where the thread can go on in a side thread (sideOk): on that model, with the thread left as it is, or
 // the thread switched to it instead, a click away.
@@ -13,12 +13,12 @@ import { useShallow } from "zustand/react/shallow";
 import { agentMachine, groupAgents } from "../../lib/agent-groups.ts";
 import { takesWords } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
-import { agentOf, threadRow, useApp, useThreadRow } from "../../lib/store.ts";
+import { agentOf, threadRow, useAgent, useApp, useThreadRow } from "../../lib/store.ts";
 import type { Thread } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { getCompose } from "../bar/compose.ts";
 import { composeAgents, launchEffort, launchMode, launchModel } from "../bar/compose-state.ts";
-import { MenuPick } from "../MenuPick.tsx";
+import { accessSetting, ChipRow, effortSetting } from "../bar/SettingsChip.tsx";
 import { SureButton } from "../people/Settings.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { sideOk } from "./Bubble.tsx";
@@ -26,7 +26,8 @@ import { callPeople, callReads, clearReplyTo, freshOf, guestKind, guestParent, g
 import type { NewSub } from "./guest-rows.ts";
 import { capsOf } from "./switches.ts";
 import { useSideRead } from "./side-read.ts";
-import { Chips, effortFace, modeFace, modelFace, ThreadChips } from "./ThreadChips.tsx";
+import { RunChip, threadRun } from "./ThreadChips.tsx";
+import type { Run, RunWho } from "./ThreadChips.tsx";
 
 // Whether it can be taken over from Claude Desktop, which ends it there so agentbook resumes it: between its turns.
 const takesOver = (s: Thread) => s.app === "desktop" && !!capsOf(s)?.resumes && !!s.session_id && s.rt?.kind === "interactive" && !s.busy;
@@ -49,12 +50,12 @@ function startsWith(s: Thread) {
 // The threads a menu lists before you type: a long-lived thread can have started dozens.
 const SHOWN = 6;
 
-function AgentChip({ s, fresh }: { s: Thread; fresh: NewSub | null }) {
+// Who the box writes to, and the setting that picks another, where there's more than one to pick.
+function whoOf(s: Thread, fresh: NewSub | null): RunWho {
   const people = callPeople(s);
   const at = fresh ? null : replyPerson(s);
   const agents = startsWith(s);
   const presets = presetPicks(s);
-  if (people.length + agents.length + presets.length < 2) return null;
   const words = (id: string, name: string, label?: string | null) => {
     const t = id === s.id ? s : threadRow(id) || guestsOn(s).find((g) => g.id === id);
     return [label !== name && label, t?.title || (t && guestWords(t))].filter(Boolean).join(" · ");
@@ -74,24 +75,26 @@ function AgentChip({ s, fresh }: { s: Thread; fresh: NewSub | null }) {
     const c = getCompose();
     setFresh(s.id, { agent: id, from: null, by: "agent", model: launchModel(id, c.modelPick)?.pick || "", effort: launchEffort(id, c.modelPick, c.effortPick)?.pick || "", mode: launchMode(id, c.modePick)?.pick || "" });
   };
-  const agent = fresh ? fresh.agent : at?.agent;
-  return (
-    <MenuPick
-      id={`thread:${s.id}:agent`}
-      label="Agent"
-      face={
+  const who = { agent: fresh ? fresh.agent : at ? at.agent : people.length ? "" : s.agent, name: fresh ? fresh.preset || agentOf(fresh.agent).name : at?.name || (people.length ? "Choose agent" : agentOf(s.agent).name) };
+  if (people.length + agents.length + presets.length < 2 || !(takesWords(s) || fresh || hasReplyPicker(s))) return who;
+  return {
+    ...who,
+    setting: {
+      key: "agent",
+      label: "Agent",
+      rows: [...(here.length ? [{ divider: "In this thread" }] : []), ...here, ...(more ? [{ hint: `${more} more: type to find one` }] : []), ...(saved.length ? [{ divider: "Presets" }, ...saved] : []), ...(rest.length ? [{ divider: "New subthread" }, ...rest] : [])],
+      find: more > 0,
+      menuClass: "ps-menu",
+      onPick: pick,
+      face: (
         <>
-          {agent && <Avatar agent={agent} size="av--xs" />}
-          <span className="opt-v">{fresh ? fresh.preset || agentOf(fresh.agent).name : at?.name || "Choose agent"}</span>
+          {who.agent && <Avatar agent={who.agent} size="av--xs" />}
+          <span className="opt-v">{who.name}</span>
+          {fresh && <small>new subthread</small>}
         </>
-      }
-      rows={[...(here.length ? [{ divider: "In this thread" }] : []), ...here, ...(more ? [{ hint: `${more} more: type to find one` }] : []), ...(saved.length ? [{ divider: "Presets" }, ...saved] : []), ...(rest.length ? [{ divider: "New subthread" }, ...rest] : [])]}
-      find={more > 0}
-      menuClass="ps-menu"
-      set={!!fresh || (!!at && at.id !== s.id)}
-      onPick={pick}
-    />
-  );
+      ),
+    },
+  };
 }
 
 export function SwitchChips({ s, reading = false }: { s: Thread; reading?: boolean }) {
@@ -100,32 +103,43 @@ export function SwitchChips({ s, reading = false }: { s: Thread; reading?: boole
   useReplyTo((st) => st.fresh[s.id]);
   const to = useReplyTo((st) => st.to[s.id]);
   const fresh = freshOf(s);
-  // Whose chips they are: the thread a subthread goes on from, else who it goes to.
+  // Whose settings they are: the thread a subthread goes on from, else who it goes to.
   const id = fresh?.from || to || s.id;
   const row = useThreadRow(id === s.id ? null : id);
   const rec = useSideRead(row || null)?.rec;
-  if (s.mine === false) return null;
-  const agent = takesWords(s) || fresh || hasReplyPicker(s) ? <AgentChip key="agent" s={s} fresh={fresh} /> : null;
-  if (fresh && !fresh.from) return <NewChips s={s} fresh={fresh} agent={agent} />;
-  if (id === s.id ? reading : !rec) return agent && <Chips>{agent}</Chips>;
   const r = id === s.id ? s : ({ ...rec, ...row } as Thread);
-  return <ThreadChips r={r} fresh={fresh} setFresh={(f) => setFresh(s.id, f)} beside={sideOk(r)} agent={agent} takeOver={takesOver(r) && <TakeOver r={r} />} />;
+  const models = useAgent(r.agent || s.agent).models;
+  if (s.mine === false) return null;
+  const who = whoOf(s, fresh);
+  const run =
+    fresh && !fresh.from
+      ? newRun(s, fresh, who)
+      : (id === s.id ? reading : !rec)
+        ? { says: { agent: who.agent, name: who.name }, settings: who.setting ? [who.setting] : [] }
+        : threadRun({ r, models, who, fresh, setFresh: (f) => setFresh(s.id, f), beside: sideOk(r), takeOver: takesOver(r) && <TakeOver r={r} /> });
+  // Nothing to pick, and no more to say than the thread does itself.
+  if (!run.settings.length && !run.note) return null;
+  return (
+    <ChipRow cls="cmt-opts" label="Agent and model">
+      <RunChip id={`thread:${s.id}`} run={run} />
+    </ChipRow>
+  );
 }
 
-// A subthread with another agent, or from a preset: what it starts on, as the composer's chips say it, kept for this box alone.
-function NewChips({ s, fresh, agent }: { s: Thread; fresh: NewSub; agent: React.ReactNode }) {
+// A subthread with another agent, or from a preset: what it starts on, as the composer says it, kept for this box alone.
+function newRun(s: Thread, fresh: NewSub, who: RunWho): Run {
   const a = fresh.agent;
   const set = (p: Partial<NewSub>) => setFresh(s.id, { ...fresh, ...p });
   const model = launchModel(a, { [a]: fresh.model });
   const effort = launchEffort(a, { [a]: fresh.model }, { [a]: fresh.effort });
   const mode = launchMode(a, { [a]: fresh.mode });
-  const id = `thread:${s.id}`;
-  return (
-    <Chips>
-      {agent}
-      {model && <MenuPick id={`${id}:model`} label="Model" face={modelFace(model.shown)} rows={model.rows} set={!!model.pick} onPick={(v) => set({ model: v, effort: "" })} />}
-      {effort && <MenuPick id={`${id}:effort`} label="Effort" face={effortFace(effort.shown)} rows={effort.rows} set={!!effort.pick} onPick={(v) => set({ effort: v })} />}
-      {mode && <MenuPick id={`${id}:mode`} label="Mode" cls={mode.full ? "pk--full" : ""} face={modeFace(mode.pick)} rows={mode.rows} set={mode.pick !== mode.def} onPick={(v) => set({ mode: v })} />}
-    </Chips>
-  );
+  return {
+    says: { agent: who.agent, name: who.name, model: model?.shown, effort: effort?.pick ? { id: effort.pick, levels: effort.levels, at: effort.at } : null, mode: mode?.pick },
+    settings: [
+      who.setting,
+      model && { key: "model", label: "Model", rows: model.rows, onPick: (v: string) => set({ model: v, effort: "" }), face: <span className="opt-v">{model.shown}</span> },
+      effort && effortSetting(effort.rows, (v) => set({ effort: v })),
+      mode && accessSetting(mode.rows, (v) => set({ mode: v })),
+    ].filter(Boolean),
+  };
 }

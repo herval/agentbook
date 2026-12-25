@@ -1087,9 +1087,6 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
 .pk-menu--up { top: auto; bottom: calc(100% + 6px); }
 .pk-menu--fixed { position: fixed; } /* in a column that scrolls on its own: over the window, not cut to the column */
 .pk-menu [hidden] { display: none; }
-/* A mode's name stays whole, and so does what's beside Admin, which names a group, a task or a page: onto a second line. */
-[data-pk$=":mode"] .pk-menu .fb-nm { flex: 0 0 auto; }
-[data-pk$=":mode"] .pk-menu .fb-n { flex: 1 1 0; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; text-align: right; }
 .pk-div { margin: 4px 2px 0; padding: 8px 8px 3px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 0.75rem; font-weight: 600; }
 /* A menu's "12 more: type to find one", under its rows' names, until you type. */
 .pk-more { margin: 0; padding: 4px 8px 6px 39px; color: var(--ink-3); font-size: 0.78125rem; }
@@ -1107,16 +1104,12 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
 .launch-opts > *, .opt-pair > * { flex: none; }
 .opt-pair { display: flex; gap: 2px; min-width: 0; }
 .launch-opts .opt { flex: none; gap: 5px; padding: 0 6px; font-weight: 500; }
-.launch-opts :is(.opt-pair, .pk:has([data-launch-branch], [data-launch-page])), .launch-opts .pk:has([data-launch-branch], [data-launch-page]) .opt { flex: 0 1 auto; min-width: 0; }
 .launch-opts .opt.is-set:not(:hover):not([aria-expanded="true"]) { background: none; }
 .launch-opts .opt.is-set .opt-v { color: var(--ink); font-weight: 650; }
-/* the composer's Mode on Full access: in the warning color, since a thread in it never asks */
-.launch-opts .pk--full .opt, .launch-opts .pk--full .opt.is-set .opt-v { color: var(--sun-ink); }
 .launch-opts .opt svg.i { flex: none; width: 15px; height: 15px; color: var(--ink-3); }
 .launch-opts .opt .av { flex: none; }
 .launch-opts .opt .pg-ico { width: 18px; height: 18px; font-size: 11px; }
 .launch-opts .opt-v { min-width: 0; max-width: 160px; }
-.launch-opts .pk:has([data-launch-branch]) .opt-v { max-width: none; }
 @container (max-width: 400px) { .compose-opts { flex-basis: 100%; } }
 /* Option 3 single-row chip rail composer: inline circular submit button + non-wrapping paired pill chips. */
 .compose--rail { padding: 12px 14px 10px; }
@@ -1128,28 +1121,56 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
 .compose--rail .compose-send svg.i { width: 15px; height: 15px; stroke-width: 2.3; }
 .compose--rail .compose-bar { margin-top: 9px; padding-top: 0; border-top: 0; }
 .compose--rail .compose-opts { margin-left: 0; min-width: 0; }
-.compose--rail .launch-opts { flex-wrap: nowrap; gap: 6px; width: 100%; overflow-x: auto; scrollbar-width: none; }
-.compose--rail .launch-opts::-webkit-scrollbar { display: none; }
-.compose--rail .launch-opts .opt { height: 1.8125rem; padding: 0 9px; border-radius: 9px; background: var(--well); color: var(--ink-2); font-size: 0.78125rem; font-weight: 550; }
-.compose--rail .launch-opts .opt:hover, .compose--rail .launch-opts .opt[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
-.compose--rail .launch-opts .opt.is-set:not(:hover):not([aria-expanded="true"]) { background: var(--well); }
-.compose--rail .launch-opts .opt-v--strong { color: var(--ink); font-weight: 650; }
-.compose--rail .launch-opts .opt-sub { font-weight: 450; }
-.compose--rail .launch-opts .opt-sub:not(.opt-where) { color: var(--ink-3); }
-.launch-opts .opt-where { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-.compose--rail .launch-opts .opt-pair { display: inline-flex; flex: none; align-items: center; gap: 0; border-radius: 9px; background: var(--well); }
-.compose--rail .launch-opts .opt-pair .opt { background: none; padding: 0 7px; }
-.compose--rail .launch-opts .opt-pair .opt:first-child { padding-left: 9px; }
-.compose--rail .launch-opts .opt-pair .opt:last-child { padding-right: 9px; }
-.compose--rail .launch-opts .opt-pair .opt:hover, .compose--rail .launch-opts .opt-pair .opt[aria-expanded="true"] { background: var(--hover); }
-.compose--rail .launch-opts .opt-slash { color: var(--line-2); font-size: 0.75rem; user-select: none; }
-.compose--rail .launch-opts .pk--full .opt, .compose--rail .launch-opts .pk--full .opt.is-set:not(:hover):not([aria-expanded="true"]) { background: #fdf5df; color: #8a5f00; }
-.compose--rail .launch-opts .pk--full .opt:hover, .compose--rail .launch-opts .pk--full .opt[aria-expanded="true"] { background: #faecc4; color: #8a5f00; }
-.compose--rail .launch-opts .pk--full .opt svg.i { color: var(--sun-ink); }
-.compose--rail .launch-opts .opt .meter { flex: none; width: 15px; height: 11px; color: var(--ink-2); }
-.compose--rail .launch-opts .opt .meter rect { fill: var(--line-2); }
-.compose--rail .launch-opts .opt .meter rect.on { fill: currentColor; }
-.compose--rail .launch-opts .opt .av { width: 18px; height: 18px; font-size: 9.5px; }
+/* The chips (bar/SettingsChip.tsx's ChipRow), under a composer's box and a reply's: one line of quiet pills, which scrolls
+   sideways when it's full and fades at an edge with more past it. Not while a menu's open: the fade would cut that too. */
+.launch-opts.chips { flex-wrap: nowrap; gap: 5px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.compose .launch-opts.chips { width: 100%; }
+.chips::-webkit-scrollbar { display: none; }
+.chips:is([data-more-l], [data-more-r]):not(:has(.pk-menu)) { --l: 0px; --r: 0px; -webkit-mask: linear-gradient(90deg, #0000, #000 var(--l), #000 calc(100% - var(--r)), #0000); mask: linear-gradient(90deg, #0000, #000 var(--l), #000 calc(100% - var(--r)), #0000); }
+.chips[data-more-l]:not(:has(.pk-menu)) { --l: 28px; }
+.chips[data-more-r]:not(:has(.pk-menu)) { --r: 28px; }
+.chips.launch-opts .opt { height: 1.8125rem; padding: 0 9px; border-radius: 9px; background: var(--well); color: var(--ink-2); font-size: 0.78125rem; font-weight: 550; }
+.chips.launch-opts button.opt:hover, .chips.launch-opts .opt[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.chips.launch-opts .opt.is-set:not(:hover):not([aria-expanded="true"]) { background: var(--well); }
+.chips.launch-opts .opt.is-set .opt-v { color: inherit; font-weight: inherit; }
+.chips.launch-opts .opt .opt-v--strong { color: var(--ink); font-weight: 650; }
+.chips .opt-pair { display: inline-flex; flex: none; align-items: center; gap: 0; border-radius: 9px; background: var(--well); }
+.chips.launch-opts .opt-pair .opt { background: none; padding: 0 7px; }
+.chips.launch-opts .opt-pair .opt:first-child { padding-left: 9px; }
+.chips.launch-opts .opt-pair .opt:last-child { padding-right: 9px; }
+.chips.launch-opts .opt-pair .opt:hover, .chips.launch-opts .opt-pair .opt[aria-expanded="true"] { background: var(--hover); }
+.chips .opt-slash { color: var(--line-2); font-size: 0.75rem; user-select: none; }
+.chips .opt-model { color: var(--ink-3); font-weight: 450; }
+.chips .meter { flex: none; width: 15px; height: 11px; color: var(--ink-2); }
+.chips .meter rect { fill: var(--line-2); }
+.chips .meter rect.on { fill: currentColor; }
+.chips .opt .av { width: 18px; height: 18px; font-size: 9.5px; }
+/* Access on the chip: an icon, in amber where the thread never asks. */
+:root { --risk-bg: color-mix(in srgb, var(--sun) 24%, var(--card)); --risk-ink: var(--sun-ink); }
+.opt-acc { display: inline-flex; }
+.launch-opts .opt .opt-acc svg.i { width: 14px; height: 14px; color: var(--ink-2); }
+.opt-acc--risk { padding: 2px; border-radius: 6px; background: var(--risk-bg); }
+.launch-opts .opt .opt-acc--risk svg.i { color: var(--risk-ink); }
+/* The panel the chip opens: your presets, then a line for each setting. */
+.fb-menu.run-menu { width: min(360px, calc(100vw - 16px)); max-width: none; outline: none; }
+.fb-menu.pk-menu.run-list { min-width: min(360px, calc(100vw - 16px)); max-width: min(680px, calc(100vw - 16px)); }
+.run-menu > .fb-list { max-height: none; overscroll-behavior: contain; }
+.run-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 2px 6px; width: 100%; min-height: 38px; padding: 0 2px 0 8px; border: 0; border-radius: 9px; background: none; color: var(--ink); font: inherit; font-size: 0.8125rem; text-align: left; }
+button.run-row { cursor: pointer; }
+button.run-row:hover { background: var(--well); }
+.run-row:focus-visible, .run-row .seg button:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--ink); }
+.run-lbl { color: var(--ink-2); font-weight: 600; }
+.run-val { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 0 6px; font-weight: 600; }
+.run-val .opt-v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-val small { min-width: 0; overflow: hidden; color: var(--ink-3); font-size: 0.75rem; font-weight: 450; text-overflow: ellipsis; white-space: nowrap; }
+.run-val :is(.av, .pg-ico, .gr-ico) { flex: none; width: 18px; height: 18px; border-radius: 5px; font-size: 10px; }
+.run-val .av { border-radius: 50%; }
+.run-val svg.i { flex: none; width: 15px; height: 15px; color: var(--ink-3); }
+.run-val > svg.i:last-child { margin-left: auto; }
+.run-row .seg { display: flex; min-width: 0; }
+.run-row .seg button { flex: 1 1 auto; height: 26px; padding: 0 4px; font: inherit; font-size: 0.75rem; font-weight: 550; white-space: nowrap; cursor: pointer; }
+.fb-menu.run-menu .run-row .seg button.is-on.is-risk { background: var(--risk-bg); color: var(--risk-ink); }
+.run-note { grid-column: 2; margin: 0; padding: 0 6px 5px; color: var(--ink-2); font-size: 0.75rem; line-height: 1.35; overflow-wrap: anywhere; }
 @media (max-width: 560px) {
   .feed-shell { padding-top: 10px; padding-bottom: 88px; }
   .compose--rail { padding: 10px 10px 9px; }
@@ -1157,9 +1178,8 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
   .compose--rail :is(textarea, ab-box) { min-height: 40px; padding: 9px 4px 9px 13px; font-size: 0.90625rem; }
   .compose--rail .text-box .icon-btn { width: 30px; height: 32px; margin: 4px 0; }
   .compose--rail .compose-send { min-width: 30px; height: 30px; margin: 5px 0 5px 2px; }
-  .compose--rail .launch-opts { gap: 5px; }
-  .compose--rail .launch-opts .opt { height: 1.75rem; padding: 0 8px; font-size: 0.75rem; }
-  .compose--rail .launch-opts .opt-sub:not(.opt-where) { display: none; }
+  .run-row { min-height: 42px; }
+  .run-row .seg button { height: 30px; }
 }
 /* What needs you, on a phone (NeedsSheet.tsx): a yellow pill across from the pencil, and the sheet it opens. */
 .needs-pill { position: fixed; bottom: calc(25px + env(safe-area-inset-bottom, 0px)); left: 16px; z-index: 28; display: inline-flex; align-items: center; gap: 7px; height: 44px; padding: 0 16px 0 13px; border: 0; border-radius: 999px; background: var(--sun); color: var(--on-sun); font-size: 0.875rem; font-weight: 700; box-shadow: 0 8px 24px rgba(18, 24, 33, 0.22), 0 2px 6px rgba(18, 24, 33, 0.14); transition: transform 0.14s ease; }
@@ -1285,18 +1305,7 @@ body.compose-sheet-open { overflow: hidden; }
 .compose-sheet-top { touch-action: none; }
 .compose-sheet-grab { width: 36px; height: 4px; margin: 0 auto 8px; border-radius: 999px; background: var(--line-2); }
 .compose-sheet-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-.compose-sheet-picks { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
-.compose--sheet .compose-sheet-picks .pk { flex: 0 1 auto; min-width: 0; }
-.compose--sheet .compose-sheet-picks .opt { height: 1.75rem; max-width: 100%; padding: 0 9px; border-radius: 9px; background: var(--well); color: var(--ink-2); font-size: 0.78125rem; font-weight: 550; }
-.compose--sheet .compose-sheet-picks .opt:hover, .compose--sheet .compose-sheet-picks .opt[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
-.compose--sheet .compose-sheet-picks .opt.is-set:not(:hover):not([aria-expanded="true"]) { background: var(--well); color: var(--ink); }
-.compose--sheet .compose-sheet-picks .opt-v { min-width: 0; max-width: 150px; }
-.compose--sheet .compose-sheet-picks .opt-v--strong { color: var(--ink); font-weight: 650; }
-.compose--sheet .compose-sheet-picks .opt-sub:not(.opt-where) { display: none; }
-.compose--sheet .compose-sheet-picks .opt .av { flex: none; width: 18px; height: 18px; font-size: 9.5px; }
-.compose--sheet .compose-sheet-picks .opt .pg-ico,
-.compose--sheet .compose-sheet-picks .opt .gr-ico { flex: none; width: 18px; height: 18px; font-size: 11px; }
-.compose--sheet .compose-sheet-picks .opt svg.i { flex: none; width: 14px; height: 14px; color: var(--ink-3); }
+.compose-sheet-picks { flex: 1; min-width: 0; }
 .compose-sheet-close {
   display: grid;
   flex: none;
@@ -1316,26 +1325,11 @@ body.compose-sheet-open { overflow: hidden; }
 .ps-amber { color: var(--sun-ink); font-weight: 600; }
 .ps-full { display: inline-flex; align-self: center; color: var(--sun-ink); }
 .ps-full svg.i { width: 14px; height: 14px; }
-/* first in the row, left of the agent (on a phone's sheet, in the top row): opens your presets; on, with its bird, when
-   what's picked is one of them */
-.compose--rail .opt.ps-save { justify-content: center; width: 1.8125rem; padding: 0; }
-.compose--rail .opt.ps-save.is-on { width: auto; padding: 0 10px 0 8px; background: var(--ink); color: var(--on-ink); }
-.compose--rail .opt.ps-save.is-on:is(:hover, [aria-expanded="true"]) { background: var(--ink-2); color: var(--on-ink); }
-.compose--rail .opt.ps-save.is-on svg.i { color: inherit; }
-.compose--rail .opt.ps-save.is-on .opt-v { font-weight: 650; }
-@media (max-width: 560px) { .compose--rail .opt.ps-save:not(.is-on) { width: 1.75rem; } }
-/* the sheet's top row doesn't scroll: a long preset name gives way to the agent's */
-.compose--sheet .compose-sheet-picks :is(.ps-save, .ps-pk) { flex: none; }
-.compose--sheet .compose-sheet-picks .ps-pk:has(> .is-on) { flex: 0 99999 auto; min-width: 2.375rem; }
-/* its menu, and the reply box's Agent menu, which lists them too: a name, what it sets under it, in the first a pencil to
+/* the list of them, and the reply box's Agent list, which has them too: a name, what it sets under it, in the first a pencil to
    rename it and × to take it out. As wide as the longest line needs; where there's no room (a phone), the line wraps
    rather than being cut */
 .fb-menu.ps-menu { max-width: min(680px, calc(100vw - 32px)); }
 .ps-menu .fb-sub { overflow: visible; overflow-wrap: anywhere; white-space: normal; }
-/* Save as a preset stays at its foot while the presets scroll */
-.ps-menu .fb-list:has([data-pk-value="~save"]) { scroll-padding-bottom: 40px; }
-.ps-menu .fb-row[data-pk-value="~save"] { position: sticky; bottom: 0; padding-block: 9px; box-shadow: 0 -1px 0 var(--line); border-radius: 0 0 9px 9px; }
-.ps-menu .fb-row[data-pk-value="~save"]:not(:hover, :focus-visible) { background: var(--card); }
 .ps-menu .fb-row > svg.i { margin: 0 2px; }
 .pk-menu .fb-list > .pk-div:first-child { margin-top: 0; padding-top: 4px; border-top: 0; }
 .fb-row:has(.fb-nm--two) { align-items: flex-start; }
@@ -1401,16 +1395,10 @@ body.compose-sheet-open { overflow: hidden; }
 .model-next { display: block; margin-top: 2px; font-size: 0.75rem; color: var(--ink-2); }
 /* A running thread's chips, under its reply box (thread/Switch.tsx): the composer's, lined up with the box's words. */
 /* Tucked under the reply box it belongs to, over the 8-10px .comments puts between its rows. */
-.cmt-opts { margin: -6px 0 0 6px; }
-.cmt-opts .opt { height: 30px; }
-.cmt-opts .opts-note { margin-left: 6px; font-size: 0.78125rem; color: var(--ink-2); }
-.cmt-opts.is-static { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
-.cmt-opts.is-static .opt { padding: 0 6px; color: var(--ink-3); font-weight: 500; }
-.cmt-opts.is-static .opt svg.i { width: 15px; height: 15px; }
+.cmt-opts { margin: -4px 0 0; }
+.cmt-opts .opts-note { flex: none; margin: 0 6px; font-size: 0.78125rem; color: var(--ink-2); white-space: nowrap; }
 /* Where nothing puts room between a box and its chips. */
 :is(.inbox-card-dock, .ask-row-more) .cmt-opts { margin-top: 4px; }
-/* A phone: from the card's edge, so the four fit on a line. */
-@media (max-width: 600px) { .cmt-opts { margin-left: 0; } .cmt-opts .opt { padding: 0 5px; } .cmt-opts .opt-more { display: none; } }
 
 .ask { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: var(--sun-card); box-shadow: inset 0 0 0 1px var(--sun-edge); }
 .ask .ask-flag { margin: 0 0 6px !important; }
@@ -4542,7 +4530,6 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .bar-reply .ended { margin: 2px; }
 /* Its chips sit closer, and Full access leaves out "never asks", so the three fit on a line. */
 .bar-reply .cmt-opts .opt { height: 26px; }
-.bar-reply .cmt-opts .opt-more { display: none; }
 .bar-steps { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 10px; background: none; color: var(--ink-3); font: inherit; font-size: 0.8125rem; text-align: left; cursor: pointer; }
 .bar-steps:hover { background: var(--well); color: var(--ink-2); }
 .bar-steps .i { flex: none; width: 15px; height: 15px; }

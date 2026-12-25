@@ -33,19 +33,19 @@ export function useLaunch(full: boolean, addWorkspace: () => void): Launch | und
   useEffect(() => { if (want) wantBranches(want); }, [want?.machine, want?.root]);
   if (!m) return;
 
-  const all = launchChips(m, presets, { addWorkspace });
+  const all = launchChips(m, presets, { addWorkspace, agentOnly: !full });
   const preset = (bird: string) => {
     const p = all.choices.find((x) => x.bird === bird);
     if (p) applyPreset(p, m);
     return !!p;
   };
-  if (!full) return { agent: m.pick, preset, chips: [all.agentChip], started: () => setCompose({ agentPick: m.pick }) };
+  if (!full) return { agent: m.pick, preset, chips: [all.runChip], started: () => setCompose({ agentPick: m.pick }) };
   const group = m.into?.id;
   const inGroupDir = !!group && m.wsValue === "~group";
   const bird = all.savedNow?.bird;
   return {
     agent: m.pick, preset,
-    chips: [all.presetChip, all.agentChip, all.modelPair, all.modeChip, all.wsPair, all.whereChip],
+    chips: [all.runChip, all.wsPair, all.whereChip],
     how: {
       model: m.model?.pick || undefined, effort: m.effort?.pick || undefined, mode: m.mode?.pick,
       page: m.onto?.id, group, bird,

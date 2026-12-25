@@ -1,5 +1,5 @@
-// The composer's presets (plugin/shared/presets.ts): the bookmark, first in its row, lists them. A preset sets the
-// fields you can pick here. Save as a preset, at the menu's foot, keeps what's picked.
+// The composer's presets (plugin/shared/presets.ts), on top of its settings (SettingsChip.tsx). A preset sets the
+// fields you can pick here. Save as preset, under them, keeps what's picked.
 // Kept with your account (/api/me/presets), so your phone and your Mac have the same ones. Composer.tsx draws them; a
 // thread's @ list (thread/guest-rows.ts) brings them in. Agents that start the same way every time (an OpenClaw agent:
 // its folder and model are OpenClaw's) are presets under their own names there.
@@ -17,7 +17,6 @@ import type { AgentSeen } from "../../lib/types.ts";
 import type { Preset } from "../../../plugin/shared/types.ts";
 import { AgentFace, YouAvatar } from "../Avatar.tsx";
 import { groupById } from "../groups/groups.ts";
-import { Icon } from "../Icon.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { pageById } from "../pages/pages.ts";
 import { GATEWAY_WS, setCompose, setComposeMode } from "./compose.ts";
@@ -201,14 +200,10 @@ function whereWords(where: string | undefined): string {
 // what happens then). A thread of your own has no agent, so no dot.
 export const PresetFace = ({ agent, size = "av--xs" }: { agent: string | null; size?: string }) => (agent ? <AgentFace agent={agent} size={size} /> : <YouAvatar size={size} />);
 
-// The bookmark's menu (Composer.tsx): yours, last used first, each by its name with what it sets underneath; the one that
-// matches what's picked ticked, the pencil gives one another name, and × takes one out. With `save`, Save as a preset at
-// their foot. None of yours: no rows.
-export function presetMenuRows(used: Preset[], matching: string | null, save: boolean): MenuRow[] {
-  const rows: MenuRow[] = used.map((p) => ({ value: `${PRESET}${p.bird}`, text: p.bird, sub: picksWords(presetAsPicked(p), false).join(" · "), face: <PresetFace agent={p.agent} />, on: p.bird === matching, rename: PRESET_NAME_MAX, remove: "Remove" }));
-  if (save && rows.length) rows.push({ value: SAVE_AS, text: "Save as a preset", face: <Icon name="bookmarkAdd" /> });
-  return rows;
+// The presets on top of the composer's settings (SettingsChip.tsx): yours, last used first, each by its name with what it sets underneath; the one that
+// matches what's picked ticked, the pencil gives one another name, and × takes one out.
+export function presetMenuRows(used: Preset[], matching: string | null): MenuRow[] {
+  return used.map((p) => ({ value: `${PRESET}${p.bird}`, text: p.bird, sub: picksWords(presetAsPicked(p), false).join(" · "), face: <PresetFace agent={p.agent} />, on: p.bird === matching, rename: PRESET_NAME_MAX, remove: "Remove" }));
 }
-// The values of its rows: a preset (its name after it), and Save.
+// The value of a preset's row: its name after this.
 export const PRESET = "preset:";
-export const SAVE_AS = "~save";

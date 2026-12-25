@@ -632,15 +632,30 @@ const side = await sendBy("side", "Try it on the side");
 check(side && JSON.parse(side.body).side === true, `Send on the side, from the menu, sends it on the side (${side ? `${side.status} ${side.body}` : "nothing sent"})`);
 
 /* ---------- who a reply goes to, and on which model ---------- */
-// The agent chip under the box lists who's in the conversation first, then the other agents. Picking someone there
-// writes to their thread; another agent, or another model, turns the button into New subthread.
+// One chip under the box says who a message goes to and how they run, and opens the panel that sets each. Its Agent
+// list has who's in the conversation first, then the other agents. Picking someone there writes to their thread;
+// another agent, or another model, turns the button into New subthread.
+const panelOpen = (t: typeof desktop) => t.js<boolean>(`!!document.querySelector('.run-menu')`);
+const shutPanel = async (t = desktop) => {
+  await t.js(`document.querySelector('.pk-menu') && document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await sleep(100);
+};
+// Sets one thing in the panel of the chip in `root`: a switch's value, or a row of a list.
+const setIn = async (t: typeof desktop, root: string, key: string, value: string) => {
+  if (!(await panelOpen(t))) await t.click(`${root} [data-pk$=":agent"] > button`);
+  const line = `.run-menu [data-set="${key}"]`;
+  const ok = (await t.js<boolean>(`!!document.querySelector('${line}[role="radiogroup"]')`)) ? await t.click(`${line} [data-pk-value="${value}"]`) : (await t.click(line)) && (await t.click(`.pk-menu:not(.run-menu) [data-pk-value="${value}"]`));
+  await sleep(150);
+  return ok;
+};
 const IBIS = "ibis-0000-4000-8000-demo-ibis";
 const CHIPS = `${RF} + .cmt-opts`;
 const buttonSays = () => desktop.js<string>(`document.querySelector('${RF} button[type="submit"]')?.getAttribute('aria-label') || ''`);
-const chipSays = (chip: string) => desktop.js<string>(`document.querySelector('${CHIPS} [data-pk$=":${chip}"] .opt-v')?.textContent || ''`);
+const chipSays = (chip: string) => desktop.js<string>(`document.querySelector('${CHIPS} [data-pk$=":agent"] ${chip === "model" ? ".opt-model" : ".opt-v--strong"}')?.textContent || ''`);
 const pickChip = async (chip: string, value: string) => {
-  const ok = (await desktop.click(`${CHIPS} [data-pk$=":${chip}"] button`)) && (await desktop.click(`.pk-menu [data-pk-value="${value}"]`));
-  await sleep(300);
+  const ok = await setIn(desktop, CHIPS, chip, value);
+  await shutPanel();
+  await sleep(200);
   return ok;
 };
 // What's posted as the button is clicked. `stub`: the page is told it went, and the server never hears of it.
@@ -658,8 +673,10 @@ const sendPicked = async (text: string, to: string, stub = false): Promise<Post 
 };
 await desktop.load(`${BASE}/#/threads/${QUAIL}`);
 await desktop.click(`${CHIPS} [data-pk$=":agent"] button`);
+await desktop.click('.run-menu [data-set="agent"]');
 const agentRows = await desktop.js<string[]>(`[...document.querySelectorAll('.pk-menu .pk-div, .pk-menu [data-pk-value]')].map((x) => x.dataset.pkValue || x.textContent)`);
-await desktop.click(`${CHIPS} [data-pk$=":agent"] button`);
+await desktop.click(".pk-menu [data-pk-back]");
+await shutPanel();
 const newAt = agentRows.indexOf("New subthread");
 const savedAt = agentRows.indexOf("Presets");
 check(agentRows[0] === "In this thread" && agentRows[1] === `to:${QUAIL}` && agentRows.slice(1, savedAt).includes(`to:${IBIS}`) && agentRows.slice(1, savedAt).every((x) => x.startsWith("to:")) && agentRows[savedAt + 1] === "preset:gannet" && agentRows.slice(savedAt + 1, newAt).every((x) => x.startsWith("preset:")) && agentRows.slice(newAt + 1).includes("new:codex") && agentRows.slice(newAt + 1).every((x) => x.startsWith("new:")), `the agent menu lists who's in the thread first, then your presets, then the other agents (${agentRows.join(", ")})`);
@@ -688,8 +705,8 @@ const toCodex = await sendPicked("Codex, have a look", `/api/sessions/${QUAIL}/g
 const codexBody = toCodex ? JSON.parse(toCodex.body) : {};
 check(codexBody.agent === "codex" && codexBody.effort === "high", `and brings it in with what you picked (${toCodex?.body})`);
 await iphone.load(`${BASE}/#/threads/${QUAIL}`);
-await iphone.click(`${CHIPS} [data-pk$=":model"] button`);
-await iphone.click(`.pk-menu [data-pk-value="sonnet"]`);
+await setIn(iphone, CHIPS, "model", "sonnet");
+await shutPanel(iphone);
 await sleep(300);
 const phoneFits = await iphone.js<{ says: string; wide: number }>(`({ says: document.querySelector('${RF} button[type="submit"]')?.getAttribute('aria-label') || '', wide: document.documentElement.scrollWidth })`);
 check(phoneFits.says === "New subthread" && phoneFits.wide <= 390, `on a phone the button and the chips fit (${phoneFits.says}, ${phoneFits.wide}px)`);
@@ -699,14 +716,14 @@ check(phoneFits.says === "New subthread" && phoneFits.wide <= 390, `on a phone t
 const boxIn = (within: string) => desktop.js<string>(`(() => { const f = document.querySelector('${within} form[data-comment]'); const chips = f?.nextElementSibling; return [...(chips?.matches('.cmt-opts') ? chips.querySelectorAll('[data-pk], .opt--static') : [])].map((x) => (x.dataset.pk || 'static').split(':').pop()).join(' ') + ' / ' + (f?.querySelector('[data-send-menu]') ? 'menu' : 'one'); })()`);
 const viewWas = await desktop.js<string | null>(`localStorage.getItem('agentbook.feedView')`);
 await desktop.load(`${BASE}/`);
-check((await boxIn(`[data-thread="${QUAIL}"]`)).startsWith("agent model effort"), `a card on the feed has the box with the agent and model chips (${await boxIn(`[data-thread="${QUAIL}"]`)})`);
+check((await boxIn(`[data-thread="${QUAIL}"]`)).startsWith("agent /"), `a card on the feed has the box with the one chip (${await boxIn(`[data-thread="${QUAIL}"]`)})`);
 await pickChip("model", "sonnet");
 check((await buttonSays()) === "New subthread", `and another model there offers a subthread too (${await buttonSays()})`);
 await pickChip("model", "opus");
 check((await buttonSays()) === "Enqueue", "as the thread's own turns it back");
 await desktop.js(`localStorage.setItem('agentbook.feedView', 'chat')`);
 await desktop.load(`${BASE}/#/?open=${QUAIL}`);
-check(/^agent model effort.* \/ menu$/.test(await boxIn(".cm-reply")), `the Chat has the same box (${await boxIn(".cm-reply")})`);
+check(/^agent \/ menu$/.test(await boxIn(".cm-reply")), `the Chat has the same box (${await boxIn(".cm-reply")})`);
 await desktop.js(`localStorage.setItem('agentbook.feedView', 'inbox')`);
 await desktop.load(`${BASE}/`);
 check((await boxIn(".inbox-card-dock")).startsWith("agent "), `and so does the Inbox (${await boxIn(".inbox-card-dock")})`);
@@ -1065,64 +1082,60 @@ check(listsTyping.every((n) => n === 1) && listsAfter === 0, `typing /mod a key 
 /* ---------- the composer keeps Full access ---------- */
 // Full access picked in the composer is kept for its agent, as the other modes are. It used to be for one thread
 // only, so it went back to Auto on the next post and on a reload ("it doesnt stick, when creating posts").
-const modeChip = `[data-launch] [data-pk$=":mode"] > button`;
-const modeShown = (t = desktop) => t.js<string>(`document.querySelector(${JSON.stringify(modeChip)})?.textContent || ''`);
+const settingsChip = `[data-launch] [data-pk$=":agent"] > button`;
+const modeShown = (t = desktop) => t.js<string>(`(() => { const c = document.querySelector(${JSON.stringify(settingsChip)}); return c ? c.querySelector('[data-access]')?.dataset.access || 'auto' : ''; })()`);
 await desktop.load(`${BASE}/`);
 const modeBefore = await modeShown();
-const pickedFull = (await desktop.click(modeChip)) && (await desktop.click(`.pk-menu [data-pk-value="full"]`));
+const pickedFull = await setIn(desktop, "[data-launch]", "mode", "full");
 const fullNow = await modeShown();
 await desktop.load(`${BASE}/`);
 const fullAfter = await modeShown();
-check(pickedFull && fullNow === "Full" && fullAfter === "Full", `Full picked in the composer is still picked after a reload (before: ${modeBefore || "no chip"}; picked: ${fullNow || "nothing"}; after: ${fullAfter || "nothing"})`);
+check(pickedFull && fullNow === "full" && fullAfter === "full", `Full picked in the composer is still picked after a reload (before: ${modeBefore || "no chip"}; picked: ${fullNow || "nothing"}; after: ${fullAfter || "nothing"})`);
 
 /* ---------- presets in the feed composer (bar/presets.tsx) ---------- */
-// The bookmark, first in the row, opens the demo's presets, and the Agent menu has the agents alone. One picked sets
-// every field to what it keeps and turns the bookmark on, with its bird. Change a field and the bookmark follows: off
-// when no preset matches (its menu then has Save as a preset at the foot), on with the other bird when one does. × in
-// the menu takes one out, the fields left as they are, and Undo puts it back.
-const agentChip = `[data-launch] [data-pk$=":agent"] > button`;
-const bookmark = `[data-launch] [data-pk$=":preset"] > button`;
-const menuNow = () => desktop.js<{ rows: string[]; ticked: string[] }>(`(() => { const rows = [...document.querySelectorAll('.pk-menu [data-pk-value]')]; const v = (l) => l.map((e) => e.getAttribute('data-pk-value')); return { rows: v(rows), ticked: v(rows.filter((e) => e.getAttribute('aria-checked') === 'true')) }; })()`);
-const closeMenu = async () => {
-  await desktop.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-  await sleep(100);
-};
-const barNow = () => desktop.js<string[]>(`[...document.querySelectorAll('[data-launch] .launch-opts > *')].map((e) => e.matches('[data-save-preset], [data-pk$=":preset"]') ? 'save' : e.querySelector('[data-pk]')?.getAttribute('data-pk')?.split(':').pop() || e.getAttribute('data-pk')?.split(':').pop() || '')`);
-const bookmarkNow = () => desktop.js<{ on: boolean; bird: string }>(`(() => { const b = document.querySelector(${JSON.stringify(bookmark)}); return { on: !!b?.matches('.is-on'), bird: b?.textContent || '' }; })()`);
+// The settings chip, first in the row, opens a panel with the presets last used on top, a list of them all, Save as
+// preset, then the agent, model, effort, access and where the thread goes. One picked sets every field to what it keeps
+// and shuts the panel. Change a field and the chip follows: no preset when none matches, another's bird when one does.
+// × takes one out, the fields left as they are, and Undo puts it back.
+const menuNow = () => desktop.js<{ rows: string[]; ticked: string[] }>(`(() => { const rows = [...document.querySelectorAll('.pk-menu .fb-row[data-pk-value]')]; const v = (l) => l.map((e) => e.getAttribute('data-pk-value')); return { rows: v(rows), ticked: v(rows.filter((e) => e.matches('[aria-checked="true"], [aria-pressed="true"]'))) }; })()`);
+const barNow = () => desktop.js<string[]>(`[...document.querySelectorAll('[data-launch] .launch-opts [data-pk]')].map((e) => e.getAttribute('data-pk').split(':').pop())`);
+const chipWords = (t = desktop) => t.js<string>(`document.querySelector(${JSON.stringify(settingsChip)})?.getAttribute('aria-label') || ''`);
+// The preset that what's picked is: the chip's words start with its bird.
+const presetNow = async () => (await chipWords()).match(/^([^:,]+): /)?.[1] || "";
 const birdsNow = () => desktop.js<string[]>(`fetch('/api/auth/me').then((r) => r.json()).then((r) => (r.presets?.list || []).map((p) => p.bird))`);
 const pickMode = async (v: string) => {
-  await desktop.click(modeChip);
-  await desktop.click(`.pk-menu [data-pk-value="${v}"]`);
-  await sleep(120);
+  await setIn(desktop, "[data-launch]", "mode", v);
+  await shutPanel();
 };
 await desktop.load(`${BASE}/`);
 const rowBefore = await barNow();
-const markBefore = await bookmarkNow();
-await desktop.click(agentChip);
+const presetBefore = await presetNow();
+await desktop.click(settingsChip);
+const panelRows = (await menuNow()).rows;
+const panelLines = await desktop.js<string[]>(`[...document.querySelectorAll('.run-menu .run-row')].map((e) => (e.matches('[data-set]') ? e : e.querySelector('[data-set]')).dataset.set)`);
+const panelFits = await desktop.js<boolean>(`(() => { const l = document.querySelector('.run-menu .fb-list'), r = document.querySelector('.run-menu').getBoundingClientRect(); return l.scrollHeight <= l.clientHeight + 1 && r.top >= 0 && r.bottom <= innerHeight; })()`);
+await desktop.click('.run-menu [data-set="agent"]');
 const agentMenu = await menuNow();
-await closeMenu();
-await desktop.click(bookmark);
-const menuRows = (await menuNow()).rows;
-const saveShown = await desktop.js<boolean>(`(() => { const r = document.querySelector('.pk-menu [data-pk-value="~save"]').getBoundingClientRect(); const l = document.querySelector('.pk-menu .fb-list').getBoundingClientRect(); return r.height > 0 && r.bottom <= l.bottom + 1 && r.top >= l.top; })()`);
+await desktop.click(".pk-menu [data-pk-back]");
+await desktop.click('.run-menu [data-set="~presets"]');
+const allRows = (await menuNow()).rows;
 const cutLines = await desktop.js<string[]>(`[...document.querySelectorAll('.pk-menu .fb-sub')].filter((e) => e.scrollWidth > e.clientWidth || e.closest('.fb-nm').scrollWidth > e.closest('.fb-nm').clientWidth).map((e) => e.textContent)`);
-check(!cutLines.length, `every preset's line of settings shows whole (cut: ${cutLines.join(" | ") || "none"})`);
+check(!cutLines.length, `every preset's line of settings shows whole in the list of them all (cut: ${cutLines.join(" | ") || "none"})`);
 const gannetSub = await desktop.js<string>(`document.querySelector('.pk-menu [data-pk-value="preset:gannet"] .fb-sub')?.textContent || ''`);
 check(/^Claude @ \S+ · platform\b.* · Auto · Opus high\b/.test(gannetSub), `a preset's line names its agent and machine, then its repo, then its mode, then the rest, so the repo shows on a phone (${gannetSub})`);
-check(rowBefore[0] === "save" && rowBefore[1] === "agent" && !markBefore.on && rowBefore.includes("model") && rowBefore.includes("page") && menuRows[0] === "preset:gannet" && menuRows.at(-1) === "~save" && menuRows.slice(0, -1).every((v) => v.startsWith("preset:")) && saveShown, `the row starts with the bookmark, off, then the agent; the bookmark opens the presets, last used first, with Save as a preset in view at the foot (row: ${rowBefore.join(", ")}; menu: ${menuRows.join(", ")}; save in view: ${saveShown})`);
-check(agentMenu.rows.includes("claude") && agentMenu.rows.includes("~you") && !agentMenu.rows.some((v) => v.startsWith("preset:") || v === "~save"), `the Agent menu has the agents and no presets (${agentMenu.rows.join(", ")})`);
+check(rowBefore[0] === "agent" && !presetBefore && !rowBefore.includes("page") && panelRows.length === 4 && panelRows[0] === "preset:gannet" && panelRows.at(-1) === "~save" && panelLines.join() === "agent,model,effort,mode,page" && panelFits && allRows.length > 3 && allRows.every((v) => v.startsWith("preset:")), `the row starts with the settings chip, whose panel has the three presets last used, Save as preset and every setting, in view at once, and the rest of the presets a click away (row: ${rowBefore.join(", ")}; panel: ${panelRows.join(", ")}; ${panelLines.join(", ")}; fits: ${panelFits}; all: ${allRows.join(", ")})`);
+check(agentMenu.rows.includes("claude") && agentMenu.rows.includes("~you") && !agentMenu.rows.some((v) => v.startsWith("preset:") || v === "~save"), `the Agent list has the agents and no presets (${agentMenu.rows.join(", ")})`);
 await desktop.click('.pk-menu [data-pk-value="preset:gannet"]');
 await sleep(150);
 const gannetRow = await barNow();
-const gannetMark = await bookmarkNow();
+const gannetWords = await chipWords();
 const gannetMode = await modeShown();
-const gannetAgent = await desktop.js<string>(`document.querySelector(${JSON.stringify(agentChip)}).getAttribute('aria-label')`);
-const markInView = await desktop.js<boolean>(`(() => { const b = document.querySelector(${JSON.stringify(bookmark)}).getBoundingClientRect(); const r = document.querySelector('[data-launch] .launch-opts').getBoundingClientRect(); return b.left >= r.left && b.right <= r.right + 1; })()`);
-check(["agent", "model", "mode", "page", "save"].every((k) => gannetRow.includes(k)) && gannetMark.on && gannetMark.bird === "gannet" && gannetMode === "Auto" && gannetAgent === "Agent: Claude" && markInView, `picking gannet sets every field to it, the row all still there and the agent's chip the agent's, and turns the bookmark on with its bird, in view at the row's start (inView: ${markInView}; row: ${gannetRow.join(", ")}; bookmark: ${JSON.stringify(gannetMark)}; mode: ${gannetMode}; ${gannetAgent})`);
+check(gannetRow[0] === "agent" && gannetRow.includes("page") && /^gannet: Claude @ \S+, Opus/.test(gannetWords) && gannetMode === "auto" && !(await panelOpen(desktop)), `picking gannet sets every field to it, says so on the chip, shows the group it posts to beside it and shuts the panel (row: ${gannetRow.join(", ")}; chip: ${gannetWords}; access: ${gannetMode})`);
 await pickMode("plan");
-const planMark = await bookmarkNow();
-check(!planMark.on && !planMark.bird, `Plan in place of gannet's Auto matches no preset: the bookmark goes off (${JSON.stringify(planMark)})`);
+const planPreset = await presetNow();
+check(!planPreset, `Plan in place of gannet's Auto matches no preset (${planPreset || "none"})`);
 const birdsBefore = await birdsNow();
-await desktop.click(bookmark);
+await desktop.click(settingsChip);
 await desktop.click('.pk-menu [data-pk-value="~save"]');
 let savedBird = "";
 for (let i = 0; i < 30 && !savedBird; i++) {
@@ -1130,32 +1143,33 @@ for (let i = 0; i < 30 && !savedBird; i++) {
   if (!savedBird) await sleep(100);
 }
 await sleep(150);
-const savedMark = await bookmarkNow();
-check(!!savedBird && savedMark.on && savedMark.bird === savedBird, `Save as a preset keeps gannet's settings with Plan as a new one, and the bookmark turns on with its bird (${savedBird || "none saved"}; ${JSON.stringify(savedMark)})`);
+const savedNow = await presetNow();
+const saveGone = await desktop.js<boolean>(`!document.querySelector('.run-menu [data-pk-value="~save"]')`);
+await shutPanel();
+check(!!savedBird && savedNow === savedBird && saveGone, `Save as preset keeps gannet's settings with Plan as a new one, which the chip then says, with nothing left to save (${savedBird || "none saved"}; chip: ${savedNow}; Save gone: ${saveGone})`);
 await pickMode("auto");
-const backMark = await bookmarkNow();
-await desktop.click(bookmark);
+const backNow = await presetNow();
+await desktop.click(settingsChip);
 const { ticked } = await menuNow();
-await closeMenu();
-check(backMark.on && backMark.bird === "gannet" && ticked.join() === "preset:gannet", `Auto again matches gannet: the bookmark is gannet's, and its menu ticks gannet (${JSON.stringify(backMark)}; ticked: ${ticked.join(", ")})`);
+await shutPanel();
+check(backNow === "gannet" && ticked.join() === "preset:gannet", `Auto again matches gannet: the chip says so, and its panel ticks gannet (${backNow}; ticked: ${ticked.join(", ")})`);
 await pickMode("plan");
-const againMark = await bookmarkNow();
-// On, the bookmark lists the presets alone, its own ticked, and picking another switches to it.
+const againNow = await presetNow();
 const birdsOn = await birdsNow();
-await desktop.click(bookmark);
+await desktop.click(settingsChip);
 const onMenu = await menuNow();
 // The pencil and × are on every row, not only the one under the mouse.
 const rowIcons = await desktop.js<number[]>(`['[data-pk-value^="preset:"]', '[data-pk-rename]', '[data-pk-remove]'].map((s) => [...document.querySelectorAll('.pk-menu ' + s)].filter((e) => e.offsetWidth > 0).length)`);
-check(rowIcons[0] > 1 && rowIcons[1] === rowIcons[0] && rowIcons[2] === rowIcons[0], `every preset in the menu shows the pencil and ×, hovered or not (presets, pencils, ×: ${rowIcons.join(", ")})`);
+check(rowIcons[0] > 1 && rowIcons[1] === rowIcons[0] && rowIcons[2] === rowIcons[0], `every preset in the panel shows the pencil and ×, hovered or not (presets, pencils, ×: ${rowIcons.join(", ")})`);
 await desktop.click('.pk-menu [data-pk-value="preset:gannet"]');
 await sleep(150);
-const switched = await bookmarkNow();
+const switched = await presetNow();
 const switchedMode = await modeShown();
 const birdsStill = await birdsNow();
-check(againMark.on && againMark.bird === savedBird && onMenu.rows.length > 1 && onMenu.rows.every((v) => v.startsWith("preset:")) && onMenu.ticked.join() === `preset:${savedBird}` && switched.on && switched.bird === "gannet" && switchedMode === "Auto" && birdsStill.join() === birdsOn.join(), `the bookmark on opens the presets, ${savedBird} ticked, and picking gannet switches to it, with none taken out (menu: ${JSON.stringify(onMenu)}; after: ${JSON.stringify(switched)}, ${switchedMode}; presets: ${birdsStill.join(", ")})`);
+check(againNow === savedBird && onMenu.rows.length === 3 && onMenu.ticked.join() === `preset:${savedBird}` && switched === "gannet" && switchedMode === "auto" && birdsStill.join() === birdsOn.join(), `the panel ticks ${savedBird} while it's what's picked, and picking gannet switches to it, with none taken out (panel: ${JSON.stringify(onMenu)}; now: ${switched}, ${switchedMode}; ${birdsStill.join(", ")})`);
 // × on the one that's on takes it out, its settings left as they are, and Undo puts it back.
 await pickMode("plan");
-await desktop.click(bookmark);
+await desktop.click(settingsChip);
 const onRow = await desktop.js<{ x: number; y: number }>(`(() => { const r = document.querySelector('.pk-menu [data-pk-value="preset:${savedBird}"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 await desktop.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...onRow });
 await desktop.click(`.pk-menu [data-pk-value="preset:${savedBird}"] [data-pk-remove]`);
@@ -1168,14 +1182,14 @@ const hasSaved = async (want: boolean) => {
 };
 const presetGone = await hasSaved(false);
 await sleep(150);
-const offMark = await bookmarkNow();
+const offNow = await presetNow();
 const stillPlan = await modeShown();
-const stillOpen = await desktop.js<boolean>(`!!document.querySelector('.ps-menu')`);
-await closeMenu();
+const stillOpen = await desktop.js<boolean>(`!!document.querySelector('.run-menu')`);
+await shutPanel();
 const undone = (await desktop.js<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((e) => e.textContent === 'Undo'); b?.click(); return !!b; })()`)) && (await hasSaved(true));
 await sleep(150);
-const undoMark = await bookmarkNow();
-check(presetGone && !offMark.on && stillOpen && stillPlan === "Plan" && undone && undoMark.bird === savedBird, `× on ${savedBird} in the bookmark's menu takes it out with Plan still picked and the menu still open, and Undo puts it back (gone: ${presetGone}; open: ${stillOpen}; after: ${JSON.stringify(offMark)}; mode: ${stillPlan}; undone: ${undone}, ${JSON.stringify(undoMark)})`);
+const undoNow = await presetNow();
+check(presetGone && !offNow && stillOpen && stillPlan === "plan" && undone && undoNow === savedBird, `× on ${savedBird} in the panel takes it out with Plan still picked and the panel still open, and Undo puts it back (gone: ${presetGone}; open: ${stillOpen}; after: ${offNow || "none"}; access: ${stillPlan}; undone: ${undone}, ${undoNow})`);
 await desktop.js(`fetch('/api/me/presets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remove: ${JSON.stringify(savedBird)} }) }).then((r) => r.ok)`);
 // The pencil puts a box where the name is: another preset's name is refused under it, Esc leaves the
 // name, and Enter saves the new one, with the menu still open and nothing sent.
@@ -1193,7 +1207,7 @@ const waitFor = async (js: string) => {
   return false;
 };
 const launchesBefore = await desktop.js<number>(`window.__posts.filter((p) => p.url.endsWith('/api/launch')).length`);
-await desktop.click(bookmark);
+await desktop.click(settingsChip);
 await penOn("gannet");
 const penBox = await desktop.js<{ value: string; focused: boolean }>(`(() => { const i = document.querySelector('.pk-menu [data-pk-name]'); return { value: i?.value || '', focused: document.activeElement === i }; })()`);
 await desktop.cdp("Input.insertText", { text: "falcon" });
@@ -1208,53 +1222,53 @@ const penSaved = await waitFor(`document.querySelector('.pk-menu [data-pk-value=
 const penKept = await birdsNow();
 await desktop.click('.pk-menu [data-pk-value="preset:Code reviewer"]');
 await sleep(150);
-const penMark = await bookmarkNow();
+const penNow = await presetNow();
 const launchesAfter = await desktop.js<number>(`window.__posts.filter((p) => p.url.endsWith('/api/launch')).length`);
 check(penBox.value === "gannet" && penBox.focused && penNo && penLeft, `the pencil on a preset opens a box with the name in it; another preset's name is refused, and Esc leaves the name and the menu (${JSON.stringify(penBox)}; refused: ${penNo}; left: ${penLeft})`);
-check(penSaved && penKept.includes("Code reviewer") && !penKept.includes("gannet") && penMark.on && penMark.bird === "Code reviewer" && launchesAfter === launchesBefore, `Enter renames gannet, which the menu and the bookmark then say, and starts nothing (${penKept.join(", ")}; ${JSON.stringify(penMark)})`);
+check(penSaved && penKept.includes("Code reviewer") && !penKept.includes("gannet") && penNow === "Code reviewer" && launchesAfter === launchesBefore, `Enter renames gannet, which the panel and the chip then say, and starts nothing (${penKept.join(", ")}; ${penNow})`);
 await desktop.js(`fetch('/api/me/presets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rename: 'Code reviewer', to: 'gannet' }) }).then((r) => r.ok)`);
 await desktop.load(`${BASE}/`);
 await pickMode("plan");
-// With none of yours, the bookmark isn't a menu: one click saves what's picked. (The demo's go back after.)
+// With none of yours, the panel has Save as preset alone over the settings. (The demo's go back after.)
 const allPresets = await desktop.js<Json[]>(`fetch('/api/auth/me').then((r) => r.json()).then((r) => r.presets.list)`);
 const tellPresets = (body: object) => desktop.js(`fetch('/api/me/presets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.ok)`);
 for (const p of allPresets) await tellPresets({ remove: p.bird });
 await desktop.load(`${BASE}/`);
-const noneMenu = await desktop.js<boolean>(`!!document.querySelector(${JSON.stringify(bookmark)})`);
-await desktop.click("[data-launch] [data-save-preset]");
-const firstSaved = await waitFor(`!!document.querySelector(${JSON.stringify(`${bookmark}.is-on`)})`);
+await desktop.click(settingsChip);
+const noneRows = (await menuNow()).rows;
+await desktop.click('.run-menu [data-pk-value="~save"]');
+const firstSaved = await waitFor(`!!document.querySelector('.run-menu [data-pk-value^="preset:"]')`);
 const firstBirds = await birdsNow();
-check(!noneMenu && firstSaved && firstBirds.length === 1, `with no presets, the bookmark saves one in a click, and is then its menu (menu before: ${noneMenu}; saved: ${firstBirds.join(", ") || "none"})`);
+await shutPanel();
+check(noneRows.join() === "~save" && firstSaved && firstBirds.length === 1, `with no presets, the panel saves one in a click, then lists it (before: ${noneRows.join(", ")}; saved: ${firstBirds.join(", ") || "none"})`);
 for (const bird of firstBirds) await tellPresets({ remove: bird });
 for (const { made: _, ...p } of allPresets) await tellPresets({ save: p });
 await tellPresets({ used: "gannet" });
 check((await birdsNow()).join() === allPresets.map((p) => p.bird).join(), "the demo's presets are back");
 await desktop.load(`${BASE}/`);
 // Full again, as the tests after these had it.
-await desktop.click(modeChip);
-await desktop.click(`.pk-menu [data-pk-value="full"]`);
+await pickMode("full");
 
 // The same browser, with a Codex draft open in a second tab. Seed the format used before modes had their own keys.
 await desktop.js(`localStorage.removeItem('agentbook.compose.mode.codex'); localStorage.setItem('agentbook.compose', JSON.stringify({ modePick: { codex: 'plan' } }))`);
 const codexWall = `${BASE}/#/agents/codex`;
 await desktop.load(codexWall);
-await desktop.click(bookmark);
+await desktop.click(settingsChip);
 const codexPresets = (await menuNow()).rows.filter((r) => r.startsWith("preset:"));
-check(codexPresets.join() === "preset:raven", `an agent's own bookmark only offers that agent's presets (${codexPresets})`);
-await closeMenu();
+check(codexPresets.join() === "preset:raven", `an agent's own box only offers that agent's presets (${codexPresets})`);
+await shutPanel();
 await iphone.load(codexWall);
-check(await modeShown(iphone) === "Plan", "the Codex composer keeps a previously saved Plan preference");
+check(await modeShown(iphone) === "plan", "the Codex composer keeps a previously saved Plan preference");
 await iphone.type("[data-launch] [contenteditable]", "Test the mode of this Codex thread");
-await desktop.click(modeChip);
-await desktop.click('.pk-menu [data-pk-value="auto"]');
-check(await modeShown(iphone) === "Auto", "selecting Auto updates an already-open Codex composer with a draft");
+await pickMode("auto");
+check(await modeShown(iphone) === "auto", "selecting Auto updates an already-open Codex composer with a draft");
 await iphone.click("[data-launch] [data-start]");
 const launchMode = await iphone.js<string>(`JSON.parse(window.__posts.find(p => p.url.endsWith('/api/launch'))?.body || '{}').mode`);
 check(launchMode === "auto", "the older tab sends Auto with the thread it starts");
 // A tab still running the previous page can save its stale preferences before it reloads.
 await iphone.js(`localStorage.setItem('agentbook.compose', JSON.stringify({ modePick: { codex: 'plan' } }))`);
 await desktop.load(codexWall);
-check(await modeShown() === "Auto", "a stale tab saving Plan with its other picks can't undo the explicit Auto choice on reload");
+check(await modeShown() === "auto", "a stale tab saving Plan with its other picks can't undo the explicit Auto choice on reload");
 
 /* ---------- guest launches use the invited agent's saved mode ---------- */
 const modeTalk = await desktop.js<string>(`fetch('/api/talks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Check the guest launch mode' }) }).then(r => r.json()).then(r => r.id)`);
@@ -1270,8 +1284,7 @@ for (let i = 0; i < 40 && !talkLaunch; i++) {
 check(talkLaunch?.status === 200 && JSON.parse(talkLaunch.body).agent === "codex" && JSON.parse(talkLaunch.body).mode === "auto", "@Codex in your own thread sends the saved Auto mode");
 
 await desktop.load(codexWall);
-await desktop.click(modeChip);
-await desktop.click('.pk-menu [data-pk-value="full"]');
+await pickMode("full");
 await desktop.load(`${BASE}/#/threads/${QUAIL}`);
 await desktop.type(QBOX, "@Codex review this checkout too");
 await desktop.click(`${RF} button[type="submit"]:not([data-how="side"])`);
@@ -1328,7 +1341,7 @@ check(mobileFabState.fab && !mobileFabState.inline && mobileFabState.gapBelowHea
 const feedAt = await iphone.js<number>(`(scrollTo(0, 240), scrollY)`);
 await iphone.click("[data-compose-fab]");
 await sleep(150);
-const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth: number; whereTop: boolean; markFirst: boolean; modeBottom: boolean; oneLine: boolean; apronCovers: boolean }>(`(() => {
+const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth: number; chipsTop: boolean; oneLine: boolean; apronCovers: boolean }>(`(() => {
   const sheet = document.querySelector('.compose--sheet[role="dialog"]');
   const apron = document.querySelector('.compose-sheet-apron');
   const sr = sheet?.getBoundingClientRect();
@@ -1337,21 +1350,24 @@ const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth:
     open: !!sheet,
     focused: document.activeElement === document.querySelector('.compose--sheet ab-box'),
     boxWidth: Math.round(document.querySelector('.compose--sheet ab-box')?.getBoundingClientRect().width ?? 0),
-    whereTop: !!document.querySelector('.compose--sheet .compose-sheet-head [data-pk$=":agent"]') && !!document.querySelector('.compose--sheet .compose-sheet-head [data-pk$=":page"]'),
-    markFirst: !!document.querySelector('.compose--sheet .compose-sheet-picks > :is([data-save-preset], [data-pk$=":preset"]):first-child + [data-pk$=":agent"]') && !document.querySelector('.compose--sheet .launch-opts :is([data-save-preset], [data-pk$=":preset"])'),
-    modeBottom: !!document.querySelector('.compose--sheet .launch-opts [data-pk$=":mode"]') && document.querySelector('.compose--sheet [data-pk$=":model"]').getBoundingClientRect().top > document.querySelector('.compose--sheet ab-box').getBoundingClientRect().bottom,
-    oneLine: (() => { const row = document.querySelector('.compose--sheet .launch-opts'); const tops = new Set([...row.children].map((c) => Math.round(c.getBoundingClientRect().top))); return tops.size === 1 && getComputedStyle(row).overflowX === 'auto'; })(),
+    chipsTop: !!document.querySelector('.compose--sheet .compose-sheet-head .launch-opts > [data-pk$=":agent"]:first-child') && document.querySelectorAll('.compose--sheet .launch-opts').length === 1,
+    oneLine: (() => { const row = document.querySelector('.compose--sheet .launch-opts'); const mids = [...row.children].map((c) => { const r = c.getBoundingClientRect(); return Math.round((r.top + r.bottom) / 2); }); return Math.max(...mids) - Math.min(...mids) <= 1 && getComputedStyle(row).overflowX === 'auto'; })(),
     apronCovers: !!sr && !!ar && getComputedStyle(apron).position === 'absolute' && ar.top > sr.top && ar.top < sr.bottom && ar.bottom >= sr.bottom + 100,
   };
 })()`);
-check(sheetOpened.open && sheetOpened.focused && sheetOpened.boxWidth > 300 && sheetOpened.whereTop && sheetOpened.markFirst && sheetOpened.modeBottom && sheetOpened.oneLine && sheetOpened.apronCovers, `tapping the FAB opens and focuses a full-width bottom sheet with the bookmark, the agent and where it goes on top, in that order, the model, mode and the rest under the box on one line that scrolls sideways, and a document-layer apron below it (open: ${sheetOpened.open}, focused: ${sheetOpened.focused}, width: ${sheetOpened.boxWidth}px, agentAndWhereTop: ${sheetOpened.whereTop}, bookmarkFirst: ${sheetOpened.markFirst}, modelBelowBox: ${sheetOpened.modeBottom}, oneLine: ${sheetOpened.oneLine}, apronCovers: ${sheetOpened.apronCovers})`);
-// A menu has Back at its head in the sheet: it closes the menu and leaves the box as it was.
-await iphone.click('.compose--sheet [data-pk$=":preset"] > button');
+check(sheetOpened.open && sheetOpened.focused && sheetOpened.boxWidth > 300 && sheetOpened.chipsTop && sheetOpened.oneLine && sheetOpened.apronCovers, `tapping the FAB opens and focuses a full-width bottom sheet with the settings chip and the workspace on top, on one line that scrolls sideways, and a document-layer apron below it (${JSON.stringify(sheetOpened)})`);
+// The panel over a phone's keyboard has the presets on one line, so the settings show too. Back in their list returns
+// to the panel, with the keyboard still up.
+await iphone.click('.compose--sheet [data-pk$=":agent"] > button');
+const phonePanel = await iphone.js<{ fits: boolean; lines: string }>(`(() => { const m = document.querySelector('.compose--sheet .run-menu'), l = m.querySelector('.fb-list'), r = m.getBoundingClientRect(); return { fits: l.scrollHeight <= l.clientHeight + 1 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, lines: [...m.querySelectorAll('[data-set]')].map((e) => e.dataset.set).join() }; })()`);
+check(phonePanel.fits && phonePanel.lines === "~presets,agent,model,effort,mode,page", `the sheet's panel shows every setting at once, with the presets on one line (${JSON.stringify(phonePanel)})`);
+await iphone.click('.compose--sheet .run-menu [data-set="~presets"]');
 const backThere = await iphone.js<boolean>(`!!document.querySelector('.compose--sheet .pk-menu [data-pk-back]') && !!document.querySelector('.compose--sheet .pk-menu [data-pk-value="preset:gannet"]')`);
 await iphone.click('.compose--sheet .pk-menu [data-pk-back]');
 await sleep(80);
-const backed = await iphone.js<{ menu: boolean; sheet: boolean; editor: boolean }>(`({ menu: !!document.querySelector('.compose--sheet .pk-menu'), sheet: !!document.querySelector('.compose--sheet'), editor: document.activeElement === document.querySelector('.compose--sheet ab-box') })`);
-check(backThere && !backed.menu && backed.sheet && backed.editor, `the sheet's preset menu lists the presets with Back at its head, which goes back to the box (${JSON.stringify({ backThere, ...backed })})`);
+const backed = await iphone.js<{ panel: boolean; sheet: boolean; editor: boolean }>(`({ panel: !!document.querySelector('.compose--sheet .run-menu'), sheet: !!document.querySelector('.compose--sheet'), editor: document.activeElement === document.querySelector('.compose--sheet ab-box') })`);
+check(backThere && backed.panel && backed.sheet && backed.editor, `the list of presets has Back at its head, which returns to the panel with the box still focused (${JSON.stringify({ backThere, ...backed })})`);
+await shutPanel(iphone);
 await iphone.type(".compose--sheet [contenteditable]", "Draft saved across close");
 await iphone.js(`scrollTo(0, ${feedAt} + 400)`);
 await iphone.click(".compose-sheet-close");
@@ -1366,7 +1382,8 @@ await iphone.js(`Promise.all(["Atlas", "Beacon", "Cobalt", "Delta", "Ember", "Fl
 await sleep(600);
 await iphone.click("[data-compose-fab]");
 await sleep(120);
-await iphone.click('.compose--sheet [data-pk$=":page"] > button');
+await iphone.click('.compose--sheet [data-pk$=":agent"] > button');
+await iphone.click('.compose--sheet .run-menu [data-set="page"]');
 const whereFind = await iphone.js<{ focused: boolean; placeholder: string }>(`(() => {
   const q = document.querySelector('.compose--sheet .pk-menu [data-pk-q]');
   return { focused: !!q && document.activeElement === q, placeholder: q?.getAttribute('placeholder') || '' };
@@ -1375,10 +1392,12 @@ check(whereFind.focused && whereFind.placeholder === "Find a page or group", `a 
 await iphone.cdp("Input.insertText", { text: "cobalt" });
 await iphone.click('.compose--sheet .pk-menu [data-pk-value^="group:"]:not([hidden])');
 const wherePicked = await iphone.js<{ editor: boolean; chip: string }>(`({ editor: document.activeElement === document.querySelector('.compose--sheet ab-box'), chip: document.querySelector('.compose--sheet [data-pk$=":page"] > button')?.getAttribute('aria-label') || '' })`);
-check(wherePicked.editor && wherePicked.chip === "Destination: Cobalt", `picking from it puts the cursor back in the message box (${JSON.stringify(wherePicked)})`);
+check(wherePicked.editor && wherePicked.chip === "Post to: Cobalt", `picking from it puts the cursor back in the message box (${JSON.stringify(wherePicked)})`);
 await iphone.click('.compose--sheet [data-pk$=":page"] > button');
 await iphone.click('.compose--sheet .pk-menu [data-pk-value=""]');
-const modeMenuFits = (await iphone.click('.compose--sheet [data-pk$=":mode"] > button')) && await iphone.js<boolean>(`(() => {
+const whereGone = await iphone.js<boolean>(`!document.querySelector('.compose--sheet [data-pk$=":page"]')`);
+check(whereGone, "back on the feed, the sheet has no chip for where the thread goes");
+const modeMenuFits = (await iphone.click('.compose--sheet [data-pk$=":agent"] > button')) && await iphone.js<boolean>(`(() => {
   const m = document.querySelector('.pk-menu');
   if (!m) return false;
   const r = m.getBoundingClientRect();
@@ -1386,10 +1405,12 @@ const modeMenuFits = (await iphone.click('.compose--sheet [data-pk$=":mode"] > b
   return keptFocus && r.top >= 0 && r.bottom <= innerHeight && r.width > 120;
 })()`);
 check(modeMenuFits, "picker menus opened inside the bottom sheet stay inside the viewport and keep focus in the editor");
-await iphone.click('.pk-menu [data-pk-value="auto"]');
+await iphone.click('.run-menu [data-set="mode"] [data-pk-value="plan"]');
+await iphone.click('.run-menu [data-set="mode"] [data-pk-value="auto"]');
 await sleep(80);
 const focusAfterPick = await iphone.js<boolean>(`document.activeElement === document.querySelector('.compose--sheet ab-box')`);
 check(focusAfterPick, "picking an option in the bottom sheet keeps focus in the editor so the virtual keyboard stays up");
+await shutPanel(iphone);
 // Its machine can take up to a minute to answer: the sheet closes as soon as the message is on its way.
 await iphone.js(`(() => {
   const was = window.fetch;
@@ -1562,9 +1583,10 @@ const barSheet = await iphone.js<{ open: boolean; focused: boolean; over: boolea
   return { open: !!sheet, focused: !!box && document.activeElement === box, over: !!sheet && +getComputedStyle(sheet).zIndex > +getComputedStyle(document.querySelector('.pg-bar')).zIndex, ph: box?.getAttribute('data-ph') || '' };
 })()`);
 check(barSheet.open && barSheet.focused && barSheet.over && barSheet.ph === "Ask about it, or @ a widget…", `tapping it opens the feed's bottom sheet over the bar, its box focused and asking about the page (${JSON.stringify(barSheet)})`);
-await iphone.click('.compose--sheet .compose-sheet-picks > [data-pk$=":preset"]:first-child > button');
+await iphone.click('.compose--sheet [data-pk$=":agent"] > button');
+await iphone.click('.compose--sheet .run-menu [data-set="~presets"]');
 await iphone.click('.compose--sheet .ps-menu [data-pk-value="preset:gannet"]');
-check(await iphone.js<boolean>(`document.querySelector('.compose--sheet .ps-save.is-on')?.textContent === 'gannet' && document.activeElement === document.querySelector('.compose--sheet ab-box') && !document.querySelector('.compose--sheet [data-pk$=":page"]')`), "the page's sheet opens presets first and returns focus to the page draft");
+check(await iphone.js<boolean>(`document.querySelector('.compose--sheet [data-pk$=":agent"] > button')?.getAttribute('aria-label').startsWith('gannet: ') && document.activeElement === document.querySelector('.compose--sheet ab-box') && !document.querySelector('.compose--sheet [data-pk$=":page"]')`), "the page's sheet opens presets first and returns focus to the page draft");
 await iphone.type(".compose--sheet [contenteditable]", "Which panel is slowest?");
 await iphone.click(".compose-sheet-close");
 await sleep(120);
@@ -2338,6 +2360,7 @@ await iphone.click("[data-compose-fab]");
 await sleep(120);
 await iphone.click('.compose--sheet [data-pk$=":agent"] > button');
 await sleep(100);
+await iphone.click('.run-menu [data-set="agent"]');
 await iphone.click('.pk-menu [data-pk-value="~you"]');
 await sleep(120);
 const youSheetHeader = await iphone.js<{ text: string; hasZero: boolean }>(`(() => {

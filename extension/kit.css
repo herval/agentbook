@@ -44,7 +44,7 @@
 .cp-threads .fb-on:empty { display: none; }
 .av .on--needs { background: var(--sun); }
 
-/* The box. The buttons go under the words, and the chips wrap: nothing to scroll sideways for. */
+/* The box. The buttons go under the words. */
 .compose.card { padding: 12px; }
 .compose .text-box { flex-wrap: wrap; }
 .compose ab-box { flex: 1 0 100%; min-height: 62px; max-height: 180px; padding: 11px 14px 4px; scrollbar-width: thin; }
@@ -54,12 +54,9 @@
 .compose .text-acts .icon-btn:disabled { opacity: .4; pointer-events: none; }
 .cp-gap { flex: 1; }
 .compose--rail .cp-stop { padding: 0; }
-.compose--rail .launch-opts { flex-wrap: wrap; overflow: visible; }
-.compose--rail .launch-opts .opt-sub { display: inline; }
-.compose--rail .opt--static:hover { background: var(--well); }
-
-/* A thread's own chips, in one row with the panel's. */
-.launch-opts > .cmt-opts { display: contents; }
+/* What the agent may do in the window's tabs, in the box: an icon on Auto, with its name on the others. */
+.compose .cp-browser.is-set { display: inline-flex; gap: 5px; width: auto; padding: 0 9px 0 7px; background: var(--well); font-size: .78125rem; font-weight: 600; }
+.compose .cp-browser.is-risk { background: var(--risk-bg); color: var(--risk-ink); }
 
 /* What goes with the message. */
 .staged-pic .cp-pic { position: static; display: block; width: auto; height: auto; border-radius: 10px; background: none; }

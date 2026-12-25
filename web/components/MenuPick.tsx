@@ -58,6 +58,10 @@ export interface MenuPickProps {
   onRename?: (value: string, name: string) => Promise<string | null>;
   // In the phone's sheet, a head over its rows with Back and its label, which closes it and goes back to the box.
   back?: boolean;
+  // What the opener says to a screen reader, where that isn't its label and pick.
+  says?: string;
+  // What opens instead of the menu (bar/SettingsChip.tsx): `close` shuts it, `refocus` puts a kept focus back in the box.
+  panel?: (close: (byKey: boolean) => void, refocus: () => void) => ReactNode;
 }
 
 // One option of a new post, all of which have defaults: a word beside its icon that shows what it's set to, quiet
@@ -69,7 +73,7 @@ export interface MenuPickProps {
 // value is then its own plus ":" and what you typed. With `of` ("group"), only a row of that kind (its value
 // "group|…") with that very name hides it, where the menu has several kinds. A row with `later` shows only when what
 // you type finds it, and { hint } is a line that shows until you type ("12 more: type to find one").
-export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, keepFocus = false, cls = "", onFind, onRemove, onRename, back = false }: MenuPickProps) {
+export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, keepFocus = false, cls = "", onFind, onRemove, onRename, back = false, says, panel }: MenuPickProps) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const close = useCallback((refocus?: boolean) => {
@@ -96,9 +100,9 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
         ref={opener}
         className={btnClass || `opt${set ? " is-set" : ""}`}
         type="button"
-        aria-haspopup="menu"
+        aria-haspopup={panel ? "dialog" : "menu"}
         aria-expanded={open}
-        aria-label={none ? label : `${label}: ${pick?.text || ""}`}
+        aria-label={says ?? (none ? label : `${label}: ${pick?.text || ""}`)}
         title={title ?? label}
         onMouseDown={(e) => {
           if (keepFocus) e.preventDefault();
@@ -114,6 +118,8 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
           }
           // Drawn within the tap, so its find box takes the focus there: iOS opens the keyboard only for a focus
           // inside the tap. A menu without one leaves the sheet's box focused.
+          // One partly past the edge of a row that scrolls comes into view first: the menu opens at it.
+          e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
           flushSync(() => setOpen(true));
           if (keepFocus && !opener.current?.parentElement?.querySelector("[data-pk-q]")) restoreEditor();
         }}
@@ -125,7 +131,11 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
       >
         {face}
       </button>
-      {open && <PkMenu label={label} rows={rows} findAlways={find} what={what} menuClass={menuClass} unpick={unpick} keepFocus={keepFocus} back={back && keepFocus} onFind={onFind} onRemove={onRemove} onRename={onRename} onChoose={choose} onClose={() => { close(true); if (keepFocus) restoreEditor(); }} />}
+      {open && panel?.((byKey) => {
+        close(byKey);
+        if (keepFocus) restoreEditor();
+      }, restoreEditor)}
+      {open && !panel && <PkMenu label={label} rows={rows} findAlways={find} what={what} menuClass={menuClass} unpick={unpick} keepFocus={keepFocus} back={back && keepFocus} onFind={onFind} onRemove={onRemove} onRename={onRename} onChoose={choose} onClose={() => { close(true); if (keepFocus) restoreEditor(); }} />}
     </span>
   );
 }
@@ -133,7 +143,7 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
 // A row being renamed: its name in a box. Enter or ✓ saves, Esc leaves the name as it was; what's wrong with the new one
 // shows under it. The menu's own keys (the arrows, Esc) are the box's while it's open. Not a form: the menu can be in one
 // already (the composer's, which Enter would send).
-function RenameRow({ r, onSave, onDone }: { r: MenuRow; onSave: (name: string) => Promise<string | null>; onDone: () => void }) {
+export function RenameRow({ r, onSave, onDone }: { r: MenuRow; onSave: (name: string) => Promise<string | null>; onDone: () => void }) {
   const [name, setName] = useState(r.text || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -190,6 +200,74 @@ function useFound(typed: string, onFind: MenuPickProps["onFind"]) {
   }, [on, typed]);
   const asking = on && got.typed !== typed;
   return { rows: on ? got.rows : [], asking, error: on && !asking ? got.error : undefined };
+}
+
+// A row that picks: its face, its name (with what it sets under it), its note, a pencil and an × where it has them, and
+// its ✓. `role`: "button" for one in a panel rather than a menu; `set`: the list it opens there.
+export function PkRow({ r, value, hidden, typed = "", unpick = false, role = "menuitemradio", set, onChoose, onRemove, onRename }: { r: MenuRow; value?: string; hidden?: boolean; typed?: string; unpick?: boolean; role?: "menuitemradio" | "button"; set?: string; onChoose: (byKey: boolean) => void; onRemove?: (value: string) => void; onRename?: () => void }) {
+  const button = role === "button";
+  return (
+    <button
+      className={`fb-row fb-row--one${r.on ? " is-on" : ""}${r.off ? " is-off" : ""}`}
+      type="button"
+      role={button ? undefined : role}
+      aria-checked={button ? undefined : !!r.on}
+      aria-pressed={button && r.on ? true : undefined}
+      aria-disabled={r.off ? true : undefined}
+      hidden={hidden}
+      data-pk-value={value}
+      data-set={set}
+      title={r.title}
+      onClick={(e) => onChoose(!e.detail)}
+    >
+      {r.face}
+      {r.sub ? (
+        <span className="fb-nm fb-nm--two">
+          <span className="fb-nm-t">{r.text}</span>
+          <span className="fb-sub">{r.sub}</span>
+        </span>
+      ) : (
+        <span className="fb-nm">{r.make && typed ? `${r.make} “${typed}”` : r.text}</span>
+      )}
+      {r.note && <span className="fb-n">{r.note}</span>}
+      {r.rename && onRename ? (
+        <span
+          className="icon-btn fb-x"
+          role="button"
+          tabIndex={-1}
+          title="Rename"
+          aria-label="Rename"
+          data-pk-rename=""
+          onClick={(e) => {
+            e.stopPropagation();
+            onRename();
+          }}
+        >
+          <Icon name="pencil" />
+        </span>
+      ) : null}
+      {r.remove && onRemove ? (
+        <span
+          className="icon-btn fb-x"
+          role="button"
+          tabIndex={-1}
+          title={r.remove}
+          aria-label={r.remove}
+          data-pk-remove=""
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove(String(r.value));
+          }}
+        >
+          <Icon name="x" />
+        </span>
+      ) : null}
+      <span className="fb-on">
+        {r.on && <Icon name="check" />}
+        {r.on && unpick && <Icon name="x" />}
+      </span>
+    </button>
+  );
 }
 
 // The menu itself: its find box when it's long (or always, with `find`), its rows, and "No … called that".
@@ -280,7 +358,7 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
     >
       {back && (
         <div className="pk-head">
-          <button className="icon-btn pk-back" type="button" aria-label="Back to your post" title="Back to your post" data-pk-back="" onClick={onClose}>
+          <button className="icon-btn pk-back" type="button" aria-label="Back" title="Back" data-pk-back="" onClick={onClose}>
             <Icon name="back" />
           </button>
           <b>{label}</b>
@@ -305,65 +383,17 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
           ) : onRename && r.rename && naming === r.value ? (
             <RenameRow key={i} r={r} onSave={(name) => onRename(String(r.value), name)} onDone={() => rename(null, i)} />
           ) : (
-            <button
+            <PkRow
               key={i}
-              className={`fb-row fb-row--one${r.on ? " is-on" : ""}${r.off ? " is-off" : ""}`}
-              type="button"
-              role="menuitemradio"
-              aria-checked={!!r.on}
-              aria-disabled={r.off ? true : undefined}
+              r={r}
+              value={valueOf(r)}
               hidden={hidden}
-              data-pk-value={valueOf(r)}
-              title={r.title}
-              onClick={(e) => onChoose({ ...r, value: valueOf(r) }, !e.detail)}
-            >
-              {r.face}
-              {r.sub ? (
-                <span className="fb-nm fb-nm--two">
-                  <span className="fb-nm-t">{r.text}</span>
-                  <span className="fb-sub">{r.sub}</span>
-                </span>
-              ) : (
-                <span className="fb-nm">{r.make && typed.trim() ? `${r.make} “${typed.trim()}”` : r.text}</span>
-              )}
-              {r.note && <span className="fb-n">{r.note}</span>}
-              {r.rename && onRename ? (
-                <span
-                  className="icon-btn fb-x"
-                  role="button"
-                  tabIndex={-1}
-                  title="Rename"
-                  aria-label="Rename"
-                  data-pk-rename=""
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    rename(String(r.value), i);
-                  }}
-                >
-                  <Icon name="pencil" />
-                </span>
-              ) : null}
-              {r.remove && onRemove ? (
-                <span
-                  className="icon-btn fb-x"
-                  role="button"
-                  tabIndex={-1}
-                  title={r.remove}
-                  aria-label={r.remove}
-                  data-pk-remove=""
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onRemove(String(r.value));
-                  }}
-                >
-                  <Icon name="x" />
-                </span>
-              ) : null}
-              <span className="fb-on">
-                {r.on && <Icon name="check" />}
-                {r.on && unpick && <Icon name="x" />}
-              </span>
-            </button>
+              typed={typed.trim()}
+              unpick={unpick}
+              onChoose={(byKey) => onChoose({ ...r, value: valueOf(r) }, byKey)}
+              onRemove={onRemove}
+              onRename={onRename && (() => rename(String(r.value), i))}
+            />
           ),
         )}
         <p className="fb-none" hidden={shown > 0 && !far.error}>
@@ -379,7 +409,7 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
 // shorter where the window is. In something that scrolls on its own (a page's right column, which is sticky and
 // scrolls when it's taller than the window) it floats over the window rather than being cut to it and squeezed into
 // what's left of it (a WIP's Add it to a group, with a row and a half showing).
-function placePk(m: HTMLElement) {
+export function placePk(m: HTMLElement) {
   let scroller: HTMLElement | null = null; // the nearest thing around it that scrolls on its own, which would cut it
   for (let el = m.parentElement; el && el !== document.body && !scroller; el = el.parentElement) {
     const cs = getComputedStyle(el);

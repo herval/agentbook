@@ -1,5 +1,5 @@
-// How and where a thread starts, once its agent is picked, and the row of chips that picks each: the preset, the agent
-// and its machine, the model and its effort, how much it does unasked, the workspace and branch, and where the thread
+// How and where a thread starts, once its agent is picked, and the row of chips that picks each: one for how it runs
+// (its preset, agent, model, effort and access: SettingsChip.tsx), the workspace and branch, and where the thread
 // goes. The composer (../Composer.tsx) draws it under its box, and Chrome's side panel (extension/composer.tsx) under
 // its own, from the same picks.
 import type { ReactNode } from "react";
@@ -22,8 +22,10 @@ import { cloneTitle, composeAgents, launchBranch, launchEffort, launchMode, laun
 import type { LaunchItem, Project, StartMode, useComposeUi } from "./compose-state.ts";
 import { GATEWAY_WS, setCompose, setComposeMode } from "./compose.ts";
 import type { ComposePicks } from "./compose.ts";
-import { applyPreset, fixedAgent, nextBird, PRESET, presetAsPicked, presetHere, presetItems, presetMenuRows, removePreset, renamePreset, SAVE_AS, savePreset, wsPicked } from "./presets.tsx";
+import { applyPreset, fixedAgent, nextBird, PRESET, presetAsPicked, presetHere, presetItems, presetMenuRows, removePreset, renamePreset, savePreset, wsPicked } from "./presets.tsx";
 import type { PresetPicks, PresetPlace } from "./presets.tsx";
+import { accessSetting, effortSetting, RunFace, runWords, SettingsChip } from "./SettingsChip.tsx";
+import type { RunSays, Setting } from "./SettingsChip.tsx";
 
 const ADD_WS = "~add"; // the workspace picker's last row
 const ADD_WS_TITLE = "Connect a repo or pick a folder";
@@ -32,23 +34,8 @@ const gatewayName = (id: string) => {
   return `${isRuntimeId(kind) ? RUNTIMES[kind].name : agentName(id)} gateway`;
 };
 
-// Signal-bar effort meter: one ascending bar per level the model offers, filled through the active level.
-export function EffortMeter({ levels, at }: { levels: number; at: number }) {
-  const n = Math.max(2, levels);
-  const w = 15;
-  const gap = 1.2;
-  const bw = (w - gap * (n - 1)) / n;
-  return (
-    <svg className="meter" viewBox={`0 0 ${w} 11`} aria-hidden="true">
-      {Array.from({ length: n }, (_, i) => {
-        const h = 2.6 + (8.4 * i) / (n - 1);
-        return <rect key={i} x={(i * (bw + gap)).toFixed(2)} y={(11 - h).toFixed(2)} width={bw.toFixed(2)} height={h.toFixed(2)} rx="0.65" className={i <= at ? "on" : undefined} />;
-      })}
-    </svg>
-  );
-}
-// Two options that belong together (folder + branch, model + effort) share one compact pill chip.
-export function pair(key: string, sep: ReactNode, ...xs: ReactNode[]): ReactNode {
+// Two options that belong together (folder + branch) share one compact pill chip.
+function pair(key: string, sep: ReactNode, ...xs: ReactNode[]): ReactNode {
   const on = xs.filter(Boolean);
   if (on.length <= 1) return on[0] || null;
   return (
@@ -209,10 +196,12 @@ export interface LaunchModel extends Omit<ReturnType<typeof launchAt>, "mode"> {
   chosen: string | undefined;
 }
 
-// The chips, each null where there's nothing to pick, and the presets as they'd start here (`choices`), with the one
-// that's in use (`savedNow`). `keepFocus`: a phone's sheet, whose box keeps the focus. `addWorkspace`: what the
-// workspace menu's last row does; what's added is picked here (`added`, with its id).
-export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Record<string, string> }, { keepFocus = false, addWorkspace }: { keepFocus?: boolean; addWorkspace: (added: (id: string) => void) => void }) {
+// The chips: how it runs (`runChip`: presets, agent, model, effort, access and where it's posted), the workspace and
+// branch, and where it's posted when that isn't the Feed; the last two null where there's nothing to say. With them, the
+// presets as they'd start here (`choices`) and the one that's in use (`savedNow`). `keepFocus`: a phone's sheet, whose
+// box keeps the focus. `addWorkspace`: what the workspace menu's last row does; what's added is picked here (`added`,
+// with its id). `agentOnly`: a hub that takes a thread's agent and nothing else of these.
+export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Record<string, string> }, { keepFocus = false, agentOnly = false, addWorkspace }: { keepFocus?: boolean; agentOnly?: boolean; addWorkspace: (added: (id: string) => void) => void }) {
   const { canYou, you, places, circles, onto, into, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
   const agentGroups = groupAgents(m.agents, getApp().data?.machine);
   const machineGroup = agentGroups.find((g) => g.agents.some((a) => a.id === pick));
@@ -255,19 +244,6 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
     });
   };
 
-  const named = agentOf(pick).name;
-  const who = you ? (
-    <>
-      <YouAvatar size="av--xs" />
-      <span className="opt-v opt-v--strong">You</span>
-    </>
-  ) : (
-    <>
-      <Avatar agent={pick} size="av--xs" />
-      <span className="opt-v opt-v--strong">{named || name}</span>
-      {machineGroup?.machine ? <span className="opt-sub">@ {machineGroup.machine}</span> : null}
-    </>
-  );
   const branchRows = (list: LaunchItem[]): MenuRow[] => list.map((i) => ({ value: i.value, text: i.text, face: <Icon name={i.tree ? "worktree" : "branch"} />, title: i.title, on: i === branch?.pick }));
   const branchGroup = (label: string, list: LaunchItem[]): MenuRow[] => (list.length ? [{ divider: label }, ...branchRows(list)] : []);
   const agentRows: MenuRow[] = [
@@ -277,11 +253,10 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
       ...g.agents.map((a) => ({ value: a.id, text: a.name, face: <Avatar agent={a.id} size="av--xs" />, note: a.machine_off ? "offline" : a.host && a.host !== a.machine ? a.host : "", title: agentName(a.id), on: a.id === pick })),
     ]),
   ];
-  // The bookmark, first in the composer's row, opens your presets. One picked sets each available field, and
-  // its bird is on the bookmark. Change a field and it follows: off when no preset matches (its menu then has Save as a
-  // preset), on with the other bird when one does. × on one is the only way out of your presets, and Undo puts it back.
-  // With none yet, it only saves one.
-  const presetRows = presetMenuRows(choices, savedNow?.bird || null, canSave && !savedNow);
+  // Your presets, on top of the settings. One picked sets each available field and is ticked. Change a field and the
+  // tick follows: off when no preset matches (Save as preset is then under them), on another when one does. × on one is
+  // the only way out of your presets, and Undo puts it back.
+  const presetRows = presetMenuRows(choices, savedNow?.bird || null);
   const savePicks = () => void savePreset(newBird, current).then((r) => r.ok && toast(`Saved as a preset: ${newBird}`));
   const dropPreset = (v: string) => {
     const p = presets.list.find((x) => `${PRESET}${x.bird}` === v);
@@ -294,107 +269,59 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
     return r.ok ? null : r.data.error || "Couldn't rename the preset.";
   };
   const pickPreset = (v: string) => {
-    if (v === SAVE_AS) return savePicks();
     const p = choices.find((x) => `${PRESET}${x.bird}` === v);
     if (p) applyPreset(p, m);
   };
-  const agentChip = (
-    <MenuPick
+  const whereRows: MenuRow[] = [
+    { value: "", text: "Your feed", face: <Icon name="home" />, on: !onto && !into },
+    ...(places.length ? [{ divider: "Artifacts you follow" }, ...places.map(({ page: p, why }) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === onto, off: !!why, note: why && "offline", title: why }))] : []),
+    ...(circles.length ? [{ divider: "Groups" }, ...circles.map((g) => ({ value: `group:${g.id}`, text: g.name, face: <GrIco g={g} />, on: g === into }))] : []),
+  ];
+  const whereFace = (
+    <>
+      {onto ? <PgIco p={onto} /> : into ? <GrIco g={into} /> : <Icon name="home" />}
+      <span className="opt-v">{onto?.title || into?.name || "Feed"}</span>
+    </>
+  );
+  // How it runs: one chip, with each setting in the panel it opens. A thread of yours has nothing to set but who.
+  const says: RunSays = you
+    ? { agent: null, name: "You" }
+    : { agent: pick, name: agentOf(pick).name || name, model: model?.shown, effort: effort?.pick ? { id: effort.pick, levels: effort.levels, at: effort.at } : null, mode: mode?.pick };
+  const machine = machineGroup?.machine;
+  const agentSetting: Setting = {
+    key: "agent",
+    label: "Agent",
+    rows: agentRows,
+    onPick: (v) => picked("agent", v),
+    face: (
+      <>
+        {you ? <YouAvatar size="av--xs" /> : <Avatar agent={pick} size="av--xs" />}
+        <span className="opt-v">{says.name}</span>
+        {!you && machine && <small>@ {machine}</small>}
+      </>
+    ),
+  };
+  const settings: Setting[] = agentOnly
+    ? [agentSetting]
+    : [
+        agentSetting,
+        model && { key: "model", label: "Model", rows: model.rows, onPick: (v: string) => picked("model", v), face: <span className="opt-v">{model.shown}</span> },
+        effort && effortSetting(effort.rows, (v) => picked("effort", v)),
+        mode && accessSetting(mode.rows, (v) => picked("mode", v)),
+        // Where there's a page or a group to pick.
+        (places.length > 0 || circles.length > 0) && { key: "page", label: "Post to", what: "page or group", rows: whereRows, onPick: (v: string) => picked("page", v), face: whereFace },
+      ].filter(Boolean);
+  const save = canSave && !savedNow ? savePicks : undefined;
+  const words = runWords(says, you ? "You" : `${says.name}${machine ? ` @ ${machine}` : ""}`);
+  const runChip = (
+    <SettingsChip
       key="agent"
       id={`${draft}:agent`}
-      label="Agent"
-      title={you ? "You" : agentName(pick)}
-      face={who}
-      rows={agentRows}
-      set={you}
+      says={savedNow ? `${savedNow.bird}: ${words}` : words}
+      face={<RunFace {...says} />}
+      settings={settings}
+      presets={!agentOnly && (presetRows.length || save) ? { rows: presetRows, onPick: pickPreset, onRemove: dropPreset, onRename: namePreset, save } : undefined}
       keepFocus={keepFocus}
-      back
-      onPick={(v) => picked("agent", v)}
-    />
-  );
-  const presetChip = presetRows.length ? (
-    <MenuPick
-      key="preset"
-      id={`${draft}:preset`}
-      label="Preset"
-      cls="ps-pk"
-      btnClass={`opt ps-save${savedNow ? " is-on" : ""}`}
-      menuClass="ps-menu"
-      face={
-        <>
-          <Icon name={savedNow ? "bookmark" : "bookmarkOff"} />
-          {savedNow && <span className="opt-v">{savedNow.bird}</span>}
-        </>
-      }
-      rows={presetRows}
-      none={!savedNow}
-      keepFocus={keepFocus}
-      back
-      onRemove={dropPreset}
-      onRename={namePreset}
-      onPick={pickPreset}
-    />
-  ) : canSave ? (
-    <button key="save" className="opt ps-save" type="button" title="Save as a preset" aria-label="Save as a preset" data-save-preset="" onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined} onClick={savePicks}>
-      <Icon name="bookmarkAdd" />
-    </button>
-  ) : null;
-  const modelPair = pair(
-    "model-options",
-    null,
-    model && (
-      <MenuPick
-        key="model"
-        id={`${draft}:model`}
-        label="Model"
-        face={<span className="opt-v opt-v--strong">{model.shown}</span>}
-        rows={model.rows}
-        set={!!model.pick}
-        keepFocus={keepFocus}
-        onPick={(v) => picked("model", v)}
-      />
-    ),
-    effort && (
-      <MenuPick
-        key="effort"
-        id={`${draft}:effort`}
-        label="Effort"
-        title={`Effort: ${effort.shown}`}
-        face={
-          effort.at >= 0 ? (
-            <EffortMeter levels={effort.levels} at={effort.at} />
-          ) : (
-            <>
-              <Icon name="gauge" />
-              <span className="opt-v">{effort.shown}</span>
-            </>
-          )
-        }
-        rows={effort.rows}
-        set={!!effort.pick}
-        keepFocus={keepFocus}
-        onPick={(v) => picked("effort", v)}
-      />
-    ),
-  );
-  const modeChip = mode && (
-    <MenuPick
-      key="mode"
-      id={`${draft}:mode`}
-      label="Mode"
-      title={mode.title || (mode.full ? "Full access: runs commands and edits without asking" : "Mode")}
-      cls={mode.full ? "pk--full" : ""}
-      face={
-        <>
-          <Icon name="hand" />
-          <span className="opt-v">{mode.shown}</span>
-          {mode.where && <span className="opt-sub opt-where">{mode.where}</span>}
-        </>
-      }
-      rows={mode.rows}
-      set={mode.pick !== mode.def}
-      keepFocus={keepFocus}
-      onPick={(v) => picked("mode", v)}
     />
   );
   const wsPair = pair(
@@ -424,10 +351,7 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
         label="Branch"
         title={branch.pick.title}
         face={
-          <>
-            <Icon name={branch.pick.tree ? "worktree" : "branch"} />
-            <span className="opt-v">{branch.pick.value === "tree" ? "new" : branch.pick.face}</span>
-          </>
+          <span className="opt-v">{branch.pick.value === "tree" ? "new" : branch.pick.face}</span>
         }
         rows={[...branchRows(branch.items), ...branchGroup("In progress", branch.wip), ...branchGroup(branch.wip.length ? "Other existing branches" : "Existing branches", branch.rest)]}
         set={branch.pick.value !== ""}
@@ -436,32 +360,8 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
       />
     ),
   );
-  const whereTitle = onto ? `On ${onto.title}` : into ? `In ${into.name}` : "On your feed";
-  const whereFace = (cls: string) =>
-    onto ? (
-      <>
-        <PgIco p={onto} />
-        <span className={cls}>{onto.title}</span>
-      </>
-    ) : into ? (
-      <>
-        <GrIco g={into} />
-        <span className={cls}>{into.name}</span>
-      </>
-    ) : (
-      <>
-        <Icon name="home" />
-        <span className={cls}>Feed</span>
-      </>
-    );
-  const whereRows: MenuRow[] = [
-    { value: "", text: "Your feed", face: <Icon name="home" />, on: !onto && !into },
-    ...(places.length ? [{ divider: "Artifacts you follow" }, ...places.map(({ page: p, why }) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === onto, off: !!why, note: why && "offline", title: why }))] : []),
-    ...(circles.length ? [{ divider: "Groups" }, ...circles.map((g) => ({ value: `group:${g.id}`, text: g.name, face: <GrIco g={g} />, on: g === into }))] : []),
-  ];
-  const whereChip = places.length > 0 || circles.length > 0 ? (
-    <MenuPick key="page" id={`${draft}:page`} label="Destination" what="page or group" title={whereTitle} face={whereFace("opt-v")} rows={whereRows} set={!!onto || !!into} keepFocus={keepFocus} onPick={(v) => picked("page", v)} />
-  ) : null;
+  // Where it's posted, when that isn't the Feed.
+  const whereChip = onto || into ? <MenuPick key="page" id={`${draft}:page`} label="Post to" what="page or group" title={`Post to: ${onto?.title || into?.name}`} face={whereFace} rows={whereRows} set keepFocus={keepFocus} back onPick={(v) => picked("page", v)} /> : null;
 
-  return { choices, savedNow, presetChip, agentChip, modelPair, modeChip, wsPair, whereChip };
+  return { choices, savedNow, runChip, wsPair, whereChip };
 }

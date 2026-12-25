@@ -197,7 +197,31 @@ try {
     await click(chip(name));
     assert(await sees(`.pk-menu[aria-label=${JSON.stringify(name)}]`), name + " menu: " + await screen());
   };
+  // The settings chip starts the row: the agent and the access are lines in its panel, or its one menu where only the
+  // agent can be picked.
+  const settingsChip = '.launch-opts [data-pk$=":agent"] > button';
+  const shutPanel = () => js(`document.querySelector(".run-menu") && document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}))`);
+  const setAccess = async (mode: string) => {
+    assert(await sees(settingsChip + ":not(:disabled)", 5000), "no settings chip: " + await screen());
+    await click(settingsChip);
+    const at = `.run-menu [data-set="mode"] [data-pk-value="${mode}"]`;
+    assert(await sees(at, 5000), "no access " + mode + ": " + await screen());
+    await click(at);
+    await shutPanel();
+    assert(await until(() => js('!document.querySelector(".pk-menu")')), "the panel closed");
+  };
   const choose = async (name: string, row: string) => {
+    if (name === "Agent") {
+      assert(await sees(settingsChip + ":not(:disabled)", 5000), "no settings chip: " + await screen());
+      await click(settingsChip);
+      if (await sees('.run-menu [data-set="agent"]', 1000)) await click('.run-menu [data-set="agent"]');
+      assert(await sees('.pk-menu[aria-label="Agent"]'), "Agent list: " + await screen());
+      assert(await until(() => js(`${menuRows("Agent")}.some(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)}))`), 5000), "no " + row);
+      await js(`${menuRows("Agent")}.find(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)})).click()`);
+      await shutPanel();
+      assert(await until(() => js('!document.querySelector(".pk-menu")')), "the panel closed");
+      return;
+    }
     await open(name);
     assert(await until(() => js(`${menuRows(name)}.some(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)}))`), 5000), `${name}: no ${row} in ${await js(`${menuRows(name)}.map(e => e.textContent).join(" | ")`)}`);
     await js(`${menuRows(name)}.find(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)})).click()`);
@@ -269,12 +293,15 @@ try {
   await shot("empty");
   assert(await js('!document.querySelector(".wordmark") && !document.querySelector("main h1") && !!document.querySelector(".art path")'));
   assert.equal(await js('document.querySelector("ab-box").dataset.ph'), "Ask about " + new URL(site).host);
-  const chipText = (name: string) => js(`document.querySelector(${JSON.stringify(".launch-opts " + chip(name))})?.innerText || ""`);
+  const chipText = (name: string) => js(`document.querySelector(${JSON.stringify(name === "Workspace" ? ".launch-opts " + chip(name) : settingsChip)})?.innerText || ""`);
+  const accessNow = () => js(`document.querySelector(${JSON.stringify(settingsChip)})?.querySelector("[data-access]")?.dataset.access || "auto"`);
+  const browserNow = () => js('document.querySelector(".cp-browser")?.title || ""');
   await choose("Agent", "Codex");
   assert.match(await chipText("Agent"), /Codex/);
   await choose("Agent", "Claude");
   assert.match(await chipText("Agent"), /Claude/);
-  for (const name of ["Mode", "Workspace", "Browser"]) assert(await chipText(name), "chip " + name + ": " + await screen());
+  assert(await chipText("Workspace"), "chip Workspace: " + await screen());
+  assert.equal(await browserNow(), "Browser: Auto");
   const extra = await js(`chrome.tabs.create({url: ${JSON.stringify(site + "/report")}, active: false})`);
   const groupOf = (id: number) => js(`chrome.tabs.get(${id}).then(t => t.groupId)`);
   assert(!(await screen()).includes("Search report"));
@@ -810,7 +837,7 @@ try {
   await cdp("Emulation.setDeviceMetricsOverride", { width: 320, height: 660, deviceScaleFactor: 1, mobile: false });
   await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await shot("narrow");
-  assert(await js('document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll(".cp-top, .decision, .compose, .launch-opts")].every(e => e.scrollWidth <= e.clientWidth)'));
+  assert(await js('document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll(".cp-top, .decision, .compose")].every(e => e.scrollWidth <= e.clientWidth)'));
   await click(".cp-stop");
   assert.match(await pendingWrite, /disconnect|closed|declined/i);
   assert.equal(await page.js('document.querySelector("textarea").value'), edit.text);
@@ -821,7 +848,7 @@ try {
   assert(await sees(".art"));
   assert(await until(() => js(`document.querySelector("ab-box").dataset.ph === ${JSON.stringify("Ask about " + new URL(site).host)}`)));
   await choose("Agent", "Codex");
-  await choose("Mode", "Ask");
+  await setAccess("ask");
   await open("Workspace");
   await shot("workspaces");
   assert(await js(`${menuRows("Workspace")}.some(e => e.textContent.includes("Add a workspace"))`));
@@ -881,12 +908,12 @@ try {
   assert(/@bea: /.test(about) && !/@cato: /.test(about), "the agent is told who the contact is: " + about);
   assert.equal((await req("GET", "/api/sessions/th-new-1", { cookie: bea })).status, 404, "and the contact doesn't see the thread");
   console.log("PASS  @ in the app's own box names a doc, a task and a contact, and all show by name in the message");
-  assert.match(await chipText("Mode"), /Ask/);
+  assert.equal(await accessNow(), "ask");
   const signatures = await signedCount();
-  await choose("Mode", "Auto");
+  await setAccess("auto");
   const picked = async () => (await req("GET", "/api/sessions/th-new-1", { cookie })) as Json;
   assert(await until(async () => { const s = await picked(); return (s.mode_pick || s.mode) === "auto"; }), JSON.stringify(await picked()).slice(0, 600) + await screen());
-  assert(await until(async () => /Auto/.test(await chipText("Mode"))), await chipText("Mode"));
+  assert(await until(async () => await accessNow() === "auto"), await accessNow());
   assert(await signedCount() > signatures, "the passkey signed the switch");
   console.log("PASS  A thread started in the mode picked, with a pasted file, and switched modes from the box");
   const own = await result({ action: "tabs" }, proc);
@@ -1017,7 +1044,7 @@ try {
   assert(await sees(".answer"));
   assert.equal(await js('chrome.action.getBadgeText({})'), "");
   assert.match(await tool(fillFilter,away), /no chrome panel/i);
-  assert.match(await chipText("Browser"), /Auto/);
+  assert.equal(await browserNow(), "Browser: Auto");
   console.log("PASS  The reopened panel rejoined the task and the grant ended with the turn");
   const runAgain = async (message: string) => {
     assert(await until(() => js('!!document.querySelector(".compose-send:not(.cp-stop)") && !document.querySelector(".cp-stop,.run-bar")'), 8000), await screen());
