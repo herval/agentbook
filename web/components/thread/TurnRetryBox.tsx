@@ -30,7 +30,7 @@ export function RetryButton({ onRetry }: { onRetry: Retry }) {
 }
 
 // `more`: its other button.
-export function TurnRetryBox({ title, text, onRetry, more }: { title: string; text: string; onRetry?: Retry; more?: ReactNode }) {
+export function TurnRetryBox({ title, text, onRetry, more }: { title: string; text: ReactNode; onRetry?: Retry; more?: ReactNode }) {
   const actions = (onRetry || more) && (
     <>
       {onRetry && <RetryButton onRetry={onRetry} />}
