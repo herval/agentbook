@@ -1,6 +1,6 @@
 import { browserProtocol } from "../plugin/shared/browser.ts";
 import type { BrowserFound, BrowserHome, BrowserRequest } from "../plugin/shared/browser.ts";
-import type { ChromeCall, ChromeStart, PresetChange, ThreadSetting } from "../plugin/shared/chrome.ts";
+import type { ChromeCall, ChromeStart, PageNeeds, PresetChange, ThreadSetting } from "../plugin/shared/chrome.ts";
 import type { ThreadQ, Said } from "../plugin/shared/api.ts";
 import { BookError, fetchChrome, fetchFile, forget, onHub, pause, reply, result, saved, showHub } from "./account.ts";
 import type { Profile } from "./account.ts";
@@ -94,8 +94,9 @@ export class Book {
   launch(lid: string) {
     return this.request<{ post: string | null; waiting: string | null; error: string | null }>({ op: "launch", lid });
   }
-  reply(post: string, text: string, files?: string[]) {
-    return this.request<Said>({ op: "say", post, text, files });
+  // `onPage`: from what waits on a web page (PageNeed).
+  reply(post: string, text: string, files?: string[], onPage?: { need: string; own?: string }) {
+    return this.request<Said>({ op: "say", post, text, files, ...onPage });
   }
   // The ids the hub gave the files, for the message they go with.
   async upload(files: File[]) {
@@ -115,8 +116,13 @@ export class Book {
   stop(post: string) {
     return this.request<Said>({ op: "stop", post });
   }
-  answer(question: string, value: string) {
-    return this.request<Said>({ op: "answer", question, value });
+  // Without a value, the question is skipped.
+  answer(question: string, value?: string) {
+    return this.request<Said>({ op: "answer", question, ...(value === undefined ? { skip: true } : { value }) });
+  }
+  // What waits on web pages: with what the caller has (`known`), once something else does, or in 20 seconds.
+  needs(known?: string) {
+    return this.request<PageNeeds>({ op: "needs", known });
   }
   thread(post: string, before?: string) {
     return this.request<ThreadQ>({ op: "thread", post, before });

@@ -47,6 +47,7 @@ import "./api/prs.ts";
 import "./api/passkeys.ts";
 import { phoneOf } from "./api/phones.ts";
 import { chromeFile, chromeRequest } from "./api/browsers.ts";
+import { needsHeard } from "./api/page-needs.ts";
 import { isMac } from "../plugin/shared/phones.ts";
 import "./api/machines.ts";
 import "./api/images.ts";
@@ -150,6 +151,7 @@ whenRelay({
     hooksHear(D, op);
     pollsHear(D, op);
     news?.hear(D, op);
+    needsHeard(D);
     if (!steps) phonePush?.poke(relay.ownerOf(D)?.id);
   },
 });

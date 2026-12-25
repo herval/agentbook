@@ -1,0 +1,9 @@
+/* A card on a web page (card.tsx). All of it is a Kit (kit.tsx), so the app's stylesheet (app.css) draws what's on it,
+   and these say how that sits in a frame 360px wide. */
+@import "./fonts/fonts.css";
+@import "./themes/fonts.css";
+
+:root { color-scheme: light dark; }
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+body { margin: 0; overflow-x: hidden; }

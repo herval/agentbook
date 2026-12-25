@@ -9,6 +9,7 @@ import { pickFile, post, upload } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
 import { ago, clock, hueVars, plural, tooLong } from "../../lib/format.ts";
 import { startDraft } from "../../lib/hooks.ts";
+import { threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import { threadRow, useThreadRecord } from "../../lib/store.ts";
 import type { Message, Question, Thread } from "../../lib/types.ts";
@@ -20,6 +21,7 @@ import { modesOf, switchesHere } from "../thread/switches.ts";
 import { DismissAsk } from "../thread/DismissAsk.tsx";
 import { RetryButton, TurnRetryBox } from "../thread/TurnRetryBox.tsx";
 import { SubFrom } from "../thread/SubFrom.tsx";
+import { AskPage } from "./AskPage.tsx";
 import { McpCall } from "./McpCall.tsx";
 import { ANSWER_MAX } from "../../../plugin/shared/agent-answers.ts";
 import { MCP_ALLOW, MCP_ALWAYS, MCP_ANSWERS, MCP_DENY } from "../../../plugin/shared/mcp-servers.ts";
@@ -119,7 +121,9 @@ export function useAllowAuto(q: Question | null): boolean {
 }
 
 // `by`: who asks, by name, where nothing around it says so (a compact row's box, for a guest's or a subthread's).
-export function AskBlock({ q, by }: { q: Question; by?: string }) {
+// `onPage`: on the web page it's about (extension/card.tsx), where it's answered for this once, and a key or a file goes
+// through agentbook.
+export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; onPage?: boolean }) {
   const s = useThreadRecord(q.post);
   const picked = useMulti((m) => m[q.id]) || [];
   const [sending, send] = useAnswering(q.id);
@@ -128,9 +132,22 @@ export function AskBlock({ q, by }: { q: Question; by?: string }) {
   const elsewhere = s?.rt?.kind === "background" ? "It waits for you here" : drivenBy(s) ? `Also waiting in ${drivenBy(s).name}` : `Also waiting in ${typedIn(s)}`;
   const hint = q.default && q.until ? <p className="poll-note">If you don't answer by {clock(q.until)}, it goes with “{q.default}”.</p> : null;
   const answer = (value: string, mode?: Mode) => send({ value, ...(mode ? { mode } : {}) });
-  const toAuto = useAllowAuto(q);
+  const toAuto = useAllowAuto(q) && !onPage;
+  const page = q.web && !onPage ? <AskPage page={q.web} /> : null;
   let body: ReactNode;
-  if (q.kind === "permission") {
+  if (onPage && (q.kind === "secret" || q.kind === "file")) {
+    body = (
+      <>
+        <Detail q={q} />
+        <AskPreview q={q} />
+        <div className="ask-acts">
+          <a className="btn btn--dark" href={threadHref(q.post)}>
+            Open in agentbook
+          </a>
+        </div>
+      </>
+    );
+  } else if (q.kind === "permission") {
     body = (
       <>
         <Detail q={q} />
@@ -144,7 +161,7 @@ export function AskBlock({ q, by }: { q: Question; by?: string }) {
               Allow + Auto
             </button>
           )}
-          {q.always && (
+          {q.always && !onPage && (
             <button className="btn" type="button" onClick={() => answer("always")}>
               Always allow
             </button>
@@ -152,7 +169,7 @@ export function AskBlock({ q, by }: { q: Question; by?: string }) {
           <button className="btn" type="button" onClick={() => answer("deny")}>
             Deny
           </button>
-          <span className="muted">{covers || elsewhere}</span>
+          {!onPage && <span className="muted">{covers || elsewhere}</span>}
         </div>
       </>
     );
@@ -164,15 +181,19 @@ export function AskBlock({ q, by }: { q: Question; by?: string }) {
           <button className="btn btn--dark" type="button" onClick={() => answer(MCP_ALLOW)}>
             {MCP_ALLOW}
           </button>
-          <button className="btn" type="button" onClick={() => answer(MCP_ALWAYS)}>
-            {MCP_ALWAYS}
-          </button>
+          {!onPage && (
+            <button className="btn" type="button" onClick={() => answer(MCP_ALWAYS)}>
+              {MCP_ALWAYS}
+            </button>
+          )}
           <button className="btn" type="button" onClick={() => answer(MCP_DENY)}>
             {MCP_DENY}
           </button>
-          <span className="muted">
-            {MCP_ALWAYS} covers <code>{q.mcp.tool}</code> for every agent
-          </span>
+          {!onPage && (
+            <span className="muted">
+              {MCP_ALWAYS} covers <code>{q.mcp.tool}</code> for every agent
+            </span>
+          )}
         </div>
       </>
     );
@@ -279,10 +300,10 @@ export function AskBlock({ q, by }: { q: Question; by?: string }) {
           </button>
         )}
       </p>
-      {(!uses || (q.mcp && q.sub)) && (
+      {(!uses || (q.mcp && q.sub) || page) && (
         <p className="ask-q">
           {q.sub && <SubFrom parent={q.post} sub={q.sub} />}
-          {uses ? null : q.title}
+          {uses ? null : q.title} {page}
         </p>
       )}
       {body}

@@ -1,6 +1,7 @@
 import { shape } from "./shaped.ts";
 import { ACT } from "./verdict.ts";
 import { LIMITS } from "../../shared/shapes.ts";
+import { WEB_PAGE } from "../web-pages.ts";
 
 export default shape({
   name: "ab_move",
@@ -16,9 +17,10 @@ export default shape({
       },
       then: { type: "string", description: 'What you do once they\'re done: "Then I fill in the address and stop before Submit".' },
       done: { ...ACT, description: 'The button, "Done, go on" unless it says.' },
+      url: { type: "string", description: WEB_PAGE },
     },
     required: ["steps"],
   },
-  part: (args) => ({ move: { where: args.where, steps: args.steps ?? [], then: args.then, done: args.done } }),
+  part: (args) => ({ move: { where: args.where, steps: args.steps ?? [], then: args.then, done: args.done }, url: args.url }),
   said: "It shows on the reply that ends your turn.",
 });

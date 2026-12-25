@@ -8,7 +8,7 @@ import { postOr404, threadPeople, throughOf } from "../core/follows.ts";
 import type { Req, Res } from "../core/http.ts";
 import { ownerOf, postRef } from "../core/refs.ts";
 import { accounts, relay } from "../core/state.ts";
-import type { Reply } from "../core/types.ts";
+import type { PostRef, Reply } from "../core/types.ts";
 import type { Device } from "../relay.ts";
 import { workspacesOf } from "../feed.ts";
 import { browserApp } from "./browser-app.ts";
@@ -21,6 +21,11 @@ import { viewForReq } from "./views.ts";
 const panels = browserChannels();
 export const privateBrowserThread = (owner: string, post: string) =>
   !guestRecord(post) && !threadPeople(post).length && !throughOf(owner, [post]).has(post);
+// A thread of theirs that nobody else sees, on one of their machines: what Chrome can show, and answer.
+export function privateThreadOf(owner: string, id: string): PostRef | null {
+  const ref = typeof id === "string" && postRef(id);
+  return ref && ownerOf(ref.D)?.id === owner && !ref.s.off && !ref.s.cloud && privateBrowserThread(owner, ref.id) ? ref : null;
+}
 const privateOnly = "Chrome needs a private thread.";
 
 // Scope every request to the authenticated device's actual local session, even
@@ -39,7 +44,7 @@ export async function browserFor(D: Device, local: string, input: unknown): Prom
 
 // Where agentbook's page is: the address people reach this one at, this machine's own, and the page of each of the
 // person's machines that's linked here. In a tab, all of them are where the person decides, never the agent.
-const booksOf = (req: Req) => [...new Set([
+export const booksOf = (req: Req) => [...new Set([
   PUBLIC_ORIGIN, ...["127.0.0.1", "localhost", "[::1]"].map((host) => `http://${host}:${PORT}`),
   ...accounts.devices(req.user.id).flatMap((d) => linkedOf(req, d.name)?.url || []),
 ])];

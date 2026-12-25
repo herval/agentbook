@@ -3,6 +3,7 @@ import type { Call, Who } from "./tool.ts";
 import { api } from "../../lib/common.ts";
 import { capsOf, runtimeOfProc } from "../../shared/runtimes.ts";
 import { nameError, savedHowTo } from "../../shared/vault.ts";
+import { WEB_PAGE } from "../web-pages.ts";
 
 // Questions an ab_ask call is waiting on: it returns their answer itself, so agentbook doesn't also deliver it.
 const awaiting = new Set<string>();
@@ -37,7 +38,7 @@ async function askSecret(args: Record<string, any>, { who, call, driven }: { who
   const name = typeof args.name === "string" ? args.name.trim() : "";
   const bad = nameError(name);
   if (bad) return text(`${bad} Say the key's name in \`name\`, as you'll use it from the environment (RESEND_API_KEY).`);
-  const r = await call("POST", "/questions", { kind: "secret", name, title: args.question, detail: args.detail, ...(who.sub ? { sub: who.sub } : {}) });
+  const r = await call("POST", "/questions", { kind: "secret", name, title: args.question, detail: args.detail, url: args.url, ...(who.sub ? { sub: who.sub } : {}) });
   const cli = r.cli || "agentbook-cli";
   if (r.exists) return text(`The person has ${name} in their Vault already, so nothing was asked. ${savedHowTo(name, cli)}`);
   return text(`Asked for ${name} (question ${r.id}): it's in their Needs you${who.sub ? ", as from your subthread" : ""}, where what they paste goes into their Vault, not the thread. ${holding({ driven, defaulted: false, until: null, sub: !!who.sub })} Once it's there, ${savedHowTo(name, cli).replace(/^It's never shown to you: u/, "u")}`);
@@ -66,6 +67,7 @@ export default tool({
       default: { type: "string", description: "What you'll do if nobody answers by 'until'. It isn't an answer: it applies only once 'until' passes, and agentbook tells you when it does; without 'until', never. Never default on spending money, sending messages, or deleting anything." },
       until: { type: "string", description: "Deadline for the default: 'HH:MM' local time or an ISO timestamp." },
       key: { type: "string", description: "Stable id. Asking again with the same key replaces the open question." },
+      url: { type: "string", description: WEB_PAGE },
       wait_seconds: { type: "number", description: "Wait up to this many seconds for the answer before returning, clamped to your runtime's limit (90 in Claude Code, 45 in Codex, 300 in OpenClaw). Defaults to 0 in Claude Code and Codex so your turn ends cleanly and the answer wakes your next turn." },
     },
     required: ["question"],
@@ -78,7 +80,7 @@ export default tool({
     const options = Array.isArray(args.options) ? args.options : [];
     const kind = args.kind || (options.length ? "choice" : "text");
     if (kind === "secret") return askSecret(args, { who, call, driven });
-    const { id } = await call("POST", "/questions", { title: args.question, kind, options, detail: args.detail, preview: args.preview, default: args.default, until: args.until, key: args.key, ...(who.sub ? { sub: who.sub } : {}) });
+    const { id } = await call("POST", "/questions", { title: args.question, kind, options, detail: args.detail, preview: args.preview, default: args.default, until: args.until, key: args.key, url: args.url, ...(who.sub ? { sub: who.sub } : {}) });
     const wait = askWaitSeconds(who.proc, args.wait_seconds);
     const open = holding({ driven, defaulted: args.default != null && args.default !== "", until: args.until, sub: !!who.sub });
     if (!wait) return text(`Asked (question ${id}): it's in their Needs you${who.sub ? ", as from your subthread" : ""}. ${open}`);

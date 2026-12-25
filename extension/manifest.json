@@ -32,6 +32,7 @@
     "stop-unattended": { "description": "Stop unattended browsing" }
   },
   "host_permissions": ["https://*/*", "http://*/*"],
+  "web_accessible_resources": [{ "resources": ["card.html"], "matches": ["https://*/*", "http://*/*"], "use_dynamic_url": true }],
   "content_security_policy": {
     "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-src 'none'; connect-src https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'"
   }

@@ -63,3 +63,24 @@
 .cp-at { max-width: 100%; padding: 0; overflow: hidden; text-overflow: ellipsis; }
 .staged-file .cp-at { width: auto; height: auto; color: inherit; font-size: inherit; line-height: inherit; }
 .staged-file .ext svg.i { width: 15px; height: 15px; }
+
+/* A card on a web page (card.tsx): all of the frame the page has for it, so what's on it needs none of its own. */
+:root.pc { min-height: 100vh; background: var(--card); }
+.pc-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 8px; background: var(--card); }
+.pc-who { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 5px 6px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pc-who:hover { background: var(--hover); }
+.pc-who b { overflow: hidden; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+:root.pc .pc-body > .ask { margin: 0; padding: 12px 14px 14px; border: 0; border-radius: 0; box-shadow: none; }
+:root.pc .pc-body > .inbox-body { padding: 4px 14px 0; }
+:root.pc .pc-body > .cmt-form { padding: 10px 14px 14px; }
+:root.pc .ask > .sh-move { margin-top: 8px; padding: 0; border: 0; background: none; box-shadow: none; }
+:root.pc .ask > .sh-move h4 > :not(small) { display: none; }
+:root.pc .ask > .ask-row-acts { margin-top: 10px; }
+/* Until a press on it counts. */
+.pc-body :is(button, .btn) { transition: opacity .15s; }
+.pc-body[data-early] :is(button, .btn) { opacity: .5; }
+/* The page's own pictures of a reply are agentbook's, which loads them. */
+.pc-body img { display: none; }
+.pc-said { margin: 0; padding: 10px 14px; border-top: 1px solid var(--line); font-size: .8125rem; }
+.pc-tab { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; background: none; cursor: pointer; }
+.pc-mark { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }

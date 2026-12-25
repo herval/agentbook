@@ -10,6 +10,7 @@ import type { AnswerEvent, AnswerFile, FileEvent, FileRemote, HookWake, PollWake
 import type { Op, OpOf } from "../../shared/ops.ts";
 import type { ChannelState, Mode, RuntimeId, RuntimeInfo } from "../../shared/runtimes.ts";
 import type { Digest, Live, Summary } from "./kit/steps.ts";
+import type { WebNow } from "../web-pages.ts";
 import type { Worker } from "../workers.ts";
 
 export type { RuntimeId, RuntimeInfo, RuntimeCaps } from "../../shared/runtimes.ts";
@@ -488,6 +489,9 @@ export interface Runtime {
   sleep?(s: Session, why: string): Promise<boolean>;
   // The closing words a session's own reply left out (its suggested replies, in Claude Desktop), for its last message.
   wrapUp?(s: Session): { replies: string[]; ask?: string | null } | null;
+  // The browser it uses, or one of its subagents does (`sub`: a worker's id), as it is right now. Its live line says the
+  // page for a runtime without this.
+  web?(s: Session, sub?: string | null): WebNow | null;
 }
 
 // What resumes an ended thread: what you wrote, its files, and what goes with it.

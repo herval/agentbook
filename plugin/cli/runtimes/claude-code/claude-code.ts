@@ -297,6 +297,7 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
     },
     reach: (s) => reachIdle(s),
     wrapUp: (s) => transcripts.wrapUp(s),
+    web: (s, sub) => transcripts.web(s, sub),
     workers: {
       list: (post) => (session(post) ? workers(session(post)) : []),
       // A subagent runs in its session's process, which nothing outside it can stop one subagent of: its own

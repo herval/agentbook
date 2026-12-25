@@ -1,5 +1,6 @@
 // Turn shapes reported by agents' ab_* tools (shapes.ts). Types only, which Node strips: nothing here runs.
 
+import type { WebPage } from "./activity.ts";
 import type { ChartSeries, WidgetData } from "./widgets.ts";
 
 // How an agent's turn went, as it said with its ab_* tools (shapes.ts): kept on the thread until the reply that ends
@@ -28,6 +29,9 @@ export interface TurnShape {
   parts?: Parts;
   wording?: Wording;
   clip?: Clip;
+  // The web page it left its person something to do on, as a question's (Question.web); null: none, its agent says.
+  // Only its owner gets it (server/policy.ts).
+  web?: WebPage | null;
 }
 export type VerdictKind = "done" | "found" | "needs_you" | "partly" | "blocked" | "nothing";
 export type VerdictStage = "idle" | "done";

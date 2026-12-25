@@ -20,6 +20,7 @@ import type { Mode } from "../shared/runtimes.ts";
 import type { McpServerSeen, McpState } from "../shared/types.ts";
 import { answerIn, connectorCall, countMcp, mcpKey, mcpTool, NOT_RUN } from "../shared/mcps.ts";
 import { isVersion, olderVersion } from "../shared/versions.ts";
+import { liveWeb, noteWeb, usesBrowser, webAsked, webNow, type HasWeb, type WebNow } from "./web-pages.ts";
 
 // Claude Code's permission modes as a thread's (shared/runtimes.ts). Accept edits and Don't ask have none: a session
 // in one keeps the mode it had.
@@ -75,6 +76,22 @@ function notePages(d, text) {
   if (!d.opened?.length) return;
   for (const [url, title] of pageTitles(text))
     for (const st of d.opened) if (!st.page && sameUrl(st.url, url)) st.page = short(title, 120);
+}
+
+// A browser's tool, and where that left the browser once it's back (web-pages.ts). `d`: its digest, or a subagent's
+// transcript.
+const answerText = (b) => (typeof b.content === "string" ? b.content : (Array.isArray(b.content) ? b.content : []).map((x) => (x?.type === "text" ? x.text || "" : "")).join("\n"));
+function askBrowser(d, b, turn, n) {
+  if (!usesBrowser(b.name, b.input)) return;
+  const call = { tool: b.name, input: b.input };
+  (d.browsing ||= new Map()).set(b.id, call);
+  webAsked(d, { turn, n, ...call });
+}
+function browserBack(d, b, turn, n) {
+  const call = d.browsing?.get(b.tool_use_id);
+  if (!call) return;
+  d.browsing.delete(b.tool_use_id);
+  noteWeb(d, { turn, n, ...call, text: answerText(b) });
 }
 
 // One line for a tool call, in the same voice as Claude Code's Bash descriptions ("Run the tests").
@@ -695,7 +712,8 @@ function take(d, e, cwd, span) {
         if (!b.is_error) noteScheduler(d, call, e.toolUseResult, at, e.version);
       }
       workerResult(d, b, e.toolUseResult, at);
-      if (d.opened?.length) notePages(d, typeof b.content === "string" ? b.content : (Array.isArray(b.content) ? b.content : []).map((x) => (x?.type === "text" ? x.text || "" : "")).join("\n"));
+      if (d.opened?.length) notePages(d, answerText(b));
+      browserBack(d, b, d.turn, d.tools);
       d.calls?.delete(b.tool_use_id);
       spawnDone(d, b.tool_use_id, at);
       const step = d.byId?.get(b.tool_use_id);
@@ -749,6 +767,7 @@ function take(d, e, cwd, span) {
     noteRead(d, b);
     noteCall(d, b, at);
     noteWrapUp(d, b);
+    askBrowser(d, b, d.turn, d.tools);
     if (b.name === "Bash") noteSpawn(d, b, at, describeTool(b.name, b.input, cwd));
     if (QUIET(b.name, b.input)) continue;
     const step = { id: b.id, turn: d.turn, at, kind: "tool", tool: b.name, title: describeTool(b.name, b.input, cwd), ...stepLink(b.name, b.input) };
@@ -791,6 +810,7 @@ function takeSub(d, sub, e, cwd, span) {
       if (w) w.step = { title: describeTool(b.name, b.input, cwd), at };
       if (w && !QUIET(b.name, b.input)) workerStep(w, { id: b.id, at, kind: "tool", tool: b.name, title: w.step.title, ...stepLink(b.name, b.input) });
       sub.names.set(b.id, b.name);
+      askBrowser(sub, b, 0, w?.n || 0);
       noteCommand(d, b, at);
       noteRead(d, b);
       if (b.name === "Bash") noteSpawn(d, b, at, describeTool(b.name, b.input, cwd));
@@ -802,6 +822,7 @@ function takeSub(d, sub, e, cwd, span) {
   if (w?.ended && at > w.ended && (typeof e.message?.content === "string" || content.some((b) => b.type === "text"))) settle(w, "running", at);
   for (const b of content) {
     if (b.type === "tool_result") spawnDone(d, b.tool_use_id, at);
+    if (b.type === "tool_result") browserBack(sub, b, 0, w?.n || 0);
     const st = b.type === "tool_result" && w?.steps?.find((x) => x.id === b.tool_use_id);
     if (st) {
       st.done = at;
@@ -1036,7 +1057,23 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     if (!d) return null;
     const turn = d.steps.filter((x) => x.turn === d.turn);
     const step = [...turn].reverse().find((x) => x.kind === "tool" && !x.done) || turn.at(-1) || null;
-    return { step: liveStep(step), plan: d.plan, steps: d.tools, turn_steps: turn.filter((x) => x.kind === "tool").length, turn_start: turn[0]?.at || null };
+    const running = (id) => d.workers?.get(id)?.state === "running";
+    // While it waits for one of its subagents, only those are at work.
+    const own = turn.some((x) => !x.done && running(x.id)) ? null : webNow(d.web, d.turn, d.tools);
+    const subs = (Object.values(d.subs || {}) as (HasWeb & { step: string | null })[]).filter((x) => x.web && running(x.step));
+    const web = liveWeb(own, subs.map((x) => [x.step, webNow(x.web, 0, d.workers.get(x.step).n)]));
+    return { step: liveStep(step), plan: d.plan, steps: d.tools, turn_steps: turn.filter((x) => x.kind === "tool").length, turn_start: turn[0]?.at || null, ...web };
+  }
+
+  // The browser it uses, or one of its subagents does (`sub`), as its transcripts say right now.
+  function web(s, sub?: string | null): WebNow | null {
+    const d = digest(s);
+    if (!d) return null;
+    follow(d, (e, span) => take(d, e, s.cwd, span));
+    if (!sub) return webNow(d.web, d.turn, d.tools);
+    followSubs(d, s.cwd);
+    const own = Object.values(d.subs || {}).find((x: { step: string | null }) => x.step === sub) as HasWeb | undefined;
+    return webNow(own?.web, 0, d.workers?.get(sub)?.n || 0);
   }
 
   // When Esc cut off its latest turn, as its transcript says right now; null if it didn't, or a new turn has started.
@@ -1211,5 +1248,5 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return { ask: w.ask, replies: w.replies };
   }
 
-  return { digest, poll, live, interrupted, prompted, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCalls, mcpCall, images, pasted, pictures, taskTitle, left, over, lastOver, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
+  return { digest, poll, live, web, interrupted, prompted, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCalls, mcpCall, images, pasted, pictures, taskTitle, left, over, lastOver, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
 }

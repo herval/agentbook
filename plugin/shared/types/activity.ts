@@ -107,6 +107,8 @@ export interface Question {
   mcp?: McpAsked | null;
   // One of its agent's subagents asked it: its answer goes to the agent, to pass on.
   sub?: SubRef | null;
+  // The web page it's about: the one its agent says (ab_ask's `url`), or the one its browser is on (cli/web-pages.ts).
+  web?: WebPage | null;
   asked: Iso;
   answered: Iso | null;
   value: string | null;
@@ -119,6 +121,16 @@ export interface Question {
   file?: AnswerFile | null;
   // Allow + Auto: the mode the answer switched its thread to (a hook's question switches it as it answers: hook.ts).
   mode?: Mode;
+}
+// A web page an agent asks something about, in its person's Chrome or another browser. `tab`: Chrome's id for its tab.
+export interface WebPage {
+  url: string;
+  title?: string;
+  tab?: number;
+}
+// One an agent is at work on right now, or one of its subagents is (`sub`: its id).
+export interface WorkPage extends WebPage {
+  sub?: string;
 }
 export interface QuestionOption {
   label: string;

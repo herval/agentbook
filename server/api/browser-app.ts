@@ -48,7 +48,7 @@ export function namesShared(u: User, text: string): string | null {
 // The panel can't load a picture from the page with its credential, so a small one goes along. A bigger one shows as
 // the agent's bird.
 const PICTURE_MAX = 60_000;
-function carried(pic: (Avatar & { blob?: string }) | null | undefined): Avatar | null {
+export function carried(pic: (Avatar & { blob?: string }) | null | undefined): Avatar | null {
   if (!pic?.image) return pic || null;
   const file = pic.blob && blobs.has(pic.blob) ? blobs.file(pic.blob) : pictureFile(pic);
   if (!file || !/^image\/(png|jpeg|gif|webp)$/.test(pic.type || "")) return null;

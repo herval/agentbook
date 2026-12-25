@@ -12,15 +12,16 @@ import type { PasskeySignature } from "../../plugin/shared/types.ts";
 import { PUBLIC_ORIGIN } from "../config.ts";
 import { live, phonePush } from "../core/services.ts";
 import { accounts, blobs, relay, storage } from "../core/state.ts";
-import { agentRef, ownerOf, postRef } from "../core/refs.ts";
+import { agentRef, ownerOf } from "../core/refs.ts";
 import { askRoute, fail, ok, readBody, route, safeName, send } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import type { SignedBody } from "../core/types.ts";
 import { BrowserTables } from "../storage/browsers.ts";
 import type { BrowserRow } from "../storage/browsers.ts";
-import { panelCall, privateBrowserThread, revokeBrowser } from "./browser.ts";
+import { panelCall, privateThreadOf, revokeBrowser } from "./browser.ts";
 import { chromeStart, knownRoot, namesShared } from "./browser-app.ts";
 import { confirmed } from "./images.ts";
+import { nextPageNeeds, pageNeedsOf } from "./page-needs.ts";
 import { phoneOf, phones } from "./phones.ts";
 import { prefsOf } from "./prefs.ts";
 import { viewForReq } from "./views.ts";
@@ -221,10 +222,8 @@ export async function chromeRequest(req: Req, res: Res, pageOrigin: PageOrigin) 
     send(res, result.status, result.body);
   };
   const bad = () => fail(res, 403, "Chrome needs a private thread with your own agent.");
-  const canRead = (id: string) => {
-    const ref = typeof id === "string" && postRef(id);
-    return ref && ownerOf(ref.D)?.id === user.id && !ref.s.off && !ref.s.cloud && privateBrowserThread(user.id, ref.id) && usesChrome(ref.agent?.kind);
-  };
+  // The panel is for the agents that work in Chrome through it. What waits on a web page can be any agent's.
+  const canRead = (id: string) => usesChrome(privateThreadOf(user.id, id)?.agent?.kind);
   if (b.op === "home") return call("GET", "/api/browser");
   if (b.op === "search" && typeof b.q === "string") return call("GET", "/api/browser?" + new URLSearchParams({ q: b.q.slice(0, 300) }));
   if (b.op === "launch" && typeof b.lid === "string" && b.lid) return call("GET", "/api/browser?launch=" + encodeURIComponent(b.lid));
@@ -248,8 +247,19 @@ export async function chromeRequest(req: Req, res: Res, pageOrigin: PageOrigin) 
   if (b.op === "answer") {
     const r = typeof b.question === "string" && relay.resolve(b.question);
     const q = r && r.D.store.state.questions.find(x => x.id === r.local);
-    if (!q?.post || q.routine || q.kind === "secret" || !canRead(relay.idOf(r.D, q.post)) || typeof b.value !== "string") return bad();
-    return call("POST", "/api/questions/" + encodeURIComponent(b.question) + "/answer", { value: b.value, signed: b.signed });
+    if (!q?.post || q.routine || (q.kind === "secret" && !b.skip) || !privateThreadOf(user.id, relay.idOf(r.D, q.post)) || (!b.skip && typeof b.value !== "string")) return bad();
+    return call("POST", "/api/questions/" + encodeURIComponent(b.question) + "/answer", { ...(b.skip ? { skip: true } : { value: b.value }), signed: b.signed });
+  }
+  if (b.op === "needs") {
+    const needs = await nextPageNeeds(req, typeof b.known === "string" ? b.known : undefined, (end) => void res.once("close", end));
+    return browsers.get(hash, origin, extension) ? ok(res, needs) : fail(res, 401, removed);
+  }
+  if (b.op === "say" && b.need !== undefined) {
+    if (typeof b.text !== "string" || !privateThreadOf(user.id, b.post)) return bad();
+    if (!pageNeedsOf(req).needs.some((n) => n.key === b.need && n.thread.id === b.post)) return fail(res, 409, "Already answered.");
+    const why = namesShared(user, b.text);
+    if (why) return fail(res, 409, why);
+    return call("POST", "/api/sessions/" + encodeURIComponent(b.post) + "/messages", { text: b.text, ...(typeof b.own === "string" ? { own: b.own } : {}), signed: b.signed });
   }
   if (!("post" in b) || !canRead(b.post)) return bad();
   const id = encodeURIComponent(b.post);

@@ -2,6 +2,7 @@ import { listen, runMinutes } from "./actions.ts";
 import { profileFrom } from "./account.ts";
 import { Book, hostAccess } from "./connection.ts";
 import { dropThread, fromPanel, panelOf } from "./home.ts";
+import { watchNeeds } from "./needs.ts";
 import type { RunMessage, RunStatus, StartRun } from "./run.ts";
 import { Tabs } from "./tabs.ts";
 import { watchThread } from "./watch.ts";
@@ -28,15 +29,20 @@ interface Job {
   stop: (stopAgent?: boolean, error?: string) => void;
 }
 const runs = new Map<number, Job>();
-// Panels with an approval nobody can see, each by its tab's title: another tab is in front, and approvals expire.
+// What nobody can see, each by its tab's title, as another tab is in front: the panels with an approval, and approvals
+// expire; and what waits on a web page.
 const waiting = new Map<chrome.runtime.Port, string>();
+let unseen: string[] = [];
 const badge = () => {
-  const [asks] = waiting.values();
+  const asks = [...waiting.values(), ...unseen];
   const [run] = runs.values();
-  void chrome.action.setBadgeText({ text: waiting.size ? String(waiting.size) : run ? "ON" : "" });
-  void chrome.action.setTitle({ title: asks ? `“${asks}” needs you` : run ? `Unattended browsing from “${run.title}”` : "Open Agentbook" });
+  void chrome.action.setBadgeText({ text: asks.length ? String(asks.length) : run ? "ON" : "" });
+  void chrome.action.setTitle({ title: asks.length ? `“${asks[0]}” needs you` : run ? `Unattended browsing from “${run.title}”` : "Open Agentbook" });
 };
-badge();
+watchNeeds((titles) => {
+  unseen = titles;
+  badge();
+});
 chrome.runtime.onConnect.addListener(port => {
   if (!port.sender || !fromPanel(port.sender)) return;
   waiting.set(port, port.name);

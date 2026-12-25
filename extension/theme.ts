@@ -16,7 +16,8 @@ export function useEdition(theme: unknown) {
     root.dataset.edition = id;
     if (form) root.dataset.form = form;
     else delete root.dataset.form;
-    document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href = icon(id);
+    const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (link) link.href = icon(id);
   }, [id]);
   return id;
 }
@@ -25,6 +26,13 @@ type Mode = "light" | "dark" | "system";
 function applyMode(mode: Mode) {
   if (mode === "system") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = mode;
+}
+
+// The mode a panel last saw an Agentbook page in.
+interface Appearance { id: string; mode: Mode }
+export async function keepMode({ id }: Book) {
+  const { appearance } = await chrome.storage.local.get<{ appearance?: Appearance }>("appearance");
+  if (appearance?.id === id) applyMode(appearance.mode);
 }
 
 // Color mode belongs to the browser. Observe only already open Agentbook pages.
@@ -40,7 +48,7 @@ export function watchAppearance(book: Book, refresh: () => void) {
     applyMode(mode);
     if (remember) void chrome.storage.local.set({ appearance: { id: book.id, mode } });
   };
-  void chrome.storage.local.get<{ appearance?: { id: string; mode: Mode } }>("appearance").then(({ appearance }) => {
+  void chrome.storage.local.get<{ appearance?: Appearance }>("appearance").then(({ appearance }) => {
     if (!mode && appearance?.id === book.id) setMode(appearance.mode, false);
   });
 

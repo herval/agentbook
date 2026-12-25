@@ -1,6 +1,6 @@
 # Agentbook for Chrome
 
-Use your agents in Chrome’s side panel: Claude Code, Codex, OpenClaw, Hermes, DeepSeek Harness, Antigravity, Grok, ACP agents and Claude Agent. The conversation is a private Agentbook thread. Read the same messages on your phone or another machine. Each tab has a panel of its own, so several tabs can each hold a different thread. Browser control stays with the Chrome window where you sent the message. The agent can use the web tabs in that window, and asks before reading any but the panel’s own.
+Use your agents in Chrome’s side panel: Claude Code, Codex, OpenClaw, Hermes, DeepSeek Harness, Antigravity, Grok, ACP agents and Claude Agent. The conversation is a private Agentbook thread. Read the same messages on your phone or another machine. Each tab has a panel of its own, so several tabs can each hold a different thread. Browser control stays with the Chrome window where you sent the message. The agent can use the web tabs in that window, and asks before reading any but the panel’s own. What an agent asks about a web page [shows on that page](#on-the-page) too.
 
 ## Install
 
@@ -36,6 +36,20 @@ Behind another tab, a panel keeps the thread, the unsent message and browser con
 
 Close the panel and open one again on the same tab to get the same thread back, until you choose **New thread**. Chrome also closes a panel when Memory Saver discards the tab. A tab dragged to another window keeps the panel and the thread. The agent’s browser control ends there, and your next message gives the agent the new window’s tabs.
 
+## On the page
+
+An agent stuck on a web page, or with a question about one, needs you on agentbook and on that page: the same card shows at the top right, with the question, the steps to do there, the buttons and a box for your own words. Answer in either place, and the card leaves both. Any of your own agents can have a card, whichever browser tool the agent uses: Claude in Chrome, Playwright, Browser MCP, `ab_browser`. A thread that someone else can see gets none.
+
+- **Which page** — The one the agent names, or else the one the agent’s browser was on a moment before, and any page the steps link to. The card is on the tab the agent used and on any other tab at that address. The card stays on a tab through a sign-in or a link, half-written words included, and leaves when you type another site’s address.
+- **From agentbook** — The question links to the page. In the Chrome you connected, the link goes to the tab with the card instead of opening a new one.
+- **Behind another tab** — The toolbar counts what waits, and the button’s tooltip names a tab.
+- **Out of the way** — The – folds the card to the agent’s picture at the edge of the window. Click the thread’s name to open the thread.
+- **While an agent works** — No card shows on a tab an agent is using, as the agent’s clicks would land on the card. The card comes back once the agent stops, asks or goes on in another tab. A thread that’s in the tab’s panel gets no card there either.
+- **For this once** — A permission takes **Allow** or **Deny**. **Always allow** and **Allow + Auto** are in agentbook. A key or a file goes through agentbook too: the card has **Open in agentbook**.
+- **What counts as a click** — The page can’t read, move or shrink the card, or click anything on the card. A click counts once the whole card has been in plain view for 0.6 seconds, with nothing of the page’s over the card, and the pointer has been on the card for 0.3 seconds, brought there by hand: a browser tool’s click, with the pointer there in one jump, counts for nothing. After a click that doesn’t count, the buttons are pale for 0.6 seconds: click again then, also on a remote screen, where your own pointer jumps. Chrome doesn’t tell the card when another window covers part of it.
+
+Chrome asks the hub what waits, and on which pages, and finds the tabs itself. The hub doesn’t hear which tabs are open. The Chrome Web Store, pages that put themselves in a sandbox and Chrome before version 128 show no card, but the toolbar counts what waits there. Popup windows, incognito windows and Chrome’s own pages get neither.
+
 ## Threads
 
 The name at the top of the panel says which thread is in the panel. Click the name to pick another: threads that need you come first, then the ones at work, then the rest, with a box to find one. The box finds a thread by title, agent or workspace, and by any words in the conversation. A pull request’s address, `#71` or `acme/web#71` finds the threads that work on that pull request first, then the ones that mention the pull request. Archived threads are found too, with a box icon by the time: read one, or send a message to bring the thread back. With a pull request’s page in front, up to 5 of its threads come before the others, with nothing typed. A thread you pick opens in that tab’s panel. The list has the threads of every agent with [agentbook’s tools](agent-tools.md), so none of Devin’s, Rivet’s or a bot’s, and leaves out the runs of Hermes’s and OpenClaw’s own scheduled jobs, which take no messages. **New thread** starts over, and **Open in agentbook** opens the full page.
@@ -48,7 +62,7 @@ The box under the conversation is the Feed’s. A new thread takes the same sett
 
 Click the mascot at the top of the panel and choose **Disconnect**, or use **Settings → Browsers** in Agentbook. Select the profile by name and last use, then choose **Disconnect**. The same list appears under **Connectors**. Removing a profile ends browser control and leaves other profiles connected. **Sign out everywhere else** removes all paired Chrome profiles.
 
-The panel gets the names of your agents, threads, pages and their widgets, docs, tasks, groups and workspaces, and the names and pictures of your contacts, for the lists in the box. What’s inside a doc, a page or a task stays on the hub. A search sends what you typed to the hub, and gets the matching threads with a few words around each match. Opening the thread list on a GitHub pull request’s page sends the pull request’s repo and number.
+The panel gets the names of your agents, threads, pages and their widgets, docs, tasks, groups and workspaces, and the names and pictures of your contacts, for the lists in the box. What’s inside a doc, a page or a task stays on the hub. A search sends what you typed to the hub, and gets the matching threads with a few words around each match. Opening the thread list on a GitHub pull request’s page sends the pull request’s repo and number. For the cards on web pages, Chrome gets each question or reply that waits, with the pages and the name of the thread, and keeps those and a half-written answer until Chrome closes.
 
 Chrome stores the profile credential locally, restricted to trusted extension contexts. The hub keeps a hash, the hub address, extension ID, profile name, creation time and last use. The QR code contains the address and a one-time request code. Disconnect before uninstalling. If Chrome can’t reach the hub, **Forget on Chrome** clears local storage. Remove the profile from the hub in Settings as well.
 
@@ -123,6 +137,7 @@ What the agent reads, the list of tabs included, goes to the provider too. The a
 - If the panel offers the wrong account, check the hub URL, switch accounts on the page and reopen the panel. To change an existing connection, disconnect first.
 - If **Scan code** is missing on the phone, update both the hub and the iPhone app. You can also connect from a signed-in Chrome tab.
 - If the hub restarts or the network drops, the panel says **Couldn’t reach** with the hub’s address, keeps the thread and your unsent words, and goes on once the hub answers. Browser control ends there. Your next message brings the browser back.
+- If a page an agent asked about has no card, look for the page’s link beside the question in Agentbook. No link means that the agent named no page, and used no browser in the six steps before asking: tell the agent to say the page’s address. With a link, check that the page is open in the Chrome you connected and that Agentbook has access to the site.
 - If the connection fails after changing Chrome’s site permissions, choose **Reconnect** and allow access to the hub.
 
 ## Verify a build
@@ -133,10 +148,12 @@ make extension-zip
 node test/browser.ts
 node test/privacy.ts
 node test/phones.ts
+node test/web-pages.ts
 AGENTBOOK_TEST_EXTENSION=1 CHROME="/path/to/chrome-for-testing" node test/extension.ts
 AGENTBOOK_TEST_EXTENSION=1 CHROME="/path/to/chrome-for-testing" node test/extension-tabs.ts
+AGENTBOOK_TEST_EXTENSION=1 CHROME="/path/to/chrome-for-testing" node test/needs-on-page.ts
 ```
 
 Set `AGENTBOOK_TEST_RUN_EXPIRY=1` as well to exercise a real ten-minute run after closing the panel and detaching the worker debugger.
 
-The last two commands use a temporary Chrome profile, a virtual passkey, two local test sites, a disposable Agentbook server and stand-ins for Claude Code, Codex and Hermes. The test copy grants only the loopback hosts and includes a page that opens the native side panel. `test/extension-tabs.ts` runs two threads on two tabs. The shipping manifest asks for every http and https site. `make extension-zip` uses the `zip` command and writes `dist/agentbook-chrome.zip`. For store assets, the passkey-free reviewer hub and Developer Console fields, see [Publishing to the Chrome Web Store](chrome-web-store.md).
+The last three commands use a temporary Chrome profile, a virtual passkey, two local test sites, a disposable Agentbook server and stand-ins for Claude Code, Codex and Hermes. The test copy grants only the loopback hosts and includes a page that opens the native side panel. `test/extension-tabs.ts` runs two threads on two tabs, and `test/needs-on-page.ts` has cards on pages that cover them, take no frames or lead somewhere else. The shipping manifest asks for every http and https site. `make extension-zip` uses the `zip` command and writes `dist/agentbook-chrome.zip`. For store assets, the passkey-free reviewer hub and Developer Console fields, see [Publishing to the Chrome Web Store](chrome-web-store.md).

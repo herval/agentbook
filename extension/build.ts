@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { editions } from "../web/themes/catalog.ts";
 import { editionCss } from "../web/themes/palette.ts";
 
-// The app's own code in the panel asks the paired connection, not a server of the page's own (app-api.ts).
+// The app's own code in the extension's pages asks the paired connection, not a server of the page's own (app-api.ts).
 const appApi: Plugin = {
   name: "app-api",
   setup({ onResolve }) {
@@ -34,7 +34,7 @@ export async function buildExtension(outdir = path.resolve(import.meta.dirname, 
   const here = import.meta.dirname;
   await mkdir(outdir, { recursive: true });
   await build({
-    entryPoints: ["panel.tsx", "worker.ts", "bridge.ts"].map((name) => path.join(here, name)),
+    entryPoints: ["panel.tsx", "card.tsx", "worker.ts", "bridge.ts"].map((name) => path.join(here, name)),
     bundle: true,
     outdir,
     platform: "browser",
@@ -42,9 +42,10 @@ export async function buildExtension(outdir = path.resolve(import.meta.dirname, 
     jsx: "automatic",
     minify: true,
     legalComments: "linked",
+    loader: { ".css": "empty" }, // what a part of the app brings for screens of its own
     plugins: [appApi],
   });
-  for (const name of ["manifest.json", "panel.html"]) {
+  for (const name of ["manifest.json", "panel.html", "card.html", "card.css"]) {
     await copyFile(path.join(here, name), path.join(outdir, name));
   }
   await mkdir(path.join(outdir, "icons"), { recursive: true });
@@ -63,7 +64,8 @@ export async function buildExtension(outdir = path.resolve(import.meta.dirname, 
   await copyFile(path.join(web, "icons/scamper-192.png"), path.join(outdir, "themes/icons/original.png"));
   const css = await readFile(path.join(here, "panel.css"), "utf8");
   const palettes = editions.map(e => editionCss(e, `:root[data-edition="${e.id}"]`));
-  await writeFile(path.join(outdir, "panel.css"), [css, ...palettes, await kitCss(web, path.join(here, "kit.css"))].join("\n"));
+  await writeFile(path.join(outdir, "panel.css"), [css, ...palettes].join("\n"));
+  await writeFile(path.join(outdir, "app.css"), await kitCss(web, path.join(here, "kit.css")));
   return outdir;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

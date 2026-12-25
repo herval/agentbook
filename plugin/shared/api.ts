@@ -1,6 +1,6 @@
 // JSON contracts and query URLs shared by agentbook-server and its browser. No server or DOM imports.
 // Browser state belongs in web/lib/types.ts; stored records belong in shared/types.ts.
-import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Prefs, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace } from "./types.ts";
+import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Prefs, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace, WorkPage } from "./types.ts";
 import type { RunsOn } from "./clouds.ts";
 import type { AdminPlace } from "./admin.ts";
 import type { Mode, RuntimeId } from "./runtimes.ts";
@@ -350,7 +350,8 @@ export interface TheirSaid {
   at: string | null;
 }
 
-// What a thread is doing now, as its live line shows it: its latest step, how many, and its plan.
+// What a thread is doing now, as its live line shows it: its latest step, how many, and its plan. `web`: the web pages
+// it's at work on in a browser (its owner's alone: server/policy.ts).
 export interface LiveLine {
   step?: Step | null;
   steps?: number;
@@ -358,6 +359,7 @@ export interface LiveLine {
   // Its latest turn's: how many tools it used, and when it started.
   turn_steps?: number;
   turn_start?: string | null;
+  web?: WorkPage[];
 }
 
 // A thread its words may name, by its label (server/names.ts): its id, agent, label and title.
