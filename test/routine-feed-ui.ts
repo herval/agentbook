@@ -231,8 +231,14 @@ try {
   const watch = (id: string) => `document.querySelector('[data-watch-routine="${id}"]')`;
   const says = (id: string, words: string) => until(() => tab.js(`${watch(id)}?.textContent.trim() === ${JSON.stringify(words)}`));
   const toasted = () => tab.js(`[...document.querySelectorAll("[role=status], .toast")].map((x) => x.innerText).join(" ")`);
+  // agentbook's run has a subthread with the latest message, so that's the tab it opens on: the run's buttons are on its own.
+  const ownTab = async (id: string) => {
+    const it = `[data-sub-tabs="${id}"] [data-sub-tab=""]`;
+    if (await until(() => tab.js(`!!document.querySelector('${it}')`))) await tab.click(it);
+  };
   await post("/api/pins", { post: HR2, pinned: true });
   await tab.go("#/");
+  await ownTab(R1);
   check((await says(HR, "Unwatch routine")) && (await says(R1, "Unwatch routine")) && (await says(OC, "Unwatch routine")), "each one's run has Unwatch routine on the feed");
   check(await tab.js(`!${watch(YOURS)} && !!document.querySelector('[data-flag="hidden"]') && !${watch("sess-a")}`), "and no other thread has");
   await tab.js(`${watch(HR)}.scrollIntoView({ block: "center" })`);
@@ -253,6 +259,7 @@ try {
   await post("/api/pins", { post: HR2, pinned: false });
   for (const [whose, run] of [["agentbook's", R1], ["OpenClaw's", OC], ["Hermes's", HR]]) {
     await tab.go(`#/threads/${enc(run)}`);
+    if (run === R1) await ownTab(R1);
     await says(run, "Unwatch routine");
     await tab.js(`${watch(run)}?.click()`);
     check((await says(run, "Watch routine")) && (await off(run)), `${whose} run has the button on its page too, and says which way it goes`);

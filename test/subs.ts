@@ -7,7 +7,7 @@
 // Run: node test/subs.ts
 
 import { passedFrom, passedNote, passedText } from "../plugin/shared/people-said.ts";
-import { backgroundOf, fullName, inBackground, inTabs, latestTab, listOrder, needsTab, needsYouIn, nestsUnder, onCard, parentOf, rowsUnder, runs, saidRuns, settledAt, stateWord, statusSub, statusSubVerb, subAt, subLine, subsOf, tabsOf, talks } from "../web/lib/subs.ts";
+import { backgroundOf, fullName, inBackground, inTabs, latestOf, latestTab, listOrder, needsTab, needsYouIn, nestsUnder, onCard, parentOf, rowsUnder, runs, saidRuns, settledAt, stateWord, statusSub, statusSubVerb, subAt, subLine, subsOf, tabsOf, talks } from "../web/lib/subs.ts";
 import type { Step, Thread } from "../web/lib/types.ts";
 
 let failures = 0;
@@ -146,7 +146,12 @@ check(opens({}, { started: [{ ...side, archived: true, archived_at: T(40), notab
 check(opens({}, { started: [{ ...side, effective: "needs" }, { ...quiet, notable_at: T(40) }] }) === "ibis" && opens({ effective: "needs" }, { started: [{ ...side, effective: "needs" }, { ...quiet, notable_at: T(40) }] }) === "" && opens({ open_questions: 1 }, { started: [{ ...quiet, notable_at: T(40) }] }) === "", "one that needs you before any of those, the thread itself first");
 const wrote = (held: boolean) => ({ people: [{ id: "p1", who: "alice@her", handle: null, name: "Alice", from: "them", text: "Hi", at: T(40), passed: null, held }] });
 check(opens({}, wrote(false)) === "" && opens({}, wrote(true)) === "u:alice@her", "someone's who wrote on it only while that's held for you");
-check(needsTab(parent, subsOf(parent, { started: [{ ...quiet, notable_at: T(40) }] } as never)) === "" && needsTab(parent, asks) === "ibis", "a feed card stays on its own, unless one needs you");
+check(needsTab(parent, subsOf(parent, { started: [{ ...quiet, notable_at: T(40) }] } as never)) === "" && needsTab(parent, asks) === "ibis", "in a search a feed card stays on its own, unless one needs you");
+// A feed card's row has only its latest messages, and how many there are.
+const cardOf = { ...parent, workers: [], going: [], left: [], effective: "idle", messages: 12, last_messages: [{ id: "hm0", from: "agent", text: "Done.", at: T(20) }] } as unknown as Thread;
+const cardSubs = (at: string) => subsOf(cardOf, { launches: [], started: [{ ...quiet, notable_at: at }], messages: cardOf.last_messages } as never);
+check(latestOf(cardOf, cardSubs(T(19))).id === "" && latestOf(cardOf, cardSubs(T(19))).at === T(20), "a feed card opens on its own when that has the latest message");
+check(latestOf(cardOf, cardSubs(T(40))).id === "starling" && latestOf(cardOf, cardSubs(T(40))).at === T(40), "and on the subthread's when that has, which says when that was");
 // A subagent that ended stays in the conversation, where it ended, and a thread of its own where it was archived.
 const sas = subsOf({ ...parent, workers: [{ id: "r", title: "Runs", state: "running", started: T(1) }, { id: "d", title: "Done", state: "done", started: T(1), ended: T(5) }, { id: "f", title: "Failed", state: "failed", started: T(2), ended: T(4), error: "API Error" }, { id: "n", title: "No end kept", state: "stopped", started: T(3) }, { id: "a", title: "Going again", state: "done", started: T(1), ended: T(5) }], going: [{ id: "a", kind: "subagent", title: "Going again", started: T(1) }], left: [] } as never);
 const sa = (id: string) => settledAt(sas.find((x) => x.id === `w:${id}`));

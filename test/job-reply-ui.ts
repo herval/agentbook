@@ -55,7 +55,10 @@ try {
   check(await until(async () => ((await thread(guest.id)).messages || []).some((m: { text: string }) => m.text === "And the cactus?")), "and what's written next goes there");
   check((await thread(RUN)).guests.length === 1, "starting no other");
   await tab.go("#/");
-  check(await until(() => tab.js(`/^Send to /.test(${send}?.getAttribute("aria-label") || "")`)), "the feed's card has the same box", await words(tab));
+  const card = `[data-thread="${RUN}"]`;
+  check(await until(() => tab.js(`!!document.querySelector('${card} [data-sub-tab="${guest.id}"][aria-selected="true"]') && !!document.querySelector('${card} form[data-comment="${guest.id}"]')`)), "the feed's card opens on that thread's tab, with its box, as it has the latest message");
+  await tab.click(`${card} [data-sub-tab=""]`);
+  check(await until(() => tab.js(`/^Send to /.test(${send}?.getAttribute("aria-label") || "")`)), "and the run's own has the same box as its page", await words(tab));
 
   const phone = await t.openTab(t.cookie, 390, 844);
   await phone.go("#/");

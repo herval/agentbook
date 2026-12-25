@@ -435,7 +435,8 @@ for (let i = 0; i < 20 && !(await js(`!!document.querySelector('${ecard}')`)); i
   await sleep(400);
 }
 check(await until(`!!document.querySelector('${ecard} [data-sub-tab="${PIPER}"]')`), "on the feed, egret's card has piper's tab");
-check((await tabs(ecard)) === `own,${PIPER}` && (await on(ecard)) === "own", `and its own, open (${await tabs(ecard)})`);
+check((await tabs(ecard)) === `own,${PIPER}` && (await on(ecard)) === PIPER, `after its own, open, as piper spoke last (${await tabs(ecard)}, on ${await on(ecard)})`);
+await pick("", ecard);
 check((await tasks(ecard)) === "w:ea1" && (await js(`(() => { const t = document.querySelector('${ecard} [data-bg]'); const m = [...document.querySelectorAll('${ecard} .comments [data-msg]')].at(-1); return !!(m.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(t.compareDocumentPosition(document.querySelector('${ecard} form[data-comment]')) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)), "with its subagent a row between its last message and its box");
 check(await js(`[...document.querySelectorAll('${ecard} .comments [data-msg]')].every((m) => !/CONCURRENTLY|orders index migration/.test(m.innerText))`), "with none of piper's messages among its own");
 await pick(PIPER, ecard);
@@ -454,6 +455,46 @@ for (let i = 0; i < 20 && !(await js(`!!document.querySelector('${ecard}')`)); i
   await sleep(400);
 }
 check(await until(`!!document.querySelector('${ecard} ${EA1}') && !document.querySelector('${ecard} [data-sub-tab]')`), `once egret has said more, the card keeps the row of the one that runs, and no tab of one you've read (${await tabs(ecard)})`);
+// A later message in another tab: the card stays while you can see it, and has gone there when you're back, but not with
+// something unsent in the box it shows.
+const said = (text: string) => api("/api/procs/demo-piper/messages", { from: "agent", text });
+const seeCard = async () => {
+  await js(`document.querySelector('${ecard}').scrollIntoView({ block: 'center' })`);
+  await sleep(500);
+};
+const leaveCard = async () => {
+  await js(`document.activeElement?.blur(); window.scrollTo(0, 0)`);
+  await until(`document.querySelector('${ecard}').getBoundingClientRect().top > innerHeight`);
+  await sleep(500);
+};
+await seeCard();
+await said("The index is built on staging.");
+check(await until(`!!document.querySelector('${ecard} [data-sub-tab="${PIPER}"]')`), "piper says something with egret's card on screen, and has a tab there");
+await sleep(500);
+check((await on(ecard)) === "own", `but the card stays on what you're reading (${await on(ecard)})`);
+await leaveCard();
+check((await on(ecard)) === PIPER, `and is on piper's once the card is below the screen (${await on(ecard)})`);
+await seeCard();
+await pick("", ecard);
+await leaveCard();
+check((await on(ecard)) === "own", `one you picked stays while nothing new comes (${await on(ecard)})`);
+await seeCard();
+await click(`${ecard} form[data-comment="${EGRET}"] ab-box`);
+await cdp("Input.insertText", { text: "Hold the" });
+await leaveCard();
+await said("Production is next.");
+await sleep(1500);
+check((await on(ecard)) === "own" && (await text(`${ecard} form[data-comment="${EGRET}"] ab-box`)).trim() === "Hold the", `a card with something unsent stays on that (${await on(ecard)})`);
+await seeCard();
+await click(`${ecard} form[data-comment="${EGRET}"] ab-box`);
+await js(`document.execCommand('selectAll')`);
+for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+await leaveCard();
+check((await on(ecard)) === PIPER, `and goes to the latest once that's gone (${await on(ecard)})`);
+// egret has the last word again, and piper's is read, as before.
+await js(`fetch('/api/threads/${PIPER}/read', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then((r) => r.ok)`);
+await sleep(1100);
+await api("/api/procs/demo-egret/messages", { from: "agent", text: "Ledger part 5 is checked." });
 
 /* ---------- in the Workbench, and in a page's threads column ---------- */
 

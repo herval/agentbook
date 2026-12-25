@@ -7,22 +7,24 @@
 // One that's archived keeps its tab, greyed and after the others, and is a line among the messages too, where that
 // happened (SubLines), which opens the tab. A thread with no subthreads has no tabs. Its agent's background tasks never
 // have one: BgTasks.tsx has them.
-import { useLayoutEffect, useRef, useState } from "react";
-import type { HTMLAttributes } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { HTMLAttributes, RefObject } from "react";
 import { create } from "zustand";
 import { archivedNow, threadName } from "../../lib/agents.ts";
-import { NARROW, setChrome } from "../../lib/chrome.ts";
+import { NARROW, setChrome, useChrome } from "../../lib/chrome.ts";
 import { hueVars, plural } from "../../lib/format.ts";
+import { getDraft } from "../../lib/hooks.ts";
 import { markRead } from "../../lib/read.ts";
 import { threadPageHref } from "../../lib/route.ts";
 import { toEnd } from "../../lib/scroll.ts";
-import { SUB_KINDS, fullName, inBackground, latestTab, needsTab, runs, subAt, tabsOf } from "../../lib/subs.ts";
+import { SUB_KINDS, fullName, inBackground, latestOf, latestTab, needsTab, runs, subAt, tabsOf } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import type { Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { BgBody, useBgOpen } from "./BgTasks.tsx";
 import { showsLive } from "./Live.tsx";
+import { stagedOf } from "./staged.tsx";
 import { KIND_ICON, useSubs } from "./Subs.tsx";
 
 // The tab you picked on each thread, by its id: a subthread's address, or "" for the thread's own. Each pick is a new one,
@@ -49,12 +51,57 @@ export interface TabsOn {
   href?: (id: string) => string | null;
 }
 // A thread's tabs, and the one that's open. Until you pick one, that's the one that needed you as this first showed, else
-// the one with the latest message then (latestTab). What's open never changes under you. `has`: a feed card's, whose own
-// is open unless one needs you: what the card says of the thread is under that.
-export function useSubTabs(s: Thread, all: Sub[], has?: (x: Sub) => boolean): TabsOn {
+// the one with the latest message then (latestTab). What's open never changes under you.
+export function useSubTabs(s: Thread, all: Sub[]): TabsOn {
   const subs = all.filter((x) => !x.above);
+  const [first] = useState(() => latestTab(s, subs));
+  return useTabsAt(s, subs, first);
+}
+// Whether a thread's box has something you haven't sent.
+const unsent = (id: string | undefined) => !!id && (!!getDraft(`c:${id}`).trim() || stagedOf(`c:${id}`).length > 0);
+// A feed card's, on its `card`: as a thread's, but the one you left something unsent in goes first. The card stays there
+// for hours, so a later message opens its tab too, over one you picked before that as well: only while you can't see it
+// (the card is below the screen, or the page is hidden) and have nothing unsent in the box it shows. One above the screen
+// waits, as what you're reading would move. While you search, the thread's own is open, whose words are what's found,
+// unless one needs you. `has`: which have a tab.
+export function useCardTabs(s: Thread, all: Sub[], has: (x: Sub) => boolean): TabsOn & { card: RefObject<HTMLElement | null> } {
+  const subs = all.filter((x) => !x.above);
+  const card = useRef<HTMLElement>(null);
+  const searching = useChrome((c) => !!c.q);
+  const now = latestOf(s, subs);
+  const [first, setFirst] = useState(() => (unsent(s.id) ? "" : (subs.find((x) => unsent(x.thread?.id))?.id ?? now.id)));
+  const on = useTabsAt(s, subs, searching ? needsTab(s, subs) : first, has);
+  const { picked } = on;
+  const box = on.x ? on.x.thread?.id : s.id;
+  // The latest message as this tab was opened or picked: only a later one moves the card.
+  const latest = `${now.id}|${now.at}`;
+  const seen = useRef(latest);
+  useEffect(() => void (seen.current = latest), [picked]);
+  useEffect(() => {
+    if (!picked && first === now.id) seen.current = latest;
+    const el = card.current;
+    if (!el || seen.current === latest) return;
+    const turn = () => {
+      const { top } = el.getBoundingClientRect();
+      if (top < 0 || (top < innerHeight && !document.hidden) || el.querySelector("form:focus-within") || unsent(box)) return;
+      seen.current = latest;
+      setFirst(now.id);
+      if (picked) leaveTabs(s.id);
+    };
+    const io = new IntersectionObserver(turn);
+    io.observe(el);
+    document.addEventListener("visibilitychange", turn);
+    // A hidden page's observers wait until it shows.
+    if (document.hidden) turn();
+    return () => {
+      io.disconnect();
+      document.removeEventListener("visibilitychange", turn);
+    };
+  }, [latest, picked, first, box]);
+  return { ...on, card };
+}
+function useTabsAt(s: Thread, subs: Sub[], first: string, has?: (x: Sub) => boolean): TabsOn {
   const picked = useTabs((st) => st.at[s.id]);
-  const [first] = useState(() => (has ? needsTab(s, subs) : latestTab(s, subs)));
   const at = picked ? picked.id : first;
   return {
     tabs: tabsOf(subs, at, has),

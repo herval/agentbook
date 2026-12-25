@@ -35,7 +35,7 @@ import { foldPics, knownFiles } from "./thread/msg-pics.ts";
 import { BgTasks } from "./thread/BgTasks.tsx";
 import { SubBody, SubFoot, SubHead } from "./thread/SubPane.tsx";
 import { useSubs } from "./thread/Subs.tsx";
-import { SubTabs, useSubTabs } from "./thread/SubTabs.tsx";
+import { SubTabs, useCardTabs } from "./thread/SubTabs.tsx";
 import { showsAsLive, showsAsNeeds } from "../lib/sub-status.ts";
 import { inTabs, onCard } from "../lib/subs.ts";
 import { QueueTray, ReplyBox, WaitTray } from "./thread/ReplyBox.tsx";
@@ -105,7 +105,7 @@ function HiddenHit({ s }: { s: Thread }) {
 // attachments, files, its turn's summary and buttons), and its latest messages, with their pictures and a question
 // still open among them, what it's doing now, its background tasks, and the box to write to it. Under its title, over all of that, a tab for each
 // subthread that runs, needs you or had a message lately (onCard), which shows that one's instead, with the buttons that
-// one has, as on its page; one that needs you is open.
+// one has, as on its page; the one with the latest message is open, or one that needs you.
 export function ThreadCard({ thread: s }: { thread: Thread }) {
   const allQs = useApp((st) => st.data?.questions);
   const live = useApp(() => nowOf(s.id));
@@ -115,7 +115,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
   const theirs = inTabs(subs);
   const msgs = foldPics((s.last_messages || []).filter((m) => !theirs.has(m.id)), knownFiles(s));
   const since = msgs[0]?.at || "";
-  const tabs = useSubTabs(s, subs, (x) => onCard(x, since));
+  const tabs = useCardTabs(s, subs, (x) => onCard(x, since));
   const x = tabs.x;
   // A thread of yours has a card of its own kind.
   if (s.talk) return <TalkCard thread={s} />;
@@ -156,7 +156,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
     .filter(Boolean)
     .join(" ");
   return (
-    <article className={postStateCls} style={hueVars(s.agent)} data-thread={s.id}>
+    <article className={postStateCls} style={hueVars(s.agent)} data-thread={s.id} ref={tabs.card}>
       <PostHead thread={s} page />
       <h2 className="post-title">
         <a href={threadHref(s.id)}>
