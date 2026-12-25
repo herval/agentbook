@@ -63,7 +63,7 @@ const relay = http.createServer(async (req, res) => {
 });
 await new Promise<void>((r) => relay.listen(0, "127.0.0.1", r));
 
-const common: NodeJS.ProcessEnv = { ...process.env, ...UNMARKED, AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_TERMINAL: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_RUNTIME_MS: "300", CLAUDE_CONFIG_DIR: path.join(BASE, "claude"), AGENTBOOK_UPLINK_MS: "50" };
+const common: NodeJS.ProcessEnv = { ...process.env, ...UNMARKED, AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_DSH: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_TERMINAL: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_RUNTIME_MS: "300", CLAUDE_CONFIG_DIR: path.join(BASE, "claude"), AGENTBOOK_UPLINK_MS: "50" };
 for (const k of Object.keys(common)) if (/^AGENTBOOK_(PLUGIN_DIR|CHANNEL|HUB|HUB_TOKEN|SERVER|SERVER_TOKEN|TOKEN|URL|OWNER|LAUNCH_ID)$/.test(k)) delete common[k];
 const hubEnv = { ...common, AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: path.join(BASE, "hub"), AGENTBOOK_MACHINE: "hub", AGENTBOOK_PUSH_URL: `http://127.0.0.1:${(relay.address() as AddressInfo).port}/push`, AGENTBOOK_PUSH_MS: "100", AGENTBOOK_PUSH_HOLD_MS: "1200", AGENTBOOK_PUSH_ACTIVE_MS: "3000" };
 const lapEnv = { ...common, AGENTBOOK_PORT: String(LAP_PORT), AGENTBOOK_HOME: path.join(BASE, "laptop"), AGENTBOOK_MACHINE: "laptop", AGENTBOOK_URL: LAP };

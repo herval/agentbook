@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { qrCode, qrPath } from "../web/lib/qr.ts";
 import { makePasskey, signPayload } from "./fake-passkey.ts";
+import { hermesHome } from "./harness-hermes.ts";
 import { buildExtension } from "../extension/build.ts";
 import { afterPage } from "../plugin/shared/browser.ts";
 import { THEMES, DEFAULT_THEME, type ThemeId } from "../plugin/shared/themes.ts";
@@ -46,7 +47,17 @@ fs.writeFileSync(path.join(fake, "next.txt"), "sess-chrome");
 const socket = path.join(dir, "codex.sock");
 const codexLog = path.join(dir, "codex.jsonl");
 const codex = spawnTied(process.execPath, [path.join(import.meta.dirname, "fake-codex.ts"), socket, codexLog, dir], { stdio: "ignore" });
+// Hermes: a conversation from its terminal, and a scheduled job.
+let hermes: ReturnType<typeof hermesHome>;
+function hermesEnv(home: string) {
+  hermes = hermesHome(home, path.join(home, "dev", "app"));
+  const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
+  fs.mkdirSync(path.join(hermes.HERMES_HOME, "cron"));
+  fs.writeFileSync(path.join(hermes.HERMES_HOME, "cron", "jobs.json"), JSON.stringify({ jobs: [{ id: "water09", name: "Water the plants", prompt: "Remind me to water the plants", schedule: { kind: "cron", expr: "0 9 * * *", display: "0 9 * * *" }, enabled: true, state: "scheduled", deliver: "local", created_at: iso(-86400e3), next_run_at: iso(3600e3), last_run_at: iso(-600e3), last_status: "ok" }], updated_at: iso(0) }));
+  return hermes.env;
+}
 const app = await start("extension", 7410, 50, (home) => ({
+  ...hermesEnv(home),
   AGENTBOOK_PHONE_LOCAL: "1", FAKE_CLAUDE_DIR: fake, CLAUDE_CONFIG_DIR: path.join(home, "claude"), AGENTBOOK_CLOUD_SYNC_MS: "600000",
   AGENTBOOK_CODEX: "1", AGENTBOOK_CODEX_BIN: path.join(import.meta.dirname, "fake-codex-cli.ts"),
   AGENTBOOK_CODEX_SOCK: socket, AGENTBOOK_CODEX_SYNC_MS: "300", FAKE_CODEX_CLI_LOG: path.join(dir, "codex-cli.jsonl"),
@@ -663,6 +674,40 @@ try {
   }
   console.log("PASS  The thread selector finds a thread by a message's words, and by a pull request's link");
 
+  // Another agent with agentbook's tools: its threads are in the list, and one it starts here has the window's tabs.
+  const run = "cron_water09_20261006_080000";
+  const ran = Date.now() / 1000;
+  hermes.db.prepare("INSERT INTO sessions (id, source, title, started_at, last_activity_at, cwd) VALUES (?, 'cron', 'Water the plants', ?, ?, ?)").run(run, ran, ran, app.project);
+  for (const [role, text] of [["user", "Remind me to water the plants"], ["assistant", "Water the ferns today."]]) hermes.db.prepare("INSERT INTO messages (session_id, role, content, timestamp, finish_reason) VALUES (?, ?, ?, ?, 'stop')").run(run, role, text, ran);
+  const jobRun = async () => (await req("GET", "/api/sessions/" + run, { cookie })) as Json;
+  assert(await until(async () => (await jobRun()).cron?.name === "Water the plants", 8000), "agentbook has the job's run: " + JSON.stringify(await jobRun()).slice(0, 600));
+  await click('[aria-label="New thread"]');
+  assert(await sees(".art"));
+  await open("Threads");
+  assert(await until(() => js(`${menuRows("Threads")}.some(e => e.textContent.includes("Fix the login test"))`)), "Hermes's thread is listed: " + await js('document.querySelector(".pk-menu").innerText'));
+  assert(await js(`!${menuRows("Threads")}.some(e => e.textContent.includes("Water the plants"))`), "and a scheduled job's run isn't");
+  await shot("threads-hermes");
+  await click(chip("Threads"));
+  await choose("Agent", "Hermes");
+  await choose("Browser", "Auto");
+  await type("ab-box", "Compare the pages. One waits.");
+  await click(".compose-send:not(.cp-stop)");
+  const asked = await until(async () => (await req("GET", "/api/browser", { cookie })).threads?.find((t) => t.agent === "hermes" && t.state === "working"), 20000);
+  assert(asked, "Hermes started a thread: " + await screen());
+  assert(await threadIn(20000), await screen());
+  const hermesTabs = await until(() => result({ action: "tabs" }, "hermes:" + asked.id).catch(() => null), 8000);
+  assert(hermesTabs?.tabs.some((t) => t.tab === tab.id && t.url === site + "/notes"), "Hermes sees the window's tabs: " + await tool({ action: "tabs" }, "hermes:" + asked.id));
+  assert.match((await result({ action: "read", tab: tab.id }, "hermes:" + asked.id)).text, /December release/);
+  assert.match(await tool({ action: "tabs" }), /no chrome panel/i, "and the thread that had the panel before doesn't");
+  await shot("hermes");
+  await type("ab-box", "Go on");
+  await click(".compose-send:not(.cp-stop)");
+  assert(await sees(".answer", 12000), await screen());
+  assert(await until(async () => /no chrome panel/i.test(await tool({ action: "tabs" }, "hermes:" + asked.id)), 8000), "the turn's end is the browser's");
+  console.log("PASS  Hermes's threads are in the panel, without its scheduled jobs' runs, and one started there reads the window's tabs until its turn ends");
+  await choose("Threads", "December release");
+  assert(await sees(".answer"));
+
   // With a pull request in front, its threads come first and nothing is typed. The tab is offline: the address is all
   // the panel goes by.
   const pull = await openTab();
@@ -886,13 +931,15 @@ try {
   await js(`${shown}[0].click()`);
   assert(await sees(".answer"), await screen());
   assert.equal(await archived(), true, "reading leaves the thread archived");
-  await type("ab-box", "Is the heading right?");
+  await type("ab-box", "Is the heading right? Look, and hold across reconnect.");
   await click(".compose-send:not(.cp-stop)");
   assert(await until(async () => !await archived(), 8000), "a message brings the thread back: " + await screen());
   assert(await until(async () => (await tool({ action: "tabs" }, proc)).startsWith("Untrusted browser data."), 5000), "with the browser: " + await screen());
   assert(!(await screen()).includes("private thread"), await screen());
   console.log("PASS  An archived thread is found and read, and a message brings the thread back with the browser");
-  if (await js('!!document.querySelector(".cp-stop")')) await click(".cp-stop");
+  fs.writeFileSync(codexLog + ".release", "");
+  assert(await until(() => js('!document.querySelector(".cp-stop")'), 8000), await screen());
+  fs.unlinkSync(codexLog + ".release");
   await click('[aria-label="New thread"]');
   assert(await sees(".art"));
   await choose("Agent", "Codex");

@@ -1,4 +1,5 @@
 import type { PageData } from "./api.ts";
+import { isRuntimeId, RUNTIMES } from "./runtimes.ts";
 import type { ThemeId } from "./themes.ts";
 import type { Avatar } from "./types.ts";
 
@@ -7,6 +8,9 @@ import type { Avatar } from "./types.ts";
 // The earlier protocol ignored the frame argument. An envelope ensures an
 // older server cannot reinterpret a frame command as a top-page command.
 export const browserProtocol = 2;
+// The agents the panel works with: each whose threads have agentbook's tools, ab_browser among them. Not Devin, a bot or
+// a Rivet agent, which have none, nor one of a kind this version doesn't know.
+export const usesChrome = (kind: string | null | undefined): boolean => isRuntimeId(kind) && RUNTIMES[kind].caps.tools !== "none";
 export const browserActions = ["tabs", "open", "read", "screenshot", "frames", "highlight", "scroll", "click", "fill", "group", "ungroup", "close"] as const;
 export const groupColors = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"] as const;
 export type GroupColor = typeof groupColors[number];

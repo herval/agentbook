@@ -1,7 +1,8 @@
 // Browser access is a short-lived rendezvous, never a durable command queue.
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
-import { browserAction, maxScreenshot, screenshotResult } from "../plugin/shared/browser.ts";
+import { browserAction, maxScreenshot, screenshotResult, usesChrome } from "../plugin/shared/browser.ts";
+import { RUNTIMES } from "../plugin/shared/runtimes.ts";
 import { browserChannels } from "../server/browser.ts";
 
 for (const raw of [
@@ -31,6 +32,10 @@ assert.deepEqual(browserAction({ action: "group", tabs: [5], group: 9 }), { acti
 assert.deepEqual(browserAction({ action: "ungroup", tabs: [5, 6], group: 9 }), { action: "ungroup", tabs: [5, 6] });
 assert.deepEqual(browserAction({ action: "close", tabs: [7] }), { action: "close", tabs: [7] });
 console.log("PASS  Group, ungroup and close take distinct tab numbers and a bounded title and color");
+
+assert.equal(Object.keys(RUNTIMES).filter(usesChrome).join(), "claude-code,codex,openclaw,hermes,dsh,antigravity,grok,acp,claude-agent");
+assert(!usesChrome("gemini") && !usesChrome("") && !usesChrome(undefined));
+console.log("PASS  Every agent with agentbook's tools can use Chrome, and one without them or of an unknown kind can't");
 
 const frame = "fc117ca0-58f1-4080-a240-de494443f0e6";
 for (const args of [

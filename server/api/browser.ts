@@ -1,5 +1,5 @@
 // A paired profile or the older signed-in tab can serve a private thread.
-import { browserAction, browserProtocol } from "../../plugin/shared/browser.ts";
+import { browserAction, browserProtocol, usesChrome } from "../../plugin/shared/browser.ts";
 import type { BrowserFound, BrowserHome } from "../../plugin/shared/browser.ts";
 import { browserChannels } from "../browser.ts";
 import { PORT, PUBLIC_ORIGIN } from "../config.ts";
@@ -64,13 +64,14 @@ route("GET", "/api/browser", (req, res, { query }) => {
   }
   const view = viewForReq(req);
   const agents = view.agents
-    .filter((a) => a.mine && !a.hidden && !a.gone && !a.inactive && !a.machine_gone && ["claude-code", "codex"].includes(a.kind))
+    .filter((a) => a.mine && !a.hidden && !a.gone && !a.inactive && !a.machine_gone && usesChrome(a.kind))
     .map(({ id, name, machine, kind, offline }) => ({ id, name, machine, kind, offline: !!offline }));
   const ids = new Set(agents.map((a) => a.id));
   const ws = workspacesOf(view);
   const wsName = new Map((view.workspaces || []).map((w) => [w.id, w.name]));
+  // Not a run of an agent's own scheduled job (Hermes's, OpenClaw's), which takes no messages.
   const mine = view.sessions
-    .filter((s) => s.mine !== false && ids.has(s.agent) && !s.hidden && !s.off && !s.people?.length && !s.through?.length && !s.guest_of && !s.cloud);
+    .filter((s) => s.mine !== false && ids.has(s.agent) && !s.cron && !s.hidden && !s.off && !s.people?.length && !s.through?.length && !s.guest_of && !s.cloud);
   const row = (s: typeof mine[number]): BrowserHome["threads"][number] => ({
     id: s.id, title: (s.title || s.prompt || s.label).split("\n")[0].slice(0, 140), agent: s.agent, updated: s.updated,
     label: s.label,

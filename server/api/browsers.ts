@@ -4,7 +4,7 @@
 import crypto from "node:crypto";
 import { chromeNames, chromePairVersion, threadSettings } from "../../plugin/shared/chrome.ts";
 import type { BrowserApproval, ChromeAccount, ChromeCall, ChromeName } from "../../plugin/shared/chrome.ts";
-import { browserProtocol } from "../../plugin/shared/browser.ts";
+import { browserProtocol, usesChrome } from "../../plugin/shared/browser.ts";
 import { sha256 } from "../../plugin/shared/hash.ts";
 import { PAIR_MS, pairNumber } from "../../plugin/shared/phones.ts";
 import { assertionRefusal } from "../../plugin/shared/signed.ts";
@@ -223,15 +223,14 @@ export async function chromeRequest(req: Req, res: Res, pageOrigin: PageOrigin) 
   const bad = () => fail(res, 403, "Chrome needs a private thread with your own agent.");
   const canRead = (id: string) => {
     const ref = typeof id === "string" && postRef(id);
-    return ref && ownerOf(ref.D)?.id === user.id && !ref.s.off && !ref.s.cloud && privateBrowserThread(user.id, ref.id) &&
-      ["claude-code", "codex"].includes(ref.agent?.kind || "");
+    return ref && ownerOf(ref.D)?.id === user.id && !ref.s.off && !ref.s.cloud && privateBrowserThread(user.id, ref.id) && usesChrome(ref.agent?.kind);
   };
   if (b.op === "home") return call("GET", "/api/browser");
   if (b.op === "search" && typeof b.q === "string") return call("GET", "/api/browser?" + new URLSearchParams({ q: b.q.slice(0, 300) }));
   if (b.op === "launch" && typeof b.lid === "string" && b.lid) return call("GET", "/api/browser?launch=" + encodeURIComponent(b.lid));
   if (b.op === "start") {
     const a = typeof b.agent === "string" && agentRef(b.agent);
-    if (!a || ownerOf(a.D)?.id !== user.id || !["claude-code", "codex"].includes(a.a.kind || "") || typeof b.prompt !== "string") return bad();
+    if (!a || ownerOf(a.D)?.id !== user.id || !usesChrome(a.a.kind) || typeof b.prompt !== "string") return bad();
     const how = chromeStart(user, viewForReq(req), a.D.name, b.with);
     if (typeof how === "string") return fail(res, 409, how);
     const shared = namesShared(user, b.prompt);
