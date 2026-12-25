@@ -972,6 +972,13 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
     was.current = x?.id;
     if (el && atEnd.current) el.scrollTop = el.scrollHeight;
   });
+  // And as its room changes: a phone's keyboard, or the box under it growing.
+  useEffect(() => {
+    const el = scroller.current;
+    const ro = new ResizeObserver(() => atEnd.current && (el.scrollTop = el.scrollHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   return (
     <>
       {strip ? (

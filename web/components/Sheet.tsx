@@ -1,12 +1,13 @@
-// A sheet from a phone's bottom edge, over the page: what needs you (NeedsSheet.tsx) and the list's filters
-// (FilterSheet in ScopeBar.tsx). It closes by its scrim, Esc, or dragging its head down. The composer's own sheet
+// A sheet from a phone's bottom edge, over the page: what needs you (NeedsSheet.tsx), the list's filters (FilterSheet in
+// ScopeBar.tsx) and a thread (`thread`: BoardThread.tsx), which is as tall as a page's threads are there, scrolls inside
+// and has an Esc of its own. It closes by its scrim, Esc, or dragging its head down. The composer's own sheet
 // (Composer.tsx) looks the same, and shares its scrim, its apron and its grab bar.
 // It's drawn on <body>: a list's head is a container (container-type), which a fixed box inside would be held to.
 import { useEffect, useRef } from "react";
 import type { ReactNode, TouchEvent as ReactTouchEvent } from "react";
 import { createPortal } from "react-dom";
 
-export function Sheet({ label, onClose, head, children }: { label: string; onClose: () => void; head?: ReactNode; children: ReactNode }) {
+export function Sheet({ label, onClose, head, thread = false, children }: { label: string; onClose: () => void; head?: ReactNode; thread?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLElement>(null);
   const apron = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; dy: number } | null>(null);
@@ -34,7 +35,7 @@ export function Sheet({ label, onClose, head, children }: { label: string; onClo
     const vv = window.visualViewport;
     vv?.addEventListener("resize", fit);
     vv?.addEventListener("scroll", fit);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && close.current();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && !thread && close.current();
     document.addEventListener("keydown", onKey);
     el.focus({ preventScroll: true });
     return () => {
@@ -58,7 +59,7 @@ export function Sheet({ label, onClose, head, children }: { label: string; onClo
     if (apron.current) apron.current.style.transform = t;
   };
   const onStart = (e: ReactTouchEvent) => {
-    if (!(e.target as HTMLElement).closest("button, a, input")) drag.current = { y: e.touches[0].clientY, dy: 0 };
+    if (!(e.target as HTMLElement).closest("button, a, input, .fb-menu")) drag.current = { y: e.touches[0].clientY, dy: 0 };
   };
   const onMove = (e: ReactTouchEvent) => {
     if (!drag.current) return;
@@ -76,7 +77,7 @@ export function Sheet({ label, onClose, head, children }: { label: string; onClo
     <>
       <div className="compose-sheet-scrim" onClick={onClose} />
       <div className="compose-sheet-apron" ref={apron} aria-hidden="true" />
-      <section className="sheet" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={ref}>
+      <section className={thread ? "tsheet" : "sheet"} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={ref}>
         <div className="sheet-top" onTouchStart={onStart} onTouchMove={onMove} onTouchEnd={onEnd} onTouchCancel={onEnd}>
           <div className="compose-sheet-grab" aria-hidden="true" />
           {head}

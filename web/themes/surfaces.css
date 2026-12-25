@@ -79,7 +79,7 @@
   /* Popovers can live outside #root. The phone's bottom sheet contains flat lists. */
   :is(.viewer, .edition-dialog, .av-menu, .share-pop, .mark-pop, .nb-pop, .bmodal,
       .fb-menu:not(.sheet *), .mp-list, .compose--sheet) { border-radius: var(--surface); box-shadow: var(--floating); }
-  .sheet, .compose.card.compose--sheet { border-radius: var(--ab-corner) var(--ab-corner) 0 0; }
+  .sheet, .tsheet, .compose.card.compose--sheet { border-radius: var(--ab-corner) var(--ab-corner) 0 0; }
   .sheet .fb-menu { border-radius: 0; box-shadow: none; }
 
   /* Keep actions reachable when larger type takes the rest of a row. The board's and a compact row's chips stay on a line, cut to fit. */
@@ -198,7 +198,7 @@
   .cm-say:not(.is-you) > .cm-bub { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ink); }
   :is(.rail-h, .box > h3, .board-h) { font-weight: 715; }
   .bcard-t { font-weight: 700; letter-spacing: -.025em; }
-  .sheet { box-shadow: 0 0 0 1.5px var(--ink); }
+  .sheet, .tsheet { box-shadow: 0 0 0 1.5px var(--ink); }
 }
 
 /* Getaway — pink paper, cream cards and olive type. */
@@ -254,7 +254,7 @@
   }
   .board-col:not(.is-over) { border-top: 4px double var(--ink); }
   .bcard-t { font-weight: 670; font-size: 1rem; }
-  :is(.wb-replycard, .compose.card, .btn--line, .cm-say:not(.is-you) > .cm-bub, .sheet) {
+  :is(.wb-replycard, .compose.card, .btn--line, .cm-say:not(.is-you) > .cm-bub, .sheet, .tsheet) {
     box-shadow: inset 0 0 0 1px var(--ink);
   }
   .compose--rail .text-box:not(:focus-within) { background: none; box-shadow: inset 0 -1px var(--stroke); }

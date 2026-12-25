@@ -6,10 +6,7 @@ import { create } from "zustand";
 import { hasDrafts } from "./hooks.ts";
 import { getApp } from "./store.ts";
 
-export const MENU = "(max-width: 1180px)";
-export const NARROW = "(max-width: 860px)";
-export const PHONE = "(max-width: 560px)";
-export const BAR_SHEET = "(max-width: 900px)";
+export { BAR_SHEET, MENU, NARROW, PHONE } from "./widths.ts";
 export function useMedia(q: string): boolean {
   const [m, setM] = useState(() => matchMedia(q).matches);
   useEffect(() => {

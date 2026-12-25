@@ -9,12 +9,13 @@
 // what a thread started in the Workbench or the chat goes with (the page's group, or its agent), null where none can
 // start.
 import { useEffect, useRef } from "react";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { NARROW, useChrome, useMedia } from "../lib/chrome.ts";
 import { MODE_KEY } from "../lib/app-mode.ts";
 import { FEED_N, loadFeed, showFresh, useFeedList } from "../lib/feed.ts";
 import { usePref } from "../lib/hooks.ts";
+import { openOver, overOf } from "../lib/route.ts";
 import type { FeedList, FPostRow, LaunchRow as Launch, PageRow, TaskRow, TheirCard, Thread } from "../lib/types.ts";
 import { Icon } from "./Icon.tsx";
 import { Keyed } from "./Keyed.tsx";
@@ -25,7 +26,7 @@ import { feedViewOf, useStreamAsk } from "./bar/scope.ts";
 import type { HereName } from "./bar/scope.ts";
 import { BoardOpen, FeedBoard } from "../views/feed/Board.tsx";
 import { Chat } from "../views/feed/Chat.tsx";
-import { CompactThread } from "../views/feed/CompactThread.tsx";
+import { CompactOpen, CompactThread } from "../views/feed/CompactThread.tsx";
 import { InboxDeck } from "../views/feed/InboxDeck.tsx";
 import { PictureWall } from "../views/feed/Wall.tsx";
 import { WbGroupBy, Workbench } from "../views/feed/Workbench.tsx";
@@ -63,6 +64,16 @@ function compactRows(F: FeedList | null): ReactNode[] {
   ];
 }
 
+// On a phone a row's thread opens over the list (CompactOpen), with nothing to load again as it shuts. The link stays its
+// page's, for a new tab.
+function openRow(e: MouseEvent) {
+  if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const id = overOf((e.target as Element).closest("a[href]")?.getAttribute("href") || "");
+  if (!id) return;
+  e.preventDefault();
+  openOver(id);
+}
+
 // How many it lists in every status: the bar's menus show once there's any.
 const listedOf = (F: FeedList | null) => (F ? (F.counts.states.all || 0) + (F.counts.states.hidden || 0) + (F.counts.states.archived || 0) : 0);
 
@@ -85,6 +96,7 @@ export function FeedStream(props: StreamProps) {
       <Stream {...props} />
       {/* Over the cards a status picked makes of the board too. */}
       {mode === "board" && props.name !== "people" ? <BoardOpen /> : null}
+      {mode === "compact" && props.name !== "people" ? <CompactOpen /> : null}
     </>
   );
 }
@@ -162,7 +174,7 @@ function Stream({ name, id = "", acts, empty, always = false, compose = {} }: St
     if (rows.length)
       return (
         <>
-          <section className="card feed-rows" aria-label="Threads">
+          <section className="card feed-rows" aria-label="Threads" onClick={openRow}>
             {head(false)}
             {rows}
           </section>

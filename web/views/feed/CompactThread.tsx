@@ -5,15 +5,16 @@
 // that doesn't is in the box as the thread itself has it (AskBlock), until you press Show less; the reply that asks
 // opens there with Read it, with the box to write to it. An expired login, a usage limit and a prompt in a terminal are
 // the thread's own boxes too (WaitingElsewhere). One whose subthread needs you has that one's.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { threadName } from "../../lib/agents.ts";
 import { pickFile, upload } from "../../lib/api.ts";
 import { exchangeOf } from "../../lib/chat.ts";
+import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { clock } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
-import { threadHref } from "../../lib/route.ts";
+import { openOn, shutOver, threadHref, useRoute } from "../../lib/route.ts";
 import { rowAsk, rowReply, startOf } from "../../lib/row-ask.ts";
-import { useApp } from "../../lib/store.ts";
+import { getApp, useApp } from "../../lib/store.ts";
 import { statusSubOf } from "../../lib/sub-status.ts";
 import { needsYouIn } from "../../lib/subs.ts";
 import type { Message, Question, Thread } from "../../lib/types.ts";
@@ -26,6 +27,7 @@ import { ReplyBox } from "../../components/thread/ReplyBox.tsx";
 import { QuickRow } from "../../components/thread/ReplyShape.tsx";
 import type { SaidMsg } from "../../components/thread/types.ts";
 import { ThreadRow } from "../../components/ThreadRow.tsx";
+import { BoardThread } from "./BoardThread.tsx";
 import { InboxReplyBody } from "./InboxDeck.tsx";
 
 const NONE: Question[] = [];
@@ -56,6 +58,26 @@ export function CompactThread({ thread: s }: { thread: Thread }) {
       )}
     </>
   );
+}
+
+// The thread a row opened over the list, on a phone (&open=<thread>, route.ts openOver): the one a board's card opens, in
+// a sheet. Shut, it's gone at once, before the address says so (`shut`), and a second tap takes nothing more back
+// (`going`).
+export function CompactOpen() {
+  const asked = openOn(useRoute());
+  const narrow = useMedia(NARROW);
+  const [shut, setShut] = useState("");
+  const going = useRef("");
+  useEffect(() => {
+    if (!asked) setShut((going.current = ""));
+  }, [asked]);
+  const close = useCallback(() => {
+    const id = openOn(getApp().route);
+    if (!id || going.current === id) return;
+    setShut((going.current = id));
+    shutOver();
+  }, []);
+  return asked && asked !== shut ? <BoardThread id={asked} close={close} sheet={narrow} /> : null;
 }
 
 // Who asks, when it isn't the row's own agent.

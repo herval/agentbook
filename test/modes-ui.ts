@@ -2,7 +2,8 @@
 // The app's mode in a real browser (web/lib/app-mode.ts, web/components/ModePicker.tsx): the row that says it and has
 // the seven, the title of each list of threads, with where you are first of the filters beside it; a thread that opens
 // in it from anywhere and stays open through a change of it; a group's and an agent's page in each, and its head as wide
-// as they are; your threads beside another screen in the Workbench and the Chat; a phone's.
+// as they are; your threads beside another screen in the Workbench and the Chat; a phone's, where Compact's rows open over
+// the list.
 // Run: node test/modes-ui.ts (needs Chrome: CHROME=<path>; AGENTBOOK_SHOT_DIR=<folder> keeps pictures)
 
 import { check, sleep, start, until } from "./harness-chrome.ts";
@@ -231,6 +232,72 @@ const few = await phone.js(`(() => {
 })()`);
 check(few.adds === 1 && few.left.filter(Boolean).length > 0 && few.says === `+${few.left.filter(Boolean).length}` && few.lines === 1, "its chips are on one line, and +N is how many it leaves out", JSON.stringify(few));
 await phone.shot("phone-card");
+
+// Compact on a phone: a row's thread opens in a sheet over the list, which stays where it was; shut, Back doesn't open it
+// again. On a computer it's the thread's page, as any other link to a thread is on both.
+for (let i = 0; i < 14; i++) await thread(`finch${i}`, `Sort the receipts, part ${i + 1}`, `Part ${i + 1} is sorted.`);
+await phone.js(`localStorage.setItem("agentbook.feedView", "compact")`);
+await phone.go("#/tasks");
+await phone.go("#/");
+const ROW = `[data-key="thread:heron-0001"] .act-row-t`;
+await on(`document.querySelector(${JSON.stringify(ROW)}) && document.documentElement.scrollHeight > innerHeight + 200`, "Compact on a phone lists the threads as rows", phone);
+await phone.js(`document.querySelector(${JSON.stringify(ROW)}).scrollIntoView({ block: "center" })`);
+await sleep(200);
+const place = await phone.js("Math.round(scrollY)");
+const steps = await phone.js("history.length");
+const SHEET = `document.querySelector('.tsheet [data-board-open="heron-0001"]')`;
+await phone.js(`window.listed = document.querySelector(".feed-rows")`);
+await phone.click(ROW);
+await on(`${at("#/?open=heron-0001")} && ${SHEET} && /queue change is merged/.test(${SHEET}.innerText)`, "a row opens its thread in a sheet over the list", phone);
+await sleep(300);
+await phone.shot("phone-compact-sheet");
+const over = await phone.js(`(() => {
+  const r = document.querySelector(".tsheet").getBoundingClientRect(), box = document.querySelector(".tsheet .wb-reply :is(textarea, ab-box)").getBoundingClientRect();
+  return { top: r.top / innerHeight, bottom: Math.round(innerHeight - r.bottom), wide: r.width === innerWidth, box: box.top > r.top && box.bottom < innerHeight, list: window.listed.isConnected, y: Math.round(scrollY), typing: document.activeElement?.matches("textarea, ab-box") };
+})()`);
+check(over.top > 0.12 && over.top < 0.2 && over.bottom === 0 && over.wide && over.box && !over.typing, "from the bottom edge, with the list above it and the box to write to it in view", JSON.stringify(over));
+const names = await phone.js(`({ row: document.querySelector('[data-key="thread:heron-0001"] small').textContent, sheet: document.querySelector(".tsheet .bmodal-sub .where")?.textContent || "" })`);
+check(names.sheet && names.row.includes(names.sheet.split(" · ")[0]), "its head says the machine, as the row does", JSON.stringify(names));
+check(over.list && over.y === place, "and the list isn't drawn again or moved", JSON.stringify({ ...over, place }));
+await phone.click(`.tsheet [aria-label="Close"]`);
+await on(`!document.querySelector(".tsheet, .compose-sheet-scrim") && ["", "#/"].includes(location.hash)`, "✕ shuts it", phone);
+check((await phone.js("Math.round(scrollY)")) === place && (await phone.js("window.listed.isConnected && !document.querySelector('[data-view]').inert && !document.body.classList.contains('sheet-open')")), "with the list as it was", String(await phone.js("scrollY")));
+await phone.click(ROW);
+await on(SHEET, "it opens again", phone);
+check((await phone.js("history.length")) === steps + 1, "in the same step of the history: Back from the list doesn't open it", String(await phone.js("history.length")));
+// Beside it, twice, as fast as a finger does.
+await phone.js(`(() => { const s = document.querySelector(".compose-sheet-scrim"); s.click(); s.click(); })()`);
+await on(`!document.querySelector(".tsheet") && ["", "#/"].includes(location.hash) && document.querySelector(${JSON.stringify(ROW)})`, "a tap beside it, or two, shuts it and stays on the list", phone);
+await phone.click(ROW);
+await on(SHEET, "and again", phone);
+await phone.js("history.back()");
+await on(`!document.querySelector(".tsheet") && window.listed.isConnected`, "Back shuts it", phone);
+await phone.click(ROW);
+await on(SHEET, "once more", phone);
+await phone.js(`(() => {
+  const top = document.querySelector(".tsheet h2"), y = top.getBoundingClientRect().top + 4;
+  const touch = (type, dy) => { const p = new Touch({ identifier: 1, target: top, clientX: 100, clientY: y + dy }); top.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === "touchend" ? [] : [p], changedTouches: [p] })); };
+  touch("touchstart", 0); touch("touchmove", 60); touch("touchmove", 140); touch("touchend", 140);
+})()`);
+await on(`!document.querySelector(".tsheet") && window.listed.isConnected`, "dragging its head down shuts it", phone);
+await phone.go("#/?open=heron-0001");
+await on(`${at("#/?open=heron-0001")} && ${SHEET}`, "a reload has it open", phone);
+await phone.click(`.tsheet [aria-label="Close"]`);
+await on(`!document.querySelector(".tsheet") && ["", "#/"].includes(location.hash) && document.querySelector(${JSON.stringify(ROW)})`, "and shuts to the list, with no step before it", phone);
+await phone.click(ROW);
+await phone.click(`.tsheet [aria-label="Open page"]`);
+await on(`location.hash.startsWith("#/threads/heron-0001") && document.querySelector(".thread-page")`, "Open page has the thread's page", phone);
+await phone.js("history.back()");
+await on(SHEET, "whose Back is the sheet", phone);
+await phone.go(G);
+await phone.click(ROW);
+await on(`${at(`${G}?open=heron-0001`)} && ${SHEET}`, "a group's rows open the same way", phone);
+await to("#/threads/heron-0001", phone);
+await on(`${at("#/threads/heron-0001")} && document.querySelector(".thread-page")`, "any other link to a thread is its page", phone);
+await tab.js(`localStorage.setItem("agentbook.feedView", "compact")`);
+await tab.go("#/");
+await tab.click(ROW);
+await on(`${at("#/threads/heron-0001")} && document.querySelector(".thread-page") && !document.querySelector(".tsheet")`, "on a computer a row opens the thread's page");
 
 check(!t.errors.length, "no errors in the page", t.errors.join("\n"));
 await t.end();

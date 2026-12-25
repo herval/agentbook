@@ -2,7 +2,7 @@
 // addresses, so a reload, a link someone sends or Back opens the same screen. Old addresses still open what they did.
 import { parseContentHash } from "../../plugin/shared/links.ts";
 import { pipelineLink, type PipelinePage } from "../../plugin/shared/pipelines.ts";
-import { appMode, opensHere } from "./app-mode.ts";
+import { appMode, opensHere, rowsOpenOver } from "./app-mode.ts";
 import { isTalkId } from "./format.ts";
 import { arrive, stepsOut } from "./scroll.ts";
 import { getApp, useApp, setApp } from "./store.ts";
@@ -213,14 +213,16 @@ export const openedByItself = (id: string) => !!id && (history.state as Record<s
 // thread's address, from ⌘K, the bell or any link, is the page you're on with &open=<thread>, or the Feed's: not one
 // that asks for its page (?page=1), a turn's changes, a file, a step or a message of it, which only its page goes to,
 // nor one with several agents outside the Chat, which has no other there. On a thread's page its own links stay there. In the other modes &open=<thread>
-// is its page.
+// is its page, but in Compact on a phone, where a row opens it over the list.
 function inMode(route: Route, was: Route | null): string | null {
   if (opensHere(appMode())) {
     const stays = route.own || route.changes || route.file || route.at || route.msg || (isTalkId(route.id) && appMode() !== "chat") || (was?.name === "session" && was.id === route.id);
     return route.name === "session" && route.id && !stays ? openHref(was, route.id) : null;
   }
   const open = openOn(route);
-  return !open ? null : open === "new" || open.startsWith("launch:") || openedByItself(open) ? openHref(route) : threadHref(open);
+  if (!open) return null;
+  if (open === "new" || open.startsWith("launch:") || openedByItself(open)) return openHref(route);
+  return rowsOpenOver() && !isTalkId(open) ? null : threadHref(open);
 }
 function arriveAt(was: Route | null) {
   let route = parseRoute();
@@ -254,6 +256,23 @@ export function pushHash(href: string) {
   if (location.hash === href || (href === "#/" && !location.hash)) return;
   history.pushState(null, "", href);
   followHash();
+}
+// Compact on a phone: the thread a link in a row goes to, when it opens over the list; "" for any other link. One with
+// several agents has only its page.
+export function overOf(href: string): string {
+  const r = rowsOpenOver() && showsThreads(getApp().route) ? parseRoute(href) : null;
+  return r?.name === "session" && href === threadHref(r.id) && !isTalkId(r.id) ? r.id : "";
+}
+// It opens there as a step of its own, and shutting it takes that step back, so Back doesn't open it again. One that a
+// reload or a link opened has no step before it to go back to: its address changes.
+const OVER = "abOver";
+export function openOver(id: string) {
+  pushHash(openHref(getApp().route, id));
+  history.replaceState({ ...(history.state || {}), [OVER]: true }, "");
+}
+export function shutOver() {
+  if ((history.state as Record<string, unknown> | null)?.[OVER]) history.back();
+  else replaceHash(openHref(getApp().route));
 }
 // A screen is drawn anew when it shows another thing (another thread, agent, page), and kept as its tab or filters
 // change.

@@ -4,16 +4,20 @@
 // It's in the address (#/?open=<thread>), so Back shuts it and a reload brings it back; while the board shows, a
 // thread's address (⌘K, the bell, a link in the conversation) opens here too (route.ts followHash). ✕, Esc or a click
 // beside it shuts it, and what you were writing is kept, as any box's is (hooks.ts useDraft).
+// `sheet`: the one a row of Compact opens on a phone (CompactOpen), the same in a sheet from the bottom edge, as a page's
+// threads are there. Its head is there at once, from its row, while its conversation loads.
 // Not a <dialog>: its box's menus, the @ list and the toasts are drawn over the page, and a dialog would cover them.
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { inCloud, whereWords } from "../../lib/agents.ts";
 import { hueVars, isTalkId } from "../../lib/format.ts";
 import { replaceHash, threadHref, threadPageHref } from "../../lib/route.ts";
-import { getApp } from "../../lib/store.ts";
+import { getApp, useThreadRecord } from "../../lib/store.ts";
 import { useOpenThread } from "../../lib/thread.ts";
 import { StatusChip } from "../../components/Chips.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { Loading } from "../../components/Loading.tsx";
+import { Sheet } from "../../components/Sheet.tsx";
 import { threadQs } from "../../components/post/Ask.tsx";
 import { PutChips } from "../../components/post/PostHead.tsx";
 import { Hl } from "../../components/post/util.tsx";
@@ -28,9 +32,10 @@ import { OpenConvo } from "./Workbench.tsx";
 // What's open over it, which Esc shuts first: a menu, a list to pick from, a picture or ⌘K.
 const OVER = "dialog[open], .fb-menu, .mention-pop, .cmd-pop";
 
-export function BoardThread({ id, close }: { id: string; close: () => void }) {
-  const o = useOpenThread(id);
+export function BoardThread({ id, close, sheet = false }: { id: string; close: () => void; sheet?: boolean }) {
+  const o = useOpenThread(id, { bar: sheet });
   const detail = o?.detail || null;
+  const row = useThreadRecord(sheet ? id : null);
   // Its whole conversation, not its last three.
   useLayoutEffect(() => {
     setThreadUi({ convoAll: true });
@@ -88,47 +93,68 @@ export function BoardThread({ id, close }: { id: string; close: () => void }) {
     };
   }, [close]);
   if (talk) return null;
-  const t = detail ? ({ ...detail, files: detail.files || [] } as unknown as ThreadX) : null;
-  const where = t ? whereOf(t) : "";
+  const known = detail || (o?.gone ? null : row);
+  const t = known ? ({ ...known, files: known.files || [] } as unknown as ThreadX) : null;
+  // Its machine too in the sheet, as the row under it says.
+  const machine = sheet && t && !t.talk && !inCloud(t) ? whereWords(t.agent) : "";
+  const where = t ? [machine, whereOf(t)].filter(Boolean).join(" · ") : "";
+  const label = t?.title || "Thread";
+  const hue = t ? hueVars(t.agent) : undefined;
+  const head = (
+    <header className="bmodal-h">
+      <div className="bmodal-t">
+        <h2 title={t?.title || undefined}>{t ? <Hl text={t.title || t.label || "Untitled thread"} /> : null}</h2>
+        {t ? (
+          <div className="bmodal-sub">
+            <Who t={t} />
+            {where && <span className="where">{where}</span>}
+            <StatusChip thread={t} />
+            <span className="post-meta bmodal-on">
+              <PutChips thread={t} />
+            </span>
+          </div>
+        ) : null}
+      </div>
+      {t && archivable(t) ? (
+        <button
+          className="icon-btn"
+          type="button"
+          title={t.archived ? "Unarchive" : "Archive"}
+          aria-label={t.archived ? "Unarchive" : "Archive"}
+          onClick={async () => {
+            if ((await archiveThread(t.id, !t.archived, true)) && !t.archived) close();
+          }}
+        >
+          <Icon name="archive" />
+        </button>
+      ) : null}
+      <a className="icon-btn" href={threadPageHref(id)} title="Open page" aria-label="Open page">
+        <Icon name="maximize" />
+      </a>
+      <button className="icon-btn" type="button" title="Close" aria-label="Close" onClick={close}>
+        <Icon name="x" />
+      </button>
+    </header>
+  );
+  const body = (
+    <>
+      {detail && t ? <BoardPrs t={t} /> : null}
+      {detail ? <OpenConvo key={id} detail={detail} /> : o?.gone ? <p className="wb-note muted">Thread not found.</p> : <Loading />}
+    </>
+  );
+  if (sheet)
+    return (
+      <Sheet label={label} onClose={close} head={head} thread>
+        <section className="tsheet-in" ref={box} data-board-open={id} style={hue}>
+          {body}
+        </section>
+      </Sheet>
+    );
   return createPortal(
     <div className="bmodal-scrim" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <section className="bmodal" role="dialog" aria-modal="true" aria-label={t?.title || "Thread"} tabIndex={-1} ref={box} data-board-open={id} style={t ? hueVars(t.agent) : undefined}>
-        <header className="bmodal-h">
-          <div className="bmodal-t">
-            <h2 title={t?.title || undefined}>{t ? <Hl text={t.title || t.label || "Untitled thread"} /> : null}</h2>
-            {t ? (
-              <div className="bmodal-sub">
-                <Who t={t} />
-                {where && <span className="where">{where}</span>}
-                <StatusChip thread={t} />
-                <span className="post-meta bmodal-on">
-                  <PutChips thread={t} />
-                </span>
-              </div>
-            ) : null}
-          </div>
-          {t && archivable(t) ? (
-            <button
-              className="icon-btn"
-              type="button"
-              title={t.archived ? "Unarchive" : "Archive"}
-              aria-label={t.archived ? "Unarchive" : "Archive"}
-              onClick={async () => {
-                if ((await archiveThread(t.id, !t.archived, true)) && !t.archived) close();
-              }}
-            >
-              <Icon name="archive" />
-            </button>
-          ) : null}
-          <a className="icon-btn" href={threadPageHref(id)} title="Open page" aria-label="Open page">
-            <Icon name="maximize" />
-          </a>
-          <button className="icon-btn" type="button" title="Close" aria-label="Close" onClick={close}>
-            <Icon name="x" />
-          </button>
-        </header>
-        {t ? <BoardPrs t={t} /> : null}
-        {detail ? <OpenConvo key={id} detail={detail} /> : o?.gone ? <p className="wb-note muted">Thread not found.</p> : <Loading />}
+      <section className="bmodal" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={box} data-board-open={id} style={hue}>
+        {head}
+        {body}
       </section>
     </div>,
     document.body,
