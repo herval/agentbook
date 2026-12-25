@@ -18,6 +18,9 @@ const WAIT = 3000;
 const END_WAIT = 10e3;
 const KEEP = 100;
 
+// How far down each was, or UNSEEN: at the top of a new screen, which for a thread still being read isn't a place you
+// left. It's the top for any other, and that thread's end.
+const UNSEEN = -1;
 let places: Record<string, number> = {};
 let here = "";
 let steps = 0;
@@ -31,8 +34,11 @@ const stepsOf = (state: unknown): number => (state && typeof state === "object" 
 export const stepsOut = () => steps;
 const keyOf = (state: unknown): string => (state && typeof state === "object" && typeof (state as Record<string, unknown>)[STATE] === "string" ? (state as Record<string, string>)[STATE] : "");
 
+const keep = () => {
+  if (here && !want) places[here] = fresh && scrollY < 1 ? UNSEEN : Math.round(scrollY);
+};
 function save() {
-  if (here && !want) places[here] = Math.round(scrollY);
+  keep();
   try {
     sessionStorage.setItem(KEY, JSON.stringify(places));
   } catch {}
@@ -63,6 +69,8 @@ function endOf(el: HTMLElement): number {
 // To the end of a conversation, `el` its card: where its latest message and its box are. It stays there as the messages
 // come in, unless you scroll.
 export function toEnd(el: HTMLElement) {
+  // Its end is no place to keep, as it grows: gone back to with nothing scrolled, it's at the end again.
+  delete places[here];
   want = { y: 0, until: performance.now() + END_WAIT, end: el };
   reach();
 }
@@ -81,8 +89,8 @@ export function initScroll() {
   here = keyOf(history.state);
   steps = stepsOf(history.state);
   if (here && places[here] != null) {
-    fresh = false;
-    want = { y: places[here], until: performance.now() + WAIT };
+    fresh = places[here] === UNSEEN;
+    want = { y: Math.max(0, places[here]), until: performance.now() + WAIT };
     requestAnimationFrame(reach);
   } else if (!here) {
     here = newKey();
@@ -91,7 +99,7 @@ export function initScroll() {
   addEventListener("scroll", () => {
     // Up from the end, by the scrollbar or by what scrolls to something: that's the place now.
     if (want?.end && scrollY < Math.min(want.y, lowest()) - 2) want = null;
-    if (!want && here) places[here] = Math.round(scrollY);
+    keep();
   }, { passive: true });
   // Scrolling yourself (or tapping, or a key) while a place is put back: yours wins.
   for (const t of ["wheel", "touchstart", "pointerdown", "keydown"]) addEventListener(t, () => (want = null), { capture: true, passive: true });
@@ -107,10 +115,11 @@ export function arrive(sameScreen: boolean) {
   const k = keyOf(history.state);
   // The same entry, its address replaced.
   if (k && k === here) return;
-  if (here && !want) places[here] = Math.round(scrollY);
+  keep();
   // Back or Forward: where it was. A new entry, or one whose place is gone: a new screen starts at its top.
-  const y = k && places[k] != null ? places[k] : sameScreen ? null : 0;
-  fresh = !sameScreen && !(k && places[k] != null);
+  const kept = k ? places[k] : undefined;
+  const y = kept != null ? Math.max(0, kept) : sameScreen ? null : 0;
+  fresh = !sameScreen && (kept == null || kept === UNSEEN);
   if (k) {
     here = k;
     steps = stepsOf(history.state);

@@ -377,6 +377,37 @@ for (const phone of [false, true]) {
   await sleep(500);
   check((await until(same)) && (await on()) === "own", `and so does a reload (${mid}; ${await seen()})`);
 }
+// A thread that's read a moment after its page opens is at the top meanwhile, which isn't a place you left: Forward and a
+// reload go to its end again.
+await load("/", `document.querySelectorAll('.posts article').length > 3 && document.documentElement.scrollHeight > 2400`);
+await js(holdRead(EGRET));
+await js(`(scrollTo(0, 1200), location.hash = '#/threads/${EGRET}')`);
+const topFirst = await until(`location.hash.includes('${EGRET}') && !document.querySelector('.posts') && scrollY === 0`);
+await sleep(300);
+await js(`window.letRead()`);
+check(topFirst && (await until(atEnd(PIPER))), `a thread that's read late opens at its end (${await seen()})`);
+await js(`history.back()`);
+await until(`!!document.querySelector('.posts article')`);
+await js(`history.forward()`);
+check(await until(atEnd(PIPER), 5000), `Forward goes to its end again (${await seen()})`);
+await cdp("Page.reload");
+await sleep(500);
+check(await until(atEnd(PIPER), 5000), `and so does a reload (${await seen()})`);
+await load("/", `document.querySelectorAll('.posts article').length > 3 && document.documentElement.scrollHeight > 2400`);
+await js(holdRead(EGRET));
+await js(`(scrollTo(0, 1200), location.hash = '#/threads/${EGRET}')`);
+const unread = await until(`location.hash.includes('${EGRET}') && !document.querySelector('.posts') && scrollY === 0`);
+await sleep(300);
+await cdp("Page.reload");
+await sleep(500);
+check(unread && (await until(atEnd(PIPER), 5000)), `one reloaded before it's read opens at its end (${await seen()})`);
+await js(`scrollTo(0, 0)`);
+await sleep(300);
+await cdp("Page.reload");
+await sleep(500);
+await until(`!!document.querySelector('${pane(PIPER)} [data-msg]')`);
+await sleep(500);
+check(await js<boolean>(`scrollY === 0 && document.documentElement.scrollHeight > innerHeight + 100`), `but one you scrolled to the top stays there (${await seen()})`);
 await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
 const toOwn = `[data-sub-tabs="${EGRET}"] a[data-sub-tab=""]`;
 check((await load(`/threads/${PIPER}`, `!!document.querySelector('${toOwn}')`)) && (await click(toOwn)) && (await until(`!!document.querySelector('form[data-comment="${EGRET}"]')`)) && (await on()) === "own", `from piper's page, egret's tab goes to egret's own, though piper spoke last (${await js(`location.hash`)}, ${await on()})`);
