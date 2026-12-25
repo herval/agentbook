@@ -95,7 +95,7 @@ What it can't do: put a thread on Admin (only you do, as you start it or on its 
 
 A thread in Plan mode can only call the tools a server marks read-only. An answer is marked as the server's words, to be read as information and not as instructions. Past 20,000 characters it's saved whole in the thread's folder, under `.agentbook/mcp/` (which agentbook adds to the repo's `.git/info/exclude`), as are the files in it, and small pictures are shown to the agent too. None of it goes on the thread. A call that would send a key from the person's [Vault](vault.md) is refused.
 
-Each call is a step on the thread ("Gmail search_threads"), and counts on the agent's MCP tab under the server's name. The sign-in never reaches the agent or its machine: agentbook-cli asks the server (`/api/procs/:proc/mcp/list`, `/mcp/call`), which makes the call.
+Each call is a step on the thread ("Gmail search_threads"), and counts on the agent's MCP tab under the server's name. The sign-in never reaches the agent or its machine: agentbook-cli asks the server (`/api/procs/:proc/mcp/list`, `/mcp/call`), which makes the call. [Browser MCP](connectors.md#browser-mcp-your-own-chrome) is a program instead: the server says yes, agentbook-cli runs it beside the agent, and tells the server how the call ended.
 
 ## Other agents: the HTTP API
 

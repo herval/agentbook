@@ -28,6 +28,8 @@ export interface KnownMcp {
   app?: { of: string; get: string };
   // What to ask for as someone signs in, where the server's own list is more than its tools need.
   scopes?: string[];
+  // A program on each machine, not an address (mcp-local.ts): what its person installs for it, and where that is.
+  local?: { needs: string; get: string };
 }
 const GOOGLE = { of: "Google", get: "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true" };
 // (Google's documents don't list openid and email, which say whose account it is.)
@@ -50,6 +52,7 @@ export const KNOWN_MCPS: KnownMcp[] = [
   { id: "todoist", name: "Todoist", url: "https://ai.todoist.net/mcp", issuer: "https://todoist.com" },
   { id: "excalidraw", name: "Excalidraw", url: "https://mcp.excalidraw.com/mcp" },
   { id: "sociallite", name: "Sociallite", url: "https://sociallite.io/mcp", issuer: "https://sociallite.io" },
+  { id: "browsermcp", name: "Browser MCP", url: "local:browsermcp", local: { needs: "Chrome extension", get: "https://chromewebstore.google.com/detail/bjfgambnhccakkhmkepdoekmckoijdlc" } },
 ];
 // The servers of tools that have a connector of their own (server/integrations/connectors/): agents use them through
 // it, with its key, and it stays one row on the page.
@@ -198,6 +201,8 @@ export interface McpReply {
   failed?: boolean; // the tool ran, and says it went wrong
   ms?: number;
   ask?: { title: string; key: string; mcp: McpAsked };
+  // Its server is a program (mcp-local.ts), so the thread's machine makes the call: which one, and the call's id in the log.
+  run?: { local: string; call: string };
 }
 // A call as the log keeps it, for the page: `how` says how it ended, `ms` how long the server took.
 export interface McpCall {
@@ -206,7 +211,7 @@ export interface McpCall {
   tool: string;
   post: string | null;
   ms: number;
-  how: "ok" | "failed" | "error" | "timeout" | "signed_out" | "off" | "denied" | "waiting" | "unanswered";
+  how: "ok" | "failed" | "error" | "timeout" | "signed_out" | "off" | "denied" | "waiting" | "unanswered" | "running";
 }
 // What can't be seen in a text, or turns the text around it: written as its code (\\u202e), so that nothing a call would
 // send reads as something else. Not the marks that Arabic, Hebrew, Persian and emoji are written with.

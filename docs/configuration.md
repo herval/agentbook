@@ -68,6 +68,7 @@ agentbook-cli, on each machine:
 | `AGENTBOOK_GROK_BIN` | `grok`, then `~/.grok/bin/grok` | The Grok CLI command |
 | `GROK_HOME` | `~/.grok` | Where grok keeps its sign-in and its sessions' logs |
 | `DSH_HOME` | `~/.dsh` | Where dsh keeps its sessions' logs |
+| `AGENTBOOK_BROWSERMCP_MCP` | agentbook installs it | A file for Node to run as [Browser MCP](connectors.md#browser-mcp-your-own-chrome) in place of the package: a build of your own |
 | `AGENTBOOK_TERMINAL` | on | `0`: never open Terminal windows; copy the command instead |
 | `AGENTBOOK_NOTIFY` | on | `0`: no notification when a command waits for an OK here |
 | `AGENTBOOK_ALLOW_HTTP` | off | `1`: send this machine's token to a server elsewhere over plain HTTP too |

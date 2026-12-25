@@ -11,6 +11,7 @@ import type { Device } from "../relay.ts";
 import type { McpAsker } from "../integrations/mcp.ts";
 import type { McpServerListed } from "../../plugin/shared/mcp-servers.ts";
 import { mcpNamed, mcpSlug } from "../../plugin/shared/mcp-servers.ts";
+import { LOCAL_ENDS } from "../../plugin/shared/mcp-local.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { hubMachine, machineOfDevice } from "../core/machines.ts";
 import { isSpokePage } from "../core/commands.ts";
@@ -54,10 +55,18 @@ export async function mcpCall(D: Device, o: User, me: Asker, b: Body): Promise<R
   const server = str(b.server, 200);
   if (asksHub() && !mcpNamed(connectors.mcps(o.id), server)) return hub("mcp/call", { ...b }, 150e3).catch(failed);
   try {
-    return { ...(await mcp.call(o.id, asker(D, o, me, b), { server, tool: str(b.tool, 200), args: b.args && typeof b.args === "object" && !Array.isArray(b.args) ? (b.args as Body) : {}, approved: b.approved ? str(b.approved, 100) : null, asked: b.asked ? str(b.asked, 100) : null })) };
+    return { ...(await mcp.call(o.id, asker(D, o, me, b), { server, tool: str(b.tool, 200), args: b.args && typeof b.args === "object" && !Array.isArray(b.args) ? (b.args as Body) : {}, approved: b.approved ? str(b.approved, 100) : null, asked: b.asked ? str(b.asked, 100) : null, runs: Array.isArray(b.runs) ? b.runs.map((r) => str(r, 40)) : null })) };
   } catch (e) {
     return failed(e);
   }
+}
+// How a call that machine made itself ended (a program's: plugin/shared/mcp-local.ts): one from here, or from the hub.
+export async function mcpRan(D: Device, o: User, me: Asker, b: Body): Promise<Reply> {
+  const end = LOCAL_ENDS.find((x) => x === b.end);
+  if (!end) return { error: "How did it end?", status: 400 };
+  const ms = Math.min(Math.max(Math.round(Number(b.ms)) || 0, 0), 3600e3);
+  if (mcp.ran(o.id, me, { call: str(b.call, 100), end, ms, asked: b.asked ? str(b.asked, 100) : null })) return { ok: true };
+  return asksHub() ? hub("mcp/ran", { ...b }, 10e3).catch(failed) : { error: "No such call.", status: 404 };
 }
 // The servers a thread may use, by name, for what its agent is told as it starts. A hub that doesn't say soon isn't waited for.
 export async function mcpNames(D: Device, o: User, me: Asker, b: Body): Promise<{ name: string; server: string | null }[]> {

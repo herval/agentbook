@@ -59,7 +59,7 @@ import { groupAddFor, groupNamed, threadArchiveFor } from "./agent-threads.ts";
 import { browserFor } from "./browser.ts";
 import { aLine, putIn, shipFacts, taskLink, taskOpen, taskPostsOf } from "./task-ship.ts";
 import { meshChanged } from "../../plugin/shared/storage/peers.ts";
-import { mcpCall, mcpList, mcpNames } from "./mcp-calls.ts";
+import { mcpCall, mcpList, mcpNames, mcpRan } from "./mcp-calls.ts";
 import { postPut, postRead } from "./feed-posts.ts";
 import { pollPut, pollVote } from "./polls.ts";
 
@@ -325,7 +325,7 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
 // (sources, git, and dashboards/write, which runs the panels it writes), nor a ping or an answer to another machine's thread.
 // An MCP server only when its owner ticked the machine there (mcp-calls.ts).
-const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote", "mcp/list", "mcp/call", "mcp/names"]);
+const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote", "mcp/list", "mcp/call", "mcp/ran", "mcp/names"]);
 // The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
 // a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
 const ASK_IDS = ["page", "artifact", "note", "parent", "gid", "thread", "routine", "post", "launch", "agent", "file", "dashboard"];
@@ -563,6 +563,8 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return mcpList(D, o, me, b);
     case "mcp/call":
       return mcpCall(D, o, me, b);
+    case "mcp/ran":
+      return mcpRan(D, o, me, b);
     case "mcp/names":
       return { names: await mcpNames(D, o, me, b) };
     case "apis/job": {

@@ -7,7 +7,8 @@
 // mcp_calls: each call an agent made, kept 30 days, seen only by the connector's owner: when, the tool, the thread and
 // its agent, how long it took and how it ended ("ok"; "failed", when the tool said it went wrong; "error", "timeout" or
 // "signed_out"; "off" or "asked", when it wasn't made; "used", one that asked and was said yes to, once that call is
-// made, which has a row of its own). Never what was sent, nor what came back.
+// made, which has a row of its own; "sent", one its thread's machine is making, until that says how it ended). Never what
+// was sent, nor what came back.
 
 import { transaction } from "../../plugin/shared/storage/sqlite.ts";
 import type { DatabaseSync } from "../../plugin/shared/storage/sqlite.ts";
@@ -24,7 +25,7 @@ export type McpToolRow = {
   ord: number;
   gone: number;
 };
-export type McpOutcome = "ok" | "failed" | "error" | "timeout" | "signed_out" | "off" | "asked" | "used";
+export type McpOutcome = "ok" | "failed" | "error" | "timeout" | "signed_out" | "off" | "asked" | "used" | "sent";
 export type McpCallRow = {
   id: string;
   owner: string;
@@ -74,13 +75,19 @@ export class McpTables {
   use(r: Omit<McpCallRow, "ms" | "outcome">): boolean {
     return this.#db.prepare("insert into mcp_calls (id, owner, connector, at, tool, post, agent, ms, outcome) values (?, ?, ?, ?, ?, ?, ?, 0, 'used') on conflict (id) do update set outcome = 'used' where outcome = 'asked'").run(r.id, r.owner, r.connector, r.at, r.tool, r.post, r.agent).changes > 0;
   }
-  // The same, not used after all: its server never ran it.
-  unuse(id: string): void {
-    this.#db.prepare("update mcp_calls set outcome = 'asked' where id = ? and outcome = 'used'").run(id);
+  // The same, not used after all: its server never ran it. `of`: only when it was for this one's tool, from its thread.
+  unuse(id: string, of?: Pick<McpCallRow, "connector" | "tool" | "post">): void {
+    if (of) this.#db.prepare("update mcp_calls set outcome = 'asked' where id = ? and outcome = 'used' and connector = ? and tool = ? and post is ?").run(id, of.connector, of.tool, of.post);
+    else this.#db.prepare("update mcp_calls set outcome = 'asked' where id = ? and outcome = 'used'").run(id);
+  }
+  // A call its thread's machine made, over: its row, or null when none of that thread's was under way with that id.
+  ended(r: Pick<McpCallRow, "id" | "owner" | "post" | "outcome" | "ms">): McpCallRow | null {
+    const row = this.#db.prepare("update mcp_calls set outcome = ?, ms = ? where id = ? and owner = ? and post is ? and outcome = 'sent' returning *").get(r.outcome, r.ms, r.id, r.owner, r.post) as McpCallRow | undefined;
+    return row ? { ...row } : null;
   }
   // A connector's calls that reached its server since a time.
   made(connector: string, since: string): number {
-    return (this.#db.prepare("select count(*) n from mcp_calls where connector = ? and at >= ? and outcome in ('ok', 'failed', 'error', 'timeout')").get(connector, since) as { n: number }).n;
+    return (this.#db.prepare("select count(*) n from mcp_calls where connector = ? and at >= ? and outcome in ('ok', 'failed', 'error', 'timeout', 'sent')").get(connector, since) as { n: number }).n;
   }
   // Its last calls, newest first.
   calls(owner: string, connector: string, limit: number): McpCallRow[] {

@@ -95,6 +95,9 @@ async function begin(req: Req, b: Record<string, unknown>): Promise<Record<strin
   if (b.id && was?.kind !== "mcp") throw wrong(404, "No such connector.");
   const picked = b.server ? knownMcp(str(b.server, 40)) : null;
   if (b.server && !picked) throw wrong(404, `No connector named ${str(b.server, 40)}.`);
+  // A program on each machine: there's no address to look at, and nobody to sign in to.
+  const local = picked?.local ? picked : was && knownMcp(was.conf.server)?.local ? knownMcp(was.conf.server) : null;
+  if (local) return { connector: view(keep({ uid, by: req.user.username, id: was?.id || null, url: local.url, known: local }, null, signinBy("none"), { api_key: null }).conn) };
   const address = was ? new URL(was.conf.url) : addressOf(picked ? placeOf(picked) : str(b.url, 2000));
   const at = await (async () => {
     // Linear and GitHub have connectors of their own, which their agents' tools come with.

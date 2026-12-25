@@ -16,7 +16,7 @@ A connector set up on one of your hubs goes to the others, with its keys, and ne
 
 ## MCP servers: Gmail, Notion, Slack, and any other
 
-Connect an MCP server once, on Connectors, and every agent of yours can use it, on each of your hubs and whatever it runs on, through `ab_mcp` ([docs/agent-tools.md](agent-tools.md#agents-use-your-mcp-servers-ab_mcp)). Under **Add connector**, pick one agentbook knows (Gmail, Google Calendar, Google Drive, Notion, Slack, Sentry, Stripe, Atlassian, Vercel, Cloudflare, Supabase, PostHog, Todoist, Excalidraw, Sociallite), or paste any server's address: a remote one that speaks MCP over https. Connecting the same one again with another account adds "Gmail 2", and **Edit** renames either.
+Connect an MCP server once, on Connectors, and every agent of yours can use it, on each of your hubs and whatever it runs on, through `ab_mcp` ([docs/agent-tools.md](agent-tools.md#agents-use-your-mcp-servers-ab_mcp)). Under **Add connector**, pick one agentbook knows (Gmail, Google Calendar, Google Drive, Notion, Slack, Sentry, Stripe, Atlassian, Vercel, Cloudflare, Supabase, PostHog, Todoist, Excalidraw, Sociallite, [Browser MCP](#browser-mcp-your-own-chrome)), or paste any server's address: a remote one that speaks MCP over https. Connecting the same one again with another account adds "Gmail 2", and **Edit** renames either.
 
 **Signing in** happens on the company's own page, and you come back to Connectors by way of the sign-in relay your machine logged in with, so it works from any address. agentbook for Mac opens the company's page in your browser, and that's where you come back to, so be signed in to agentbook there. What it takes depends on the company:
 
@@ -36,6 +36,20 @@ Connect an MCP server once, on Connectors, and every agent of yours can use it, 
 A sign-in is renewed as it runs out, by one hub: the others ask that one, since most companies cancel a sign-in whose refresh token is used twice. When the company ends it, the row says **Signed out**, with **Sign in**, and agents asking for it hear that. When a tool needs more access than you gave, the panel says **Needs more access**, and signing in again asks for it. agentbook connects only to public addresses, over https; `AGENTBOOK_MCP_HOSTS` names any on your own network it may reach anyway ([configuration](configuration.md)).
 
 How it's built: `server/integrations/mcp.ts` (which tools, and each call), `mcp-signin.ts` (signing in), `mcp-fetch.ts` (which addresses), `plugin/shared/mcp-client.ts` (the client, for both versions of MCP) and `plugin/shared/mcp-servers.ts` (the servers it knows).
+
+### Browser MCP: your own Chrome
+
+[Browser MCP](https://browsermcp.io) lets agents work in the Chrome you use, signed in where you are, in tabs of their own. It's a program on each machine rather than an address, so there's nothing to sign in to:
+
+1. **Add connector**, **Browser MCP**.
+2. Install its Chrome extension, linked from its panel, in the Chrome of each machine whose agents should use it. (Edge and Brave work too.)
+3. Ask an agent to open a page with it. The first call on a machine takes about 20 seconds more, while agentbook-cli installs the program there with npm, which comes with Node.js. The agent then gives you a six-digit code: check that the extension's popup shows the same one, and press **Allow** there.
+
+An agent uses the Chrome of the machine its thread is on, never another's: a thread on your Mac mini can't reach your laptop's. A spoke's agents get it once their machine is ticked under **Machines**, and use the spoke's own Chrome. An agent in a cloud sandbox can't use it.
+
+It has one tool, which reads pages and acts on them alike, so it has one switch. At **Ask first**, where it starts, each call goes on Needs you with every command in it. **On**, or **Always allow** on a question, lets every agent of yours work in your signed-in Chrome without asking. Think before that one: a page an agent reads can try to talk it into something, and Browser MCP can also read any file you can (to upload it) and write over any you can (saving a screenshot or a download).
+
+agentbook-cli runs one version of `@browsermcp/mcp`, named in its code (`plugin/shared/mcp-local.ts`), and none of its packages' install scripts. A server or a page can name the program, never a command. Each thread has a session of its own, which ends after 10 minutes without a call. The rules, the log and the daily limit are the same as for any other server; `plugin/cli/mcp-local.ts` runs it.
 
 ## API connectors: OpenAI, Gemini, Jev
 

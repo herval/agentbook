@@ -4,7 +4,8 @@
 // server signed in to on alpha is on beta too, with its sign-in, and beta's agents use it from there. One hub renews a
 // sign-in that ran out: the other asks that one, so a refresh token is never used twice (its server would cancel the whole
 // sign-in). What's switched on one hub is on the other, and each page's log has both hubs' calls. Gamma keeps no
-// sign-in: its agents have the server once it's ticked, through a hub, and Ask first is answered on any page. One its
+// sign-in: its agents have the server once it's ticked, through a hub, and Ask first is answered on any page. One that's a
+// program (Browser MCP) runs on the machine whose agent calls it, gamma too. One its
 // server signed out is signed out on both, and one removed is gone from both. A hub that's off holds nothing up.
 // Run: node test/mcp-hubs.ts
 
@@ -43,8 +44,9 @@ for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "
 const home = (n: Name) => path.join(BASE, n);
 const envOf = (n: Name): NodeJS.ProcessEnv => {
   fs.mkdirSync(path.join(home(n), "cli"), { recursive: true });
+  fs.mkdirSync(path.join(home(n), "browser"), { recursive: true });
   fs.writeFileSync(path.join(home(n), "cli", "gate.json"), JSON.stringify({ folders: [BASE], starts_per_hour: 1000 }));
-  return { ...common, AGENTBOOK_PORT: String(PORTS[n]), AGENTBOOK_HOME: home(n), AGENTBOOK_MACHINE: n, AGENTBOOK_CLONE_DIR: path.join(home(n), "clones"), AGENTBOOK_URL: `http://localhost:${PORTS[n]}` };
+  return { ...common, AGENTBOOK_PORT: String(PORTS[n]), AGENTBOOK_HOME: home(n), AGENTBOOK_MACHINE: n, AGENTBOOK_CLONE_DIR: path.join(home(n), "clones"), AGENTBOOK_URL: `http://localhost:${PORTS[n]}`, AGENTBOOK_BROWSERMCP_MCP: path.join(ROOT, "..", "test", "fake-mcp-program.ts"), BROWSER_MCP_HOME: path.join(home(n), "browser") };
 };
 const env = { alpha: envOf("alpha"), beta: envOf("beta"), gamma: envOf("gamma") };
 const idOf = (n: Name): string => (JSON.parse(fs.readFileSync(path.join(home(n), "machine.json"), "utf8")) as MachineLogin).machine;
@@ -182,6 +184,22 @@ try {
   check(allowed.status === 200, "a hub's page answers for it, signed with oscar's passkey when gamma asks for that", allowed);
   const sent = await until(async () => ((r) => (/isn't answered yet/.test(r.text) ? null : r))(await mcp("gamma", { action: "call", server: "mailroom", tool: "send_message", args: { to: "kim@acme.com" }, approved: qid })));
   check(!sent?.error && sent.text.includes("send_message did it for maria@acme.com"), "and gamma's agent makes the call", sent?.text);
+
+  // ---------- a program, on each machine its own ----------
+  const lid = (await post("alpha", "/api/connect", { server: "browsermcp" })).connector.id;
+  await post("alpha", `/api/connect/${lid}`, { tool: "browser", to: "on" });
+  const browse = (n: Name) => mcp(n, { action: "call", server: "browser mcp", tool: "browser", args: { commands: `on ${n}` } });
+  const ranOn = (n: Name) => (fs.existsSync(path.join(home(n), "browser", "seen.jsonl")) ? fs.readFileSync(path.join(home(n), "browser", "seen.jsonl"), "utf8") : "").split("\n").filter((l) => l.includes('"call"')).map((l) => JSON.parse(l).call).join();
+  await until(async () => (await panel("beta", lid))?.tools?.[0]?.switch === "on");
+  const inBeta = await browse("beta");
+  check(!inBeta.error && ranOn("beta") === "on beta" && !ranOn("alpha"), "Browser MCP, added on alpha, runs on beta for beta's agents", inBeta.text);
+  check((await browse("gamma")).error && !ranOn("gamma"), "not on gamma until it's ticked");
+  await post("alpha", `/api/connect/${lid}`, { machine: g.id, on: true });
+  const inGamma = await until(async () => ((r) => (r.error ? null : r))(await browse("gamma")));
+  check(!!inGamma && ranOn("gamma") === "on gamma" && !ranOn("alpha"), "then on gamma itself, not on the hub it asks", inGamma?.text);
+  const both = await until(async () => ((l) => (l.length >= 2 && l.every((x: Json) => x.how === "ok") ? l : null))(((await get("alpha", `/api/connect/${lid}/log`)).calls || []).filter((x: Json) => x.how !== "off")));
+  check(both?.length === 2, "and alpha's log has how both ended", (await get("alpha", `/api/connect/${lid}/log`)).calls);
+  await post("alpha", `/api/connectors/${lid}/delete`, {});
 
   // ---------- signed out, and removed ----------
   mail.signOut();

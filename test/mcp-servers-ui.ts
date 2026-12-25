@@ -129,6 +129,20 @@ try {
   await tab.js(press(DLG, "Close"));
   check(await sees(tab, `!${DLG} && /Excalidraw 2 tools on/.test(${words(mine("Excalidraw"))})`), "and it's on the list, with how many tools are on", await tab.js(words(LIST)));
 
+  console.log("\n-- one that's a program");
+  await tab.js(press(LIST, "Add connector"));
+  await sees(tab, `!!${button(DLG, "Connect Browser MCP")}`);
+  await tab.js(press(DLG, "Connect Browser MCP"));
+  check(await sees(tab, `${TITLE} === 'Browser MCP' && ${TOAST} === 'Browser MCP connected.' && /^https:\\/\\/chromewebstore\\.google\\.com\\//.test(${fact("Chrome extension")}?.querySelector('a')?.href)`), "Browser MCP is connected at once, and its panel links to the extension it needs", await tab.js(`${TITLE} + ' / ' + ${TOAST} + ' / ' + ${words(DLG)}`));
+  check(await sees(tab, `${fact("Browser")}?.querySelector('.is-on').textContent === 'Ask first' && !${fact("Reads")} && !${fact("Changes")} && !${fact("Tools")}`), "with one switch, for its one tool, at Ask first", await tab.js(words(DLG)));
+  await shot(tab, "program");
+  await tab.js(`[...${fact("Browser")}.querySelectorAll('button')].find((b) => b.textContent === 'Off').click()`);
+  check((await until(async () => (await server("Browser MCP"))?.tools[0].switch === "off")) && (await sees(tab, `${fact("Browser")}.querySelector('.is-on').textContent === 'Off'`)), "which turns it Off");
+  await tab.js(press(DLG, "Remove"));
+  await sees(tab, `/^Remove Browser MCP/.test(${TITLE})`);
+  await tab.js(press(DLG, "Remove"));
+  check(await sees(tab, `!${DLG} && !${mine("Browser MCP")}`), "and it's removed like any other", await tab.js(words(LIST)));
+
   console.log("\n-- one with a sign-in page");
   await tab.js(press(LIST, "Add connector"));
   check(await sees(tab, `${TITLE} === 'Add connector' && !!${DLG}.querySelector('input[name=q]') && document.activeElement?.name === 'q'`), "Add opens the same list in a modal, with the cursor in the box");

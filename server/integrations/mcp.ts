@@ -12,12 +12,18 @@
 //
 // A call's arguments and its answer pass through and aren't kept: the log says when, which thread, which tool, how long
 // and how it ended.
+//
+// One that's a program (Browser MCP: plugin/shared/mcp-local.ts) isn't asked from here, as this server starts none. The
+// rules are the same, and then the call goes back to the thread's machine to be made there, which says how it ended.
 
 import crypto from "node:crypto";
+import { answerPieces } from "../../plugin/shared/mcp-answer.ts";
 import { mcpClient } from "../../plugin/shared/mcp-client.ts";
 import type { McpAnswer, McpClient, McpError } from "../../plugin/shared/mcp-client.ts";
+import { LOCAL_LOST_MS, localMcp } from "../../plugin/shared/mcp-local.ts";
+import type { LocalEnd } from "../../plugin/shared/mcp-local.ts";
 import { isApart, mcpNamed, mcpSlug, onMachine, setMachine, setTool, toolSwitch } from "../../plugin/shared/mcp-servers.ts";
-import type { McpCall, McpFileOut, McpMark, McpReply, McpServerListed, McpSwitch, McpToolListed } from "../../plugin/shared/mcp-servers.ts";
+import type { McpCall, McpMark, McpReply, McpServerListed, McpSwitch, McpToolListed } from "../../plugin/shared/mcp-servers.ts";
 import { canonical } from "../../plugin/shared/signed.ts";
 import type { Storage } from "../../plugin/shared/storage.ts";
 import { uuidv7 } from "../../plugin/shared/ids.ts";
@@ -45,6 +51,9 @@ export interface McpCallReq {
   // carries of the call it was asked for.
   approved?: string | null;
   asked?: string | null;
+  // The programs the thread's machine runs for it, by id: none for an agent that isn't on it, null from an agentbook-cli
+  // that runs none.
+  runs?: string[] | null;
 }
 export interface McpHost {
   connectors: ReturnType<typeof createConnectors>;
@@ -71,8 +80,6 @@ const FRESH_MS = 10 * 60e3; // a list this old is asked for again before a call
 const SEEN_MS = 60e3; // and one this old when its person looks at it
 const AGAIN_MS = 5e3; // but not twice in this long
 const CHANGED_MS = 7 * 86400e3;
-const FILES_MAX = 20 * 1048576; // of an answer's pictures and files, in all
-const TEXT_MOST = 4 * 1048576; // characters of an answer, in all
 const ASKED_MAX = 6000; // characters of a call's arguments a question shows
 const FULL_MAX = 8; // tools a search shows whole
 const err = (status: number, message: string, more: Record<string, unknown> = {}) => Object.assign(new Error(message), { status, ...more });
@@ -125,9 +132,6 @@ const firstSentence = (s: string) => {
   const one = end > 0 ? line.slice(0, end + 1) : line;
   return one.length > 160 ? `${one.slice(0, 159)}…` : one;
 };
-const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/svg+xml": "svg", "audio/mpeg": "mp3", "audio/wav": "wav", "text/plain": "txt", "text/markdown": "md", "text/csv": "csv", "text/html": "html", "application/json": "json", "application/pdf": "pdf", "application/octet-stream": "bin" };
-const extOf = (type: string) => EXT[type] || type.split("/")[1]?.replace(/^x-|\+.*$/g, "").replace(/[^\w]/g, "").slice(0, 8) || "bin";
-
 export function createMcp({ connectors, storage, workspace, answered, log }: McpHost) {
   const tables = storage.use(McpTables);
   const clients = new Map<string, { url: string; client: McpClient; key: string | null }>();
@@ -191,7 +195,8 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
   // A server's tools, asked for: what each was first seen as stays.
   async function listed(uid: string, c: McpConn): Promise<void> {
     try {
-      const [list, talk] = await asked(uid, c, async (client) => [await client.tools(), await client.hello()] as const);
+      const local = localMcp(c.server);
+      const [list, talk] = local ? [local.tools, { title: local.name }] : await asked(uid, c, async (client) => [await client.tools(), await client.hello()] as const);
       const at = new Date().toISOString();
       const was = new Map(tables.tools(c.id).map((r) => [r.name, r]));
       const names = new Set(list.map((t) => t.name));
@@ -330,6 +335,8 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
     }
     if (who.plan && !isRead(t)) throw err(403, `This thread is in Plan mode, where it only reads, and ${t.name} isn't one of ${c.name}'s read-only tools.`);
     const made = tables.made(c.id, today());
+    const local = localMcp(c.server);
+    if (local && !req.runs?.includes(local.id)) throw err(409, req.runs ? `${c.name} runs on the agent's own machine, and this thread's agent isn't on the machine agentbook has for it.` : `agentbook on this thread's machine is too old to run ${c.name}: its owner updates it there.`);
     if (made >= DAY_MAX) throw err(429, `${c.name} has had ${made.toLocaleString("en")} calls from here today, the most agentbook makes to a server in a day. There are more tomorrow.`);
     // The yes this call runs on, by its question's id for it: good for one call.
     let yes: string | null = null;
@@ -345,6 +352,7 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
       if (yes < uuidv7(Date.now() - KEEP_MS)) throw err(409, "That yes is over 30 days old. To make the call, call without approved: it asks again.");
       if (!tables.use({ id: yes, owner: uid, connector: c.id, at: new Date().toISOString(), tool: t.name, post: who.post, agent: who.agent })) throw err(409, "That yes was for one call, and it's been made. To make another, call without approved: it asks again.");
     }
+    if (local) return { server: c.name, tool: t.name, run: { local: local.id, call: note(t.name, "sent") } };
     let started = Date.now();
     let out: McpAnswer;
     try {
@@ -363,33 +371,15 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
     }
     const ms = Date.now() - started;
     note(t.name, out.isError ? "failed" : "ok", ms);
-    return { server: c.name, tool: t.name, ...pieces(t.name, out), ...(out.isError ? { failed: true } : {}), ms };
+    return { server: c.name, tool: t.name, ...answerPieces(t.name, out), ...(out.isError ? { failed: true } : {}), ms };
   }
-  // An answer's pieces: its words together, and its pictures, sounds and files, up to what an answer may carry.
-  function pieces(tool: string, out: McpAnswer): Pick<McpReply, "text" | "json" | "files" | "notes"> {
-    const said: string[] = [];
-    const files: McpFileOut[] = [];
-    const notes: string[] = [];
-    let bytes = 0;
-    const keep = (name: string, type: string, data: string) => {
-      bytes += (data.length * 3) / 4;
-      if (bytes > FILES_MAX) return void notes.push(`${name} is left out: with it, the answer is over ${FILES_MAX / 1048576} MB of files.`);
-      files.push({ name, type, data });
-    };
-    for (const p of out.content) {
-      const type = String(p.mimeType || p.resource?.mimeType || "application/octet-stream").slice(0, 100);
-      if (p.type === "text" && typeof p.text === "string") said.push(p.text);
-      else if ((p.type === "image" || p.type === "audio") && typeof p.data === "string") keep(`${tool}${files.length ? `-${files.length + 1}` : ""}.${extOf(type)}`, type, p.data);
-      else if (p.type === "resource_link" && p.uri) said.push(`${p.title || p.name || "Link"}: ${p.uri}${p.description ? ` (${p.description})` : ""}`);
-      else if (p.type === "resource" && typeof p.resource?.text === "string") said.push(`${p.resource.uri ? `${p.resource.uri}:\n` : ""}${p.resource.text}`);
-      else if (p.type === "resource" && typeof p.resource?.blob === "string") keep(String(p.resource.uri || "").split(/[?#]/)[0].split("/").pop().slice(0, 100) || `${tool}.${extOf(type)}`, type, p.resource.blob);
-    }
-    let text = said.join("\n\n");
-    if (text.length > TEXT_MOST) {
-      notes.push(`The answer is ${text.length.toLocaleString("en")} characters, and only the first ${TEXT_MOST.toLocaleString("en")} came.`);
-      text = text.slice(0, TEXT_MOST);
-    }
-    return { ...(text ? { text } : out.structured != null ? { json: out.structured } : {}), ...(files.length ? { files } : {}), ...(notes.length ? { notes } : {}) };
+
+  // How a call the thread's machine made ended, as that machine says: once, and only of a call handed to that thread. One
+  // the program never got leaves the yes it was made on (`asked`) good. False when there's no such call here.
+  function ran(uid: string, who: Pick<McpAsker, "post">, r: { call: string; end: LocalEnd; ms: number; asked: string | null }): boolean {
+    const row = tables.ended({ id: r.call, owner: uid, post: who.post, outcome: r.end === "unsent" ? "error" : r.end, ms: r.ms });
+    if (row && r.end === "unsent" && r.asked) tables.unuse(r.asked, row);
+    return !!row;
   }
 
   /* ---------- for the page ---------- */
@@ -398,6 +388,8 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
   // it was allowed for is its own row.
   function howOf(r: McpCallRow): McpCall["how"] | null {
     if (r.outcome === "used") return null;
+    // One handed to its thread's machine, which hasn't said how it ended: it's at it, or it never will.
+    if (r.outcome === "sent") return Date.now() - Date.parse(r.at) < LOCAL_LOST_MS ? "running" : "error";
     if (r.outcome !== "asked") return r.outcome;
     const a = r.post ? answered(r.post, r.id) : null;
     return a === "yes" ? null : a === "no" ? "denied" : a === "open" ? "waiting" : "unanswered";
@@ -429,6 +421,7 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
   return {
     list,
     call,
+    ran,
     // The servers a thread may use now, for what its agent is told as it starts: their names, and the ones agentbook knows
     // by their ids too.
     names: (uid: string, who: McpAsker): { name: string; server: string | null }[] => mine(uid, who).filter((c) => !c.why).map((c) => ({ name: c.name, server: c.server })),

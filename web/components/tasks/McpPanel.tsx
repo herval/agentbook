@@ -9,6 +9,7 @@ import { threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { McpSeen, McpToolSeen } from "../../lib/types.ts";
 import { SWITCHES } from "../../../plugin/shared/apis.ts";
+import { knownMcp } from "../../../plugin/shared/mcp-servers.ts";
 import type { McpCall, McpSwitch } from "../../../plugin/shared/mcp-servers.ts";
 import { ModalHead } from "../ModalForm.tsx";
 import type { ModalStep } from "../ModalForm.tsx";
@@ -78,11 +79,19 @@ function Rows({ id, s }: { id: string; s: McpSeen | undefined }) {
     const tools = s.tools.filter((t) => t.reads === (which === "reads"));
     return <SetRow wide name={name} note={tools.some((t) => t.apart) ? <Apart tools={tools} /> : null} end={<SwitchSeg value={s[which]} label={name} onChange={(to) => void setGroup(s.id, which, to)} />} />;
   };
+  // A program with one tool, which reads and changes alike (Browser MCP): that tool's switch, and no groups.
+  const only = knownMcp(s.server)?.local && s.tools.length === 1 ? s.tools[0] : null;
   return (
     <>
-      {group("reads", "Reads")}
-      {group("changes", "Changes")}
-      <SetRow name="Tools" end={s.listed ? s.tools.length : s.error || s.signed_out ? "" : "Loading…"} open={() => openPart("tools")} />
+      {only ? (
+        <SetRow wide name={only.title || only.name} end={<SwitchSeg value={only.switch} label={only.title || only.name} onChange={(to) => void setTool(s.id, only.name, to)} />} />
+      ) : (
+        <>
+          {group("reads", "Reads")}
+          {group("changes", "Changes")}
+          <SetRow name="Tools" end={s.listed ? s.tools.length : s.error || s.signed_out ? "" : "Loading…"} open={() => openPart("tools")} />
+        </>
+      )}
       {s.workspaces.length ? <SetRow name="Workspaces" end={mostOf(s.workspaces)} open={() => openPart("workspaces")} /> : null}
       <SetRow name="Machines" end={named(s.machines)} open={() => openPart("machines")} />
       <SetRow name="Log" end={today == null ? "" : today ? `${plural(today, "call")} today` : "No calls today"} open={() => openPart("log")} />
@@ -132,9 +141,20 @@ const hostOf = (url: string) => {
 export function McpPanel({ c }: { c: ConnSeen }) {
   const s = useMcp(c.id, useStamp(c.id));
   const account = s ? s.account : c.agents?.account;
+  const local = knownMcp(c.agents?.server)?.local;
   return (
     <ConnPanel c={c} cat="tools">
       {s ? <Wrong s={s} /> : null}
+      {local ? (
+        <SetRow
+          name={local.needs}
+          end={
+            <a href={local.get} target="_blank" rel="noopener">
+              Get
+            </a>
+          }
+        />
+      ) : null}
       {account ? <SetRow name="Account" end={account} /> : null}
       {s && !s.server ? <SetRow name="Address" end={hostOf(s.url)} /> : null}
       <Rows id={c.id} s={s} />
@@ -238,9 +258,9 @@ function Tools({ s }: { s: McpSeen }) {
 }
 
 // How each call ended, in a word or two: how long the server took, or why there's no answer.
-const HOW: Record<Exclude<McpCall["how"], "ok" | "timeout">, string> = { signed_out: "Signed out", off: "Off", denied: "Denied", waiting: "Needs you", unanswered: "Not answered", failed: "Failed", error: "Failed" };
+const HOW: Record<Exclude<McpCall["how"], "ok" | "timeout">, string> = { signed_out: "Signed out", off: "Off", denied: "Denied", waiting: "Needs you", unanswered: "Not answered", running: "Running", failed: "Failed", error: "Failed" };
 const took = (ms: number) => `${(Math.max(ms, 100) / 1000).toFixed(ms < 9950 ? 1 : 0)} s`;
-const FINE = new Set<McpCall["how"]>(["ok", "denied", "waiting", "unanswered"]);
+const FINE = new Set<McpCall["how"]>(["ok", "denied", "waiting", "unanswered", "running"]);
 export const howSays = (r: Pick<McpCall, "how" | "ms">): string => (r.how === "ok" ? took(r.ms) : r.how === "timeout" ? `No answer in ${Math.round(r.ms / 1000)} s` : HOW[r.how]);
 function Log({ id }: { id: string }) {
   const { log, error } = useMcpLog(id);

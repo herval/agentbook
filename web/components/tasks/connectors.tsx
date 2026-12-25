@@ -95,6 +95,12 @@ const BRAND_SVG: Record<string, ReactNode> = {
       </g>
     </svg>
   ),
+  // Browser MCP's own: a robot's face, in lines.
+  browsermcp: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M12 8.4V4.8H8.4M6.6 8.4h10.8a1.8 1.8 0 0 1 1.8 1.8v7.2a1.8 1.8 0 0 1-1.8 1.8H6.6a1.8 1.8 0 0 1-1.8-1.8v-7.2a1.8 1.8 0 0 1 1.8-1.8ZM3 13.8h1.8M19.2 13.8H21M14.7 12.9v1.8M9.3 12.9v1.8" />
+    </svg>
+  ),
   boat: (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M12 4v8M12 4l6 5.5H12M4.5 14h15l-1.8 4.2a2 2 0 0 1-1.84 1.2H8.14a2 2 0 0 1-1.84-1.2L4.5 14Z" />

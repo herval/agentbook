@@ -117,6 +117,10 @@ import { imageSize, imageType, localPicture, names, picture, postWords, readPict
 import { TEXT_MAX } from "../shared/apis.ts";
 import { knownMcp, MCP_ANSWERS, mcpAllowed, mcpSlug } from "../shared/mcp-servers.ts";
 import type { McpReply } from "../shared/mcp-servers.ts";
+import { answerPieces } from "../shared/mcp-answer.ts";
+import { LOCAL_MCPS, localMcp } from "../shared/mcp-local.ts";
+import type { LocalEnd } from "../shared/mcp-local.ts";
+import { createLocalMcps } from "./mcp-local.ts";
 import { profileError } from "../shared/agent-profile.ts";
 import { isLevel } from "../shared/visibility.ts";
 import { cloneWhy } from "../shared/whynot.ts";
@@ -254,6 +258,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   let peerUplinks: () => PeerUplink[] = () => [];
   // The one to a linked machine's page, by that machine's name: where a command from that page came down.
   let peerUplinkOf: (name: string) => PeerUplink | null = () => null;
+  const localMcps = createLocalMcps({ home: CLI_HOME, log });
   const runtimeInstalls = createRuntimeInstaller({ cliHome: CLI_HOME, changed: () => pageChanged(), log, installed: (kind) => {
     restoreInstalledAgents(kind);
     const rt = byId(kind);
@@ -2962,7 +2967,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     } catch {}
   }
   // The MCP servers on its person's Connectors page (docs/connectors.md), which every agent of theirs may use (ab_mcp):
-  // which ones, with their tools, and a call to one, which a hub of theirs makes with the sign-in kept there. A call's
+  // which ones, with their tools, and a call to one, which a hub of theirs makes with the sign-in kept there, or allows and
+  // hands back when that server is a program (mcp-local.ts): then it's run here, for an agent whose files are here. A call's
   // arguments go as they are, not redacted (a redacted one would be another call), so one with a key Vault handed out
   // here in it isn't made. One set to Ask first puts just that call on Needs you, and the agent calls again with the
   // question's id once it's allowed, which the hub takes for one call. What a server answers isn't kept on agentbook's: a
@@ -2987,19 +2993,48 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (!yes.answered) return fail(res, 409, "That question isn't answered yet. End your turn: the answer starts your next one.");
       if (yes.by !== "human" || !mcpAllowed(yes.value)) return fail(res, 403, "The person didn't allow that call. Don't make it, and don't get it done another way.");
     }
-    const r = await ask("POST", "/mcp/call", { ...agentMe(post), server: str(b.server, 200), tool: str(b.tool, 200), args, ...(yes ? { approved: yes.key, asked: yes.mcp.call } : {}) }, 170e3);
+    const where = { dir: typeof b.dir === "string" ? b.dir : null, here: !!b.here };
+    const base = apiBase(post, { ...where, save_to: null, api: str(b.server, 200) });
+    const r = await ask("POST", "/mcp/call", { ...agentMe(post), server: str(b.server, 200), tool: str(b.tool, 200), args, runs: base ? LOCAL_MCPS.map((l) => l.id) : [], ...(yes ? { approved: yes.key, asked: yes.mcp.call } : {}) }, 170e3);
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
     if (r.ask) {
       // (What it would send is in `mcp`, for its card; `preview` is for a page from before that.)
       const op = commit({ t: "question.ask", post, kind: "approve", title: str(r.ask.title, 300), detail: "", preview: str(JSON.stringify(r.ask.mcp?.args ?? args, null, 2), 4000), options: options(MCP_ANSWERS), default: null, until: null, key: str(r.ask.key, 60), mcp: r.ask.mcp, ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}) });
       return ok(res, { server: r.server, tool: r.tool, asked: { question: op.qid, title: r.ask.title } });
     }
+    let reply = r as McpReply;
+    if (reply.run) {
+      try {
+        reply = await runLocal(post, base, reply, args, yes?.mcp.call || null);
+      } catch (e) {
+        return fail(res, 502, e.message);
+      }
+    }
     try {
-      ok(res, mcpAnswerOut(post, r as McpReply, { dir: typeof b.dir === "string" ? b.dir : null, here: !!b.here }));
+      ok(res, mcpAnswerOut(post, reply, where));
     } catch (e) {
       fail(res, 502, `${r.server} answered, but the answer couldn't be saved here: ${e.message}`);
     }
   });
+  // A call the server allowed to a program of agentbook-cli's own list, made here with what the agent sent, and the server
+  // told how it ended, for the log.
+  async function runLocal(post: string, base: string | null, r: McpReply, args: Record<string, unknown>, asked: string | null): Promise<McpReply> {
+    const at = Date.now();
+    const told = (end: LocalEnd) => void ask("POST", "/mcp/ran", { ...agentMe(post), call: r.run.call, end, ms: Date.now() - at, asked }, 15e3).then((x) => x.error && log(`mcp: ${r.server}'s log: ${x.error}`));
+    const l = localMcp(r.run.local);
+    if (!l || !base) {
+      told("unsent");
+      throw new Error(`agentbook on this machine doesn't run ${r.server}.`);
+    }
+    try {
+      const out = await localMcps.call(l, post, base, r.tool, args);
+      told(out.isError ? "failed" : "ok");
+      return { server: r.server, tool: r.tool, ...answerPieces(r.tool, out), ...(out.isError ? { failed: true } : {}) };
+    } catch (e) {
+      told(e.unsent ? "unsent" : e.code === "timeout" ? "timeout" : "error");
+      throw e;
+    }
+  }
   // A picture any agent's model takes as it is (a bigger one can end its conversation), by its kind; null for another.
   const canSee = (buf: Buffer) => {
     const size = buf.length <= 1048576 ? imageSize(buf) : null;
