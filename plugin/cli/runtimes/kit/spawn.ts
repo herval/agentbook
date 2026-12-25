@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { windowsFolder } from "../../wsl.ts";
 
 const whoAmI = () => {
   try {
@@ -27,8 +28,9 @@ export function folderTrouble(cwd: string | null | undefined) {
 // A program that didn't start: its folder's trouble, or else `missing` ("Hermes isn't installed here.").
 export const goneOrMissing = (cwd: string | null | undefined, missing: string) => folderTrouble(cwd) || new Error(missing);
 
-// Where a command is on PATH (or the path it is, when it has a slash), if it's there and runs.
-export function onPath(cmd: string) {
+// Where a command is on PATH (or the path it is, when it has a slash), if it's there and runs. In WSL, not in the
+// folders of `passBy`, Windows' (wsl.ts).
+export function onPath(cmd: string, passBy: (dir: string) => boolean = windowsFolder) {
   const runs = (p: string) => {
     try {
       fs.accessSync(p, fs.constants.X_OK);
@@ -38,7 +40,7 @@ export function onPath(cmd: string) {
     }
   };
   if (cmd.includes("/")) return runs(cmd) ? cmd : null;
-  for (const dir of (process.env.PATH || "").split(path.delimiter)) if (dir && runs(path.join(dir, cmd))) return path.join(dir, cmd);
+  for (const dir of (process.env.PATH || "").split(path.delimiter)) if (dir && !passBy(dir) && runs(path.join(dir, cmd))) return path.join(dir, cmd);
   return null;
 }
 // onPath, its answer kept `ms`: for what asks it of every thread at every info (a runtime's `blocked`), where a missing

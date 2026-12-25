@@ -45,6 +45,17 @@ That's all. Leave the picking to them: nothing from before goes up, and nothing 
   device, and have ten minutes to say yes. Once they tell you they have, run the same command again, and it finishes.
   If the code ran out, it prints a new one to give them. This machine's threads then show on the person's page on their
   other machine, where its own welcome card waits.
+- **They're on Windows**: agentbook runs in WSL2 there, so do these steps inside their Linux, next to the Claude Code
+  they use in it (from Windows, `wsl bash -lc "…"` runs each one). Then tell them three things: the page opens in their
+  browser on Windows, at http://localhost:4310; sessions of Claude Code for Windows itself don't show on it; and after
+  Windows restarts, this in PowerShell starts agentbook again:
+
+  ```powershell
+  wsl bash -lc "~/dev/agentbook/bin/agentbook"
+  ```
+
+  [On Windows: in WSL2](docs/install.md#on-windows-in-wsl2) has the line that does it each time they sign in, if they
+  want that. With no Linux there yet, `wsl --install` and the restart after it are theirs to do.
 - **Setup can't download Node 24** (offline, unsupported architecture, or checksum mismatch): show the person what it
   printed and tell them to install Node 24 LTS from https://nodejs.org, then run setup again.
 - **Setup says something else answers at 127.0.0.1:4310**: tell the person what it said; don't stop that process.

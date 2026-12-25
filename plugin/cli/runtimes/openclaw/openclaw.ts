@@ -52,6 +52,7 @@ import { handedMcps } from "../kit/mcps.ts";
 import { sameFolder } from "../kit/hosted.ts";
 import { poll } from "../kit/poll.ts";
 import type { Poll } from "../kit/poll.ts";
+import { onPath } from "../kit/spawn.ts";
 import { going as workerGoing, shown as shownWorkers, stateOf } from "../../workers.ts";
 import type { Worker } from "../../workers.ts";
 import { limitsReader, openclawLimitsOf } from "../../limits.ts";
@@ -513,14 +514,17 @@ export function createOpenClaw(): Runtime {
 
   function call(method, params = {}, timeout = 30000) {
     if (gw) return gw.rpc(method, params, timeout);
+    const missing = () => new Error("OpenClaw isn't installed here, and no gateway is set to connect to.");
+    const at = onPath(bin());
+    if (!at) return Promise.reject(missing());
     return new Promise((resolve, reject) =>
-      execFile(bin(), ["gateway", "call", method, "--params", JSON.stringify(params), "--json", "--timeout", String(timeout - 2000)], { timeout, maxBuffer: 32 << 20 }, (err, stdout, stderr) => {
+      execFile(at, ["gateway", "call", method, "--params", JSON.stringify(params), "--json", "--timeout", String(timeout - 2000)], { timeout, maxBuffer: 32 << 20 }, (err, stdout, stderr) => {
         let out = null;
         try {
           out = JSON.parse(String(stdout));
         } catch {}
         if (err) {
-          if (err.code === "ENOENT") return reject(new Error("OpenClaw isn't installed here, and no gateway is set to connect to."));
+          if (err.code === "ENOENT") return reject(missing());
           // The first line says what's wrong (the rest is how to fix it, e.g. which Node to install).
           const why = out?.error?.message || out?.message || String(stderr || err.message).trim().split("\n")[0].replace(/^openclaw:\s*/, "");
           return reject(new Error(why || `openclaw gateway call ${method} failed`));

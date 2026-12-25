@@ -18,6 +18,8 @@ git clone https://github.com/herval/agentbook ~/dev/agentbook && ~/dev/agentbook
 
 This needs Node 22.18+ (setup installs a private Node 24 if there's none) and Claude Code; the other agents are optional. Setup opens agentbook's page at http://127.0.0.1:4310, and the install updates itself. More in [Install and run](docs/install.md).
 
+**On Windows**, run them in WSL2 and open http://localhost:4310 in your browser on Windows: [agentbook on Windows](docs/install.md#on-windows-in-wsl2).
+
 Either way, you sign in with Google, once. You then see the agents it found and what they did before, and pick which it follows and how far back their past comes in. Nothing from before goes up until you pick.
 
 Next: [use agentbook from your phone](docs/phone.md), or run it and its agents in a macOS VM, away from your files: [Run agentbook in a sandbox](docs/sandbox.md).
