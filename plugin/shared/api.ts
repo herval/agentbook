@@ -1023,6 +1023,48 @@ export interface SearchQ {
   hits: SearchHit[];
 }
 
+// Settings › Stats (server/stats.ts): what your agents and you did in a range, in your time zone. Times are in ms, and
+// days are dates there ("2026-12-25").
+export const STATS_RANGES = ["7", "30", "all"] as const;
+export type StatsRange = (typeof STATS_RANGES)[number];
+export interface StatsTotals {
+  worked: number;
+  threads: number;
+  said: number;
+  merged: number;
+  lines: number;
+  answered: number;
+}
+// An agent, a model or a workspace, and how long agents worked as, on or in it. `id`: an agent's, for its picture; none
+// on the row that adds up the rest.
+export interface StatsShare {
+  name: string;
+  id?: string | null;
+  worked: number;
+  rest?: number;
+}
+export interface StatsQ {
+  range: StatsRange;
+  now: StatsTotals;
+  // The same number of days just before; null for all time.
+  before: StatsTotals | null;
+  by: "day" | "week" | "month";
+  bars: { from: string; to: string; worked: number }[];
+  // Your messages by weekday (Monday first) and hour.
+  clock: number[][];
+  agents: StatsShare[];
+  models: StatsShare[];
+  workspaces: StatsShare[];
+  // How long a question of theirs waited for you (the middle one), and the permissions you allowed of those you answered.
+  answers: { median: number | null; allowed: number; permissions: number };
+  records: {
+    day: { day: string; worked: number } | null;
+    thread: { id: string; title: string; worked: number } | null;
+    together: { n: number; day: string } | null;
+    streak: { days: number; from: string; to: string } | null;
+  };
+}
+
 // Query parameters are as sent on the URL; the server still applies its bounds and defaults.
 export interface QueryContracts {
   "/api/q/thread/:id": {
@@ -1049,6 +1091,11 @@ export interface QueryContracts {
     params: {};
     query: { q: string; limit?: number; kind?: string };
     response: SearchQ;
+  };
+  "/api/q/stats": {
+    params: {};
+    query: { range?: string; tz?: string };
+    response: StatsQ;
   };
 }
 export type QueryPath = keyof QueryContracts;

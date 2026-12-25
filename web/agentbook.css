@@ -2672,6 +2672,51 @@ svg.rs-price .low { fill: var(--green); }
   .set-rows .is-wide :is(.set-what, .set-end) { flex-basis: 100%; max-width: none; }
   .set-name.mono + .set-sub { display: none; }
 }
+/* Settings › Stats (Stats.tsx). Every mark is the theme's own accent: length and depth say how much, never a hue. */
+.st-panel { --st: var(--ab-a, var(--ink)); }
+.st-panel > * { transition: opacity 0.15s; }
+.st-panel.is-old > * { opacity: 0.55; }
+.st-panel .set-acts { margin-right: 0; }
+.st-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 16px; margin: 12px 0 2px; }
+.st-tiles dt { color: var(--ink-2); font-size: 0.84375rem; }
+.st-tiles dd { margin: 2px 0 0; }
+.st-tiles b { display: block; font-size: 1.625rem; font-weight: 650; line-height: 1.2; letter-spacing: -0.02em; font-feature-settings: "tnum" 0; }
+.st-tiles small { color: var(--ink-3); font-size: 0.8125rem; }
+.st-plot { position: relative; border-radius: 6px; outline: 0; touch-action: pan-y; }
+.st-plot:focus-visible { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink); }
+.st-tip { position: absolute; z-index: 2; padding: 4px 9px; border-radius: 8px; background: var(--ink); color: var(--on-ink); font-size: 0.8125rem; white-space: nowrap; pointer-events: none; transform: translate(var(--at), calc(-100% - 6px)); }
+.st-tip b { font-weight: 650; }
+.st-bars { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; margin: 22px 0 2px; }
+.st-y { display: flex; flex-direction: column; justify-content: space-between; margin: -0.6em 0; color: var(--ink-3); font-size: 0.75rem; line-height: 1.2; text-align: right; }
+.st-cols { display: flex; height: 150px; border-radius: 0; background: linear-gradient(var(--line), var(--line)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat, linear-gradient(var(--line-2), var(--line-2)) 0 100% / 100% 1px no-repeat; }
+.st-col { display: flex; flex: 1; align-items: flex-end; justify-content: center; min-width: 0; padding: 0 1px; }
+.st-col i { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--st); }
+.st-cols:has(.is-on) .st-col:not(.is-on) i { opacity: 0.45; }
+.st-x { display: flex; grid-column: 2; height: 1.1rem; }
+.st-x span { display: flex; flex: 1; justify-content: center; min-width: 0; }
+.st-x.is-tight span:last-child { justify-content: flex-end; }
+.st-x em { color: var(--ink-3); font-size: 0.75rem; font-style: normal; white-space: nowrap; }
+.st-clock { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; margin: 14px 0 2px; }
+.st-days, .st-cells { display: grid; grid-template-rows: repeat(7, 1.25rem); gap: 2px; }
+.st-days { color: var(--ink-3); font-size: 0.75rem; line-height: 1.25rem; }
+.st-cells { grid-template-columns: repeat(24, minmax(0, 1fr)); }
+.st-cells i { border-radius: 4px; background: color-mix(in srgb, var(--st) var(--n), var(--well)); }
+.st-cells i.is-on { box-shadow: 0 0 0 2px var(--ink); }
+.st-cells .st-tip-in { position: absolute; inset: 0; pointer-events: none; }
+.st-hours { display: grid; grid-column: 2; grid-template-columns: repeat(4, 1fr); color: var(--ink-3); font-size: 0.75rem; }
+.st-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+.st-shares { display: grid; gap: 14px; margin: 12px 0 2px; padding: 0; list-style: none; }
+.st-shares li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 8px; }
+.st-shares.has-faces li { grid-template-columns: 28px minmax(0, 1fr) auto; }
+.st-shares .av, .st-face { grid-row: 1 / span 2; }
+.st-name { overflow: hidden; font-size: 0.875rem; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.st-value { color: var(--ink-2); font-size: 0.8125rem; }
+.st-shares li > i { grid-column: -3 / -1; min-width: 3px; height: 6px; border-radius: 0 3px 3px 0; background: var(--st); }
+@media (max-width: 640px) {
+  .st-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-tiles b { font-size: 1.375rem; }
+  .st-lists { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 640px) {
   .people-head .row-acts { width: 100%; margin-left: 0; }
   .person-top .prof-acts { width: 100%; padding-top: 0; }

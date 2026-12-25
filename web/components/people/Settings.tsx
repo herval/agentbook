@@ -1,6 +1,6 @@
 // Your settings, on your profile (#/people/<you>/settings): a menu on the left that jumps to each, and each in its own
 // card of plain rows (SetRows.tsx): Threads, App, Appearance (the theme), Phones, Passkeys, Connected apps
-// (Claude and ChatGPT), Post keys, Updates (agentbook on your machines), Signing out and Delete account. Vault and Connectors have their own pages. Agents
+// (Claude and ChatGPT), Post keys, Updates (agentbook on your machines), Signing out and Delete account. Vault, Connectors and Stats have their own pages. Agents
 // are managed on the profile’s Agents tab.
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -514,12 +514,13 @@ export function SettingsNav({ username, sub, keys, apps }: { username: string; s
     ["postkeys", "spark", "Post keys"],
     ["vault", "lock", "Vault", vault.data?.keys?.length],
     ["connectors", "plug", "Connectors", (connectors || []).length],
+    ["stats", "bars", "Stats"],
     ["updates", "sync", "Updates"],
     ["signout", "out", "Signing out"],
     ["delete", "x", "Delete account"],
   ];
   const base = personHref(username, "settings");
-  const panel = (k: string) => k === "connectors" || k === "vault";
+  const panel = (k: string) => k === "connectors" || k === "vault" || k === "stats";
   const jump = (e: React.MouseEvent, k: string) => {
     e.preventDefault();
     if (panel(k)) {

@@ -32,6 +32,7 @@ import { MachineDetails } from "../../components/people/MachinesTab.tsx";
 import { SettingsCards, SettingsNav } from "../../components/people/Settings.tsx";
 import { Pipelines } from "../../components/pipelines/Pipelines.tsx";
 import { ConnectorsPanel } from "../tasks/Connectors.tsx";
+import { StatsPanel } from "../../components/people/Stats.tsx";
 import { VaultPanel } from "../../components/people/Vault.tsx";
 import { SeesTab, seesCount } from "../../components/people/Sees.tsx";
 import { TheirTab, TheirThing } from "../../components/people/TheirThings.tsx";
@@ -303,7 +304,7 @@ export function PersonPage() {
 
   // Each tab is one column of what it shows (agentbook.css), but Settings, its menu beside it.
   if (tab === "settings") {
-    const panel = route.sub === "connectors" ? <ConnectorsPanel /> : route.sub === "vault" ? <VaultPanel /> : null;
+    const panel = route.sub === "connectors" ? <ConnectorsPanel /> : route.sub === "vault" ? <VaultPanel /> : route.sub === "stats" ? <StatsPanel /> : null;
     const ready = !!panel || (!!person.data && (!me || ((keys.data || keys.error) && (apps.data || apps.error))));
     return (
       <>

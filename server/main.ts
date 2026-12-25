@@ -76,6 +76,7 @@ import "./api/artifacts.ts";
 import { startFaces } from "./api/faces.ts";
 import "./api/guests.ts";
 import "./api/search.ts";
+import "./api/stats.ts";
 import "./api/thread-search.ts";
 import "./api/talks.ts";
 import "./api/connectors.ts";
