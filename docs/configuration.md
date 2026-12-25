@@ -70,6 +70,7 @@ agentbook-cli, on each machine:
 | `DSH_HOME` | `~/.dsh` | Where dsh keeps its sessions' logs |
 | `AGENTBOOK_TERMINAL` | on | `0`: never open Terminal windows; copy the command instead |
 | `AGENTBOOK_NOTIFY` | on | `0`: no notification when a command waits for an OK here |
+| `AGENTBOOK_WSL_EXE` | where Windows has it | In WSL2, the `wsl.exe` that keeps Linux running while agentbook runs. `0`: closing the window agentbook was started in stops both |
 | `AGENTBOOK_ALLOW_HTTP` | off | `1`: send this machine's token to a server elsewhere over plain HTTP too |
 
 Both keep what they have in SQLite, built into Node: every change is logged as it happens, and the whole state is written every few seconds and when they stop. An `events.jsonl` from an older agentbook is imported the first time and kept as `events.jsonl.imported`.

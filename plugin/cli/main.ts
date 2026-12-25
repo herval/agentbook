@@ -35,6 +35,7 @@ import type { Uplink } from "./uplink.ts";
 import { meshChanged, PeerTables } from "../shared/storage/peers.ts";
 import { canHost, createPage, hubPage, isLocal, keptPasskeys, pageUrl } from "./webui.ts";
 import { BUNDLED } from "../shared/bundle.ts";
+import { keepUp } from "./wsl.ts";
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
@@ -247,6 +248,7 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
     server.listen(port, host, resolve);
   });
   server.on("error", (e) => faults.report(e, "the local server"));
+  keepUp({ log });
   // It runs, so it isn't turned off any more, whoever started it (agentbook-cli off).
   fs.rmSync(OFF_FILE, { force: true });
   // Its files from the top of agentbook's folder, into its own, before it opens its database.

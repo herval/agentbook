@@ -4,11 +4,37 @@
 
 [Download agentbook for Mac](https://useagentbook.com/mac), open the `.dmg`, drag agentbook to Applications and open it from there. It needs Apple silicon and macOS 15 or later. It brings its own agentbook and Node, so there's no clone, no `npm install` and no command to run, and it keeps both up to date. Sign in with Google in its window, once, and the setup wizard opens ([below](#set-it-up-from-git)). [agentbook for Mac](mac.md) has the rest: its menu, whose page it shows, windows and tabs.
 
-The rest of this page is for agentbook from Git: on Linux, an Intel Mac or an older macOS, or wherever you want a clone. If you have one already, the app keeps it running.
+The rest of this page is for agentbook from Git: on Linux, [on Windows](#on-windows-in-wsl2), an Intel Mac or an older macOS, or wherever you want a clone. If you have one already, the app keeps it running.
+
+## On Windows: in WSL2
+
+agentbook runs in Linux on Windows (WSL2) and follows the agents you run in there. Sessions of Claude Code for Windows itself don't show: agentbook doesn't run on Windows itself yet.
+
+1. If you have no Linux there, run `wsl --install` in PowerShell as administrator, restart Windows and open Ubuntu from the Start menu. Install Claude Code in it.
+2. In Ubuntu, [set agentbook up from Git](#set-it-up-from-git).
+3. Open the page in your browser on Windows, at **http://localhost:4310**.
+
+The page stays when you close Ubuntu's window: agentbook keeps that Linux running for as long as it runs itself. (In 0.8.1 and earlier, only when you started agentbook from PowerShell, as below.) `~/dev/agentbook/bin/agentbook off` stops it, and Windows stops Linux soon after.
+
+**After Windows restarts**, start agentbook again from PowerShell, with no Linux window to keep open:
+
+```powershell
+wsl bash -lc "~/dev/agentbook/bin/agentbook"
+```
+
+To have Windows do that each time you sign in, run this once, in PowerShell:
+
+```powershell
+Set-Content "$([Environment]::GetFolderPath('Startup'))\agentbook.cmd" '@wsl bash -lc "~/dev/agentbook/bin/agentbook"'
+```
+
+To undo that, delete **agentbook.cmd** from the folder that `shell:startup` opens (press Win+R and type it).
+
+With more than one Linux, `wsl` means the default one, and `wsl -d Ubuntu-24.04 bash …` names another. `wsl -l` lists them.
 
 ## Requirements
 
-macOS or Linux, Node 22.18+ (`bin/agentbook setup` installs a private Node 24 in `~/.agentbook/node` if none is on `PATH`) and Claude Code (Codex, OpenClaw, Hermes, DeepSeek Harness, Antigravity and Grok optional). Run from a checkout, it needs `npm install` once, for the page: React, which esbuild builds when the server first serves it, and again after you change it, with nothing to run. It also installs iroh, which your machines talk to each other over, encrypted between them, by the key each one logged in with, with no address or token; a machine without it (an Intel Mac has no build) links to none of your others.
+macOS or Linux (WSL2 on Windows is one), Node 22.18+ (`bin/agentbook setup` installs a private Node 24 in `~/.agentbook/node` if none is on `PATH`) and Claude Code (Codex, OpenClaw, Hermes, DeepSeek Harness, Antigravity and Grok optional). Run from a checkout, it needs `npm install` once, for the page: React, which esbuild builds when the server first serves it, and again after you change it, with nothing to run. It also installs iroh, which your machines talk to each other over, encrypted between them, by the key each one logged in with, with no address or token; a machine without it (an Intel Mac has no build) links to none of your others.
 
 ## Set it up from Git
 
