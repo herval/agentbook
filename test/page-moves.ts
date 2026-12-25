@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Two machines of one person's, linked (as in test/mesh.ts), and one's page gets an address for a phone
 // (plugin/cli/page-address.ts, with a stand-in for tailscale) after the other took what's signed on that page: the other
-// takes what's signed at the new address, by the same passkeys, in place of the old one, by itself. A page that comes to
-// another address with none of the passkeys known from it isn't taken, nor one whose last passkey was taken off.
+// takes what's signed at the new address, by the passkeys it kept and no other, in place of the old one, by itself. A page
+// that comes to another address with none of them isn't taken, nor one whose last passkey was taken off (test/gate.ts).
 // Run: node test/page-moves.ts
 
 import { spawnSync } from "node:child_process";
@@ -151,10 +151,20 @@ try {
     await here.post("/api/phones/address", { on: true });
     return until(async () => (await here.get("/api/phones")).address?.at === AWAY);
   };
+  // beta takes that one while alpha's page has no address, and refuses the next, signed in at localhost.
+  await here.post("/api/machines/beta/signing");
+  const kept = () => ((gateOf().sites || []) as Json[]).flatMap((x) => x.keys.map((k: Json) => k.name)).join();
+  check((await until(() => sites().length === 1)) && kept() === mac.record.name, "beta takes what's signed on alpha's page with it", gateOf().sites);
+  const later = makePasskey(-7, "a later one");
+  await addKey(here, later);
+  const bring = `/api/passkeys/${encodeURIComponent(later.record.id)}/spread`;
+  check((await signed(here, bring, {}, mac)).pending?.some((x: Json) => x.machine === "beta"), "a passkey signed in on alpha's page since doesn't reach beta");
   check(await open(), "alpha's page gets an address for a phone");
   check(await until(() => sites().includes(`alpha ${AWAY}`)), "beta takes what's signed there, by itself", sites());
   const said = await signed(away, SAY, { text: "from the new address" }, mac);
   check(said.status === 200, "and a message signed there reaches beta's thread", said);
+  check(kept() === mac.record.name && (await signed(away, SAY, { text: "by the later one" }, later)).status !== 200, "with the passkey beta kept, and no other of the page's", kept());
+  check((await signed(away, bring, {}, mac)).sent?.includes("beta") && (await signed(away, SAY, { text: "by the later one" }, later)).status === 200, "the other goes to beta once that one signs it in there");
   check(sites().length === 1, "in place of the address alpha's page was at", sites());
   // The phone's own browser makes one there: signed in by the Mac's, it's beta's to take too.
   const phone = makePasskey(-7, "iPhone");

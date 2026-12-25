@@ -1058,21 +1058,24 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     // lost phone takes them off unsigned), or that it was told to stop taking, is taken again only once its person logs
     // this machine in again, on it (retake), or Signs once for it, so a sign-in stolen there can't swap in a passkey.
     // A page that moved (its person gave it an address for their phone) is taken at the new address in place of the old
-    // one, while one of its passkeys is one kept from there: a page's list changes only with one that's on it. One left
-    // with none is known by its machine's name too, so moving doesn't make it new.
+    // one, with the passkeys kept from there and no other: nothing signed says it moved, so whoever took that machine over
+    // could say so. One left with none is known by its machine's name too, so moving doesn't make it new.
     takeSite(from: From, page: { origin: string; rp_id: string; keys: unknown[] }): { keys: number } | { error: string } | null {
       const s = settings();
       if (originOf(page.origin) !== page.origin || s.sites.some((x) => x.origin === page.origin)) return null;
-      const at = new Date().toISOString();
-      const keys = page.keys.filter(isKey).map(({ id, alg, spki, name }) => ({ id, alg, spki, ...(typeof name === "string" ? { name: name.slice(0, 80) } : {}), added: at }));
-      if (!keys.length) return null;
+      const said = page.keys.filter(isKey);
+      if (!said.length) return null;
       const was = siteFrom(s.sites, from);
       // Back at its own machine's address, where nothing is signed for this one: kept as it was, until it's at one again.
       if (was && !page.origin.startsWith("https:")) return null;
+      const at = new Date().toISOString();
       const name = typeof from === "object" && from?.peer ? from.peer.slice(0, 80) : undefined;
-      const known = was ? was.keys.some((x) => keys.some((k) => k.spki === x.spki)) : !tookOf(s).some((x) => x === page.origin || x === name);
-      if (!known) return { error: "This machine took your passkeys on that page before, and keeps none of them now." };
-      save({ sites: [...s.sites.filter((x) => x !== was), { origin: page.origin, rp_id: page.rp_id, keys, ...(name ? { name } : {}), at, keys_at: at }], took: tookWith(s, page.origin) });
+      let keys: Passkey[] = [];
+      if (was) keys = was.keys.filter((x) => said.some((k) => k.id === x.id && k.spki === x.spki));
+      else if (!tookOf(s).some((x) => x === page.origin || x === name)) keys = said.map(({ id, alg, spki, name }) => ({ id, alg, spki, ...(typeof name === "string" ? { name: name.slice(0, 80) } : {}), added: at }));
+      if (!keys.length) return { error: "This machine took your passkeys on that page before, and keeps none of them now." };
+      const site = { origin: page.origin, rp_id: page.rp_id, keys, ...(name ? { name } : {}), at, keys_at: was?.keys_at || at };
+      save({ sites: [...s.sites.filter((x) => x !== was), site], took: tookWith(s, page.origin) });
       log(`gate: takes what's signed on ${page.origin} (${keys.length} key${keys.length === 1 ? "" : "s"}), a page of this machine's person's`);
       return { keys: keys.length };
     },

@@ -1,8 +1,8 @@
 // Your passkeys on the pages of the machines this one is linked to, for its gate to take what you sign there with no
 // Sign once (gate.ts, takeSite): every machine on your account, with a page of its own or not, takes what you sign on
 // any page of yours. The page's certificate says the page is yours, and the connection it proved carries the ask.
-// It asks as its uplink to that page connects, and as that page asks it to (keys.fetch), the first time only: after
-// that, a change of them comes signed by one it keeps.
+// It asks as its uplink to that page connects, and as that page asks it to (keys.fetch), the first time only, and again
+// once the page moved, for the ones it keeps: a change of them comes signed by one of those.
 
 import { irohNode, irohWhy } from "../shared/iroh.ts";
 import { SITE_PATH, type Failed } from "../shared/mesh-link.ts";

@@ -582,25 +582,39 @@ try {
   // ---------- a page of yours that moved: its person gave it an address for their phone (page-address.ts) ----------
   {
     const g = createGate({ home: path.join(BASE, "moved"), hosted: () => false });
-    const [phone, mac, stranger] = ["phone", "Mac", "somebody"].map((name) => makePasskey(-7, name).record);
+    const [phoneKey, macKey, strangerKey] = ["phone", "Mac", "somebody"].map((name) => makePasskey(-7, name));
+    const [phone, mac, stranger] = [phoneKey, macKey, strangerKey].map((k) => k.record);
     const [local, away, renamed] = ["http://127.0.0.1:4310", "https://beta.tail0.ts.net:4443", "https://beta2.tail0.ts.net:4443"];
     const pageOf = (origin: string, ...keys: object[]) => ({ origin, rp_id: new URL(origin).hostname, keys });
     const take = (origin: string, ...keys: object[]) => g.takeSite({ peer: "beta", url: origin }, pageOf(origin, ...keys));
     const signOnce = (site: object) => g.vouch({ envelope: { v: 1, kind: "keys.vouch", machine: g.machineId(), name: "beta", site, at: new Date().toISOString() } });
-    const sites = () => g.keys().sites.map((x) => `${x.name} ${x.origin} ${x.keys.length}`).join();
+    // `add` signed by `key` on beta's page at `origin`, `ago` ms back. -> why it isn't taken, or "".
+    const change = async (origin: string, key: Passkey, add: object, ago = 0) => {
+      const envelope = { v: 1, kind: "keys.change", add: [add], remove: [], at: new Date(Date.now() - ago).toISOString() };
+      const signed = { envelope, sig: signPayload(key, envelope, { origin, rpId: new URL(origin).hostname }) };
+      const from = { peer: "beta", url: origin };
+      const r = await g.check({ cid: `g${++n}`, kind: "keys.change", args: { change: signed }, by: "alice", at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() }, { owner: "alice", elsewhere: true, from });
+      if (!r?.error) g.changeSite(from, signed);
+      return r?.error || "";
+    };
+    const sites = () => g.keys().sites.map((x) => `${x.name} ${x.origin} ${x.keys.map((k) => k.name).join("+")}`).join();
     take(local, mac);
-    check(sites() === `beta ${local} 1`, "it takes beta's page's passkeys at the address that page has");
+    check(sites() === `beta ${local} Mac`, "it takes beta's page's passkeys at the address that page has");
     const wrong = take(away, stranger);
-    check(wrong && "error" in wrong && sites() === `beta ${local} 1`, "beta's page at another address, with no passkey known from before: not taken, and the old one stays");
-    take(away, mac, phone);
-    check(sites() === `beta ${away} 2`, "with one that is, it's taken there, in place of the old address");
-    check(take(local, mac) === null && sites() === `beta ${away} 2`, "back at its own machine's address, where nothing is signed for this one, it's kept as it was");
-    g.forget({ peer: "beta", url: away }, [mac.id, phone.id]);
-    const swapped = take(renamed, stranger);
+    check(wrong && "error" in wrong && sites() === `beta ${local} Mac`, "beta's page at another address, with no passkey known from before: not taken, and the old one stays");
+    take(away, mac, stranger);
+    check(sites() === `beta ${away} Mac`, "with one that is, it's taken there with that one alone, in place of the old address");
+    check(/doesn't keep/.test(await change(away, strangerKey, phone)) && !(await change(away, macKey, phone)) && sites() === `beta ${away} Mac+phone`, "another comes there as anywhere: signed by one it keeps");
+    check(take(local, mac) === null && sites() === `beta ${away} Mac+phone`, "back at its own machine's address, where nothing is signed for this one, it's kept as it was");
+    take(renamed, phone);
+    check(sites() === `beta ${renamed} phone`, "one taken off on the page meanwhile goes as the page moves");
+    check(/older than the last change/.test(await change(renamed, phoneKey, mac, 60e3)), "and a change from before the last one it took is still too old there");
+    g.forget({ peer: "beta", url: renamed }, [phone.id]);
+    const swapped = take(away, stranger);
     check(swapped && "error" in swapped && !sites(), "one whose passkeys were all taken off isn't new at another address");
     signOnce(pageOf(renamed, phone));
     signOnce(pageOf(away, phone));
-    check(sites() === `beta ${away} 1`, "Sign once takes it again, and at another address in place of that one");
+    check(sites() === `beta ${away} phone`, "Sign once takes it again, and at another address in place of that one");
     g.unvouch(away, { unlinked: true });
     const anew = take(away, stranger);
     check(anew && "keys" in anew && anew.keys === 1, "and a machine unlinked, then linked again, is taken as new");
