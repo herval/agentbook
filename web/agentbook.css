@@ -3049,6 +3049,8 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .browser-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.84375rem; }
 .browser-note { margin: 0; padding: 10px 14px 0; color: var(--ink-3); font-size: 0.8125rem; }
 .browser-note:last-child { padding-bottom: 12px; }
+.browser > .auth-err { padding: 12px 14px 0; }
+.browser > .btn { margin: 10px 14px 14px; }
 .browser-list { max-height: 360px; margin: 6px 0 0; padding: 0 14px 6px; overflow-y: auto; }
 .browser-list li { padding: 6px 0; }
 .browser-list li:first-child { border-top: 0; }
@@ -3059,7 +3061,7 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .browser-dir:hover span { text-decoration: underline; }
 @media (max-width: 520px) {
   .browser-bar { flex-wrap: wrap; }
-  .browser-path { order: 3; flex-basis: 100%; padding: 0 4px 4px; }
+  .browser-bar:has(.btn) .browser-path { order: 3; flex-basis: 100%; padding: 0 4px 4px; }
 }
 
 /* ---------- tasks: your to-do list (a card in the feed's right column, and #/tasks) ---------- */

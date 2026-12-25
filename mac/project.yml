@@ -96,6 +96,11 @@ targets:
           NSAllowsLocalNetworking: true
         NSCameraUsageDescription: Takes pictures you send to your agents.
         NSMicrophoneUsageDescription: Records what you send to your agents.
+        # macOS asks as Pick a folder opens one of these, or an agent does.
+        NSDocumentsFolderUsageDescription: &folders Lists folders for you to pick, and lets your agents work in them.
+        NSDesktopFolderUsageDescription: *folders
+        NSDownloadsFolderUsageDescription: *folders
+        NSFileProviderDomainUsageDescription: *folders
         # Sparkle: make mac-release puts the key in.
         SUFeedURL: https://github.com/herval/agentbook/releases/latest/download/appcast.xml
         SUPublicEDKey: ${AGENTBOOK_SPARKLE_KEY}

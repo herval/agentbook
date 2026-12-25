@@ -1,5 +1,29 @@
 # Release notes
 
+## v0.8.2
+
+Highlights:
+
+- A new Mac takes no command before its first folder: Pick a folder lists your home folder, Documents and Downloads included, and your agents can work in a folder once you add it. macOS asks you before agentbook opens Documents, Desktop or Downloads.
+- Add, in Settings › Phones, opens an address for your phone by itself, over Tailscale, and shows the QR code to scan. That took commands in Terminal before. Tailscale has to be on both the computer and the phone, signed in to the same account.
+- On Windows, agentbook in WSL2 stays on when you close its Linux window, and a new session's thread says it's working from the start. The install guide has the steps for Windows.
+- Someone new to agentbook for Mac signs in with one browser tab, not two.
+- agentbook for Mac updates itself to this version, or at once with Check for Updates… in its menu. To install it for the first time, take `agentbook-0.8.2.dmg` from this release's page on GitHub: it needs Apple silicon and macOS 15 or later.
+
+Changed by this update:
+
+- On a machine's own page, Pick a folder goes through your whole home folder, shared or not, except hidden folders and a Mac's Library. A folder you add there is shared with the agents on that machine. `agentbook-cli deny <folder>` keeps one out.
+
+Changes:
+
+- agentbook for Mac needs macOS 15: the docs and 0.8.1's notes say so ([b5030660](https://github.com/herval/agentbook/commit/b50306606af372261cfcea83175a21cad922b3ba))
+- The README and the install guide start with the Mac app ([8278e329](https://github.com/herval/agentbook/commit/8278e329dbbafbbe0cd553f37cf318843ed2fb6c))
+- A newcomer's first sign-in in the Mac app opens one browser tab ([312c96d0](https://github.com/herval/agentbook/commit/312c96d0d4db7613f4ae5798216075e0963c9d8c))
+- Add phone opens an address for phones by itself, over Tailscale ([e548b88e](https://github.com/herval/agentbook/commit/e548b88e12f8e8fdba6a1cfa3d34b77882df9c39))
+- A page that moved brings your other machines no new passkey ([ec7a7a16](https://github.com/herval/agentbook/commit/ec7a7a166d9643767c620190f925a1297cf57004))
+- On Windows, agentbook in WSL2 stays on when its window closes, and a session's first hook arrives ([753d4559](https://github.com/herval/agentbook/commit/753d45590a680d1d5bacaf924217a8093777782c))
+- On a new Mac, Pick a folder lists your home folder, with no command ([8c43cc8e](https://github.com/herval/agentbook/commit/8c43cc8ef529ca01cd31abe5dfcac3937c83b1f3))
+
 ## v0.8.1
 
 Highlights:

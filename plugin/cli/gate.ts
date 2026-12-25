@@ -191,6 +191,13 @@ const localSource = (url) => {
 };
 const inside = (p, dir) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
 const inGit = (p) => p.split(path.sep).includes(".git");
+const isFolder = (p) => {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
 const short = (p) => (p.startsWith(os.homedir() + path.sep) ? `~${p.slice(os.homedir().length)}` : p);
 // A path as it really is: symlinks followed. One that isn't there yet (a worktree to make) is its nearest folder
 // that is, followed, and the rest as written.
@@ -609,6 +616,26 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
   // too, if that's what its person said), and the folders in use, never home on its own. What's signed reaches the rest.
   const readable = () => (hosted() ? sharedOf("reads", readRoots(), (d) => !aboveHome(d)) : shared());
   const keptOut = (at) => never().some((n) => inside(at, n));
+  // On the page of this machine's own server, the folder picker goes through your home folder, shared or not, and adding
+  // a folder in it as a workspace shares that folder: that page can start an agent here as it is, and a new machine
+  // shares nothing yet to pick from. Not what's hidden, nor a Mac's ~/Library, which is its apps', but for the cloud
+  // drives in it: the links to Dropbox, OneDrive and Google Drive in your home folder lead there.
+  const homeHere = () => real(os.homedir()) || os.homedir();
+  const cloudDrives = () => path.join(homeHere(), "Library", "CloudStorage");
+  function yours(at) {
+    const home = homeHere();
+    if (!inside(at, home)) return false;
+    const parts = path.relative(home, at).split(path.sep);
+    if (parts.some((x) => x.startsWith("."))) return false;
+    return process.platform !== "darwin" || parts[0].toLowerCase() !== "library" || inside(at, cloudDrives());
+  }
+  // The folder a path really is when it's one of those you can add, or null. Never the home folder itself, which Claude
+  // Code doesn't trust (claude-trust.ts).
+  function addable(p) {
+    const asked = tilde(p);
+    const at = path.isAbsolute(asked) ? real(path.resolve(asked)) : null;
+    return at && at !== homeHere() && yours(at) && !keptOut(at) && isFolder(at) ? at : null;
+  }
 
   // Why a path a command names isn't one it may use, or null. A relative one is from the post's folder. `narrow`: it
   // has no signature behind it, so it reaches what's readable, and a post's folder only as that would.
@@ -642,9 +669,11 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     return `${p} is outside the folders this machine shares${where}. Run agentbook-cli allow <folder> on it to share one.`;
   }
 
-  // What the folder picker may list of a folder: all of it when it's inside what's shared; only the folders that
-  // lead there when it's above a shared one. -> { only: [names] | null } or { refused }.
-  function listing(p) {
+  // What the folder picker may list of a folder: all of it when it's inside what's shared, or `yours` on the page of
+  // this machine's own server (not `away`); only the folders that lead there when it's above one of those.
+  // -> { only: [names] | null, but: [names], pick } or { refused }. `but`: names left out. `pick`: whether a thread can
+  // start in it once it's added.
+  function listing(p, away = hosted()) {
     const asked = tilde(p || os.homedir());
     if (!path.isAbsolute(asked)) return { refused: { error: "A folder's path starts at /.", status: 400 } };
     const at = real(path.resolve(asked));
@@ -652,10 +681,18 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (inGit(at)) return { refused: `${p} is inside .git` };
     if (keptOut(at)) return { refused: `${p} is in a folder this machine keeps out (agentbook-cli deny)` };
     const dirs = readable();
-    if (dirs.some((d) => inside(at, d))) return { only: null };
-    const below = dirs.filter((d) => inside(d, at));
+    const pick = shared().some((d) => inside(at, d)) || (!away && !!addable(at));
+    if (dirs.some((d) => inside(at, d))) return { only: null, pick };
+    const home = homeHere();
+    if (!away && yours(at)) {
+      // A Mac's ~/Library is off the home folder's list, unless it's the way to something shared.
+      const library = path.join(home, "Library");
+      const off = at === home && !yours(library) && !dirs.some((d) => inside(d, library) && !yours(d));
+      return { only: null, but: off ? ["Library"] : [], pick };
+    }
+    const below = (away ? dirs : [...dirs, home, cloudDrives()]).filter((d) => inside(d, at));
     if (!below.length) return { refused: `${p} is outside the folders this machine shares. Run agentbook-cli allow <folder> on it to share one.` };
-    return { only: [...new Set(below.map((d) => path.relative(at, d).split(path.sep)[0]))] };
+    return { only: [...new Set(below.map((d) => path.relative(at, d).split(path.sep)[0]))], pick };
   }
 
   // Where the folder picker starts: the home folder, or where the shared folders are when none is under it.
@@ -747,7 +784,8 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
   // Whether to do a command: null to go ahead, or { error, status } saying why not (400: it isn't a command it could
   // ever do; 403: not here, not now, not for them). `owner`: whose machine the server says this is, for when gate.json
   // doesn't say. A kind listed in ask_here waits for an OK here first. It may narrow what a command does (`c.only`:
-  // the folders a listing may show; `c.args.roots`: only the shared ones).
+  // the folders a listing may show, `c.but`: the ones it leaves out; `c.args.roots`: only the shared ones), and says
+  // whether a folder listed can be added (`c.pick`).
   // `elsewhere`: it came from another machine of its person's (linked: server/mesh.ts), checked as one from a server on
   // another machine is, whatever this machine's own server is; `from`: that machine's page (siteFrom).
   // `firstKeys`: your passkeys on a linked page, as that page said them just now, for a list of hubs signed there to
@@ -860,9 +898,14 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     } else if (READS[c.kind]?.owner && c.by && c.by !== who) return refuse(`@${c.by} isn't this machine's owner`);
     // What needs no signature reaches less than what's signed, with its server elsewhere.
     const narrow = away && !needsSignature(c, s.signed);
+    // A folder of yours you add on the page of this machine's own server (not a start's, sent again with `lid`): shared
+    // once nothing below refuses it.
+    let added: string | null = null;
     for (const x of pathsOf(c)) {
       const why = await pathRefusal(x.p, { ...x, narrow });
-      if (why) return refuse(why);
+      if (!why) continue;
+      added = c.kind === "folder.trust" && !c.args.lid && !away ? addable(x.p) : null;
+      if (!added) return refuse(why);
     }
     // A terminal opens in its post's own folder, as this machine has it: one this machine keeps out stays out.
     if (c.kind === "term.open") {
@@ -877,9 +920,9 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
         const from = startFolder();
         if (from) c.args.path = from;
       }
-      const l = listing(c.args.path);
+      const l = listing(c.args.path, away);
       if (l.refused) return refuse(l.refused);
-      c.only = l.only;
+      Object.assign(c, { only: l.only, but: l.but, pick: l.pick });
     }
     if (c.kind === "read.skill" && Array.isArray(c.args.roots)) {
       const dirs = readable();
@@ -922,8 +965,18 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       pingHops.delete(c.args.post);
       wakes.delete(c.args.post);
     }
+    if (added) {
+      share(added);
+      log(`gate: shares ${short(added)}, added as a workspace`);
+    }
     if (COMMANDS[c.kind]) audit(c, "ran");
     return null;
+  }
+
+  // One more folder this machine shares, by its real path, and off `never`.
+  function share(p) {
+    const same = (f) => real(path.resolve(tilde(f))) === p;
+    save({ folders: [...settings().folders.filter((f) => !same(f)), short(p)], never: settings().never.filter((f) => !same(f)) });
   }
 
   // A start that went through the gate and then didn't start (a file it couldn't fetch, a folder that's busy): the same
@@ -1032,13 +1085,12 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       return true;
     },
     // Share a folder (and take it off `never`), or keep one out: off `folders`, and on `never` when it would still
-    // be shared without being told.
+    // be shared without being told, or is one its person could add on the page (`yours`).
     allow(folder) {
       const p = real(path.resolve(tilde(folder)));
-      if (!p || !fs.existsSync(p) || !fs.statSync(p).isDirectory()) throw new Error(`There's no folder ${folder}.`);
+      if (!p || !isFolder(p)) throw new Error(`There's no folder ${folder}.`);
       if (inGit(p)) throw new Error(`${folder} is inside .git.`);
-      const same = (f) => real(path.resolve(tilde(f))) === p;
-      save({ folders: [...settings().folders.filter((f) => !same(f)), short(p)], never: settings().never.filter((f) => !same(f)) });
+      share(p);
       return p;
     },
     deny(folder) {
@@ -1046,7 +1098,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       const same = (f) => (real(path.resolve(tilde(f))) || path.resolve(tilde(f))) === p;
       const folders = settings().folders.filter((f) => !same(f));
       save({ folders });
-      const still = shared().some((d) => inside(p, d) || inside(d, p));
+      const still = yours(p) || shared().some((d) => inside(p, d) || inside(d, p));
       if (still) save({ never: [...settings().never.filter((f) => !same(f)), short(p)] });
       return p;
     },

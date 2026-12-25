@@ -192,7 +192,8 @@ try {
   const above = await send("read.folders", { path: BASE });
   check(!above?.error && above.folders.map((f) => f.name).join(",") === "shared", `the folder picker shows only the way to what's shared above it (${above?.folders?.map((f) => f.name)})`);
   const root = await send("read.folders", { path: "/" });
-  check(!root?.error && root.folders.length === 1, `from / too (${root?.folders?.map((f) => f.name)})`);
+  const ways = [...new Set([shared, fs.realpathSync(os.homedir())].map((d) => d.split(path.sep)[1]))].sort();
+  check(!root?.error && root.folders.map((f) => f.name).sort().join() === ways.join() && root.pick === false, `from / too, and to the home folder, on the page of its own server (${root?.folders?.map((f) => f.name)})`);
   const picker = await send("read.folders", {});
   check(!picker?.error && picker.path === BASE && picker.folders.map((f) => f.name).join(",") === "shared", `with no folder asked, it starts where the shared folders are, when none is in the home folder (${picker?.path})`);
   const inside = await send("read.folders", { path: shared });
@@ -768,6 +769,74 @@ try {
   check(far.readable().includes(told) && !(await farAsk("read.file", { post: "live", path: path.join(told, "b.md") })), "a folder shared with agentbook-cli allow is read");
   far.allow(person);
   check(!(await farAsk("read.file", { post: "live", path: path.join(person, "notes.txt") })), "and the home folder is, if that's what its person said");
+
+  // ---------- a new machine's folder picker ----------
+  // It shares nothing yet: its clone folder isn't there, and no agent has worked in it. On the page of its own server
+  // the picker goes through the home folder all the same, and a folder in it is shared as its person adds it. A page
+  // elsewhere sees and shares no more than before.
+  {
+    const newcomer = path.join(BASE, "newcomer");
+    const [documents, downloads, hidden, secretly, library] = ["Documents", "Downloads", ".ssh", "Secretly", "Library"].map((d) => path.join(newcomer, d));
+    const [plan, mail, dropbox] = [path.join(documents, "Garden plan"), path.join(library, "Mail"), path.join(library, "CloudStorage", "Dropbox")];
+    for (const d of [plan, downloads, hidden, secretly, mail, path.join(dropbox, "Taxes")]) fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(documents, "letter.txt"), "x\n");
+    fs.symlinkSync(dropbox, path.join(newcomer, "Dropbox"));
+    fs.symlinkSync(outside, path.join(newcomer, "Elsewhere"));
+    process.env.HOME = newcomer;
+    const mac = process.platform === "darwin";
+    const gateOf = (name: string, more: object = {}) => createGate({ home: path.join(BASE, "new-gates", name), roots: () => [path.join(newcomer, "dev")], ...more });
+    const foldersOf = (g: ReturnType<typeof createGate>) => g.settings().folders.join();
+    const fresh = gateOf("fresh");
+    const freshAsk = askOf(fresh);
+    const atHome = fresh.listing(newcomer);
+    check(atHome.only === null && atHome.pick === false && atHome.but?.join() === (mac ? "Library" : ""), `a new machine's picker lists the home folder, but not a Mac's Library, and doesn't offer the home folder itself (${JSON.stringify(atHome)})`);
+    check([documents, plan, downloads, path.join(newcomer, "Dropbox"), path.join(dropbox, "Taxes")].every((d) => fresh.listing(d).only === null && fresh.listing(d).pick), "Documents, Downloads and a cloud drive open, each one to add");
+    check(fresh.listing(path.dirname(newcomer)).only?.join() === "newcomer" && fresh.listing(path.dirname(newcomer)).pick === false, "above it, only the way there");
+    check(!!fresh.listing(hidden).refused && !!fresh.listing(outside).refused && !!fresh.listing(path.join(newcomer, "Elsewhere")).refused, "a hidden folder doesn't open, nor one outside, nor a link to one");
+    if (mac) check(fresh.listing(library).only?.join() === "CloudStorage" && !!fresh.listing(mail).refused, "and of Library, only the cloud drives");
+    for (const [what, dir] of [["the home folder", newcomer], ["a hidden folder", hidden], ["one outside", outside], ["a link to one outside", path.join(newcomer, "Elsewhere")], ["a file", path.join(documents, "letter.txt")], ["one that isn't there", path.join(documents, "Nowhere")], ...(mac ? [["an app's folder", mail]] : [])])
+      check(/outside the folders/.test(await freshAsk("folder.trust", { path: dir })) && !foldersOf(fresh), `adding ${what} doesn't share it`);
+    check(/outside the folders/.test(await freshAsk("post.start", { lid: "new-1", agent: "claude", prompt: "hi", root: plan })), "a thread can't start in a folder nobody added");
+    check(/outside the folders/.test(await freshAsk("folder.trust", { path: plan, lid: "new-1" })) && !foldersOf(fresh), "nor does trying that start again share it");
+    check(!(await freshAsk("folder.trust", { path: plan })) && foldersOf(fresh) === "~/Documents/Garden plan", `a folder its person adds is shared (${foldersOf(fresh)})`);
+    check(!(await freshAsk("post.start", { lid: "new-2", agent: "claude", prompt: "hi again", root: plan })) && /outside the folders/.test(await freshAsk("post.start", { lid: "new-3", agent: "claude", prompt: "hi there", root: documents })), "and a thread starts there, not in the one it's in");
+    check(!(await freshAsk("folder.trust", { path: plan })) && !(await freshAsk("folder.trust", { path: documents })) && !(await freshAsk("folder.trust", { path: plan })) && foldersOf(fresh) === "~/Documents/Garden plan,~/Documents", "added again, or in one that's shared, it's on the list once");
+    fresh.deny(secretly);
+    check(/keeps out/.test(String(fresh.listing(secretly).refused)) && /keeps out/.test(await freshAsk("folder.trust", { path: secretly })), "one kept out with agentbook-cli deny stays out, though nothing had shared it");
+    // Its person's OK on the machine first, when it asks for one; and turned off, it shares nothing.
+    const asks = gateOf("asks");
+    asks.agree({ ask_here: ["folder.trust"] });
+    const okd = async (yes: boolean) => {
+      const asked = askOf(asks)("folder.trust", { path: plan });
+      await until(() => asks.waiting().length === 1);
+      const before = foldersOf(asks);
+      asks.approve(asks.waiting()[0].cid, yes);
+      return [before, await asked, foldersOf(asks)];
+    };
+    const [no, yes] = [await okd(false), await okd(true)];
+    check(!no[0] && /wasn't OK'd/.test(no[1]) && !no[2] && !yes[0] && !yes[1] && yes[2] === "~/Documents/Garden plan", `where that waits for an OK, it's shared once it has one (${JSON.stringify([no, yes])})`);
+    const offGate = gateOf("off");
+    offGate.agree({ commands: { "folder.trust": false } });
+    check(/turned off/.test(await askOf(offGate)("folder.trust", { path: plan })) && !foldersOf(offGate), "and turned off, never");
+    // Its server elsewhere, or another machine's page: signed or not, only what's shared, and the way to it.
+    const signer = makePasskey(-7, "alice's phone");
+    const [home1, beta1] = [{ origin: "https://home.example", rpId: "home.example" }, { origin: "https://beta.example", rpId: "beta.example" }];
+    const signedTo = async (g: ReturnType<typeof createGate>, on: { origin: string; rpId: string }, from: object = {}) => {
+      const c: Signed = { v: 1, machine: g.machineId(), cid: `g${++n}`, kind: "folder.trust", args: { path: plan }, by: "alice", at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() };
+      c.sig = signer.sign(c, on);
+      return (await g.check(c, { owner: "alice", ...from }))?.error || "";
+    };
+    const away1 = gateOf("away", { hosted: () => true });
+    away1.importKeys({ keys: [signer.record], origin: home1.origin, rp_id: home1.rpId });
+    check(away1.listing(newcomer).only?.join() === "dev" && !!away1.listing(documents).refused, `with its server elsewhere, the picker shows only the way to its clone folder (${JSON.stringify(away1.listing(newcomer))})`);
+    check(/outside the folders/.test(await signedTo(away1, home1)) && !foldersOf(away1), "and a folder added there isn't shared, though it's signed");
+    const linked1 = gateOf("linked");
+    const beta1From = { machine: "m-beta", peer: "beta", url: beta1.origin };
+    linked1.takeSite(beta1From, { origin: beta1.origin, rp_id: beta1.rpId, keys: [signer.record] });
+    check(/outside the folders/.test(await signedTo(linked1, beta1, { elsewhere: true, from: beta1From })) && !foldersOf(linked1), "nor one added on another machine's page");
+    const seenFrom = { cid: `g${++n}`, kind: "read.folders", args: { path: documents }, by: "alice", at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() };
+    check(/outside the folders/.test((await linked1.check(seenFrom, { owner: "alice", elsewhere: true, from: beta1From }))?.error || ""), "which doesn't list them either");
+  }
   process.env.HOME = wasHome;
   const day = 86400e3;
   const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
