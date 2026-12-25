@@ -416,7 +416,7 @@ function agentIs(ref: string, a: NamedAgent): string {
 // A preset named: what it starts, and how the thread's agent brings one in.
 function presetIs(p: NamedPreset): string {
   const runs = [p.model, p.effort].filter(Boolean).join(" ");
-  return `- @${p.name}: their preset "${p.name}", which starts ${p.agent}${p.machine ? ` on ${p.machine}` : ""}${p.workspace ? ` in their workspace ${p.workspace}` : ""}${runs ? `, on ${runs}` : ""}; naming it brings nothing in: if you want its help, ab_ping({ to: "${p.name}", text }) reaches it, bringing it into this thread as a guest if it isn't in it yet`;
+  return `- @${p.name}: their preset "${p.name}", which starts ${p.agent}${p.machine ? ` on ${p.machine}` : ""}${p.workspace ? ` in their workspace ${p.workspace}` : ""}${runs ? `, on ${runs}` : ""}; naming it brings nothing in: ab_threads({ do: "start", preset: "${p.name}", prompt }) gives it a job of its own, in a new subthread; for its help in this conversation, ab_ping({ to: "${p.name}", text }) reaches it, bringing it in as a guest if it isn't in it yet`;
 }
 
 // A person named: who they are, and that they're a person, whom no ab_* tool reaches.

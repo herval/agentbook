@@ -10,8 +10,8 @@ import { plural } from "../../plugin/shared/text.ts";
 import type { AdminPlace } from "../../plugin/shared/admin.ts";
 import type { Launch, Task } from "../../plugin/shared/types.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
+import { agentStarted, startedBy } from "../../plugin/shared/subthreads.ts";
 import { commentThread, noteTies } from "../api/notes.ts";
-import { startedBy } from "../api/agent-threads.ts";
 import { together } from "../api/guests.ts";
 import { threadPages } from "../api/pages.ts";
 import { putIn } from "../api/task-ship.ts";
@@ -172,7 +172,7 @@ function within(posts: Set<string>, p: PostRef): boolean {
   for (let x: PostRef | null = p; x && !seen.has(x.id); ) {
     if (posts.has(x.id) || posts.has(together(x.id)[0])) return true;
     seen.add(x.id);
-    x = x.s.started_from && x.s.from_by !== "you" && !x.s.side_at ? postRef(relay.idOf(x.D, x.s.started_from)) : null;
+    x = agentStarted(x.s) ? postRef(relay.idOf(x.D, x.s.started_from)) : null;
   }
   return false;
 }
@@ -180,8 +180,10 @@ function within(posts: Set<string>, p: PostRef): boolean {
 export function runsThread(by: PostRef | null | undefined, p: PostRef | null | undefined): boolean {
   if (!by || !p || !onAdmin(by) || ownerOf(p.D)?.id !== ownerOf(by.D)?.id) return false;
   const r = reachOf(by);
-  return !r || within(r.posts, p) || (p.D === by.D && startedBy(p.D.store.state, p.local, by.local));
+  return !r || within(r.posts, p) || startedThread(by, p);
 }
+// Whether `p` is a subthread `by` started, on its machine: what any thread may stop and message, on Admin or not.
+export const startedThread = (by: PostRef | null | undefined, p: PostRef | null | undefined): boolean => !!by && !!p && p.D === by.D && p.local !== by.local && startedBy(p.D.store.state, p.local, by.local);
 
 /* ---------- in words, for agents ---------- */
 

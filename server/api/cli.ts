@@ -50,7 +50,7 @@ import { actingAs, agentSees, agentSeesTask, agentsHeld, asHeld } from "../core/
 import { atLeast } from "../../plugin/shared/roles.ts";
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
 import { blobOk, groupAsk, groupBlobOf, groupFacts, seesGroup } from "./groups.ts";
-import { adminThreadsFor } from "./admin-threads.ts";
+import { threadsFor } from "./admin-threads.ts";
 import { guestFacts, handoverAgentFor, handoverAgents, threadPingFor, threadReadFor } from "./guests.ts";
 import { threadAnswerFor } from "./answers.ts";
 import { whenFor } from "./hooks.ts";
@@ -643,9 +643,9 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return groupAddFor(D, o, me, b);
     case "thread/archive":
       return threadArchiveFor(D, o, me, b);
-    // ab_threads: a thread on Admin looking over its person's threads, starting one or stopping one.
+    // ab_threads: a thread starting a subthread, or, on Admin, looking over its person's threads.
     case "thread/run":
-      return adminThreadsFor(D, o, me, b as Record<string, unknown>);
+      return threadsFor(D, o, me, b as Record<string, unknown>);
     // Posts on its person's feed (ab_feed_post, ab_feed_read): the agent's, as this thread posts them.
     case "fposts/put":
       return postPut(o, { agent: me.agent, post: me.post }, b.write && typeof b.write === "object" ? (b.write as Record<string, unknown>) : {});

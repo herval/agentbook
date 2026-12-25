@@ -175,8 +175,9 @@ try {
 
   // Off: nothing reaches past the thread, and only the person can change that.
   const no = await chief.post("/threads", {});
-  check(no.status === 403 && /only owner|Only owner/i.test(no.error), "a thread that isn't on Admin lists nothing, and hears who turns that on", JSON.stringify(no));
-  check((await chief.post("/threads", { do: "start", prompt: "Do it" })).status === 403 && (await chief.post("/threads", { do: "stop", thread: "ibis" })).status === 403, "nor starts or stops one");
+  check(no.status === 200 && /Threads this one started: 0 open/.test(no.text) && !/ibis|barbet/.test(no.text), "a thread that isn't on Admin lists only those it started", JSON.stringify(no));
+  const notMine = await chief.post("/threads", { do: "stop", thread: "ibis" });
+  check(notMine.status === 403 && /Only owner turns Admin on/.test(notMine.error), "and stops no other, hearing who turns Admin on", JSON.stringify(notMine));
   check((await chief.post("/thread/ping", { to: "ibis", text: "hi" })).status !== 200, "nor messages one its person didn't name");
   check((await chief.post("/archive", { thread: "ibis" })).status !== 200 && !(await thread("sess-work")).archived, "nor archives one it didn't start");
   const stranger = as((await req("POST", "/api/auth/test-person", { body: { username: "stranger" } })).cookie);
@@ -242,7 +243,8 @@ try {
   const mine = await chief.post("/threads", { show: "started" });
   check(/kite/.test(mine.text) && /heron/.test(mine.text) && !/ibis/.test(mine.text), "it lists those it started", mine.text);
   check((await agent("p-kite").post("/thread/ping", { to: "swallow", text: "Fixed" })).status === 200 && (await heard(chief)).some((m) => m.text.includes("Fixed")), "one it started reports back with no message first");
-  check((await agent("p-kite").post("/threads", {})).status === 403, "and runs no thread itself");
+  const kites = await agent("p-kite").post("/threads", {});
+  check(/started: 0 open/.test(kites.text) && !/swallow|heron|ibis/.test(kites.text) && (await agent("p-kite").post("/threads", { do: "stop", thread: "heron" })).status === 403, "and runs none of the others itself", JSON.stringify(kites));
 
   // Stop and archive.
   await req("POST", "/api/procs/p-kite/prompt", { body: { prompt: "go" } });
@@ -257,7 +259,8 @@ try {
   const off = await mode("sess-chief", "auto");
   const s2 = await thread("sess-chief");
   check(off.status === 200 && !s2.admin && (s2.mode_pick || s2.mode) !== "full", "another mode takes it off Admin", JSON.stringify({ off, admin: s2.admin, mode: s2.mode, pick: s2.mode_pick }));
-  check((await chief.post("/threads", {})).status === 403 && (await chief.post("/thread/ping", { to: "barbet", text: "hi" })).status !== 200, "and its reach with it");
+  const after = await chief.post("/threads", {});
+  check(/kite/.test(after.text) && !/barbet/.test(after.text) && (await chief.post("/thread/ping", { to: "barbet", text: "hi" })).status !== 200, "and its reach with it, but for those it started", JSON.stringify(after));
 } catch (e) {
   check(false, "ran to its end", (e as Error).stack);
 } finally {

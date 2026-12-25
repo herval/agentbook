@@ -3,7 +3,7 @@
 
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
-import type { Group, State } from "../../plugin/shared/types.ts";
+import type { Group } from "../../plugin/shared/types.ts";
 import { relay, state } from "../core/state.ts";
 import { str } from "../core/http.ts";
 import type { Asker, PostRef, Reply } from "../core/types.ts";
@@ -20,6 +20,7 @@ import { together } from "./guests.ts";
 import { keptOutFrom } from "./thread-search.ts";
 import { archiveThread } from "./archive.ts";
 import { namesThread } from "../../plugin/shared/ids.ts";
+import { startedBy } from "../../plugin/shared/subthreads.ts";
 
 const personOf = (o: User) => o.display_name || o.username || "The person";
 const quoted = (s: string, n = 80) => `"${s.length > n ? s.slice(0, n - 1) + "…" : s}"`;
@@ -97,19 +98,6 @@ export async function groupAddFor(D: Device, o: User, me: Asker, b: Record<strin
   await groupPost(g.id, p, null, { putBy: self ? null : whoOf(me.post) });
   const moved = old ? `, out of ${oldName || "a group you aren't in"}` : "";
   return { text: `${self ? "This thread is" : `${threadNameOf(p)} is`} in the group ${quoted(g.name)} now${moved}: ${self ? "you'll hear" : "it hears"} what the others in it do, and its brief.` };
-}
-
-// Whether thread `local` is thread `by`, or one it started, on their machine: one an agent started from it (Claude
-// Desktop's start_session says so), or from one of those. Not one its person said it went on from (`from_by`), nor a
-// side thread they started from it: those are theirs.
-export function startedBy(st: Pick<State, "sessions">, local: string, by: string): boolean {
-  const seen = new Set<string>();
-  for (let s = st.sessions[local]; s && !seen.has(s.id); s = s.started_from ? st.sessions[s.started_from] : null) {
-    if (s.id === by) return true;
-    seen.add(s.id);
-    if (s.from_by === "you" || s.side_at) return false;
-  }
-  return false;
 }
 
 // ab_thread_archive: archive this thread, or one it started (startedBy; any it runs, on Admin), as its

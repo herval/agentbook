@@ -37,6 +37,7 @@ import { hermesHomeLive } from "./runtimes/hermes/profile.ts";
 import { createThreads } from "./runtimes/threads.ts";
 import { capsOf, isDrivenProc, isMode, RETIRED, RUNTIMES } from "../shared/runtimes.ts";
 import { ADMIN, adminFacts, takesAdmin } from "../shared/admin.ts";
+import { startedBy } from "../shared/subthreads.ts";
 import type { Mode } from "../shared/runtimes.ts";
 import { createClaudeCode, createClaudeMachinery, createCloudRuntime } from "./runtimes/claude-code/claude-code.ts";
 import { mine as claudeThread } from "./runtimes/claude-code/host.ts";
@@ -3332,7 +3333,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const b = await readBody(req);
     await askOr(res, "POST", "/group/add", { post, agent: state.sessions[post].agent, gid: str(b.group, 200).trim() || null, thread: localThread(b.thread), move: b.move === true }, 30e3, "group");
   });
-  // ab_threads: a thread on Admin looking over its person's threads, starting one, or stopping one (shared/admin.ts).
+  // ab_threads: a thread starting a subthread, or listing or stopping those it started (shared/subthreads.ts); on Admin,
+  // any of its person's (shared/admin.ts).
   route("POST", "/api/procs/:proc/threads", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
@@ -5578,7 +5580,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const routine = b.routine || undefined;
     // Started from a preset: its name, which the thread's name takes with a number (store.ts's stamp).
     const bird = presetNameFrom(b.bird) || undefined;
-    // The thread on Admin that started it (its gate checked).
+    // The thread that started it (its gate checked).
     const started_from = typeof b.started_from === "string" && state.sessions[b.started_from] ? b.started_from : undefined;
     // The repo a thread that doesn't run here clones where it runs (Claude Agent, Devin): nothing's cloned here.
     const repo = rtOfAgent(agent)?.info.caps.where === "repo" ? str(b.repo, 1000).trim() || undefined : undefined;
@@ -5971,6 +5973,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const s = state.sessions[post];
       return s?.admin && !s.cloud && !s.off ? { label: s.label, agent: state.agents[s.agent]?.name || null } : null;
     },
+    // Any of its threads, the same, and whether one started another (shared/subthreads.ts).
+    threadOf: (post) => {
+      const s = state.sessions[post];
+      return s && !s.cloud && !s.off ? { label: s.label, agent: state.agents[s.agent]?.name || null } : null;
+    },
+    startedBy: (post, by) => startedBy(state, post, by),
     // What its threads wait for with ab_when (hooks.ts): a wake goes in only with one of them, which it ends.
     hookOf: (post, id) => state.sessions[post]?.when?.[id] || null,
     hookTaken: (post, id, expired) => commit({ t: "session.when", post, id, off: expired ? "expired" : "fired" }),

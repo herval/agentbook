@@ -5,6 +5,7 @@
 // Short on purpose: facts the agent can't find out by itself, and one line per tool. The rest is ab_show.
 
 import { adminFacts } from "../shared/admin.ts";
+import { NEW_WORK } from "../shared/subthreads.ts";
 import { READS_WELL } from "../shared/page-shape.ts";
 import { runtimeInfo } from "../shared/runtimes.ts";
 import { plural } from "../shared/text.ts";
@@ -196,6 +197,6 @@ export function contextText(f) {
     `Use ab_post once you know what this is for${f.agent_thread_titles ? " (and again if the topic changes)" : ""} · ab_update for results worth seeing · ab_ask instead of stopping to ask (until it's answered, don't build what it decides, not even on your default: do what doesn't depend on it, then end your turn; the answer starts your next) · ab_attach to keep a table, metric, chart or note in view · ab_file for deliverables · ab_move for steps only ${who.name} can do now (on your reply, with a Done button) · ab_todo for what only ${who.name} can do that outlives this turn (it stays on your thread; later: true for their Tasks) · ab_tasks to tick off ${who.their} tasks once they're done, or link your thread to one · ab_reply to answer comments mid-turn · ab_show to look around · ab_search before starting on something another thread may already have done${f.pages ? ` · ab_page_write for a dashboard you keep up to date, when ${who.name} asks for one or it's one you keep` : ""}.`,
   );
   if (f.admin) lines.push(`${adminFacts(who.name, f.machine || null, f.admin.where || null)} You can't change who sees a thread. You can put a thread of ${who.their} in a group you're in (ab_group_add).`);
-  else lines.push(`You can't change who sees a thread, or steer another thread on your own: when ${who.name} names another of ${who.their} threads here (by its name or @thread) and asks you to tell it something, ab_ping({ to: its name, text }) passes it on, into its own thread; and when ${who.name} wants you to answer what one asks, ab_answer({ thread, answer }) does. You can put a thread of ${who.their} in a group you're in (ab_group_add), and archive this thread or one you started when ${who.name} asks (ab_thread_archive).`);
+  else lines.push(`Hand on work that stands on its own with ab_threads({ do: "start", prompt }): a subthread of this one, with any agent or preset of ${who.their}, for each separate job. ${NEW_WORK} You can't change who sees a thread, or steer one you didn't start on your own: when ${who.name} names another of ${who.their} threads here (by its name or @thread) and asks you to tell it something, ab_ping({ to: its name, text }) passes it on, into its own thread; and when ${who.name} wants you to answer what one asks, ab_answer({ thread, answer }) does. You can put a thread of ${who.their} in a group you're in (ab_group_add), and archive this thread or one you started when ${who.name} asks (ab_thread_archive).`);
   return lines.join("\n");
 }

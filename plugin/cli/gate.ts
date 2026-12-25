@@ -23,8 +23,8 @@
 // it's its owner's (one that steers needs `by` to be them); it's inside what the machine shares (`folders`, the clone
 // folder, the checkouts its agents worked in, and for one about a post, that post's folder and the files it touched),
 // as the path really is, so `..` or a symlink can't lead out, and never inside .git; it's within limits (new posts an
-// hour, and the same new post twice in a row starts once); it may wait for an OK here (`ask_here`); and it's logged
-// (cli/audit.jsonl, and up to the server for the machine's page), whatever happened.
+// hour, those its threads start counted apart, and the same new post twice in a row starts once); it may wait for an OK
+// here (`ask_here`); and it's logged (cli/audit.jsonl, and up to the server for the machine's page), whatever happened.
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -34,6 +34,7 @@ import { checkCommand, COMMANDS, READS } from "../shared/protocol.ts";
 import { digestOf, needsSignature, NOT_WRITTEN_HERE, routineRunnable, SIGNED_KINDS } from "../shared/signed.ts";
 import { PING_MAX_HOPS, PING_MAX_HOPS_LIMIT, pingHeader } from "../shared/guests.ts";
 import { ADMIN_WAKES, adminHeader } from "../shared/admin.ts";
+import { starterHeader } from "../shared/subthreads.ts";
 import { pollHeader } from "../shared/polls.ts";
 import { hookHeader } from "../shared/hooks.ts";
 import type { Hook } from "../shared/types.ts";
@@ -223,13 +224,18 @@ interface GateOpts {
   hookTaken?: (post: string, id: string, expired: boolean) => void;
   // A thread here that's on Admin (shared/admin.ts), by its id: what it's called; null for any other.
   adminOf?: (post: string) => { label?: string | null; agent?: string | null } | null;
+  // Any thread here that's followed, the same; and whether an agent started one from another (shared/subthreads.ts).
+  threadOf?: (post: string) => { label?: string | null; agent?: string | null } | null;
+  startedBy?: (post: string, by: string) => boolean;
 }
-export function createGate({ home, roots = () => [], readRoots = roots, postOf = async () => null, report = () => {}, notify = () => {}, log = () => {}, hosted = () => false, hookOf = () => null, hookTaken = () => {}, adminOf = () => null }: GateOpts) {
+export function createGate({ home, roots = () => [], readRoots = roots, postOf = async () => null, report = () => {}, notify = () => {}, log = () => {}, hosted = () => false, hookOf = () => null, hookTaken = () => {}, adminOf = () => null, threadOf = adminOf, startedBy = () => false }: GateOpts) {
   const dir = path.join(home, "cli");
   const file = path.join(dir, "gate.json");
   const auditFile = path.join(dir, "audit.jsonl");
   let cached = null; // { mtime, settings }
-  const recent = []; // [{ at, key, cid, free }]: the posts started in the last hour (`free`: by a thread on Admin, which no limit counts)
+  // [{ at, key, cid, by }]: the posts started in the last hour. `by`: "admin", a thread on Admin, which no limit counts;
+  // "thread", any other here, counted apart from the rest.
+  const recent: { at: number; key: string | null; cid: string; by: "admin" | "thread" | null }[] = [];
   const asking = new Map(); // cid -> { c, at, resolve }
 
   function settings(): GateSettings {
@@ -430,8 +436,11 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (budget.count >= budget.max) return `reached this machine's peer-ping limit (${budget.max}/${budget.max}) until the owner replies`;
     counter.seen.add(pid);
     a.queue = true;
-    a.ping = { ...a.ping, hop: budget.take(), max_hops: budget.max };
-    a.text = `${pingHeader(a.ping, post, budget.max)}\n\n${body}`;
+    // From the thread that started this one, as this machine has them: what it says is more of the same work.
+    const { starter, ...ping } = a.ping;
+    const from = starter != null && String(starter) !== post && startedBy(post, String(starter)) ? threadOf(String(starter)) : null;
+    a.ping = { ...ping, ...(from ? { starter: String(starter) } : {}), hop: budget.take(), max_hops: budget.max };
+    a.text = `${from ? starterHeader(from, String(ping.from_post || starter), a.ping.hop, budget.max) : pingHeader(a.ping, post, budget.max)}\n\n${body}`;
     return null;
   }
 
@@ -906,13 +915,15 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       if (launches && c.args.action === "run") delete same.id;
       const key = JSON.stringify([c.kind, same, c.by]);
       if (recent.some((r) => r.key === key && now - r.at < REPEAT_MS)) return refuse("the same new thread came twice in a row");
-      // One a thread on Admin here starts: as many as it takes.
-      const free = c.kind === "post.start" && c.args.started_from != null;
-      if (free && !adminOf(String(c.args.started_from))) return refuse("it says a thread on Admin started it, and no such thread here is");
+      // One a thread here starts (shared/subthreads.ts): on Admin, as many as it takes; the others, all together, as many
+      // an hour as their person, whose own starts they don't use up.
+      const from = c.kind === "post.start" && c.args.started_from != null ? String(c.args.started_from) : null;
+      const by = !from ? null : adminOf(from) ? "admin" : "thread";
+      if (from && !threadOf(from) && !adminOf(from)) return refuse("it says another thread started it, and no such thread is here");
       // On Admin, a start is its person's own: none an agent or a routine makes.
-      if (c.kind === "post.start" && c.args.admin && (free || c.args.routine || c.args.for_note || c.args.for_talk)) return refuse("only its person starts a thread on Admin");
-      if (!free && recent.filter((r) => !r.free).length >= s.starts_per_hour) return refuse(`it's past this machine's ${s.starts_per_hour} new threads an hour (its gate.json)`);
-      recent.push({ at: now, key, cid: c.cid, free });
+      if (c.kind === "post.start" && c.args.admin && (from || c.args.routine || c.args.for_note || c.args.for_talk)) return refuse("only its person starts a thread on Admin");
+      if (by !== "admin" && recent.filter((r) => r.by === by).length >= s.starts_per_hour) return refuse(by ? `threads here started ${s.starts_per_hour} others in the last hour, the most this machine takes (its gate.json)` : `it's past this machine's ${s.starts_per_hour} new threads an hour (its gate.json)`);
+      recent.push({ at: now, key, cid: c.cid, by });
     }
     if (s.ask_here.some((k) => k === c.kind || k === sw || (c.kind === "post.agent_answer" && k === "post.answer") || (pipeline && ((launches && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
       audit(c, "asked");
@@ -929,9 +940,9 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       if (!yes) return refuse("it wasn't OK'd on this machine");
       audit(c, "approved");
     }
-    // A verified human post.deliver resets this post's local peer-ping hop budget.
+    // A verified human post.deliver resets this post's local peer-ping hop budget, and that of the threads it started.
     if (c.kind === "post.deliver" && !c.args?.ping && !c.args?.hook && !c.args?.poll && !c.args?.routine && typeof c.args?.post === "string") {
-      pingHops.delete(c.args.post);
+      for (const k of [...pingHops.keys()]) if (k === c.args.post || startedBy(k, c.args.post)) pingHops.delete(k);
       wakes.delete(c.args.post);
     }
     if (added) {

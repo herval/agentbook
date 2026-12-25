@@ -94,6 +94,11 @@ try {
   const row = async (id: string) => (await stateOf(owner.get)).sessions?.find((s: Json) => s.id === id) || {};
   const places = async () => ((await row("sess-chief")).admin_places || []).map((x: Json) => `${x.kind}:${x.name}`).join();
   const lists = async () => (await chief.post("/threads", {})).text || "";
+  // Off Admin, it lists only the threads it started.
+  const runsNone = async () => {
+    const said = await lists();
+    return /^Threads this one started/.test(said) && !/ibis|barbet|egret/.test(said);
+  };
   const offNow = () => until(async () => !(await thread("sess-chief")).admin);
 
   // ---------- In a group ----------
@@ -141,14 +146,14 @@ try {
 
   // Out of the group: off, for good.
   await inGroup("sess-chief", true);
-  check((await chief.post("/threads", {})).status === 403, "taken out of the group, it's off Admin at once, not on over the feed");
+  check((await runsNone()), "taken out of the group, it's off Admin at once, not on over the feed");
   check(await until(async () => !(await row("sess-chief")).admin), "which the page says");
   await offNow();
   const news = JSON.stringify(await chief.get("/events?ack=1&news=1"));
   check(/off Admin now/.test(news), "and its agent hears with its next turn", news);
   await inGroup("sess-chief");
   await sleep(300);
-  check(!(await thread("sess-chief")).admin && (await chief.post("/threads", {})).status === 403, "put back, it stays off until its person picks it again");
+  check(!(await thread("sess-chief")).admin && (await runsNone()), "put back, it stays off until its person picks it again");
   await inGroup("sess-chief", true);
 
   // ---------- On the feed ----------
@@ -176,7 +181,7 @@ try {
   const tasked = await lists();
   check(/barbet/.test(tasked) && !/ibis/.test(tasked) && !/egret/.test(tasked) && /on the task "Fix the login"/.test(tasked), "on a task, it runs the task's threads", tasked);
   await chief.post("/tasks/link", { ids: [task], linked: false });
-  check((await chief.post("/threads", {})).status === 403 && (await offNow()), "and unlinking itself turns it off, rather than on over the feed");
+  check((await runsNone()) && (await offNow()), "and unlinking itself turns it off, rather than on over the feed");
   await owner.post(`/api/tasks/${task}/link`, { post: "sess-chief", linked: false });
 
   // ---------- On a page ----------
@@ -189,7 +194,7 @@ try {
   const paged = await lists();
   check(/egret/.test(paged) && !/ibis/.test(paged) && !/barbet/.test(paged) && /on the artifact "Numbers"/.test(paged), "which are the ones it runs", paged);
   await onPage("sess-chief", true);
-  check((await chief.post("/threads", {})).status === 403 && (await offNow()), "and off the page, it's off");
+  check((await runsNone()) && (await offNow()), "and off the page, it's off");
 
   // ---------- Started there ----------
   const begun = async (id: string, label: string, ask: () => Promise<Json>, words: string) => {

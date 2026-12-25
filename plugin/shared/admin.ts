@@ -1,6 +1,7 @@
-// Admin: the last of a thread's modes, for one that runs its person's other threads. Beside what its mode lets it do on
-// its own (Full access, where agentbook switches its mode), it starts, messages, stops and archives threads of its
-// person's on its machine, with no cap on how many: turned on inside a group, a task, a page or a doc, that one's; on the
+// Admin: the last of a thread's modes, for one that runs its person's other threads. (Starting subthreads, and running
+// those, takes no Admin: ./subthreads.ts.) Beside what its mode lets it do on its own (Full access, where agentbook
+// switches its mode), it starts, messages, stops and archives threads of its person's on its machine, with no cap on how
+// many: turned on inside a group, a task, a page or a doc, that one's; on the
 // feed, all of them (server/core/reach.ts). Its person turns it on for one thread, as they start it or on its page, and no
 // agent can: not for itself, nor for a thread it starts, nor for another.
 //
@@ -9,6 +10,7 @@
 
 import { wholeName } from "./ids.ts";
 import { capsOf } from "./runtimes.ts";
+import { NEW_WORK } from "./subthreads.ts";
 
 // What a thread's mode is switched to for it, on the wire (post.mode).
 export const ADMIN = "admin";
@@ -48,4 +50,4 @@ export const startedByAdmin = (name: string, post: string, person: string): stri
 // What a thread on Admin is told it may do, as it starts and as it's switched to it. Its tools check it each time.
 // `where`: what it's held to, as the server says it ('in the group "Launch"'), or null for all its person's threads.
 export const adminFacts = (person: string, machine: string | null, where: string | null = null): string =>
-  `${person} put this thread on Admin${where ? `, for the threads ${where}` : ""}: you run ${where ? "those" : `${person}'s other threads`}${machine ? ` on ${machine}` : ""} for them, without asking first.${where ? ` Those only, and the ones you start: ${person}'s other threads are as out of your reach as any thread's.` : ""} ab_threads lists them all (who works, who waits, what each asks), starts one with any agent there and stops a turn; ab_ping({ to: a thread's name or id, text }) tells any of them what to do, as ${person} would, with no limit on how many; ab_thread_archive archives any; ab_when({ threads, until }) wakes you when one ends its turn or needs ${person}; ab_thread_read and ab_search reach them all. Make the everyday calls yourself, and give each thread all it needs to go on. Leave to ${person} what only they can say yes to (spending money, deleting, publishing, sending in their name), and what a thread asks them to approve. Only ${person} puts a thread on Admin: you can't, for a thread you start or any other.`;
+  `${person} put this thread on Admin${where ? `, for the threads ${where}` : ""}: you run ${where ? "those" : `${person}'s other threads`}${machine ? ` on ${machine}` : ""} for them, without asking first.${where ? ` Those only, and the ones you start: ${person}'s other threads are as out of your reach as any thread's.` : ""} ab_threads lists them all (who works, who waits, what each asks), starts one with any agent or preset there and stops a turn; ab_ping({ to: a thread's name or id, text }) tells any of them what to do, as ${person} would, with no limit on how many; ab_thread_archive archives any; ab_when({ threads, until }) wakes you when one ends its turn or needs ${person}; ab_thread_read and ab_search reach them all. ${NEW_WORK} Make the everyday calls yourself, and give each thread all it needs to go on. Leave to ${person} what only they can say yes to (spending money, deleting, publishing, sending in their name), and what a thread asks them to approve. Only ${person} puts a thread on Admin: you can't, for a thread you start or any other.`;

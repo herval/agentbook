@@ -98,7 +98,7 @@ const PINS: Spec = { type: "object", values: ID, bytes: 16 * 1024 };
 // A routine's run, on what it started (a launch, a message): the routine, by its id and name (routines.ts).
 const ROUTINE_REF: Spec = { type: "object", fields: { id: S(100), name: S(200), "why?": S(20) }, nullable: true };
 // A peer-to-peer ping between agents sharing a thread.
-const PING_REF: Spec = { type: "object", fields: { id: ID, from_post: ID, from_label: S(80), from_agent: S(80), hop: N, "max_hops?": N, "admin?": ID }, nullable: true };
+const PING_REF: Spec = { type: "object", fields: { id: ID, from_post: ID, from_label: S(80), from_agent: S(80), hop: N, "max_hops?": N, "admin?": ID, "starter?": ID }, nullable: true };
 // A hook of the thread's own that woke it (ab_when, hooks.ts): which, and whether its deadline passed instead.
 const POLL_WAKE: Spec = { type: "object", fields: { id: ID, what: S(10), "from?": { type: "string", max: 120, nullable: true }, "title?": { type: "string", max: 300, nullable: true } }, nullable: true };
 const HOOK_WAKE: Spec = { type: "object", fields: { id: ID, "expired?": B }, nullable: true };
