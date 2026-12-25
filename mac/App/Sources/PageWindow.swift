@@ -64,6 +64,12 @@ final class PageWindow: NSObject, NSWindowDelegate {
     /// The hub's page again, in each tab where it was. Another hub's takes their place: in every tab too with the `same`
     /// threads there, else in one, on the feed.
     static func reload(_ hub: Hub, same: Bool = false) { for w in all { w.reload(hub, same: same) } }
+    /// A page is on screen.
+    static var shows: Bool { all.contains { $0.window.isVisible && $0.tabs.contains { $0.drawn && !$0.lost } } }
+    static func busy() async -> Bool {
+        for tab in all.flatMap(\.tabs) where await tab.busy() { return true }
+        return false
+    }
     /// A new sign-in, made for one tab, is every tab's.
     static func signedIn(_ hub: Hub) { for w in all { for tab in w.tabs { tab.signedIn(hub) } } }
     /// Light or dark, as the page has it pinned.

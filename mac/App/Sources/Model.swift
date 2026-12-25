@@ -20,6 +20,8 @@ final class Model {
     var away: String? { failed.flatMap { e in e is URLError ? hub.map { Servers.shared.away($0) } : e.localizedDescription } }
     /// What came of the last look, when it wasn't the list.
     private var failed: (any Error)?
+    /// How many looks in a row got no answer.
+    private var missed = 0
     var changed: (() -> Void)?
     private var timer: Timer?
     /// Your theme on the hub (agentbook's themes: plugin/shared/themes.ts), for the menu bar and Dock icons. Kept for the
@@ -79,7 +81,7 @@ final class Model {
         #if DEBUG
         if Self.sample { return changed?() ?? () }
         #endif
-        await move()
+        Task { await move() }
         guard let hub else {
             waiting = []
             badge = 0
@@ -90,7 +92,9 @@ final class Model {
             // Another server was picked meanwhile.
             guard hub.id == self.hub?.id else { return }
             // It answers: what was out of reach loads.
+            missed = 0
             PageWindow.answered(hub)
+            if Servers.shared.server(hub)?.here ?? false { own = hub.id.uuidString }
             if a.status == 401 {
                 signedOut = true
             } else if a.ok {
@@ -106,6 +110,10 @@ final class Model {
         } catch {
             guard hub.id == self.hub?.id else { return }
             failed = error
+            missed += 1
+            // This Mac's page is at localhost all the same when its other address doesn't answer (Tailscale is off, or the
+            // phone's address is). With a page on screen, not the first time: it can be back in a moment.
+            if isHere(hub), missed > 1 || !PageWindow.shows, await move(hub, to: Runtime.shared.localPage) { return await look() }
         }
         changed?()
     }
@@ -119,24 +127,40 @@ final class Model {
 
     // MARK: Hubs
 
+    /// This Mac's own hub, by its id: it can be at an address this Mac's agentbook doesn't have any more.
+    private var own = UserDefaults.standard.string(forKey: "own") { didSet { if own != oldValue { UserDefaults.standard.set(own, forKey: "own") } } }
+    func isHere(_ hub: Hub) -> Bool { hub.site.host == "localhost" || hub.id.uuidString == own }
+
     private var moving = false
-    /// A hub added at localhost goes on at the address you use, once this Mac's agentbook has one (Runtime.page): your
-    /// other machines take only what's signed there. Not while one of them takes what's signed at localhost. The Mac's key
-    /// and sign-in are the same at both, and that address taking the sign-in says the hub there is this one.
+    /// Your other machines take only what's signed at the one address they know a page by. So this Mac's hub goes on from
+    /// localhost at the address you use once its agentbook has one (Runtime.page), and at your phone's once one of them
+    /// takes what's signed there. Not while one takes what's signed at localhost.
     private func move() async {
-        guard !moving, let was = hub, was.site.host == "localhost", let page = Runtime.shared.page, let site = Site(page), site.origin.hasPrefix("https:"), let url = URL(string: site.origin) else { return }
+        guard let was = hub, was.site.host == "localhost", let to = [Runtime.shared.page, Runtime.shared.phonePage].compactMap({ $0 }).first(where: { $0.scheme == "https" }) else { return }
+        guard let a = try? await HubClient(was).get("/api/passkeys"), a.ok, let machines = a.json["machines"]?.array else { return }
+        let signed = machines.compactMap { $0["origin"]?.string }
+        guard !signed.contains(was.site.origin), to == Runtime.shared.page || signed.contains(where: { $0 == Site(to)?.origin }) else { return }
+        _ = await move(was, to: to)
+    }
+
+    /// `was` goes on at another of its addresses. The Mac's key and sign-in are the same at each, and an address taking the
+    /// sign-in says the hub there is this one. Its pages load again there, so not while that would lose something.
+    private func move(_ was: Hub, to page: URL?) async -> Bool {
+        guard !moving, let site = page.flatMap(Site.init), site != was.site, let url = URL(string: site.origin) else { return false }
         moving = true
         defer { moving = false }
         var moved = was
         moved.url = url
-        guard let a = try? await HubClient(moved).get("/api/passkeys"), a.ok, let machines = a.json["machines"]?.array, !machines.contains(where: { $0["origin"]?.string == was.site.origin }), hub == was else { return }
+        guard let a = try? await HubClient(moved).get("/api/passkeys"), a.ok, await !PageWindow.busy(), hub == was else { return false }
         do {
             try store.save(moved)
-            // The key it signed for a while was signed at localhost.
+            // The key it signed for a while was signed at the address before.
             try store.endSession(moved)
-        } catch { return }
+        } catch { return false }
         hubs = store.hubs
+        missed = 0
         PageWindow.reload(moved)
+        return true
     }
 
     /// This Mac was added to `hub`, which is the one in use from now on.
@@ -145,7 +169,7 @@ final class Model {
         do {
             try store.save(hub, first: true)
             // Added there again: the one from before goes.
-            for old in store.hubs where old.id != hub.id && old.site == hub.site {
+            for old in store.hubs where old.id != hub.id && (old.site == hub.site || isHere(old) && isHere(hub)) {
                 try? store.remove(old.id)
                 PageWindow.dropData(old)
             }

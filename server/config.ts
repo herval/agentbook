@@ -23,8 +23,17 @@ export const STORAGE_ROOT = real(SERVER_HOME) === real(path.join(AGENTBOOK_HOME,
 export const PORT = Number(process.env.AGENTBOOK_SERVER_PORT || 4310);
 export const HOST = process.env.AGENTBOOK_SERVER_HOST || "127.0.0.1";
 // The address people and machines reach it at, for the links it makes: AGENTBOOK_SERVER_URL (behind a proxy, a
-// tailnet name), else where it listens.
-export const PUBLIC_URL = (process.env.AGENTBOOK_SERVER_URL || `http://${HOST === "0.0.0.0" || HOST === "::" ? "localhost" : HOST}:${PORT}`).replace(/\/$/, "");
+// tailnet name), else where it listens. It changes while the server runs, as its person opens an address for their
+// phone or turns that off (movePage in main.ts): read it as it's needed, never into a constant as a module loads.
+const LISTENS = `http://${HOST === "0.0.0.0" || HOST === "::" ? "localhost" : HOST}:${PORT}`;
+export let PUBLIC_URL: string;
+export let PUBLIC_ORIGIN: string;
+// Null: where it listens.
+export function setPublicUrl(url: string | null): void {
+  PUBLIC_URL = (url || LISTENS).replace(/\/$/, "");
+  PUBLIC_ORIGIN = new URL(PUBLIC_URL).origin;
+}
+setPublicUrl(process.env.AGENTBOOK_SERVER_URL || null);
 // Where agents' HTML previews are served from, if not here: AGENTBOOK_PREVIEW_URL (preview.agentbook.example), the
 // same server under another name, so a post's page could never be on the page's own origin, even outside its
 // sandbox. That name serves previews and nothing else.

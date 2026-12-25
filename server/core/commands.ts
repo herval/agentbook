@@ -5,15 +5,13 @@ import { envelope, fingerprint, needsSignature, SIGNED_KINDS } from "../../plugi
 import type { Device } from "../relay.ts";
 import type { PasskeySignature } from "../../plugin/shared/types.ts";
 import { accounts, relay, storage } from "./state.ts";
-import { PUBLIC_URL } from "../config.ts";
+import { PUBLIC_ORIGIN } from "../config.ts";
 import { PeerTables } from "../../plugin/shared/storage/peers.ts";
 import { fail, ok, readBody } from "./http.ts";
 import type { Req, Res, Viewer } from "./http.ts";
 import type { Answer, Envelope, ReadAnswer, SignedBody } from "./types.ts";
 import { isOwner, viewerName } from "./refs.ts";
 
-// This page's address, as passkeys sign on it for another machine of yours.
-export const PAGE_ORIGIN = new URL(PUBLIC_URL).origin;
 // Another machine of its person's, linked to this one (linked: server/mesh.ts): it checks what comes from this page as
 // from elsewhere, against the keys it took for this page when you OK'd it on that machine's own page (keys.vouch).
 export const linkedHere = (D: Device) => !!storage.use(PeerTables).get(D.name);
@@ -32,7 +30,7 @@ export const signingOf = (D: Device) => {
   const s = relay.infoOf(D)?.machine?.gate?.signed;
   if (!s || typeof s.machine !== "string") return null;
   if (linkedHere(D)) {
-    const site = Array.isArray(s.sites) ? s.sites.find((x) => x?.origin === PAGE_ORIGIN) : null;
+    const site = Array.isArray(s.sites) ? s.sites.find((x) => x?.origin === PUBLIC_ORIGIN) : null;
     return site ? { ...s, origin: site.origin, keys: site.keys } : null;
   }
   return Array.isArray(s.keys) && s.keys.length ? s : null;

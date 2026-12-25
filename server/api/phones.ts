@@ -6,6 +6,9 @@
 // The app shows this page in a web view, where a browser's passkeys don't work and Google doesn't sign anyone in. So the
 // phone's key does both: it signs commands, and signs the phone in again when its sign-in runs out.
 //
+// A phone's browser needs no pairing, only an address: this page's on its person's tailnet, which agentbook opens
+// (../../plugin/cli/page-address.ts) as it's asked to here.
+//
 // A Mac with agentbook's app (mac/) pairs the same way, from a link the page opens on that Mac in place of a QR code:
 // `mac` on the pairing. It can, at localhost, which no phone reaches.
 //
@@ -18,8 +21,10 @@ import type { PairPayload, PhoneClaim, PhonePush, SigninPayload } from "../../pl
 import type { PasskeyKey } from "../../plugin/shared/signed.ts";
 import type { PasskeySignature } from "../../plugin/shared/types.ts";
 import { sha256 } from "../../plugin/shared/hash.ts";
-import { PUBLIC_URL } from "../config.ts";
-import { accounts, log, storage } from "../core/state.ts";
+import { phoneAddress } from "../../plugin/shared/page-address.ts";
+import type { PhoneAddress } from "../../plugin/shared/page-address.ts";
+import { PUBLIC_ORIGIN } from "../config.ts";
+import { accounts, firstAdmin, log, storage } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req } from "../core/http.ts";
 import type { SignedBody } from "../core/types.ts";
@@ -67,25 +72,26 @@ const LOCAL = /^http:\/\/localhost(:\d+)?$/;
 const localOk = () => process.env.AGENTBOOK_PHONE_LOCAL === "1";
 
 // The page's button: a code for one phone, as a link to show as a QR code. The page's address is the one its browser
-// has, which is the one your passkeys here sign for. `mac`: for the Mac app on this computer, which opens the link.
+// has, which is the one your passkeys here sign for; from this computer's own, which no phone reaches, the one it has for
+// phones. `mac`: for the Mac app on this computer, which opens the link.
 route("POST", "/api/phones/pair", async (req, res) => {
   const { origin: raw, mac, app: rawApp } = await readBody<{ origin?: string; mac?: boolean; app?: string }>(req);
   const app = mac === true && typeof rawApp === "string" && /^[\w-]{43}$/.test(rawApp) ? rawApp : undefined;
-  const origin = str(raw, 300) || String(req.headers.origin || "");
+  let origin = str(raw, 300) || String(req.headers.origin || "");
   if (mac === true && /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)) {
     // Passkeys, which say yes to the Mac, don't work at an IP address.
     const at = origin.replace("127.0.0.1", "localhost");
     return fail(res, 409, `Open ${new URL(at).host} to add this Mac.`, { at });
   }
   if (!PAGE_OK.test(origin) || (LOCAL.test(origin) && !localOk() && mac !== true)) {
-    const at = PUBLIC_URL.startsWith("https:") ? new URL(PUBLIC_URL).origin : null;
-    return fail(res, 409, at ? `A phone can't open ${new URL(origin || "http://localhost").host}. Open ${at} to add one.` : "A phone needs this page on https. Set up Tailscale Serve first.", at ? { at } : {});
+    if (!PUBLIC_ORIGIN.startsWith("https:")) return fail(res, 409, "A phone needs this page on https. Set up Tailscale Serve first.");
+    origin = PUBLIC_ORIGIN;
   }
   for (const [id, p] of pairings) if (p.uid === req.user.id && !p.phone) pairings.delete(id);
   const p: Pairing = { id: crypto.randomUUID(), uid: req.user.id, code: random(), origin, until: Date.now() + PAIR_MS, ...(mac === true ? { mac: true } : {}), ...(app ? { app } : {}) };
   pairings.set(p.id, p);
   p.link = pairLink(origin, p.code, deviceFor(req)?.name || new URL(origin).hostname);
-  ok(res, { id: p.id, link: p.link, until: new Date(p.until).toISOString() });
+  ok(res, { id: p.id, link: p.link, origin, until: new Date(p.until).toISOString() });
 });
 // The Mac app's side of a pairing it started: its secret, whose hash the page sent. -> the link, until it's claimed.
 route("POST", "/api/auth/phone/link", async (req, res) => {
@@ -188,11 +194,29 @@ export const phoneOf = (req: Req): PhoneRow | null => {
   return token ? phones.bySession(sha256(token)) : null;
 };
 
+// The page's address for a phone, which only its own person opens and turns off.
+const ownPerson = (req: Req) => req.user.id === firstAdmin()?.id;
+function addressFor(req: Req): PhoneAddress {
+  const host = ownPerson(req) ? phoneAddress() : null;
+  return { ours: false, opening: false, error: null, link: null, ...host?.now(), at: PUBLIC_ORIGIN.startsWith("https:") ? PUBLIC_ORIGIN : null, can: !!host };
+}
+// `on`: open it, or turn it off. Without, how it is now: Tailscale can be back, or have it turned off.
+route("POST", "/api/phones/address", async (req, res) => {
+  const { on } = await readBody<{ on?: boolean }>(req);
+  const host = phoneAddress();
+  if (!host) return fail(res, 409, "AGENTBOOK_SERVER_URL sets this page's address.");
+  if (!ownPerson(req)) return fail(res, 403, "Only this page's person changes the address.");
+  // It takes up to a minute the first time (its certificate): the page asks how it's going (GET /api/phones).
+  if (on === true) void host.open();
+  else await (on === false ? host.close() : host.look());
+  ok(res, { address: addressFor(req) });
+});
+
 // Your phones, for Settings.
 route("GET", "/api/phones", (req, res) => {
   const here = phoneOf(req)?.id;
   const prints = new Map(accounts.passkeys(req.user.id, true).map((k) => [k.id, fingerprint(k.spki)]));
-  ok(res, { phones: phones.of(req.user.id).map((p) => ({ id: p.id, name: p.name, platform: p.platform, key: p.key, created: p.created, seen: p.seen, notifies: !!p.push, fingerprint: prints.get(p.key) || null, ...(p.id === here ? { here: true } : {}) })) });
+  ok(res, { address: addressFor(req), phones: phones.of(req.user.id).map((p) => ({ id: p.id, name: p.name, platform: p.platform, key: p.key, created: p.created, seen: p.seen, notifies: !!p.push, fingerprint: prints.get(p.key) || null, ...(p.id === here ? { here: true } : {}) })) });
 });
 // Phones of theirs off, at once: signed out, what's up on them taken back, and nothing more goes to them. -> each, with
 // its key while that's on the list: it comes off there, and your machines, as any passkey does, signed by another

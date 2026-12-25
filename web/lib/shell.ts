@@ -52,6 +52,8 @@ export interface Shell {
 declare global {
   interface Window {
     agentbookShell?: Shell;
+    // For agentbook for Mac: whether loading this page again would lose something (main.tsx).
+    agentbookBusy?: () => boolean;
   }
 }
 // The app around this page, or null in a browser.

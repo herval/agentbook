@@ -37,7 +37,7 @@ import { SetAct, SetCard, SetDialog, SetRow, SetRows, SetSwitch } from "./SetRow
 import { inBrowser, shell, thisDevice } from "../../lib/shell.ts";
 
 // The cards with an address of their own (#/people/<you>/settings/passkeys).
-const LINKED = ["passkeys", "connected-apps"];
+const LINKED = ["phones", "passkeys", "connected-apps"];
 // Keep the selected card while navigating from a direct link to one to the main Settings page.
 const useSetNav = create<{ on: string | null; jump: string | null }>(() => ({ on: null, jump: null }));
 
@@ -549,11 +549,12 @@ export function SettingsNav({ username, sub, keys, apps }: { username: string; s
 }
 
 export function SettingsCards({ keys, apps, reload }: { keys: Passkeys | null; apps: Loaded<ConnectedApps>; reload: () => unknown }) {
-  const sub = useRoute().sub;
+  const { sub, open } = useRoute();
   const phones: Phones = useLoad("/api/phones");
   // A direct link to a card and jumps back to another Settings card scroll after the cards have rendered.
   useEffect(() => {
-    const k = useSetNav.getState().jump || (LINKED.includes(sub) ? sub : null);
+    // Add phone is a dialog over the page as it is.
+    const k = useSetNav.getState().jump || (LINKED.includes(sub) && !(sub === "phones" && open) ? sub : null);
     if (!k) return;
     useSetNav.setState({ jump: null });
     requestAnimationFrame(() => document.getElementById(`set-${k}`)?.scrollIntoView({ block: "start" }));

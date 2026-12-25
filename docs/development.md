@@ -36,6 +36,8 @@ Run the plugin straight from your checkout, without installing it:
 node test/demo.ts     # made-up sessions on http://127.0.0.1:4321 (temporary data, stand-ins for Claude Code and Codex), and a second machine that's off
 node test/smoke.ts    # end to end: server, MCP over stdio, hooks, transcripts, channel, background sessions, Codex, cloud
 node test/sleep.ts    # background sessions sleeping when idle or too many run, waking, archiving
+node test/page-address.ts # the page's address for a phone: opened, used when made by hand, turned off, with a stand-in for tailscale; phone-address-ui.ts (Add phone, in a real browser)
+node test/page-moves.ts # a page that gets such an address: your other machines take what's signed there, and nothing swapped in
 node test/changes.ts  # what a session changed: diffs, edits rebuilt from the file on disk, commands, commits, subagents
 node test/said.ts     # a comment on diff lines, and marks on a picture, as a message: what the agent reads, read back
 node test/hub.ts      # a server and a laptop's CLI: threads, messages that wait, the gate's log

@@ -4,7 +4,8 @@ import type { KeptPasskeys } from "../../plugin/shared/connected-apps/process.ts
 import { assertionRefusal, digestOf } from "../../plugin/shared/signed.ts";
 import type { PasskeyKey } from "../../plugin/shared/signed.ts";
 import { accounts, relay, state } from "../core/state.ts";
-import { PUBLIC_ORIGIN, fail, ok, readBody, route, send, str } from "../core/http.ts";
+import { PUBLIC_ORIGIN } from "../config.ts";
+import { fail, ok, readBody, route, send, str } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import type { SignedBody } from "../core/types.ts";
 import { isOwner } from "../core/refs.ts";

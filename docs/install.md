@@ -39,7 +39,7 @@ If you have dashy v1 installed, turn it off so sessions don't report to both: `c
 
 ## Run
 
-**Using your phone in the beta:** [serve the web UI with Tailscale](phone.md). Each person uses their own Tailscale network.
+**Using your phone in the beta:** [reach the page over Tailscale](phone.md). Each person uses their own Tailscale network.
 
 On one Mac, run **`~/dev/agentbook/bin/agentbook webui`** (`agentbook up` from before does the same). It starts agentbook as one process: the page on **http://127.0.0.1:4310** (its data in `~/.agentbook/server`) and this Mac's sessions on `127.0.0.1:4320` (its data in `~/.agentbook/cli`), both served by agentbook-cli's daemon.
 

@@ -108,8 +108,8 @@ interface MeshDeps {
   storage: Storage;
   accounts: Pick<Accounts, "requestDevice" | "approveDevice" | "pollDevice" | "passkeys" | "deviceFor">;
   adopt(id: string, old: string, as: { name: string; user_id: string }): void;
-  // This page's address as browsers open it (AGENTBOOK_SERVER_URL).
-  publicUrl: string;
+  // This page's address as browsers open it, now (AGENTBOOK_SERVER_URL, or the one for its person's phone).
+  publicUrl: () => string;
   // The account's folder, with this machine's login (machine.json), and the account this page is.
   home: string;
   account: { account: string; person: string; relay: string } | null;
@@ -135,7 +135,7 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
   const off = () => acct?.off() ?? null;
   // This page's address as browsers open it (its own machine's, for one only it opens), for your other machines'
   // Machines and Sign once: your passkeys sign for it.
-  const ownSite = pageAddress(publicUrl);
+  const ownSite = () => pageAddress(publicUrl());
   // Why one of the account's machines isn't linked yet, by its id, as linking to it last went.
   const why = new Map<string, string>();
   const linking = new Map<string, Promise<void>>();
@@ -288,7 +288,7 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
   // reached), so it needn't link back.
   async function link(m: RelayMachine, key: string): Promise<void> {
     if (!iroh) throw new Error(`This machine links to none of your others: ${irohWhy() || "iroh isn't up here"}.`);
-    const { body, authorization } = hello(acct!.login(), m.id, { url: ownSite, person: personOf(personHere()), hubs: hubs?.newest() || null });
+    const { body, authorization } = hello(acct!.login(), m.id, { url: ownSite(), person: personOf(personHere()), hubs: hubs?.newest() || null });
     let r: Response;
     try {
       r = await iroh.fetch(key, LINK_PATH, { method: "POST", headers: { "content-type": "application/json", authorization }, body, signal: AbortSignal.timeout(15e3) });
@@ -341,7 +341,7 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     log(`mesh: ${JSON.stringify(made.name)} linked to this machine over iroh, from ${irohKey.slice(0, 8)}…: ${site ? "each sends its threads to the other" : "it has no page, so it sends its threads here and none go to it"}`);
     meshChanged.emit("changed");
     const login = acct.login();
-    return { certificate: login.certificate, name: login.name, url: ownSite, person: personOf(personHere()), hubs: hubs?.newest() || null };
+    return { certificate: login.certificate, name: login.name, url: ownSite(), person: personOf(personHere()), hubs: hubs?.newest() || null };
   }
 
   // ---------- your hubs (design/hubs-and-spokes.md) ----------
@@ -444,7 +444,7 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
       await report();
       const login = acct!.login();
       const others = acct!.machines().filter((m) => m.id !== login.machine && !m.revoked).length;
-      if (tries > 1 || !said) log(`mesh: on your agentbook account as ${JSON.stringify(login.name)}${ownSite ? `, at ${ownSite}` : ""}; ${others} other machine${others === 1 ? "" : "s"} on it`);
+      if (tries > 1 || !said) log(`mesh: on your agentbook account as ${JSON.stringify(login.name)}${ownSite() ? `, at ${ownSite()}` : ""}; ${others} other machine${others === 1 ? "" : "s"} on it`);
       said = true;
     } else if (!off() && tries < LINK_TRIES) {
       setTimeout(() => void onAccount(tries + 1, { again }), RETRY_MS * 2 ** (tries - 1)).unref();
@@ -476,6 +476,13 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     await Promise.all([...linking.values()].map((p) => p.catch(() => {})));
     return status();
   }
+  // This page is at another address now: it says so to every machine it's linked to, which then takes what's signed there.
+  async function moved(): Promise<void> {
+    if (!acct || off() || !started) return;
+    // A hello on its way says the address of before.
+    await Promise.all([...linking.values()]);
+    reconcile({ again: true });
+  }
   // Your account's machines this page isn't linked with, and why.
   function others(): Unlinked[] {
     if (!acct) return [];
@@ -490,7 +497,7 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
   // this one to have its own take what you sign here (GET /api/cli/mesh/site, over iroh).
   function site(D: Device, uid: string): Site | Failed {
     if (!peers().get(D.name)) return { error: "Only a machine linked to this one asks for its passkeys.", status: 403 };
-    const url = new URL(publicUrl);
+    const url = new URL(publicUrl());
     const keys = accounts.passkeys(uid).map(({ id, alg, spki, name }) => ({ id, alg, spki, ...(name ? { name } : {}) }));
     return { machine, origin: url.origin, rp_id: url.hostname, keys };
   }
@@ -547,6 +554,7 @@ export function createMesh({ storage, accounts, adopt, publicUrl, home, account,
     start,
     status,
     retry,
+    moved,
     // When `name`, linked to this one, last linked with it (this run), or null.
     linkedAt: (name: string): string | null => {
       const id = peers().get(machineName(name))?.machine;

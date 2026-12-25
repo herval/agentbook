@@ -2,8 +2,8 @@
 import { browserAction, browserProtocol } from "../../plugin/shared/browser.ts";
 import type { BrowserFound, BrowserHome } from "../../plugin/shared/browser.ts";
 import { browserChannels } from "../browser.ts";
-import { PORT } from "../config.ts";
-import { fail, ok, PUBLIC_ORIGIN, readBody, route, str } from "../core/http.ts";
+import { PORT, PUBLIC_ORIGIN } from "../config.ts";
+import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { postOr404, threadPeople, throughOf } from "../core/follows.ts";
 import type { Req, Res } from "../core/http.ts";
 import { ownerOf, postRef } from "../core/refs.ts";

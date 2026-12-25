@@ -54,11 +54,12 @@ export const closeDrawer = () => setChrome({ drawer: null });
 let sending = 0;
 export const sendingStarted = () => void sending++;
 export const sendingDone = () => void (sending = Math.max(0, sending - 1));
+export const writing = () => sending > 0 || hasDrafts();
 // The store keeps the code's stamp the page first heard (`ui`); the chrome has the server's now.
 export function reloadIfStale(): boolean {
   const { ui: loaded, data } = getApp();
   const now = data?.ui || null;
-  if (!now || !loaded || now === loaded || sending || hasDrafts()) return false;
+  if (!now || !loaded || now === loaded || writing()) return false;
   location.reload();
   return true;
 }

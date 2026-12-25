@@ -10,7 +10,8 @@ import { initLinks } from "./lib/links.ts";
 import { followHash, openedAt } from "./lib/route.ts";
 import { initScroll } from "./lib/scroll.ts";
 import { boot } from "./lib/session.ts";
-import { reloadIfStale } from "./lib/chrome.ts";
+import { reloadIfStale, writing } from "./lib/chrome.ts";
+import { anyStaged } from "./components/thread/staged.tsx";
 import { shell } from "./lib/shell.ts";
 import { initInstall } from "./lib/install-store.ts";
 import { applyTheme, readTheme } from "./lib/theme.ts";
@@ -47,5 +48,8 @@ window.addEventListener("hashchange", () => {
   followHash();
 });
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && reloadIfStale());
+// agentbook for Mac asks before it loads this page at another of its addresses (move in mac/App/Sources/Model.swift). A
+// dialog counts too, but not Add phone's code, which opens again with the page, until a phone waits there for your yes.
+if (shell()?.platform === "macos") window.agentbookBusy = () => writing() || anyStaged() || !!document.querySelector("dialog[open]:not(.modal--phone), [data-phone-ask]");
 createRoot(document.getElementById("root")).render(<App />);
 boot();

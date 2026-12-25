@@ -195,6 +195,9 @@ final class PageTab: NSObject {
     }
 
     var empty: Bool { web == nil }
+    /// Loading the page again would lose something, words you're writing, say (agentbookBusy in web/main.tsx). A page
+    /// from before that doesn't say.
+    func busy() async -> Bool { await (try? web?.callAsyncJavaScript("return !!window.agentbookBusy?.()", contentWorld: .page)) as? Bool ?? false }
 
     private func put(_ c: WKWebViewConfiguration) -> WKWebView {
         clear()

@@ -49,7 +49,7 @@ const mesh = createMesh({
   storage,
   accounts,
   adopt: (id, old, as) => relay.adopt(id, old, as),
-  publicUrl: PUBLIC_URL,
+  publicUrl: () => PUBLIC_URL,
   home: HOME,
   account: ACCOUNT,
   adopted: firstAccountMade,
@@ -102,6 +102,8 @@ export const meshStatus = (): MeshStatus => mesh.status();
 // Pages show what changed: the relay answered or didn't, or a link stopped trying.
 meshChanged.on("status", () => pushLive());
 meshChanged.on("changed", () => pushLive());
+// The page's address changed (movePage in main.ts).
+export const pageMoved = (): Promise<void> => mesh.moved();
 // Retry, on Machines: a fresh certificate from the relay, and a hello to each of your machines, now.
 route("POST", "/api/mesh/retry", async (req, res) => {
   if (!req.user || req.user.id !== ACCOUNT?.person) return fail(res, 403, "Only this page's own person links its machines.");

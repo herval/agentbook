@@ -19,11 +19,11 @@ import { confirmed } from "./images.ts";
 
 // This page's own address, where an app's sign-in comes and a passkey signs. A browser has no passkeys on an IP address,
 // so this machine's own is localhost.
-const PAGE = PUBLIC_URL.replace(/^(https?:\/\/)(127\.0\.0\.1|\[::1\])(?=[:/]|$)/, "$1localhost");
+const pageNow = () => PUBLIC_URL.replace(/^(https?:\/\/)(127\.0\.0\.1|\[::1\])(?=[:/]|$)/, "$1localhost");
 export const connectedApps = createConnectedApps({
   storage,
   dir: path.join(SERVER_HOME, "apps"),
-  page: PAGE,
+  page: pageNow,
   log: (line) => log(line),
   person: (id) => {
     const u = accounts.byId(id);
@@ -57,7 +57,7 @@ function theirs(req: Req): KeptPasskeys & { kept: boolean } {
     const on = new Set(mine.map((x) => x.spki));
     return { ...k, keys: k.keys.filter((x) => on.has(x.spki)), kept: true };
   }
-  const at = new URL(PAGE);
+  const at = new URL(pageNow());
   return { keys: mine, origin: at.origin, rpId: at.hostname, kept: false };
 }
 // Signed with one, which they must have. -> true when it is; else it has answered.

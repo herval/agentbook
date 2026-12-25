@@ -71,12 +71,12 @@ export interface ConnectedApp {
 const secret = (prefix: string) => `${prefix}${crypto.randomBytes(32).toString("base64url")}`;
 const challengeOf = (verifier: string) => crypto.createHash("sha256").update(verifier).digest("base64url");
 
-// `dir`: the app server's folder. `page`: this page's own address. `person`: an account by its id. `tools`: what apps can
+// `dir`: the app server's folder. `page`: this page's own address, now. `person`: an account by its id. `tools`: what apps can
 // call; `run` does one of them, as its person.
 export interface ConnectedAppsOptions {
   storage: Storage;
   dir: string;
-  page: string;
+  page: () => string;
   log: (line: string) => void;
   person: (id: string) => User | null;
   tools: AppTool[];
@@ -255,7 +255,7 @@ export function createConnectedApps({ storage, dir, page, log, person, tools, in
     if (requests.size >= REQUESTS_MAX) requests.delete(requests.keys().next().value!);
     const id = crypto.randomBytes(24).toString("base64url");
     requests.set(id, { id, client, redirect, challenge, state, name: app.name });
-    return { to: `${page}/#/connect/${id}` };
+    return { to: `${page()}/#/connect/${id}` };
   }
   const request = (id: string): SignInRequest => {
     const r = isOpen() ? requests.get(id) : null;

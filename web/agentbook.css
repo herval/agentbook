@@ -8384,6 +8384,7 @@ div.bot-add { display: grid; gap: 14px; }
 /* Add phone (people/Phones.tsx): the code to scan, then the phone that scanned it, with the number both show. */
 .modal--phone { width: min(360px, calc(100vw - 32px)); }
 .phone-ask { display: grid; justify-items: center; gap: 12px; min-height: 120px; align-content: center; text-align: center; }
-.phone-ask p { margin: 0; color: var(--ink-2); font-size: 0.875rem; }
+.phone-ask p { margin: 0; color: var(--ink-2); font-size: 0.875rem; text-wrap: balance; }
+.phone-ask .set-rows { width: 100%; text-align: left; }
 .phone-qr { width: min(264px, 100%); height: auto; border-radius: 12px; }
 .phone-ask .phone-num { color: var(--ink); font: 600 2rem/1.1 var(--mono); letter-spacing: 0.02em; }

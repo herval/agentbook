@@ -150,12 +150,13 @@ export const isSessionRoute = (method, pathname) => SESSION_ROUTES.some((re) => 
 
 // `machine`: this machine's name, as its server knows it.
 // `faults`: what it kept going through (crash.ts), for `status`.
-// `page()`: the address of the page this process serves too (webui.ts), or null.
+// `page()`: the address of the page this process serves too (webui.ts), or null. `address()`, `forPhone()`: the others
+// it has.
 // `unlink(name)`: it takes one of your machines off your account, through the page it serves.
 // `approve(fingerprint)`: a passkey that waits on the page it serves goes on that page's list.
 // `takeKeys(name)`: it takes your passkeys on the page of the linked machine `name` (page-keys.ts).
 // `pages()`: with no page of its own, the pages it's linked to and the machines it isn't, for `status`.
-export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]), faults = null, page = () => null, address = () => null, unlink = null, approve = () => null, takeKeys = null, pages = () => null }: { machine?: string; faults?: ReturnType<typeof stayUp> | null; page?: () => string | null; address?: () => string | null; unlink?: ((name: string, sure?: boolean) => Promise<unknown>) | null; approve?: (fingerprint: string) => { name: string } | null; takeKeys?: ((name: string) => Promise<unknown>) | null; pages?: () => unknown } = {}) {
+export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]), faults = null, page = () => null, address = () => null, forPhone = () => null, unlink = null, approve = () => null, takeKeys = null, pages = () => null }: { machine?: string; faults?: ReturnType<typeof stayUp> | null; page?: () => string | null; address?: () => string | null; forPhone?: () => string | null; unlink?: ((name: string, sure?: boolean) => Promise<unknown>) | null; approve?: (fingerprint: string) => { name: string } | null; takeKeys?: ((name: string) => Promise<unknown>) | null; pages?: () => unknown } = {}) {
   const MACHINE = machine;
   // The names of its person's threads on their other machines, as its server last said (learnNames): a new thread
   // here takes none of them, nor any of this machine's (freeName).
@@ -1390,8 +1391,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // here may ask whether it's there and which version it is; with its server elsewhere, where its folder is, its pid,
   // its name and how far its log is go only to a caller with the key. With its server here, every route takes anyone
   // here, so its health says it all, as before. `page`: its page on this computer; `address`: where its person opens
-  // that page, when that's elsewhere (agentbook for Mac opens it there, where their passkeys sign).
-  route("GET", "/api/health", (req, res) => ok(res, { ok: true, name: "agentbook", cli: true, version: VERSION, ...(!hosted() || localKeyOk(req) ? { home: HOME, seq: state.seq, machine: MACHINE, pid: process.pid, root: PLUGIN_ROOT, ...(COMMIT ? { commit: COMMIT } : {}), ...(page() ? { page: page() } : {}), ...(address() ? { address: address() } : {}) } : {}) }));
+  // that page, when that's elsewhere (agentbook for Mac opens it there, where their passkeys sign); `phone`: where their
+  // phone does.
+  route("GET", "/api/health", (req, res) => ok(res, { ok: true, name: "agentbook", cli: true, version: VERSION, ...(!hosted() || localKeyOk(req) ? { home: HOME, seq: state.seq, machine: MACHINE, pid: process.pid, root: PLUGIN_ROOT, ...(COMMIT ? { commit: COMMIT } : {}), ...(page() ? { page: page() } : {}), ...(address() ? { address: address() } : {}), ...(forPhone() ? { phone: forPhone() } : {}) } : {}) }));
   // What only agentbook-cli on this machine may do through these routes (OK a command, pair OpenClaw) needs the key
   // in its folder (cli/local.key, this user's alone): other local processes reach loopback too, a routine's code
   // among them, and it can't read that file.
@@ -6153,8 +6155,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       peerUplinks = of;
       peerUplinkOf = byName;
     },
-    // Whether it keeps keys for the page of a linked machine of its person's.
-    keepsSite: (from: { peer: string; url: string }) => !!gate.siteOf(from),
+    // Whether it keeps keys for the page of a linked machine of its person's, at the address it has now.
+    keepsSite: (from: { peer: string; url: string }) => gate.siteOf(from)?.origin === from.url,
     // Your hubs, as this machine keeps them (gate.ts, Hubs), or null before it knows any; the record, once, on a machine
     // that ran before there were hubs; and a list from another machine or page, taken when it's newer (takeHubs).
     hubs: () => gate.hubs(),
@@ -6162,7 +6164,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // Your passkeys on a page of yours, as it said them (page-keys.ts, gate.takeSite).
     async takeSite(from: { peer: string; url: string }, site: { origin: string; rp_id: string; keys: unknown[] }) {
       const r = gate.takeSite(from, site);
-      if (r && "error" in r) return { error: `${MACHINE} took your passkeys on ${site.origin} before, and keeps none of them now. To have it take them again, ${page() ? `press Sign once on ${from.peer}'s row in Machines on ${MACHINE}'s page, or ` : ""}run agentbook login on ${MACHINE}.` };
+      if (r && "error" in r) return { error: `${MACHINE} took your passkeys on ${from.peer}'s page before, and keeps none of them now. For ${MACHINE} to take them again, ${page() ? `press Sign once on ${from.peer}'s row in Machines on ${MACHINE}'s page, or ` : ""}run agentbook login on ${MACHINE}.` };
       if (r) await keysSaid();
       return r;
     },

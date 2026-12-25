@@ -38,7 +38,7 @@ final class Servers {
     var list: [Server] {
         var hubs = Model.shared.hubs
         func added(at page: URL, here: Bool) -> Hub? {
-            guard let i = hubs.firstIndex(where: { $0.site == Site(page) || here && $0.site.host == "localhost" }) else { return nil }
+            guard let i = hubs.firstIndex(where: { $0.site == Site(page) || here && Model.shared.isHere($0) }) else { return nil }
             return hubs.remove(at: i)
         }
         let own = Runtime.shared.page

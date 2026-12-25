@@ -2,7 +2,8 @@
 // The tabs of a window of agentbook for Mac (web/components/MacTabs.tsx), in a real browser with a stand-in for the app
 // around the page: none with one tab; with two, a row above the top bar, where the window's buttons are, and all that
 // sticks below the bar moved down by the row; what a click on one, its X and + ask of the app; dragging one to another
-// place, and a right-click's menu, which an app from before those can't do. And Settings' row for the app's Server menu.
+// place, and a right-click's menu, which an app from before those can't do. And Settings' row for the app's Server menu,
+// and what the page says when the app is about to load it again.
 // (The app's side: mac/App/Sources/PageWindow.swift, which takes the app itself: docs/mac.md.)
 // Run: node test/mac-tabs-ui.ts   (needs Chrome: CHROME=<path>)
 
@@ -151,6 +152,18 @@ try {
   check(await until(async () => (await rows()) === "Server,Notifications", 5000), `Settings has the app's Server and Notifications (${await rows()})`);
   await tab.click("#set-app .set-rows li:nth-child(1) button");
   check(await tab.js("window.asked.some(([t]) => t === 'hubs')"), "Server opens the app's menu of them");
+
+  // The app asks before it loads the page at another address (move in mac/App/Sources/Model.swift).
+  const busy = () => tab.js("window.agentbookBusy()");
+  check((await busy()) === false, "a page with nothing to lose can be loaded again");
+  await tab.click("#set-phones [data-phone-add]");
+  check(await until(() => tab.js("!!document.querySelector('dialog[open].modal--phone')"), 5000) && (await busy()) === false, "with Add phone open too, which opens again with the page");
+  await tab.click("dialog[open] [aria-label=Close]");
+  await tab.go("#/");
+  await until(() => tab.js(`!!document.querySelector("[data-launch] ab-box")`), 5000);
+  await tab.click("[data-launch] ab-box");
+  await tab.cdp("Input.insertText", { text: "Fix the" });
+  check(await until(busy, 3000), "not while you're writing to a new thread");
   check(!t.errors.length, "no errors", t.errors.join("\n"));
 } finally {
   await t.end();

@@ -1,7 +1,7 @@
 import path from "node:path";
 import zlib from "node:zlib";
 import { COLORS } from "../../plugin/shared/pages.ts";
-import { PREVIEW_URL, PUBLIC_URL } from "../config.ts";
+import { PREVIEW_URL } from "../config.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { User } from "../accounts.ts";
 import type { PageColor } from "../../plugin/shared/types.ts";
@@ -167,8 +167,6 @@ export function queryRoute<P extends QueryPath>(pattern: P, handler: (req: Req, 
     if (body !== undefined) ok(res, body);
   });
 }
-
-export const PUBLIC_ORIGIN = new URL(PUBLIC_URL).origin;
 
 export const rawBody = (req: Req) =>
   new Promise<Buffer>((resolve, reject) => {

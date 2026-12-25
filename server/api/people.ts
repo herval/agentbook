@@ -36,14 +36,17 @@ import { contactOf } from "../core/follows.ts";
 import { hubsView, irohWhyHere, meshStatus, notLinked, profileEdited } from "./mesh.ts";
 import { canonical } from "../../plugin/shared/signed.ts";
 import { connection, remoteInfo } from "./contacts-connection.ts";
+import { phoneAddress } from "../../plugin/shared/page-address.ts";
 import { meshChanged } from "../../plugin/shared/storage/peers.ts";
 
 // --- people: who's signed in, profiles, and the machines they connect ---
 const COOKIE = "agentbook_session";
 export const cookieToken = (req: IncomingMessage) => /(?:^|;\s*)agentbook_session=([^;]+)/.exec(req.headers.cookie || "")?.[1] || null;
 // Whether the page came over https: the server's own address says so (AGENTBOOK_SERVER_URL), or the socket, or the
-// proxy in front. A cookie set then is Secure: a browser sends it over https only.
-export const secure = (req: Req) => PUBLIC_URL.startsWith("https:") || ("encrypted" in req.socket && !!req.socket.encrypted) || req.headers["x-forwarded-proto"] === "https";
+// proxy in front. A cookie set then is Secure: a browser sends it over https only. A page that got its https address for
+// a phone (Tailscale Serve, which says so of each request) is still opened at localhost too, over http.
+export const secure = (req: Req) => (PUBLIC_URL.startsWith("https:") && !(phoneAddress() && LOCAL_HOST.test(req.headers.host || ""))) || ("encrypted" in req.socket && !!req.socket.encrypted) || req.headers["x-forwarded-proto"] === "https";
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 // A new sign-in for `user` in this browser: its cookie.
 export function sessionCookie(req: Req, user: User): string {
   const { token, expires } = accounts.startSession(user.id, req.headers["user-agent"]);

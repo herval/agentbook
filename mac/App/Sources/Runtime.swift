@@ -284,6 +284,8 @@ final class Runtime {
         var version: String
         /// Where you open its page (AGENTBOOK_SERVER_URL, a tailnet's https address, say), else where it is on this Mac.
         var page: String?
+        /// Where it is on this Mac, and where your phone opens it (plugin/cli/page-address.ts in agentbook).
+        var local, phone: String?
         var root: String?
     }
     func health() async -> Health? {
@@ -292,7 +294,7 @@ final class Runtime {
         let said = (try? await URLSession.shared.data(for: r)).flatMap { try? JSONSerialization.jsonObject(with: $0.0) as? [String: Any] }
         runs = said.flatMap { j in
             guard j["cli"] as? Bool == true else { return nil }
-            return Health(version: j["version"] as? String ?? "", page: j["address"] as? String ?? j["page"] as? String, root: j["root"] as? String)
+            return Health(version: j["version"] as? String ?? "", page: j["address"] as? String ?? j["page"] as? String, local: j["page"] as? String, phone: j["phone"] as? String, root: j["root"] as? String)
         }
         return runs
     }
@@ -318,6 +320,9 @@ final class Runtime {
     /// The page this Mac serves, when it serves one, at the address you use: a passkey signs only at the one it was made
     /// at, and your other machines take only what's signed there. With no address of its own, http://localhost:4310.
     var page: URL? { runs?.page.flatMap(Self.local) }
+    /// The same page at localhost, and at the address it has for your phone.
+    var localPage: URL? { runs?.local.flatMap(Self.local) }
+    var phonePage: URL? { runs?.phone.flatMap(URL.init(string:)) }
     static func local(_ page: String) -> URL? {
         var c = URLComponents(string: page)
         if c?.host == "127.0.0.1" { c?.host = "localhost" }

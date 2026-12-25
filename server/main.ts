@@ -14,11 +14,11 @@
 import "../plugin/shared/fetch-stall.ts";
 import http from "node:http";
 import { accept as acceptWs, refuse as refuseUpgrade } from "./ws.ts";
-import { HOST, PORT, PREVIEW_URL, PUBLIC_URL, SERVER_HOME } from "./config.ts";
+import { HOST, PORT, PREVIEW_URL, PUBLIC_ORIGIN, PUBLIC_URL, SERVER_HOME, setPublicUrl } from "./config.ts";
 import { PROTOCOL } from "../plugin/shared/protocol.ts";
 import { irohServe } from "../plugin/shared/iroh.ts";
 import { EMBEDDED, accounts, log, relay, state, whenRelay } from "./core/state.ts";
-import { PREVIEW_HOST, PUBLIC_ORIGIN, fail, ok, route, routes } from "./core/http.ts";
+import { PREVIEW_HOST, fail, ok, route, routes } from "./core/http.ts";
 import { hostOk } from "../plugin/shared/hosts.ts";
 import type { Req } from "./core/http.ts";
 import { contactsFromFollows } from "./core/follows.ts";
@@ -97,7 +97,7 @@ import "./api/open.ts";
 import "./api/signin.ts";
 import "./api/test-people.ts";
 import "./api/upgrades.ts";
-import { agentsKept, hubsHeard, hubsListed, pictureFromPages } from "./api/mesh.ts";
+import { agentsKept, hubsHeard, hubsListed, pageMoved, pictureFromPages } from "./api/mesh.ts";
 export { logInMachine } from "./api/people.ts";
 export { approvePasskey } from "./api/passkeys.ts";
 export { PUBLIC_URL } from "./config.ts";
@@ -186,6 +186,15 @@ function upgraded(req: Req, socket, head, url) {
 
 /* ---------- server ---------- */
 
+// It has another address from now on, for its person's phone, or none but its own again (null): plugin/cli/page-address.ts
+// opened it, or turned it off. The links it makes are there, your other machines hear of it, and so do open pages.
+export function movePage(url: string | null) {
+  setPublicUrl(url);
+  log(`agentbook-server is at ${PUBLIC_URL} now`);
+  pageMoved().catch((e) => log(`mesh: ${e.message}`));
+  pushLive();
+}
+
 // Who may use what:
 // - machines logged in to this server: /api/cli, with their device token;
 // - anyone: the page itself, and signing in, signing up, and asking to log a machine in;
@@ -198,12 +207,12 @@ const openRoute = (req: Req, url: URL) => url.pathname.startsWith("/api/auth/") 
 // request has it, for a proxy in front that sends its own name as Host, when that's a name no other site can take
 // (hostOk): a site that points its own name here (DNS rebinding) is its own origin too. Never that address over the
 // other scheme (http, for a page people reach over https).
-const PUBLIC_AT = new URL(PUBLIC_URL);
 function pageOrigin(origin: string, host: string | undefined) {
   const o = new URL(origin);
   if (o.origin === PUBLIC_ORIGIN) return true;
   if (o.host !== host || !hostOk(host, [PUBLIC_URL])) return false;
-  return !(o.hostname === PUBLIC_AT.hostname && o.protocol !== PUBLIC_AT.protocol);
+  const at = new URL(PUBLIC_URL);
+  return !(o.hostname === at.hostname && o.protocol !== at.protocol);
 }
 // From agentbook's own page (pageOrigin). A browser always says where a WebSocket is from.
 function ownOrigin(req: Req) {

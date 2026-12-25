@@ -23,9 +23,10 @@ import { spawnConnection } from "../contacts-connection/spawn.ts";
 import { setAppsHost } from "../shared/connected-apps/process.ts";
 import type { KeptPasskeys } from "../shared/connected-apps/process.ts";
 import { setConnectionSpawner } from "../shared/contacts-connection/process.ts";
+import { setPhoneAddress } from "../shared/page-address.ts";
+import { createPageAddress, isKept } from "./page-address.ts";
 import { createPublicAddress } from "./public-address.ts";
 import { missingPackages, npmInstall } from "./packages.ts";
-
 
 // The page this loads starts your contacts connection through this process
 // (plugin/shared/contacts-connection/process.ts): it runs nothing itself.
@@ -42,6 +43,19 @@ const hostApps = (passkeys: () => KeptPasskeys | null) =>
 
 const REPO = path.resolve(CODE_ROOT, "..");
 const SETTINGS = () => path.join(HOME, "cli", "settings.json");
+const settings = (): Record<string, unknown> => {
+  try {
+    return JSON.parse(fs.readFileSync(SETTINGS(), "utf8")) || {};
+  } catch {
+    return {};
+  }
+};
+// `undefined` takes one off.
+const keepSettings = (change: Record<string, unknown>) => {
+  const all = { ...settings(), ...change };
+  fs.mkdirSync(path.dirname(SETTINGS()), { recursive: true });
+  fs.writeFileSync(SETTINGS(), JSON.stringify(all, null, 2) + "\n");
+};
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const RECHECK_MS = 30e3;
 // How long a daemon that wasn't started to serve the page waits before it looks: an agentbook-server of its own
@@ -68,23 +82,13 @@ export const pageUrl = () => `http://127.0.0.1:${Number(process.env.AGENTBOOK_SE
 // last ran from (cli/settings.json, `page_from`). Null when there's neither. -> its folder
 export function serverRepo() {
   if (fs.existsSync(path.join(REPO, "server", "main.ts"))) return REPO;
-  try {
-    const dir = JSON.parse(fs.readFileSync(SETTINGS(), "utf8")).page_from;
-    if (typeof dir === "string" && path.isAbsolute(dir) && fs.existsSync(path.join(dir, "server", "main.ts"))) return dir;
-  } catch {}
-  return null;
+  const dir = settings().page_from;
+  return typeof dir === "string" && path.isAbsolute(dir) && fs.existsSync(path.join(dir, "server", "main.ts")) ? dir : null;
 }
 export const canHost = () => !!serverRepo() || !!bundledServer();
 // What `agentbook webui` keeps for a daemon started from elsewhere: this checkout, to serve the page from.
 export function keepPageFrom() {
-  if (!fs.existsSync(path.join(REPO, "server", "main.ts"))) return;
-  let was: Record<string, unknown> = {};
-  try {
-    was = JSON.parse(fs.readFileSync(SETTINGS(), "utf8"));
-  } catch {}
-  if (was.page_from === REPO) return;
-  fs.mkdirSync(path.dirname(SETTINGS()), { recursive: true });
-  fs.writeFileSync(SETTINGS(), JSON.stringify({ ...was, page_from: REPO }, null, 2) + "\n");
+  if (fs.existsSync(path.join(REPO, "server", "main.ts")) && settings().page_from !== REPO) keepSettings({ page_from: REPO });
 }
 // A login to this machine's own page (what `agentbook webui` and `agentbook up` save), which this process can serve.
 export function isLocal(link) {
@@ -106,7 +110,7 @@ function fileEnv(file) {
 
 // The page at `url` (its port is where it listens), served from this process. `grace`: not started to serve it
 // (GRACE_MS). `passkeys`: the ones this machine keeps.
-// -> { keep(), hosting(), address(), logIn(machine, save), setMachine(name), unlink(name), approvePasskey(fingerprint) }
+// -> { keep(), hosting(), address(), forPhone(), logIn(machine, save), setMachine(name), unlink(name), approvePasskey(fingerprint) }
 export function createPage({ url = pageUrl(), grace = false, log = () => {}, passkeys = () => null }: { url?: string; grace?: boolean; log?: (line: string) => void; passkeys?: () => KeptPasskeys | null } = {}) {
   hostApps(passkeys);
   const at = new URL(url);
@@ -116,6 +120,8 @@ export function createPage({ url = pageUrl(), grace = false, log = () => {}, pas
   let hosting = false;
   let timer = null;
   let machine: string | null = null; // this machine's name, for the machines its page links to
+  // Its address for a phone (page-address.ts), unless AGENTBOOK_SERVER_URL names one.
+  let phone: ReturnType<typeof createPageAddress> | null = null;
 
   // The server reads its settings as it loads: its .env (AGENTBOOK_SECRET_KEY…, as bin/agentbook-server gives it
   // with --env-file; what the environment sets wins over the file), and its port. They're in
@@ -141,6 +147,12 @@ export function createPage({ url = pageUrl(), grace = false, log = () => {}, pas
         log(`agentbook can't keep a secret key in ${e.path || "its file"} (${e.code || e.message}), so its page keeps no API keys or GitHub sign-ins.`);
       }
     }
+    if (!process.env.AGENTBOOK_SERVER_URL && !set.AGENTBOOK_SERVER_URL) {
+      const kept = settings().page_address;
+      if (isKept(kept)) set.AGENTBOOK_SERVER_URL = kept.url;
+      phone = createPageAddress({ target: Number(set.AGENTBOOK_SERVER_PORT), kept: isKept(kept) ? kept : null, keep: (x) => keepSettings({ page_address: x ?? undefined }), moved: (to) => mod?.movePage?.(to), log });
+    }
+    setPhoneAddress(phone);
     const was = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]));
     Object.assign(process.env, set);
     globalThis[Symbol.for("agentbook.server.embedded")] = true;
@@ -170,6 +182,8 @@ export function createPage({ url = pageUrl(), grace = false, log = () => {}, pas
     await mod.listen();
     hosting = true;
     tell();
+    // Opened by hand, or turned off, since it last ran.
+    void phone?.look();
     return true;
   }
 
@@ -226,7 +240,9 @@ export function createPage({ url = pageUrl(), grace = false, log = () => {}, pas
 
   // The address its person opens this page at (AGENTBOOK_SERVER_URL), when that's one passkeys sign on: theirs were made
   // there, and sign nowhere else. Null when it has none but this computer's own.
-  const address = (): string | null => (hosting && String(mod.PUBLIC_URL || "").startsWith("https:") ? new URL(mod.PUBLIC_URL).origin : null);
+  const address = (): string | null => (hosting && !phone && String(mod.PUBLIC_URL || "").startsWith("https:") ? new URL(mod.PUBLIC_URL).origin : null);
+  // The one it has for their phone. On this computer they open it here all the same.
+  const forPhone = (): string | null => (hosting && phone?.now().at) || null;
 
-  return { keep, logIn, setMachine, unlink, approvePasskey, hosting: () => (hosting ? at.origin : null), address };
+  return { keep, logIn, setMachine, unlink, approvePasskey, hosting: () => (hosting ? at.origin : null), address, forPhone };
 }

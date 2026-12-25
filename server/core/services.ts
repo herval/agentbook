@@ -169,6 +169,7 @@ export const images = createImages({
   commit,
   boat,
   connOf: (uid, id) => connectors.byId(uid, id, "boat"),
+  // As it is when the server starts: one opened later for a phone is on a tailnet, where boat's machines don't reach either.
   publicUrl: PUBLIC_URL,
   host: new URL(PUBLIC_URL).host.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 60),
   changed: () => pushLive(),

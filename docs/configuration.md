@@ -7,7 +7,7 @@ agentbook-server:
 | `AGENTBOOK_SERVER_HOME` | `~/.agentbook/server` | Its data folder: the database (accounts included), every machine's threads, files, connectors |
 | `AGENTBOOK_SERVER_PORT` | `4310` | Its port |
 | `AGENTBOOK_SERVER_HOST` | `127.0.0.1` | `0.0.0.0` to let other machines and browsers reach it (behind TLS, or on a tailnet) |
-| `AGENTBOOK_SERVER_URL` | `http://$HOST:$PORT` | The address people and machines reach it at, for the links it makes. Besides it, the page takes changes only by `localhost` (or a `*.localhost` name) or an IP address, so a site that points its own name at your machine can't use it |
+| `AGENTBOOK_SERVER_URL` | `http://$HOST:$PORT`, or [the address for your phone](phone.md) once agentbook has opened one | The address people and machines reach it at, for the links it makes. With it set, agentbook opens no address for your phone. Besides it, the page takes changes only by `localhost` (or a `*.localhost` name) or an IP address, so a site that points its own name at your machine can't use it |
 | `AGENTBOOK_PREVIEW_URL` | none | Another name for the same server, for agents' HTML previews only |
 | `AGENTBOOK_OPERATOR`, `AGENTBOOK_CONTACT` | none | Who runs this server, and whom to ask about it, for the privacy note at `/privacy` (else: its person) |
 | `AGENTBOOK_CLI_LATEST` | none | The newest agentbook-cli people can install, like `0.3.40`, for machines to hear before they next ask main themselves ([Update](install.md#update)). Unset, they hear it from main |
@@ -52,7 +52,7 @@ agentbook-cli, on each machine:
 | `AGENTBOOK_BOTS` | on | `0` leaves bots that call agentbook (Grok Bot, Muse) off |
 | `AGENTBOOK_BOTS_PORT` | `4311` | The port bots call, on 127.0.0.1: the only one their public address leads to |
 | `AGENTBOOK_APPS_PORT` | `4312` | The port the apps you connect call (Claude, ChatGPT), on 127.0.0.1: the only one their public address leads to |
-| `AGENTBOOK_TAILSCALE` | where it's installed | The `tailscale` command that opens those addresses |
+| `AGENTBOOK_TAILSCALE` | where it's installed | The `tailscale` command that opens those addresses, and the one for [your phone](phone.md) |
 | `AGENTBOOK_CLAUDE_CODE` | on | `0` leaves Claude Code off: a machine with none doesn't look for it |
 | `AGENTBOOK_OPENCLAW_URL`, `AGENTBOOK_OPENCLAW_TOKEN` | Add agents | An OpenClaw gateway to connect to, and its token (or `AGENTBOOK_OPENCLAW_PASSWORD`); set here, they take over from the page |
 | `AGENTBOOK_OPENCLAW_BIN` | `openclaw` | The OpenClaw command, when no gateway is set |

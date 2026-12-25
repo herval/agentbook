@@ -579,6 +579,33 @@ try {
   check(!(await runThere(okThere(passkey, site), null, false)) && /doesn't keep/.test(await runThere(okThere(betaKey, there), null, false)), "its own page's routines still go with an OK signed there, by its own keys");
   check(away.summary().signed?.sites?.length === 0 && /keeps none of its owner's passkeys/.test(await createGate({ home: path.join(BASE, "away-vouch"), hosted: () => true }).check({ cid: `g${++n}`, kind: "keys.vouch", args: { vouch: { envelope: vouchFor() } }, by: "alice", at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() }, { owner: "alice" }).then((r) => r?.error || "")), "a machine whose server is elsewhere that keeps no keys takes no vouch from it");
 
+  // ---------- a page of yours that moved: its person gave it an address for their phone (page-address.ts) ----------
+  {
+    const g = createGate({ home: path.join(BASE, "moved"), hosted: () => false });
+    const [phone, mac, stranger] = ["phone", "Mac", "somebody"].map((name) => makePasskey(-7, name).record);
+    const [local, away, renamed] = ["http://127.0.0.1:4310", "https://beta.tail0.ts.net:4443", "https://beta2.tail0.ts.net:4443"];
+    const pageOf = (origin: string, ...keys: object[]) => ({ origin, rp_id: new URL(origin).hostname, keys });
+    const take = (origin: string, ...keys: object[]) => g.takeSite({ peer: "beta", url: origin }, pageOf(origin, ...keys));
+    const signOnce = (site: object) => g.vouch({ envelope: { v: 1, kind: "keys.vouch", machine: g.machineId(), name: "beta", site, at: new Date().toISOString() } });
+    const sites = () => g.keys().sites.map((x) => `${x.name} ${x.origin} ${x.keys.length}`).join();
+    take(local, mac);
+    check(sites() === `beta ${local} 1`, "it takes beta's page's passkeys at the address that page has");
+    const wrong = take(away, stranger);
+    check(wrong && "error" in wrong && sites() === `beta ${local} 1`, "beta's page at another address, with no passkey known from before: not taken, and the old one stays");
+    take(away, mac, phone);
+    check(sites() === `beta ${away} 2`, "with one that is, it's taken there, in place of the old address");
+    check(take(local, mac) === null && sites() === `beta ${away} 2`, "back at its own machine's address, where nothing is signed for this one, it's kept as it was");
+    g.forget({ peer: "beta", url: away }, [mac.id, phone.id]);
+    const swapped = take(renamed, stranger);
+    check(swapped && "error" in swapped && !sites(), "one whose passkeys were all taken off isn't new at another address");
+    signOnce(pageOf(renamed, phone));
+    signOnce(pageOf(away, phone));
+    check(sites() === `beta ${away} 1`, "Sign once takes it again, and at another address in place of that one");
+    g.unvouch(away, { unlinked: true });
+    const anew = take(away, stranger);
+    check(anew && "keys" in anew && anew.keys === 1, "and a machine unlinked, then linked again, is taken as new");
+  }
+
   // ---------- what a read reaches, with its server elsewhere ----------
   // A read needs no signature, so a hijacked server can ask for any. A thread started in the home folder doesn't share
   // all of it, and a thread long over stops sharing its folder; what's signed still reaches both.

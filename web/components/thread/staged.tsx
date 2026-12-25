@@ -14,6 +14,7 @@ const useStagedStore = create<{ staged: Record<string, File[]> }>(() => ({ stage
 const NONE: File[] = [];
 export const useStaged = (key: string): File[] => useStagedStore((s) => s.staged[key] || NONE);
 export const stagedOf = (key: string): File[] => useStagedStore.getState().staged[key] || NONE;
+export const anyStaged = () => Object.values(useStagedStore.getState().staged).some((files) => files.length);
 export function setStaged(key: string, files: File[]) {
   useStagedStore.setState((s) => ({ staged: { ...s.staged, [key]: files } }));
   dropUnused();

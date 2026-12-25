@@ -81,7 +81,8 @@ const siteFrom = (sites: Site[], from: From): Site | null => {
   const { url = null, peer = null } = typeof from === "string" ? { url: from } : from || {};
   return sites.find((x) => x.origin === originOf(url)) || (peer ? sites.find((x) => x.name === peer) : null) || null;
 };
-const tookWith = (s: { took?: string[] }, origin: string) => [...new Set([...(Array.isArray(s.took) ? s.took : []), origin])];
+const tookOf = (s: { took?: string[] }): string[] => (Array.isArray(s.took) ? s.took : []);
+const tookWith = (s: { took?: string[] }, ...page: (string | undefined)[]) => [...new Set([...tookOf(s), ...page.filter(Boolean)])];
 const isSite = (x) => !!x && typeof x.origin === "string" && typeof x.rp_id === "string" && typeof x.at === "string" && Array.isArray(x.keys) && x.keys.length > 0 && x.keys.every(isKey);
 // What gate.json says, with DEFAULTS for what it doesn't. `machine`: this machine's id in what's signed for it
 // (machineId). `keys_at`: when the last change of keys it took was made. What its person said at login or since:
@@ -709,7 +710,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     const keys_at = site.keys_at && Date.parse(site.keys_at) > Date.parse(at) ? site.keys_at : at;
     const sites = keys.length ? s.sites.map((x) => (x === site ? { ...x, keys, keys_at } : x)) : s.sites.filter((x) => x !== site);
     // A page left with none isn't taken again unsigned (takeSite), whether it was taken unsigned or by Sign once.
-    save(keys.length ? { sites } : { sites, took: tookWith(s, site.origin) });
+    save(keys.length ? { sites } : { sites, took: tookWith(s, site.origin, site.name) });
     log(keys.length ? `gate: takes ${keys.length} key${keys.length === 1 ? "" : "s"} signed on ${site.origin} now` : `gate: takes nothing signed on ${site.origin} now: its last key there was taken off`);
     return { keys: keys.length };
   }
@@ -1028,14 +1029,14 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       return { keys: keys.length };
     },
     // Another page of its person's whose signatures it takes now (keys.vouch, as its gate checked it), in place of what
-    // it took for that page before; or one it stops taking (`drop`: its address).
+    // it took for that page before, at whichever address that was; or one it stops taking (`drop`: its address).
     vouch(v) {
       const e = v.envelope;
       const site = pinOf(e.site);
       const s = settings();
       const name = typeof e.name === "string" ? e.name.slice(0, 80) : undefined;
       const keys = site.keys.map((k) => ({ ...k, added: new Date().toISOString() }));
-      save({ sites: [...s.sites.filter((x) => x.origin !== site.origin), { origin: site.origin, rp_id: site.rp_id, keys, ...(name ? { name } : {}), at: e.at, keys_at: e.at }], sites_at: e.at, took: tookWith(s, site.origin) });
+      save({ sites: [...s.sites.filter((x) => x.origin !== site.origin && !(name && x.name === name)), { origin: site.origin, rp_id: site.rp_id, keys, ...(name ? { name } : {}), at: e.at, keys_at: e.at }], sites_at: e.at, took: tookWith(s, site.origin) });
       log(`gate: takes what's signed on ${site.origin} (${keys.length} key${keys.length === 1 ? "" : "s"})`);
       return { sites: settings().sites.length };
     },
@@ -1056,16 +1057,22 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     // of them comes signed by one it keeps (changeSite). Each page once: one whose keys were all taken off since (a
     // lost phone takes them off unsigned), or that it was told to stop taking, is taken again only once its person logs
     // this machine in again, on it (retake), or Signs once for it, so a sign-in stolen there can't swap in a passkey.
+    // A page that moved (its person gave it an address for their phone) is taken at the new address in place of the old
+    // one, while one of its passkeys is one kept from there: a page's list changes only with one that's on it. One left
+    // with none is known by its machine's name too, so moving doesn't make it new.
     takeSite(from: From, page: { origin: string; rp_id: string; keys: unknown[] }): { keys: number } | { error: string } | null {
       const s = settings();
-      if (siteFrom(s.sites, from) || originOf(page.origin) !== page.origin) return null;
-      const took = Array.isArray(s.took) ? s.took : [];
-      if (took.includes(page.origin)) return { error: `This machine took your passkeys on ${page.origin} before, and keeps none of them now.` };
+      if (originOf(page.origin) !== page.origin || s.sites.some((x) => x.origin === page.origin)) return null;
       const at = new Date().toISOString();
       const keys = page.keys.filter(isKey).map(({ id, alg, spki, name }) => ({ id, alg, spki, ...(typeof name === "string" ? { name: name.slice(0, 80) } : {}), added: at }));
       if (!keys.length) return null;
+      const was = siteFrom(s.sites, from);
+      // Back at its own machine's address, where nothing is signed for this one: kept as it was, until it's at one again.
+      if (was && !page.origin.startsWith("https:")) return null;
       const name = typeof from === "object" && from?.peer ? from.peer.slice(0, 80) : undefined;
-      save({ sites: [...s.sites.filter((x) => x.origin !== page.origin), { origin: page.origin, rp_id: page.rp_id, keys, ...(name ? { name } : {}), at, keys_at: at }], took: tookWith(s, page.origin) });
+      const known = was ? was.keys.some((x) => keys.some((k) => k.spki === x.spki)) : !tookOf(s).some((x) => x === page.origin || x === name);
+      if (!known) return { error: "This machine took your passkeys on that page before, and keeps none of them now." };
+      save({ sites: [...s.sites.filter((x) => x !== was), { origin: page.origin, rp_id: page.rp_id, keys, ...(name ? { name } : {}), at, keys_at: at }], took: tookWith(s, page.origin) });
       log(`gate: takes what's signed on ${page.origin} (${keys.length} key${keys.length === 1 ? "" : "s"}), a page of this machine's person's`);
       return { keys: keys.length };
     },
@@ -1079,8 +1086,9 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     // page's machine left your account, so one linked again in its place (logged in again, on it) is taken as new.
     unvouch(origin, { unlinked = false } = {}) {
       const s = settings();
+      const name = s.sites.find((x) => x.origin === origin)?.name;
       const sites = s.sites.filter((x) => x.origin !== origin);
-      const took = unlinked ? (s.took || []).filter((o) => o !== origin) : tookWith(s, origin);
+      const took = unlinked ? tookOf(s).filter((x) => x !== origin && x !== name) : tookWith(s, origin, name);
       if (sites.length !== s.sites.length || String(took) !== String(s.took || [])) save({ sites, took });
       if (sites.length !== s.sites.length) log(`gate: takes nothing signed on ${origin} now`);
       return { sites: sites.length };
