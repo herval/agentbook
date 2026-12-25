@@ -25,7 +25,10 @@ const AT_ONCE = 2; // posts worked out at the same time
 const QUIET_MS = 800; // all of a post that keeps changing is looked at once it pauses, or every few seconds
 const STEP_MS = 200; // its latest steps, this long apart
 const TAIL = 40; // how many of its steps are its latest
-const SPENT_MS = 60e3; // the tokens of one at work, this long apart
+// The tokens of one at work: kept here this long apart, and sent this long apart. A server too old to take them parks
+// each one (server/relay.ts), and has room for only so many.
+const KEEP_MS = 60e3;
+const SPENT_MS = 10 * 60e3;
 const STEPS_BYTES = 512 * 1024; // the steps one op holds, so a long thread's go behind a proxy that takes 1 MB (with its plan and one more step)
 
 // `stepsOf(s)`: { steps, plan, turn } for a post, or null. `imagesOf(s, step)`: [{ type, data (base64) }].
@@ -83,15 +86,19 @@ export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, histo
   const sentOf = (post: string): WorkSent => tables.sent(post) || { steps: [], plan: null, turn: null, images: {}, changes: {} };
 
   // The tokens of a post: what its agent's records say, with what was kept before (a restart reads only the newest part
-  // of a long transcript), from the hour this machine began to count. All of them go each time, at the end of a turn,
-  // and once a minute while one runs.
+  // of a long transcript), from the hour this machine began to count. All of them go each time, at the end of a turn
+  // (`ended`), and now and then while one runs.
   const from = hourOf(tables.countingSince());
-  function sendSpent(post: string, now: SpentKept | undefined, sent: WorkSent): void {
+  const keptAt = new Map<string, number>();
+  function sendSpent(post: string, now: SpentKept | undefined, sent: WorkSent, ended: boolean): void {
+    if (!ended && Date.now() - (keptAt.get(post) || 0) < KEEP_MS) return;
+    keptAt.set(post, Date.now());
     const kept = tables.spent(post);
     if (!now && !kept) return;
     const counted = Object.fromEntries(Object.entries(now?.hours || {}).filter(([hour]) => hour >= from));
     const next: SpentKept = { hours: mergeSpent(kept?.hours || {}, counted), ...(now?.totals || kept?.totals ? { totals: now?.totals || kept?.totals } : {}) };
     if (hash(next) !== hash(kept)) tables.keepSpent(post, next);
+    if (!ended && Date.now() - (sent.spentAt || 0) < SPENT_MS) return;
     const h = hash(next.hours);
     if (!Object.keys(next.hours).length || sent.spent === h) return;
     commit({ t: "post.spent", post, hours: next.hours });
@@ -215,7 +222,7 @@ export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, histo
         sent.images[step.id] = pics.length;
       }
     }
-    if (changes || Date.now() - (sent.spentAt || 0) > SPENT_MS) sendSpent(post, d?.spent, sent);
+    sendSpent(post, d?.spent, sent, !!changes);
     if (changes || !sent.changesAt) {
       const c = await changesOf(s).catch(() => null);
       if (c) {

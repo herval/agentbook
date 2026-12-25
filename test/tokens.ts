@@ -123,12 +123,22 @@ await look({ now: true });
 assert.equal(sent.length, 1);
 await look();
 assert.deepEqual(sent[1], { [hour]: { "claude-opus-5-6": T(60) } });
-pass("again only when there's more, and at the end of a turn or a minute later");
+// While a turn runs: kept here every minute, sent every ten.
+const clock = Date.now;
+Date.now = () => clock() + 2 * 60e3;
+spent = { hours: { [hour]: { "claude-opus-5-6": T(61) } } };
+await look({ now: true });
+assert.deepEqual([sent.length, work.spent("s1")?.hours], [2, spent.hours]);
+Date.now = () => clock() + 11 * 60e3;
+await look({ now: true });
+assert.deepEqual([sent.length, sent.pop()], [3, spent.hours]);
+Date.now = clock;
+pass("again only when there's more, at the end of a turn or ten minutes later, and kept here every minute");
 // Started again: the transcript is read from partway, so it says less of the hour, and the thread goes on.
 work = make();
 spent = { hours: { [hour]: { "claude-opus-5-6": T(20), "claude-haiku-5-5": T(3) } } };
 await look();
-assert.deepEqual(sent[2], { [hour]: { "claude-opus-5-6": T(60), "claude-haiku-5-5": T(3) } });
+assert.deepEqual(sent[2], { [hour]: { "claude-opus-5-6": T(61), "claude-haiku-5-5": T(3) } });
 assert.deepEqual(work.spent("s1")?.hours, sent[2]);
 work.reset();
 spent = undefined;
