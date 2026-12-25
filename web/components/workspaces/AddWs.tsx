@@ -185,13 +185,32 @@ function FolderPicker({ target }: { target?: string }) {
   ) : (
     <p className="ws-sub">{target ? `Look through folders on ${target}` : "Look through your folders"}</p>
   );
+  // The bar on top of a folder: up a folder, where it is, and its Add.
+  const bar = (dir: string, parent: string | null, add?: ReactNode) => (
+    <div className="browser-bar">
+      <button className="icon-btn" type="button" onClick={() => browseTo(at, parent)} aria-label="Up a folder" title="Up a folder" disabled={!parent}>
+        <Icon name="up" />
+      </button>
+      <code className="browser-path" title={dir}>
+        {tildeOn(at, dir)}
+      </code>
+      {add}
+    </div>
+  );
   const matches = !target || b.machine === target;
   const d = matches ? b.data : null;
+  // One that couldn't be read keeps its bar: there's a way back from it.
   if (matches && b.error)
     return (
       <>
         {head}
-        <p className="auth-err">{b.error}</p>
+        <div className="browser">
+          {b.path && bar(b.path, b.path === "/" ? null : b.path.replace(/\/[^/]*\/?$/, "") || "/")}
+          <p className="auth-err">{b.error}</p>
+          <button className="btn btn--sm" type="button" onClick={() => browseTo(at, b.path)}>
+            Try again
+          </button>
+        </div>
       </>
     );
   if (!d)
@@ -212,17 +231,15 @@ function FolderPicker({ target }: { target?: string }) {
             As of {dayTime(d.as_of)}, while {machine || "its machine"} is off.
           </p>
         )}
-        <div className="browser-bar">
-          <button className="icon-btn" type="button" onClick={() => browseTo(at, d.parent || "")} aria-label="Up a folder" title="Up a folder" disabled={!d.parent}>
-            <Icon name="up" />
-          </button>
-          <code className="browser-path" title={d.path}>
-            {tildeOn(d.machine, d.path)}
-          </code>
-          <AddButton machine={target} className="btn btn--dark btn--sm" body={{ folder: { machine: at, path: d.path }, repo: d.remote, url: d.url }}>
-            {d.remote ? `Add ${repoName(d.remote)}` : "Add this folder"}
-          </AddButton>
-        </div>
+        {bar(
+          d.path,
+          d.parent,
+          d.pick !== false && (
+            <AddButton machine={target} className="btn btn--dark btn--sm" body={{ folder: { machine: at, path: d.path }, repo: d.remote, url: d.url }}>
+              {d.remote ? `Add ${repoName(d.remote)}` : "Add this folder"}
+            </AddButton>
+          ),
+        )}
         {d.remote && <p className="browser-note">It's a clone of {repoName(d.remote)}, so it's added as that repo, and found on your other machines too.</p>}
         {d.folders?.length ? (
           <ul className="rows browser-list">

@@ -1068,7 +1068,8 @@ export interface GhInstalls {
   missing?: { workspace: string; text: string; url?: string; label?: string }[];
   error?: string;
 }
-// A machine's folder (Add a workspace's browser): its folders, the repo it's a clone of, and its parent.
+// A machine's folder (Add a workspace's browser): its folders, the repo it's a clone of, and its parent. `pick`: whether
+// it can be added (an older agentbook-cli doesn't say).
 export interface FolderListing {
   machine?: string;
   home?: string;
@@ -1077,6 +1078,7 @@ export interface FolderListing {
   git?: boolean;
   remote?: string;
   url?: string;
+  pick?: boolean;
   folders?: { name: string; path: string; git?: boolean; remote?: string; url?: string }[];
   more?: number;
 }
