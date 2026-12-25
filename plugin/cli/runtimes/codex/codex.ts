@@ -61,7 +61,7 @@ import { AppError } from "../kit/mcp-apps.ts";
 import { codexApps, mcpToolApproval } from "./mcp-apps.ts";
 import { equip, modeSettings, offerTools, turnModeSettings } from "./tools.ts";
 import { cwdOf, errorOf, failed, heartbeatOf, iso, ownTurns, PLAN, serverIn, settingsOf, stepOf, unwrap } from "./items.ts";
-import type { CodexConfigRead, CodexInput, CodexItem, CodexList, CodexMcpStatus, CodexModel, CodexSettings, CodexSkill, CodexThread, CodexThreadReply } from "./items.ts";
+import type { CodexConfigRead, CodexInput, CodexItem, CodexList, CodexMcpStatus, CodexModel, CodexSettings, CodexSkill, CodexThread, CodexThreadReply, CodexTurn } from "./items.ts";
 import type { AnswerEvent, McpServerSeen, McpState, OutboxEvent, PermissionEvent, Session } from "../../../shared/types.ts";
 import type { Worker } from "../../workers.ts";
 import type { Hosted, PastSession, Runtime, RuntimeContext, RuntimeId, SideRequest, StartRequest } from "../runtime.ts";
@@ -892,9 +892,19 @@ export function createCodex(): Runtime {
   }
 
   async function interrupt(id: string) {
-    const th = threads.get(id);
-    if (!th?.turn) throw new Error("It isn't working on anything right now.");
-    await call("turn/interrupt", { threadId: id, turnId: th.turn });
+    const th = thread(id);
+    let turnId = th.turn;
+    // After a CLI restart, resume reports an active thread without replaying turn/started.
+    // Ask for just the latest turn ID. A newer turn must never inherit this Stop.
+    if (!turnId && post(id)?.busy) {
+      const heard = th.turnsHeard;
+      await connect();
+      const latest = (await call<CodexList<CodexTurn>>("thread/turns/list", { threadId: id, limit: 1, sortDirection: "desc", itemsView: "notLoaded" })).data?.[0];
+      if (th.turnsHeard !== heard || !post(id)?.busy) throw new Error("The Codex turn changed before Stop arrived.");
+      if (latest?.status === "inProgress") turnId = latest.id;
+    }
+    if (!turnId) throw new Error("Codex has no active turn.");
+    await call("turn/interrupt", { threadId: id, turnId });
   }
 
   // Every step of a thread. Followed threads have them already; others are read once from Codex.

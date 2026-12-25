@@ -298,6 +298,11 @@ async function handle(c: Client, m: RpcMessage) {
       return reply({ data: [...threads.values()].filter((x) => x.status.type !== "notLoaded").map((x) => x.id), nextCursor: null });
     case "thread/read":
       return t ? reply({ thread: p.includeTurns ? t : plain(t) }) : send(c, { id: m.id, error: { code: -1, message: "no thread" } });
+    case "thread/turns/list": {
+      const live = turns.get(p.threadId);
+      const latest = live ? { id: live.id, status: "inProgress", items: [] } : t?.turns.at(-1);
+      return reply({ data: latest ? [latest] : [], nextCursor: null });
+    }
     case "thread/resume":
       if (!t) return send(c, { id: m.id, error: { code: -1, message: "no thread" } });
       if (t.status.type === "notLoaded") t.status = { type: "idle" };
@@ -380,7 +385,9 @@ async function handle(c: Client, m: RpcMessage) {
       } }], nextCursor: null });
       return reply({ data: [{ name: "agentbook", authStatus: "unsupported", runtimeStatus: "connected", tools: { ab_update: {}, ab_post: {}, ab_ask: {} }, toolsError: null, resources: [], resourceTemplates: [] }, { name: "linear", authStatus: "notLoggedIn", runtimeStatus: "authenticationRequired", tools: {}, toolsError: null, resources: [], resourceTemplates: [] }], nextCursor: null });
     case "turn/interrupt": {
-      turns.get(p.threadId)?.interrupt();
+      const live = turns.get(p.threadId);
+      if (live && live.id !== p.turnId) return send(c, { id: m.id, error: { code: -1, message: "turn changed" } });
+      live?.interrupt();
       // One no turn here runs (a spawned agent's, a test's thread): its turn as Codex leaves it.
       const running = t?.turns?.find((x) => x.id === p.turnId && x.status === "inProgress");
       if (running) Object.assign(running, { status: "interrupted", completedAt: now() });

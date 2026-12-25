@@ -130,6 +130,21 @@ try {
   check((await needs()) && (await thread()).asking?.line === "Pick a cover", "and stays on Needs you with what it said");
   await post(`/api/sessions/${ID}/flag`, { dismissed: (await thread()).asking?.at });
   check(await until(async () => !(await needs())), "until you dismiss it");
+
+  // Codex keeps working across an agentbook-cli restart. Resuming the
+  // subscription doesn't replay turn/started, and the queue must stay held.
+  await post(`/api/sessions/${ID}/messages`, { text: "slow render" });
+  check(await until(async () => (await thread()).busy), "Codex starts a long turn");
+  const queued = await post(`/api/sessions/${ID}/messages`, { text: "check the export", queue: true });
+  check(queued.held, "a follow-up waits for the render");
+  from = codexLog().length;
+  await server.restart("agentbook-cli");
+  const seen = (method: string) => codexLog().slice(from).filter((e) => e.method === method && e.params.threadId === ID);
+  check(await until(() => seen("thread/resume").length), "agentbook reconnects to the same running thread");
+  const stopped = await post(`/api/sessions/${ID}/stop`);
+  check(stopped.status === 200 && seen("turn/interrupt").length === 1 && await until(async () => !(await thread()).busy), "Stop interrupts the original turn after restart");
+  const after = await thread();
+  check(after.queue_paused === "stopped" && after.messages.filter((m) => m.queued).length === 1 && !seen("turn/start").length && !seen("turn/steer").length, "Stop leaves the queued message paused without replaying work");
 } finally {
   server.kill();
   fakeCodex.kill();
