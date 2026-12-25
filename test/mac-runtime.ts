@@ -117,7 +117,7 @@ try {
   check(s.running?.runtime === "0.6.0-a" && s.versions?.length === 3 && s.versions.find((x: Json) => x.current)?.name === "0.6.0-a" && s.versions.find((x: Json) => x.previous)?.name === "0.6.0-b" && s.versions.find((x: Json) => x.bad)?.name === "0.6.1-c", `status says which runs (${status.stdout.trim().slice(0, 300)})`);
 
   const upd = spawnSync(process.execPath, [path.join(v1, "agentbook.mjs"), "update"], { env, encoding: "utf8" });
-  check(/agentbook for Mac updates agentbook here/.test(upd.stdout + upd.stderr), `GitHub doesn't update a version the app carries (${(upd.stdout + upd.stderr).trim().slice(0, 200)})`);
+  check(/(agentbook for Mac|the agentbook app) updates agentbook here/.test(upd.stdout + upd.stderr), `GitHub doesn't update a version the app carries (${(upd.stdout + upd.stderr).trim().slice(0, 200)})`);
 
   // In this process: Claude Code's marketplace for the plugin is `current`, not the folder of the version now.
   process.env.AGENTBOOK_RUNTIMES = RUNTIMES;

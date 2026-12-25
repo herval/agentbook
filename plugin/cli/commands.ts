@@ -995,7 +995,7 @@ Running it:
   agentbook-cli run                      The background process, in this terminal
   agentbook-cli update                   Take what main has now
   agentbook-cli update auto|ask|off      Whether it updates by itself (auto, unless you say), and update status
-  agentbook-cli runtime use|status       agentbook for Mac: run the version of agentbook this one is, or list them
+  agentbook-cli runtime use|status       the agentbook app: run the version of agentbook this one is, or list them
 
 What your server can do here:
   agentbook-cli gate                     What this machine lets its server do

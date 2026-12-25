@@ -1,6 +1,7 @@
-// agentbook's app on a phone, when it's what shows this page (design/mobile-app.md; the app is in agentbook-ios). A
-// browser's passkeys and Google's sign-in don't work in an app's web view, so the app does both with a key of its own,
-// a passkey of yours like any other. It also has what a page can't do: the icon's badge, its other hubs, its settings.
+// agentbook's app on a phone, when it's what shows this page (design/mobile-app.md; the app is in agentbook-ios), or on
+// a computer (mac/, desktop/). A browser's passkeys and Google's sign-in don't work in an app's web view, so the app does
+// both with a key of its own, a passkey of yours like any other. It also has what a page can't do: the icon's badge, its
+// other hubs, its settings.
 //
 // The app puts `agentbookShell` on this page, and no other, before the page's code runs.
 import type { ThemeId } from "../../plugin/shared/themes.ts";
@@ -43,7 +44,7 @@ export interface MacTab {
 }
 export interface Shell {
   v: 1;
-  platform: "ios" | "android" | "macos";
+  platform: "ios" | "android" | "macos" | "windows" | "linux"; // PhonePlatform in plugin/shared/phones.ts
   scanBrowser?: boolean;
   // The phone's passkey, by its id.
   key: string;
@@ -58,13 +59,17 @@ declare global {
 }
 // The app around this page, or null in a browser.
 export const shell = (): Shell | null => (typeof window === "undefined" ? null : window.agentbookShell || null);
+// Whether a device is a computer with the app, a Mac or a PC (isComputer in plugin/shared/phones.ts, which is Node's).
+export const isComputer = (platform: string | undefined): boolean => platform === "macos" || platform === "windows" || platform === "linux";
+// The app around this page is a computer's.
+export const onComputer = (): boolean => isComputer(shell()?.platform);
 // What this page is open on, by name: the app's device, or a browser.
-export const thisDevice = (): string => (!shell() ? "this browser" : shell().platform === "macos" ? "this Mac" : "this phone");
-// This page at `hash`, from agentbook for Mac, in the browser, where your passkeys sign: the app keeps only the page's
-// "/" to its own window (isPage in mac/App/Sources/PageTab.swift).
+export const thisDevice = (): string => (!shell() ? "this browser" : shell().platform === "macos" ? "this Mac" : onComputer() ? "this PC" : "this phone");
+// This page at `hash`, from the app on a computer, in the browser, where your passkeys sign: the app keeps only the
+// page's "/" to its own window (isPage in mac/App/Sources/PageTab.swift, is_page in desktop/src/page.rs).
 export const inBrowser = (hash: string): void => void window.open(`${location.origin}/index.html${hash}`);
-// What the app calls its list of hubs (the `hubs` ask): on a Mac, the Server menu.
-export const hubsName = (): string => (shell()?.platform === "macos" ? "Server" : "Hubs");
+// What the app calls its list of hubs (the `hubs` ask): on a computer, Server in its menu.
+export const hubsName = (): string => (onComputer() ? "Server" : "Hubs");
 // Ask it, where nobody waits for the answer.
 export function tellShell<K extends keyof ShellAsks>(t: K, body: ShellAsks[K]["ask"]): void {
   void shell()

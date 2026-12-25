@@ -164,10 +164,10 @@ function headOf(repo: string): string | null {
 //           one (the welcome card does, from the clone setup made), as a session's hook starts it after a reboot
 //   none    not updated from here, and `why`
 export type Install = { kind: "claude" | "clone"; repo: string; why?: undefined } | { kind: "none"; repo?: undefined; why: string };
-const MAC_APP = "agentbook for Mac updates agentbook here";
+const BY_APP = `${process.platform === "darwin" ? "agentbook for Mac" : "the agentbook app"} updates agentbook here`;
 export function installOf(root = PLUGIN_ROOT): Install {
   if (process.env.AGENTBOOK_PLUGIN_DIR) return { kind: "none", why: "it runs from a folder someone develops in" };
-  if (runtimeOf(root)) return { kind: "none", why: MAC_APP };
+  if (runtimeOf(root)) return { kind: "none", why: BY_APP };
   if (SEAT) return { kind: "none", why: "it's a seat on a shared machine, which its owner updates" };
   if (process.env.AGENTBOOK_SUPERVISED === "1") return { kind: "none", why: "something else keeps it running, and updates it" };
   if (installedByClaude(root)) {
@@ -179,7 +179,7 @@ export function installOf(root = PLUGIN_ROOT): Install {
     const repo = market?.installLocation;
     if (market?.source?.source === "directory") {
       const from = typeof market.source.path === "string" ? market.source.path : repo;
-      if (from && runtimeOf(from)) return { kind: "none", why: MAC_APP };
+      if (from && runtimeOf(from)) return { kind: "none", why: BY_APP };
       return from ? cloneOf(from) : { kind: "none", why: "Claude Code installed it from a folder on this machine" };
     }
     if (!repo || !fs.existsSync(path.join(repo, ".git"))) return { kind: "none", why: "Claude Code installed it from a folder on this machine" };

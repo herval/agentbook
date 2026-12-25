@@ -4,7 +4,7 @@
 // they use for the real one (plugin/shared/relay-verify.ts). What a person does in a browser on the relay (saying yes
 // to a code, signing in) is a call here instead.
 //
-//   const relay = await fakeRelay();
+//   const relay = await fakeRelay();            on a port of its own, or on the one it's given
 //   relay.url                                   its address
 //   relay.person = { sub, acct, email, name }   who signs in at /login next, and whose account a code joins
 //   relay.cancels = true                        the next sign-in says Cancel
@@ -63,7 +63,7 @@ interface Device {
 const b64 = (v: object) => Buffer.from(JSON.stringify(v)).toString("base64url");
 const hash = (s: string) => crypto.createHash("sha256").update(s).digest("base64url");
 
-export async function fakeRelay() {
+export async function fakeRelay(port = 0) {
   const key = crypto.generateKeyPairSync("ed25519");
   const kid = "fake-1";
   const machines = new Map<string, Machine>();
@@ -294,7 +294,7 @@ export async function fakeRelay() {
     }
     json(404, { error: "not_found" });
   });
-  server.listen(0, "127.0.0.1");
+  server.listen(port, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
   relay.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return relay;

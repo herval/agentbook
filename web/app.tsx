@@ -39,7 +39,7 @@ export function App() {
   useLayoutEffect(() => applyEdition(edition), [edition]);
   const hasData = useApp((s) => !!s.data);
   const route = useApp((s) => s.route);
-  // agentbook for Mac's sign-in sheet, where only adding the Mac shows (AddMac.tsx).
+  // The page an app on a computer signs in with, where only adding that computer shows (AddMac.tsx).
   const mac = addMacHash();
   return (
     <>

@@ -1,0 +1,6 @@
+{
+  "identifier": "screens",
+  "description": "The app's own screens (ui/). A server's page gets `shell` alone, as this PC is added there (allow in src/page.rs).",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "allow-screen", "allow-press"]
+}

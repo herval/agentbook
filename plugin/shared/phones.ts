@@ -1,17 +1,18 @@
-// agentbook's app on a phone (design/mobile-app.md), and on a Mac (mac/, docs/mac.md): what the page's server and the
-// app agree on, for both to read. The app's side is in its own repo (agentbook-ios, Sources/AgentbookKit), which the
-// Mac app builds on too. Server-side, a Mac with the app is one more "phone": paired, signed in and notified the same.
+// agentbook's app on a phone (design/mobile-app.md), on a Mac (mac/, docs/mac.md) and on a PC with Windows or Linux
+// (desktop/, docs/desktop.md): what the page's server and the app agree on, for both to read. The phone's side is in its
+// own repo (agentbook-ios, Sources/AgentbookKit), which the Mac app builds on too. Server-side, a computer with the app
+// is one more "phone": paired, signed in and notified the same.
 
 import crypto from "node:crypto";
 import type { PasskeyKey } from "./signed.ts";
 import type { PasskeySignature } from "./types.ts";
 
-export type PhonePlatform = "ios" | "android" | "macos";
-export const PHONE_PLATFORMS: PhonePlatform[] = ["ios", "android", "macos"];
-export const platformName = (p: string) => (p === "android" ? "Android" : p === "macos" ? "Mac" : "iPhone");
-// A Mac is where its person sits: what it's told isn't held for their being at a browser (server/phone-push.ts), and
-// using the app there is being at the desk, as a browser is.
-export const isMac = (p: { platform?: string } | null | undefined) => p?.platform === "macos";
+export type PhonePlatform = "ios" | "android" | "macos" | "windows" | "linux";
+export const PHONE_PLATFORMS: PhonePlatform[] = ["ios", "android", "macos", "windows", "linux"];
+export const platformName = (p: string) => (p === "android" ? "Android" : p === "macos" ? "Mac" : p === "windows" || p === "linux" ? "PC" : "iPhone");
+// A computer is where its person sits: what it's told isn't held for their being at a browser (server/phone-push.ts),
+// and using the app there is being at the desk, as a browser is.
+export const isComputer = (p: { platform?: string } | null | undefined) => ["macos", "windows", "linux"].includes(p?.platform);
 
 // The link a phone pairs with, in the QR code: agentbook://pair#v1.<base64url JSON>. `u`: the page's address, which
 // the phone's key signs for; `c`: the code, good once, for PAIR_MS; `n`: the machine's name.

@@ -1,13 +1,15 @@
-// Where agentbook for Mac (mac/, docs/mac.md) keeps the agentbook it carries: ~/.agentbook/runtime/, one folder for
-// each version it brought (Node, the one-file build, the Claude Code plugin), `current` the one in use and `previous`
-// the one before (both links to one of them). plugin/cli/runtime.ts switches between them. Here, only what the rest
-// needs to know of them: whether code runs from one, which nothing updates but the app, and the one path Claude Code's
-// marketplace for the plugin is at whatever the version.
+// Where agentbook for Mac (mac/, docs/mac.md), and the app for Windows and Linux (desktop/, docs/desktop.md), keeps the
+// agentbook it carries: ~/.agentbook/runtime/, one folder for each version it brought (Node, the one-file build, the
+// Claude Code plugin), `current` the one in use and `previous` the one before (both links to one of them).
+// plugin/cli/runtime.ts switches between them. Here, only what the rest needs to know of them: whether code runs from
+// one, which nothing updates but the app, and the one path Claude Code's marketplace for the plugin is at whatever the
+// version.
 //
 // One version's folder:
 //   runtime.json   { name, version, commit, node }
 //   node/bin/node  Node 24, for agentbook and for its hooks (plugin/lib/agentbook-node)
 //   agentbook/     .claude-plugin/marketplace.json, plugin/ (as build.ts makes dist/plugin), node_modules/@number0/iroh
+//   run            runs that agentbook with the environment of its person's login shell (desktop/runtime)
 
 import fs from "node:fs";
 import path from "node:path";

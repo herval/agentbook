@@ -409,7 +409,7 @@ try {
   check(!wrongSecret.link && !byHash.link, "another secret, or the hash itself, gets no link");
   const macCode = linkOf(forMac2.link).c;
   const phoneTakes = await client(APP).post("/api/auth/phone/claim", claimWith(makePasskey(-7), macCode));
-  check(phoneTakes.status === 400 && /Mac/.test(phoneTakes.error || ""), `a phone can't take the Mac's link (${phoneTakes.error})`);
+  check(phoneTakes.status === 400 && /on a computer/.test(phoneTakes.error || ""), `a phone can't take the Mac's link (${phoneTakes.error})`);
   const macClaim = await mac.post("/api/auth/phone/claim", claimWith(macKey, macCode, { name: "", platform: "macos" }));
   check(macClaim.status === 200 && (await browser.get(`/api/phones/pair/${forMac2.id}`)).name === "Mac", `agentbook for Mac takes the link, and is called Mac (${macClaim.error || "ok"})`);
   check(!(await mac.post("/api/auth/phone/link", { secret: appSecret })).link, "once the Mac took the link, the secret gets no more");
@@ -441,6 +441,16 @@ try {
   await sleep(1500);
   check(!!q3 && !!q4 && !!tookBack && !notes().some((p) => p.note.body === "Rebase?"), "seen to at the desk first, it's taken off the Mac, and the phone never hears of it");
   await browser.post(`/api/phones/${macId}/remove`);
+
+  // ---------- a PC with the app ----------
+  const pcSecret = crypto.randomBytes(32).toString("base64url");
+  await browser.post("/api/phones/pair", { origin: site.origin, mac: true, app: crypto.createHash("sha256").update(pcSecret).digest("base64url") });
+  const pc = client("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0 agentbook-app/1");
+  const pcCode = linkOf((await pc.post("/api/auth/phone/link", { secret: pcSecret })).link).c;
+  const pcClaim = await pc.post("/api/auth/phone/claim", claimWith(makePasskey(-7, "pc"), pcCode, { name: "", platform: "windows" }));
+  check(pcClaim.status === 200 && !!pcClaim.poll, `the app on a PC takes its link as a Mac does (${pcClaim.error || "ok"})`);
+  const pcPairing = await until(async () => (await browser.get("/api/passkeys"), await pc.post("/api/auth/phone/poll", { poll: pcClaim.poll })).state === "waiting");
+  check(!!pcPairing && pcClaim.number?.length === 6, "and waits for your yes, with a number");
 
   // A phone the app is gone from.
   answer = 410;

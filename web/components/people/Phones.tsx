@@ -4,7 +4,7 @@
 // With agentbook's app on the phone, the app scans a code of its own (server/api/phones.ts). The phone and this page then
 // show the same number, and you say yes to it here, signed with your passkey: that puts its key on this page and on your
 // machines. Each of these is a row, with Remove in its panel. On a Mac, Add this Mac does the same for agentbook for Mac
-// (mac/), with a link the Mac opens in place of the QR code.
+// (mac/), with a link the Mac opens in place of the QR code. The app on a PC (desktop/) starts that itself (AddMac.tsx).
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { PhoneAddress } from "../../../plugin/shared/page-address.ts";
@@ -17,7 +17,7 @@ import { namesText } from "../../lib/passkey-ask.ts";
 import { qrCode, qrPath } from "../../lib/qr.ts";
 import { go, personHref, useRoute } from "../../lib/route.ts";
 import { signOut } from "../../lib/session.ts";
-import { hubsName, shell, tellShell, thisDevice } from "../../lib/shell.ts";
+import { hubsName, isComputer, onComputer, shell, tellShell, thisDevice } from "../../lib/shell.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Passkeys } from "../../lib/types.ts";
@@ -109,9 +109,9 @@ export function PhonesBox({ phones: got, reload: reloadKeys }: { phones: Phones;
   return (
     <SetCard
       id="phones"
-      title={mac || phones.some((p) => p.platform === "macos") ? "Phones and Macs" : "Phones"}
+      title={phones.some((p) => p.platform === "windows" || p.platform === "linux") ? "Phones and computers" : mac || phones.some((p) => p.platform === "macos") ? "Phones and Macs" : "Phones"}
       acts={
-        shell() && !(shell().platform === "macos" && address) ? null : (
+        shell() && !(onComputer() && address) ? null : (
           <>
             {mac && (
               <SetAct data-mac-add onClick={() => setAddMac(true)}>
@@ -226,7 +226,7 @@ function AddPhone({ got, open, mac, onClose }: { got: Phones; open: boolean; mac
 function Scan({ got, done }: { got: Phones; done: () => void }) {
   const { data, set, reload } = got;
   const { at, can, opening, error, link } = data.address;
-  const [app, setApp] = useState(() => data.phones.some((p) => p.platform !== "macos"));
+  const [app, setApp] = useState(() => data.phones.some((p) => !isComputer(p.platform)));
   const [asked, setAsked] = useState(!can);
   const openIt = useCallback(async () => {
     const r = await post<{ address: PhoneAddress }>("/api/phones/address", { on: true }, { quiet: true }).catch(() => null);
@@ -293,9 +293,9 @@ function Scan({ got, done }: { got: Phones; done: () => void }) {
   );
 }
 
-// A code, until a phone scans it (a new one as each runs out); then that phone, to say yes to. `mac`: a link for
-// agentbook for Mac on this computer to open. `app`: started by agentbook for Mac in its sign-in sheet (AddMac), which
-// collects the link itself with the secret this is the hash of. `other`: what goes under the code.
+// A code, until a phone scans it (a new one as each runs out); then that phone, to say yes to. `mac`: a link for the app
+// on this computer to open. `app`: started by that app, for its own sign-in (AddMac.tsx), which collects the link itself
+// with the secret this is the hash of. `other`: what goes under the code.
 export function Pair({ mac, app, done, other }: { mac: boolean; app?: string; done: () => void; other?: ReactNode }) {
   const [code, setCode] = useState<{ id: string; link: string; origin?: string } | null>(null);
   const [at, setAt] = useState<Pairing>({ state: "waiting" });
@@ -352,13 +352,13 @@ export function Pair({ mac, app, done, other }: { mac: boolean; app?: string; do
       </section>
     );
   if (at.state === "asking") {
-    const app = at.platform === "macos" ? "agentbook for Mac" : "the phone";
+    const app = at.platform === "macos" ? "agentbook for Mac" : isComputer(at.platform) ? "the agentbook app" : "the phone";
     return (
       <section className="modal-sec phone-ask" data-phone-ask>
         <b>{at.name}</b>
         <p className="phone-num">{at.number.replace(/(...)(...)/, "$1 $2")}</p>
         <p>
-          Add only if {app} shows this number. {app === "the phone" ? "The phone" : "The Mac app"} can then read and steer every thread.
+          Add only if {app} shows this number. {app === "the phone" ? "The phone" : app === "the agentbook app" ? "The app" : "The Mac app"} can then read and steer every thread.
         </p>
         <button className="btn btn--dark" type="button" data-phone-yes disabled={busy} onClick={() => void add()}>
           Add

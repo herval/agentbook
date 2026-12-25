@@ -34,7 +34,7 @@ import { PhonesBox, ShellBox, signOutElsewhere } from "./Phones.tsx";
 import type { Phones } from "./Phones.tsx";
 import { PostKeysBox } from "./PostKeys.tsx";
 import { SetAct, SetCard, SetDialog, SetRow, SetRows, SetSwitch } from "./SetRows.tsx";
-import { inBrowser, shell, thisDevice } from "../../lib/shell.ts";
+import { inBrowser, onComputer, shell, thisDevice } from "../../lib/shell.ts";
 
 // The cards with an address of their own (#/people/<you>/settings/passkeys).
 const LINKED = ["phones", "passkeys", "connected-apps"];
@@ -278,7 +278,7 @@ function PasskeyDialog({ k: key, keys, machines, off, reload, onClose }: { k: Ke
         key={m.name}
         name={m.name}
         end={
-          elsewhere && m.online && app.platform === "macos" ? (
+          elsewhere && m.online && onComputer() ? (
             <button className="btn btn--sm" type="button" onClick={() => inBrowser(passkeysHref(getApp().me?.username || "", key.id))}>
               Approve in browser
             </button>
@@ -290,7 +290,7 @@ function PasskeyDialog({ k: key, keys, machines, off, reload, onClose }: { k: Ke
             `${trusted ? "Trusted" : key.removing ? "Removed" : "Not approved"}${m.online ? "" : ", offline"}`
           )
         }
-        note={elsewhere && app.platform !== "macos" ? `Approve at ${location.host} in a browser.` : asks && by.length ? `Sign with ${by.join(" or ")}.` : null}
+        note={elsewhere && !onComputer() ? `Approve at ${location.host} in a browser.` : asks && by.length ? `Sign with ${by.join(" or ")}.` : null}
       >
         {recovery ? <Recover on={m.name} command={recovery} /> : null}
       </SetRow>

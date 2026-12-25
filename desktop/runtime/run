@@ -1,0 +1,4 @@
+#!/bin/sh
+# This version of agentbook, run with its own Node as its person's login shell would run it (run.mjs).
+here="$(cd "$(dirname "$0")" && pwd)"
+exec "$here/node/bin/node" "$here/run.mjs" "$@"

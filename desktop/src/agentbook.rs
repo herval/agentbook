@@ -1,0 +1,508 @@
+//! The agentbook this PC runs: the one the app carries, unpacked into ~/.agentbook/runtime/<name>/ of the Linux it runs in
+//! (place.rs) and started there by `agentbook-cli runtime use` (plugin/cli/runtime.ts in agentbook), which takes the
+//! running one's place at a moment no agent is mid-turn, and goes back if the new one doesn't start. Or, for someone who
+//! works on agentbook, a checkout of it that runs already. Or none (Off): this PC's agents are followed only while one
+//! runs. As agentbook for Mac's Runtime (mac/App/Sources/Runtime.swift).
+
+use serde_json::Value;
+use std::fs::File;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::Manager;
+
+use crate::hub;
+use crate::model::{here, own_page, Model, Screen};
+use crate::notify;
+use crate::page;
+use crate::place::Place;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum State {
+    #[default]
+    Starting,
+    Running,
+    Stopped,
+    /// By you, until you turn it on.
+    Off,
+    /// Agents are mid-turn: the version the app carries waits for them.
+    Waiting(String),
+    Trouble(String),
+    /// Getting something Windows lacks, in words.
+    #[cfg(windows)]
+    Getting(String),
+    #[cfg(windows)]
+    Lacks(crate::wsl::Needs),
+    /// Why getting it failed.
+    #[cfg(windows)]
+    Missed(crate::wsl::Needs, String),
+}
+impl State {
+    /// Beside this PC's name in the list of servers.
+    pub fn word(&self) -> Option<&'static str> {
+        match self {
+            State::Off => Some("Off"),
+            State::Starting => Some("Starting…"),
+            _ => None,
+        }
+    }
+    /// For the menu, when agentbook doesn't run as it should.
+    pub fn says(&self) -> Option<String> {
+        match self {
+            State::Running | State::Off => None,
+            State::Starting => Some("Starting agentbook…".into()),
+            State::Stopped => Some("agentbook isn't running.".into()),
+            State::Waiting(why) => Some(why.clone()),
+            State::Trouble(why) => Some(why.clone()),
+            #[cfg(windows)]
+            State::Getting(what) => Some(what.clone()),
+            #[cfg(windows)]
+            State::Lacks(_) | State::Missed(..) => Some(self.screen().title),
+        }
+    }
+    pub fn screen(&self) -> Screen {
+        match self {
+            State::Starting | State::Running => Screen::busy("Starting agentbook…"),
+            State::Stopped => Screen::says("agentbook isn't running.").button("start", "Start"),
+            State::Off => Screen::says("agentbook is off on this PC.").button("start", "Turn on"),
+            State::Waiting(why) => Screen::busy(why),
+            State::Trouble(why) => Screen::says("agentbook didn't start.").text(why).button("start", "Try again").button("log", "Show log"),
+            #[cfg(windows)]
+            State::Getting(what) => Screen::busy(what),
+            #[cfg(windows)]
+            State::Lacks(needs) => {
+                use crate::wsl::Needs;
+                match needs {
+                    Needs::Linux => Screen::says("agentbook needs Ubuntu.").text("Ubuntu runs inside Windows, in WSL 2.").button("linux/install", "Install Ubuntu"),
+                    Needs::Restart => Screen::says("WSL 2 needs a restart.").button("linux/restart", "Restart Windows"),
+                    Needs::User(l) => Screen::says(format!("Pick a name and a password in {l}.")).button("linux/open", format!("Open {l}")),
+                    Needs::Two(l) => Screen::says(format!("{l} is on WSL 1.")).text("agentbook needs WSL 2.").button("linux/convert", "Move to WSL 2"),
+                }
+            }
+            #[cfg(windows)]
+            State::Missed(needs, why) => {
+                use crate::wsl::Needs;
+                let (what, again) = match needs {
+                    Needs::Linux => ("install Ubuntu".into(), "linux/install"),
+                    Needs::Restart => ("restart Windows".into(), "linux/restart"),
+                    Needs::User(l) => (format!("open {l}"), "linux/open"),
+                    Needs::Two(l) => (format!("move {l} to WSL 2"), "linux/convert"),
+                };
+                Screen::says(format!("Couldn't {what}.")).text(why).button(again, "Try again")
+            }
+        }
+    }
+}
+
+/// What agentbook-cli says of itself on its own port.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Health {
+    pub version: String,
+    /// Where you open its page: at an address of its own (AGENTBOOK_SERVER_URL), else at localhost.
+    pub page: Option<String>,
+    /// Where it is on this PC, and where your phone opens it (plugin/cli/page-address.ts in agentbook).
+    pub local: Option<String>,
+    pub phone: Option<String>,
+    pub root: Option<String>,
+}
+
+/// The version the app carries: its files in one, and its name (scripts/desktop-runtime.ts).
+struct Carried {
+    file: PathBuf,
+    name: String,
+    version: String,
+}
+
+/// Where it goes. Prints the version's folder when that's there already, or else one to unpack into, marked with a +.
+const ROOM: &str = r#"
+root="${AGENTBOOK_RUNTIMES:-${AGENTBOOK_ROOT:-$HOME/.agentbook}/runtime}"
+if [ -f "$root/$1/runtime.json" ]; then echo "$root/$1"; exit 0; fi
+tmp="$root/.$1.$$"
+mkdir -p "$root" && rm -rf "$tmp" && mkdir "$tmp" && echo "+$tmp"
+"#;
+/// Renamed when it's whole, so half a copy is never one.
+const PUT: &str = r#"
+to="$(dirname "$1")/$2"
+rm -rf "$to" && mv "$1" "$to" && echo "$to"
+"#;
+/// The checkout that `root`, the plugin folder of what runs, is in, unless that's one of the app's versions. An
+/// agentbook whose page is elsewhere doesn't say its root: its command line does.
+const CHECKOUT: &str = r#"
+root="$1"
+if [ -z "$root" ]; then
+  main="$(cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | grep -m1 '/plugin/cli/main\.mjs$')"
+  root="${main%/cli/main.mjs}"
+fi
+[ -n "$root" ] || exit 0
+runtimes="${AGENTBOOK_RUNTIMES:-${AGENTBOOK_ROOT:-$HOME/.agentbook}/runtime}"
+runtimes="$(readlink -f "$runtimes" 2>/dev/null || echo "$runtimes")"
+case "$root" in "$runtimes"/*) exit 0;; esac
+repo="$(dirname "$root")"
+if [ -x "$repo/bin/agentbook" ] && [ -e "$repo/.git" ]; then echo "$repo"; fi
+"#;
+
+pub async fn health() -> Option<Health> {
+    let port = std::env::var("AGENTBOOK_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(4320u16);
+    let j = hub::ask(&format!("http://127.0.0.1:{port}"), None, "/api/health", None, 2).await.ok()?.json;
+    let text = |k: &str| j[k].as_str().filter(|s| !s.is_empty());
+    (j["cli"] == true).then(|| Health {
+        version: text("version").unwrap_or("").into(),
+        page: own_page(text("address").or_else(|| text("page"))),
+        local: own_page(text("page")),
+        phone: text("phone").map(String::from),
+        root: text("root").map(String::from),
+    })
+}
+
+impl Model {
+    fn carried(&self) -> Result<Carried, String> {
+        let dir = self.app.path().resource_dir().map_err(|e| e.to_string())?;
+        let said: Value = std::fs::read(dir.join("runtime.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let (Some(name), Some(version)) = (said["name"].as_str(), said["version"].as_str()) else {
+            return Err("This build of the app carries no agentbook.".into());
+        };
+        Ok(Carried { file: dir.join("runtime.tar.gz"), name: name.into(), version: version.into() })
+    }
+    pub fn carries(&self) -> Option<String> {
+        self.carried().ok().map(|c| c.version)
+    }
+
+    /// Where agentbook runs here; on Windows, what's missing first.
+    #[cfg(not(windows))]
+    fn place(&self) -> Result<Place, State> {
+        Ok(Place {})
+    }
+    #[cfg(windows)]
+    fn place(&self) -> Result<Place, State> {
+        let kept = self.saved().linux;
+        match crate::wsl::pick(kept.as_deref()) {
+            Ok(linux) => {
+                self.save(|s| s.linux = Some(linux.clone()));
+                Ok(Place { linux })
+            }
+            Err(crate::wsl::Needs::Linux | crate::wsl::Needs::Two(_)) if self.now().restart => Err(State::Lacks(crate::wsl::Needs::Restart)),
+            Err(needs) => Err(State::Lacks(needs)),
+        }
+    }
+
+    /// The version the app carries, unpacked once. -> its folder in there.
+    async fn install(&self, place: &Place, c: &Carried) -> Result<String, String> {
+        let room = place.sh(ROOM, &[&c.name], 60).await?;
+        let at = room.lines().last().unwrap_or("").trim();
+        let Some(tmp) = at.strip_prefix('+') else { return Ok(at.into()) };
+        let file = File::open(&c.file).map_err(|e| format!("{}: {e}", c.file.display()))?;
+        place.unpack(file, tmp).await?;
+        Ok(place.sh(PUT, &[tmp, &c.name], 60).await?.trim().into())
+    }
+
+    /// agentbook's own command, from the checkout or the version the app carries: what it prints.
+    pub async fn cli(&self, words: &[&str]) -> Result<String, String> {
+        let place = self.place().map_err(|s| s.says().unwrap_or_default())?;
+        let dir = self.install(&place, &self.carried()?).await?;
+        let checkout = self.saved().checkout;
+        let mut all: Vec<&str> = checkout.as_deref().map(|c| vec!["--at", c]).unwrap_or_default();
+        all.extend(words);
+        place.run(&format!("{dir}/run"), &all, 180).await
+    }
+
+    fn state(self: &Arc<Self>, state: State) {
+        self.set(|n| n.state = state);
+        self.changed();
+    }
+
+    /// What answers here now.
+    async fn check(self: &Arc<Self>) -> Option<Health> {
+        let h = health().await;
+        let new = self.set(|n| std::mem::replace(&mut n.runs, h.clone()) != h);
+        if new {
+            self.changed();
+        }
+        h
+    }
+
+    /// As the app opens: not while agentbook is off.
+    pub async fn launch(self: Arc<Self>) {
+        {
+            let _one = self.acting.lock().await;
+            if self.check().await.is_none() && self.is_off().await {
+                self.state(State::Off);
+            } else {
+                self.begin().await;
+            }
+        }
+        // Windows restarted to turn WSL 2 on: what that was for is still to come.
+        #[cfg(windows)]
+        if std::env::args().any(|a| a == crate::wsl::GO_ON) {
+            match self.now().state {
+                State::Lacks(crate::wsl::Needs::Linux) => self.linux("install").await,
+                State::Lacks(crate::wsl::Needs::Two(_)) => self.linux("convert").await,
+                _ => {}
+            }
+        }
+        self.refresh_machines().await;
+    }
+
+    /// Turned off, here or in a terminal (`agentbook off`), until you turn it on.
+    async fn is_off(&self) -> bool {
+        self.at("off").await.is_some_and(|s| s == "true")
+    }
+    /// One of the things run.mjs knows of the agentbook here: whether it's `off`, and where its `log` is.
+    async fn at(&self, what: &str) -> Option<String> {
+        let place = self.place().ok()?;
+        let dir = self.install(&place, &self.carried().ok()?).await.ok()?;
+        let said = place.run(&format!("{dir}/run"), &["--where"], 30).await.ok()?;
+        let v: Value = serde_json::from_str(said.trim()).ok()?;
+        match &v[what] {
+            Value::String(s) => Some(s.clone()),
+            Value::Bool(b) => Some(b.to_string()),
+            _ => None,
+        }
+    }
+
+    pub async fn start(self: &Arc<Self>) {
+        {
+            let _one = self.acting.lock().await;
+            self.begin().await;
+        }
+        self.refresh_machines().await;
+    }
+
+    /// Whether agentbook answers here, once it's started if it didn't.
+    pub async fn up(self: &Arc<Self>) -> bool {
+        if self.check().await.is_some() {
+            return true;
+        }
+        self.start().await;
+        self.now().runs.is_some()
+    }
+
+    async fn begin(self: &Arc<Self>) {
+        self.state(State::Starting);
+        let place = match self.place() {
+            Ok(p) => p,
+            Err(lacks) => return self.state(lacks),
+        };
+        // Someone who works on agentbook runs a checkout of it here: the app keeps to that.
+        if let Some(runs) = self.check().await {
+            let repo = place.sh(CHECKOUT, &[runs.root.as_deref().unwrap_or("")], 30).await.unwrap_or_default().trim().to_string();
+            self.save(|s| s.checkout = Some(repo.clone()).filter(|r| !r.is_empty()));
+            if !repo.is_empty() {
+                return self.state(State::Running);
+            }
+        }
+        let carried = match self.carried() {
+            Ok(c) => c,
+            Err(why) => return self.failed(why).await,
+        };
+        let dir = match self.install(&place, &carried).await {
+            Ok(d) => d,
+            Err(why) => return self.failed(format!("Couldn't put agentbook {} on {}: {why}", carried.version, place.name())).await,
+        };
+        if let Some(repo) = self.saved().checkout {
+            match place.run(&format!("{dir}/run"), &["--at", &repo, "webui", "--no-open"], 180).await {
+                Ok(_) => return self.settle().await,
+                // Gone, or broken: the one the app carries.
+                Err(why) if !self.answers().await => {
+                    eprintln!("agentbook: {repo}: {why}");
+                    self.save(|s| s.checkout = None);
+                }
+                Err(_) => return self.settle().await,
+            }
+        }
+        self.take_over(&place, &dir, &carried.version).await
+    }
+
+    async fn take_over(self: &Arc<Self>, place: &Place, dir: &str, version: &str) {
+        let out = match place.run(&format!("{dir}/run"), &["runtime", "use", "--json", "--wait", "0"], 180).await {
+            Ok(out) => out,
+            Err(why) => return self.failed(why).await,
+        };
+        let said: Value = out.lines().rev().find_map(|l| serde_json::from_str(l).ok()).unwrap_or_default();
+        match said["state"].as_str() {
+            Some("busy") => {
+                self.check().await;
+                self.state(State::Waiting(format!("agentbook {version} waits for agents to finish.")));
+                let (me, place, dir, version) = (self.clone(), place.clone(), dir.to_string(), version.to_string());
+                self.spawn(async move {
+                    loop {
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                        // Not while this PC is being added at the running one's page: only that server knows of it.
+                        if me.now().adding.is_none() {
+                            break;
+                        }
+                    }
+                    let _one = me.acting.lock().await;
+                    // Something else was asked for meanwhile.
+                    if matches!(me.now().state, State::Waiting(_)) {
+                        me.clone().again(place, dir, version).await;
+                    }
+                });
+            }
+            Some("bad") => {
+                let why = format!("{version} {}.", said["why"].as_str().unwrap_or("didn't start here").trim_end_matches('.'));
+                self.failed(match said["instead"].as_str() {
+                    Some(old) => format!("agentbook {old} is running, as {why}"),
+                    None => format!("agentbook {why}"),
+                })
+                .await
+            }
+            _ => self.settle().await,
+        }
+    }
+    // Boxed: one that waits again starts itself.
+    fn again(self: Arc<Self>, place: Place, dir: String, version: String) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+        Box::pin(async move { self.take_over(&place, &dir, &version).await })
+    }
+
+    /// Whether agentbook answers here within 20 seconds.
+    async fn answers(self: &Arc<Self>) -> bool {
+        for _ in 0..20 {
+            if self.check().await.is_some() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        false
+    }
+    async fn settle(self: &Arc<Self>) {
+        let up = self.answers().await;
+        self.state(if up { State::Running } else { State::Stopped });
+    }
+    async fn failed(self: &Arc<Self>, why: String) {
+        eprintln!("agentbook: {why}");
+        self.check().await;
+        self.state(State::Trouble(why));
+    }
+
+    pub async fn restart(self: &Arc<Self>) {
+        let _one = self.acting.lock().await;
+        if self.check().await.is_none() {
+            return self.begin().await;
+        }
+        let waited = matches!(self.now().state, State::Waiting(_));
+        self.state(State::Starting);
+        if let Err(why) = self.cli(&["restart", "--webui"]).await {
+            // It stops the one that ran first: what answers now is the new one, slow to start.
+            if !self.answers().await {
+                return self.failed(why).await;
+            }
+        }
+        // The version that waited is still to come.
+        if waited {
+            return self.begin().await;
+        }
+        self.settle().await
+    }
+
+    /// Off, and no agent's hook starts it again (`agentbook-cli off`).
+    pub async fn turn_off(self: &Arc<Self>) {
+        let _one = self.acting.lock().await;
+        match self.cli(&["off"]).await {
+            Ok(_) => {
+                self.check().await;
+                let mine = self.server().is_some_and(|s| here(&self.choices(), &s));
+                if mine {
+                    // Nothing there can be answered now.
+                    self.set(|n| (n.waiting, n.badge) = (Vec::new(), 0));
+                    notify::clear(self, None);
+                }
+                self.state(State::Off);
+                // Its page has nobody to ask any more: the window says so, unless you're writing something there.
+                if mine && !page::busy(self).await {
+                    page::lost(self);
+                }
+            }
+            Err(why) => self.failed(why).await,
+        }
+    }
+
+    /// Every few seconds: whether it still runs, or runs again.
+    pub async fn keep_an_eye(self: Arc<Self>) {
+        loop {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let was = self.now().runs.is_some();
+            let up = self.check().await.is_some();
+            // What's under way says how it ends.
+            let Ok(_one) = self.acting.try_lock() else { continue };
+            let state = self.now().state;
+            match (up, &state) {
+                (true, State::Stopped | State::Off | State::Starting) => self.state(State::Running),
+                (true, State::Trouble(_)) if !was => self.state(State::Running),
+                (false, State::Running) if !was => {
+                    let off = self.is_off().await;
+                    self.state(if off { State::Off } else { State::Stopped })
+                }
+                #[cfg(windows)]
+                (false, State::Lacks(_) | State::Missed(..)) if self.place().is_ok() => {
+                    drop(_one);
+                    // Ubuntu asked the last of its questions, in a window over this one.
+                    if page::window(&self).is_some_and(|w| w.is_visible().unwrap_or(false)) {
+                        page::open(&self);
+                    }
+                    self.start().await
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub async fn log(self: &Arc<Self>) -> Option<PathBuf> {
+        let log = self.at("log").await?;
+        #[cfg(windows)]
+        {
+            let linux = self.saved().linux?;
+            Some(PathBuf::from(format!(r"\\wsl.localhost\{linux}{}", log.replace('/', "\\"))))
+        }
+        #[cfg(not(windows))]
+        Some(PathBuf::from(log))
+    }
+
+    // MARK: Getting a Linux
+
+    #[cfg(windows)]
+    pub async fn linux(self: &Arc<Self>, what: &str) {
+        use crate::wsl;
+        let needs = match self.now().state {
+            State::Lacks(n) | State::Missed(n, _) => n,
+            _ => return,
+        };
+        let done = match (what, &needs) {
+            ("install", _) => {
+                self.state(State::Getting("Installing Ubuntu…".into()));
+                let done = wsl::install().await.map(|restart| self.set(|n| n.restart = restart));
+                // Its first start asks for a name and a password: at once. The screen that comes has a button for it too.
+                if let (Ok(()), Some(l)) = (&done, wsl::all().first().filter(|l| l.new)) {
+                    let _ = wsl::open(&l.name);
+                }
+                done
+            }
+            ("convert", wsl::Needs::Two(l)) => {
+                self.state(State::Getting(format!("Moving {l} to WSL 2…")));
+                wsl::convert(l).await.map(|restart| self.set(|n| n.restart = restart))
+            }
+            ("open", wsl::Needs::User(l)) => wsl::open(l),
+            ("restart", _) => wsl::restart(),
+            _ => return,
+        };
+        match done {
+            Ok(()) => {
+                self.state(State::Lacks(needs));
+                self.start().await
+            }
+            Err(why) => self.state(State::Missed(needs, why)),
+        }
+    }
+    /// Another Linux to run in, picked in the menu.
+    #[cfg(windows)]
+    pub async fn use_linux(self: &Arc<Self>, name: &str) {
+        if self.saved().linux.as_deref() == Some(name) {
+            return;
+        }
+        // One at a time: they'd share the ports.
+        if self.check().await.is_some() {
+            self.turn_off().await;
+        }
+        self.save(|s| s.linux = Some(name.into()));
+        self.start().await
+    }
+}

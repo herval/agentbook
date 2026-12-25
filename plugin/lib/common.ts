@@ -482,7 +482,7 @@ export async function apiCall(method: string, route: string, body?: unknown, { t
     return { data, how, pid };
   } catch (err) {
     if (err.name === "AbortError") throw new Error(`agentbook didn't answer within ${timeout} ms (${BASE_URL})`);
-    if (err.cause?.code === "ECONNREFUSED") throw new Error(IS_LOCAL && turnedOff() ? "agentbook is turned off on this machine: agentbook webui, or agentbook for Mac, turns it on" : `agentbook isn't running at ${BASE_URL}`);
+    if (err.cause?.code === "ECONNREFUSED") throw new Error(IS_LOCAL && turnedOff() ? "agentbook is turned off on this machine: agentbook webui, or the agentbook app, turns it on" : `agentbook isn't running at ${BASE_URL}`);
     throw err;
   } finally {
     clearTimeout(timer);

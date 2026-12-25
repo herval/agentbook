@@ -17,6 +17,6 @@
     "strict": false,
     "noImplicitAny": false
   },
-  "include": ["plugin/**/*.ts", "server/**/*.ts", "test/**/*.ts", "deploy/**/*.ts"],
+  "include": ["plugin/**/*.ts", "server/**/*.ts", "test/**/*.ts", "deploy/**/*.ts", "desktop/test/**/*.ts"],
   "exclude": ["node_modules", "web"]
 }

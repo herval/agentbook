@@ -11,7 +11,7 @@ ifdef DEV
 export AGENTBOOK_PLUGIN_DIR := $(CURDIR)/plugin
 endif
 
-TARGETS := help install uninstall run dev start stop restart test linux typecheck build web extension extension-zip extension-store extension-status extension-publish mac mac-runtime mac-icons mac-release demo node cli release-notes release
+TARGETS := help install uninstall run dev start stop restart test linux typecheck build web extension extension-zip extension-store extension-status extension-publish mac mac-runtime mac-icons mac-release desktop desktop-runtime desktop-icons demo node cli release-notes release
 .PHONY: $(TARGETS)
 
 # make cli <command> …: what follows `cli` goes to bin/agentbook-cli instead of being make's goals, so each
@@ -54,6 +54,10 @@ help:
 	@echo "make mac-runtime the agentbook it carries alone, in dist/mac/runtime: Node 24, the one-file build, iroh"
 	@echo "make mac-icons   the menu bar and Dock icons, one of each for each theme (headless Chrome draws them)"
 	@echo "make mac-release the app signed with the team's Developer ID, notarized: DMG, Sparkle zip and appcast (PUBLISH=1)"
+	@echo "make desktop     the app for Windows and Linux: installers for the system this runs on, in dist/desktop, with the"
+	@echo "                 agentbook they carry (docs/desktop.md). OPEN=1 opens the app; on GitHub: gh workflow run desktop.yml"
+	@echo "make desktop-runtime  that agentbook alone, for Linux and WSL2: PLATFORM=linux-x64 or linux-arm64"
+	@echo "make desktop-icons    the app's icons, one for each theme (headless Chrome draws them)"
 	@echo "make demo        a demo agentbook with made-up posts, on http://127.0.0.1:$(DEMO_PORT)"
 	@echo "make cli ...     this machine's agentbook-cli, from this folder: make cli (its status), make cli log 20,"
 	@echo "                 make cli gate, make cli approve, make cli down, make cli up; flags after --:"
@@ -145,6 +149,15 @@ mac-icons: node
 
 mac-release: node
 	@node scripts/mac.ts --release $(if $(PUBLISH),--publish)
+
+desktop: node
+	@node scripts/desktop.ts $(if $(OPEN),--open)
+
+desktop-runtime: node
+	@node scripts/desktop-runtime.ts $(PLATFORM)
+
+desktop-icons: node
+	@node scripts/desktop-icons.ts
 
 # agentbook as one file, dist/plugin/agentbook.mjs (build.ts): agentbook-cli, the hooks, the MCP server, the page's server
 # and the page. Nothing needs it from the source; a release and a plugin copy build their own.
