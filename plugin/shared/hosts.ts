@@ -21,3 +21,14 @@ export function hostOk(host: string | undefined, named: (string | null | undefin
     }
   });
 }
+
+// An address of a page, and the site the passkeys made there are for.
+export interface PageAt {
+  origin: string;
+  rp_id: string;
+}
+export const pageAt = (origin: string): PageAt => ({ origin, rp_id: new URL(origin).hostname });
+// A page at its own computer's address (`isLocalhost`), which every page of yours has: it says nothing about whose it is.
+// Its person opens it at localhost there (`asLocalhost`), as a browser has no passkeys at an IP address.
+export const isLocalhost = (origin: string | null | undefined): boolean => /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(String(origin || ""));
+export const asLocalhost = (url: string): string => url.replace(/^(https?:\/\/)(127\.0\.0\.1|\[::1\])(?=[:/]|$)/, "$1localhost");

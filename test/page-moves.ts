@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Two machines of one person's, linked (as in test/mesh.ts), and one's page gets an address for a phone
 // (plugin/cli/page-address.ts, with a stand-in for tailscale) after the other took what's signed on that page: the other
-// takes what's signed at the new address, by the passkeys it kept and no other, in place of the old one, by itself. A page
-// that comes to another address with none of them isn't taken, nor one whose last passkey was taken off (test/gate.ts).
+// takes what's signed at the new address too, by the passkeys it kept and no other, by itself, and still what's signed at
+// that page's own localhost. A page that comes to another address with none of them isn't taken, nor one whose last
+// passkey was taken off (test/gate.ts).
 // Run: node test/page-moves.ts
 
 import { spawnSync } from "node:child_process";
@@ -12,7 +13,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
+import { freePort, halves, spawnAgentbook, spawnTied } from "./harness.ts";
 import { fakeRelay } from "./fake-relay.ts";
 import { makePasskey, signPayload } from "./fake-passkey.ts";
 import type { Passkey } from "./fake-passkey.ts";
@@ -23,7 +24,6 @@ const ROOT = path.join(path.resolve(TEST, ".."), "plugin");
 const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-page-moves-")));
 const A_PORT = await freePort(6820, 40);
 const B_PORT = await freePort(6865, 40);
-const A = `http://localhost:${A_PORT}`;
 const B = `http://localhost:${B_PORT}`;
 const project = path.join(BASE, "dev", "app");
 fs.mkdirSync(project, { recursive: true });
@@ -119,12 +119,21 @@ const signed = async (page: Page, p: string, body: object, pk: Passkey): Promise
 };
 const log = (name: string) => fs.openSync(path.join(BASE, `${name}.log`), "a");
 const start = (name: string, env: NodeJS.ProcessEnv) => spawnAgentbook({ env, stdio: ["ignore", log(name), log(name)] });
+const run = (args: string[], env: NodeJS.ProcessEnv) =>
+  new Promise<string>((resolve) => {
+    const child = spawnTied(process.execPath, [path.join(ROOT, "cli", "main.mjs"), ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    for (const io of [child.stdout, child.stderr]) io.on("data", (b: Buffer) => (out += b));
+    child.on("exit", () => resolve(out));
+  });
 const up = (port: number) => until(async () => (await fetch(`http://127.0.0.1:${port}/api/health`).catch(() => null))?.ok, 20e3);
 const gateOf = () => JSON.parse(fs.readFileSync(path.join(BASE, "beta", "cli", "gate.json"), "utf8")) as Json;
-const sites = () => ((gateOf().sites || []) as Json[]).map((x) => `${x.name} ${x.origin}`);
+const sites = () => ((gateOf().sites || []) as Json[]).map((x) => [x.name, x.origin, ...x.also.map((a: Json) => a.origin)].join(" "));
 
 for (const env of [envA, envB]) if (await logIn(env)) throw new Error("agentbook login failed");
 const alpha = start("alpha", envA);
+// Where its person opens it on that machine: the port its page is on.
+const A = `http://localhost:${halves(A_PORT).server}`;
 let beta: ReturnType<typeof spawnAgentbook> | null = null;
 try {
   check(await up(A_PORT), "alpha runs, its page at no address but its own");
@@ -151,34 +160,40 @@ try {
     await here.post("/api/phones/address", { on: true });
     return until(async () => (await here.get("/api/phones")).address?.at === AWAY);
   };
-  // beta takes that one while alpha's page has no address, and refuses the next, signed in at localhost.
+  // beta takes that one while alpha's page has no address, and what's signed there at localhost.
   await here.post("/api/machines/beta/signing");
   const kept = () => ((gateOf().sites || []) as Json[]).flatMap((x) => x.keys.map((k: Json) => k.name)).join();
-  check((await until(() => sites().length === 1)) && kept() === mac.record.name, "beta takes what's signed on alpha's page with it", gateOf().sites);
+  check((await until(() => sites().join() === `alpha ${A}`)) && kept() === mac.record.name, "beta takes what's signed on alpha's page with it, at alpha's own localhost", gateOf().sites);
+  const first = await signed(here, SAY, { text: "from the Mac" }, mac);
+  check(first.status === 200, "and a message signed there reaches beta's thread", first);
+  // One put on alpha's list at alpha itself, signed by none that beta keeps.
   const later = makePasskey(-7, "a later one");
-  await addKey(here, later);
+  const waits = (await addKey(here, later)).passkey;
+  const recovered = await run(["keys", "recover", "primary", waits.fingerprint], envA);
   const bring = `/api/passkeys/${encodeURIComponent(later.record.id)}/spread`;
-  check((await signed(here, bring, {}, mac)).pending?.some((x: Json) => x.machine === "beta"), "a passkey signed in on alpha's page since doesn't reach beta");
+  check(waits.waiting && /^Your page trusts a later one/.test(recovered) && !(await here.get("/api/passkeys")).passkeys.some((k: Json) => k.waiting), "a passkey put on alpha's list at alpha (agentbook keys recover)", recovered);
   check(await open(), "alpha's page gets an address for a phone");
-  check(await until(() => sites().includes(`alpha ${AWAY}`)), "beta takes what's signed there, by itself", sites());
+  check(await until(() => sites().join() === `alpha ${AWAY} ${A}`), "beta takes what's signed there, by itself, and at alpha's own localhost still", sites());
   const said = await signed(away, SAY, { text: "from the new address" }, mac);
-  check(said.status === 200, "and a message signed there reaches beta's thread", said);
+  const still = await signed(here, SAY, { text: "from the Mac again" }, mac);
+  check(said.status === 200 && still.status === 200, "a message signed at either reaches beta's thread", { said, still });
   check(kept() === mac.record.name && (await signed(away, SAY, { text: "by the later one" }, later)).status !== 200, "with the passkey beta kept, and no other of the page's", kept());
   check((await signed(away, bring, {}, mac)).sent?.includes("beta") && (await signed(away, SAY, { text: "by the later one" }, later)).status === 200, "the other goes to beta once that one signs it in there");
-  check(sites().length === 1, "in place of the address alpha's page was at", sites());
-  // The phone's own browser makes one there: signed in by the Mac's, it's beta's to take too.
+  // The phone's own browser makes one there. Signed in with the Mac's, at the only address that one signs at, it's
+  // beta's to take too.
   const phone = makePasskey(-7, "iPhone");
   const made = await addKey(away, phone);
   check(made.passkey?.waiting === true, "a passkey made there on the phone waits for one that's on the page", made);
-  const spread = await signed(away, `/api/passkeys/${encodeURIComponent(phone.record.id)}/spread`, {}, mac);
+  const spread = await signed(here, `/api/passkeys/${encodeURIComponent(phone.record.id)}/spread`, {}, mac);
   const byPhone = await signed(away, SAY, { text: "from the phone" }, phone);
-  check(spread.sent?.includes("beta") && byPhone.status === 200, "OK'd by the Mac's, it goes to beta with the same signature, and what the phone signs reaches beta's thread", { spread, byPhone });
+  check(spread.sent?.includes("beta") && byPhone.status === 200, "OK'd on the Mac, it goes to beta with the same signature, and what the phone signs reaches beta's thread", { spread, byPhone });
 
-  // Off, and on again: beta keeps what it took, and asks for nothing.
+  // Off, and on again: beta takes what's signed where alpha's page is, by the passkeys it had, and asks for nothing.
+  const all = kept();
   await here.post("/api/phones/address", { on: false });
   check((await here.get("/api/phones")).address?.at === null, "the address is turned off");
-  await sleep(1500);
-  check(sites().join() === `alpha ${AWAY}`, "beta keeps what it took for it", sites());
+  check((await until(() => sites().join() === `alpha ${A}`)) && kept() === all, "beta takes nothing signed there then, and keeps the passkeys", sites());
+  check((await signed(here, SAY, { text: "from the Mac" }, mac)).status === 200, "what's signed at alpha's own localhost still reaches beta's thread");
   check((await open()) && (await signed(away, SAY, { text: "again" }, phone)).status === 200, "opened again, the phone is as it was");
 } finally {
   if (failures) for (const name of ["alpha", "beta"]) console.log(`--- ${name}\n${fs.readFileSync(path.join(BASE, `${name}.log`), "utf8").slice(-2500)}`);

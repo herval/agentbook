@@ -307,7 +307,7 @@ try {
   const betaClaude = (await page(A)).agents?.find((a: Json) => a.machine === "beta" && a.kind === "claude");
   const startOff = await post(A, "/api/launch", { agent: betaClaude?.id, machine: "beta", root: project, prompt: "run the rest", mode: "admin" });
   check(startOff.status === 409 && /passkey/.test(startOff.error || ""), `so none starts on Admin there (${startOff.status} ${startOff.error || ""})`);
-  check(/takes what's signed on http:\/\/localhost:\d+ \(1 key\), a page of this machine's person's/.test(logOf("alpha")) && /takes what's signed on http:\/\/localhost:\d+ \(1 key\), a page of this machine's person's/.test(logOf("beta")), "each machine's gate says it took the other's page's passkeys, with no Sign once");
+  check(logOf("alpha").includes(`takes what's signed on beta's page, ${onB.origin} (1 key)`) && logOf("beta").includes(`takes what's signed on alpha's page, ${onA.origin} (1 key)`), "each machine's gate says it took the other's page's passkeys, with no Sign once");
   const rowOf = async (base: string, name: string) => (await get(base, "/api/devices")).devices?.find((d: Json) => d.name === name);
   const betaRow = await until(async () => {
     const r = await rowOf(A, "beta");
@@ -365,9 +365,9 @@ try {
   check((await madeOn(A, thief, onA)).status === 200, "then a new passkey on alpha's page");
   const refused = await until(async () => {
     const r = await post(A, "/api/sessions/beta-1/messages", { text: "anyone now?" });
-    return r.status === 409 && /took your passkeys on .* before/.test(String(r.error)) && r;
+    return r.status === 409 && /has none of your passkeys from/.test(String(r.error)) && r;
   });
-  check(refused && /^beta took .* press Sign once on alpha's row in Machines on beta's page, or run agentbook login on beta\./.test(String(refused.error)), `beta doesn't take it unsigned: it took alpha's page's passkeys once, and says how to have it take them again (${refused?.status} ${refused?.error})`);
+  check(refused && /^beta has none of your passkeys from alpha's page now\. Open alpha in Machines on beta's page and press Sign, or run agentbook login on beta\.$/.test(String(refused.error)), `beta doesn't take it unsigned: it took alpha's page's passkeys once, and says how to have it take them again (${refused?.status} ${refused?.error})`);
   // Sign once on beta's page, signed by beta's own passkey there, takes them again.
   const again = await vouch(B, "alpha");
   const forgedAgain = await vouch(B, "alpha", { signed: { envelope: again.sign, sig: signPayload(thief, again.sign, onA) } });

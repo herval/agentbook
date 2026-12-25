@@ -796,14 +796,14 @@ async function recoverPasskey(gate: ReturnType<typeof createGate>, args: string[
   const match = pin.keys.filter(k => fingerprint(k.spki) === fp);
   if (match.length !== 1) throw new Error("That fingerprint does not identify one registered passkey on this page.");
   const key = match[0];
-  const prior = site.peer ? gate.siteOf({ peer: site.peer, url: pin.origin }) : gate.settings();
-  if (prior && site.peer && "name" in prior && prior.name && prior.name !== site.peer) throw new Error("The saved page belongs to a different machine.");
-  if (prior?.origin && (prior.origin !== pin.origin || prior.rp_id !== pin.rp_id)) throw new Error("This machine trusts a different page for that login.");
+  // Another machine's page is that machine's, by its id on the relay (`source`), at whichever address it has now.
+  const prior = site.peer ? gate.siteOf({ machine: source, peer: site.peer, url: pin.origin }) : gate.settings();
+  if (!site.peer && prior.origin && (prior.origin !== pin.origin || prior.rp_id !== pin.rp_id)) throw new Error("This machine trusts a different page for that login.");
   if (prior?.keys.some(k => k.id === key.id && (k.alg !== key.alg || k.spki !== key.spki))) throw new Error("A different key is already registered under this credential ID.");
   if (!prior?.keys.some(k => k.id === key.id)) {
     if (site.peer) {
       const keys = [...(prior?.keys || []), key];
-      gate.vouch({ envelope: { site: { ...pin, keys }, name: site.peer, at: new Date().toISOString() } });
+      gate.vouch({ envelope: { site: { ...pin, machine: source, keys }, name: site.peer, at: new Date().toISOString() } });
     } else gate.importKeys({ ...pin, keys: [key] });
   }
   return `This machine ${here?.name ? "and your page trust" : "trusts"} ${key.name || "your passkey"} (${fp}) on ${pin.origin}.
@@ -877,9 +877,10 @@ async function gateCommand(cmd: string, args: string[]) {
       if (sub && sub !== "list") throw new Error("agentbook-cli keys [list | export | import | remove <fingerprint> | recover <source> <fingerprint>]");
       const k = gate.keys();
       // The other pages of yours it takes signatures from, on what comes from their machines (Sign once, as they linked).
-      const sites = k.sites.flatMap((x) => [`From ${x.name ? `${x.name}, ` : ""}signed on ${x.origin}, by:`, ...x.keys.map((y) => `  ${y.name || "a passkey"}  ${y.fingerprint}`)]);
+      const at = (x: { origin: string | null; also: string[] }) => [x.origin, ...x.also].join(" or ");
+      const sites = k.sites.flatMap((x) => [`From ${x.name ? `${x.name}, ` : ""}signed on ${at(x)}, by:`, ...x.keys.map((y) => `  ${y.name || "a passkey"}  ${y.fingerprint}`)]);
       if (!k.keys.length) return [`This machine keeps no passkeys yet. ${elsewhere(saved()?.server) ? NEEDS_KEYS : UNSIGNED_HERE}`, ...sites].join("\n");
-      return [`This machine (${k.machine}) takes the commands that can run something only when they're signed on ${k.origin}, by:`, ...k.keys.map((x) => `  ${x.name || "a passkey"}  ${x.fingerprint}  added ${when(x.added)}`), ...sites].join("\n");
+      return [`This machine (${k.machine}) takes the commands that can run something only when they're signed on ${at(k)}, by:`, ...k.keys.map((x) => `  ${x.name || "a passkey"}  ${x.fingerprint}  added ${when(x.added)}`), ...sites].join("\n");
     }
     case "log": {
       const lines = gate.audits(Number(args[0]) || 30);

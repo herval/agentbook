@@ -1,11 +1,13 @@
 // Commands to a machine and reads of what it has: signed with its owner's passkey when it says they must be.
 
 import crypto from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { pageAt } from "../../plugin/shared/hosts.ts";
 import { envelope, fingerprint, needsSignature, SIGNED_KINDS } from "../../plugin/shared/signed.ts";
-import type { Device } from "../relay.ts";
+import type { Device, GateSite } from "../relay.ts";
 import type { PasskeySignature } from "../../plugin/shared/types.ts";
 import { accounts, relay, storage } from "./state.ts";
-import { PUBLIC_ORIGIN } from "../config.ts";
+import { PAGE_MACHINE_ID, pageAts } from "../config.ts";
 import { PeerTables } from "../../plugin/shared/storage/peers.ts";
 import { fail, ok, readBody } from "./http.ts";
 import type { Req, Res, Viewer } from "./http.ts";
@@ -23,6 +25,16 @@ export const sayIfSpoke = (f: () => boolean) => void (spoke = f);
 // What a person sends an agent of theirs puts it on what that names (api/agents-on.ts's toldIn, said by main.ts).
 let told: (req: Viewer, D: Device, kind: string, args: Record<string, unknown>) => void = () => {};
 export const sayTold = (f: typeof told) => void (told = f);
+// This page among the ones another machine of yours takes what's signed on (`sites`, its gate's summary): the one of this
+// page's machine, or null until it has that at every address this page has now (keys.fetch has it look again). One from
+// before those said their machine goes by the address.
+export function siteHere(sites: GateSite[] | undefined): GateSite | null {
+  const ats = pageAts().map((a) => a.origin);
+  const list = Array.isArray(sites) ? sites : [];
+  const site = list.find((x) => x.machine && x.machine === PAGE_MACHINE_ID);
+  if (site) return ats.every((o) => o === site.origin || site.also?.includes(o)) ? site : null;
+  return list.find((x) => !x.machine && ats.includes(x.origin)) || null;
+}
 // A machine of yours that keeps your passkeys says so in its gate's summary: its id for what's signed for it, the
 // page its keys sign on, and the kinds it takes only signed. Null for one that keeps none. Another machine of yours
 // linked to this one: the keys it took for this page, or null until it took any.
@@ -30,8 +42,8 @@ export const signingOf = (D: Device) => {
   const s = relay.infoOf(D)?.machine?.gate?.signed;
   if (!s || typeof s.machine !== "string") return null;
   if (linkedHere(D)) {
-    const site = Array.isArray(s.sites) ? s.sites.find((x) => x?.origin === PUBLIC_ORIGIN) : null;
-    return site ? { ...s, origin: site.origin, keys: site.keys } : null;
+    const site = siteHere(s.sites);
+    return site ? { ...s, ...pageAt(site.origin), also: site.also, keys: site.keys } : null;
   }
   return Array.isArray(s.keys) && s.keys.length ? s : null;
 };
@@ -86,12 +98,21 @@ export function signedFrom(body: SignedBody, D: Device, kind: string | null, by:
   if (!(Date.parse(e.expires) > Date.now()) || !(Date.parse(e.expires) - Date.parse(e.at) <= relay.lifetimeOf(e.kind) + 5 * 60e3)) return { error: "That signed command has expired. Try again." };
   return { envelope: envelope(e), sig: x.sig };
 }
-// Why a linked machine doesn't take what you sign on this page yet, from its answer to keys.fetch.
-export function takesNot(name: string, site: string | null, r: Answer | null): string {
-  if (r?.queued) return `${name} is off: try again once it's back.`;
-  // An agentbook from before keys.fetch takes this page's only as you Sign once on its own page.
-  if (/isn't a command/.test(String(r?.error))) return `${name} runs an older agentbook: update it (git pull there), or open its page${site ? ` (${site})` : ""} and press Sign once on this machine's row in Machines.`;
-  return r?.error || `${name} hasn't taken your passkeys on this page yet: try again in a moment.`;
+// Has a linked machine take your passkeys on this page now (keys.fetch, plugin/cli/page-keys.ts). -> its answer, once
+// what it keeps of them is here too, for signingOf: its gate's summary goes up beside the answer, and can come seconds
+// after it, as when that machine has just started.
+export async function askToTake(D: Device, by: string | null): Promise<Answer> {
+  const r = (await relay.command(D, "keys.fetch", {}, { by, wait: 15e3 })) as Answer & { keys?: number };
+  for (let i = 0; i < 50 && r?.keys > 0 && !signingOf(D); i++) await sleep(100);
+  return r;
+}
+// Why a linked machine doesn't take what you sign on this page yet, from its answer to askToTake.
+export function takesNot(D: Device, r: Answer | null): string {
+  if (r?.queued) return `${D.name} is offline.`;
+  // An agentbook from before 0.8.3 keeps one page at an address, and one from before keys.fetch takes none by itself.
+  const old = relay.infoOf(D)?.machine?.gate?.signed?.sites?.some((x) => x.machine === undefined);
+  if (/isn't a command/.test(String(r?.error)) || (old && !r?.error)) return `Update agentbook on ${D.name}: the version there takes nothing you sign on this page.`;
+  return r?.error || `${D.name} hasn't taken your passkeys on this page yet. Try again in a moment.`;
 }
 // Before steering D with what needs its owner's passkey: null when D takes it unsigned (send it as before), the
 // signed command to send, or false once it answered itself, with 428 and what to sign (the page signs it and sends
@@ -104,15 +125,13 @@ export async function signedOr428(req: Req, res: Res, D: Device, kind: string, a
     return false;
   }
   let need = toSign(D, kind, args, by, wait);
-  // Another machine of yours takes your passkeys on this page by itself (keys.fetch, plugin/cli/page-keys.ts), as it
-  // links or as it's asked here: then it takes what they sign here. Its answer comes after its gate's keys reach this
-  // page, which toSign goes by.
-  const row = !need && linkedHere(D) && needsSignature({ kind, args }, SIGNED_KINDS) ? storage.use(PeerTables).get(D.name) : null;
-  if (row) {
-    const r = (await relay.command(D, "keys.fetch", {}, { by, wait: 15e3 })) as Answer;
+  // Another machine of yours takes your passkeys on this page by itself, as it links or as it's asked here: then it takes
+  // what they sign here.
+  if (!need && linkedHere(D) && needsSignature({ kind, args }, SIGNED_KINDS)) {
+    const r = await askToTake(D, by);
     need = toSign(D, kind, args, by, wait);
     if (!need) {
-      fail(res, r?.queued ? 409 : r?.status || 409, takesNot(D.name, row.site, r), keysOf(req.user.id).length ? {} : { needs_passkey: D.name });
+      fail(res, r?.queued ? 409 : r?.status || 409, takesNot(D, r), keysOf(req.user.id).length ? {} : { needs_passkey: D.name });
       return false;
     }
   }

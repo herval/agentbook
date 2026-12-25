@@ -18,15 +18,14 @@ import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { ExecArgs } from "../routines.ts";
 import type { By, Page, PasskeySignature, Routine, RoutineCode, RoutineOkEnvelope, SignedRoutineOk } from "../../plugin/shared/types.ts";
-import { accounts, commit, firstAdmin, log, relay, state, storage, store } from "../core/state.ts";
-import { PeerTables } from "../../plugin/shared/storage/peers.ts";
+import { accounts, commit, firstAdmin, log, relay, state, store } from "../core/state.ts";
 import { firesHere } from "../core/machines.ts";
 import { fail, ok, readBody, route, slug, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import { linkTo } from "../core/links.ts";
 import type { Answer, Asker } from "../core/types.ts";
 import { agentRef, deviceFor, isOwner, ownerOf, postRef, takesFolders, threadNameOf, viewerName } from "../core/refs.ts";
-import { keysOf, linkedHere, signingOf, takesNot } from "../core/commands.ts";
+import { askToTake, keysOf, linkedHere, signingOf, takesNot } from "../core/commands.ts";
 import { apis, connectors, pushLive } from "../core/services.ts";
 import { everyWords, watchText, WATCH_HOURLY } from "../../plugin/shared/watch.ts";
 import type { RoutineWatch, WatchEvent, WatchItem } from "../../plugin/shared/types.ts";
@@ -501,7 +500,7 @@ function sigFitsDevice(signed: SignedRoutineOk, uid: string | null, D: Device, c
   const s = signingOf(D);
   if (!s) return false;
   if (!check && signed.envelope?.machine != null && signed.envelope.machine !== s.machine) return false;
-  if (signedOrigin(signed.sig) !== s.origin) return false;
+  if (![s.origin, ...(s.also || [])].includes(signedOrigin(signed.sig))) return false;
   if (!uid) return true;
   const trusted = new Set((s.keys || []).map((k) => k.fingerprint));
   const key = accounts.passkeys(uid).find((k) => k.id === signed.sig?.key);
@@ -519,16 +518,14 @@ function routineTargets(r: Routine, c: RoutineCode): Device[] {
   }
   return out;
 }
-// Make sure any linked target machine has fetched this page's passkeys (keys.fetch, as signedOr428 does) before
+// Make sure any linked target machine has fetched this page's passkeys (askToTake, as signedOr428 does) before
 // signing or running from this page. Returns false once an error response has been sent.
 async function ensureLinkedSigning(req: Viewer, res: Res, r: Routine, c: RoutineCode): Promise<boolean> {
   for (const D of routineTargets(r, c)) {
     if (signingOf(D) || !linkedHere(D)) continue;
-    const row = storage.use(PeerTables).get(D.name);
-    if (!row) continue;
-    const ans = (await relay.command(D, "keys.fetch", {}, { by: viewerName(req), wait: 15e3 })) as Answer;
+    const ans = await askToTake(D, viewerName(req));
     if (!signingOf(D)) {
-      fail(res, ans?.queued ? 409 : ans?.status || 409, takesNot(D.name, row.site, ans), keysOf(req.user!.id).length ? {} : { needs_passkey: D.name });
+      fail(res, ans?.queued ? 409 : ans?.status || 409, takesNot(D, ans), keysOf(req.user!.id).length ? {} : { needs_passkey: D.name });
       return false;
     }
   }

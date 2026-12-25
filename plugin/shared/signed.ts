@@ -8,12 +8,14 @@
 //   which every run of it carries (`hash`: of routineRunnable);
 // - keys.change, adding or taking off a key: { v: 1, kind: "keys.change", add, remove, at }, for every machine of theirs.
 // - keys.vouch, taking what's signed on another page of theirs, as they link another machine:
-//   { v: 1, kind: "keys.vouch", machine, name, site: { origin, rp_id, keys }, at }, for one machine.
+//   { v: 1, kind: "keys.vouch", machine, name, site: { machine, origin, rp_id, also, keys }, at }, for one machine
+//   (`site.machine`: the id, on the relay, of the machine whose page it is).
 // - mesh.hubs, which of their machines are hubs: { v: 1, kind: "mesh.hubs", hubs: [relay ids], at }, for every machine
 //   of theirs at once (design/hubs-and-spokes.md). Each machine sends its threads to those and to no other.
 
 import { sha256Bytes } from "./hash.ts";
 import crypto from "node:crypto";
+import type { PageAt } from "./hosts.ts";
 import { reachesNothing } from "./routines.ts";
 import type { Iso, PasskeySignature, RoutineReach } from "./types.ts";
 
@@ -167,4 +169,10 @@ export function assertionRefusal(payload: unknown, sig: Partial<PasskeySignature
     good = false;
   }
   return good ? null : "its signature doesn't match";
+}
+// Why what a passkey signed on a page doesn't hold, or null when it does: at the page's address, or another it has (`also`).
+export function pageRefusal(payload: unknown, sig: Partial<PasskeySignature> | null | undefined, { keys = [], origin, rpId, also = [] }: { keys?: PasskeyKey[]; origin?: string; rpId?: string; also?: PageAt[] } = {}): string | null {
+  const said = also.length ? signedOrigin(sig) : null;
+  const at = also.find((x) => x.origin === said);
+  return assertionRefusal(payload, sig, { keys, origin: at ? at.origin : origin, rpId: at ? at.rp_id : rpId });
 }

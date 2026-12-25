@@ -290,7 +290,7 @@ function PasskeyDialog({ k: key, keys, machines, off, reload, onClose }: { k: Ke
             `${trusted ? "Trusted" : key.removing ? "Removed" : "Not approved"}${m.online ? "" : ", offline"}`
           )
         }
-        note={elsewhere && app.platform !== "macos" ? `Approve at ${location.host} in a browser.` : asks && by.length ? `Sign with ${by.join(" or ")}.` : null}
+        note={elsewhere && app.platform !== "macos" ? `Approve in a browser${by.length ? ` with ${by.join(" or ")}` : ""}.` : asks && by.length ? `Sign with ${by.join(" or ")}.` : null}
       >
         {recovery ? <Recover on={m.name} command={recovery} /> : null}
       </SetRow>

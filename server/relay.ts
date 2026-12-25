@@ -141,6 +141,7 @@ export type MachineInfo = {
 // Its gate, as it sums itself up (plugin/cli/gate.ts's summary): whose it is, what it shares, what it never or
 // doesn't do, what waits for an OK there, the passkeys it takes signed commands from, and whether its server is on
 // it.
+export type GateSite = { machine?: string | null; origin: string; also?: string[]; name?: string | null; keys: { name: string | null; fingerprint: string }[] };
 export type GateSummary = {
   owner?: string | null;
   shared?: string[];
@@ -150,8 +151,9 @@ export type GateSummary = {
   ask_here?: string[];
   redact?: boolean;
   waiting?: number;
-  // `sites`: other pages of its person's whose signatures it takes, as they linked another machine (keys.vouch).
-  signed?: { machine?: string; origin?: string; rp_id?: string; kinds?: string[]; keys?: { name: string | null; fingerprint: string }[]; sessions?: number; sites?: { origin: string; name?: string | null; keys: { name: string | null; fingerprint: string }[] }[] } | null;
+  // `also`: the other addresses of the page those sign on. `sites`: other pages of its person's whose signatures it
+  // takes, each with its machine's id on the relay (none said by an agentbook from before 0.8.3).
+  signed?: { machine?: string; origin?: string; also?: string[]; rp_id?: string; kinds?: string[]; keys?: { name: string | null; fingerprint: string }[]; sessions?: number; sites?: GateSite[] } | null;
   machine?: string;
   server_here?: boolean;
   // The machines it sends its threads to (design/hubs-and-spokes.md), by their ids on the relay, when you signed that
@@ -324,6 +326,8 @@ export interface Device {
   queue: QueuedCommand[];
   // Long polls waiting for a command, woken when one is queued.
   waiters: Set<() => void>;
+  // How often it said hello: a long poll from before the last one is a connection it has left.
+  hellos: number;
   // Commands someone waits on the answer to, by cid.
   pending: Map<string, { resolve: (answer: CommandResult) => void; timer: ReturnType<typeof setTimeout> }>;
   // Sent and not yet answered, by cid: sent again after RESEND_MS.
@@ -393,7 +397,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     }
     const store = createStore({ storage, scope: scopeOf(id), filesDir: path.join(home, "devices", `${safe(id)}-files`), outbox: false, legacy: false });
     const cur = tables.cursor(id);
-    D = { id, name: name || id, user_id, store, cursor: cur?.seq || 0, epoch: cur?.epoch || null, info: tables.infoOf(id) as DeviceInfo, seen: 0, polls: 0, polled: 0, queue: [], waiters: new Set(), pending: new Map(), map: new Map() };
+    D = { id, name: name || id, user_id, store, cursor: cur?.seq || 0, epoch: cur?.epoch || null, info: tables.infoOf(id) as DeviceInfo, seen: 0, polls: 0, polled: 0, queue: [], waiters: new Set(), hellos: 0, pending: new Map(), map: new Map() };
     for (const r of tables.idsOf(id)) {
       D.map.set(r.local, r.global);
       globals.set(r.global, { device: id, local: r.local });
@@ -856,6 +860,11 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     replayParked(D);
     // It's on from its hello, not only once its first wait for commands is open.
     D.seen = D.polled = Date.now();
+    // It started again, or connected again: a wait still open is on a connection nobody reads (one over iroh stays open
+    // for up to 30 seconds after its machine's agentbook stopped), and a command that went there would go again only
+    // after RESEND_MS.
+    D.hellos++;
+    for (const wake of [...D.waiters]) wake();
     for (const c of tables.commandsOf(D.id, ["sent"])) {
       if (D.queue.some((x) => x.cid === c.cid)) continue;
       if (c.expires && Date.parse(c.expires) < Date.now()) {
@@ -1021,9 +1030,10 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     for (const [cid, u] of D.unacked) if (Date.now() - u.at > RESEND_MS) (D.unacked.delete(cid), D.queue.push(u.c));
     D.polls++;
     if (D.polls === 1) onChange(D);
+    const hellos = D.hellos;
     try {
       const end = Date.now() + waitMs;
-      while (!D.queue.length && Date.now() < end && !conn.closed && !D.revoked && !D.nudged) {
+      while (!D.queue.length && Date.now() < end && !conn.closed && !D.revoked && !D.nudged && D.hellos === hellos) {
         await new Promise<void>((resolve) => {
           const done = () => {
             clearTimeout(timer);
@@ -1040,7 +1050,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
       D.polls--;
       D.polled = Date.now();
     }
-    if (conn.closed || D.revoked) {
+    if (conn.closed || D.revoked || D.hellos !== hellos) {
       if (!D.polls) onChange(D);
       return [];
     }

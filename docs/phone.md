@@ -10,7 +10,7 @@ This works in versions after 0.8.1. On 0.8.1 or earlier, [set the address by han
 
 **3. Scan the code** with the phone's camera, with Tailscale on, and sign in with the Google account you use on the computer. With one computer, that's all.
 
-**4. With more than one computer, make a passkey on the phone**, in **Settings → Passkeys**. Your other machines take only what you sign with a passkey, and a passkey works only at the address it was made at: one for `localhost` doesn't work here. The new one says **Needs approval** until a passkey your machines take signs it in. Approve it in **Settings → Passkeys** in agentbook for Mac, or in a browser that has a passkey for this same address. With neither, run the **Recover access** command shown there, on the machine it names.
+**4. With more than one computer, make a passkey on the phone**, in **Settings → Passkeys**. Your other machines take only what you sign with a passkey, and a passkey works only at the address it was made at: one for `localhost` doesn't work here. The new one says **Needs approval** until a passkey your machines take signs it in. Approve it on the computer, in **Settings → Passkeys** in agentbook for Mac or in the browser you use there. With neither, run the **Recover access** command shown there, on the machine it names.
 
 **5. Try it over cellular.** Turn the phone's Wi-Fi off, leave Tailscale on, and start a harmless thread. Confirm its reply, send a follow-up, and check Stop during a disposable turn. Keep the page's computer and the selected agent's computer awake and online. The address stays after a reboot, but agentbook has to run: turn on **Open at Login** in agentbook for Mac's menu, or start it with `./bin/agentbook webui --no-open`.
 

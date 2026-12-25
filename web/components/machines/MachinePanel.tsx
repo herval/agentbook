@@ -4,6 +4,7 @@
 // the people on it are steps of the same modal, each at an address of its own (?machine=<name>&open=<step>).
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { isLocalhost } from "../../../plugin/shared/hosts.ts";
 import { post } from "../../lib/api.ts";
 import { tildeOn } from "../../lib/agents.ts";
 import { agoText, plural } from "../../lib/format.ts";
@@ -163,14 +164,21 @@ function Access({ m, reload }: { m: MachineFull; reload: Reload }) {
             name="Also signed on"
             end={
               <span>
-                {sites.map((x, i) => (
-                  <span key={x.origin}>
-                    {i ? ", " : ""}
-                    <a href={x.origin} target="_blank" rel="noreferrer">
-                      {x.name || x.origin.replace(/^https?:\/\//, "")}
-                    </a>
-                  </span>
-                ))}
+                {sites.map((x, i) => {
+                  const name = x.name || x.origin.replace(/^https?:\/\//, "");
+                  return (
+                    <span key={x.machine || x.origin}>
+                      {i ? ", " : ""}
+                      {isLocalhost(x.origin) ? (
+                        name
+                      ) : (
+                        <a href={x.origin} target="_blank" rel="noreferrer">
+                          {name}
+                        </a>
+                      )}
+                    </span>
+                  );
+                })}
               </span>
             }
           />

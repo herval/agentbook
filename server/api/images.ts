@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { bundle, ticketOf } from "../cli-bundle.ts";
 import type { KeptPasskeys } from "../../plugin/shared/connected-apps/process.ts";
-import { assertionRefusal, digestOf } from "../../plugin/shared/signed.ts";
+import { digestOf, pageRefusal } from "../../plugin/shared/signed.ts";
 import type { PasskeyKey } from "../../plugin/shared/signed.ts";
 import { accounts, relay, state } from "../core/state.ts";
 import { PUBLIC_ORIGIN } from "../config.ts";
@@ -36,7 +36,7 @@ export function unconfirmed(req: Req, { envelope: e, sig }: SignedBody["signed"]
   if (!(Math.abs(Date.now() - Date.parse(e.at)) < 5 * 60e3)) return "That confirmation is too old. Confirm again.";
   const digest = digestOf(e);
   if (confirmedOnce.has(digest)) return "That confirmation was used already. Confirm again.";
-  const why = assertionRefusal(e, sig, { keys, origin: kept?.origin ?? String(req.headers.origin || PUBLIC_ORIGIN), rpId: kept?.rpId ?? String(req.headers.host || "").replace(/:\d+$/, "") });
+  const why = pageRefusal(e, sig, { keys, origin: kept?.origin ?? String(req.headers.origin || PUBLIC_ORIGIN), rpId: kept?.rpId ?? String(req.headers.host || "").replace(/:\d+$/, ""), also: kept?.also });
   if (why) return `Not confirmed with your passkey: ${why}.`;
   confirmedOnce.add(digest);
   setTimeout(() => confirmedOnce.delete(digest), 6 * 60e3).unref();

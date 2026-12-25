@@ -201,7 +201,7 @@ try {
   check(madeKey.status === 200, "a passkey of oscar's on alpha's page");
   const ask = await post(A, "/api/sessions/delta-1/messages", { text: "and the lint" });
   check(ask.status === 428 && ask.sign?.kind === "post.deliver", `then a message to delta's thread asks that passkey to sign it: delta took it from alpha's page by itself (${ask.status} ${ask.error || ""})`);
-  check(/takes what's signed on http:\/\/localhost:\d+ \(1 key\), a page of this machine's person's/.test(logOf("delta")), "delta's gate says it takes what's signed on alpha's page");
+  check(/takes what's signed on alpha's page, http:\/\/localhost:\d+ \(1 key\)/.test(logOf("delta")), "delta's gate says it takes what's signed on alpha's page");
   const signed = await post(A, "/api/sessions/delta-1/messages", { text: "and the lint", signed: { envelope: ask.sign, sig: signPayload(phone, ask.sign, onA) } });
   check(signed.status === 200, `signed there, delta takes it (${signed.status} ${signed.error || ""})`);
   const other: Passkey = makePasskey(-7, "a passkey elsewhere");
@@ -261,9 +261,9 @@ try {
   check((await post(A, "/api/passkeys", { id: laptop.record.id, alg: laptop.record.alg, spki: laptop.record.spki, name: laptop.record.name, clientDataJSON: clientData2 })).status === 200, "then a new passkey on alpha's page (a stolen sign-in there could make one)");
   const notAgain = await until(async () => {
     const r = await post(A, "/api/sessions/delta-1/messages", { text: "and deploy" });
-    return r.status === 409 && /took your passkeys on .* before/.test(String(r.error)) && r;
+    return r.status === 409 && /has none of your passkeys from/.test(String(r.error)) && r;
   });
-  check(notAgain && /^delta took .* run agentbook login on delta\.$/.test(String(notAgain.error)) && !/Sign once/.test(String(notAgain.error)), `delta doesn't take it: it took that page's passkeys once, and says to log it in again (${notAgain?.status} ${notAgain?.error})`);
+  check(notAgain && /^delta has none of your passkeys from alpha's page now\. Run agentbook login on delta\.$/.test(String(notAgain.error)), `delta doesn't take it: it took that page's passkeys once, and says to log it in again (${notAgain?.status} ${notAgain?.error})`);
   const again = await logIn(envD);
   check(again.status === 0, "agentbook login on delta again, on the machine");
   const ask3 = await post(A, "/api/sessions/delta-1/messages", { text: "and deploy" });

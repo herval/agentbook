@@ -1,8 +1,9 @@
 // The machines of yours this one is linked to (server/mesh.ts): each one's id on the relay (`machine`), its key, by
 // which this machine dials it over iroh and takes its calls (plugin/shared/iroh.ts), and its page's address as
-// browsers open it (`site`, for Machines and Sign once), if anywhere. A machine on your account links to each other one
-// the relay lists, by its certificate. The page writes them (on a machine with no page, its daemon: plugin/cli/mesh.ts);
-// the daemon reads them, and sends its threads to each one with a page over iroh (plugin/cli/main.ts).
+// browsers open it (`site`, for Machines and your passkeys there), if anywhere. A machine on your account links to each
+// other one the relay lists, by its certificate. The page writes them (on a machine with no page, its daemon:
+// plugin/cli/mesh.ts); the daemon reads them, and sends its threads to each one with a page over iroh
+// (plugin/cli/main.ts).
 // storage.use(PeerTables).
 //
 // `meshChanged`: said within the process when a machine is linked or unlinked, so the daemon serving this page starts
