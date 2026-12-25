@@ -101,6 +101,8 @@ assert.equal(week.by, "day");
 assert.deepEqual(week.bars.map((b) => b.from), ["2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"]);
 assert.deepEqual(week.bars.map((b) => b.worked), [0, 1 * H, 0, 0, 0, 0.5 * H, 1.5 * H]);
 pass("time worked goes to the days of a thread's turns, as long as each was, on the person's days");
+assert.deepEqual(week.bars.slice(4).map((b) => [b.tokens, b.cost]), [[0, 0], [1_000_500, 4], [2e6, 28]], "11 at night there isn't the next day");
+pass("and tokens to the days they were used on, with what they cost");
 
 assert.equal(week.clock[1][9], 1, "Tuesday at 9");
 assert.equal(week.clock[4][9], 1, "Friday at 9");
@@ -108,19 +110,23 @@ assert.equal(week.clock.flat().reduce((a, b) => a + b), 3);
 pass("your messages by weekday and hour there");
 
 assert.deepEqual(week.agents, [{ name: "Claude", id: "claude", worked: 2 * H }, { name: "Codex", id: "codex", worked: 1 * H }]);
-assert.deepEqual(week.workspaces, [{ name: "app", worked: 3 * H }, { name: "site", worked: 1 * H }]);
+assert.deepEqual(week.workspaces, [{ name: "app", worked: 3 * H, cost: 32 }, { name: "site", worked: 1 * H }]);
 assert.deepEqual(week.answers, { median: 3 * MIN, allowed: 1, permissions: 2 });
 assert.deepEqual(week.records, { day: { day: "2026-12-25", worked: 1.5 * H }, thread: { id: "a", title: "Thread a", worked: 2 * H }, together: null, streak: { days: 2, from: "2026-12-22", to: "2026-12-23" } });
 pass("agents with time only, two workspaces of one name as one, the answers and the highlights");
 
-assert.deepEqual(week.spend, { since: "2026-12-24", models: [{ name: "claude-opus-5-6", tokens: 3e6, cost: 32 }, { name: "gpt-9-nova", tokens: 500, cost: null }] });
+// "b" worked on a day with no tokens counted.
+assert.deepEqual(week.spend, { counted: 2 / 3, models: [{ name: "claude-opus-5-6", tokens: 3e6, cost: 32 }, { name: "gpt-9-nova", tokens: 500, cost: null }] });
 const later = (days: number) => statsOf(threads, "7", TZ, NOW + days * 24 * H);
-assert.deepEqual([later(1).now.tokens, later(6).now.cost, later(7).now.tokens, later(7).before?.tokens, later(12).before?.tokens, later(13).before?.tokens, later(13).before?.cost], [3_000_500, 28, 0, 0, 0, 2e6, 28], "11 at night there isn't the next day");
-assert.deepEqual([later(5).spend.since, later(6).spend.since, statsOf(threads, "all", TZ, NOW + 90 * 24 * H).spend.since], ["2026-12-24", null, "2026-12-24"]);
-pass("tokens by model and what they cost, on the person's days, a model with no price saying so, and since when they're counted");
+assert.deepEqual([later(1).now.tokens, later(6).now.cost, later(7).now.tokens], [3_000_500, 28, 0]);
+pass("tokens by model and what they cost, on the person's days, a model with no price saying so, and how much of the time worked they're for");
+const used = (hours: string[]) => async (id: string, day: number) => (await gather({ messages: [], questions: [] }, [thread(id, there(day, 9), H)], () => Object.fromEntries(hours.map((h) => [h, { "claude-opus-5-6": [1e6, 0, 0, 0, 0] as [number, number, number, number, number] }]))))[0];
+const [mine, was, blank] = [await used(["2026-12-25T13"])("n", 25), await used(["2026-12-16T03"])("w", 15), await used([])("g", 15)];
+assert.deepEqual([statsOf([mine, was], "7", TZ, NOW).before?.cost, statsOf([mine, was, blank], "7", TZ, NOW).before?.cost, statsOf([mine, was, { ...blank, started: mine.started }], "7", TZ, NOW).before?.cost], [4, 0, 0]);
+pass("the days before are only compared when the tokens of both are counted, a turn's that went on past midnight too");
 
 // The same OpenClaw thread on two machines, one with less of its history.
-const copies = [...(await gather({ messages: [from("claw:main", there(25, 9))], questions: [] }, [thread("claw:main", there(25, 9), 0)])), ...(await gather({ messages: [from("claw:main", there(25, 9)), from("claw:main", there(25, 10))], questions: [] }, [{ ...thread("claw:main", there(25, 9), 0), id: "laptop~claw:main" }])), ...threads];
+const copies = [...(await gather({ messages: [from("claw:main", there(25, 9))], questions: [] }, [thread("claw:main", there(25, 9), 0)])), ...(await gather({ messages: [from("claw:main", there(25, 9)), from("claw:main", there(25, 10))], questions: [] }, [thread("claw:main", there(25, 9), 0)])), ...threads];
 const [twice, counted] = [statsOf(copies, "7", TZ, NOW).now, statsOf(once(copies), "7", TZ, NOW).now];
 assert.deepEqual([twice.threads, twice.said, counted.threads, counted.said, counted.worked], [5, 6, 4, 5, week.now.worked]);
 pass("a thread two machines have counts once, by the copy with the most in it");
@@ -137,9 +143,9 @@ pass("past five the rest are one row, unless that's one agent");
 const long = (started: string, worked: number, id: string) => thread(id, started, worked);
 const back = async (...p: StatPost[]) => statsOf(await gather({ messages: [], questions: [] }, p), "all", TZ, NOW);
 const weeks = await back(long("2026-03-10T12:00:00Z", 0, "x"), long("2026-10-07T12:00:00Z", H, "y"), long(there(25, 9), H, "z"));
-assert.deepEqual([weeks.now.threads, weeks.by, weeks.bars[0], weeks.bars.at(-1)], [3, "week", { from: "2026-10-05", to: "2026-10-11", worked: H }, { from: "2026-12-21", to: "2026-12-25", worked: H }]);
+assert.deepEqual([weeks.now.threads, weeks.by, weeks.bars[0], weeks.bars.at(-1)], [3, "week", { from: "2026-10-05", to: "2026-10-11", worked: H, tokens: 0, cost: 0 }, { from: "2026-12-21", to: "2026-12-25", worked: H, tokens: 0, cost: 0 }]);
 const months = await back(long("2025-01-31T12:00:00Z", H, "y"), long(there(25, 9), H, "z"));
-assert.deepEqual([months.by, months.bars.length, months.bars[0], months.bars[1].from], ["month", 24, { from: "2025-01-01", to: "2025-01-31", worked: H }, "2025-02-01"]);
+assert.deepEqual([months.by, months.bars.length, months.bars[0], months.bars[1].from], ["month", 24, { from: "2025-01-01", to: "2025-01-31", worked: H, tokens: 0, cost: 0 }, "2025-02-01"]);
 pass("all time goes by week, then by month, from the first time worked");
 
 const none = statsOf([], "all", TZ, NOW);

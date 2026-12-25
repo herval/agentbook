@@ -794,7 +794,7 @@ function take(d, e, cwd, span) {
 // transcript it's in, the thread's or a subagent's. Claude Code writes a message a block at a time, each line with
 // what all of it used so far, one after another: the last of them counts. A session forked from another begins with
 // copies of that one's messages, which name the session they were asked in: they count there.
-function noteTokens(d, from, e, at) {
+export function noteTokens(d, from, e, at) {
   const { id, model, usage } = e.message;
   if (!usage || !model || model.startsWith("<")) return;
   if (e.requestSessionId && e.sessionId && e.requestSessionId !== e.sessionId) return;
@@ -1267,5 +1267,5 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return { ask: w.ask, replies: w.replies };
   }
 
-  return { digest, poll, live, web, interrupted, prompted, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCalls, mcpCall, images, pasted, pictures, taskTitle, left, over, lastOver, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
+  return { locate, digest, poll, live, web, interrupted, prompted, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCalls, mcpCall, images, pasted, pictures, taskTitle, left, over, lastOver, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
 }

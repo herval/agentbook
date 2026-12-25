@@ -255,6 +255,8 @@ type ThreadNow = {
 export type AgentInfo = {
   runtime?: RuntimeId;
   host?: string | null;
+  // Whether its machine reaches what it runs on at an address of its own (a gateway on localhost).
+  here?: boolean;
   folders?: boolean;
   repos?: boolean;
   models?: AgentModels;
@@ -382,6 +384,8 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
   const homes = new Map<string, string>(); // "person\0home\0local" -> a page's id: what lives on a machine, by its id there, per person
   for (const r of tables.homes()) homes.set(`${r.owner}\0${r.home}\0${r.local}`, r.global);
   const homeKey = (D: Device, home: string, local: string) => `${D.user_id ?? ""}\0${home}\0${local}`;
+  const names = new Map<string, Set<string>>(); // "person\0home" -> every name their machines have for that home (sameHomes)
+  const namesOf = (D: Device, home: string): Set<string> => names.get(`${D.user_id ?? ""}\0${home}`) || new Set([home]);
   const twinOf = (g: string) => twinsOf.get(g) || twinsOf.set(g, new Map()).get(g);
   let nextCid = Date.now();
 
@@ -457,8 +461,8 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     const known = D.map.get(local);
     if (known) return known;
     const home = homeOf(D, local);
-    const named = home && homes.get(homeKey(D, home, local));
-    if (named && globals.has(named) && globals.get(named).device !== D.id && sameOwner(D, named)) return share(D, local, named);
+    const named = home && namedAt(D, home, local);
+    if (named) return share(D, local, named);
     for (const g of [local, `${D.name}${SEP}${local}`, `${D.id}${SEP}${local}`]) {
       if (globals.has(g)) continue;
       D.map.set(local, g);
@@ -490,14 +494,42 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     const host = agent && (s.agents[agent]?.host || D.info[`agent:${agent}`]?.host);
     return host ? machineName(String(host).split(".")[0]) : null;
   }
+  // Whether a machine reaches what it lives on at an address of its own.
+  const hereOn = (D: Device, local: string): boolean => !!D.info[`agent:${D.store.state.agents[local] ? local : D.store.state.sessions[local]?.agent}`]?.here;
   function remember(D: Device, home: string, local: string, g: string): void {
     const key = homeKey(D, home, local);
-    if (homes.has(key)) return;
+    if (globals.has(homes.get(key))) return;
     homes.set(key, g);
     tables.addHome(D.user_id ?? "", home, local, g);
   }
   // Whether the machine that named a page's id is this one's person's too: only theirs share it.
   const sameOwner = (D: Device, g: string) => devices.get(globals.get(g)?.device)?.user_id === D.user_id;
+  // The id another of their machines gave what lives there.
+  function namedAt(D: Device, home: string, local: string): string | null {
+    for (const name of namesOf(D, home)) {
+      const g = homes.get(homeKey(D, name, local));
+      if (g && globals.has(g) && globals.get(g).device !== D.id && sameOwner(D, g)) return g;
+    }
+    return null;
+  }
+  // Two names for one home: a gateway is "tower" to a machine that reaches it by that address, and to the one it runs
+  // on whatever it calls itself, which can be another name each time it starts. A thread two machines have, of the same
+  // agent, that began in the same millisecond is one thread, so where each says it lives is one place.
+  function sameHomes(D: Device): void {
+    const s = D.store.state.sessions;
+    for (const E of devices.values()) {
+      if (E === D || E.user_id !== D.user_id) continue;
+      for (const local of Object.keys(s)) {
+        const x = E.store.state.sessions[local];
+        if (!x || x.started !== s[local].started || x.agent !== s[local].agent) continue;
+        const [a, b] = [homeOf(D, local), homeOf(E, local)];
+        if (!a || !b || namesOf(D, a).has(b)) continue;
+        const all = new Set([...namesOf(D, a), ...namesOf(D, b)]);
+        for (const name of all) names.set(`${D.user_id ?? ""}\0${name}`, all);
+        log(`${D.name} and ${E.name}: ${a} and ${b} are one machine`);
+      }
+    }
+  }
   // Another of a person's machines reports what one of theirs named already: the same id. What its owner set on it
   // there (archived, hidden, who sees it, its name and avatar) is set on this one's too, so it stays when this one
   // has it.
@@ -530,22 +562,26 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
   }
   // What a machine has that lives elsewhere, learned once it says where (its agent's info can come after its id):
   // kept by its person and where it lives, and when another of their machines named it first, this one's own id for
-  // it gives way to that.
+  // it gives way to that (or that one's to this one's, when this one's is its plain id there, with no machine's name).
   function learnHomes(D: Device): void {
     const s = D.store.state;
+    sameHomes(D);
     for (const local of [...Object.keys(s.agents), ...Object.keys(s.sessions)]) {
       const g = D.map.get(local);
       const home = g && homeOf(D, local);
       if (!home) continue;
-      const named = homes.get(homeKey(D, home, local));
-      if (!named) remember(D, home, local, g);
-      else if (named !== g && globals.get(named) && globals.get(named).device !== D.id && sameOwner(D, named) && globals.get(g)?.device === D.id && !twinsOf.has(g)) {
-        globals.delete(g);
-        idsChanged++;
-        tables.dropId(D.id, local);
-        share(D, local, named);
-      }
+      const named = namedAt(D, home, local);
+      if (!named || named === g) remember(D, home, local, g);
+      else if (g === local) giveWay(devices.get(globals.get(named).device), local, named, g);
+      else giveWay(D, local, g, named);
     }
+  }
+  function giveWay(D: Device | undefined, local: string, g: string, to: string): void {
+    if (!D || globals.get(g)?.device !== D.id || twinsOf.has(g)) return;
+    globals.delete(g);
+    idsChanged++;
+    tables.dropId(D.id, local);
+    share(D, local, to);
   }
   // Which machine has an id machines share: the one it lives on while that's on, else one that's on, else the one
   // it lives on, else the one that named it. -> { D, local }
@@ -557,7 +593,9 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     for (const [id, local] of [[first.device, first.local] as [string, string], ...(twinsOf.get(g) || [])]) {
       const D = devices.get(id);
       if (!D) continue;
-      const n = (online(D) ? 2 : 0) + (homeOf(D, local) === machineName(D.name) ? 1 : 0);
+      const home = homeOf(D, local);
+      const lives = !!home && (namesOf(D, home).has(machineName(D.name)) || hereOn(D, local));
+      const n = (online(D) ? 2 : 0) + (lives ? 1 : 0);
       if (n > score) [best, score] = [{ D, local }, n];
     }
     return best;

@@ -10,6 +10,7 @@ import type { RuntimeId } from "../../../shared/runtimes.ts";
 import type { Session, State } from "../../../shared/types.ts";
 import { claudeChannel, claudeCommands, claudeModels } from "../../drivers/claude.ts";
 import type { createClaudeRoutines } from "../../drivers/claude-routines.ts";
+import { claudeSpent } from "../../log-tokens.ts";
 import { going as workerGoing } from "../../workers.ts";
 import type { Worker } from "../../workers.ts";
 import type { createDetached } from "../../detached.ts";
@@ -275,6 +276,10 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
       return d;
     },
     live: (s) => transcripts.live(s),
+    spentInLogs: async (s) => {
+      const file = transcripts.locate(s);
+      return file ? claudeSpent(file, s.side_at || null) : null;
+    },
     summary: (s) => {
       transcripts.digest(s);
       return transcripts.snapshot(s);

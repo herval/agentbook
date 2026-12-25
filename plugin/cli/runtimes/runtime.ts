@@ -12,6 +12,7 @@ import type { ChannelState, Mode, RuntimeId, RuntimeInfo } from "../../shared/ru
 import type { Digest, Live, Summary } from "./kit/steps.ts";
 import type { WebNow } from "../web-pages.ts";
 import type { SpentKept } from "../../shared/tokens.ts";
+import type { SpentInLogs } from "../log-tokens.ts";
 import type { Worker } from "../workers.ts";
 
 export type { RuntimeId, RuntimeInfo, RuntimeCaps } from "../../shared/runtimes.ts";
@@ -353,6 +354,9 @@ export interface Runtime {
   interrupt(thread: string): Promise<unknown>;
   read(thread: string): Promise<Digest | null>;
   live(s: Session): Live | null;
+  // The tokens a thread used as far back as its agent's logs on this machine go, or null for one with none
+  // (../log-tokens.ts).
+  spentInLogs?: SpentInLogs;
   summary(s: Session): Summary | null;
   working(thread: string): boolean;
   syncing?(thread: string): boolean;
@@ -433,7 +437,8 @@ export interface Runtime {
   };
   limits?: { read(agent: string): Promise<unknown> | null };
   // Where its agents run, when that's not this machine ("cloud", the gateway's), and how they're reached.
-  remote?: { machine(): string; link(): Link };
+  // `here`: whether this machine reaches it at an address of its own (a gateway on localhost).
+  remote?: { machine(): string; link(): Link; here?(): boolean };
   // What connects it (Settings → Agents, whose form is its info's `setup`): saving what was typed there, and what it's
   // connected with now (never a secret); OpenClaw's pairing, whose screen is its own (`admin`: asking its gateway for
   // admin).

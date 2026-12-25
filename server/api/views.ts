@@ -21,7 +21,7 @@ import { routinesOfPage } from "../../plugin/shared/routines.ts";
 import { bookOf } from "../../plugin/shared/presets.ts";
 import { WAKE_SHOWN_MS } from "../../plugin/shared/reducers/launches.ts";
 import { isRun } from "../../plugin/shared/routine-feed.ts";
-import { liveNow, sessionDetail } from "../../plugin/shared/store.ts";
+import { conversationOf, liveNow, sessionDetail } from "../../plugin/shared/store.ts";
 import { COMMANDS } from "../../plugin/shared/protocol.ts";
 import { ACCOUNT, PREVIEW_URL } from "../config.ts";
 import type { FeedQ, LiveLine, PageData, TheirCard, Thread, ThreadCard, ThreadSnapshot, Through } from "../../plugin/shared/api.ts";
@@ -29,11 +29,12 @@ import type { User } from "../accounts.ts";
 import type { Device, QueuedCommand } from "../relay.ts";
 import type { StartArgs } from "../storage/relay.ts";
 import type { PageSeen } from "../policy.ts";
-import type { CodeRun, Iso, Launch, NewsItem, Page, Question, RoutineRef, Task, VerdictKind } from "../../plugin/shared/types.ts";
+import type { CodeRun, FileRecord, Iso, Launch, Message, NewsItem, Page, Question, RoutineRef, Task, VerdictKind } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
 import type { Req, Viewer } from "../core/http.ts";
 import { sayPlaces } from "../core/reach.ts";
 import { firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, quietThread, runOf, viewerName, agentOfPost } from "../core/refs.ts";
+import type { PostRef } from "../core/types.ts";
 import { agentOnFeed, followsPerson, liveAccount, rolesOn, seesPost, seesWork, sharedOf, sharesOf, threadPeopleRows, throughOf, knowsAgent, agentPeopleRows, seesAgent } from "../core/follows.ts";
 import { runsItself, signingOf } from "../core/commands.ts";
 import { spokeAsking } from "../core/machines.ts";
@@ -54,7 +55,7 @@ import { noteFor, noteKnown, noteSeen } from "./notes.ts";
 import { routineState, routines, routinesOf } from "./routines.ts";
 import { agentSees, agentSeesPosted, agentSeesRoutine, agentSeesTask, heldAgent } from "../core/acting.ts";
 import { groupSeen, groupsOf } from "./groups.ts";
-import { guestFiles, guestPost, guestsCard, hostHears, withGuests } from "./guests.ts";
+import { byTime, guestFiles, guestPost, guestsCard, hostHears, withGuests } from "./guests.ts";
 import { talkConversation, talkOf, talkQuestions, talkRecord, talkSeen } from "./talks.ts";
 import { shipPartsOf } from "./task-ship.ts";
 import { UI_STAMP } from "./static.ts";
@@ -811,9 +812,46 @@ export function threadDetail(req: Viewer, id: string) {
   const pinnedAt = req.user ? accounts.pins(req.user.id).get(p.id) || null : null;
   const names = namesFor(req, [d]);
   if (names) d.title = titleNamed(d.title, ...names);
-  const detail = { ...withGuests(req, p, relay.qualify(p.D, d)), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { ...runOf(p), people: threadPeopleRows(p.id), through: throughOf(req.user?.id || ownerOf(p.D)?.id, [p.id]).get(p.id) } : rolesOn(req, p.id)), ...moreOf(req, p.id) };
+  const own = relay.qualify(p.D, d);
+  const more = mine ? onlyInCopies(p) : null;
+  if (more?.messages.length) Object.assign(own, { messages: byTime([...(own.messages || [])], more.messages), files: [...(own.files || []), ...more.files] });
+  const detail = { ...withGuests(req, p, own), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { ...runOf(p), people: threadPeopleRows(p.id), through: throughOf(req.user?.id || ownerOf(p.D)?.id, [p.id]).get(p.id) } : rolesOn(req, p.id)), ...moreOf(req, p.id) };
   if (mine && req.user) sayPlaces([detail]);
   return { p, mine, detail };
+}
+// What only another machine's copy of a thread has, with their files: each machine that reaches an OpenClaw gateway reads
+// its history from when it first did, and the gateway itself keeps only so much. A message both have is known by its id
+// in OpenClaw, or by its words when they were said at about the same time: what you wrote on agentbook has no such id,
+// and OpenClaw can give one message another id to each machine, or have more around your words.
+const SAME_MS = 2 * 60e3;
+function onlyInCopies(p: PostRef): { messages: Message[]; files: FileRecord[] } {
+  const out: { messages: Message[]; files: FileRecord[] } = { messages: [], files: [] };
+  const [, ...copies] = relay.twins(p.D, p.local);
+  if (!copies.length) return out;
+  const ids = new Set<string>();
+  const said: { from: string; text: string; at: number }[] = [];
+  const wordsOf = (m: Message) => ({ from: m.from, text: String(m.text || "").trim(), at: Date.parse(m.at) });
+  const have = (m: Message) => {
+    if (m.ext) ids.add(m.ext);
+    said.push(wordsOf(m));
+  };
+  const within = (a: string, b: string) => a.length >= 20 && b.includes(a);
+  const had = (m: Message) => {
+    if (m.ext && ids.has(m.ext)) return true;
+    const w = wordsOf(m);
+    return said.some((x) => Math.abs(x.at - w.at) < SAME_MS && x.from === w.from && (x.text === w.text || within(x.text, w.text) || within(w.text, x.text)));
+  };
+  conversationOf(p.D.store.state, p.local).forEach(have);
+  for (const { D, local } of copies) {
+    const st = D.store.state;
+    const more = conversationOf(st, local).filter((m) => !m.queued && !had(m));
+    if (!more.length) continue;
+    more.forEach(have);
+    const files = new Set(more.flatMap((m) => [m.file_id, ...(m.files || []).map((f) => f.id)]));
+    out.messages.push(...relay.qualify(D, more));
+    out.files.push(...relay.qualify(D, st.files.filter((f) => files.has(f.id))));
+  }
+  return out;
 }
 // The code blocks of a thread's messages that were run (post.run), each as its latest run went: as its machine kept
 // it, or, while it runs, as its machine says now, with what it printed so far. By the page's ids for their messages.

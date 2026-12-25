@@ -112,6 +112,30 @@ try {
   send(E2, [hello({ host: "tower" }), thread]);
   check(relay.idOf(E2, AGENT) === relay.idOf(E, AGENT) && relay.idOf(E2, KEY) === relay.idOf(E, KEY), "their own other machine shares theirs");
 
+  // One gateway by two names: orchard2 reaches it as "shed", and shed3, which it runs on, says what it calls itself.
+  // A thread both have, of one agent, that began at the same moment says they're one place; nothing less does.
+  const G = "openclaw-gull";
+  const at = (key: string, started: string, agent = G) => ["post.hello", { proc: `openclaw:${key}`, session_id: key, agent, kind: "openclaw", label: "kite", channel: true, started }];
+  const gull = (host: string) => ["agent.hello", { agent: G, agent_name: "Gull", kind: "openclaw", host }];
+  const [T1, T2, T3] = ["2026-11-01T10:00:00.123Z", "2026-11-02T10:00:00.456Z", "2026-11-03T10:00:00.789Z"];
+  const O = on(relay.device("dO", { name: "orchard2", user_id: "u1" }));
+  const S = on(relay.device("dS", { name: "shed3", user_id: "u1" }));
+  const K = (n: number) => `agent:gull:discord:channel:${n}`;
+  send(O, [gull("shed.tail1234.ts.net"), at(K(1), T1)]);
+  O.store.commit({ t: "agent.hidden", agent: G, hidden: true });
+  send(S, [gull("Virtual-Machine-1"), at(K(1), T2), at(K(2), T2)], { [`agent:${G}`]: { here: true } });
+  check(relay.idOf(S, G) === `shed3~${G}` && relay.twins(S, K(1)).length === 1, "a gateway by another name is another one, with a thread of the same key that began at another time");
+  send(O, [at(K(2), T2)]);
+  check(relay.idOf(S, G) === G && relay.idOf(S, K(1)) === K(1) && relay.idOf(S, K(2)) === K(2) && relay.idOf(O, K(2)) === K(2), "until both have a thread that began at the same moment: one agent, with one id for each thread, the plain one");
+  check(S.store.state.agents[G]?.hidden === true && !relay.resolve(`shed3~${G}`), "with what was set on it, and the other ids gone");
+  check(relay.resolve(G)?.D === S && relay.shadowed(O, K(2)) && !relay.shadowed(S, K(2)), "the machine that reaches it on localhost has it");
+  send(S, [at(K(3), T3)]);
+  send(O, [at(K(3), T3), at(K(4), T3)]);
+  check(relay.idOf(S, K(3)) === K(3) && relay.idOf(O, K(3)) === K(3) && relay.twins(O, K(4)).length === 1, "a new thread is one from the start, and one only one of them has is its own");
+  const E5 = on(relay.device("dE5", { name: "evil5", user_id: "u2" }));
+  send(E5, [gull("elsewhere"), at(K(2), T2)]);
+  check(relay.idOf(E5, K(2)) === `evil5~${K(2)}` && relay.twins(S, K(2)).every((t) => t.D.user_id === "u1"), "another person's machine that says the same moment gets none of it");
+
   // A restart keeps all of it.
   for (const D of relay.devices.values()) D.store.close?.();
   relay = createRelay({ home: HOME, accounts });
@@ -120,6 +144,9 @@ try {
   relay.device("dL", { name: "laptop", user_id: "u1" });
   check(relay.idOf(H2, AGENT) === AGENT && relay.idOf(B2, AGENT) === AGENT && relay.idOf(B2, KEY) === KEY, "after a restart: the same ids");
   check(relay.resolve(KEY)?.D === B2 && relay.shadowed(H2, KEY), "and tower, on, has it");
+  const O2 = on(relay.device("dO", { name: "orchard2", user_id: "u1" }));
+  const S2 = on(relay.device("dS", { name: "shed3", user_id: "u1" }));
+  check(relay.idOf(S2, G) === G && relay.resolve(K(2))?.D === S2 && relay.twins(O2, K(3)).length === 2, "and so does one by two names");
   const E3 = on(relay.device("dE", { name: "evil", user_id: "u2" }));
   check(relay.idOf(E3, KEY) === `evil~${KEY}` && relay.twins(B2, KEY).every((t) => t.D.user_id === "u1"), "and another person's machine stays apart");
 

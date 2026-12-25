@@ -11,10 +11,14 @@ export type Tokens = [input: number, output: number, cached: number, kept: numbe
 // { "2026-12-25T19": { "claude-opus-5-6": [...] } }. The model is as it was charged for (chargedAs).
 export type Spent = Record<string, Record<string, Tokens>>;
 // What a thread spent, as its machine keeps it. `totals`: for an agent that says a running total, the last one it said
-// of the thread and of each of its subagents.
+// of the thread and of each of its subagents. `told`: a hash of the hours as its server was last told them, and `toldAt`,
+// when (ms). `logs`: what its agent's logs say from before its machine began to count is in it.
 export interface SpentKept {
   hours: Spent;
   totals?: Record<string, Tokens>;
+  told?: string;
+  toldAt?: number;
+  logs?: boolean;
 }
 
 const num = (v: unknown): number => Math.max(0, Math.round(Number(v) || 0));

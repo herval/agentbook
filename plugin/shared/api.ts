@@ -1040,11 +1040,12 @@ export interface StatsTotals {
   cost: number;
 }
 // An agent, a model or a workspace, and how long agents worked as, on or in it. `id`: an agent's, for its picture; none
-// on the row that adds up the rest.
+// on the row that adds up the rest. `cost`: a workspace's, what its threads' tokens come to (StatsQ's `spend`).
 export interface StatsShare {
   name: string;
   id?: string | null;
   worked: number;
+  cost?: number;
   rest?: number;
 }
 export interface StatsQ {
@@ -1053,7 +1054,7 @@ export interface StatsQ {
   // The same number of days just before; null for all time.
   before: StatsTotals | null;
   by: "day" | "week" | "month";
-  bars: { from: string; to: string; worked: number }[];
+  bars: { from: string; to: string; worked: number; tokens: number; cost: number }[];
   // Your messages by weekday (Monday first) and hour.
   clock: number[][];
   agents: StatsShare[];
@@ -1062,9 +1063,10 @@ export interface StatsQ {
   // How long a question of theirs waited for you (the middle one), and the permissions you allowed of those you answered.
   answers: { median: number | null; allowed: number; permissions: number };
   // The tokens each model used, and what they come to in dollars at its maker's API prices (prices.ts; null: it has
-  // none there, and `now.cost` leaves it out). `since`: the day counting began, when that's one of these. (`before` has
-  // 0 of both while the days before weren't all counted.)
-  spend: { since: string | null; models: { name: string; tokens: number; cost: number | null; rest?: number }[] };
+  // none there, and `now.cost` leaves it out). `counted`: the part of `now.worked` whose tokens are counted, 0 to 1: a
+  // machine with an older agentbook sends none, and logs from before can be gone. (`before` has 0 of both unless nearly
+  // all of its time and this one's is counted.)
+  spend: { counted: number; models: { name: string; tokens: number; cost: number | null; rest?: number }[] };
   records: {
     day: { day: string; worked: number } | null;
     thread: { id: string; title: string; worked: number } | null;

@@ -58,7 +58,8 @@ import type { CodexUsage } from "../../../shared/tokens.ts";
 import type { Digest, Step } from "../kit/steps.ts";
 import type { CodexFileChange } from "../../../shared/diff.ts";
 import { codexRoutines } from "./automations.ts";
-import { createModelReader } from "./models.ts";
+import { codexHome, createModelReader } from "./models.ts";
+import { createCodexLogs } from "../../log-tokens.ts";
 import { createCommands } from "./commands.ts";
 import { AppError } from "../kit/mcp-apps.ts";
 import { codexApps, mcpToolApproval } from "./mcp-apps.ts";
@@ -331,6 +332,8 @@ export function createCodex(): Runtime {
     const model = (of !== id && agentModels.get(of)) || d.model;
     if (used && model) addTokens(d.spent, hourOf(Date.now()), chargedAs(model, sum(last) - last[1], !!settings?.fast), used);
   }
+  // What a thread used before that, in Codex's own logs.
+  const logs = createCodexLogs(codexHome, (id) => !!post(id));
   // A spawned agent's own events, when Codex sends them: the step it's on.
   function agentEvent(id: string, child: string, method: string, p) {
     if (method === "thread/tokenUsage/updated") return noteTokens(id, child, p.tokenUsage, true);
@@ -1088,6 +1091,7 @@ export function createCodex(): Runtime {
     interrupt,
     read,
     live: (s) => liveOf(digest(s)),
+    spentInLogs: (s) => logs(s.id),
     summary: (s) => summaryOf(digest(s), s),
     mcps,
     async mcpApp(s, step, request) {

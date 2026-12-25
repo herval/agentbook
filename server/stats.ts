@@ -9,7 +9,8 @@
 //   that proportion. A turn left open while its agent slept looks long: none counts for more than its thread worked.
 //   OpenClaw's and Hermes's agents don't say how long they work: their threads count, with no time.
 // - Lines are those each turn's changes add, by the line agentbook puts on the thread for one ("Changed 3 files").
-// - Tokens are Claude Code's and Codex's, by the hour, since each machine began to count them (plugin/shared/tokens.ts).
+// - Tokens are Claude Code's and Codex's, by the hour, as each machine counts them (plugin/shared/tokens.ts), and from
+//   the logs those two still had when it began to (plugin/cli/log-tokens.ts).
 // - A message is one you wrote on agentbook or in a terminal. One in a Discord or Telegram channel may be anyone's.
 
 import type { StatsQ, StatsRange, StatsShare, StatsTotals } from "../plugin/shared/api.ts";
@@ -22,12 +23,12 @@ const DAY = 86400e3;
 const HOUR = 3600e3;
 const ROWS = 5; // the agents, models and workspaces named; the rest are one row
 const CHUNK = 250; // messages read from the database at a time
+const ALL = 0.95; // the part of a range's time with its tokens counted from which it's compared with another's
 const YOURS = new Set(["dash", "terminal", "side", "local"]);
 const ANSWERED = new Set(["human", "comment", "terminal"]);
 
 type Span = [from: number, to: number];
 export interface StatThread {
-  local: string; // its id on its machine
   id: string;
   title: string;
   agent: { id: string; name: string } | null;
@@ -110,7 +111,6 @@ export async function gather(store: StatStore, posts: StatPost[], spentOf: (post
     const merged = Object.values(s.prs || {}).filter((x) => !x.off && x.how !== "branch" && x.gh?.state === "merged" && x.gh.closed);
     out.push({
       ...p,
-      local: s.id,
       started: ms(s.started),
       worked: s.stats?.worked_ms || 0,
       lines: (s.updates || []).filter((u) => u.changes?.add).map((u) => ({ at: ms(u.at), add: u.changes.add })),
@@ -125,15 +125,14 @@ export async function gather(store: StatStore, posts: StatPost[], spentOf: (post
   return out;
 }
 
-// A person's threads, each once. An OpenClaw agent's are on every machine of theirs that reaches its gateway, under one
-// id there, and the server knows them for one (relay.shadowed) only when their agent says where it lives. Of copies,
-// the one with the most in it: a machine that reached the gateway later has less of the history.
+// A person's threads, each once. An OpenClaw agent's are on every machine of theirs that reaches its gateway: of those
+// copies, the one with the most in it, as a machine that reached the gateway later has less of the history.
 export function once(threads: StatThread[]): StatThread[] {
   const size = (t: StatThread) => t.said.length + t.turns.length + t.answers.length;
   const by = new Map<string, StatThread>();
   for (const t of threads) {
-    const had = by.get(t.local);
-    if (!had || size(t) > size(had)) by.set(t.local, t);
+    const had = by.get(t.id);
+    if (!had || size(t) > size(had)) by.set(t.id, t);
   }
   return [...by.values()];
 }
@@ -202,7 +201,8 @@ function shares(by: Map<string, StatsShare>): StatsShare[] {
   // One left over is named rather than called the rest.
   if (all.length <= ROWS + 1) return all;
   const rest = all.slice(ROWS);
-  return [...all.slice(0, ROWS), { name: "", worked: rest.reduce((n, x) => n + x.worked, 0), rest: rest.length }];
+  const cost = rest.reduce((n, x) => n + (x.cost || 0), 0);
+  return [...all.slice(0, ROWS), { name: "", worked: rest.reduce((n, x) => n + x.worked, 0), ...(cost ? { cost } : {}), rest: rest.length }];
 }
 type SpendRow = StatsQ["spend"]["models"][number];
 function spendRows(by: Map<string, SpendRow>): SpendRow[] {
@@ -223,7 +223,9 @@ export function statsOf(threads: StatThread[], range: StatsRange, tz: string, no
     const days = new Map<number, number>();
     if (total) for (const [d, w] of weights) days.set(d, (days.get(d) || 0) + w / total);
     else days.set(dayOf(local(t.started)), 1);
-    return { t, start: dayOf(local(t.started)), days };
+    // The days it used tokens on. A turn's go to the day it began, and it can go on past midnight.
+    const spent = new Set(t.spent.map((x) => dayOf(local(x.at))));
+    return { t, start: dayOf(local(t.started)), days, counted: (d: number) => spent.has(d) || spent.has(d + 1) };
   });
   const first = placed.reduce((d, p) => Math.min(d, p.start, ...p.days.keys()), today);
   const length = range === "all" ? today - first + 1 : Number(range);
@@ -251,22 +253,37 @@ export function statsOf(threads: StatThread[], range: StatsRange, tz: string, no
     return { ...out, worked: Math.round(out.worked), merged: urls.size };
   };
 
+  // The part of the time worked from one day to another whose tokens are counted.
+  const countedIn = (from: number, to: number): number => {
+    let [all, some] = [0, 0];
+    for (const { t, days, counted } of placed) {
+      for (const [d, w] of days) {
+        if (d < from || d > to) continue;
+        all += t.worked * w;
+        if (counted(d)) some += t.worked * w;
+      }
+    }
+    return all ? some / all : 1;
+  };
+
   const before = totals(start - length, start - 1);
+  const counted = countedIn(start, today);
 
   const agents = new Map<string, StatsShare>();
   const models = new Map<string, StatsShare>();
   const workspaces = new Map<string, StatsShare>();
-  const put = (by: Map<string, StatsShare>, name: string | null | undefined, worked: number, id?: string) => {
+  const put = (by: Map<string, StatsShare>, name: string | null | undefined, worked: number, more: Pick<StatsShare, "id" | "cost"> = {}) => {
     if (!name) return;
-    const row = by.get(name) || { name, ...(id ? { id } : {}), worked: 0 };
+    const row = by.get(name) || { name, ...(more.id ? { id: more.id } : {}), worked: 0 };
     row.worked += worked;
+    if (more.cost) row.cost = (row.cost || 0) + more.cost;
     by.set(name, row);
   };
   const perDay = new Map<number, number>();
   const clock = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
   const wrote = new Set<number>();
   const spend = new Map<string, SpendRow>();
-  let counted = Infinity;
+  const spentOn = new Map<number, { tokens: number; cost: number }>();
   const waits: number[] = [];
   const spans: Span[] = [];
   let permissions = 0;
@@ -279,10 +296,22 @@ export function statsOf(threads: StatThread[], range: StatsRange, tz: string, no
       worked += t.worked * w;
       perDay.set(d, (perDay.get(d) || 0) + t.worked * w);
     }
+    let cost = 0;
+    for (const x of t.spent) {
+      const d = dayOf(local(x.at));
+      if (d < start) continue;
+      const row = spend.get(x.model) || { name: x.model, tokens: 0, cost: x.cost === null ? null : 0 };
+      row.tokens += x.tokens;
+      if (row.cost !== null) row.cost += x.cost;
+      spend.set(x.model, row);
+      const day = spentOn.get(d) || { tokens: 0, cost: 0 };
+      spentOn.set(d, { tokens: day.tokens + x.tokens, cost: day.cost + (x.cost || 0) });
+      cost += x.cost || 0;
+    }
     if (worked > 0) {
-      put(agents, t.agent?.name, worked, t.agent?.id);
+      put(agents, t.agent?.name, worked, { id: t.agent?.id });
       put(models, t.model, worked);
-      for (const w of new Set(t.workspaces)) put(workspaces, w, worked);
+      for (const w of new Set(t.workspaces)) put(workspaces, w, worked, { cost });
       if (worked > (longest?.worked || 0)) longest = { id: t.id, title: t.title, worked: Math.round(worked) };
       // A turn longer than all its thread worked was left open, so it says nothing of what went on at once.
       for (const [a, b] of t.turns) if (b - a <= t.worked * 1.05 + 5e3 && dayOf(local(a)) >= start) spans.push([a, b]);
@@ -293,15 +322,6 @@ export function statsOf(threads: StatThread[], range: StatsRange, tz: string, no
       if (d < start) continue;
       wrote.add(d);
       clock[(d + 3) % 7][Math.floor((l - d * DAY) / HOUR)]++;
-    }
-    for (const x of t.spent) {
-      const d = dayOf(local(x.at));
-      counted = Math.min(counted, d);
-      if (d < start) continue;
-      const row = spend.get(x.model) || { name: x.model, tokens: 0, cost: x.cost === null ? null : 0 };
-      row.tokens += x.tokens;
-      if (row.cost !== null) row.cost += x.cost;
-      spend.set(x.model, row);
     }
     for (const a of t.answers) {
       if (dayOf(local(a.at)) < start) continue;
@@ -318,16 +338,20 @@ export function statsOf(threads: StatThread[], range: StatsRange, tz: string, no
   const binStart = by === "day" ? (d: number) => d : by === "week" ? mondayOf : monthOf;
   const binNext = by === "day" ? (d: number) => d + 1 : by === "week" ? (d: number) => d + 7 : nextMonth;
   for (let d = binStart(from); d <= today; d = binNext(d)) {
-    let worked = 0;
-    for (let x = d; x < binNext(d); x++) worked += perDay.get(x) || 0;
-    bars.push({ from: dateOf(d), to: dateOf(Math.min(binNext(d) - 1, today)), worked: Math.round(worked) });
+    const bar = { from: dateOf(d), to: dateOf(Math.min(binNext(d) - 1, today)), worked: 0, tokens: 0, cost: 0 };
+    for (let x = d; x < binNext(d); x++) {
+      bar.worked += perDay.get(x) || 0;
+      bar.tokens += spentOn.get(x)?.tokens || 0;
+      bar.cost += spentOn.get(x)?.cost || 0;
+    }
+    bars.push({ ...bar, worked: Math.round(bar.worked) });
   }
   const top = [...perDay].reduce<[number, number] | null>((a, b) => (b[1] > (a?.[1] || 0) ? b : a), null);
   const together = most(spans);
   return {
     range,
     now: totals(start, today),
-    before: range === "all" ? null : { ...before, ...(counted >= start - length ? { tokens: 0, cost: 0 } : {}) },
+    before: range === "all" ? null : { ...before, ...(Math.min(counted, countedIn(start - length, start - 1)) < ALL ? { tokens: 0, cost: 0 } : {}) },
     by,
     bars,
     clock,
@@ -335,7 +359,7 @@ export function statsOf(threads: StatThread[], range: StatsRange, tz: string, no
     models: shares(models),
     workspaces: shares(workspaces),
     answers: { median: middle(waits), allowed, permissions },
-    spend: { since: counted < Infinity && (range === "all" || counted >= start) ? dateOf(counted) : null, models: spendRows(spend) },
+    spend: { counted, models: spendRows(spend) },
     records: {
       day: top && { day: dateOf(top[0]), worked: Math.round(top[1]) },
       thread: longest,

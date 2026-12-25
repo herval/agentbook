@@ -148,7 +148,7 @@ export class RelayTables {
     return (this.#q("select owner, home, local, global from homes").all() as HomeRow[]).map((r) => ({ owner: r.owner, home: r.home, local: r.local, global: r.global }));
   }
   addHome(owner: string, home: string, local: string, global: string): void {
-    this.#q("insert or ignore into homes (owner, home, local, global) values (?, ?, ?, ?)").run(owner, home, local, global);
+    this.#q("insert or replace into homes (owner, home, local, global) values (?, ?, ?, ?)").run(owner, home, local, global);
   }
   // A person's, once their machines are gone.
   forgetHomes(owner: string): void {

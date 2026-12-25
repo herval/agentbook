@@ -15,9 +15,6 @@ export interface WorkSent {
   images: Record<string, number>;
   changes: Record<string, string>;
   changesAt?: string;
-  // The tokens it used, and when they were last sent (ms).
-  spent?: string;
-  spentAt?: number;
 }
 
 export class WorkTables {
@@ -67,6 +64,9 @@ export class WorkTables {
   }
   keepSpent(post: string, spent: SpentKept): void {
     this.saveWork(post, "spent", spent);
+  }
+  spentPosts(): string[] {
+    return (this.#q("select post from work where scope = ? and key = 'spent'").all(this.#scope) as { post: string }[]).map((r) => r.post);
   }
   // Since when this machine counts them: since it's first asked.
   countingSince(now = new Date().toISOString()): string {

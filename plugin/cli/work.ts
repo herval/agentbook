@@ -15,8 +15,10 @@ import crypto from "node:crypto";
 import { WorkTables, type WorkSent } from "../shared/storage/work.ts";
 import type { Store } from "../shared/store.ts";
 import type { PlanItem, Session } from "../shared/types.ts";
+import { plural } from "../shared/text.ts";
 import { hourOf, mergeSpent } from "../shared/tokens.ts";
 import type { SpentKept } from "../shared/tokens.ts";
+import type { SpentInLogs } from "./log-tokens.ts";
 import type { Step } from "./runtimes/kit/steps.ts";
 
 const hash = (v) => crypto.createHash("sha1").update(JSON.stringify(v ?? null)).digest("base64url").slice(0, 16);
@@ -29,6 +31,7 @@ const TAIL = 40; // how many of its steps are its latest
 // each one (server/relay.ts), and has room for only so many.
 const KEEP_MS = 60e3;
 const SPENT_MS = 10 * 60e3;
+const FILL_MS = () => Number(process.env.AGENTBOOK_FILL_MS || 30e3); // after it starts, or a thread from before comes in
 const STEPS_BYTES = 512 * 1024; // the steps one op holds, so a long thread's go behind a proxy that takes 1 MB (with its plan and one more step)
 
 // `stepsOf(s)`: { steps, plan, turn } for a post, or null. `imagesOf(s, step)`: [{ type, data (base64) }].
@@ -51,6 +54,8 @@ interface WorkOpts {
   imagesOf: (s: Session, step: string) => Promise<Picture[]>;
   changesOf: (s: Session) => Promise<{ scopes: Record<string, unknown>; meta: unknown } | null>;
   blobPut: (buf: Buffer, type: string) => Promise<string | null>;
+  // The tokens of a post as far back as its agent's logs go (log-tokens.ts), or null for one with none.
+  spentInLogs?: SpentInLogs;
   // From when the server keeps history (ms): nothing older is sent.
   historyFrom?: () => number;
   log?: (line: string) => void;
@@ -79,7 +84,7 @@ function parts(steps: Step[], from: number) {
   return out;
 }
 
-export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, historyFrom = () => 0, log = () => {} }: WorkOpts) {
+export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, spentInLogs = async () => null, historyFrom = () => 0, log = () => {} }: WorkOpts) {
   const { state, commit } = store;
   const tables = store.storage.use(WorkTables, store.scope);
   // What was sent is kept as this module wrote it (keepSent), read back here.
@@ -90,20 +95,54 @@ export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, histo
   // (`ended`), and now and then while one runs.
   const from = hourOf(tables.countingSince());
   const keptAt = new Map<string, number>();
-  function sendSpent(post: string, now: SpentKept | undefined, sent: WorkSent, ended: boolean): void {
+  function sendSpent(post: string, now: SpentKept | undefined, ended: boolean): void {
     if (!ended && Date.now() - (keptAt.get(post) || 0) < KEEP_MS) return;
     keptAt.set(post, Date.now());
     const kept = tables.spent(post);
     if (!now && !kept) return;
     const counted = Object.fromEntries(Object.entries(now?.hours || {}).filter(([hour]) => hour >= from));
-    const next: SpentKept = { hours: mergeSpent(kept?.hours || {}, counted), ...(now?.totals || kept?.totals ? { totals: now?.totals || kept?.totals } : {}) };
+    const next: SpentKept = { ...kept, hours: mergeSpent(kept?.hours || {}, counted), ...(now?.totals ? { totals: now.totals } : {}) };
+    if (ended || Date.now() - (next.toldAt || 0) >= SPENT_MS) tell(post, next);
     if (hash(next) !== hash(kept)) tables.keepSpent(post, next);
-    if (!ended && Date.now() - (sent.spentAt || 0) < SPENT_MS) return;
-    const h = hash(next.hours);
-    if (!Object.keys(next.hours).length || sent.spent === h) return;
-    commit({ t: "post.spent", post, hours: next.hours });
-    sent.spent = h;
-    sent.spentAt = Date.now();
+  }
+  function tell(post: string, spent: SpentKept): void {
+    const h = hash(spent.hours);
+    if (!Object.keys(spent.hours).length || spent.told === h) return;
+    commit({ t: "post.spent", post, hours: spent.hours });
+    Object.assign(spent, { told: h, toldAt: Date.now() });
+  }
+  // The tokens posts used before that, from the logs their agents still have (`spentInLogs`, log-tokens.ts): each post's
+  // logs are read once, one post after another. One whose logs are gone has none from before. Also tells a new server
+  // the tokens of posts too old for the backfill. `posts`: those to look at, or all of them, the latest first.
+  const toFill = new Set<string>();
+  let filling: Promise<void> | null = null;
+  function fillIn(posts: string[] | null = null): Promise<void> {
+    for (const post of posts || Object.values(state.sessions).sort((a, b) => String(b.updated).localeCompare(String(a.updated))).map((s) => s.id)) toFill.add(post);
+    return (filling ||= fill().finally(() => (filling = null)));
+  }
+  async function fill() {
+    const began = Date.now();
+    let n = 0;
+    for (const post of toFill) {
+      toFill.delete(post);
+      const s = state.sessions[post];
+      if (!s || s.cloud || s.off || Date.parse(s.updated || s.started || "0") < historyFrom()) continue;
+      const old = !tables.spent(post)?.logs && hourOf(Date.parse(s.started) || 0) <= from;
+      const found = old ? await spentInLogs(s).catch((e): null => (log(`tokens of ${post}: ${e.message}`), null)) : null;
+      // As it's kept now: it may have been at work while its logs were read, or gone.
+      const kept = tables.spent(post);
+      if ((!found && !kept) || !state.sessions[post]) continue;
+      const next: SpentKept = { ...kept, hours: { ...kept?.hours } };
+      if (found) {
+        // The hour counting began in is in both.
+        next.hours = mergeSpent(next.hours, Object.fromEntries(Object.entries(found).filter(([hour]) => hour <= from)));
+        next.logs = true;
+        n++;
+      }
+      tell(post, next);
+      if (hash(next) !== hash(kept)) tables.keepSpent(post, next);
+    }
+    if (n) log(`counted the tokens ${plural(n, "thread")} used before ${tables.countingSince()}, from their logs, in ${Math.round((Date.now() - began) / 1000)} s`);
   }
 
   const due = new Map<string, Due>(); // post -> { at, changes }: posts to look at
@@ -150,6 +189,11 @@ export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, histo
     Object.assign(sent, { steps: hashes, plan, turn: d.turn });
   }
 
+  // A post just said hello: one from before this machine began to count (history brought in) has its logs read too.
+  const hello = (post: string) => {
+    touch(post);
+    setTimeout(() => fillIn([post]), FILL_MS()).unref?.();
+  };
   // Look at a post again soon: its steps, and with `changes`, what it changed.
   function touch(post, { changes = false, now = false } = {}) {
     if (!state.sessions[post] || state.sessions[post].off) return;
@@ -222,7 +266,7 @@ export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, histo
         sent.images[step.id] = pics.length;
       }
     }
-    sendSpent(post, d?.spent, sent, !!changes);
+    sendSpent(post, d?.spent, !!changes);
     if (changes || !sent.changesAt) {
       const c = await changesOf(s).catch(() => null);
       if (c) {
@@ -258,18 +302,25 @@ export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, histo
       .sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
     posts.forEach((s, i) => setTimeout(() => touch(s.id, { changes: true, now: true }), 2000 + i * 300).unref?.());
     if (posts.length) log(`sending the work of ${posts.length} threads from the last ${BACKFILL_DAYS} days`);
+    setTimeout(() => fillIn(), FILL_MS()).unref?.();
   }
 
   // A server that has none of it: everything is to be sent again.
   const reset = () => {
     for (const q of quick.values()) q.sent = null;
     tables.forgetSent();
+    for (const post of tables.spentPosts()) untell(post);
+  };
+  const untell = (post: string) => {
+    const kept = tables.spent(post);
+    if (kept?.told) tables.keepSpent(post, { ...kept, told: undefined });
   };
   const forget = (post: string) => {
     if (quick.has(post)) quick.get(post).sent = null;
     tables.forgetSent(post);
+    untell(post);
   };
-  return { touch, backfill, reset, forget, spent: (post: string) => tables.spent(post) };
+  return { touch, hello, backfill, fillIn, reset, forget, spent: (post: string) => tables.spent(post) };
 }
 
 // The kinds of op that carry a post's work: what the CLI no longer needs once its server has them.

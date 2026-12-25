@@ -9,7 +9,7 @@ import { gather, once, statsOf } from "../stats.ts";
 import type { StatPost, StatStore, StatThread } from "../stats.ts";
 import { fail, queryRoute, str } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
-import { allPosts, isOwner } from "../core/refs.ts";
+import { isOwner } from "../core/refs.ts";
 import { log, relay, state, work } from "../core/state.ts";
 import { titleOf } from "./cli.ts";
 import { viewForReq } from "./views.ts";
@@ -21,18 +21,21 @@ async function read(req: Viewer): Promise<StatThread[]> {
   const began = performance.now();
   const places = workspacesOf(viewForReq(req));
   const by = new Map<Device, StatPost[]>();
-  for (const { D, s, id, agent } of allPosts()) {
+  for (const D of relay.devices.values()) {
     if (!isOwner(req, D)) continue;
-    const post: StatPost = {
-      id,
-      s,
-      title: titleOf(s),
-      agent: agent ? { id: relay.idOf(D, s.agent), name: agent.name } : null,
-      model: s.model || null,
-      workspaces: places.of({ id }).map((w) => state.workspaces[w]?.name).filter(Boolean),
-    };
-    if (!by.has(D)) by.set(D, []);
-    by.get(D).push(post);
+    // Every machine's copy of a thread they share (allPosts has one's): once() takes the fullest.
+    const posts = Object.values(D.store.state.sessions).map((s): StatPost => {
+      const [id, agent] = [relay.idOf(D, s.id), D.store.state.agents[s.agent]];
+      return {
+        id,
+        s,
+        title: titleOf(s),
+        agent: agent ? { id: relay.idOf(D, s.agent), name: agent.name } : null,
+        model: s.model || null,
+        workspaces: places.of({ id }).map((w) => state.workspaces[w]?.name).filter(Boolean),
+      };
+    });
+    if (posts.length) by.set(D, posts);
   }
   const out: StatThread[] = [];
   for (const [D, posts] of by) out.push(...(await gather(D.store.state as StatStore, posts, (post) => work.spent(D, post))));

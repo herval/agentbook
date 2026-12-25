@@ -51,10 +51,11 @@ try {
   check(!!(await until(async () => (await tile("Agent time")) === "2 h")), `agent time, in hours (${await tile("Agent time")})`);
   check((await tile("Threads started")) === "3" && (await tile("Messages sent")) === "1", "threads and messages");
   check((await tile("Tokens")) === "1.55M" && (await tile("At API prices")) === "$14.00", `tokens, and what they come to (${await tile("Tokens")}, ${await tile("At API prices")})`);
-  check((await tab.js(`[...document.querySelectorAll(".st-tiles small")].map((x) => /^Since [A-Z]/.test(x.textContent)).join()`)) === "true,true", "since the day counting began");
+  check((await tab.js(`[...document.querySelectorAll(".st-tiles small")].length`)) === 0, "for all the agent time, so nothing says how much");
   check((await tab.js("[...document.querySelectorAll('#set-by-tokens li')].map((r) => r.querySelector('.st-name').textContent + ' ' + r.querySelector('.st-value').textContent).join('; ')")) === "Opus 5.6 1.5M · $14.00; Fable 9.9 45K · No price", "each model's, and one with no price says so");
   const on = () => tab.js(`document.querySelector('.st-panel .seg [aria-pressed="true"]')?.textContent`);
-  check((await on()) === "30 days" && (await tab.js("document.querySelectorAll('.st-col').length")) === 30, "30 days to start with, a bar each");
+  check((await on()) === "30 days" && (await tab.js("document.querySelectorAll('#set-agent-time .st-col').length")) === 30, "30 days to start with, a bar each");
+  check((await tab.js("document.querySelectorAll('#set-tokens .st-col').length")) === 30 && (await tab.js("[...document.querySelectorAll('#set-tokens .st-y span')].map((x) => x.textContent).join()")) === "2M,1M,0", "and the tokens, a bar each, on a scale of their own");
   check((await tab.js("document.querySelectorAll('.st-cells > i').length")) === 168, "and a cell for each hour of a week");
   check((await tab.js("[...document.querySelectorAll('#set-by-model .st-name')].map((x) => x.textContent).join()")) === "Opus 5.6,Fable 9.9", "models by their names, the most used first");
   const row = (name: string) => tab.js(`[...document.querySelectorAll("#set-highlights li")].find((r) => r.textContent.includes(${JSON.stringify(name)}))?.textContent || ""`);
@@ -75,13 +76,17 @@ try {
   check(!!(await until(async () => /^0 min /.test(await tip()))), `and the day before (${await tip()})`);
   await tab.key("Escape");
   check(!!(await until(async () => !(await tip()))), "Escape puts the number away");
+  await tab.js("document.querySelector('#set-tokens .st-cols').focus()");
+  await tab.key("ArrowLeft");
+  check(!!(await until(async () => /^1.55M · \$14.00 /.test(await tip()))), `a day's tokens, with what they come to (${await tip()})`);
+  await tab.key("Escape");
   await tab.js("document.querySelector('.st-cells').focus()");
   await tab.key("ArrowUp");
   check(/^\d+ messages? Sunday 23:00$/.test(await tip()), `a cell says its hour (${await tip()})`);
 
   // The range, kept in this browser.
   await tab.js(`[...document.querySelectorAll(".st-panel .seg button")].find((b) => b.textContent === "7 days").click()`);
-  check(!!(await until(async () => (await tab.js("document.querySelectorAll('.st-col').length")) === 7)), "7 days, a bar each");
+  check(!!(await until(async () => (await tab.js("document.querySelectorAll('#set-agent-time .st-col').length")) === 7)), "7 days, a bar each");
   await tab.go("#/people/oscar/settings/stats");
   check(!!(await until(async () => (await on()) === "7 days" && (await tile("Agent time")) === "2 h")), "still 7 days after a reload");
   await tab.shot("stats");
@@ -90,9 +95,9 @@ try {
   await phone.go("#/people/oscar/settings/stats");
   check(!!(await until(() => phone.js("!!document.querySelector('.st-cells')"))), "on a phone");
   check(await phone.js("[...document.querySelectorAll('.st-panel *')].every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })"), "nothing goes past its edge");
-  check(await phone.js("(() => { const r = [...document.querySelectorAll('.st-x em')].map((e) => e.getBoundingClientRect()).filter((r) => r.width); return r.length > 1 && r.every((x, i) => !i || x.left >= r[i - 1].right + 4); })()"), "the dates under the bars stand apart");
+  check(await phone.js("(() => { const r = [...document.querySelectorAll('#set-agent-time .st-x em')].map((e) => e.getBoundingClientRect()).filter((r) => r.width); return r.length > 1 && r.every((x, i) => !i || x.left >= r[i - 1].right + 4); })()"), "the dates under the bars stand apart");
   await phone.js(`[...document.querySelectorAll(".st-panel .seg button")].find((b) => b.textContent === "30 days").click()`);
-  check(!!(await until(async () => (await phone.js("document.querySelectorAll('.st-col').length")) === 30)) && (await phone.js("(() => { const r = [...document.querySelectorAll('.st-x em')].map((e) => e.getBoundingClientRect()).filter((r) => r.width); return r.length === 3 && r.every((x, i) => !i || x.left >= r[i - 1].right + 4); })()")), "30 days' dates too");
+  check(!!(await until(async () => (await phone.js("document.querySelectorAll('#set-tokens .st-col').length")) === 30)) && (await phone.js("(() => { const r = [...document.querySelectorAll('#set-tokens .st-x em')].map((e) => e.getBoundingClientRect()).filter((r) => r.width); return r.length === 3 && r.every((x, i) => !i || x.left >= r[i - 1].right + 4); })()")), "30 days' dates too");
   await phone.shot("stats-phone");
 
   // Someone else, with no threads.

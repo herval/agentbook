@@ -858,6 +858,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // runtime is gone from here (Codex uninstalled, say), and the page doesn't start threads on it.
     runtime?: RuntimeId;
     host?: string | null;
+    here?: boolean;
     folders?: boolean;
     repos?: boolean;
     models?: Models | ReturnType<typeof claudeModels> | null;
@@ -935,6 +936,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const x: AgentInfo = { runtime: threads.runtimeOfAgent(a.id)?.id };
       // The machine it runs on, when that isn't this one: OpenClaw's agents run on its gateway's.
       x.host = d?.remote?.machine() || null;
+      if (d?.remote?.here?.()) x.here = true; // though it may call itself something else
       if (d && d.info.caps.where !== "folder") x.folders = false; // its sessions work in the agent's own workspace, or on a repo
       if (d?.info.caps.where === "repo") x.repos = true; // or on a repo it clones where it runs (Claude Agent, Devin)
       x.models = rtOfAgent(a.id)?.models?.list(a.id) || null;
@@ -1275,7 +1277,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       setTimeout(() => reportTurn(op.post).catch((e) => log(`changes ${op.post}: ${e.message}`)), 1500).unref();
       setTimeout(() => work.touch(op.post, { changes: true, now: true }), 1500).unref();
     }
-    if (op.t === "session.hello") work.touch(state.procs[op.proc]);
+    if (op.t === "session.hello") work.hello(state.procs[op.proc]);
     // A session starting here asks main what it has, if it's been a while (update.ts, checkMain).
     if (op.t === "session.hello") checkUpdates();
     if (op.t === "session.hello") pids.saw(state.procs[op.proc], op.pid);
@@ -4020,6 +4022,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       return rt?.files?.images ? await rt.files.images(s, step) : [];
     },
     changesOf,
+    spentInLogs: async (s) => (await rtOf(s)?.spentInLogs?.(s)) || null,
     blobPut: async (buf, type) => {
       const sha = await blobPut(buf, type);
       if (!sha) throw new Error("the server can't be reached");

@@ -553,6 +553,14 @@ export function createOpenClaw(): Runtime {
     return presenceHost;
   }
 
+  const here = (): boolean => {
+    try {
+      return !!gw && /^(127(\.\d+){3}|\[::1\]|localhost)$/i.test(new URL(settings().url).hostname);
+    } catch {
+      return false;
+    }
+  };
+
   const post = (key: string): Session | undefined => ctx.state.sessions[key];
   // What agentbook keeps of a session while it runs. `posted`: the history entries already on the post (by
   // their id in OpenClaw), so a restart, which starts with nothing in memory, never copies them again; `before`,
@@ -1940,7 +1948,7 @@ export function createOpenClaw(): Runtime {
     workspace: { of: workspaceOf, list: workspace, read: workspaceFile, stream: workspaceStream, skillFile },
     routines: { of: routinesOf, list: routines, get: routine, run: routineRun, act: routineDo },
     limits: { read: (id) => (owns(id) ? usage() : null) },
-    remote: { machine: () => hostName(), link },
+    remote: { machine: () => hostName(), link, here },
     setup: { configure: (v) => configure(v as Parameters<typeof configure>[0]), connection, admin: askAdmin },
     row,
   };
