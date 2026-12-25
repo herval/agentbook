@@ -144,9 +144,24 @@ try {
   server.kill();
   await ended(server);
   fs.rmSync(path.join(HOME, files[0]));
+  // ChatGPT can't be reached as the gateway connects.
+  const short = path.join(H.FAKE, "models-short");
+  fs.writeFileSync(short, "");
   await startServer();
-  const g = await until(models);
-  check(listed(g) === WANTED && g.default === "gpt-6.3-astra", `its gateway lists the same as it connects (${listed(g)}; ${g?.default})`);
+  const first = await until(models);
+  check(listed(first).startsWith("gpt-6.3-astra (ChatGPT), gpt-5.6-luna (ChatGPT), gpt-6-luna (Nous Portal)") && first.default === "gpt-6.3-astra", `while Hermes can't reach the default's provider, the default is there still (${listed(first)}; ${first?.default})`);
+  fs.rmSync(short);
+  check(await until(async () => listed(await models()) === WANTED), `and soon its gateway lists the same as before (${listed(await models())})`);
+  const g = await models();
+  check(g.default === "gpt-6.3-astra", `with the same default (${g.default})`);
+  fs.writeFileSync(short, "");
+  server.kill();
+  await ended(server);
+  await startServer();
+  await until(async () => (await state()).agents.find((a) => a.id === "hermes")?.gateway === true, 30000);
+  await sleep(2500);
+  check(listed(await models()) === WANTED, `a shorter list later leaves the ones from before (${listed(await models())})`);
+  fs.rmSync(short);
   await until(async () => (await state()).agents.find((a) => a.id === "hermes")?.gateway === true, 30000);
 
   const chat = await start({ prompt: "Read the README", gateway: true, model: "gpt-6-luna" });

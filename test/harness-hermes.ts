@@ -30,6 +30,6 @@ export function hermesHome(home: string, project: string) {
   db.prepare("INSERT INTO messages (session_id, role, content, timestamp) VALUES ('cli_1', 'user', 'Fix the login test', ?)").run(ago);
   const env = { AGENTBOOK_HERMES: "1", AGENTBOOK_HERMES_BIN: path.join(TEST, "fake-hermes.ts"), HERMES_HOME, FAKE_HERMES_DIR: FAKE, AGENTBOOK_HERMES_SYNC_MS: "200", AGENTBOOK_HERMES_GONE_MS: "4000" };
   const lines = (name: string): Json[] => (fs.existsSync(path.join(FAKE, name)) ? fs.readFileSync(path.join(FAKE, name), "utf8").split("\n").slice(0, -1).filter(Boolean).map((l) => JSON.parse(l)) : []);
-  const gateway = (stdio: "ignore" | "pipe" = "ignore") => spawn("python3", [path.join(TEST, "fake-hermes-gateway.py")], { env: { ...process.env, ...env, PYTHONDONTWRITEBYTECODE: "1" }, stdio: ["ignore", stdio, stdio] });
+  const gateway = (stdio: "ignore" | "pipe" = "ignore") => spawn("python3", [path.join(TEST, "fake-hermes-gateway.py")], { env: { ...process.env, ...env, AGENTBOOK_HERMES_SHORT_LIST_S: "1", PYTHONDONTWRITEBYTECODE: "1" }, stdio: ["ignore", stdio, stdio] });
   return { HERMES_HOME, FAKE, PLUGIN: path.join(HERMES_HOME, "plugins", "agentbook"), db, env, lines, gateway };
 }

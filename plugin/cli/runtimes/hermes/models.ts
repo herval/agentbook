@@ -40,6 +40,12 @@ function parted(id: string): { provider: string; model: string } {
   return m ? { provider: m[1], model: m[2] } : { provider: "", model: id };
 }
 
+// Whether two names are one provider's: an endpoint of your own goes by "custom:relay", "relay" or just "custom".
+const sameProvider = (a: string, b: string) => {
+  const [x, y] = [a, b].map((p) => p.replace(/^custom:/, ""));
+  return x === y || (a === "custom" && b.startsWith("custom:")) || (b === "custom" && a.startsWith("custom:"));
+};
+
 export function createModels({ log, changed }: { log(line: string): void; changed(): void }) {
   const file = path.join(agentDataHome(CLI_HOME), "hermes-models.json");
   let kept: Saved | null = null;
@@ -55,9 +61,20 @@ export function createModels({ log, changed }: { log(line: string): void; change
   // The list as Hermes has it now, the default's provider first. `starts`: what a new thread starts on, when it said.
   function note(rows: HermesModel[], starts?: { model: string; provider: string } | null) {
     const was = known();
-    const from = starts ?? was?.list.find((m) => m.id === was.default) ?? null;
-    const good = rows.filter((m) => NAME.test(m.model) && NAME.test(m.provider)).slice(0, MOST);
+    const named = (m: { model: string; provider: string }) => NAME.test(m.model) && NAME.test(m.provider);
+    let good = rows.filter(named).slice(0, MOST);
     if (!good.length) return;
+    const said = starts ?? was?.list.find((m) => m.id === was.default) ?? null;
+    const there = said && good.find((m) => m.model === said.model && sameProvider(m.provider, said.provider));
+    const from = there || said;
+    // Without the default, that provider's are the ones Hermes was built with, as it couldn't be reached: the ones from
+    // before are kept, and the default is always there to pick.
+    if (from && !there && named(from)) {
+      const its = (list: HermesModel[]) => list.filter((m) => m.provider === from.provider);
+      const before = its(was?.list || []).map(({ model, provider, by }) => ({ model, provider, by }));
+      const theirs = before.some((m) => m.model === from.model) ? before : [{ model: from.model, provider: from.provider, by: its(good)[0]?.by || "" }, ...its(good)];
+      good = [...theirs, ...good.filter((m) => m.provider !== from.provider)];
+    }
     const first = good.filter((m) => m.provider === from?.provider);
     const ids = new Set<string>();
     const list: Kept[] = [];

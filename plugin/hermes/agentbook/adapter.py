@@ -48,6 +48,8 @@ BACKOFF = (0.5, 1, 2, 5)
 LIMIT = 16 << 20
 AWAY = "agentbook isn't connected"
 LIST_EVERY = 600  # seconds between two looks at Hermes's models, which another sign-in or default changes
+SHORT_EVERY = float(os.environ.get("AGENTBOOK_HERMES_SHORT_LIST_S") or 30)  # and after one without the default (_list)
+SHORT_TRIES = 10
 
 _adapters = []
 
@@ -163,9 +165,15 @@ class AgentbookAdapter(BasePlatformAdapter):
         if self._listed is not None and time.monotonic() - self._listed < LIST_EVERY:
             return
         self._listed = time.monotonic()
-        found = await asyncio.to_thread(models)
-        if found:
-            self._out("models", **found)
+        # When Hermes can't reach a provider, it lists the models it was built with, less those an account has to have.
+        # The default missing says so: it's asked again soon, not in ten minutes.
+        for _ in range(SHORT_TRIES):
+            found = await asyncio.to_thread(models)
+            if found:
+                self._out("models", **found)
+            if found and (not found["model"] or any(m["model"] == found["model"] for m in found["list"])):
+                return
+            await asyncio.sleep(SHORT_EVERY)
 
     # ---- what agentbook says
 

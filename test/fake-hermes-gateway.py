@@ -139,7 +139,9 @@ DEFAULT = "gpt-6.3-astra"
 
 
 def build_models_payload(context, *, explicit_only, include_unconfigured, picker_hints, canonical_order, pricing, capabilities, refresh, probe_custom_providers, probe_current_custom_provider, max_models):
-    return {"providers": PROVIDERS, "model": DEFAULT, "provider": "openai-codex"}
+    # As Hermes does while it can't reach ChatGPT: the ones it was built with, without the default.
+    short = (FAKE / "models-short").exists()
+    return {"providers": [{**p, "models": ["gpt-5.6-luna"]} if short and p["slug"] == "openai-codex" else p for p in PROVIDERS], "model": DEFAULT, "provider": "openai-codex"}
 
 
 module("hermes_cli")
