@@ -1,9 +1,10 @@
 // A thread's work (its steps, pictures, changes), under its store's scope: what agentbook-cli sent its server of each
-// post's work (work_sent, plugin/cli/work.ts), and what the page keeps of a machine's posts' work (work_steps, work;
+// post's work (work_sent, plugin/cli/work.ts) and the tokens it counted, and what the page keeps of a machine's posts' work (work_steps, work;
 // server/work.ts). storage.use(WorkTables, scope).
 
 import { scoped, transaction } from "./sqlite.ts";
 import type { DatabaseSync } from "./sqlite.ts";
+import type { SpentKept } from "../tokens.ts";
 
 // What agentbook-cli sent its server of a post's work (plugin/cli/work.ts): its steps, its plan, its turn, its
 // pictures and its changes, each as it was sent, so only what changed goes next time.
@@ -14,6 +15,9 @@ export interface WorkSent {
   images: Record<string, number>;
   changes: Record<string, string>;
   changesAt?: string;
+  // The tokens it used, and when they were last sent (ms).
+  spent?: string;
+  spentAt?: number;
 }
 
 export class WorkTables {
@@ -55,6 +59,22 @@ export class WorkTables {
     else this.#q("delete from work_sent where scope = ? and post = ?").run(this.#scope, post);
   }
 
+  /* ---------- the tokens agentbook-cli counted (work, under its own scope) ---------- */
+
+  // The tokens a post used, as this machine last kept them, or null.
+  spent(post: string): SpentKept | null {
+    return (this.work(post, "spent")?.data as SpentKept | undefined) || null;
+  }
+  keepSpent(post: string, spent: SpentKept): void {
+    this.saveWork(post, "spent", spent);
+  }
+  // Since when this machine counts them: since it's first asked.
+  countingSince(now = new Date().toISOString()): string {
+    const had = this.work("", "counting")?.data as { since: string } | undefined;
+    if (!had) this.saveWork("", "counting", { since: now });
+    return had?.since || now;
+  }
+
   /* ---------- what the page keeps of a post's work (work_steps, work) ---------- */
 
   // A post's steps from `from` on, and its plan and turn: the steps it had past them, or past `total`, go. All or
@@ -70,7 +90,7 @@ export class WorkTables {
   steps(post: string): unknown[] {
     return (this.#q("select data from work_steps where scope = ? and post = ? order by i").all(this.#scope, post) as { data: string }[]).map((r) => JSON.parse(r.data));
   }
-  // The rest of a post's work, by key ("plan", "images:<step>", "picture:<url>", "changes:<scope>"): written over.
+  // The rest of a post's work, by key ("plan", "images:<step>", "picture:<url>", "changes:<scope>", "spent"): written over.
   saveWork(post: string, key: string, data: unknown, at = new Date().toISOString()): void {
     this.#q("insert into work (scope, post, key, data, at) values (?, ?, ?, ?, ?) on conflict (scope, post, key) do update set data = excluded.data, at = excluded.at").run(this.#scope, post, key, JSON.stringify(data), at);
   }

@@ -6,24 +6,37 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { check, start, until } from "./harness-chrome.ts";
 import type { Json } from "./harness-types.ts";
 
 const t = await start("stats-ui", 7995, 5);
 try {
   // Two threads that say how long they worked, as Claude Code's transcripts do.
-  const worked = async (name: string, title: string, model: string, ms: number) => {
+  const worked = async (name: string, title: string, model: string, ms: number, usage: object) => {
     const transcript = path.join(t.HOME, `${name}.jsonl`);
     fs.writeFileSync(transcript, "");
     await t.req("POST", "/api/hello", { body: { proc: `p-${name}`, label: name, agent: "Claude", session_id: `${name}-0001`, cwd: t.project, transcript } });
     await t.req("POST", `/api/procs/p-${name}/post`, { body: { title } });
-    fs.appendFileSync(transcript, [{ type: "assistant", message: { model, content: [{ type: "text", text: "On it." }] } }, { type: "system", subtype: "turn_duration", durationMs: ms }].map((e) => `${JSON.stringify(e)}\n`).join(""));
+    fs.appendFileSync(transcript, [{ type: "assistant", timestamp: new Date().toISOString(), message: { id: `msg-${name}`, model, content: [{ type: "text", text: "On it." }], usage } }, { type: "system", subtype: "turn_duration", durationMs: ms }].map((e) => `${JSON.stringify(e)}\n`).join(""));
     await t.req("POST", `/api/procs/p-${name}/messages`, { body: { from: "agent", text: "Done." } });
     return until(async () => ((await t.req("GET", `/api/sessions/${name}-0001`, { cookie: t.cookie })) as Json).stats?.worked_ms === ms);
   };
-  check(await worked("tern", "Book the venue", "claude-opus-5-6", 90 * 60e3), "a thread worked for an hour and a half");
-  check(await worked("wren", "Move the log sinks", "claude-fable-5-2", 30 * 60e3), "and another for half an hour");
+  check(await worked("tern", "Book the venue", "claude-opus-5-6", 90 * 60e3, { input_tokens: 1e6, output_tokens: 5e5 }), "a thread worked for an hour and a half");
+  check(await worked("wren", "Move the log sinks", "claude-fable-9-9", 30 * 60e3, { input_tokens: 45_000, output_tokens: 0 }), "and another for half an hour");
   await t.req("POST", "/api/sessions/tern-0001/messages", { cookie: t.cookie, body: { text: "And the caterer?" } });
+
+  // The server reads the threads every five minutes at most, so what they used has to be there before the first look.
+  const tokensIn = async () => {
+    const files = fs.readdirSync(t.HOME, { recursive: true }).map(String).filter((f) => /storage\.db$/.test(f));
+    return files.some((f) => {
+      const db = new DatabaseSync(path.join(t.HOME, f), { readOnly: true });
+      const n = (db.prepare("select count(*) as n from work where key = 'spent' and post != '' and scope like 'device:%'").get() as { n: number }).n;
+      db.close();
+      return n === 2;
+    });
+  };
+  check(await until(tokensIn), "the tokens both used reached the server");
 
   const said = (await t.req("GET", "/api/q/stats?range=7&tz=America/Sao_Paulo", { cookie: t.cookie })) as Json;
   check(said.status === 200 && said.now.worked === 120 * 60e3 && said.now.threads === 3 && said.now.said === 1, `the server's numbers (${JSON.stringify(said.now)})`);
@@ -37,10 +50,13 @@ try {
   const tile = (label: string) => tab.js(`[...document.querySelectorAll(".st-tiles > div")].find((d) => d.querySelector("dt").textContent === ${JSON.stringify(label)})?.querySelector("b").textContent`);
   check(!!(await until(async () => (await tile("Agent time")) === "2 h")), `agent time, in hours (${await tile("Agent time")})`);
   check((await tile("Threads started")) === "3" && (await tile("Messages sent")) === "1", "threads and messages");
+  check((await tile("Tokens")) === "1.55M" && (await tile("At API prices")) === "$14.00", `tokens, and what they come to (${await tile("Tokens")}, ${await tile("At API prices")})`);
+  check((await tab.js(`[...document.querySelectorAll(".st-tiles small")].map((x) => /^Since [A-Z]/.test(x.textContent)).join()`)) === "true,true", "since the day counting began");
+  check((await tab.js("[...document.querySelectorAll('#set-by-tokens li')].map((r) => r.querySelector('.st-name').textContent + ' ' + r.querySelector('.st-value').textContent).join('; ')")) === "Opus 5.6 1.5M · $14.00; Fable 9.9 45K · No price", "each model's, and one with no price says so");
   const on = () => tab.js(`document.querySelector('.st-panel .seg [aria-pressed="true"]')?.textContent`);
   check((await on()) === "30 days" && (await tab.js("document.querySelectorAll('.st-col').length")) === 30, "30 days to start with, a bar each");
   check((await tab.js("document.querySelectorAll('.st-cells > i').length")) === 168, "and a cell for each hour of a week");
-  check((await tab.js("[...document.querySelectorAll('#set-by-model .st-name')].map((x) => x.textContent).join()")) === "Opus 5.6,Fable 5.2", "models by their names, the most used first");
+  check((await tab.js("[...document.querySelectorAll('#set-by-model .st-name')].map((x) => x.textContent).join()")) === "Opus 5.6,Fable 9.9", "models by their names, the most used first");
   const row = (name: string) => tab.js(`[...document.querySelectorAll("#set-highlights li")].find((r) => r.textContent.includes(${JSON.stringify(name)}))?.textContent || ""`);
   check((await row("Longest thread")).includes("Book the venue") && (await tab.js(`!!document.querySelector('#set-highlights a[href*="tern-0001"]')`)), "the longest thread, which opens");
 
@@ -74,6 +90,9 @@ try {
   await phone.go("#/people/oscar/settings/stats");
   check(!!(await until(() => phone.js("!!document.querySelector('.st-cells')"))), "on a phone");
   check(await phone.js("[...document.querySelectorAll('.st-panel *')].every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })"), "nothing goes past its edge");
+  check(await phone.js("(() => { const r = [...document.querySelectorAll('.st-x em')].map((e) => e.getBoundingClientRect()).filter((r) => r.width); return r.length > 1 && r.every((x, i) => !i || x.left >= r[i - 1].right + 4); })()"), "the dates under the bars stand apart");
+  await phone.js(`[...document.querySelectorAll(".st-panel .seg button")].find((b) => b.textContent === "30 days").click()`);
+  check(!!(await until(async () => (await phone.js("document.querySelectorAll('.st-col').length")) === 30)) && (await phone.js("(() => { const r = [...document.querySelectorAll('.st-x em')].map((e) => e.getBoundingClientRect()).filter((r) => r.width); return r.length === 3 && r.every((x, i) => !i || x.left >= r[i - 1].right + 4); })()")), "30 days' dates too");
   await phone.shot("stats-phone");
 
   // Someone else, with no threads.

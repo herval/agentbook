@@ -151,6 +151,7 @@ function ask(method: string, params: object) {
 process.on("SIGUSR2", () => broadcast("account/rateLimits/updated", { rateLimits: { limitId: "codex", primary: null, secondary: null, credits: null, planType: null } }));
 
 const turns = new Map<string, { id: string; interrupt: () => void }>(); // thread id -> { id, interrupt }
+const totals = new Map<string, Record<string, number>>(); // thread id -> the tokens it used ("spend")
 async function runTurn(t: CodexThread, turnId: string, text: string, clientId: string | null) {
   const started = Date.now();
   const setStatus = (status: CodexThread["status"]) => {
@@ -201,6 +202,17 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
     const item = { type: "mcpToolCall", id: `m-${turnId}`, server: "linear", tool: "list_issues", arguments: { team: "web" }, status: "completed", result: { content: [{ type: "text", text: "3 issues" }] } };
     broadcast("item/started", { threadId: t.id, turnId, startedAtMs: Date.now(), item: { ...item, status: "inProgress" } });
     broadcast("item/completed", { threadId: t.id, turnId, completedAtMs: Date.now(), item });
+  }
+  // "spend 1200": a request that used so many more tokens, half of them from the cache and a tenth written, said as
+  // Codex does: the thread's running total, and the request's own.
+  const spend = Number(/\bspend (\d+)/.exec(text)?.[1]);
+  if (spend) {
+    const last = { inputTokens: spend * 0.9, cachedInputTokens: spend * 0.5, cacheWriteInputTokens: 0, outputTokens: spend * 0.1, reasoningOutputTokens: 0, totalTokens: spend };
+    // One it already had before agentbook followed it.
+    const had = totals.get(t.id) || { ...last, inputTokens: 5e6, cachedInputTokens: 4e6, outputTokens: 1e5, totalTokens: 5.1e6 };
+    const total = Object.fromEntries(Object.entries(last).map(([k, v]) => [k, had[k] + v])) as typeof last;
+    totals.set(t.id, total);
+    broadcast("thread/tokenUsage/updated", { threadId: t.id, turnId, tokenUsage: { total, last, modelContextWindow: 258400 } });
   }
   // "linger": a turn that takes a couple of seconds, then ends by itself.
   if (/linger/.test(text)) await sleep(2500);

@@ -11,6 +11,7 @@ import type { Op, OpOf } from "../../shared/ops.ts";
 import type { ChannelState, Mode, RuntimeId, RuntimeInfo } from "../../shared/runtimes.ts";
 import type { Digest, Live, Summary } from "./kit/steps.ts";
 import type { WebNow } from "../web-pages.ts";
+import type { SpentKept } from "../../shared/tokens.ts";
 import type { Worker } from "../workers.ts";
 
 export type { RuntimeId, RuntimeInfo, RuntimeCaps } from "../../shared/runtimes.ts";
@@ -94,6 +95,8 @@ export interface RuntimeContext {
   codexTools(): boolean;
   // From when its server keeps history (ms).
   historyFrom(): number;
+  // The tokens a post had used as they were last kept (work.ts), for a runtime whose agent only says a running total.
+  spent?(post: string): SpentKept | null;
   // Since when its sessions from before come in (ms, 0: all of them): as its person picked on the welcome card
   // (history.ts), with no window of its own then; else its own window of `days` (0: none), never before historyFrom.
   pastSince?(kind: string, days: number): number;

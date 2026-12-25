@@ -10,7 +10,7 @@ import type { StatPost, StatStore, StatThread } from "../stats.ts";
 import { fail, queryRoute, str } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
 import { allPosts, isOwner } from "../core/refs.ts";
-import { log, relay, state } from "../core/state.ts";
+import { log, relay, state, work } from "../core/state.ts";
 import { titleOf } from "./cli.ts";
 import { viewForReq } from "./views.ts";
 
@@ -35,7 +35,7 @@ async function read(req: Viewer): Promise<StatThread[]> {
     by.get(D).push(post);
   }
   const out: StatThread[] = [];
-  for (const [D, posts] of by) out.push(...(await gather(D.store.state as StatStore, posts)));
+  for (const [D, posts] of by) out.push(...(await gather(D.store.state as StatStore, posts, (post) => work.spent(D, post))));
   log("stats:", `${out.length} threads read in ${Math.round(performance.now() - began)} ms`);
   return out;
 }

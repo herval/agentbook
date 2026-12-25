@@ -1,7 +1,7 @@
 // A post's work, sent up as it happens: its steps and plan, the pictures its
-// agent saw, and what it changed, so the server shows a post whole while its machine is off.
+// agent saw, what it changed, and the tokens it used, so the server shows a post whole while its machine is off.
 //
-// Each goes up as an op in the store's log (post.steps, post.images, post.changes), so it's sent once, in order,
+// Each goes up as an op in the store's log (post.steps, post.images, post.changes, post.spent), so it's sent once, in order,
 // and resent after a dropped connection like any other. Only what changed since it was last sent goes: the steps
 // from the first one that differs, pictures not sent yet (their bytes as blobs, once each), and the scopes of
 // its changes whose content changed. What was sent is remembered in its store's storage (storage/work.ts), so a
@@ -15,6 +15,8 @@ import crypto from "node:crypto";
 import { WorkTables, type WorkSent } from "../shared/storage/work.ts";
 import type { Store } from "../shared/store.ts";
 import type { PlanItem, Session } from "../shared/types.ts";
+import { hourOf, mergeSpent } from "../shared/tokens.ts";
+import type { SpentKept } from "../shared/tokens.ts";
 import type { Step } from "./runtimes/kit/steps.ts";
 
 const hash = (v) => crypto.createHash("sha1").update(JSON.stringify(v ?? null)).digest("base64url").slice(0, 16);
@@ -23,6 +25,7 @@ const AT_ONCE = 2; // posts worked out at the same time
 const QUIET_MS = 800; // all of a post that keeps changing is looked at once it pauses, or every few seconds
 const STEP_MS = 200; // its latest steps, this long apart
 const TAIL = 40; // how many of its steps are its latest
+const SPENT_MS = 60e3; // the tokens of one at work, this long apart
 const STEPS_BYTES = 512 * 1024; // the steps one op holds, so a long thread's go behind a proxy that takes 1 MB (with its plan and one more step)
 
 // `stepsOf(s)`: { steps, plan, turn } for a post, or null. `imagesOf(s, step)`: [{ type, data (base64) }].
@@ -32,6 +35,7 @@ interface WorkSteps {
   steps: Step[];
   plan: PlanItem[] | null;
   turn: number;
+  spent?: SpentKept;
 }
 // A picture its agent saw: its type, and its bytes in base64.
 interface Picture {
@@ -77,6 +81,23 @@ export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, histo
   const tables = store.storage.use(WorkTables, store.scope);
   // What was sent is kept as this module wrote it (keepSent), read back here.
   const sentOf = (post: string): WorkSent => tables.sent(post) || { steps: [], plan: null, turn: null, images: {}, changes: {} };
+
+  // The tokens of a post: what its agent's records say, with what was kept before (a restart reads only the newest part
+  // of a long transcript), from the hour this machine began to count. All of them go each time, at the end of a turn,
+  // and once a minute while one runs.
+  const from = hourOf(tables.countingSince());
+  function sendSpent(post: string, now: SpentKept | undefined, sent: WorkSent): void {
+    const kept = tables.spent(post);
+    if (!now && !kept) return;
+    const counted = Object.fromEntries(Object.entries(now?.hours || {}).filter(([hour]) => hour >= from));
+    const next: SpentKept = { hours: mergeSpent(kept?.hours || {}, counted), ...(now?.totals || kept?.totals ? { totals: now?.totals || kept?.totals } : {}) };
+    if (hash(next) !== hash(kept)) tables.keepSpent(post, next);
+    const h = hash(next.hours);
+    if (!Object.keys(next.hours).length || sent.spent === h) return;
+    commit({ t: "post.spent", post, hours: next.hours });
+    sent.spent = h;
+    sent.spentAt = Date.now();
+  }
 
   const due = new Map<string, Due>(); // post -> { at, changes }: posts to look at
   let running = 0;
@@ -194,6 +215,7 @@ export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, histo
         sent.images[step.id] = pics.length;
       }
     }
+    if (changes || Date.now() - (sent.spentAt || 0) > SPENT_MS) sendSpent(post, d?.spent, sent);
     if (changes || !sent.changesAt) {
       const c = await changesOf(s).catch(() => null);
       if (c) {
@@ -240,8 +262,8 @@ export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, histo
     if (quick.has(post)) quick.get(post).sent = null;
     tables.forgetSent(post);
   };
-  return { touch, backfill, reset, forget };
+  return { touch, backfill, reset, forget, spent: (post: string) => tables.spent(post) };
 }
 
 // The kinds of op that carry a post's work: what the CLI no longer needs once its server has them.
-export const WORK_OPS = ["post.steps", "post.images", "post.changes", "post.picture"];
+export const WORK_OPS = ["post.steps", "post.images", "post.changes", "post.picture", "post.spent"];

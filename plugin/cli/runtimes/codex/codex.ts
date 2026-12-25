@@ -53,6 +53,8 @@ import { onPath, startFolder } from "../kit/spawn.ts";
 import { blank as blankDigest, KEEP, liveOf, short, summaryOf } from "../kit/steps.ts";
 import { noteWeb, webAsked } from "../../web-pages.ts";
 import { countMcp, mcpKey, mcpSorted } from "../../../shared/mcps.ts";
+import { addTokens, chargedAs, codexTokens, hourOf, sum, usedSince } from "../../../shared/tokens.ts";
+import type { CodexUsage } from "../../../shared/tokens.ts";
 import type { Digest, Step } from "../kit/steps.ts";
 import type { CodexFileChange } from "../../../shared/diff.ts";
 import { codexRoutines } from "./automations.ts";
@@ -229,6 +231,7 @@ export function createCodex(): Runtime {
   const say = (id: string, text: string) => void ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text });
 
   const spawnedBy = new Map<string, string>(); // a spawned agent's thread id -> the thread that spawned it
+  const agentModels = new Map<string, string>(); // a spawned agent's thread id -> its model, where Codex says it
   // The post a thread's calls to agentbook's tools write to: its own, or, for an agent a thread spawned (no post of
   // its own), the post of the thread that spawned it, as a Claude subagent's write to its session's. A call means
   // it's running, so a post agentbook took for over (a codex CLI thread that went quiet) is back.
@@ -311,8 +314,27 @@ export function createCodex(): Runtime {
     changed(id);
     return { title: w.title, now: true };
   }
+  // The tokens a thread used, by the hour and the model (shared/tokens.ts): Codex says a running total, of the thread
+  // and of each agent it spawned (`of`), so what's new since the last one it said counts. They go on from what was
+  // kept before agentbook-cli restarted.
+  function noteTokens(id: string, of: string, u: { total?: CodexUsage; last?: CodexUsage } | null | undefined, busy: boolean): void {
+    if (!u?.total || !u.last) return;
+    const { digest: d, settings } = thread(id);
+    if (!d.spent) {
+      const kept = structuredClone(ctx.spent?.(id));
+      d.spent = kept?.hours || {};
+      d.totals = kept?.totals || {};
+    }
+    const [total, last] = [codexTokens(u.total), codexTokens(u.last)];
+    const used = usedSince(d.totals[of], total, last, busy);
+    d.totals[of] = total;
+    const model = (of !== id && agentModels.get(of)) || d.model;
+    if (used && model) addTokens(d.spent, hourOf(Date.now()), chargedAs(model, sum(last) - last[1], !!settings?.fast), used);
+  }
   // A spawned agent's own events, when Codex sends them: the step it's on.
   function agentEvent(id: string, child: string, method: string, p) {
+    if (method === "thread/tokenUsage/updated") return noteTokens(id, child, p.tokenUsage, true);
+    if (method === "thread/settings/updated" && p.threadSettings?.model) return void agentModels.set(child, p.threadSettings.model);
     const w = thread(id).workers?.get(child);
     const title = method === "item/started" && w && stepOf(p.item, thread(id).cwd);
     if (!title) return;
@@ -552,6 +574,7 @@ export function createCodex(): Runtime {
       // An agent a thread spawned: its worker, by the name it was given.
       const spawn = p.thread?.source?.subAgent?.thread_spawn;
       if (spawn?.parent_thread_id && post(spawn.parent_thread_id)) {
+        if (p.thread.model) agentModels.set(p.thread.id, p.thread.model);
         worker(spawn.parent_thread_id, p.thread.id, { title: spawn.agent_nickname || spawn.agent_role, at: iso(p.thread.createdAt) || new Date().toISOString() });
         changed(spawn.parent_thread_id);
       }
@@ -604,7 +627,7 @@ export function createCodex(): Runtime {
         return changed(id);
       case "thread/tokenUsage/updated":
         d.context = Number(p.tokenUsage?.last?.inputTokens) || d.context;
-        return;
+        return noteTokens(id, id, p.tokenUsage, !!th.turn || !!post(id).busy);
       case "thread/settings/updated":
         if (p.threadSettings) th.settings = settingsOf({ ...p.threadSettings, sandbox: p.threadSettings.sandboxPolicy, reasoningEffort: p.threadSettings.effort });
         if (!p.threadSettings?.model || p.threadSettings.model === d.model) return;
@@ -919,7 +942,9 @@ export function createCodex(): Runtime {
       th.read = Date.now();
       const r = await call<CodexThreadReply>("thread/read", { threadId: id, includeTurns: true }).catch(() => null);
       if (r?.thread) {
-        const d = (th.digest = Object.assign(blank(), { model: th.digest.model, ai_title: th.digest.ai_title }));
+        // What it used isn't in its turns: that goes on.
+        const { model, ai_title, spent, totals } = th.digest;
+        const d = (th.digest = Object.assign(blank(), { model, ai_title, spent, totals }));
         th.cwd = cwdOf(r.thread) || th.cwd || s?.cwd || "";
         for (const turn of ownTurns(r.thread.turns, s?.side_at)) {
           for (const item of turn.items || []) {

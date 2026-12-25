@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { clockIn, gather, middle, most, statsOf, turnsOf } from "../server/stats.ts";
 import type { StatPost, StatStore } from "../server/stats.ts";
+import type { Spent } from "../plugin/shared/tokens.ts";
 import type { Message, Question, Session } from "../plugin/shared/types.ts";
 
 const pass = (what: string) => console.log(`PASS  ${what}`);
@@ -79,15 +80,20 @@ const old: Message[] = [
 ];
 const rows = old.map((item, i) => ({ ord: i + 1, item }));
 let rests = 0;
-const threads = await gather(store, posts, async () => void rests++);
+// By the hour in UTC: 02:00 on the 25th is still the 24th there.
+const spent: Record<string, Spent> = {
+  a: { "2026-12-25T02": { "claude-opus-5-6": [1e6, 0, 0, 0, 0] }, "2026-12-25T13": { "claude-opus-5-6": [0, 1e6, 0, 0, 0], "claude-opus-5-6+fast": [1e6, 0, 0, 0, 0] } },
+  b: { "2026-12-24T13": { "gpt-9-nova": [500, 0, 0, 0, 0] } },
+};
+const threads = await gather(store, posts, (post) => spent[post] || null, async () => void rests++);
 assert.ok(rests >= 2, "it rests between chunks");
 assert.equal(threads.find((t) => t.id === "d")?.said.length, 601);
 pass("a long history is read a chunk at a time, the server answering others in between");
 
 const week = statsOf(threads, "7", TZ, NOW);
-assert.deepEqual(week.now, { worked: 3 * H, threads: 3, said: 3, merged: 1, lines: 140, answered: 3 });
+assert.deepEqual(week.now, { worked: 3 * H, threads: 3, said: 3, merged: 1, lines: 140, answered: 3, tokens: 3_000_500, cost: 4 + 20 + 8 });
 pass("the last 7 days: only messages you wrote, a pull request two threads share once, lines of each turn");
-assert.deepEqual(week.before, { worked: 3 * H, threads: 1, said: 601, merged: 0, lines: 7, answered: 1 });
+assert.deepEqual(week.before, { worked: 3 * H, threads: 1, said: 601, merged: 0, lines: 7, answered: 1, tokens: 0, cost: 0 });
 assert.equal(statsOf(threads, "all", TZ, NOW).before, null);
 pass("and the 7 before them, which all time has none of");
 
@@ -107,10 +113,18 @@ assert.deepEqual(week.answers, { median: 3 * MIN, allowed: 1, permissions: 2 });
 assert.deepEqual(week.records, { day: { day: "2026-12-25", worked: 1.5 * H }, thread: { id: "a", title: "Thread a", worked: 2 * H }, together: null, streak: { days: 2, from: "2026-12-22", to: "2026-12-23" } });
 pass("agents with time only, two workspaces of one name as one, the answers and the highlights");
 
+assert.deepEqual(week.spend, { since: "2026-12-24", models: [{ name: "claude-opus-5-6", tokens: 3e6, cost: 32 }, { name: "gpt-9-nova", tokens: 500, cost: null }] });
+const later = (days: number) => statsOf(threads, "7", TZ, NOW + days * 24 * H);
+assert.deepEqual([later(1).now.tokens, later(6).now.cost, later(7).now.tokens, later(7).before?.tokens, later(12).before?.tokens, later(13).before?.tokens, later(13).before?.cost], [3_000_500, 28, 0, 0, 0, 2e6, 28], "11 at night there isn't the next day");
+assert.deepEqual([later(5).spend.since, later(6).spend.since, statsOf(threads, "all", TZ, NOW + 90 * 24 * H).spend.since], ["2026-12-24", null, "2026-12-24"]);
+pass("tokens by model and what they cost, on the person's days, a model with no price saying so, and since when they're counted");
+
 const many = await gather({ messages: [], questions: [] }, Array.from({ length: 8 }, (_, i) => thread(`t${i}`, there(25, 9), (8 - i) * H, {}, { agent: { id: `a${i}`, name: `Agent ${i}` } })));
 const listed = statsOf(many, "7", TZ, NOW).agents;
 assert.deepEqual(listed.map((x) => [x.name, x.worked / H, x.rest]), [["Agent 0", 8, undefined], ["Agent 1", 7, undefined], ["Agent 2", 6, undefined], ["Agent 3", 5, undefined], ["Agent 4", 4, undefined], ["", 6, 3]]);
 assert.equal(statsOf(many.slice(0, 6), "7", TZ, NOW).agents.length, 6);
+const eight = await gather({ messages: [], questions: [] }, [thread("s", there(25, 9), H)], () => ({ "2026-12-25T13": Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i === 7 ? "claude-opus-5-6" : `gpt-9-${i}`, [i === 7 ? 1 : 100 - i, 0, 0, 0, 0]])) }));
+assert.deepEqual(statsOf(eight, "7", TZ, NOW).spend.models.at(-1), { name: "", tokens: 95 + 94 + 1, cost: 4e-6, rest: 3 });
 pass("past five the rest are one row, unless that's one agent");
 
 // All time: a thread from March with no time doesn't stretch the bars back to March.

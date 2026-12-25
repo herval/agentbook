@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { COMMITS, diffTexts, filesChanged, noteEdit, shaIn, sizeOf } from "./changes.ts";
 import { notePrs } from "../shared/prs.ts";
+import { addTokens, chargedAs, claudeTokens, hourOf, sum } from "../shared/tokens.ts";
 import { going, KEPT_MS, settle, stateOf, type Worker } from "./workers.ts";
 import { commandKey, type Spawn } from "./detached.ts";
 import type { Loop } from "../shared/types.ts";
@@ -276,9 +277,9 @@ const isInterrupt = (e) => {
 // `commits`: the commands that committed, and when. `shots`: where the results that hold images are, by step.
 // `pictures`: those images' paths on this machine, where a result says. `subs`: the subagents followed for their
 // edits and images. `workers`: those subagents as workers (noteWorker). `ran`: the slash commands it ran, and what
-// each printed (noteRan).
+// each printed (noteRan). `spent`: the tokens it used (noteTokens).
 function blank(file) {
-  return { file, offset: 0, partial: Buffer.alloc(0), cut: false, n: 0, turn: 0, turns: [], steps: [], plan: null, model: null, ai_title: null, prs: {}, worked: 0, tools: 0, errors: 0, context: 0, skills: null, skill_uses: {}, mcp: null, mcp_uses: {}, edits: [], commits: [], shots: new Map(), pictures: new Set(), subs: null, workers: null, ran: [], mcpCalls: [], changed: true };
+  return { file, spent: {}, counted: null, offset: 0, partial: Buffer.alloc(0), cut: false, n: 0, turn: 0, turns: [], steps: [], plan: null, model: null, ai_title: null, prs: {}, worked: 0, tools: 0, errors: 0, context: 0, skills: null, skill_uses: {}, mcp: null, mcp_uses: {}, edits: [], commits: [], shots: new Map(), pictures: new Set(), subs: null, workers: null, ran: [], mcpCalls: [], changed: true };
 }
 
 // A slash command it ran, and what it printed. Claude Code keeps one that runs here
@@ -749,6 +750,7 @@ function take(d, e, cwd, span) {
   if (e.message.model && !e.message.model.startsWith("<")) d.model = e.message.model;
   const u = e.message.usage;
   if (u) d.context = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+  noteTokens(d, d, e, at);
   // What Claude Code writes for Claude when a session wakes after a command that printed (`<synthetic>`), not Claude's.
   const filler = e.message.model === "<synthetic>" && !e.isApiErrorMessage;
   for (const b of content) {
@@ -788,6 +790,22 @@ function take(d, e, cwd, span) {
   }
 }
 
+// The tokens a message of Claude's used, by the hour and the model (tokens.ts), in its thread's digest. `from`: the
+// transcript it's in, the thread's or a subagent's. Claude Code writes a message a block at a time, each line with
+// what all of it used so far, one after another: the last of them counts. A session forked from another begins with
+// copies of that one's messages, which name the session they were asked in: they count there.
+function noteTokens(d, from, e, at) {
+  const { id, model, usage } = e.message;
+  if (!usage || !model || model.startsWith("<")) return;
+  if (e.requestSessionId && e.sessionId && e.requestSessionId !== e.sessionId) return;
+  const had = id && from.counted?.id === id ? from.counted : null;
+  if (had) addTokens(d.spent, had.hour, had.as, had.n.map((x) => -x));
+  const n = claudeTokens(usage);
+  const now = { id, hour: had?.hour || hourOf(at), as: chargedAs(model, sum(n) - n[1], usage.speed === "fast"), n };
+  addTokens(d.spent, now.hour, now.as, n);
+  from.counted = now;
+}
+
 // A worker's own steps, as a thread's are: its latest WORKER_STEPS, and `n`, how many tools it started. Its thread's
 // page reads them when you open it (read.worker).
 const WORKER_STEPS = 40;
@@ -804,6 +822,7 @@ function takeSub(d, sub, e, cwd, span) {
   const content = Array.isArray(e.message?.content) ? e.message.content : [];
   const w = d.workers?.get(sub.step);
   if (e.type === "assistant") {
+    if (e.message) noteTokens(d, sub, e, at);
     for (const b of content) {
       if (w && b.type === "text" && b.text?.trim()) workerStep(w, { id: `${w.id}:say:${at}`, at, kind: "say", text: said(b.text, 1000) });
       if (b.type !== "tool_use") continue;

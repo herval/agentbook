@@ -8,6 +8,7 @@ import { answerIn, countMcp } from "../../../shared/mcps.ts";
 import { askedTitle, describeTool, liveStep, said, seenTitle, seenTool, stepLink } from "../../transcript.ts";
 import { liveWeb, noteWeb, usesBrowser, webAsked, webNow, type WebSeen } from "../../web-pages.ts";
 import type { PlanItem, PostPr, Session } from "../../../shared/types.ts";
+import type { SpentKept } from "../../../shared/tokens.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 import type { KeptEdit as Edit, NewEdit } from "../../../shared/diff.ts";
 
@@ -84,6 +85,9 @@ export interface Digest {
   // show no step (quietTool).
   mcp_uses?: Record<string, number>;
   quiet?: Set<string>;
+  // The tokens it used, for a runtime whose agent says (shared/tokens.ts).
+  spent?: SpentKept["hours"];
+  totals?: SpentKept["totals"];
   // Its whole history, not only its latest (skillUses).
   whole?: boolean;
   // The browser it used last (web-pages.ts), and what its tools still running there were asked.

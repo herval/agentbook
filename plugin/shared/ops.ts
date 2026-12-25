@@ -22,6 +22,7 @@ import type { TalkOp } from "./talks.ts";
 import type { MarkOp } from "./marks.ts";
 import type { TaskShipOp } from "./task-ship.ts";
 import type { FeedPostOp } from "./feed-posts.ts";
+import type { Spent } from "./tokens.ts";
 
 /* ---------- threads (the code's sessions, or posts) ---------- */
 
@@ -305,13 +306,14 @@ export interface PictureKept {
   status?: number;
   error?: string | null;
 }
-// A thread's steps, pictures and changes (plugin/cli/work.ts): a machine's store logs them only to send them up, and
+// A thread's steps, pictures, changes and tokens (plugin/cli/work.ts): a machine's store logs them only to send them up, and
 // applies none of them; its server keeps them (server/work.ts).
 export type WorkOp =
   | { t: "post.steps"; post: string; from?: number; total?: number; steps?: unknown[]; plan?: unknown; turn?: number }
   | { t: "post.images"; post: string; step: string; images?: StepImage[] }
   | ({ t: "post.picture"; post: string; url: string } & PictureKept)
-  | { t: "post.changes"; post: string; scope: string; data?: unknown };
+  | { t: "post.changes"; post: string; scope: string; data?: unknown }
+  | { t: "post.spent"; post: string; hours: Spent };
 
 /* ---------- a machine's gate ---------- */
 

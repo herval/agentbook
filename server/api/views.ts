@@ -774,6 +774,8 @@ export function liveHeard(D: Device, op, info) {
     return;
   }
   if (!op?.post) return live.mark({ device: D.id });
+  // Only Settings › Stats shows a thread's tokens, and reads them when opened.
+  if (op.t === "post.spent") return;
   const thread = relay.idOf(D, op.post);
   hostHears(thread);
   if (op.t === "post.steps") live.mark({ thread, steps: op });

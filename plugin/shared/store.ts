@@ -529,6 +529,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "post.images":
       case "post.picture":
       case "post.changes":
+      case "post.spent":
       case "machine.audit":
         break;
       default:

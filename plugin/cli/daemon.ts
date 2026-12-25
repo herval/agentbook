@@ -508,6 +508,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         // Whether its person agreed to that, for Codex, at login (a machine from before that question: yes).
         codexTools: () => gate.settings().codex_tools !== false,
         historyFrom,
+        spent: (post) => work.spent(post),
         pastSince,
         pastOut,
         // The same server, here, for an agent that can't reach /api/mcp (OpenClaw's, on its gateway's machine, whose
@@ -4012,7 +4013,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     historyFrom,
     stepsOf: async (s) => {
       const d = await rtOf(s)?.read(s.id).catch(() => null);
-      return d ? { steps: d.steps || [], plan: d.plan ?? null, turn: d.turn ?? 0 } : null;
+      return d ? { steps: d.steps || [], plan: d.plan ?? null, turn: d.turn ?? 0, ...(d.spent ? { spent: { hours: d.spent, ...(d.totals ? { totals: d.totals } : {}) } } : {}) } : null;
     },
     imagesOf: async (s, step) => {
       const rt = rtOf(s);

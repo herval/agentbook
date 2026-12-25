@@ -1036,6 +1036,8 @@ export interface StatsTotals {
   merged: number;
   lines: number;
   answered: number;
+  tokens: number;
+  cost: number;
 }
 // An agent, a model or a workspace, and how long agents worked as, on or in it. `id`: an agent's, for its picture; none
 // on the row that adds up the rest.
@@ -1059,6 +1061,10 @@ export interface StatsQ {
   workspaces: StatsShare[];
   // How long a question of theirs waited for you (the middle one), and the permissions you allowed of those you answered.
   answers: { median: number | null; allowed: number; permissions: number };
+  // The tokens each model used, and what they come to in dollars at its maker's API prices (prices.ts; null: it has
+  // none there, and `now.cost` leaves it out). `since`: the day counting began, when that's one of these. (`before` has
+  // 0 of both while the days before weren't all counted.)
+  spend: { since: string | null; models: { name: string; tokens: number; cost: number | null; rest?: number }[] };
   records: {
     day: { day: string; worked: number } | null;
     thread: { id: string; title: string; worked: number } | null;

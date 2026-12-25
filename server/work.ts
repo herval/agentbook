@@ -1,6 +1,6 @@
-// A post's work, kept on the server as its machine sends it (post.steps, post.images, post.changes): its steps
-// and plan, the pictures its agent saw (their bytes are blobs), and what it changed, by scope ("all", a turn, a
-// step: "s:<id>"). So a post's page is whole while its machine is off. Kept under the machine's store's scope (its
+// A post's work, kept on the server as its machine sends it (post.steps, post.images, post.changes, post.spent): its steps
+// and plan, the pictures its agent saw (their bytes are blobs), what it changed, by scope ("all", a turn, a
+// step: "s:<id>"), and the tokens it used. So a post's page is whole while its machine is off. Kept under the machine's store's scope (its
 // rows in storage.db, next to the rest of what the server keeps of it), and read on demand rather than held in memory. And the pictures
 // on its machine its agent names by their paths (post.picture), as its machine read them, or why it couldn't:
 // `onPicture(D, op)` hears of each.
@@ -8,6 +8,7 @@
 import { WorkTables } from "../plugin/shared/storage/work.ts";
 import type { ChangedFile } from "../plugin/shared/diff.ts";
 import type { Iso } from "../plugin/shared/types.ts";
+import type { Spent } from "../plugin/shared/tokens.ts";
 import type { PictureKept, StepImage, WorkOp } from "../plugin/shared/ops.ts";
 import type { Device } from "./relay.ts";
 
@@ -70,6 +71,8 @@ export function createWork({ onPicture = () => {} }: { onPicture?: (D: Device, o
       t.saveWork(op.post, `picture:${op.url}`, kept, at);
     } else if (op.t === "post.changes") {
       t.saveWork(op.post, `changes:${op.scope}`, op.data ?? null, at);
+    } else if (op.t === "post.spent") {
+      t.saveWork(op.post, "spent", op.hours || {}, at);
     }
     if (op.t === "post.picture") onPicture(D, op);
   }
@@ -92,9 +95,11 @@ export function createWork({ onPicture = () => {} }: { onPicture?: (D: Device, o
   function changes(D: Device, post: string, scope: string): ChangesMeta | ScopeChanges | null {
     return (get(D, post, `changes:${scope}`)?.data as ChangesMeta | ScopeChanges | undefined) ?? null;
   }
+  // The tokens it used, by the hour and the model, or null when its machine hasn't said.
+  const spent = (D: Device, post: string): Spent | null => (get(D, post, "spent")?.data as Spent | undefined) || null;
   // When its steps, plan or changes last came, or null.
   const version = (D: Device, post: string): number => changed.get(`${D.id}\n${post}`) || 0;
   // Every blob a machine's work names (to keep when cleaning up).
   const blobsOf = (D: Device): string[] => [...(tables(D).workWith("images:") as StepImage[][]).flatMap((list) => list.map((x) => x.sha)), ...(tables(D).workWith("picture:") as PictureKept[]).map((p) => p.sha).filter(Boolean)];
-  return { apply, steps, image, picture, changes, version, blobsOf };
+  return { apply, steps, image, picture, changes, spent, version, blobsOf };
 }

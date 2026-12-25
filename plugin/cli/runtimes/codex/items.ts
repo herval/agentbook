@@ -49,6 +49,7 @@ export interface CodexThreadReply {
   reasoningEffort?: string;
   approvalPolicy?: string | Record<string, unknown>;
   sandbox?: { type?: string; writableRoots?: string[] };
+  serviceTier?: string | null;
 }
 // A list Codex answers (thread/list, skills/list, model/list, ...).
 export interface CodexList<T> {
@@ -121,8 +122,10 @@ export interface CodexSettings {
   sandbox: string | null;
   // The folders it may write besides its own (a group's), kept when its mode is switched.
   roots?: string[];
+  // Whether its requests go in fast mode, which costs more.
+  fast?: boolean;
 }
-export const settingsOf = (r: Omit<CodexThreadReply, "thread"> | null): CodexSettings | null => (r ? { model: r.model || null, effort: r.reasoningEffort || null, approvals: r.approvalPolicy || null, sandbox: r.sandbox?.type || null, roots: r.sandbox?.writableRoots || [] } : null);
+export const settingsOf = (r: Omit<CodexThreadReply, "thread"> | null): CodexSettings | null => (r ? { model: r.model || null, effort: r.reasoningEffort || null, approvals: r.approvalPolicy || null, sandbox: r.sandbox?.type || null, roots: r.sandbox?.writableRoots || [], fast: /^(fast|priority)$/.test(r.serviceTier || "") } : null);
 
 // Codex's times are whole seconds.
 export const iso = (sec) => (sec ? new Date(sec * 1000).toISOString() : null);

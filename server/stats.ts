@@ -1,5 +1,6 @@
-// Settings › Stats: what a person's agents and they did, from what the server keeps of their threads anyway: nothing is
-// counted as it happens, so it goes back as far as the threads do, history brought in from Claude Code and Codex too.
+// Settings › Stats: what a person's agents and they did, from what the server keeps of their threads anyway: nothing but
+// tokens is counted as it happens, so it goes back as far as the threads do, history brought in from Claude Code and
+// Codex too.
 // `gather` reads the threads once (api/stats.ts keeps that a few minutes) and `statsOf` works out one range of it, with
 // days and hours in the person's time zone.
 //
@@ -8,10 +9,14 @@
 //   that proportion. A turn left open while its agent slept looks long: none counts for more than its thread worked.
 //   OpenClaw's and Hermes's agents don't say how long they work: their threads count, with no time.
 // - Lines are those each turn's changes add, by the line agentbook puts on the thread for one ("Changed 3 files").
+// - Tokens are Claude Code's and Codex's, by the hour, since each machine began to count them (plugin/shared/tokens.ts).
 // - A message is one you wrote on agentbook or in a terminal. One in a Discord or Telegram channel may be anyone's.
 
 import type { StatsQ, StatsRange, StatsShare, StatsTotals } from "../plugin/shared/api.ts";
 import type { Message, Question, Session } from "../plugin/shared/types.ts";
+import { plainModel, priceOf } from "../plugin/shared/prices.ts";
+import { hourAt, sum } from "../plugin/shared/tokens.ts";
+import type { Spent } from "../plugin/shared/tokens.ts";
 
 const DAY = 86400e3;
 const HOUR = 3600e3;
@@ -34,6 +39,8 @@ export interface StatThread {
   turns: Span[];
   merged: { url: string; at: number }[];
   answers: { at: number; ms: number; permission: boolean; allowed: boolean }[];
+  // What it used in an hour of a model: its cost in dollars, or null when the model has no price.
+  spent: { at: number; model: string; tokens: number; cost: number | null }[];
 }
 // A machine's store, as far as this reads it: what's in memory, and what's only in the database.
 export interface StatStore {
@@ -66,8 +73,12 @@ export function turnsOf(started: number, said: Pick<Heard, "at" | "human">[]): S
   return out;
 }
 
-// The threads of one machine. `rest` lets the server answer others between chunks of a long history.
-export async function gather(store: StatStore, posts: StatPost[], rest = () => new Promise<void>((r) => setImmediate(r))): Promise<StatThread[]> {
+const spentIn = (spent: Spent | null): StatThread["spent"] =>
+  Object.entries(spent || {}).flatMap(([hour, models]) => Object.entries(models).map(([as, n]) => ({ at: hourAt(hour), model: plainModel(as), tokens: sum(n), cost: priceOf(as, n) })));
+
+// The threads of one machine. `spentOf`: the tokens one used. `rest` lets the server answer others between chunks of a
+// long history.
+export async function gather(store: StatStore, posts: StatPost[], spentOf: (post: string) => Spent | null = () => null, rest = () => new Promise<void>((r) => setImmediate(r))): Promise<StatThread[]> {
   const ids = new Set(posts.map((p) => p.s.id));
   const said = new Map<string, Heard[]>();
   const add = (to: Map<string, Heard[]>, m: Message) => {
@@ -105,7 +116,9 @@ export async function gather(store: StatStore, posts: StatPost[], rest = () => n
       turns: turnsOf(ms(s.started), list),
       merged: merged.map((x) => ({ url: x.url.toLowerCase(), at: ms(x.gh.closed) })),
       answers: answers.get(s.id) || [],
+      spent: spentIn(spentOf(s.id)),
     });
+    if (out.length % CHUNK === 0) await rest();
   }
   return out;
 }
@@ -176,6 +189,14 @@ function shares(by: Map<string, StatsShare>): StatsShare[] {
   const rest = all.slice(ROWS);
   return [...all.slice(0, ROWS), { name: "", worked: rest.reduce((n, x) => n + x.worked, 0), rest: rest.length }];
 }
+type SpendRow = StatsQ["spend"]["models"][number];
+function spendRows(by: Map<string, SpendRow>): SpendRow[] {
+  const all = [...by.values()].sort((a, b) => b.tokens - a.tokens);
+  if (all.length <= ROWS + 1) return all;
+  const rest = all.slice(ROWS);
+  const priced = rest.filter((x) => x.cost !== null);
+  return [...all.slice(0, ROWS), { name: "", tokens: rest.reduce((n, x) => n + x.tokens, 0), cost: priced.length ? priced.reduce((n, x) => n + x.cost, 0) : null, rest: rest.length }];
+}
 
 export function statsOf(threads: StatThread[], range: StatsRange, tz: string, now = Date.now()): StatsQ {
   const local = clockIn(tz);
@@ -196,7 +217,7 @@ export function statsOf(threads: StatThread[], range: StatsRange, tz: string, no
   const totals = (from: number, to: number): StatsTotals => {
     const within = (d: number) => d >= from && d <= to;
     const at = (t: number) => within(dayOf(local(t)));
-    const out: StatsTotals = { worked: 0, threads: 0, said: 0, merged: 0, lines: 0, answered: 0 };
+    const out: StatsTotals = { worked: 0, threads: 0, said: 0, merged: 0, lines: 0, answered: 0, tokens: 0, cost: 0 };
     const urls = new Set<string>();
     for (const { t, start, days } of placed) {
       const part = [...days].reduce((n, [d, w]) => n + (within(d) ? w : 0), 0);
@@ -206,9 +227,16 @@ export function statsOf(threads: StatThread[], range: StatsRange, tz: string, no
       out.said += t.said.filter(at).length;
       out.answered += t.answers.filter((a) => at(a.at)).length;
       for (const m of t.merged) if (at(m.at)) urls.add(m.url);
+      for (const x of t.spent) {
+        if (!at(x.at)) continue;
+        out.tokens += x.tokens;
+        out.cost += x.cost || 0;
+      }
     }
     return { ...out, worked: Math.round(out.worked), merged: urls.size };
   };
+
+  const before = totals(start - length, start - 1);
 
   const agents = new Map<string, StatsShare>();
   const models = new Map<string, StatsShare>();
@@ -222,6 +250,8 @@ export function statsOf(threads: StatThread[], range: StatsRange, tz: string, no
   const perDay = new Map<number, number>();
   const clock = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
   const wrote = new Set<number>();
+  const spend = new Map<string, SpendRow>();
+  let counted = Infinity;
   const waits: number[] = [];
   const spans: Span[] = [];
   let permissions = 0;
@@ -249,6 +279,15 @@ export function statsOf(threads: StatThread[], range: StatsRange, tz: string, no
       wrote.add(d);
       clock[(d + 3) % 7][Math.floor((l - d * DAY) / HOUR)]++;
     }
+    for (const x of t.spent) {
+      const d = dayOf(local(x.at));
+      counted = Math.min(counted, d);
+      if (d < start) continue;
+      const row = spend.get(x.model) || { name: x.model, tokens: 0, cost: x.cost === null ? null : 0 };
+      row.tokens += x.tokens;
+      if (row.cost !== null) row.cost += x.cost;
+      spend.set(x.model, row);
+    }
     for (const a of t.answers) {
       if (dayOf(local(a.at)) < start) continue;
       waits.push(a.ms);
@@ -273,7 +312,7 @@ export function statsOf(threads: StatThread[], range: StatsRange, tz: string, no
   return {
     range,
     now: totals(start, today),
-    before: range === "all" ? null : totals(start - length, start - 1),
+    before: range === "all" ? null : { ...before, ...(counted >= start - length ? { tokens: 0, cost: 0 } : {}) },
     by,
     bars,
     clock,
@@ -281,6 +320,7 @@ export function statsOf(threads: StatThread[], range: StatsRange, tz: string, no
     models: shares(models),
     workspaces: shares(workspaces),
     answers: { median: middle(waits), allowed, permissions },
+    spend: { since: counted < Infinity && (range === "all" || counted >= start) ? dateOf(counted) : null, models: spendRows(spend) },
     records: {
       day: top && { day: dateOf(top[0]), worked: Math.round(top[1]) },
       thread: longest,

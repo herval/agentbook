@@ -273,6 +273,8 @@ const SPECS = {
   "post.steps": { t: "post.steps", work: true, fields: { post: ID, from: N, steps: ARR(OBJ(256 * 1024), 20000, 32 * 1024 * 1024), total: N, "plan?": { type: "any", bytes: 128 * 1024 }, "turn?": N } },
   "post.images": { t: "post.images", work: true, fields: { post: ID, step: S(200), images: ARR({ type: "object", fields: { sha: S(80), type: S(80), "size?": N } }, 50) } },
   "post.changes": { t: "post.changes", work: true, fields: { post: ID, scope: S(240), data: { type: "any", bytes: 32 * 1024 * 1024 } } },
+  // The tokens its agent used, by the hour and the model (tokens.ts): all of them each time.
+  "post.spent": { t: "post.spent", work: true, fields: { post: ID, hours: OBJ(1024 * 1024) } },
   // A picture its agent named by its path on the machine (`url`, as written): its bytes (a blob), or why not.
   "post.picture": { t: "post.picture", work: true, fields: { post: ID, url: S(2000), "sha?": S(80), "type?": S(80), "size?": N, "status?": N, "error?": S(600) } },
   // A code block of one of its messages, run (post.run): how its latest run went, as it starts and as it ends, with

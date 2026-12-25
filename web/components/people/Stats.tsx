@@ -1,6 +1,6 @@
 // Settings › Stats (server/stats.ts): what your agents and you did in the last 7 or 30 days, or in all time: totals,
 // each with what the same number of days before had, how long agents worked by day, when you write, which agents,
-// models and workspaces took the time, and the highlights.
+// models and workspaces took the time, the tokens they used and what those come to at API prices, and the highlights.
 import { useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { queryUrl } from "../../../plugin/shared/api.ts";
@@ -28,6 +28,11 @@ function hours(ms: number): string {
 // A day as the server names one ("2026-12-25"), which is a date and no time.
 const date = (day: string, how: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }) => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { ...how, timeZone: "UTC" });
 
+// "1.2B", "812M", "45K".
+const short = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 });
+const tokens = (n: number) => short.format(n);
+const dollars = (n: number) => (n > 0 && n < 0.01 ? "< $0.01" : n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: n < 100 ? 2 : 0 }));
+
 const TILES: [keyof StatsTotals, string, (n: number) => string][] = [
   ["worked", "Agent time", hours],
   ["threads", "Threads started", count],
@@ -35,6 +40,11 @@ const TILES: [keyof StatsTotals, string, (n: number) => string][] = [
   ["merged", "Pull requests merged", count],
   ["lines", "Lines written", count],
   ["answered", "Questions answered", count],
+];
+// These are counted since `spend.since` only, and shown once there are any.
+const SPEND: typeof TILES = [
+  ["tokens", "Tokens", tokens],
+  ["cost", "At API prices", dollars],
 ];
 
 // What's pointed at (or stepped to with the arrow keys) in a chart, and its number over it. `x`, `y`: where, in % of
@@ -80,9 +90,10 @@ function scale(most: number): number {
 function Bars({ bars, by }: { bars: StatsQ["bars"]; by: StatsQ["by"] }) {
   const top = scale(Math.max(...bars.map((b) => b.worked)));
   const named = (b: StatsQ["bars"][number]) => (by === "month" ? date(b.from, { month: "long", year: "numeric" }) : by === "week" && b.from !== b.to ? `${date(b.from)} – ${date(b.to)}` : date(b.from, { weekday: "short", month: "short", day: "numeric" }));
-  // Up to seven dates under the bars, evenly apart, the last bar's always.
+  // Up to seven dates under the bars, evenly apart, the last bar's always. A phone has room for every second one.
   const every = Math.ceil(bars.length / 7);
   const label = (i: number) => (bars.length - 1 - i) % every === 0;
+  const second = (i: number) => bars.length > 7 && ((bars.length - 1 - i) / every) % 2 === 1;
   const y = (worked: number) => 100 - (worked / (top * 3600e3)) * 100;
   return (
     <div className="st-bars">
@@ -102,7 +113,7 @@ function Bars({ bars, by }: { bars: StatsQ["bars"]; by: StatsQ["by"] }) {
       </Plot>
       <div className={bars.length > 14 ? "st-x is-tight" : "st-x"} aria-hidden="true">
         {bars.map((b, i) => (
-          <span key={b.from}>{label(i) ? <em>{date(b.from, by === "month" ? { month: "short" } : bars.length <= 7 ? { weekday: "short" } : undefined)}</em> : null}</span>
+          <span key={b.from}>{label(i) ? <em className={second(i) ? "is-second" : undefined}>{date(b.from, by === "month" ? { month: "short" } : bars.length <= 7 ? { weekday: "short" } : undefined)}</em> : null}</span>
         ))}
       </div>
     </div>
@@ -140,9 +151,15 @@ function Clock({ clock }: { clock: number[][] }) {
   );
 }
 
-function Shares({ id, title, rows, name = (x) => x, face }: { id: string; title: string; rows: StatsShare[]; name?: (x: string) => string; face?: boolean }) {
+// `n`: what a row's bar is as long as, and `value` what the row says of that.
+interface Share extends Pick<StatsShare, "name" | "id" | "rest"> {
+  n: number;
+  value: string;
+}
+const worked = (rows: StatsShare[]): Share[] => rows.map((r) => ({ ...r, n: r.worked, value: hours(r.worked) }));
+function Shares({ id, title, rows, name = (x) => x, face }: { id: string; title: string; rows: Share[]; name?: (x: string) => string; face?: boolean }) {
   if (!rows.length) return null;
-  const most = Math.max(...rows.map((r) => r.worked));
+  const most = Math.max(...rows.map((r) => r.n));
   return (
     <SetCard id={id} title={title}>
       <ul className={face ? "st-shares has-faces" : "st-shares"}>
@@ -150,8 +167,8 @@ function Shares({ id, title, rows, name = (x) => x, face }: { id: string; title:
           <li key={r.name}>
             {face ? r.rest ? <span className="st-face" /> : <Avatar agent={r.id} size="av--sm" /> : null}
             <span className="st-name">{r.rest ? `${r.rest} more` : name(r.name)}</span>
-            <span className="st-value">{hours(r.worked)}</span>
-            <i style={{ width: `${(r.worked / most) * 100}%` }} />
+            <span className="st-value">{r.value}</span>
+            <i style={{ width: `${(r.n / most) * 100}%` }} />
           </li>
         ))}
       </ul>
@@ -187,6 +204,8 @@ export function StatsPanel() {
   if (L.data) last.current = L.data;
   const q = L.data || last.current;
   const total = q && TILES.some(([k]) => q.now[k] > 0);
+  const spent = !!q && q.now.tokens > 0;
+  const since = q?.spend.since;
   return (
     <div className={`cn-panel st-panel${q && !L.data && !L.error ? " is-old" : ""}`} aria-busy={L.loading}>
       <SetCard
@@ -207,13 +226,13 @@ export function StatsPanel() {
         ) : !total ? (
           <p className="set-none">{range === "all" ? "No threads yet." : `Nothing in the last ${range} days.`}</p>
         ) : (
-          <dl className="st-tiles">
-            {TILES.map(([k, label, show]) => (
+          <dl className={spent ? "st-tiles is-eight" : "st-tiles"}>
+            {[...TILES, ...(spent ? SPEND : [])].map(([k, label, show]) => (
               <div key={k}>
                 <dt>{label}</dt>
                 <dd>
                   <b>{show(q.now[k])}</b>
-                  {q.before?.[k] ? <small>Was {show(q.before[k])}</small> : null}
+                  {(k === "tokens" || k === "cost") && since ? <small>Since {date(since)}</small> : q.before?.[k] ? <small>Was {show(q.before[k])}</small> : null}
                 </dd>
               </div>
             ))}
@@ -233,9 +252,10 @@ export function StatsPanel() {
             </SetCard>
           ) : null}
           <div className="st-lists">
-            <Shares id="by-agent" title="Agents" rows={q.agents} face />
-            <Shares id="by-model" title="Models" rows={q.models} name={model} />
-            <Shares id="by-workspace" title="Workspaces" rows={q.workspaces} />
+            <Shares id="by-agent" title="Agents" rows={worked(q.agents)} face />
+            <Shares id="by-model" title="Models" rows={worked(q.models)} name={model} />
+            <Shares id="by-workspace" title="Workspaces" rows={worked(q.workspaces)} />
+            <Shares id="by-tokens" title="Tokens" rows={q.spend.models.map((r) => ({ ...r, n: r.tokens, value: `${tokens(r.tokens)} · ${r.cost === null ? "No price" : dollars(r.cost)}` }))} name={model} />
           </div>
           <Highlights q={q} />
         </>
