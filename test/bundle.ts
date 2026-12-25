@@ -11,6 +11,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildBundle, buildCliArchive } from "../build.ts";
+import { irohModule } from "../plugin/contacts-connection/spawn.ts";
+import { fakeRelay } from "./fake-relay.ts";
 import { reviewCheckout } from "./harness-pipelines.ts";
 import { freePort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
@@ -28,6 +30,10 @@ fs.cpSync(path.join(REPO, "plugin"), ROOT, { recursive: true, filter: (p) => pat
 // Its data folder isn't ~/.agentbook, which on a machine on nobody's account serves only the first run's page
 // (test/first-run-account.ts): this one serves the whole page, for nobody to sign in to yet.
 const env = { PATH: process.env.PATH, HOME: USER, LANG: "en_US.UTF-8", CLAUDE_CONFIG_DIR: path.join(USER, ".claude"), AGENTBOOK_HOME: path.join(USER, "agentbook-data"), AGENTBOOK_PORT: String(CLI_PORT), AGENTBOOK_SERVER_PORT: String(PAGE_PORT), AGENTBOOK_MACHINE: "laptop", AGENTBOOK_LINK_POLL_MS: "100", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_DESKTOP_DIRS: "" };
+
+const ADA = "0193a000-0000-7000-8000-00000000ada0";
+const relay = await fakeRelay();
+relay.person = { sub: "google:1001", acct: ADA, email: "ada@example.com", name: "Ada Lovelace" };
 
 let failures = 0;
 const check = (cond: unknown, label: string): void => {
@@ -129,8 +135,28 @@ try {
   await until(async () => said.includes('"id":1'), 10e3);
   mcp.kill();
   check(/"serverInfo":\{"name":"agentbook"/.test(said), `its MCP server answers from it (${err.trim().slice(0, 160)})`);
+  await stop();
+
+  // Signed in (as test/first-run-account.ts), with iroh beside the plugin's folder, as the apps carry it
+  // (scripts/app-runtime.ts): your contacts connection is a program of its own, from the files around the bundle.
+  const iroh = irohModule();
+  if (!iroh) console.log("SKIP  iroh isn't installed here (npm install), so no contacts connection");
+  else {
+    fs.symlinkSync(iroh.slice(0, iroh.lastIndexOf(`${path.sep}@number0${path.sep}`)), path.join(BASE, "node_modules"));
+    const root = path.join(USER, "account-data");
+    const { AGENTBOOK_HOME: _nobodys, ...rest } = env;
+    const signed = { ...rest, AGENTBOOK_ROOT: root, AGENTBOOK_RELAY_URL: relay.url, AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: path.join(BASE, "iroh") };
+    const first = spawnSync(process.execPath, [BUNDLE, "webui", "--no-open"], { env: signed, encoding: "utf8", timeout: 60e3 });
+    const login = await fetch(`${PAGE}/api/first-run/start`, { method: "POST", headers: { origin: PAGE } }).then((r) => r.json() as Promise<Json>).catch(() => null);
+    if (login?.code) relay.approve(login.code);
+    const log = path.join(root, "accounts", ADA, "cli", "cli.log");
+    const contacts = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter((l) => /contacts/.test(l)) : []);
+    await until(async () => contacts().some((l) => /contacts: (up|off)/.test(l)), 40e3);
+    check(contacts().some((l) => /contacts: up/.test(l)), `signed in, it starts your contacts connection (${contacts().slice(-3).join(" / ") || (first.stdout + first.stderr).trim().split("\n")[0]})`);
+  }
 } finally {
   await stop();
+  await relay.close();
   fs.rmSync(BASE, { recursive: true, force: true });
 }
 console.log(failures ? `${failures} failed` : "All passed.");
