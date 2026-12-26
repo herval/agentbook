@@ -116,8 +116,8 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
             if (keepFocus) restoreEditor();
             return;
           }
-          // Drawn within the tap, so in the sheet its find box takes the focus there: iOS keeps the keyboard up only for
-          // a focus inside the tap. A menu without one leaves the sheet's box focused.
+          // Drawn within the tap, so its find box takes the focus there: iOS opens the keyboard only for a focus
+          // inside the tap. A menu without one leaves the sheet's box focused.
           // One partly past the edge of a row that scrolls comes into view first: the menu opens at it.
           e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
           flushSync(() => setOpen(true));
@@ -317,13 +317,13 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
   // It opens with its find box focused, or else its pick (by keyboard), once it's placed: focused where it hangs below the
   // window, before it flips up (a chip under a thread's reply box), the page would scroll to it. The find box is at its
   // top, so the page needn't move for it at all. In the phone's sheet only the find box takes the focus, so the
-  // keyboard stays up; elsewhere on a phone it waits for a tap, as the keyboard would cover the rows.
+  // keyboard stays up; elsewhere on a phone the keyboard comes up with it, and the menu moves over that (useOverKeyboard).
   useLayoutEffect(() => {
     const m = menu.current;
     if (!m) return;
     placePk(m);
     const q = m.querySelector<HTMLElement>("[data-pk-q]");
-    if (q && (keepFocus || !matchMedia("(pointer: coarse)").matches)) q.focus({ preventScroll: true });
+    if (q) q.focus({ preventScroll: true });
     else if (!keepFocus) (m.querySelector<HTMLElement>(".is-on") || rowsNow()[0])?.focus();
   }, []);
   useOverKeyboard(menu, !keepFocus);
@@ -438,7 +438,7 @@ export function replacePk(m: HTMLElement) {
   placePk(m);
   if (list) list.scrollTop = at;
 }
-// Keeps an open menu on what a phone's keyboard leaves of the screen, as it comes up (a tap on the find box) or goes.
+// Keeps an open menu on what a phone's keyboard leaves of the screen, as it comes up (for the find box) or goes.
 // The phone's sheet does that for its own (`on` is off there).
 export function useOverKeyboard(menu: RefObject<HTMLElement | null>, on: boolean) {
   useEffect(() => (on ? onKeyboard(() => menu.current && replacePk(menu.current)) : undefined), [on]);
