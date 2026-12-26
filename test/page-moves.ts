@@ -18,6 +18,8 @@ import { fakeRelay } from "./fake-relay.ts";
 import { makePasskey, signPayload } from "./fake-passkey.ts";
 import type { Passkey } from "./fake-passkey.ts";
 import type { Json } from "./harness-types.ts";
+import { hello } from "../plugin/shared/mesh-link.ts";
+import type { MachineLogin } from "../plugin/shared/machine-login.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(path.resolve(TEST, ".."), "plugin");
@@ -188,6 +190,10 @@ try {
   const byPhone = await signed(away, SAY, { text: "from the phone" }, phone);
   check(spread.sent?.includes("beta") && byPhone.status === 200, "OK'd on the Mac, it goes to beta with the same signature, and what the phone signs reaches beta's thread", { spread, byPhone });
 
+  // An address that changes twice within a second is told twice: beta takes each hello once, by its signature.
+  const login = JSON.parse(fs.readFileSync(path.join(BASE, "alpha", "machine.json"), "utf8")) as MachineLogin;
+  const [one, two] = [1, 2].map(() => hello(login, "beta", { url: A, person: null }));
+  check(one.body !== two.body, "two hellos that say the same aren't one sent twice");
   // Off, and on again: beta takes what's signed where alpha's page is, by the passkeys it had, and asks for nothing.
   const all = kept();
   await here.post("/api/phones/address", { on: false });

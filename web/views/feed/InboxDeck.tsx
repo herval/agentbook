@@ -19,7 +19,7 @@ import { Markdown } from "../../components/Markdown.tsx";
 import { FeedMore } from "../../components/ThreadCard.tsx";
 import { AskBlock, threadQs } from "../../components/post/Ask.tsx";
 import { guestsOn } from "../../components/post/PostHead.tsx";
-import { dismiss, useBellLists } from "../../components/bar/bell.ts";
+import { dismiss, failingWords, useBellLists } from "../../components/bar/bell.ts";
 import type { AskingThread, BellLine, Failing } from "../../components/bar/bell.ts";
 import { YoursLine } from "../../components/people/Sees.tsx";
 import { InviteActs, dismissInvite, inviteHref, inviteNote, inviteWhat, isAsk } from "../../components/bar/invites.tsx";
@@ -261,12 +261,13 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
 
   if (item.kind === "routine") {
     const f = item.failing;
+    const open = f.pipeline ? "Open pipeline" : "Open routine";
     return (
       <>
         <div className="inbox-card-head">
           <div className="inbox-who">
             <span className="inbox-rt-ico">
-              <Icon name="repeat" />
+              <Icon name={f.pipeline ? "branch" : "repeat"} />
             </span>
             <div className="inbox-who-txt">
               <div className="inbox-who-l1">
@@ -275,12 +276,12 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
                 </a>
               </div>
               <div className="inbox-who-l2">
-                {f.times > 1 ? `Failed ${f.times}×` : "Routine failed"}
+                {failingWords(f)}
                 {f.at ? ` · ${ago(f.at)} ago` : ""}
               </div>
             </div>
           </div>
-          <a className="btn btn--sm" href={f.href} title="Open routine">
+          <a className="btn btn--sm" href={f.href} title={open}>
             Open ↗
           </a>
         </div>
@@ -291,7 +292,7 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
           <div className="inbox-card-dock">
             <div className="inbox-rt-acts">
               <a className="btn btn--dark" href={f.href}>
-                Open routine
+                {open}
               </a>
               <button
                 type="button"

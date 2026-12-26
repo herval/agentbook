@@ -59,7 +59,9 @@ const callers: [string, Who][] = [
 for (const [label, who] of callers) {
   const listed = (await ask("tools/list", who)).tools;
   check(JSON.stringify(listed.map((t) => t.name)) === JSON.stringify(names), `${label}'s tools/list: every tool, in the list's order`);
-  check(listed.every((t) => JSON.stringify(Object.keys(t)) === '["name","description","inputSchema"]'), `${label}'s tools/list has each one's name, description and inputSchema, and nothing else of it`);
+  // Only what a pipeline's threads report with says it changes nothing: Claude Code turns the others away in Plan mode, where those run.
+  const more = listed.filter((t) => JSON.stringify(Object.keys(t)) !== '["name","description","inputSchema"]');
+  check(more.map((t) => t.name).join() === "ab_pipeline_step,ab_pipeline_edit" && more.every((t) => JSON.stringify(Object.keys(t)) === '["name","description","inputSchema","annotations"]' && JSON.stringify(t.annotations) === '{"readOnlyHint":true}'), `${label}'s tools/list has each one's name, description and inputSchema, and nothing else of it but that a pipeline's two change nothing`);
   const instructions = (await ask("initialize", who)).instructions;
   const said = new Set(instructions.match(/\bab_[a-z_]+/g));
   const unknown = [...said].filter((n) => !listed.some((t) => t.name === n));

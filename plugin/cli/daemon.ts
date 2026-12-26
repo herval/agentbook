@@ -21,7 +21,8 @@ import { signedOrigin, type HubList } from "../shared/signed.ts";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import { createPipelines } from "./pipelines/runner.ts";
-import { pipelineLink } from "../shared/pipelines.ts";
+import { pipelineLink, runPost } from "../shared/pipelines.ts";
+import type { AgentRow } from "../shared/api.ts";
 import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
 import os from "node:os";
@@ -113,7 +114,7 @@ import { cleanUp, discard, listWip, wipDetail, wipDiff } from "./wip.ts";
 import { syncMain } from "./main-branch.ts";
 import { conversationOf, createStore, fileOf, foldedInto, helloLaunch, keepsNothing, PASSING_ERRORS, publicState, queued, CLI_HOME, HOME } from "../shared/store.ts";
 import { githubRepo, prOfUrl, prUrl } from "../shared/prs.ts";
-import { machineName, namesThread } from "../shared/ids.ts";
+import { machineName, namesThread, uuidv7 } from "../shared/ids.ts";
 import { presetNameFrom } from "../shared/presets.ts";
 import { going as workerGoing, goingOf as workersGoing, shown as shownWorkers } from "./workers.ts";
 import { imageSize, imageType, localPicture, names, picture, postWords, readPicture, PICTURE_MAX, pictureOf } from "../shared/pictures.ts";
@@ -865,6 +866,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     modes?: Mode[];
     acp?: ReturnType<NonNullable<Runtime["acpInfo"]>>;
     routines?: unknown;
+    pipelines?: AgentRow["pipelines"];
     workspace?: unknown;
     link?: Link | null;
     offline?: boolean;
@@ -930,6 +932,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (s.failed && cut.has(s.id)) p.pickup = cut.get(s.id).at || (s.failed.error === LOGIN ? "login" : undefined);
       out[`post:${s.id}`] = p;
     }
+    // The workflows a schedule should have started, and didn't (pipelines/schedules.ts), each on the agent with its first
+    // step. One whose agent is gone from here is on the first there is.
+    const stuck = started ? pipelines.failing() : [];
+    const stuckOn = (id: string) => (v.agents.find((a) => a.id === id) || v.agents[0])?.id;
     // An agent is the agent on this machine: its skills, plugins, projects and models are this machine's.
     for (const a of v.agents) {
       const d = claudeAgent(a.id) ? null : rtOfAgent(a.id);
@@ -945,6 +951,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const acpMeta = d?.acpInfo?.();
       if (acpMeta) x.acp = acpMeta;
       x.routines = (routinesOfAgent(a.id)?.routines?.of(a.id) as AgentInfo["routines"]) || null; // what it does on a schedule (its routines, cron jobs, automations, loops)
+      const failing = stuck.filter((s) => stuckOn(s.agent) === a.id);
+      if (failing.length) x.pipelines = failing.map(({ id, name, last, root, workspace, path: file }) => ({ id, name, at: last.at, error: last.error, link: pipelineLink(owner?.username, { workspace, machine: MACHINE, folder: sha256(root).slice(0, 16), path: file }) }));
       x.workspace = (d?.workspace?.of(a.id) as AgentInfo["workspace"]) || null; // its own folder (an OpenClaw agent's), and when it last did something there
       // Whether agentbook can reach it now (OpenClaw's agents, through its gateway): when it can't, it's offline.
       x.link = d?.remote?.link() || null;
@@ -3385,28 +3393,47 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (state.outbox.some((o) => o.post === post && o.mid === mid && !o.delivered)) commit({ t: "message.drop", post, mids: [mid] });
     },
     stop: (post) => commands["post.stop"]({ post }),
+    going: (post) => goingNow(state.sessions[post]),
     notice: (r, text) => {
-      if (!r.post || !state.sessions[r.post]) return;
+      const post = runPost(r);
+      if (!state.sessions[post]) return;
       const link = pipelineLink(owner?.username, { workspace: r.workspace, machine: MACHINE, folder: sha256(r.root).slice(0, 16), run: r.id });
-      commit({ t: "session.update", post: r.post, text: text.slice(0, 300), link, notify: r.status === "waiting" || r.status === "failed" });
+      commit({ t: "session.update", post, text: text.slice(0, 300), link, notify: r.status === "waiting" || r.status === "failed" });
     },
+    permit: async (args, by) => gate.check({ cid: uuidv7(), kind: "post.pipeline", by, at: new Date().toISOString(), args }, { owner: owner?.username || null, scheduled: true }),
+    changed: () => pageChanged(),
   });
   setInterval(() => {
     if (!started) return;
     try {
       pipelines.reconcile();
+      pipelines.tick().catch((e) => log(`pipelines: ${e.message}`));
     } catch (e) {
       log(`pipelines: ${e.message}`);
     }
-  }, 15000).unref();
+  }, Number(process.env.AGENTBOOK_PIPELINES_TICK_MS || 15e3)).unref();
   reads["read.pipelines"] = (args) => pipelines.read(args).catch((e) => no(409, e.message));
   commands["post.pipeline"] = (args, c) => pipelines.command(args, c.by).catch((e) => no(409, e.message));
+  commands["workspace.forget"] = ({ workspace }) => {
+    pipelines.forget(workspace);
+    return {};
+  };
   route("POST", "/api/procs/:proc/pipeline-step", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
     const b = await readBody(req);
     try {
       ok(res, pipelines.step(post, b as Parameters<typeof pipelines.step>[1]));
+    } catch (e) {
+      fail(res, 409, e.message);
+    }
+  });
+  route("POST", "/api/procs/:proc/pipeline-edit", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const b = await readBody(req);
+    try {
+      ok(res, pipelines.edit(post, b));
     } catch (e) {
       fail(res, 409, e.message);
     }
@@ -5447,14 +5474,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // the pages and widgets its prompt names showed (from the server); `dirs`: folders it can write besides its own
   // (its group's).
   // `routine`: the routine it's a run of, whose name it's called by from the start.
-  async function startSession({ agent, cwd, prompt, note = null, files = [], lid, model, effort, mode, dirs = [], repo, routine = null, gateway = false }) {
+  async function startSession({ agent, cwd, prompt, note = null, files = [], lid, model, effort, mode, locked = false, dirs = [], repo, routine = null, gateway = false }) {
     const said = [prompt, note].filter(Boolean).join("\n\n");
     const rt = threads.runtimeOfAgent(agent) || byId("claude-code");
     const title = String(routine?.name || prompt.split("\n")[0]).trim().slice(0, 120) || undefined;
     // Its thread shows what you wrote (`shown`), not the note it was told with it.
     let on: unknown;
     if (rt.info.caps.attach === "upload") on = await rt.start({ agent, cwd, prompt: said, ...(note ? { shown: prompt } : {}), title, files: filesOf(files), lid, model, effort, mode, dirs, repo });
-    else on = await rt.start({ agent, cwd, prompt: withFiles(said, files), ...(note ? { shown: withFiles(prompt, files) } : {}), title, lid, model, effort, mode, dirs, ...(gateway ? { gateway } : {}) });
+    else on = await rt.start({ agent, cwd, prompt: withFiles(said, files), ...(note ? { shown: withFiles(prompt, files) } : {}), title, lid, model, effort, mode, ...(locked ? { locked } : {}), dirs, ...(gateway ? { gateway } : {}) });
     // What its runtime says it started on, when it says (Codex's does), for whoever asked for the start.
     const ran = (on || {}) as StartedOn;
     return { ...(ran.model ? { model: ran.model } : {}), ...(ran.effort ? { effort: ran.effort } : {}) };
@@ -5608,7 +5635,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const started_from = typeof b.started_from === "string" && state.sessions[b.started_from] ? b.started_from : undefined;
     // The repo a thread that doesn't run here clones where it runs (Claude Agent, Devin): nothing's cloned here.
     const repo = rtOfAgent(agent)?.info.caps.where === "repo" ? str(b.repo, 1000).trim() || undefined : undefined;
-    const start = (cwd) => startSession({ agent, cwd, prompt, note, files, lid, model, effort, mode, dirs, repo, routine, gateway });
+    const start = (cwd) => startSession({ agent, cwd, prompt, note, files, lid, model, effort, mode, locked: b.locked === true, dirs, repo, routine, gateway });
     // A repo this machine has no checkout of: clone it into the clone folder (or use a checkout of it already
     // there, or wait for the clone adding its workspace started), then start in it. A clone can take minutes, so
     // this answers right away and the post shows it cloning, then starting, or why it couldn't.

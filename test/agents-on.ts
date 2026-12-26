@@ -239,6 +239,7 @@ try {
     "apis/job": "goes by what olga switched on",
     "mcp/list": "goes by what olga switched on",
     "mcp/call": "goes by what olga switched on",
+    "mcp/ran": "how a call of the asking thread's own ended, for olga's log (test/mcp-local.ts)",
     "mcp/names": "goes by what olga switched on",
     "sources/list": "goes by olga's connectors",
     "sources/discover": "goes by olga's connectors",

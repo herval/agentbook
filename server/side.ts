@@ -265,7 +265,7 @@ export function sideOf(v: SideView): Side {
   const feedThreads = [...v.sessions, ...(v.talks || [])].filter((s) => !shelf(s) && !v.offFeed?.has(s.id) && !hiddenAgents.has(s.agent));
   const failedRoutines =
     (v.routines || []).filter((r) => !r.archived && r.on && !!r.live_v && r.fails >= 2 && !gone(r.id, r.last?.at)).length +
-    (v.agents || []).filter((a) => a.mine !== false).reduce((n, a) => n + (a.routines?.failed || []).filter((r) => !gone(`${a.id}/${r.id}`, r.at)).length, 0);
+    (v.agents || []).filter((a) => a.mine !== false).reduce((n, a) => n + [...(a.routines?.failed || []), ...(a.pipelines || [])].filter((r) => !gone(`${a.id}/${r.id}`, r.at)).length, 0);
   const needsThreads = feedThreads.filter((s) => s.effective === "needs").length;
   const unreadUpdates = feedThreads.filter((s) => s.unread && s.effective !== "needs").length;
   // Someone asking you something, naming you, or putting you in something of theirs (addedFor's `needs`).

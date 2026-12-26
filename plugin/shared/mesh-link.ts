@@ -29,6 +29,9 @@ export interface HelloBody {
   person: unknown;
   // The newest list of your hubs the machine saying hello keeps, signed, for the other to take if it's newer.
   hubs?: unknown;
+  // This hello's own: its time is in whole seconds, so two that say the same within one would have the same signature,
+  // and the other machine takes each signature once.
+  nonce?: string;
 }
 
 // A page's address as given: http(s), no path, no trailing slash. Null for anything else.
@@ -51,7 +54,7 @@ export function linkInput(at: number, to: string, body: string): Buffer {
 
 // The hello to machine `to`, as `login`'s machine sends it: its body and Authorization header.
 export function hello(login: MachineLogin, to: string, said: { url: string | null; person: unknown; hubs?: unknown }): { body: string; authorization: string } {
-  const body = JSON.stringify({ certificate: login.certificate, to, url: said.url, person: said.person, ...(said.hubs ? { hubs: said.hubs } : {}) } satisfies HelloBody);
+  const body = JSON.stringify({ certificate: login.certificate, to, url: said.url, person: said.person, ...(said.hubs ? { hubs: said.hubs } : {}), nonce: crypto.randomBytes(9).toString("base64url") } satisfies HelloBody);
   const at = Math.floor(Date.now() / 1000);
   const sig = crypto.sign(null, linkInput(at, to, body), machineKey(login)).toString("base64url");
   return { body, authorization: `Agentbook machine=${login.machine}, at=${at}, sig=${sig}` };

@@ -575,6 +575,8 @@ export type AgentRow = Agent & {
   thread_files?: number;
   // What it does on a schedule, in brief (its machine's routinesOf): how many, the next, and the ones failing.
   routines?: AgentRoutines | null;
+  // The workflows a schedule should have started on it, and couldn't: when, why, and where each is on the page.
+  pipelines?: { id: string; name: string; at: string; error: string; link: string }[];
   // Its own folder, an OpenClaw agent's: when it last did something there.
   workspace?: { at: string | null } | null;
   // Which of its machine's runtimes runs it (shared/runtimes.ts), the machine it runs on (OpenClaw's gateway's), and

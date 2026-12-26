@@ -67,6 +67,7 @@ function scenario(timeout = false) {
       if (state.outbox.some((o) => o.post === p && o.mid === mid && !o.delivered)) commit({ t: "message.drop", post: p, mids: [mid] });
     },
     stop: async (p) => { stopped.push(p); return {}; },
+    going: () => false, permit: async () => null, changed: () => {},
     notice: () => {},
   });
   let api = runner();
@@ -179,7 +180,7 @@ console.log("PASS  an old turn end cannot mask a thread dying after approval");
 const replaced = scenario();
 await replaced.approve();
 replaced.receive();
-Object.assign(replaced.thread, { turn_ended: stamp(20), turn_started: stamp(40) });
+Object.assign(replaced.thread, { turn_over: stamp(10), turn_ended: stamp(20), turn_started: stamp(40) });
 assert.throws(() => replaced.report());
 assert.equal(replaced.read().status, "failed");
 assert.match(replaced.read().error, /without a step result/);
@@ -204,7 +205,7 @@ try {
     if (mode === "active" || mode === "replaced") {
       item.receive();
       item.thread.turn_started = stamp(10);
-      if (mode === "replaced") Object.assign(item.thread, { turn_ended: stamp(20), turn_started: stamp(40) });
+      if (mode === "replaced") Object.assign(item.thread, { turn_over: stamp(10), turn_ended: stamp(20), turn_started: stamp(40) });
     }
     mock.timers.tick(3601e3);
     item.commit({ t: "outbox.ack", oids: ["other"] });

@@ -38,6 +38,7 @@ import { ADMIN_WAKES, adminHeader } from "../shared/admin.ts";
 import { starterHeader } from "../shared/subthreads.ts";
 import { pollHeader } from "../shared/polls.ts";
 import { hookHeader } from "../shared/hooks.ts";
+import { turnsOn } from "../shared/pipeline-draft.ts";
 import type { Hook } from "../shared/types.ts";
 import { keepsDocs, unwatched } from "../shared/routines.ts";
 import { alsoOf, changeRefusal, fingerprint, hubsRefusal, isKey, okRefusal, pinOf, SESSION_HOURS, signatureRefusal, vouchRefusal } from "./signatures.ts";
@@ -255,8 +256,8 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
   const auditFile = path.join(dir, "audit.jsonl");
   let cached = null; // { mtime, settings }
   // [{ at, key, cid, by }]: the posts started in the last hour. `by`: "admin", a thread on Admin, which no limit counts;
-  // "thread", any other here, counted apart from the rest.
-  const recent: { at: number; key: string | null; cid: string; by: "admin" | "thread" | null }[] = [];
+  // "thread", any other here, and "schedule", a pipeline's, each counted apart from the rest.
+  const recent: { at: number; key: string | null; cid: string; by: "admin" | "thread" | "schedule" | null }[] = [];
   const asking = new Map(); // cid -> { c, at, resolve }
 
   function settings(): GateSettings {
@@ -799,7 +800,9 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
   // another machine is, whatever this machine's own server is; `from`: that machine's page (siteFrom).
   // `firstKeys`: your passkeys on a linked page, as that page said them just now, for a list of hubs signed there to
   // reach a machine that keeps no list yet (one new since there were hubs): never kept, and never for anything else.
-  async function check(c, { owner = null, elsewhere = false, from = null, firstKeys = [] }: { owner?: string | null; elsewhere?: boolean; from?: From | null; firstKeys?: Pinned[] } = {}) {
+  // `scheduled`: this machine's own start of a workflow, on a schedule its owner turned on (pipelines/schedules.ts):
+  // their signature was checked then, and everything else is checked at each start.
+  async function check(c, { owner = null, elsewhere = false, from = null, firstKeys = [], scheduled = false }: { owner?: string | null; elsewhere?: boolean; from?: From | null; firstKeys?: Pinned[]; scheduled?: boolean } = {}) {
     const away = elsewhere || hosted();
     const refuse = (why, status = 403) => {
       const r = typeof why === "string" ? { error: why, status } : why;
@@ -833,7 +836,9 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       const why = routineRefusal(c, okOn);
       if (why) return refuse(why);
     }
-    if ((s.keys.length || (elsewhere && s.sites.length)) && needsSignature(c, s.signed)) {
+    if (scheduled) {
+      if (c.kind !== "post.pipeline" || c.args.action !== "run") return refuse("only a workflow starts on a schedule kept here");
+    } else if ((s.keys.length || (elsewhere && s.sites.length)) && needsSignature(c, s.signed)) {
       // A routine's run carries its owner's OK instead of a per-command signature.
       const why = c.args?.ok && !c.sig
         ? routineRefusal(c, okOn)
@@ -938,25 +943,32 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       c.args.roots = c.args.roots.filter((r) => typeof r === "string" && path.isAbsolute(tilde(r)) && dirs.some((d) => inside(real(path.resolve(tilde(r))) || "", d)));
     }
     const pipeline = c.kind === "post.pipeline";
-    const launches = pipeline && ["run", "retry"].includes(c.args.action);
+    // So does a change asked of an agent, but for one its last request's thread takes.
+    const launches = pipeline && (["run", "retry"].includes(c.args.action) || (c.args.action === "ask" && !c.args.after));
+    // A schedule starts threads later on, one that's saved with its workflow too.
+    const opens = launches || (pipeline && (c.args.action === "schedule" || turnsOn(c.args.draft)));
     if (STARTS.has(c.kind) || launches) {
       const now = Date.now();
       while (recent.length && now - recent[0].at > 3600e3) recent.shift();
       const { lid, ...same } = c.args || {};
-      if (launches && c.args.action === "run") delete same.id;
+      // A run sent twice has another id each time. One on a schedule is sent once, and two can start the same work at once.
+      if (launches && c.args.action === "run" && !scheduled) delete same.id;
       const key = JSON.stringify([c.kind, same, c.by]);
       if (recent.some((r) => r.key === key && now - r.at < REPEAT_MS)) return refuse("the same new thread came twice in a row");
       // One a thread here starts (shared/subthreads.ts): on Admin, as many as it takes; the others, all together, as many
-      // an hour as their person, whose own starts they don't use up.
+      // an hour as their person, whose own starts they don't use up. Nor do the ones on a schedule.
       const from = c.kind === "post.start" && c.args.started_from != null ? String(c.args.started_from) : null;
-      const by = !from ? null : adminOf(from) ? "admin" : "thread";
+      const by = scheduled ? "schedule" : !from ? null : adminOf(from) ? "admin" : "thread";
       if (from && !threadOf(from) && !adminOf(from)) return refuse("it says another thread started it, and no such thread is here");
       // On Admin, a start is its person's own: none an agent or a routine makes.
       if (c.kind === "post.start" && c.args.admin && (from || c.args.routine || c.args.for_note || c.args.for_talk)) return refuse("only its person starts a thread on Admin");
-      if (by !== "admin" && recent.filter((r) => r.by === by).length >= s.starts_per_hour) return refuse(by ? `threads here started ${s.starts_per_hour} others in the last hour, the most this machine takes (its gate.json)` : `it's past this machine's ${s.starts_per_hour} new threads an hour (its gate.json)`);
+      // A pipeline's run starts a thread for each worker it names, as their steps come up.
+      const more = launches && c.args.agents ? Math.max(0, Object.keys(c.args.agents).length - 1) : 0;
+      if (by !== "admin" && recent.filter((r) => r.by === by).length + more >= s.starts_per_hour) return refuse(by ? `${by}s here started ${s.starts_per_hour} ${scheduled ? "threads" : "others"} in the last hour, the most this machine takes (gate.json)` : `past this machine's ${s.starts_per_hour} new threads an hour (gate.json)`);
       recent.push({ at: now, key, cid: c.cid, by });
+      for (let i = 0; i < more; i++) recent.push({ at: now, key: null, cid: c.cid, by });
     }
-    if (s.ask_here.some((k) => k === c.kind || k === sw || (c.kind === "post.agent_answer" && k === "post.answer") || (pipeline && ((launches && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
+    if (s.ask_here.some((k) => k === c.kind || k === sw || (c.kind === "post.agent_answer" && k === "post.answer") || (pipeline && ((opens && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
       audit(c, "asked");
       try {
         notify(c);
