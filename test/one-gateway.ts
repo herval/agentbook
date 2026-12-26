@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -22,11 +23,23 @@ const call = async (method: string, p: string, body?: unknown, headers: Record<s
   const r = await fetch(URL + p, { method, headers: { "content-type": "application/json", ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) });
   return { status: r.status, ...((await r.json().catch(() => ({}))) as Json) };
 };
+const holds = (file: string): boolean => {
+  const db = new DatabaseSync(file, { readOnly: true });
+  const twins = db.prepare("select count(*) as n from sqlite_master where name = 'twins'").get() as { n: number };
+  const n = twins.n ? (db.prepare("select count(*) as n from twins").get() as { n: number }).n : 0;
+  db.close();
+  return n > 0;
+};
 const pass = (what: string) => console.log(`PASS  ${what}`);
 
-const server = spawnAgentbook({ env, stdio: process.env.DEBUG ? "inherit" : "ignore" });
+const run = () => spawnAgentbook({ env, stdio: process.env.DEBUG ? "inherit" : "ignore" });
+const answers = async () => {
+  for (const end = Date.now() + 15000; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) if ((await fetch(`${URL}/api/health`).catch(() => null))?.ok) return true;
+  return false;
+};
+let server = run();
 try {
-  for (const end = Date.now() + 15000; Date.now() < end && !(await fetch(`${URL}/api/health`).catch(() => null))?.ok; ) await new Promise((r) => setTimeout(r, 50));
+  await answers();
   const signIn = await fetch(`${URL}/api/auth/test-person`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "tester" }) });
   cookie = (signIn.headers.get("set-cookie") || "").split(";")[0];
   const machine = async (name: string) => {
@@ -59,6 +72,30 @@ try {
   const stats = await call("GET", "/api/q/stats?range=all&tz=UTC");
   assert.equal(stats.now.threads, 1);
   pass("and Stats counts it once");
+
+  // As it was before agentbook knew two names for one gateway, each machine's copy a thread of its own: the page starts,
+  // and they're one again. What's set on one is set on the other while the machines are still being opened.
+  await call("POST", `/api/sessions/${encodeURIComponent(KEY)}/flag`, { archived: true });
+  const gone = new Promise((r) => server.once("exit", r));
+  server.kill();
+  await gone;
+  const file = fs.readdirSync(HOME, { recursive: true }).map(String).find((f) => path.basename(f) === "storage.db" && holds(path.join(HOME, f)));
+  const db = new DatabaseSync(path.join(HOME, file));
+  const [first, second] = (db.prepare("select id, user_id as owner from devices where name in ('orchard', 'shed3') order by id").all() as { id: string; owner: string }[]);
+  for (const t of ["ids", "twins", "homes"]) db.exec(`delete from ${t}`);
+  for (const local of [KEY, "openclaw-gull"]) {
+    db.prepare("insert into ids (device, local, global) values (?, ?, ?)").run(first.id, local, `other~${local}`);
+    db.prepare("insert into ids (device, local, global) values (?, ?, ?)").run(second.id, local, local);
+  }
+  db.close();
+  server = run();
+  assert.ok(await answers(), "the page doesn't start");
+  const again = await call("GET", "/api/q/feed?filter=all");
+  assert.equal(again.status, 200);
+  const both = await call("GET", `/api/sessions/${encodeURIComponent(KEY)}`);
+  assert.deepEqual([both.messages.length, both.archived], [6, true]);
+  assert.equal((await call("GET", `/api/sessions/${encodeURIComponent(`other~${KEY}`)}`)).status, 404);
+  pass("two threads from before are one after a restart, with what was set on them");
 } finally {
   server.kill();
 }
