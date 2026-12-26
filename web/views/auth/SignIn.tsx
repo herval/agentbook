@@ -49,7 +49,7 @@ function BrowserSignIn() {
   useEffect(() => button.current?.focus(), []);
   // The first sign-in, right after the machine was put on the account: the person just signed in on the relay's
   // page, so this goes straight on, with no second button to press. Once only, and never after one that didn't work.
-  // So does agentbook for Mac's sign-in sheet (AddMac.tsx), opened from the app's own Sign in.
+  // So does the page that adds a computer (AddMac.tsx), opened from its app's own Sign in.
   useEffect(() => {
     const mac = !!addMacHash();
     const once = mac ? "agentbook.mac-signin" : "agentbook.first-signin";

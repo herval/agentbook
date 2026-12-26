@@ -1,0 +1,188 @@
+name: Desktop app
+
+# The app for Windows and Linux (desktop/, docs/desktop.md): its installers, made on both, then tried on a machine that
+# never had agentbook (desktop/test/try.ts). The installers are the run's artifacts; nothing is published.
+#
+#   gh workflow run desktop.yml                    makes them and tries them
+#   gh workflow run desktop.yml -f run=123456      only tries the ones that run made
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The number of a run whose installers to try, in place of making new ones
+
+permissions:
+  contents: read
+
+jobs:
+  # What the app carries: agentbook, Node and iroh, for Linux. On Windows too, where that's in WSL 2.
+  carried:
+    if: "!inputs.run"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/desktop-runtime.ts linux-x64 && node scripts/desktop-runtime.ts linux-arm64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: carried
+          path: |
+            dist/desktop/runtime-linux-*.tar.gz
+            dist/desktop/runtime-linux-*.json
+          compression-level: 0
+
+  build:
+    needs: carried
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Linux it should run on: what's built on a newer one asks for that one's C library.
+          - { name: linux, os: ubuntu-22.04 }
+          - { name: linux-arm64, os: ubuntu-22.04-arm }
+          - { name: windows, os: windows-latest }
+          # An ARM PC's WSL 2 runs an ARM Linux, so what the app carries has to be one's too.
+          - { name: windows-arm64, os: windows-11-arm }
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v7
+        with: { name: carried, path: dist/desktop }
+      - name: What Tauri needs on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -qq update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf rpm > /dev/null
+          pkg-config --modversion webkit2gtk-4.1
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/target
+          key: desktop-${{ matrix.os }}-${{ hashFiles('desktop/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            desktop-${{ matrix.os }}-${{ hashFiles('desktop/Cargo.lock') }}-
+            desktop-${{ matrix.os }}-
+      - run: node scripts/desktop.ts
+      # As Tauri builds the app, so everything under it is made once.
+      - name: Its own tests
+        working-directory: desktop
+        run: cargo test --release --features tauri/custom-protocol
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ matrix.name }}
+          path: dist/desktop/agentbook-*
+          compression-level: 0
+
+  try-linux:
+    needs: build
+    if: "!cancelled() && (needs.build.result == 'success' || inputs.run)"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { file: deb, from: linux, os: ubuntu-latest }
+          - { file: AppImage, from: linux, os: ubuntu-latest }
+          - { file: deb, from: linux-arm64, os: ubuntu-24.04-arm, only: --start }
+    name: try-${{ matrix.from }} (${{ matrix.file }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions: { contents: read, actions: read }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Its installers
+        env: { GH_TOKEN: "${{ github.token }}", FROM: "${{ inputs.run || github.run_id }}" }
+        run: |
+          gh run download "$FROM" --name installers-${{ matrix.from }} --dir dist/desktop
+          ls -la dist/desktop
+      - run: sudo GITHUB_ACTIONS=1 PATH="$PATH" desktop/test/linux.sh dist/desktop/agentbook-*.${{ matrix.file }} "$USER" ${{ matrix.only }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "try-${{ matrix.from }}-${{ matrix.file }}", path: dist/desktop/try }
+      - name: On Fedora
+        if: "!cancelled() && matrix.file == 'deb'"
+        run: |
+          docker run --rm -v "$PWD/dist/desktop:/in:ro" fedora:latest sh -ec '
+            dnf -yq install /in/agentbook-*.rpm > /tmp/dnf.log 2>&1 || { tail -30 /tmp/dnf.log; exit 1; }
+            rpm -q agentbook
+            if ldd /usr/bin/agentbook-app | grep "not found"; then exit 1; fi
+            ls -l /usr/bin/agentbook-app /usr/share/polkit-1/actions/com.useagentbook.desktop.policy'
+
+  try-windows:
+    needs: build
+    if: "!cancelled() && (needs.build.result == 'success' || inputs.run)"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { from: windows, os: windows-latest }
+          # With no WSL, as Windows comes: only its small wsl.exe, which gets the rest.
+          - { from: windows, os: windows-latest, name: windows-new, bare: true }
+          # As old as Windows 10, with a WSL that makes no WSL 2: once with no Linux, once with one on WSL 1.
+          - { from: windows, os: windows-2022, name: windows-old }
+          - { from: windows, os: windows-2022, name: windows-old-wsl-1, only: --wsl-1 }
+          # GitHub's ARM machines can't run WSL 2: only whether the app opens, and what it says then.
+          - { from: windows-arm64, os: windows-11-arm, only: --start }
+    name: try-${{ matrix.name || matrix.from }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions: { contents: read, actions: read }
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Its installer
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}", FROM: "${{ inputs.run || github.run_id }}" }
+        run: |
+          gh run download "$FROM" --name installers-${{ matrix.from }} --dir dist/desktop
+          ls -la dist/desktop
+      # The machine's own programs go on asking for WSL, so wsl.exe opens a window every 90 seconds that offers to install
+      # WSL. That one can be in the first pictures; the app opens none before Install Ubuntu.
+      - name: WSL goes
+        if: matrix.bare
+        shell: pwsh
+        run: |
+          $env:WSL_UTF8 = 1
+          wsl.exe --uninstall
+          "exit $LASTEXITCODE"
+          if (Test-Path 'C:\Program Files\WSL\wsl.exe') { 'WSL is still there'; exit 1 }
+          exit 0
+      - name: An Ubuntu on WSL 1
+        if: matrix.only == '--wsl-1'
+        shell: pwsh
+        run: |
+          $env:WSL_UTF8 = 1
+          curl.exe -sSLo C:\ubuntu.tar.gz https://cloud-images.ubuntu.com/wsl/releases/noble/current/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz
+          wsl.exe --import Ubuntu C:\ubuntu C:\ubuntu.tar.gz --version 1
+          wsl.exe -d Ubuntu --exec sh -c 'useradd -m -s /bin/bash robin; printf ''[user]\ndefault=robin\n'' > /etc/wsl.conf'
+          wsl.exe --terminate Ubuntu
+          wsl.exe -l -v
+          wsl.exe -d Ubuntu --exec sh -c 'whoami; uname -r'
+          exit $LASTEXITCODE
+      - name: Installed
+        shell: pwsh
+        run: |
+          $p = Start-Process -Wait -PassThru (Get-Item dist/desktop/agentbook-*.exe) -ArgumentList '/S'
+          "exit $($p.ExitCode)"
+          Get-ChildItem "$env:LOCALAPPDATA\agentbook" | Format-Table Name, Length
+          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter agentbook* | Format-Table FullName
+      # One to type when the app asks for it (try.ts).
+      - run: net user $env:USERNAME Correct-Horse-7
+        shell: pwsh
+      - run: node desktop/test/try.ts "$env:LOCALAPPDATA\agentbook\agentbook-app.exe" ${{ matrix.only }}
+        shell: pwsh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "try-${{ matrix.name || matrix.from }}", path: dist/desktop/try }

@@ -26,7 +26,7 @@ import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { attached, bird, describe, gitInfo, isVersion, LOGIN_LOST, NOT_LOGGED_IN, olderVersion, PLUGIN_ROOT, PORT, SEAT, seatsIn, VERSION } from "../lib/common.ts";
+import { attached, bird, describe, gitInfo, inRepo, isVersion, LOGIN_LOST, NOT_LOGGED_IN, olderVersion, PLUGIN_ROOT, PORT, SEAT, seatsIn, VERSION } from "../lib/common.ts";
 import { askHelper, SETUP_LOG as SEAT_SETUP_LOG, sharesHere } from "./seat-helper.ts";
 import { claudeModels, cleanEnv, learnCommand, openTerminal } from "./drivers/claude.ts";
 import { cloudSessionId, codexTaskId, createCloud } from "./drivers/cloud.ts";
@@ -2976,7 +2976,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const excluded = new Set<string>();
   function excludeMade(base: string, which: "api" | "mcp") {
     const line = `.agentbook/${which}/`;
-    if (excluded.has(`${base}\0${which}`)) return;
+    if (excluded.has(`${base}\0${which}`) || !inRepo(base)) return;
     excluded.add(`${base}\0${which}`);
     try {
       const r = spawnSync("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: base, encoding: "utf8", timeout: 5000 });
@@ -3911,7 +3911,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const gitOut = (cwd: string) => (args) =>
     new Promise((resolve, reject) => execFile("git", ["-C", cwd, ...args], { encoding: "utf8", timeout: 15000, maxBuffer: 64 << 20 }, (err, out) => (err && err.code !== 1 ? reject(err) : resolve(out || ""))));
   async function reachIn(cwd: string, files) {
-    if (!cwd || !files.some((f) => f.abs)) return null;
+    if (!cwd || !files.some((f) => f.abs) || !inRepo(cwd)) return null;
     const root = String(await gitOut(cwd)(["rev-parse", "--show-toplevel"])).trim();
     // Its files as the repo has them, through symlinks (/var is /private/var on a Mac).
     const real = (p) => {

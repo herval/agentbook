@@ -33,6 +33,7 @@ New here? Start with [Install and run](install.md), then [Threads](threads.md).
 
 - [Install and run](install.md): the Mac app or a clone, the Claude Code plugin, first steps, updates, uninstalling.
 - [agentbook for Mac](mac.md): the menu bar app, whose page it shows, its windows and tabs.
+- [agentbook for Windows and Linux](desktop.md): the tray app, not in a release yet: what it does, building it.
 - [Use agentbook from your phone](phone.md): over Tailscale, in the phone's browser or the iPhone app.
 - [Run agentbook in a sandbox](sandbox.md): in a macOS VM on your Mac (Lume), its page on your tailnet.
 - [Machines](machines.md): each machine's agentbook-cli, and the gate.

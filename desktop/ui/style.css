@@ -1,0 +1,45 @@
+/* The app's own screens, before a server's page is on the window. The page's colors (web/agentbook.css). */
+@font-face { font-family: "Geist"; font-weight: 100 900; src: url("fonts/Geist-Variable.woff2") format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 100 900; src: url("fonts/GeistMono-Variable.woff2") format("woff2"); }
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#edeff2, #11161d);
+  --card: light-dark(#ffffff, #1a212b);
+  --well: light-dark(#f3f4f6, #232c37);
+  --hover: light-dark(#e8eaee, #2c3541);
+  --ink: light-dark(#121821, #e7ecf3);
+  --ink-2: light-dark(#4a5462, #b4bfcd);
+  --ink-3: light-dark(#6d7683, #8d99a8);
+  --line: light-dark(#e5e8ec, #2b3441);
+  --on-ink: light-dark(#ffffff, #10151c);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--ink); font: 15px/1.5 "Geist", system-ui, sans-serif; cursor: default; user-select: none; }
+main { display: grid; justify-items: center; gap: 14px; width: min(400px, 100%); text-align: center; }
+main[hidden], main > :empty:not(img, #busy) { display: none; }
+img { border-radius: 16px; }
+h1 { margin: 6px 0 0; font-size: 1.375rem; font-weight: 650; line-height: 1.25; letter-spacing: -0.015em; text-wrap: balance; }
+p { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; text-wrap: pretty; }
+#text { user-select: text; }
+#big { margin: 6px 0; padding: 12px 24px; border-radius: 14px; background: var(--card); color: var(--ink); font: 600 2.25rem/1.2 "Geist Mono", monospace; letter-spacing: 0.02em; user-select: text; }
+button { border: 0; font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+button:disabled { opacity: 0.55; cursor: default; }
+#buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+#buttons button { padding: 9px 16px; border-radius: 10px; background: var(--card); font-size: 0.9375rem; font-weight: 550; }
+#buttons button:hover:enabled { background: var(--hover); }
+#buttons button.main { background: var(--ink); color: var(--on-ink); }
+#buttons button.main:hover:enabled { background: color-mix(in srgb, var(--ink) 88%, var(--card)); }
+#rows { width: 100%; margin-top: 8px; border-radius: 12px; background: var(--card); overflow: hidden; }
+#rows button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 16px; background: none; text-align: left; }
+#rows button + button { border-top: 1px solid var(--line); }
+#rows button:hover:enabled { background: var(--well); }
+#rows button:focus-visible { outline-offset: -2px; }
+#rows b { flex: 1; font-weight: 550; overflow-wrap: anywhere; }
+#rows span { color: var(--ink-3); font-size: 0.875rem; }
+#rows i { width: 7px; height: 7px; border: solid var(--ink-3); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+#busy { display: none; width: 22px; height: 22px; margin-top: 4px; border: 2.5px solid var(--line); border-top-color: var(--ink-2); border-radius: 50%; animation: turn 0.9s linear infinite; }
+.busy #busy { display: block; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { #busy { animation-duration: 4s; } }

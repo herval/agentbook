@@ -9,11 +9,13 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import type { ConnectionProcess, ConnectionStart } from "../shared/contacts-connection/process.ts";
 import { allowNetFlags } from "../lib/node-flags.ts";
+import { CODE_ROOT } from "../shared/bundle.ts";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
+// The one-file build has its plugin's folder around it, with this code as it's written.
+const HERE = path.join(CODE_ROOT, "contacts-connection");
 const MAIN = path.join(HERE, "main.ts");
 const VERIFY = path.join(HERE, "..", "shared", "relay-verify.ts");
 const SHARED = path.join(HERE, "..", "shared", "contacts-connection");

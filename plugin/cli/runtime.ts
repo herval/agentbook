@@ -1,5 +1,6 @@
-// `agentbook-cli runtime …`: the versions of agentbook that agentbook for Mac carries (../lib/mac-runtime.ts). The app
-// copies a version's folder into ~/.agentbook/runtime/ and runs this from that version, with its own Node:
+// `agentbook-cli runtime …`: the versions of agentbook that agentbook for Mac carries (../lib/mac-runtime.ts), and the
+// app for Windows and Linux (desktop/), on Windows in WSL2's Linux. The app copies a version's folder into
+// ~/.agentbook/runtime/ and runs this from that version, with its own Node:
 //
 //   runtime use [--wait SECONDS] [--again] [--json]
 //       Run this version. The one running stops for it at a moment no agent is mid-turn (waiting up to --wait, 600 by
@@ -181,7 +182,7 @@ function startLastGood(version: string) {
 export async function useRuntime({ waitMs = 600e3, upMs = Number(process.env.AGENTBOOK_RUNTIME_UP_MS || 60e3), again = false, print = () => {} }: { waitMs?: number; upMs?: number; again?: boolean; print?: Print } = {}): Promise<Used> {
   const here = runtimeOf(CODE_ROOT);
   const info = here && runtimeInfo(here);
-  if (!here || !info) throw new Error(`This agentbook isn't one agentbook for Mac carries (${CODE_ROOT} isn't in ${RUNTIMES}).`);
+  if (!here || !info) throw new Error(`This agentbook isn't one the agentbook app carries (${CODE_ROOT} isn't in ${RUNTIMES}).`);
   const version = info.version;
   const bad = badOf(here);
   const was = await health();
@@ -252,7 +253,7 @@ export async function useRuntime({ waitMs = 600e3, upMs = Number(process.env.AGE
   mark(here, why);
   const back = wasRoot && fs.existsSync(path.join(wasRoot, "cli", "main.mjs")) ? wasRoot : null;
   const came = back ? await comeUpAt(back, webui, upMs) : false;
-  throw new Error(`agentbook ${version} ${why}. ${came ? `${from || "The one from before"} is running again` : "The one from before didn't start again: open agentbook for Mac"}, and ${version} won't be tried again.`);
+  throw new Error(`agentbook ${version} ${why}. ${came ? `${from || "The one from before"} is running again` : "The one from before didn't start again: open the agentbook app"}, and ${version} won't be tried again.`);
 }
 
 export async function runtimeStatus() {

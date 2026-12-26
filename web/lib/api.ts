@@ -1,7 +1,7 @@
 import { askPasskeyFor } from "./passkey-ask.ts";
 import { sessionEnd, signCommand, Unapproved } from "./passkeys.ts";
 import { go, passkeysHref } from "./route.ts";
-import { inBrowser, shell } from "./shell.ts";
+import { inBrowser, onComputer, shell } from "./shell.ts";
 import { getApp } from "./store.ts";
 import { signedOut } from "./session.ts";
 import { toast, toastAlso } from "./toast.ts";
@@ -27,13 +27,14 @@ export function dropWatch(body: LiveWatchRequest): void {
   void fetch("/api/live/watch", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
 }
 
-// Why nothing was signed, with the way on: to your passkeys, or for the app's own key to that key, in a browser on a Mac.
+// Why nothing was signed, with the way on: to your passkeys, or for the app's own key to that key, in a browser on a
+// computer.
 function unsigned(e: Error) {
   const username = getApp().me?.username;
   if (!username) return toast(e.message);
   if (!(e instanceof Unapproved)) return toast(e.message, { label: "Manage passkeys", run: () => go(passkeysHref(username)) });
   const at = passkeysHref(username, shell().key);
-  if (shell().platform === "macos") toast(e.message, { label: "Approve in browser", run: () => inBrowser(at) });
+  if (onComputer()) toast(e.message, { label: "Approve in browser", run: () => inBrowser(at) });
   else toast(e.message, { label: "Approve", run: () => go(at) });
 }
 

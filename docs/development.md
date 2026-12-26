@@ -12,7 +12,7 @@ Plans and design notes are in [design/](../design/), and mockups in [mockups/](.
 
 For the [Chrome extension](chrome.md), run `npm ci` and `make extension` and load `dist/chrome` in Chrome.
 
-For [agentbook for Mac](mac.md), the menu bar app, run `make mac OPEN=1`.
+For [agentbook for Mac](mac.md), the menu bar app, run `make mac OPEN=1`; for [the app for Windows and Linux](desktop.md), `make desktop OPEN=1` on one of those.
 
 Run the plugin straight from your checkout, without installing it:
 
@@ -36,6 +36,7 @@ Run the plugin straight from your checkout, without installing it:
 node test/demo.ts     # made-up sessions on http://127.0.0.1:4321 (temporary data, stand-ins for Claude Code and Codex), and a second machine that's off
 node test/smoke.ts    # end to end: server, MCP over stdio, hooks, transcripts, channel, background sessions, Codex, cloud
 node test/sleep.ts    # background sessions sleeping when idle or too many run, waking, archiving
+node test/desktop-run.ts # how the app for Windows and Linux runs agentbook: with its own Node, in your login shell's environment (the app: docs/desktop.md#test)
 node test/wsl.ts      # in Linux on Windows: Windows' folders on PATH aren't looked in for an agent, and Windows is asked to keep Linux running, with a stand-in for wsl.exe
 node test/page-address.ts # the page's address for a phone: opened, used when made by hand, turned off, with a stand-in for tailscale; phone-address-ui.ts (Add phone, in a real browser)
 node test/page-moves.ts # a page that gets such an address: your other machines take what's signed there, and nothing swapped in
@@ -87,6 +88,7 @@ node test/workbench-ui.ts # the Workbench's tabs: a new thread's, a file's and a
 node test/task-links-ui.ts # a task's Links: a thread, a pull request, a worktree, a group and a page added, unlinked and put back, in a real browser
 node test/made-ui.ts  # a group and a Sheet you just made open at once, before the stream tells of them, in a real browser
 node test/add-folder-ui.ts # Pick a folder on a new machine that shares nothing yet: Documents opened and a folder in it added with no command, and what it says while macOS asks about one, in a real browser
+node test/plain-folder.ts # a folder that isn't a git repo: agentbook runs no git there, which on a new Mac opens an offer to install Apple's developer tools
 node test/typing-ui.ts  # two people and an agent in one doc at once, in two real browsers
 node test/doc-blocks.ts # a doc's formulas, diagrams, files, lists in cells, questions, look and instructions, in a real browser
 node test/dashboards.ts # saved widgets, connector queries, approval, routines and restoring older grids

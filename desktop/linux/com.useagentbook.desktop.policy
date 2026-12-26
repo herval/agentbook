@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD polkit Policy Configuration 1.0//EN" "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
+<policyconfig>
+  <vendor>agentbook</vendor>
+  <vendor_url>https://useagentbook.com</vendor_url>
+  <icon_name>agentbook-app</icon_name>
+  <!-- agentbook asks who you are before this PC's key signs something for one of your machines to run (src/verify.rs). -->
+  <action id="com.useagentbook.desktop.approve">
+    <description>Sign for your agents</description>
+    <message>Enter your password to sign for your agents in agentbook</message>
+    <defaults>
+      <allow_any>auth_self</allow_any>
+      <allow_inactive>auth_self</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

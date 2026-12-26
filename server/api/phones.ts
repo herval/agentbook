@@ -10,13 +10,14 @@
 // (../../plugin/cli/page-address.ts) as it's asked to here.
 //
 // A Mac with agentbook's app (mac/) pairs the same way, from a link the page opens on that Mac in place of a QR code:
-// `mac` on the pairing. It can, at localhost, which no phone reaches.
+// `mac` on the pairing. It can, at localhost, which no phone reaches. So does a PC with the app (desktop/), which always
+// starts the pairing itself (`app`).
 //
 // What's open to anyone (/api/auth/phone/…): claiming a code, hearing what came of it, and signing in with a phone's key.
 
 import crypto from "node:crypto";
 import { assertionRefusal, fingerprint, isKey } from "../../plugin/shared/signed.ts";
-import { PAIR_MS, PHONE_PLATFORMS, isMac, pairLink, pairNumber, platformName } from "../../plugin/shared/phones.ts";
+import { PAIR_MS, PHONE_PLATFORMS, isComputer, pairLink, pairNumber, platformName } from "../../plugin/shared/phones.ts";
 import type { PairPayload, PhoneClaim, PhonePush, SigninPayload } from "../../plugin/shared/phones.ts";
 import type { PasskeyKey } from "../../plugin/shared/signed.ts";
 import type { PasskeySignature } from "../../plugin/shared/types.ts";
@@ -49,10 +50,10 @@ interface Pairing {
   origin: string;
   link?: string;
   until: number;
-  // For the Mac app on the computer showing the page, by a link, not a QR code.
+  // For the app on the computer showing the page, by a link, not a QR code.
   mac?: boolean;
-  // Started by the Mac app, in its sign-in sheet: the hash of a secret only the app has, which collects the link
-  // (POST /api/auth/phone/link) in place of the page opening it.
+  // Started by the app on a computer, for its own sign-in: the hash of a secret only the app has, which collects the
+  // link (POST /api/auth/phone/link) in place of the page opening it.
   app?: string;
   claim?: { name: string; platform: PhoneClaim["platform"]; key: PasskeyKey; number: string };
   poll?: string;
@@ -73,15 +74,15 @@ const localOk = () => process.env.AGENTBOOK_PHONE_LOCAL === "1";
 
 // The page's button: a code for one phone, as a link to show as a QR code. The page's address is the one its browser
 // has, which is the one your passkeys here sign for; from this computer's own, which no phone reaches, the one it has for
-// phones. `mac`: for the Mac app on this computer, which opens the link.
+// phones. `mac`: for the app on this computer, a Mac's or a PC's.
 route("POST", "/api/phones/pair", async (req, res) => {
   const { origin: raw, mac, app: rawApp } = await readBody<{ origin?: string; mac?: boolean; app?: string }>(req);
   const app = mac === true && typeof rawApp === "string" && /^[\w-]{43}$/.test(rawApp) ? rawApp : undefined;
   let origin = str(raw, 300) || String(req.headers.origin || "");
   if (mac === true && /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)) {
-    // Passkeys, which say yes to the Mac, don't work at an IP address.
+    // Passkeys, which say yes to the computer, don't work at an IP address.
     const at = origin.replace("127.0.0.1", "localhost");
-    return fail(res, 409, `Open ${new URL(at).host} to add this Mac.`, { at });
+    return fail(res, 409, `Open ${new URL(at).host} to add this computer.`, { at });
   }
   if (!PAGE_OK.test(origin) || (LOCAL.test(origin) && !localOk() && mac !== true)) {
     if (!PUBLIC_ORIGIN.startsWith("https:")) return fail(res, 409, "A phone needs this page on https. Set up Tailscale Serve first.");
@@ -93,7 +94,7 @@ route("POST", "/api/phones/pair", async (req, res) => {
   p.link = pairLink(origin, p.code, deviceFor(req)?.name || new URL(origin).hostname);
   ok(res, { id: p.id, link: p.link, origin, until: new Date(p.until).toISOString() });
 });
-// The Mac app's side of a pairing it started: its secret, whose hash the page sent. -> the link, until it's claimed.
+// The app's side of a pairing it started: its secret, whose hash the page sent. -> the link, until it's claimed.
 route("POST", "/api/auth/phone/link", async (req, res) => {
   const secret = str((await readBody<{ secret?: string }>(req)).secret, 100);
   const app = secret.length >= 43 ? crypto.createHash("sha256").update(secret).digest("base64url") : "";
@@ -134,7 +135,7 @@ route("POST", "/api/auth/phone/claim", async (req, res) => {
   const p = code ? open((x) => same(x.code, code)) : null;
   if (!p || p.claim) return fail(res, 410, "That code ran out. Show a new one on the computer and scan again.");
   if (!isKey(b.key) || b.key.alg !== -7 || !PHONE_PLATFORMS.includes(b.platform)) return fail(res, 400, "This app is too old for this agentbook. Update the app.");
-  if (p.mac && !isMac(b)) return fail(res, 400, "That link is for agentbook for Mac.");
+  if (p.mac && !isComputer(b)) return fail(res, 400, "That link is for agentbook on a computer.");
   const key = { id: b.key.id, alg: b.key.alg, spki: b.key.spki };
   const payload: PairPayload = { v: 1, kind: "phone.pair", code };
   const why = assertionRefusal(payload, b.sig, { keys: [key], ...siteOf(p.origin) });
@@ -240,13 +241,13 @@ route("POST", "/api/phones/:id/remove", (req, res, { params }) => {
   if (!p) return fail(res, 404, "No such phone of yours.");
   ok(res, { key: p.key });
 });
-// What waits on you, for the Mac app's menu: what your phones are told of, newest first, with the turns that ended on you
-// in the last day.
+// What waits on you, for the menu of the app on a computer: what your phones are told of, newest first, with the turns
+// that ended on you in the last day.
 const MENU_MS = 24 * 3600e3;
 route("GET", "/api/phones/waiting", (req, res) => {
   const { wants, badge } = wantsOf(req.user.id, new Set(phones.up(req.user.id)), MENU_MS);
   const waiting = wants.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
-  // The theme too: the Mac app's menu bar icon is the theme's.
+  // The theme too: the app's icon in the menu bar is the theme's.
   ok(res, { badge, waiting, theme: prefsOf(req.user.id).theme });
 });
 

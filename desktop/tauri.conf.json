@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "agentbook",
+  "mainBinaryName": "agentbook-app",
+  "version": "0.0.0",
+  "identifier": "com.useagentbook.desktop",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src ipc: http://ipc.localhost",
+      "capabilities": ["screens"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "publisher": "agentbook",
+    "homepage": "https://useagentbook.com",
+    "copyright": "MIT",
+    "category": "DeveloperTool",
+    "shortDescription": "What your coding agents do, on one page",
+    "longDescription": "agentbook shows what Claude Code, Codex and your other coding agents do, on one page. This app has the page in a window, says what waits on you, and runs agentbook on this PC.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": { "installMode": "currentUser", "installerIcon": "icons/icon.ico" }
+    },
+    "linux": {
+      "deb": {
+        "depends": ["polkitd | policykit-1"],
+        "section": "devel",
+        "desktopTemplate": "linux/agentbook.desktop",
+        "files": { "/usr/share/polkit-1/actions/com.useagentbook.desktop.policy": "linux/com.useagentbook.desktop.policy" }
+      },
+      "rpm": {
+        "depends": ["polkit"],
+        "desktopTemplate": "linux/agentbook.desktop",
+        "files": { "/usr/share/polkit-1/actions/com.useagentbook.desktop.policy": "linux/com.useagentbook.desktop.policy" }
+      }
+    }
+  },
+  "plugins": {
+    "updater": { "pubkey": "", "endpoints": [], "windows": { "installMode": "passive" } }
+  }
+}

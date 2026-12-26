@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=agentbook
+Comment=What your coding agents do, on one page
+Exec={{exec}}
+Icon={{icon}}
+Terminal=false
+Categories=Development;
+StartupWMClass=agentbook-app
+StartupNotify=true
