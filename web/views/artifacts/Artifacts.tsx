@@ -30,7 +30,7 @@ import { go, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 
 // What an agent makes, from the composer, and its draft's key there.
-const ASKED: Partial<Record<ArtType | "take", string>> = { dashboard: "dash:new", page: "art:new", canvas: "canvas:new", slides: "slides:new", "design system": "design:new", take: "take:new" };
+const ASKED: Partial<Record<ArtType | "take", string>> = { dashboard: "dash:new", page: "art:new", canvas: "canvas:new", slides: "slides:new", "design system": "design:new", "3D model": "model:new", take: "take:new" };
 // A list this long gets a box to find one by its words.
 const FIND_FROM = 8;
 
@@ -126,7 +126,7 @@ export function Artifacts() {
                 </button>
                 <button className="fb-row" type="button" role="menuitem" data-import="file" onClick={() => (close(), uploadArtifact(false))}>
                   <Icon name="code" />
-                  <span className="fb-nm">Excel, PowerPoint, .relic, .zip, HTML</span>
+                  <span className="fb-nm">Excel, PowerPoint, .glb, .relic, .zip, HTML</span>
                 </button>
                 <button className="fb-row" type="button" role="menuitem" onClick={() => (close(), uploadArtifact(true))}>
                   <Icon name="folder" />
@@ -171,7 +171,7 @@ export function Artifacts() {
           start("take");
         }}
       />
-      {isTitled(open) ? <Titled key={open} type={open} /> : open ? <Composer key={open} page="new" dash={open === "dashboard"} art={open === "page"} canvas={open === "canvas"} slides={open === "slides"} design={open === "design system"} take={open === "take"} /> : null}
+      {isTitled(open) ? <Titled key={open} type={open} /> : open ? <Composer key={open} page="new" dash={open === "dashboard"} art={open === "page"} canvas={open === "canvas"} slides={open === "slides"} design={open === "design system"} model3d={open === "3D model"} take={open === "take"} /> : null}
       <SharedAsks list={asks} />
       <section className="card ls" hidden={!all.length && !!asks.length}>
         {all.length ? (

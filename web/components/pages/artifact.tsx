@@ -450,7 +450,7 @@ const XLSX_JS = "/xlsx/xlsx.js";
 // What was picked or dropped, as an artifact's files, each as base64 for the server: an HTML file, a folder with its
 // index.html, a canvas's canvas.json or a deck's deck.json, a .zip of one (claude.ai's own, say), however deep it sits in
 // it (plugin/shared/canvas.ts's bringIn), a PowerPoint file, which becomes slides (plugin/shared/pptx.ts), or an Excel
-// file or a CSV, which becomes a Sheet (plugin/shared/sheet-import.ts). Null, with a toast that says why, when it can't
+// file or a CSV, which becomes a Sheet (plugin/shared/sheet-import.ts). A .glb by itself becomes a 3D model. Null, with a toast that says why, when it can't
 // be one.
 export type ArtifactUpload = { files: Record<string, string>; title: string; notes: string[]; filename?: string };
 export async function readArtifact(list: File[]): Promise<ArtifactUpload | null> {
@@ -459,6 +459,7 @@ export async function readArtifact(list: File[]): Promise<ArtifactUpload | null>
   const zip = list.length === 1 && PACKAGE_FILE.test(list[0].name) ? list[0] : null;
   const ppt = list.length === 1 && /\.pptx$/i.test(list[0].name) ? list[0] : null;
   const sheet = list.length === 1 && SHEET_FILE.test(list[0].name) ? list[0] : null;
+  if (list.length === 1 && /\.blend$/i.test(list[0].name)) return void toast(`${list[0].name} opens only in Blender. Export a .glb there: File, Export, glTF 2.0.`);
   if (sheet) {
     const reader = await (import(XLSX_JS) as Promise<typeof import("../../lib/xlsx.ts")>).catch(() => null);
     if (!reader) return void toast("Couldn't read the file: agentbook can't be reached.");
@@ -508,9 +509,9 @@ export const base64 = (b: Uint8Array) =>
     r.onerror = () => reject(r.error);
     r.readAsDataURL(new Blob([b as BlobPart]));
   });
-// Pick an HTML file, a .relic, a .zip, a .pptx, an .xlsx or a .csv, or (`folder`) a folder, or (`accept`) only a file of that kind,
+// Pick an HTML file, a .relic, a .zip, a .pptx, an .xlsx, a .csv or a .glb, or (`folder`) a folder, or (`accept`) only a file of that kind,
 // and read it (readArtifact).
-const PICKED = ".html,.htm,.relic,.zip,.pptx,.xlsx,.xlsm,.csv,.tsv,text/html,application/zip,text/csv,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const PICKED = ".html,.htm,.relic,.zip,.pptx,.xlsx,.xlsm,.csv,.tsv,.glb,text/html,application/zip,text/csv,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 export function pickArtifact(cb: (got: ArtifactUpload) => void, folder = false, accept = PICKED) {
   const input = document.createElement("input");
   input.type = "file";
@@ -558,7 +559,7 @@ export async function importArtifact({ files, title, notes }: ArtifactUpload) {
   }
   const type = typeOfFiles(files);
   const slides = type === "slides" ? Object.keys(files).filter((f) => /^slides\/[^/]+\.html$/.test(f)).length : 0;
-  toast([type === "sheet" || type === "whiteboard" || ((type === "design system" || files[RELIC_JSON]) && title) ? `Imported ${title || `the ${type === "sheet" ? "Sheet" : "whiteboard"}`}.` : `Imported ${slides ? plural(slides, "slide") : plural(Object.keys(files).length, "file")}.`, ...notes].join(" "));
+  toast([type === "sheet" || type === "whiteboard" || ((type === "design system" || type === "3D model" || files[RELIC_JSON]) && title) ? `Imported ${title || `the ${type === "sheet" ? "Sheet" : "whiteboard"}`}.` : `Imported ${slides ? plural(slides, "slide") : plural(Object.keys(files).length, "file")}.`, ...notes].join(" "));
   heardMade("page", res.data.page);
   location.hash = pageHref({ id: res.data.id });
 }

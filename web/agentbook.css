@@ -1738,6 +1738,7 @@ label.held-mark { margin: -4px 0 -4px -6px; padding: 6px 10px 6px 6px; cursor: p
 .viewer-body audio { width: min(440px, calc(100vw - 80px)); margin: 48px 24px; }
 .viewer-text { align-self: stretch; justify-self: stretch; min-width: 0; background: var(--card); }
 .viewer-text > p { margin: 20px 22px; }
+.viewer-text > .rp-poster { display: block; max-width: 100%; margin: 0 auto; }
 .viewer-text pre { margin: 0; padding: 18px 22px; font: 0.78125rem/1.6 var(--mono); tab-size: 2; white-space: pre; }
 .viewer-text .md { max-width: 720px; margin: 0 auto; padding: 24px 28px 32px; }
 .viewer-none { display: grid; justify-items: center; padding: 52px 32px; color: var(--ink-2); text-align: center; }

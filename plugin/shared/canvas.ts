@@ -12,6 +12,7 @@
 import { artifactPath } from "./artifacts.ts";
 import { DECK_JSON, deckSays, slideFile } from "./deck.ts";
 import { DESIGN_JSON, designSays } from "./design-system.ts";
+import { GLB_FILE, MODEL_JSON, isModel, isModelViewer, modelFromGlb, modelSays } from "./model.ts";
 import { SHEET_JSON, SHEET_ROWS } from "./sheet.ts";
 import { DOC_MD, docFrom } from "./doc-package.ts";
 import { GRID_JSON, isGrid } from "./grid-package.ts";
@@ -116,7 +117,7 @@ export function extOf(b: Uint8Array): string {
 export interface BroughtIn {
   files: Files;
   // A doc and a grid of widgets are records here, not files: the server makes them from these (server/api/packages.ts).
-  kind: "canvas" | "slides" | "sheet" | "whiteboard" | "design system" | "page" | "doc" | "dashboard";
+  kind: "canvas" | "slides" | "sheet" | "whiteboard" | "design system" | "3D model" | "page" | "doc" | "dashboard";
   title: string;
   // What it names that isn't in what was given: its screens, and uploads kept on claude.ai.
   missing: string[];
@@ -129,6 +130,7 @@ export interface BroughtIn {
 // - A Design canvas's own files, as Claude's tools read them: project/… and artifact-type/dc-runtime.js, which each
 //   screen loads as ./support.js. Its project folder becomes the root, with the runtime by each screen.
 // - Claude's Slides (project/deck.json, deck.css, slides/), or a deck downloaded from here: deck.ts.
+// - A 3D model: model.json with the meshes and the scene it names, or a .glb by itself (model.ts).
 // - A Sheet downloaded from here, or written as files: sheet.json, with its rows.json (sheet.ts).
 // - A whiteboard: board.json and rows.json, as one downloaded from here is, or Open Artifacts' db/board/meta.json and
 //   db/elements/<id>.json. Its rows are kept as they come, with the pictures they name: an upload by its id, wherever it
@@ -198,6 +200,8 @@ function broughtIn(given: Files): BroughtIn | { error: string } {
   // Claude's own page is above its project folder.
   const system = folderOf(paths, DESIGN_JSON, OTHERS) ?? (given[`project/${DESIGN_JSON}`] ? "project/" : null);
   if (system != null) return designIn(given, system);
+  const model = modelIn(given);
+  if (model) return model;
   const deckAt = paths.filter((p) => /(^|\/)deck\.json$/.test(p)).sort((a, b) => a.split("/").length - b.split("/").length)[0];
   if (deckAt && paths.some((p) => p.startsWith(`${deckAt.slice(0, -DECK_JSON.length)}slides/`))) return deckIn(given, deckAt.slice(0, -DECK_JSON.length));
   // Where it starts: the folder of its canvas.json or index.html that's nearest the top.
@@ -207,7 +211,13 @@ function broughtIn(given: Files): BroughtIn | { error: string } {
   let root = canvasAt ?? roots[0];
   // One HTML file by itself is its index.html, whatever its name.
   const alone = !root && html.length === 1 ? html[0] : null;
-  if (!root && !alone) return { error: "No index.html, canvas.json, deck.json, sheet.json, board.json, dashboard.json, design-system.json or doc.md there." };
+  // And a .glb by itself is a 3D model.
+  const glb = !root && !alone ? paths.filter((p) => GLB_FILE.test(p)) : [];
+  if (glb.length === 1) {
+    const m = modelFromGlb(given[glb[0]], glb[0].slice(glb[0].lastIndexOf("/") + 1));
+    return "error" in m ? m : { ...m, kind: "3D model", missing: [], uploads: [] };
+  }
+  if (!root && !alone) return { error: "No index.html, canvas.json, deck.json, sheet.json, board.json, dashboard.json, design-system.json, model.json or doc.md there." };
   root = (alone || root).split("/").slice(0, -1).join("/");
   const under = root ? `${root}/` : "";
   const files: Files = {};
@@ -255,6 +265,17 @@ function broughtIn(given: Files): BroughtIn | { error: string } {
   return { files, kind: canvas ? "canvas" : "page", title, missing, uploads };
 }
 
+
+// A 3D model: its folder, as it is. One with a page of its own is a page, whatever its model.json is for.
+function modelIn(given: Files): BroughtIn | { error: string } | null {
+  const text = (p: string) => new TextDecoder().decode(given[p]);
+  const under = folderOf(Object.keys(given), MODEL_JSON, OTHERS);
+  if (under == null || (given[`${under}index.html`] && !isModelViewer(text(`${under}index.html`)))) return null;
+  const files = beside(given, under);
+  if (!isModel(Object.keys(files))) return null;
+  const says = modelSays(text(under + MODEL_JSON), Object.keys(files));
+  return "error" in says ? says : { files, kind: "3D model", title: says.title, missing: [], uploads: [] };
+}
 
 function boardIn(given: Files): BroughtIn | { error: string } | null {
   const at = folderOf(Object.keys(given), BOARD_JSON, [CANVAS_JSON, DECK_JSON, SHEET_JSON]);

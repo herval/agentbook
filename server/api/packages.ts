@@ -27,6 +27,7 @@ import { uuidv7 } from "../../plugin/shared/ids.ts";
 import { dashboardWidgetFrom } from "../../plugin/shared/pages.ts";
 import { COMMENTS_JSON, LEGACY_JSON, RELIC_JSON, ROWS_JSON, commentsIn, manifestProblem, relicSays, relicText, startingRows } from "../../plugin/shared/relic.ts";
 import type { RelicComment, RelicReply } from "../../plugin/shared/relic.ts";
+import { MODEL_MARK, isModel } from "../../plugin/shared/model.ts";
 import { SHEET_JSON, SHEET_MARK } from "../../plugin/shared/sheet.ts";
 import type { ArtifactFiles, By, NoteComment, NoteMessage, Note, Page } from "../../plugin/shared/types.ts";
 import { unzip } from "../../plugin/shared/unzip.ts";
@@ -60,7 +61,7 @@ const reads = (files: Named) => (path: string) => (files[path] ? (blobs.read(fil
 
 // Whether these are a doc's or a grid of widgets', whose records are made here; null: files, as any artifact's are.
 export function recordKind(files: Named): "doc" | "dashboard" | null {
-  if ([CANVAS_JSON, DECK_JSON, SHEET_JSON, BOARD_JSON, DESIGN_JSON].some((m) => files[m])) return null;
+  if ([CANVAS_JSON, DECK_JSON, SHEET_JSON, BOARD_JSON, DESIGN_JSON].some((m) => files[m]) || isModel(Object.keys(files))) return null;
   if (files[GRID_JSON]) return isGrid(reads(files)(GRID_JSON)) ? "dashboard" : null;
   return files[DOC_MD] ? "doc" : null;
 }
@@ -255,8 +256,8 @@ export async function artifactPackage(req: Viewer, p: Page, v: number, files: Ar
   const got = await bytesOf(p, files);
   if ("error" in got) return got as Bad;
   const out = got as Map<string, Buffer>;
-  // The page around a Sheet, a whiteboard, a deck or a design system that only agentbook can run isn't part of one.
-  if ([SHEET_MARK, BOARD_MARK, DECK_MARK, DESIGN_MARK].some((m) => words(out.get(ARTIFACT_INDEX))?.startsWith(m))) out.delete(ARTIFACT_INDEX);
+  // The page around a Sheet, a whiteboard, a deck, a design system or a 3D model that only agentbook can run isn't part of one.
+  if ([SHEET_MARK, BOARD_MARK, DECK_MARK, DESIGN_MARK, MODEL_MARK].some((m) => words(out.get(ARTIFACT_INDEX))?.startsWith(m))) out.delete(ARTIFACT_INDEX);
   const away = () => bad(`Couldn't download ${p.title}: ${machineName(recordMachine(p)) || "the machine"} has the rows.`, 503);
   if (type === "sheet") {
     const book = await sheetAt(p, v);

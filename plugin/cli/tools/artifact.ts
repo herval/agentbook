@@ -21,7 +21,7 @@ export default tool({
     type: "object",
     properties: {
       url: { type: "string", description: "The artifact's claude.ai link. Leave it out only for a .relic, a .zip, a .pptx, an .xlsx, a .csv or a folder with no link." },
-      path: { type: "string", description: "The folder its files were saved under, a .zip of it, an Open Relics package (.relic), a .pptx, an .xlsx, a .csv, or the HTML file you published. None for a Claude Doc, a Sheet, a dashboard or a whiteboard." },
+      path: { type: "string", description: "The folder its files were saved under, a .zip of it, an Open Relics package (.relic), a .pptx, an .xlsx, a .csv, a .glb, or the HTML file you published. None for a Claude Doc, a Sheet, a dashboard or a whiteboard." },
       board: { type: "string", description: "A Design canvas: put only this screen on your thread, by its file name (Main.dc.html), rather than bring in the canvas." },
       title: { type: "string" },
       skip: { type: "array", items: { type: "string" }, description: "A dashboard: the datasets whose query you can't or shouldn't run (a connector you don't have, a call that changes something), and uploads that can't be read, by the ids its answer named. They come without their numbers, and say so. A whiteboard: the pictures that can't be read, by their ids." },

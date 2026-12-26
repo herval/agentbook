@@ -18,6 +18,7 @@ import type { Files, Kept, Reads, Says } from "../../plugin/shared/alone.ts";
 import { DASH_JSON, dashSays, filtersOf } from "../../plugin/shared/dash-page.ts";
 import { isPanel, rangeLabel } from "../../plugin/shared/dashboards.ts";
 import { GRID_JSON } from "../../plugin/shared/grid-package.ts";
+import { MODEL_JSON } from "../../plugin/shared/model.ts";
 import { COMMENTS_JSON, LEGACY_JSON, RELIC_JSON, ROWS_JSON, startingRows } from "../../plugin/shared/relic.ts";
 import type { ArtifactFiles, Note, Page } from "../../plugin/shared/types.ts";
 import type { User } from "../accounts.ts";
@@ -56,8 +57,10 @@ async function built(names: Record<string, string>): Promise<Files> {
 
 // Where each viewer loads its own code from, beside the artifact's files.
 const RUNS: Record<string, Record<string, string>> = Object.fromEntries(
-  [["sheet", "sheet"], ["whiteboard", "board"], ["dashboard", "dash"], ["design system", "design"]].map(([type, dir]) => [type, Object.fromEntries(["js", "css"].map((x) => [`_${dir}/${dir}.${x}`, `${dir}/${dir}.${x}`]))]),
+  [["sheet", "sheet"], ["whiteboard", "board"], ["dashboard", "dash"], ["design system", "design"], ["3D model", "model"]].map(([type, dir]) => [type, Object.fromEntries(["js", "css"].map((x) => [`_${dir}/${dir}.${x}`, `${dir}/${dir}.${x}`]))]),
 );
+// What a 3D model whose sizes can be changed makes its parts again with.
+const MAKES = { "_model/manifold.wasm": "model/manifold.wasm" };
 // A page that asks nothing of what's around it, and follows no theme of its, is a file already.
 const ASKS = /\b(?:claude|relic|agentbook)\b|data-theme/;
 
@@ -72,7 +75,7 @@ export async function artifactAlone(req: Viewer, p: Page, v: number, files: Arti
 
   const user = req.user as User;
   const page = documentOf(p.title, files, ARTIFACT_INDEX, words(ARTIFACT_INDEX), (sha) => blobs.read(sha));
-  const all: Files = { [ARTIFACT_INDEX]: { type: "text/html; charset=utf-8", text: page }, ...(await built(RUNS[type] || {})) };
+  const all: Files = { [ARTIFACT_INDEX]: { type: "text/html; charset=utf-8", text: page }, ...(await built({ ...RUNS[type], ...(type === "3D model" && /"recipe"/.test(words(MODEL_JSON)) ? MAKES : {}) })) };
   const says: Omit<Says, "files"> = { at: ARTIFACT_INDEX, title: p.title, key: `${p.id}@${v}` };
   const away = () => bad(`Couldn't download ${p.title}: ${machineName(recordMachine(p)) || "the machine"} has the rows.`, 503);
   if (type === "sheet" || type === "whiteboard") {

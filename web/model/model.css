@@ -1,0 +1,13 @@
+/* A 3D model's page (main.ts): the viewer fills it. */
+@import "./open-relics/viewer.css";
+
+:root { color-scheme: light; --model-ground: #e4e9ec; --model-ink: #12181d; --model-go: #1557d6; }
+:root[data-theme="dark"] { color-scheme: dark; --model-ground: #161c21; --model-ink: #e8edf0; --model-go: #7aa7ff; }
+html, body { height: 100%; margin: 0; background: var(--model-ground); color: var(--model-ink); }
+#model { height: 100vh; height: 100dvh; }
+#model > p { margin: 0; padding: 24px; font: 16px/1.5 system-ui, sans-serif; }
+#model > img { display: block; width: 100%; height: calc(100% - 72px); object-fit: contain; }
+.in-page .mv h1, .in-page .sv h1 { display: none; }
+#model-bar { position: fixed; z-index: 2; left: 0; top: 0; height: 3px; background: var(--model-go); transition: width 0.2s; }
+#model-bar[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { #model-bar { transition: none; } }

@@ -35,6 +35,7 @@ import { levelsAt } from "../../plugin/shared/app-rows.ts";
 import { COMMENTS_JSON, LEGACY_JSON, RELIC_JSON, ROWS_JSON, commentsIn, manifestProblem, relicSays, startingRows } from "../../plugin/shared/relic.ts";
 import type { RelicComment } from "../../plugin/shared/relic.ts";
 import { BOARD_JSON, BOARD_MARK, boardProblem, boardSays, boardShell } from "../../plugin/shared/board.ts";
+import { MODEL_JSON, isModelViewer, modelSays, modelShell } from "../../plugin/shared/model.ts";
 import { SHEET_JSON, SHEET_MARK, SHEET_ROWS, shapeSays, sheetProblem, sheetShell } from "../../plugin/shared/sheet.ts";
 import { readSheets } from "../../plugin/shared/sheet-book.ts";
 import { sheetSays } from "../../plugin/shared/sheet-check.ts";
@@ -54,6 +55,7 @@ import { askDocument, asksFirst, openToken, saidOpen } from "../file-page.ts";
 import { ONLY_HERE, STILL_CSP, isOtherDocument } from "../frame-out.ts";
 import { dashAsset, dashDocument } from "../dash-frame.ts";
 import { deckAlone, deckAsset, deckDocument } from "../deck-frame.ts";
+import { modelAsset, modelDocument } from "../model-frame.ts";
 import { designAsset, designDocument, designOf, designTexts, isPreview, ownDocument, previewDocument } from "../design-frame.ts";
 import { BOARD_DATA, boardAsset, boardDocument } from "../board-frame.ts";
 import { SHEET_DATA, sheetAsset, sheetDocument } from "../sheet-frame.ts";
@@ -126,13 +128,15 @@ const MADE: Record<PageType, { emoji: string; said: string; name: string }> = {
   whiteboard: { emoji: "🧭", said: "Made the whiteboard", name: "Untitled whiteboard" },
   dashboard: { emoji: "📊", said: "Made the dashboard", name: "Untitled dashboard" },
   "design system": { emoji: "🖌️", said: "Made the design system", name: "Untitled design system" },
+  "3D model": { emoji: "🧊", said: "Made the 3D model", name: "Untitled 3D model" },
   page: { emoji: "🧩", said: "Made the page", name: "Untitled page" },
 };
 const madeOf = (files: ArtifactFiles) => MADE[typeOfFiles(files)];
 // A canvas's files (plugin/shared/canvas.ts) with its viewer as their index.html: put there when a write has a
 // canvas.json and no index.html, and the newest one in place of an older one of ours. One of its own stays, a
-// design system's too, and so does a Sheet's (plugin/shared/sheet.ts) and a whiteboard's (plugin/shared/board.ts), though
-// ours is what's shown: it's what a host that doesn't know the type shows. A deck's (plugin/shared/deck.ts) is always ours. `given`: the files as a write
+// design system's too, and so does a Sheet's (plugin/shared/sheet.ts), a whiteboard's (plugin/shared/board.ts) and the one
+// an Open Relics package has around a 3D model (plugin/shared/model.ts), though ours is what's shown: it's what a host that
+// doesn't know the type shows. A deck's (plugin/shared/deck.ts) is always ours. `given`: the files as a write
 // names them ({ [path]: { sha } }); `put` keeps the viewer's bytes. Or what's wrong with its canvas.json or its slides,
 // with its relic.json (what an app is allowed: plugin/shared/relic.ts), or with its dashboard.json (where a dashboard's
 // numbers come from: plugin/shared/dash-page.ts). A design system is kept with the files agentbook writes for it too: its
@@ -168,6 +172,14 @@ function withViewer(given: unknown, put: (buf: Buffer) => string, { was = null, 
       notes.push(...r.notes);
       const says = designSays(text(DESIGN_JSON));
       return index && !index.startsWith(DESIGN_MARK) ? null : view(designShell("error" in says ? undefined : says.title));
+    }
+    if (typeOfFiles(files) === "3D model") {
+      // A page of its own that has a model.json for something else is left alone: its page is what's shown.
+      if (index && !isModelViewer(index)) return null;
+      const said = text(MODEL_JSON);
+      if (said == null) return null; // its bytes aren't here: filesFrom says so
+      const says = modelSays(said, Object.keys(files));
+      return "error" in says ? says : index ? null : view(modelShell(says.title));
     }
     const agents = files[RELIC_JSON] ? followerAgents(Object.keys(files), text, brought) : null;
     if (agents != null && agents !== text(AGENTS_MD)) keep(AGENTS_MD, agents);
@@ -401,7 +413,7 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
     const r = filesFrom(sent, (sha) => blobs.size(sha));
     if ("error" in r) return { error: `Nothing was saved:\n${r.error}`, status: 400 };
     files = r.files;
-    if (!p && !title) title = relicOf(files).title || designName(files);
+    if (!p && !title) title = relicOf(files).title || designName(files) || modelName(files);
   } else if (b.edits != null) {
     const r = applyEdits(b.edits, p!.files || {}, (f) => textOf(f.sha));
     if ("error" in r) return { error: `Nothing was saved: ${r.error}`, status: 400 };
@@ -471,13 +483,14 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
 }
 
 // An artifact as an agent reads it: what a page says of itself, its latest versions, its files, and one file's text
-// (index.html unless it names another, or a design system's README.md), READ_PART characters from `offset`, with where the next part starts.
+// (index.html unless it names another, or a design system's README.md or a 3D model's model.json), READ_PART characters from `offset`, with where the next part starts.
 export async function artifactReadForAgent(o: User, me: Asker, id: string, { file = "", offset = 0 }: { file?: string; offset?: number } = {}): Promise<Reply> {
   const p = state.pages[id];
   if (!p || !pageReachable(p, o) || !isArtifact(p)) return notThere(o, "page", id, "ab_page_list");
   const files = p.files || {};
   const versions = state.page_versions.filter((v) => v.page === p.id).slice(-10).reverse().map((v) => ({ v: v.v, at: v.at, by: versionBy(v.by, me.post, o), summary: v.summary }));
-  const path = artifactPath(file || (typeOfFiles(files) === "design system" && files["README.md"] ? "README.md" : ARTIFACT_INDEX));
+  const type = typeOfFiles(files);
+  const path = artifactPath(file || (type === "design system" && files["README.md"] ? "README.md" : type === "3D model" ? MODEL_JSON : ARTIFACT_INDEX));
   const f = path ? files[path] : null;
   const list = Object.entries(files).map(([name, x]) => ({ path: name, size: x.size, type: x.type }));
   const comments = pageCommentsForAgent(p, o, me);
@@ -496,13 +509,17 @@ export async function artifactReadForAgent(o: User, me: Asker, id: string, { fil
   return { ...base, file: path, offset: from, total: text.length, ...(next != null ? { next_offset: next } : {}), text: part };
 }
 
-// What an agent hears of an artifact's design: what's in it when it is a design system, and otherwise the one it follows,
-// with whether that has a newer version. Nothing takes that one in by itself.
+// What an agent hears of an artifact's design: what's in it when it is a design system or a 3D model, and otherwise the
+// one it follows, with whether that has a newer version. Nothing takes that one in by itself.
 function designSaid(p: Page, o: User): Record<string, unknown> {
   const files = p.files || {};
   if (typeOfFiles(files) === "design system") {
     const d = designOf(files, textIn(files));
     return { design: "error" in d ? d.error : designCounts(d), ...("error" in d || !d.wrong.length ? {} : { wrong: d.wrong.slice(0, 20) }) };
+  }
+  if (typeOfFiles(files) === "3D model") {
+    const says = modelSays(textOf(files[MODEL_JSON].sha), Object.keys(files));
+    return { model: "error" in says ? says.error : says.about };
   }
   const f = followsIn(files[RELIC_JSON] ? textOf(files[RELIC_JSON].sha) : null);
   if (!f) return {};
@@ -583,7 +600,7 @@ function wrapper(title: string, src: string, base: string, deck = false): { html
 // is one. Whoever may see the page gets one.
 // Written on another page of yours, its files may not have come here yet: what it opens with is waited for, and the
 // rest are on their way as its frame asks for them.
-const OPENS_WITH = [ARTIFACT_INDEX, RELIC_JSON, LEGACY_JSON, DASH_JSON, DECK_JSON, SHEET_JSON, BOARD_JSON, CANVAS_JSON, DESIGN_JSON];
+const OPENS_WITH = [ARTIFACT_INDEX, RELIC_JSON, LEGACY_JSON, DASH_JSON, DECK_JSON, SHEET_JSON, BOARD_JSON, CANVAS_JSON, DESIGN_JSON, MODEL_JSON];
 route("GET", "/api/pages/:id/artifact", async (req, res, { params, query }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
@@ -625,7 +642,8 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
     return res.end(a.bytes);
   }
   // What a dashboard draws with, beside its files (../dash-frame.ts), a deck's viewer (../deck-frame.ts) and a design
-  // system's (../design-frame.ts), and a Sheet's grid (../sheet-frame.ts) and rows, or a whiteboard's (../board-frame.ts).
+  // system's (../design-frame.ts) and a 3D model's (../model-frame.ts), and a Sheet's grid (../sheet-frame.ts) and
+  // rows, or a whiteboard's (../board-frame.ts).
   const board = type === "whiteboard";
   if ((type === "sheet" && params.rest === SHEET_DATA) || (board && params.rest === BOARD_DATA)) {
     const theirs = (board ? boardOfTheirs : keptOfTheirs)(files);
@@ -634,7 +652,7 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
     res.writeHead(200, { "content-type": "application/json", "content-encoding": "gzip", "content-length": rows.length, "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" });
     return res.end(rows);
   }
-  const runs = type === "slides" ? await deckAsset(String(params.rest)) : type === "sheet" ? await sheetAsset(String(params.rest)) : board ? await boardAsset(String(params.rest)) : type === "dashboard" ? await dashAsset(String(params.rest)) : type === "design system" ? await designAsset(String(params.rest)) : null;
+  const runs = type === "slides" ? await deckAsset(String(params.rest)) : type === "sheet" ? await sheetAsset(String(params.rest)) : board ? await boardAsset(String(params.rest)) : type === "dashboard" ? await dashAsset(String(params.rest)) : type === "design system" ? await designAsset(String(params.rest)) : type === "3D model" ? await modelAsset(String(params.rest)) : null;
   if (runs) {
     res.writeHead(200, { "content-type": runs.type, "content-length": runs.body.length, "cache-control": "private, max-age=600", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" });
     return res.end(runs.body);
@@ -691,6 +709,7 @@ export function documentOf(title: string, files: ArtifactFiles, path: string, ht
   if (type === "sheet") return sheetDocument(title);
   if (type === "whiteboard") return boardDocument(title);
   if (type === "design system") return html.startsWith(DESIGN_MARK) ? designDocument(title, files, text) : ownDocument(html);
+  if (type === "3D model") return isModelViewer(html) ? modelDocument(title) : html;
   const json = type === "dashboard" ? text(DASH_JSON) : null;
   return json ? dashDocument(html, json, title) : html;
 }
@@ -740,6 +759,18 @@ function deckSearchText(files: ArtifactFiles): string {
   }
   return w;
 }
+// And a 3D model's are its model.json's: its parts, its steps, its views and its notes.
+const wordsOfModel = new WeakMap<ArtifactFiles, string>();
+function modelWords(files: ArtifactFiles): string {
+  let w = wordsOfModel.get(files);
+  if (w == null) {
+    const text = textOf(files[MODEL_JSON].sha);
+    if (text == null) return ""; // on its way (../page-bytes.ts)
+    const says = modelSays(text, Object.keys(files));
+    wordsOfModel.set(files, (w = "error" in says ? "" : says.words));
+  }
+  return w;
+}
 const searchWords = new Map<string, string>();
 const unescape = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|apos);/g, (_, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'" })[e as "amp"]);
 export function artifactSearchText(html: string): string {
@@ -758,6 +789,7 @@ searchArtifactsBy((p) => {
     const d = designOf(p.files!, textIn(p.files!));
     return "error" in d ? "" : designWords(d);
   }
+  if (typeOfFiles(p.files) === "3D model") return modelWords(p.files!);
   let w = searchWords.get(f.sha);
   if (w == null) {
     const html = textOf(f.sha);
@@ -964,6 +996,11 @@ function designName(files: ArtifactFiles): string {
   const s = files[DESIGN_JSON] ? designSays(textOf(files[DESIGN_JSON].sha)) : null;
   return s && !("error" in s) ? s.title : "";
 }
+// A 3D model's.
+function modelName(files: ArtifactFiles): string {
+  const s = typeOfFiles(files) === "3D model" ? modelSays(textOf(files[MODEL_JSON].sha), Object.keys(files)) : null;
+  return s && !("error" in s) ? s.title.slice(0, 120) : "";
+}
 route("POST", "/api/pages/artifact", async (req, res) => {
   const named = await filesSent(req, res);
   if (!named) return;
@@ -981,7 +1018,7 @@ route("POST", "/api/pages/artifact", async (req, res) => {
   const says = relicOf(files);
   const index = textOf(files[ARTIFACT_INDEX].sha) || "";
   const from = cameFrom(b.from);
-  const title = str(b.title, 120).trim() || says.title || canvasTitle(textOf((files[CANVAS_JSON] || files[DECK_JSON])?.sha) || "") || sheetName(files) || boardName(files) || designName(files) || (files[DECK_JSON] || files[SHEET_JSON] || files[BOARD_JSON] ? "" : (index.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1] || "").trim()) || madeOf(files).name;
+  const title = str(b.title, 120).trim() || says.title || canvasTitle(textOf((files[CANVAS_JSON] || files[DECK_JSON])?.sha) || "") || sheetName(files) || boardName(files) || designName(files) || modelName(files) || (files[DECK_JSON] || files[SHEET_JSON] || files[BOARD_JSON] ? "" : (index.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1] || "").trim()) || madeOf(files).name;
   const pid = uuidv7();
   commit({ t: "page.create", pid, kind: "artifact", files, ...(s.rows ? { rows: s.rows } : {}), title, emoji: str(b.emoji, 16).trim() || says.icon || madeOf(files).emoji, about: str(b.about, 600) || says.description, by: { user: viewerName(req) }, owner: req.user.id, contributors: [], widgets: [], summary: from ? broughtIn(from) : "Uploaded", hand: true, ...(from ? { from } : {}) });
   s.put(pid, { user: viewerName(req) });

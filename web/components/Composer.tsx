@@ -61,7 +61,7 @@ import type { AdminPlace } from "../../plugin/shared/admin.ts";
 // `wip`: a branch's or a pull request's page, for a thread on it (`box`, its placeholder): the agents on the machine
 // that has it, the branch said rather than picked, and the agent you pick there kept for it alone.
 // `dash`: a new page that's a dashboard (Dashboards' own composer); `art`, one that's an app, `canvas` a canvas, `slides` a deck,
-// `design` a design system, and `take` one brought in from a claude.ai link (Artifacts' New and Import).
+// `design` a design system, `model3d` a 3D model, and `take` one brought in from a claude.ai link (Artifacts' New and Import).
 // `routine`: a routine's page, for a thread on it (routine-threads.ts): an agent's own ("<agent>/<job>", with `agent`
 // its agent), or one of agentbook's (its id), with its agent picked to start with and what you pick there kept for it
 // alone. It starts with no workspace unless you pick one, and goes on your feed.
@@ -83,6 +83,7 @@ export interface ComposerProps {
   canvas?: boolean;
   slides?: boolean;
   design?: boolean;
+  model3d?: boolean;
   take?: boolean;
   routine?: string | null;
   // On phones (<= 560px), collapse behind a bottom-right FAB that opens a full-width bottom sheet; in a page's threads
@@ -156,7 +157,7 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   if (agentId && inactiveAgent(data.agents?.find((a) => a.id === agentId))) {
     return { kind: "empty" as const, empty: <Empty><p>{agentName(agentId)} is deactivated. Activate it on its profile to start new threads.</p></Empty> };
   }
-  const { bar = false, dash = false, art = false, canvas = false, slides = false, design = false, take = false, box = "" } = props;
+  const { bar = false, dash = false, art = false, canvas = false, slides = false, design = false, model3d = false, take = false, box = "" } = props;
   const task: TaskRow | null = props.task ? taskById(props.task) || ({ id: props.task, text: "" } as TaskRow) : null;
   const wip: Wip | null = props.wip ? wipById(props.wip) : null;
   const routine = props.routine ? routineOf(props.routine, props.agent, data) : null;
@@ -246,7 +247,7 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
     };
   const pick = you ? "~you" : agentId || agentFor(agents, agentPick, pg) || "claude";
   if (agentId) agents = data.agents.filter((a) => a.id === agentId);
-  const draft = task ? `task:${task.id}` : wip ? `wip:${wip.id}` : routine ? `routine:${routine.key}` : page ? (page === "new" && dash ? "dash:new" : page === "new" && art ? "art:new" : page === "new" && canvas ? "canvas:new" : page === "new" && slides ? "slides:new" : page === "new" && design ? "design:new" : page === "new" && take ? "take:new" : `page:${page === "new" ? "new" : page.id}`) : group ? `group:${group.id}` : FEED_DRAFT;
+  const draft = task ? `task:${task.id}` : wip ? `wip:${wip.id}` : routine ? `routine:${routine.key}` : page ? (page === "new" && dash ? "dash:new" : page === "new" && art ? "art:new" : page === "new" && canvas ? "canvas:new" : page === "new" && slides ? "slides:new" : page === "new" && design ? "design:new" : page === "new" && model3d ? "model:new" : page === "new" && take ? "take:new" : `page:${page === "new" ? "new" : page.id}`) : group ? `group:${group.id}` : FEED_DRAFT;
   // A task's own workspace, one picked for its composer, and a routine's (none) come before an agent's gateway.
   const gateway = tp ? !routine && tp.ws == null && !task?.workspace : undefined;
   const place_ = launchAt({ data, picks, lists, hereWs, gatewayAt, gateway, draft, pick, wsPick, you, wip: !!wip, pg, grp });
@@ -272,6 +273,7 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
     canvas,
     slides,
     design,
+    model3d,
     take,
     systems,
     system,
@@ -321,7 +323,7 @@ function startsIn(m: Model, text: string, sendingTask: string | null): AdminPlac
 // The composer's form: the box, its buttons (pull from the cloud, attach, who can see it), the line under it naming who
 // or what it brings in, the cloud box, "For task", what's attached, and the options with Start thread.
 function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m: Model; sheet?: boolean; onStarted?: (lid?: string) => void; onOwn?: (id: string) => void; onPoll?: () => void }) {
-  const { agentId, bar, dash, art, canvas, slides, design, take, systems, system, box, task, wip, routine, page, group, you, pg, grp, pick, draft, ws, checkout, name, branch, model, effort, pageValue } = picked;
+  const { agentId, bar, dash, art, canvas, slides, design, model3d, take, systems, system, box, task, wip, routine, page, group, you, pg, grp, pick, draft, ws, checkout, name, branch, model, effort, pageValue } = picked;
   const [text] = useDraft(draft);
   const sendingTask = useSendTask((s) => s.forTask);
   const onAdmin = useComposeUi((s) => s.adminAt[draft] === pick);
@@ -568,6 +570,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
       const canvasNew = pageId === "new" && canvas;
       const slidesNew = pageId === "new" && slides;
       const designNew = pageId === "new" && design;
+      const modelNew = pageId === "new" && model3d;
       const taking = pageId === "new" && take;
       // Its @ puts the agent on the system, so it can read it. A grid of panels has no look of its own to draw: a
       // dashboard that follows one has a layout of its own.
@@ -588,6 +591,8 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
               ? `Make slides, a deck to present (ab_artifact_write): read ab_artifact_guide's slides topic first, write the deck.json, the deck.css and a file for each slide in a folder, save it, then look at it once with ab_artifact_check and fix what that finds.${drawn} It should cover: ${prompt}`
             : designNew
               ? `Make a design system, what other artifacts are drawn with (ab_artifact_write): read ab_artifact_guide, topic design-system, first, write the design-system.json, the design.tokens.json, the README.md and a folder for each component in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. Take it from what's there (a site, a repository, files), not from a guess. It's this one: ${prompt}`
+            : modelNew
+              ? `Make a 3D model (ab_artifact_write): read ab_artifact_guide, topic 3d, first, write the model.json with the .stl of each part, the scene's .glb, or both in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should be: ${prompt}`
             : taking && /\.chatgpt\.site\b|\bChatGPT site\b/i.test(prompt)
               ? `Import this site of mine from ChatGPT into agentbook, as a page: read ab_artifact_guide, topic site, and go by it. ${prompt}`
             : taking
@@ -610,7 +615,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
         const who = agentName(agentIdNow) || "Claude";
         const onTasks = tasksNamedIn.length ? `, on ${tasksNamedIn.map((t) => `“${t.text.length > 60 ? `${t.text.slice(0, 59)}…` : t.text}”`).join(" and ")}` : "";
         const route = getApp().route;
-        if (pageId === "new") toast(taking ? `${who} started the import.` : `${who} started on the ${dashNew ? "dashboard" : canvasNew ? "canvas" : slidesNew ? "slides" : designNew ? "design system" : "page"}.`);
+        if (pageId === "new") toast(taking ? `${who} started the import.` : `${who} started on the ${dashNew ? "dashboard" : canvasNew ? "canvas" : slidesNew ? "slides" : designNew ? "design system" : modelNew ? "3D model" : "page"}.`);
         else if (pageId && route.name === "page" && route.id === pageId) location.hash = barHref({ id: pageId }, `launch:${r.data.lid}`);
         else if (own) toast(`Started. ${who} is on it, in a thread beside the page.`);
         // From a routine's page it stays there: the thread shows up under Threads on it, starting.
@@ -693,6 +698,8 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
                 ? "What are the slides about? “The Q3 results, for the board, in 10 minutes”"
                 : design
                 ? "Whose design system? “Acme's, from acme.com and the attached logo”"
+                : model3d
+                ? "What should the 3D model be? “A folding phone stand, to print”"
                 : take
                   ? "Paste the link: https://claude.ai/artifact/…"
                   : "What should the dashboard track?"

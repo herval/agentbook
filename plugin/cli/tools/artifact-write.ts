@@ -14,19 +14,21 @@ import { GRID_JSON, isGrid } from "../../shared/grid-package.ts";
 import { RELIC_JSON, relicSays } from "../../shared/relic.ts";
 import { DECK_JSON } from "../../shared/deck.ts";
 import { DESIGN_JSON } from "../../shared/design-system.ts";
+import { MODEL_JSON, isModel } from "../../shared/model.ts";
 import { SHEET_JSON } from "../../shared/sheet.ts";
 
 // An artifact's files from where the agent names: an HTML file (its index.html), a .zip, or a folder, with an
-// index.html in it, a canvas's canvas.json, a deck's deck.json, a whiteboard's board.json or a design system's
-// design-system.json (agentbook adds the viewer), a PowerPoint file, or an Excel file or a CSV; or an Open Relics package of any type (.relic). -> { files } or { error }.
+// index.html in it, a canvas's canvas.json, a deck's deck.json, a whiteboard's board.json, a design system's
+// design-system.json or a 3D model's model.json (agentbook adds the viewer), a PowerPoint file, an Excel file or a CSV, or a .glb; or an Open Relics package of any type (.relic). -> { files } or { error }.
 export async function filesAt(disk: Disk, where: string): Promise<{ files: Record<string, Buffer>; skipped?: string[]; notes?: string[] } | { error: string }> {
   const r = await filesFromDisk(disk, where);
-  if ("error" in r || r.files[ARTIFACT_INDEX] || r.files[CANVAS_JSON] || r.files[DECK_JSON] || r.files[SHEET_JSON] || r.files[BOARD_JSON] || r.files[DESIGN_JSON] || r.files[DOC_MD] || isGrid(r.files[GRID_JSON]?.toString("utf8"))) return r;
+  if ("error" in r || r.files[ARTIFACT_INDEX] || r.files[CANVAS_JSON] || r.files[DECK_JSON] || r.files[SHEET_JSON] || r.files[BOARD_JSON] || r.files[DESIGN_JSON] || r.files[DOC_MD] || isModel(Object.keys(r.files)) || isGrid(r.files[GRID_JSON]?.toString("utf8"))) return r;
   // A whiteboard as Open Artifacts keeps one: a file for each element.
   if (boardFiles(Object.keys(r.files))) {
     const b = bringIn(r.files);
     return "error" in b ? b : { files: Object.fromEntries(Object.entries(b.files).map(([p, x]) => [p, Buffer.from(x)])) };
   }
+  if (r.files[MODEL_JSON]) return { error: `${where} has a model.json, but none of its shapes: the .stl of each part, or the scene's .glb. Put them beside it.` };
   return { error: `${where} has no ${ARTIFACT_INDEX}: it's what opens. Give the folder it's in, or the HTML file itself.` };
 }
 
@@ -65,6 +67,7 @@ export default tool({
 - A Sheet, from an Excel file or a CSV (.xlsx, .csv, .tsv) as path, its formulas working. ab_sheet makes one of your own, and reads and changes any.
 - A whiteboard, shapes joined by arrows that people move and add to: a folder with a board.json and a rows.json. ab_artifact_guide, topic whiteboard, says how; ab_artifact_data reads and changes one.
 - A design system, what other artifacts are drawn with (colors, type, components, logos): a folder with a design-system.json, a design.tokens.json, a README.md and components/<Name>/. ab_artifact_guide, topic design-system, says how to make, change and follow one.
+- A 3D model: parts to turn, pull apart, resize, test and print, a scene to look around in (a room, a product, a film made in Blender), or both: a folder with a model.json, an .stl for each part and one .glb for the scene. A .glb by itself as path becomes one. ab_artifact_guide, topic 3d, says how.
 - To draw with a design system of the person's: design, its id (ab_page_list). Its files come in as ds/<id>/, which yours load from there (<link rel="stylesheet" href="ds/<id>/tokens.css">); read the topic first. When the person has one for what you're making, use it.
 - A dashboard with a layout of its own: the folder also has a dashboard.json, which names where its numbers come from (queries on the person's connectors, saved widgets, files, rows) and its filters, and agentbook gives its page dash and d3 to draw them with. ab_artifact_guide, topic dashboard, says how; a plain grid of panels is ab_dashboard_write.
 - Any of these from another tool, as an Open Relics package (.relic) or its folder: path. A doc.md there makes a doc, and a dashboard.json with panels a dashboard grid. Its relic.json names it, so title can be left out.
@@ -77,7 +80,7 @@ export default tool({
       title: { type: "string", description: "Its title. Required to make one." },
       emoji: { type: "string", description: "One emoji for it." },
       about: { type: "string", description: "A sentence on what it is." },
-      path: { type: "string", description: "An HTML file, the folder with its index.html (or a canvas's canvas.json, a deck's deck.json, a whiteboard's board.json, a design system's design-system.json) and the files it loads, a .zip or .relic of one, a .pptx, an .xlsx or a .csv, where you work." },
+      path: { type: "string", description: "An HTML file, the folder with its index.html (or a canvas's canvas.json, a deck's deck.json, a whiteboard's board.json, a design system's design-system.json, a 3D model's model.json) and the files it loads, a .zip or .relic of one, a .pptx, an .xlsx, a .csv or a .glb, where you work." },
       html: { type: "string", description: "The whole document, for one that's a single file." },
       edits: { type: "array", items: { type: "object" }, description: "Changes to its files: [{ file?: 'app.js', find: 'exact text, once in it', replace: 'new text' }]." },
       design: { type: "string", description: "The id of the design system it follows from now on: a copy of it as it is now goes in ds/<id>/, in place of the one there. With artifact alone, takes its newest version. 'none' stops following." },
@@ -102,8 +105,8 @@ export default tool({
       files = r.files;
       skipped = (r as { skipped?: string[] }).skipped || [];
       notes = r.notes || [];
-      // A package's own title will do: its relic.json's, or its doc's, its grid's or its design system's.
-      if (!args.artifact && !args.title && !relicSays(files[RELIC_JSON]?.toString("utf8")).title && !files[DOC_MD] && !files[DESIGN_JSON] && !isGrid(files[GRID_JSON]?.toString("utf8"))) return untitled();
+      // A package's own title will do: its relic.json's, or its doc's, its grid's, its design system's or its model's.
+      if (!args.artifact && !args.title && !relicSays(files[RELIC_JSON]?.toString("utf8")).title && !files[DOC_MD] && !files[DESIGN_JSON] && !isModel(Object.keys(files)) && !isGrid(files[GRID_JSON]?.toString("utf8"))) return untitled();
     } else if (typeof args.html === "string" && args.html) {
       if (Buffer.byteLength(args.html) > ARTIFACT_BYTES) return err(`That's over the ${mb(ARTIFACT_BYTES)} an artifact may hold.`);
       files = { [ARTIFACT_INDEX]: Buffer.from(args.html, "utf8") };

@@ -25,7 +25,7 @@ export type WebAssets = Map<string, WebAsset>;
 declare const AGENTBOOK_WEB: Record<string, { type: string; b64?: string; gz?: string }> | undefined;
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "web");
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".map": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".map": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8" };
 // The files served as they are, beside the code esbuild builds.
 const STATIC = [
   "index.html", "theme.js", "privacy.html", "agentbook.css", "manifest.webmanifest",
@@ -210,6 +210,20 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     logLevel: "silent",
   });
+  // A 3D model's page, in its frame (web/model/, server/model-frame.ts): the same. Manifold's file goes beside it, as it is.
+  const model = await esbuild.build({
+    entryPoints: { model: path.join(WEB, "model", "main.ts"), style: path.join(WEB, "model", "model.css") },
+    bundle: true,
+    format: "iife",
+    platform: "browser",
+    target: "es2022",
+    write: false,
+    outdir: "/model",
+    minify: true,
+    external: ["node:*"], // Manifold's, which only Node gets to
+    define: { "import.meta.url": '""' },
+    logLevel: "silent",
+  });
   // What runs in an artifact that's one HTML file (web/alone/, server/api/alone.ts): the same.
   const file = await esbuild.build({
     entryPoints: { alone: path.join(WEB, "alone", "main.ts"), reader: path.join(WEB, "alone", "reader.tsx") },
@@ -227,6 +241,8 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
   const assets: WebAssets = new Map(await buildCalc(esbuild));
   for (const f of file.outputFiles) assets.set(`alone/${path.basename(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of design.outputFiles) assets.set(`design/design${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
+  for (const f of model.outputFiles) assets.set(`model/model${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
+  assets.set("model/manifold.wasm", { type: TYPES[".wasm"], body: fs.readFileSync(path.join(WEB, "model", "open-relics", "manifold.wasm")) });
   for (const f of board.outputFiles) assets.set(`board/board${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of sheet.outputFiles) assets.set(`sheet/sheet${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of deck.outputFiles) assets.set(`deck/deck${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });

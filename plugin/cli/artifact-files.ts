@@ -1,11 +1,12 @@
 // An artifact's files, where the agent works (`disk`): an HTML file, a folder, a .zip or a .relic (an Open Relics package), a PowerPoint file as the deck
-// it becomes, or an Excel file or a CSV as the Sheet it does, read whole for a write (ab_artifact_write) or an import (ab_artifact). A folder's hidden files, its node_modules, files that look like
+// it becomes, an Excel file or a CSV as the Sheet it does, or a .glb as the 3D model it does, read whole for a write (ab_artifact_write) or an import (ab_artifact). A folder's hidden files, its node_modules, files that look like
 // secrets and names an artifact can't have are left out, and named (`skipped`).
 
 import path from "node:path";
 import zlib from "node:zlib";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, artifactPath, mb } from "../shared/artifacts.ts";
 import { READ_FILES, boardFiles } from "../shared/canvas.ts";
+import { GLB_FILE, modelFromGlb } from "../shared/model.ts";
 import { PACKAGE_FILE } from "../shared/relic.ts";
 import { PPTX_LIMITS, pptxDeck } from "../shared/pptx.ts";
 import { SHEET_FILE } from "../shared/sheet.ts";
@@ -50,7 +51,13 @@ export async function filesFromDisk(disk: Disk, where: string): Promise<Read> {
       if ("error" in r) return { error: `${where}: ${r.error}` };
       return { files: Object.fromEntries(Object.entries(r.files).map(([p, text]) => [p, Buffer.from(text)])), notes: r.notes };
     }
-    if (!/\.html?$/i.test(where)) return { error: `${where} isn't an HTML file, a .relic, a .zip, a .pptx, an .xlsx or a .csv. Give one of those, or the folder its index.html is in.` };
+    if (/\.blend$/i.test(where)) return { error: `${where} is Blender's own file, which only Blender reads. Export a .glb from it (ab_artifact_guide, topic 3d, has the command), and give that.` };
+    if (GLB_FILE.test(where)) {
+      const r = modelFromGlb(await disk.read(where), path.basename(where));
+      if ("error" in r) return r;
+      return { files: Object.fromEntries(Object.entries(r.files).map(([p, b]) => [p, Buffer.from(b)])) };
+    }
+    if (!/\.html?$/i.test(where)) return { error: `${where} isn't an HTML file, a .relic, a .zip, a .pptx, an .xlsx, a .csv or a .glb. Give one of those, or the folder its index.html is in.` };
     return { files: { [ARTIFACT_INDEX]: await disk.read(where) } };
   }
   if (!disk.list) return { error: `The files where you work can't be listed from here: give the HTML file's path, or its html.` };

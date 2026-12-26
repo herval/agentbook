@@ -398,20 +398,71 @@ Never write in ds/<id>/: a newer version takes the place of all of it. ab_page_r
 
 One from claude.ai comes in with ab_artifact, whole, and its tokens become these files.`;
 
-const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial: EDITORIAL, diagrams: DIAGRAMS, check: CHECK, canvas: CANVAS, slides: SLIDES, data: DATA, dashboard: DASHBOARD, sheets: SHEETS, whiteboard: WHITEBOARD, "design-system": SYSTEM, site: SITE };
+const MODEL = `# A 3D model
+
+Something in three dimensions, kept as files: parts (to turn, pull apart, cut through, resize, test, print and build), a scene (a room, a product, a place, a film made in Blender, to look around in), or both, when a thing with parts is also shown where it's used. agentbook draws it: write no viewer and no index.html. For a game, or 3D that a page of your own drives, write a page with three.js instead: a .glb beside it loads there, pictures and all.
+
+A .glb by itself is enough: ab_artifact_write with path: "chair.glb" makes a 3D model of it. Its cameras become the views, its animations play, its material variants can be picked. Write a model.json yourself for parts, or for a scene that says more than its file.
+
+The folder, handed to ab_artifact_write (the title is model.json's):
+
+- model.json: { "title": "Folding phone stand", "poster": "poster.webp", … }. The rest below.
+- parts/<id>.stl: each part's mesh, binary STL, in millimetres, z up.
+- scene.glb: the scene, one glTF 2.0 file with its buffers and pictures inside, in metres, y up. No Draco; meshopt and WebP are fine.
+- poster.webp: a picture of it, for a reader that can't draw 3D.
+
+48 MB in all. A million triangles at most in the parts and five million in the scene, pictures 4,096 px a side at most and 100 million pixels together. A phone wants a tenth of that.
+
+## Parts
+
+{ "title": "Folding phone stand",
+  "materials": { "petg": { "name": "PETG", "density": 1.27 } },
+  "parts": [{ "id": "base", "name": "Base", "mesh": "parts/base.stl", "color": "#2c6e75", "material": "petg", "make": "print" }],
+  "places": [{ "id": "base", "part": "base" }, { "id": "arm", "part": "arm", "at": [0, -34, 16.9], "turn": [20, 0, 0], "apart": [0, 0, 55] }],
+  "joints": [{ "id": "tilt", "label": "Tilt", "kind": "turn", "at": [0, -34, 16.9], "axis": [1, 0, 0], "moves": ["arm"], "min": -60, "max": 15 }],
+  "build": { "tools": ["3D printer", "3 mm hex key"], "steps": [{ "title": "Print the base and the arm", "text": "PETG, 0.2 mm layers, no supports.", "parts": ["base", "arm"] }, { "title": "Set the arm between the ears", "places": ["base", "arm"] }] } }
+
+- The meshes must be among the files: agentbook doesn't make them. Make them with what's there: a CAD tool, OpenSCAD, CadQuery, Blender, or Manifold in Node (npm manifold-3d). Look at one you made before you say it fits.
+- A place puts a part where it goes, and one part can be in several places (four feet, one mesh). turn is degrees about x, then y, then z, before at. apart is how far it moves when the model is pulled apart.
+- make: print, saw, laser, machine, bend or buy. The Build tab lists the parts by it: a cut list, a shopping list.
+- A size people can change: params [{ "id": "width", "label": "Width", "value": 76, "min": 60, "max": 100, "unit": "mm" }], and a recipe on each part that depends on it, whose steps make the same shape as the mesh at that value: { "do": "add" | "cut" | "keep", "flat": { "rect": ["width", 104], "round": 14 }, "tall": 8, "at": [0, 0, 5] }. Any number can be a formula ("width - 14"). flat is a rect, a circle, a slot or a poly; turn spins it instead of tall; ball is a ball. The mesh still comes with it.
+- tests hold results you really worked out (figures with atLeast or atMost, and by: the tool and the method). Never invent one: no test beats a made-up one.
+- tabs: [{ "id": "try", "title": "Try", "file": "tabs/try.html" }], a small page of yours beside the model: a calculator, a quiz.
+
+## A scene
+
+"scene": { "file": "scene.glb",
+  "environment": { "top": "#ebf4ff", "side": "#cfc8bd", "bottom": "#a99276", "strength": 0.6 },
+  "background": "#d9d4ca", "tone": "neutral", "exposure": 0,
+  "lights": [{ "id": "sun", "node": "Sun", "soft": 1.5 }, { "id": "lamp", "kind": "area", "at": [0.5, 0.6, 0.2], "to": [0, 0, 0], "size": [0.2, 0.1], "color": "#ffc48a", "strength": 0 }],
+  "looks": [{ "id": "day", "title": "Day" }, { "id": "night", "title": "Night", "exposure": 1.2, "tone": "agx", "background": "#0e131d", "lights": { "sun": { "strength": 0 }, "lamp": { "strength": 9 } } }],
+  "views": [{ "id": "front", "title": "Front", "camera": "Camera" }, { "id": "close", "title": "Close", "from": [0.4, 0.3, 0.5], "to": [0, 0.1, 0], "fov": 35 }],
+  "play": [{ "clip": "Timeline", "title": "Play", "start": true }],
+  "notes": [{ "id": "hinge", "title": "Hinge", "text": "Two M3 bolts.", "at": [0, 0.1, 0] }] }
+
+- Say the light. With no lights and no environment nothing is lit. environment is three colors (top, side, bottom), or a file: an .hdr or a picture of the whole surroundings, twice as wide as high. A sun is in lux (3 is a bright one here, with exposure 0), a point and a spot in candela, an area in candela a square metre. soft makes shadows soft.
+- tone: neutral keeps a product's own colors; agx is Blender's, for a film or a room; aces is harder. exposure is in stops, contrast is times (1.2 is Blender's Medium High). fog, bloom (0.04 is a clean lens).
+- looks are the same scene in another light, variants the same thing in another material, each with a title: what someone would want to compare. materials changes one by its name in the file: { "Oak": { "color": "#8a5a33", "roughness": 0.6, "colorMap": "maps/oak.webp" } }.
+- views: the scene opens at the first one, so frame what matters there. camera names a node of the file; from and to are points. aperture (metres; 0.018 is 50 mm at f/2.8) with focus blurs what's not in focus. at: { "Timeline": 3.2 } is that second of a clip: views from cameras at different seconds of one clip are the shots of a film, cut as it plays.
+- orbit keeps people out of the walls: { "up": [2, 80], "near": 0.5, "far": 6 }.
+- From Blender, one file with everything: blender -b film.blend --python-expr "import bpy; bpy.ops.export_scene.gltf(filepath='scene.glb', export_cameras=True, export_lights=True, export_import_convert_lighting_mode='COMPAT', export_apply=True, export_image_format='WEBP', export_animation_mode='SCENE')" (COMPAT keeps the lights as bright as Blender has them; leave export_apply out if a mesh has shape keys). Bake what glTF has no words for (procedural textures, node mixes, hair, volumes) or say what's missing. From three.js: GLTFExporter, with binary: true.
+
+Then look with ab_artifact_check, which opens it wide and on a phone, light and dark. Black means no light, white too much of it; an empty frame is a view that looks the wrong way, or a scene in millimetres. Turn it off its first view too, if you can: the back has to be right as well.`;
+
+const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial: EDITORIAL, diagrams: DIAGRAMS, check: CHECK, canvas: CANVAS, slides: SLIDES, data: DATA, dashboard: DASHBOARD, sheets: SHEETS, whiteboard: WHITEBOARD, "design-system": SYSTEM, "3d": MODEL, site: SITE };
 
 export default tool({
   name: "ab_artifact_guide",
-  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, canvas (several screens side by side), slides (a deck to present), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas, which ab_sheet makes), whiteboard (shapes and arrows people move and add to), design-system (a brand's colors, type and components kept once, and how to draw with one), data (rows the page keeps, who's looking, saving files), site (one made in ChatGPT, brought over as a page), check.",
+  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, canvas (several screens side by side), slides (a deck to present), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas, which ab_sheet makes), whiteboard (shapes and arrows people move and add to), design-system (a brand's colors, type and components kept once, and how to draw with one), 3d (a 3D model: parts to turn, resize and print, a scene to look around in, or a .glb you have), data (rows the page keeps, who's looking, saving files), site (one made in ChatGPT, brought over as a page), check.",
   inputSchema: {
     type: "object",
     properties: {
-      topic: { type: "string", enum: ["frame", "design", "editorial", "diagrams", "canvas", "slides", "data", "dashboard", "sheets", "whiteboard", "design-system", "site", "check"], description: "One topic. Leave it out for frame and design together." },
+      topic: { type: "string", enum: ["frame", "design", "editorial", "diagrams", "canvas", "slides", "data", "dashboard", "sheets", "whiteboard", "design-system", "3d", "site", "check"], description: "One topic. Leave it out for frame and design together." },
     },
   },
   brief: "ab_artifact_guide: read before writing an artifact: the frame's rules and how to design it well.",
   async run(args) {
     const t = typeof args.topic === "string" ? TOPICS[args.topic] : null;
-    return text(t || `${FRAME}\n\n${DESIGN}\n\nMore: topic editorial (a landing page, game, app or tool), diagrams, canvas (several screens side by side), slides (a deck to present), data (what it keeps between visits, who's looking), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas), whiteboard (shapes and arrows people move and add to), design-system (making one, and drawing with one the person has), site (one made in ChatGPT, brought over), check.`);
+    return text(t || `${FRAME}\n\n${DESIGN}\n\nMore: topic editorial (a landing page, game, app or tool), diagrams, canvas (several screens side by side), slides (a deck to present), data (what it keeps between visits, who's looking), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas), whiteboard (shapes and arrows people move and add to), design-system (making one, and drawing with one the person has), 3d (a 3D model or scene), site (one made in ChatGPT, brought over), check.`);
   },
 });
