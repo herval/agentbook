@@ -1,10 +1,10 @@
 // app.ts menu1: a chip that opens a menu of rows to pick one (or several, `set`), with a field to find one (`find`),
 // as the filter bar's and the composer's menus are.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useDismiss } from "../lib/hooks.ts";
-import { onScreen, putFixed } from "../lib/screen.ts";
+import { onKeyboard, onScreen, putFixed } from "../lib/screen.ts";
 import { Icon } from "./Icon.tsx";
 
 // A row of a menu (menu1): a pick, with what shows of it; or, between groups, a divider ("" for a line), or a hint.
@@ -116,8 +116,8 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
             if (keepFocus) restoreEditor();
             return;
           }
-          // Drawn within the tap, so its find box takes the focus there: iOS opens the keyboard only for a focus
-          // inside the tap. A menu without one leaves the sheet's box focused.
+          // Drawn within the tap, so in the sheet its find box takes the focus there: iOS keeps the keyboard up only for
+          // a focus inside the tap. A menu without one leaves the sheet's box focused.
           // One partly past the edge of a row that scrolls comes into view first: the menu opens at it.
           e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
           flushSync(() => setOpen(true));
@@ -317,15 +317,16 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
   // It opens with its find box focused, or else its pick (by keyboard), once it's placed: focused where it hangs below the
   // window, before it flips up (a chip under a thread's reply box), the page would scroll to it. The find box is at its
   // top, so the page needn't move for it at all. In the phone's sheet only the find box takes the focus, so the
-  // keyboard stays up.
+  // keyboard stays up; elsewhere on a phone it waits for a tap, as the keyboard would cover the rows.
   useLayoutEffect(() => {
     const m = menu.current;
     if (!m) return;
     placePk(m);
     const q = m.querySelector<HTMLElement>("[data-pk-q]");
-    if (q) q.focus({ preventScroll: true });
+    if (q && (keepFocus || !matchMedia("(pointer: coarse)").matches)) q.focus({ preventScroll: true });
     else if (!keepFocus) (m.querySelector<HTMLElement>(".is-on") || rowsNow()[0])?.focus();
   }, []);
+  useOverKeyboard(menu, !keepFocus);
   return (
     <div
       ref={menu}
@@ -427,6 +428,22 @@ export function placePk(m: HTMLElement) {
   }
 }
 
+// The same for one that's open, with its rows where you scrolled them to.
+export function replacePk(m: HTMLElement) {
+  const list = m.querySelector<HTMLElement>(".fb-list");
+  const at = list?.scrollTop || 0;
+  m.removeAttribute("style");
+  m.classList.remove("pk-menu--up", "pk-menu--fixed");
+  if (list) list.style.maxHeight = "";
+  placePk(m);
+  if (list) list.scrollTop = at;
+}
+// Keeps an open menu on what a phone's keyboard leaves of the screen, as it comes up (a tap on the find box) or goes.
+// The phone's sheet does that for its own (`on` is off there).
+export function useOverKeyboard(menu: RefObject<HTMLElement | null>, on: boolean) {
+  useEffect(() => (on ? onKeyboard(() => menu.current && replacePk(menu.current)) : undefined), [on]);
+}
+
 function placeIn(m: HTMLElement, scroller: HTMLElement | null) {
   const box = onScreen(); // above a phone's keyboard, wherever it panned the page to (lib/screen.ts)
   const at = m.parentElement.getBoundingClientRect();
@@ -438,17 +455,19 @@ function placeIn(m: HTMLElement, scroller: HTMLElement | null) {
   const r = m.getBoundingClientRect();
   const right = Math.min(box.right - 8, m.closest(".card")?.getBoundingClientRect().right ?? Infinity);
   m.style.left = `${(scroller ? parseFloat(m.style.left) : 0) + Math.max(box.left + 8 - r.left, Math.min(0, right - r.right))}px`;
-  const up = r.bottom > box.bottom - 8 && at.top - box.top > box.bottom - at.bottom;
+  const word = Math.min(at.top, box.bottom); // its word's top, or the keyboard's where that covers its word
+  const up = r.bottom > box.bottom - 8 && word - box.top > box.bottom - at.bottom;
   if (up) {
     m.classList.add("pk-menu--up");
     if (scroller) m.style.bottom = "auto"; // put by its top, below, once it's as tall as it'll be
+    else if (word < at.top) m.style.bottom = `calc(100% + ${at.top - word + 6}px)`;
   }
-  const over = r.height - ((up ? at.top - box.top : box.bottom - at.bottom) - 14); // 6px from its word, 8 from the edge
+  const over = r.height - ((up ? word - box.top : box.bottom - at.bottom) - 14); // 6px from its word, 8 from the edge
   const list = over > 0 && m.querySelector<HTMLElement>(".fb-list");
   if (list) list.style.maxHeight = `${Math.max(120, list.getBoundingClientRect().height - over)}px`;
   // Floating over its word: its bottom 6px above it.
   if (up && scroller) {
     const now = m.getBoundingClientRect();
-    putFixed(m, now.left, at.top - 6 - now.height);
+    putFixed(m, now.left, word - 6 - now.height);
   }
 }

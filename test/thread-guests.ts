@@ -145,6 +145,7 @@ try {
   const mine = await owner.get("/api/sessions/guest-ibis-1");
   check(mine.messages?.[0]?.text === "@Claude does the migration look safe to run on a big table?", "its own thread shows what you wrote, not what it was told with it");
   check(mine.guest_of?.id === "sess-host" && mine.guest_of.label === "swallow", "and says whose thread it's a guest in");
+  for (const id of ["sess-host", "guest-ibis-1"]) await owner.post(`/api/threads/${id}/read`);
   await guest.post("/messages", { text: "Mostly. Build the index CONCURRENTLY, in a migration of its own." });
   detail = await until(async () => {
     const d = await owner.get("/api/sessions/sess-host");
@@ -164,6 +165,8 @@ try {
   check(withPr.guests[0].prs?.[GUEST_PR]?.number === 41 && !withPr.prs?.[GUEST_PR], "a guest's pull request comes with it on the thread, and isn't the thread's own", JSON.stringify(withPr.guests[0].prs));
   const q = await owner.get("/api/q/thread/sess-host?n=50");
   check(q.messages?.some((k) => q.records[k]?.guest === "guest-ibis-1"), "the thread's page gets the guest's messages too");
+  const guestQ = await owner.get("/api/q/thread/guest-ibis-1?n=50");
+  check(guestQ.records[guestQ.thread].unread === true && q.records[q.thread].unread === false, "what the guest says is unread on the guest's thread, not on the one it's in, which has nothing new of its own", JSON.stringify([guestQ.records[guestQ.thread].unread, q.records[q.thread].unread, q.records[q.thread].unread_reason]));
   const feed = await owner.get("/api/q/feed?filter=all&n=100");
   const card = feed.records?.["thread:sess-host"];
   check(!feed.list?.some((it) => (it.key || it) === "thread:guest-ibis-1") && feed.list?.some((it) => (it.key || it) === "thread:sess-host"), "a guest's own thread has no card of its own on the feed: it's on the card of the thread it was invited into");
