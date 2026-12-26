@@ -42,13 +42,19 @@ function check(value: unknown, depth = 0) {
   }
 }
 
+// A file's YAML, and the text under it: only a Markdown file has one.
+export function parts(file: string, source: string) {
+  const lines = source.replace(/\r\n?/g, "\n").split("\n");
+  if (!file.endsWith(".md")) return { head: lines.join("\n"), body: "" };
+  const end = lines.findIndex((line, i) => i > 0 && line.trimEnd() === "---");
+  if (lines[0].trimEnd() !== "---" || end < 1) throw Error(`${file} · Missing --- frontmatter.`);
+  return { head: lines.slice(1, end).join("\n"), body: lines.slice(end + 1).join("\n") };
+}
+
 export function resource(kind: Kind, file: string, source: string) {
   const md = file.endsWith(".md");
-  const lines = source.replace(/\r\n?/g, "\n").split("\n");
-  const end = md ? lines.findIndex((line, i) => i > 0 && line.trimEnd() === "---") : -1;
-  if (md && (lines[0].trimEnd() !== "---" || end < 1)) throw Error(`${file} · Missing --- frontmatter.`);
-  const head = md ? lines.slice(1, end).join("\n") : lines.join("\n");
-  const body = md ? lines.slice(end + 1).join("\n").trim() : "";
+  const { head, body: under } = parts(file, source);
+  const body = under.trim();
   const doc = parseDocument(head, { stringKeys: true, uniqueKeys: true, prettyErrors: false });
   const problem = doc.errors[0] || doc.warnings[0];
   if (problem) {

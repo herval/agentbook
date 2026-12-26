@@ -1,3 +1,4 @@
+import { stageTitle, title } from "../../../plugin/shared/pipelines.ts";
 import type { Pipeline, PipelineGate, PipelineRun, PipelineScope, PipelineStage, PipelineStatus, PipelineVisit, PipelineWorker } from "../../../plugin/shared/pipelines.ts";
 
 export type Point = {
@@ -7,14 +8,7 @@ export type Point = {
 export type Edge = { from: string; to: string; condition?: string; taken?: boolean };
 export type Diagram = { points: Point[]; edges: Edge[]; start: string };
 
-export function title(id: string) {
-  return id.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
-}
-
-export function stageTitle(scope: PipelineScope, id: string) {
-  const name = scope.stages.find((s) => s.id === id)?.name;
-  return !name || name === id ? title(id) : name;
-}
+export { stageTitle, title };
 
 export function attemptStatus(v: PipelineVisit, run: PipelineRun): PipelineStatus {
   if (v.error) return "failed";
@@ -24,7 +18,7 @@ export function attemptStatus(v: PipelineVisit, run: PipelineRun): PipelineStatu
 
 // A stage visited repeatedly stays one node. Its visits and each edge taken
 // come from the log, never from the current definition or the stage's position.
-export function diagram(p: Pipeline, scope?: PipelineScope, run?: PipelineRun): Diagram {
+export function diagram(p: Pick<Pipeline, "team">, scope?: PipelineScope, run?: PipelineRun): Diagram {
   const points: Point[] = [];
   const edges: Edge[] = [];
   if (!scope) {
@@ -63,14 +57,24 @@ export type Box = { x: number; y: number; w: number; h: number };
 
 // Adjacent stages connect vertically. Jumps use the right margin, loops
 // the left. Offset overlapping jumps so they remain individually traceable.
-export function wire(a: Box, b: Box, adjacent: boolean, lane: number, width: number) {
+const trackOf = (down: boolean, lane: number, width: number, inset: number) => (down ? width - inset - 12 - 7 * (lane % 3) : inset + 12 + 7 * (lane % 3));
+
+// `inset`: how far in the outermost track goes, where a + has to fit on it.
+export function wire(a: Box, b: Box, adjacent: boolean, lane: number, width: number, inset = 0) {
   if (adjacent) return `M${a.x + a.w / 2},${a.y + a.h} V${b.y - 4}`;
   const sign = b.y > a.y ? 1 : -1;
-  const outer = 12 + 7 * (lane % 3);
-  const track = sign > 0 ? width - outer : outer;
+  const track = trackOf(sign > 0, lane, width, inset);
   const y = a.y + a.h / 2 - (a === b ? 10 : 0);
   const end = b.y + b.h / 2 + (a === b ? 10 : 0);
   const side = (r: Box) => r.x + (sign > 0 ? r.w : 0);
   const bend = (end > y ? 1 : -1) * 8;
   return `M${side(a)},${y} H${track - sign * 8} Q${track},${y} ${track},${y + bend} V${end - bend} Q${track},${end} ${track - sign * 8},${end} H${side(b) + sign * 4}`;
+}
+
+// The middle of an arrow, where its + goes, and which side a menu there has room on.
+export type Middle = { x: number; y: number; side: "" | "is-left" | "is-right" };
+export function middle(a: Box, b: Box, adjacent: boolean, lane: number, width: number, inset = 0): Middle {
+  if (adjacent) return { x: a.x + a.w / 2, y: (a.y + a.h + b.y - 4) / 2, side: "" };
+  const down = b.y > a.y;
+  return { x: trackOf(down, lane, width, inset), y: (a.y + a.h / 2 + b.y + b.h / 2) / 2, side: down ? "is-right" : "is-left" };
 }

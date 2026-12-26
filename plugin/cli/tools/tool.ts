@@ -93,6 +93,8 @@ export interface Tool {
   name: `ab_${string}`;
   description: string;
   inputSchema: Schema;
+  // What MCP says of a tool besides. An agent in Plan mode may only have those that change nothing (readOnlyHint).
+  annotations?: { readOnlyHint: true };
   // Its line in what agentbook tells an agent about its tools (mcp.ts), when it has one: one for every agent, or one
   // for Claude Code's sessions and one for the agents agentbook runs (null: no line there).
   brief?: string | { session: string | null; driven: string };

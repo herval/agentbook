@@ -430,6 +430,7 @@ interface ClaudeStartOpts {
   model?: string;
   effort?: string;
   mode?: Mode;
+  locked?: boolean;
   dirs?: string[];
 }
 // `model`, `effort`, `modePick`: what to switch it to as it wakes; `mode`: the thread's, for one that ran in a terminal.
@@ -534,10 +535,12 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
     return false;
   }
 
-  async function start({ cwd, prompt, lid, label, model, effort, mode, dirs = [] }: ClaudeStartOpts) {
+  // `locked`: without the tool that asks to leave Plan mode, which would leave the thread waiting on that question. Claude
+  // Code keeps that with the session's other options, so it wakes that way.
+  async function start({ cwd, prompt, lid, label, model, effort, mode, locked, dirs = [] }: ClaudeStartOpts) {
     if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(`No folder at ${cwd}`);
     const env = cleanEnv({ AGENTBOOK_LAUNCH_ID: lid, ...(label ? { AGENTBOOK_LABEL: label } : {}) });
-    const flags = [...IN_PLACE, ...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : []), ...modeArgs(mode), ...dirArgs(dirs)];
+    const flags = [...IN_PLACE, ...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : []), ...modeArgs(mode), ...(locked ? ["--disallowedTools", "ExitPlanMode"] : []), ...dirArgs(dirs)];
     await trustGroupDirs(dirs, log);
     const r = backgrounded(await run([asArg(prompt), "--bg", ...pluginArgs(), ...flags, ...toolArgs()], { cwd, env }));
     refresh();

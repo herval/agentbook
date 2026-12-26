@@ -1,0 +1,113 @@
+/* Editing a pipeline, over the app's own stylesheets: what's here is only what the app doesn't have yet. */
+html { scroll-padding: 76px 0 72px; }
+body { min-height: 100dvh; padding-bottom: 64px; }
+[hidden] { display: none !important; }
+.top--phone { display: none; }
+@media (max-width: 760px) { .top:not(.top--phone) { display: none; } .top--phone { display: grid; } }
+.profile-top .profile-in { padding-top: 0; }
+
+/* an agent on a step, and on a row of the list */
+.pe-who, .pe-team { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.pe-who .av, .pe-team .av { flex: none; width: 16px; height: 16px; }
+.pe-who span:not(.av) { font-weight: 550; }
+.pe-who i { overflow: hidden; color: var(--ink-3); font-style: normal; text-overflow: ellipsis; }
+.pe-team .av + .av { margin-left: -9px; box-shadow: 0 0 0 1.5px var(--card); }
+.pe-team svg.i { width: 13px; height: 13px; }
+
+/* editing: room between the boxes for a + on every arrow */
+.is-edit .pipe-drawing { gap: 44px; }
+.pe-start { cursor: pointer; }
+.pipe-node.pe-start { width: min(100%, 278px); padding: 8px 14px; }
+.pipe-end.pe-start { display: inline-flex; align-items: center; gap: 6px; border: 0; font-family: var(--font); }
+.pipe-end.pe-start:hover { box-shadow: inset 0 0 0 1px var(--ink-3); }
+.pipe-end.pe-start[aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
+.pe-add { position: absolute; z-index: 1; transform: translate(-50%, -50%); }
+.pe-add.is-open { z-index: 5; }
+.pe-add > button { position: relative; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid var(--line-2); border-radius: 50%; background: var(--card); color: var(--ink-2); cursor: pointer; }
+.pe-add > button::after { content: ""; position: absolute; inset: -10px; }
+.pe-add > button svg.i { width: 13px; height: 13px; stroke-width: 2.2; }
+.pe-add > button:hover, .pe-add.is-open > button { border-color: var(--ink); background: var(--ink); color: var(--on-ink); }
+.pe-add .fb-menu { top: 28px; left: 50%; width: 156px; transform: translateX(-50%); }
+.pe-add.is-right .fb-menu { right: -8px; left: auto; transform: none; }
+.pe-add.is-left .fb-menu { left: -8px; transform: none; }
+
+/* typing in the side panel */
+.rtf-mini input, .rtf-mini select { border-radius: var(--ab-mini, 9px); border-color: var(--stroke, var(--line-2)); }
+.pe-name { width: 100%; min-width: 0; margin: -3px 0 0; padding: 2px 0 5px; border: 0; border-bottom: 1px solid var(--line-2); border-radius: 0; background: none; color: var(--ink); font: 620 1rem/1.4 var(--font); letter-spacing: inherit; } /* as a routine's name in its form */
+.pe-name--top { font-size: 1.15rem; font-weight: 650; letter-spacing: -.025em; }
+.pe-name:focus { border-color: var(--ink); outline: 0; }
+.pe-title { display: flex; align-items: center; gap: 12px; }
+.pe-title .icon-btn { width: 30px; height: 30px; margin: -4px -6px -4px 0; }
+.pe-more { right: -6px; left: auto; width: 168px; }
+.pe-run { top: calc(100% + 6px); left: 0; z-index: 20; }
+.fb-menu.pk-menu.pe-run { width: min(300px, 100cqw); }
+.pipe-info .chips { overflow: visible; }
+.pe-field { color: var(--ink-2); font-size: .8rem; }
+.pe-field textarea, .pe-route textarea { min-height: 38px; padding: 8px 11px; overflow: hidden; color: var(--ink); font-size: .875rem; line-height: 1.5; resize: none; }
+.pe-field textarea::placeholder, .pe-route textarea::placeholder { color: var(--ink-3); }
+.pe-next { display: grid; justify-items: start; gap: 8px; }
+.pe-next h4 { margin: 0; }
+.pe-route { display: grid; gap: 4px; width: 100%; padding: 8px 6px 6px 10px; border-radius: var(--ab-mini, 10px); background: var(--well); }
+.pe-route.is-one { padding: 4px 6px 4px 10px; }
+.pe-route textarea { width: 100%; padding: 2px 4px; border: 1px solid transparent; border-radius: var(--ab-mini, 8px); background: none; font-family: var(--font); min-height: 26px; }
+.pe-route textarea:hover { border-color: var(--line-2); }
+.pe-route textarea:focus { border-color: var(--ink); outline: 0; background: var(--card); }
+.pe-route > span { display: flex; align-items: center; gap: 4px; }
+.pe-route > span > svg.i { flex: none; width: 15px; height: 15px; }
+.pipes .pe-route select { flex: 1; min-width: 0; padding: 5px 4px; border-color: transparent; background: none; font-weight: 580; cursor: pointer; }
+.pipes .pe-route select:hover { border-color: var(--line-2); }
+.pe-route .icon-btn { width: 28px; height: 28px; }
+.pe-route .icon-btn svg.i { width: 15px; height: 15px; }
+.pe-switch { align-items: center; justify-content: space-between; margin: 0; padding: 0; border: 0; }
+.pe-switch b { font-weight: 550; }
+.pe-thread { justify-self: start; }
+.pe-acts { flex: none; }
+.pe-acts:empty { display: none; }
+.pe-acts .icon-btn { margin-right: -8px; }
+
+/* the box that changes the steps, last on the card */
+.pe-ask { display: grid; gap: 10px; padding: 14px 16px; border-top: 1px solid var(--line); }
+.pe-say { flex: 999 1 11rem; min-width: 0; min-height: 38px; padding: 8px 4px 8px 14px; outline: 0; font-size: .875rem; line-height: 1.55; }
+.pe-say:empty::before { content: attr(data-ph); color: var(--ink-3); }
+.pe-did { display: flex; align-items: center; gap: 8px; margin: 0; font-size: .875rem; line-height: 1.45; }
+.pe-did > .av { flex: none; width: 20px; height: 20px; }
+.pe-did > span:not(.av) { min-width: 0; }
+.pe-did > .btn { flex: none; margin-left: auto; }
+.pe-did .pulse { background: var(--green-solid); }
+
+/* what a new workflow starts from */
+.pe-new { justify-content: flex-start; gap: 6px; }
+.pe-new .icon-btn { margin: -6px 0 -6px -10px; }
+.pe-tpls { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; margin: 0; padding: 4px 22px 22px; list-style: none; }
+.pe-tpls button { display: grid; align-content: start; gap: 2px; width: 100%; height: 100%; padding: 0 0 12px; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--ab-mini, 14px); background: var(--card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pe-tpls button:hover { border-color: var(--ink); }
+.pe-tpls button > span { display: grid; place-items: center; height: 172px; margin-bottom: 10px; padding: 10px; border-bottom: 1px solid var(--line); background: radial-gradient(circle, var(--line-2) 1px, transparent 1.2px) center / 16px 16px, color-mix(in srgb, var(--well) 64%, var(--card)); }
+.pe-tpls strong, .pe-tpls small { padding: 0 14px; }
+.pe-tpls strong { font-size: .94rem; font-weight: 600; }
+.pe-tpls small { color: var(--ink-2); font-size: .78rem; line-height: 1.5; }
+.pe-blank { display: grid; place-items: center; width: 46px; height: 46px; border: 1.5px dashed var(--ink-3); border-radius: 50%; color: var(--ink-2); }
+.pe-mini rect { fill: var(--card); stroke: var(--line-2); }
+.pe-mini path { fill: none; stroke: var(--ink-3); stroke-width: 1.2; }
+.pe-mini .t { stroke: var(--ink-2); stroke-width: 3; opacity: .45; }
+.pe-mini .g { fill: var(--sun); stroke: none; }
+
+@container pipelines (max-width: 675px) {
+  .is-edit .pipe-drawing { gap: 50px; }
+  .pe-add > button { width: 28px; height: 28px; }
+  .pe-add .fb-menu { top: 34px; }
+  .pe-add .fb-row, .pe-more .fb-row, .pe-run .fb-row { min-height: 44px; }
+  .pe-acts { width: 100%; }
+  .pe-acts .icon-btn { margin-left: auto; }
+  .pe-ask { padding: 12px; }
+  .pe-tpls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 4px 12px 14px; }
+  .pe-tpls button > span { height: 150px; padding: 8px 4px; }
+  .pe-tpls strong, .pe-tpls small { padding: 0 10px; }
+  .pe-field textarea, .pe-route textarea, .pe-say, .pe-name { font-size: 1rem; }
+  .is-edit:has(.pipe-inspect.show) .pe-ask { display: none; }
+}
+
+/* the mock's own bar, under every screen */
+.mk { position: fixed; inset: auto 0 0; z-index: 60; display: flex; justify-content: center; gap: 2px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); overflow-x: auto; background: #17181c; }
+.mk a { flex: none; padding: 7px 12px; border-radius: 8px; color: #b9bcc4; font: 550 .8125rem/1.3 var(--font); text-decoration: none; }
+.mk a.is-on { background: #34363e; color: #fff; }
+.toast { bottom: 68px; }

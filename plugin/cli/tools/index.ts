@@ -52,6 +52,7 @@ import ping from "./ping.ts";
 import answer from "./answer.ts";
 import when from "./when.ts";
 import pipelineStep from "./pipeline-step.ts";
+import pipelineEdit from "./pipeline-edit.ts";
 import search from "./search.ts";
 import groupWrite from "./group-write.ts";
 import groupAdd from "./group-add.ts";
@@ -121,6 +122,7 @@ export const TOOLS: Tool[] = [
   answer,
   when,
   pipelineStep,
+  pipelineEdit,
   search,
   groupWrite,
   groupAdd,

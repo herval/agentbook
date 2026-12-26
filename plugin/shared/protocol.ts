@@ -17,6 +17,7 @@ import type { State } from "./types.ts";
 import type { OpKind, OpOf } from "./ops.ts";
 import { INSTALLABLE, CHANNELED, UPDATABLE } from "./runtimes.ts";
 import { MAKERS } from "./bots.ts";
+import { DRAFT_BYTES } from "./pipeline-draft.ts";
 import { PROVIDERS, SIGN_IN } from "./runtime-providers.ts";
 
 /* ---------- schemas ---------- */
@@ -483,9 +484,14 @@ export const MESSAGE_MAX = 12000;
 // terminal opening), so it's held the same way.
 const FILE_REF: Spec = { type: "object", fields: { id: ID, name: S(300), "size?": N, "sha?": S(80), "type?": S(120) } };
 export const COMMANDS: Record<string, CommandSpec> = {
+  // `agent`: the current step's (at first, the first one's). `agents`: which agent each worker is, by the worker's id, to
+  // run a workflow with more than one. `id`: the run's, or, to turn a schedule on or off, the automation's. "save" commits
+  // `draft` (pipeline-draft.ts) over the workflow at `path` that was read as `digest`, or as a new one where `path` is "".
+  // "ask" has `agent` change `draft` as `input` says, on the thread that had the request `after`, if any. "stop" ends one too.
   "post.pipeline": { steer: true, now: true, expires: 120e3, fields: {
-    root: S(2000), workspace: ID, path: S(1200), revision: S(64), agent: ID, id: ID, version: N,
-    action: { type: "string", enum: ["run", "retry", "approve", "reject", "stop"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
+    root: S(2000), workspace: ID, path: S(1200), revision: S(64), agent: ID, "agents?": { type: "object", values: ID, bytes: 8 * 1024 }, id: ID, version: N,
+    action: { type: "string", enum: ["run", "retry", "approve", "reject", "stop", "schedule", "unschedule", "save", "ask"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
+    "draft?": OBJ(DRAFT_BYTES), "digest?": S(80), "after?": ID, "zone?": S(80),
   } },
   "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(MESSAGE_MAX), "own?": S(MESSAGE_MAX), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "gateway?": B, "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "bird?": S(40), "again?": B, "started_from?": ID, "admin?": B, "where?": S(1000), "ok?": OK, "wrote?": B } },
   // `queue`: while its turn runs, it waits for the turn to end.
@@ -539,6 +545,8 @@ export const COMMANDS: Record<string, CommandSpec> = {
   "page_routine.run": { steer: true, expires: 600e3, fields: { rid: S(100), "page?": { type: "string", max: 120, nullable: true }, code: S(110 * 1024), reach: OBJ(16 * 1024), keeps: ARR(S(60), 60), "memo?": OBJ(70 * 1024), "last?": { type: "object", bytes: 1024, nullable: true }, "timeout?": N, widgets: OBJ(4 * 1024 * 1024), "root?": S(2000), "filters?": OBJ(4096), "ranges?": OBJ(4096), "params?": OBJ(8192), "live?": B, "event?": OBJ(256 * 1024), "check?": B, "ok?": OK } },
   "wip.clean": { steer: true, expires: 600e3, fields: { root: S(2000), branch: S(300) } },
   "wip.discard": { steer: true, expires: 600e3, fields: { root: S(2000), branch: S(300), "sha?": S(64) } },
+  // A workspace its person deleted: no schedule turned on in it starts anything any more.
+  "workspace.forget": { steer: true, expires: 30 * 86400e3, fields: { workspace: ID } },
   "workspace.clone": { steer: true, expires: 3600e3, fields: { url: S(1000) } },
   // A cloud machine runs its image's script on its own disk (an Update to a newer version): what agentbook-server
   // wrote for that version, which its owner signed. Not kept waiting long: an update is for a machine that's on.
@@ -654,7 +662,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
 export const READS: Record<string, CommandSpec> = {
   "read.folders": { keep: "last", owner: true, fields: { "path?": S(2000) } },
   "read.pipelines": { owner: true, fields: { root: S(2000), workspace: ID,
-    view: { type: "string", enum: ["catalog", "definition", "runs", "run"] }, "path?": S(1200), "revision?": S(64), "id?": ID, "before?": S(110),
+    view: { type: "string", enum: ["catalog", "definition", "runs", "run", "ask"] }, "path?": S(1200), "revision?": S(64), "id?": ID, "before?": S(110),
     "filter?": { type: "string", enum: ["running", "waiting", "succeeded", "failed", "rejected", "stopped"] },
   } },
   "read.branches": { keep: "last", owner: true, fields: { root: S(2000) } },

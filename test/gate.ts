@@ -269,6 +269,7 @@ try {
   check(!refused(first) && refused(second, /twice in a row/), "the same new post twice in a row starts once");
   const again = { post, reason: "Archived" };
   check(!refused(await send("post.sleep", again)) && !refused(await send("post.sleep", again)), "anything else may be meant twice (the same message, Stop pressed again)");
+  check(refused(await send("post.pipeline", { ...pipeline, agents: { writer: "codex", checker: "claude" } }), /3 new threads an hour/), "a pipeline with two agents counts as two new threads, and starts neither where only one more fits");
   const more = await start(project, "one more");
   const tooMany = await start(project, "and another");
   check(!refused(more) && refused(tooMany, /3 new threads an hour/), `new threads stop at the machine's limit an hour (${JSON.stringify(tooMany).slice(0, 140)})`);

@@ -1,13 +1,19 @@
-import { useState } from "react";
-import type { Pipeline, PipelineCard, PipelineCatalog, PipelineCheckout, PipelineSummary } from "../../../plugin/shared/pipelines.ts";
+import { useRef, useState } from "react";
+import { canEdit } from "../../../plugin/shared/pipeline-draft.ts";
+import type { Pipeline, PipelineCard, PipelineCatalog, PipelineCheckout, PipelineSchedule, PipelineSummary } from "../../../plugin/shared/pipelines.ts";
 import { agoText, dayTime, plural } from "../../lib/format.ts";
-import { go, pipelinesHref, useRoute, workspaceHref } from "../../lib/route.ts";
+import { go, pipelinesHref, stepIn, stepOut, useRoute, workspaceHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { Icon } from "../Icon.tsx";
 import { Loading } from "../Loading.tsx";
 import { endpoint, href, labels, request, useRead, useReads, type Location } from "./data.ts";
+import { Editor, keptEdit } from "./Editor.tsx";
 import { mergeHistory, type Runs } from "./history.ts";
+import { facts, NewWorkflow, takesNew } from "./New.tsx";
 import { Issue, Launch, RunPage, State } from "./Run.tsx";
+import { Gone, Schedules } from "./Schedules.tsx";
+import { startText } from "./when.ts";
+import { Team } from "./who.tsx";
 import { WorkflowMap } from "./WorkflowMap.tsx";
 import "./pipelines.css";
 
@@ -103,8 +109,9 @@ function PipelineBrowser({ all, selected }: { all: Workspace[]; selected: Worksp
         {online.length > 0 && <div key={JSON.stringify([revision, route.machine, page.folder])} className="pipe-body">
           {page.run ? <RunPage key={page.run} loc={loc} id={page.run} /> :
             page.history ? <History locs={online} /> :
-              page.path ? <Definition key={page.path} path={page.path} loc={loc} /> :
-                <Catalog locs={online} />}
+              page.path ? <Definition key={page.path} path={page.path} loc={loc} edit={page.edit} /> :
+                page.make != null ? <NewWorkflow locs={online} from={loc ? page.make : ""} back={tab(false)} /> :
+                  <Catalog locs={online} here={selected?.id} />}
         </div>}
         {offline.length > 0 && <details className="card pipe-unavailable" open={!online.length}>
           <summary>{plural(offline.length, "checkout")} offline</summary>
@@ -130,7 +137,8 @@ function Unavailable({ errors, refresh }: { errors: string[]; refresh: () => voi
   </details>;
 }
 
-function Catalog({ locs }: { locs: Location[] }) {
+// `here`: the workspace it's the list of, where that's one.
+function Catalog({ locs, here }: { locs: Location[]; here?: string }) {
   const list = useReads<PipelineCatalog>(locs.map((loc) => request(loc, "catalog")));
   const runs = useReads<Runs>(locs.map((loc) => request(loc, "runs")), refreshRuns);
   const [filter, setFilter] = useState("");
@@ -143,15 +151,20 @@ function Catalog({ locs }: { locs: Location[] }) {
     const error = list.answers[i]?.error || runs.answers[i]?.error;
     return error ? [`${loc.label} · ${error}`] : [];
   });
+  // Where one can be made: the one checkout there is for that, or a page to pick from several.
+  const fit = locs.filter((_, i) => takesNew(list.answers[i]?.data));
+  const add = fit.length > 0 && <a className="btn btn--dark" href={locs.length === 1 ? href(fit[0], { make: "" }) : pipelinesHref({ workspace: here, make: "" })}><Icon name="plus" />New workflow</a>;
   return <>
     {waiting.length > 0 && <div className="card pipe-list">{waiting.map(({ loc, run }) => <RunRow key={href(loc, { run: run.id })} loc={loc} run={run} />)}</div>}
     {list.loading && <Loading />}
     {!rows.length && !list.loading && list.answers.some((a) => a?.data) && (
       <div className="card pipe-blank">
         <Icon name="branch" />
-        <h3>No workflows</h3>
-        <p>Commit a factory under <code>.agents/pipelines/&lt;name&gt;/factory.yaml</code>.</p>
-        <a className="btn" href="https://github.com/warpdotdev/open-factory-spec/blob/131a6e04ef01c287967a0470a55a9cf48b05b907/SPEC.md" target="_blank" rel="noopener noreferrer">Open Factory Spec <Icon name="external" /></a>
+        <h3>No workflows yet.</h3>
+        {add || <>
+          <p>Commit a factory under <code>.agents/pipelines/&lt;name&gt;/factory.yaml</code>.</p>
+          <a className="btn" href="https://github.com/warpdotdev/open-factory-spec/blob/131a6e04ef01c287967a0470a55a9cf48b05b907/SPEC.md" target="_blank" rel="noopener noreferrer">Open Factory Spec <Icon name="external" /></a>
+        </>}
       </div>
     )}
     {rows.length > 0 && (
@@ -159,8 +172,9 @@ function Catalog({ locs }: { locs: Location[] }) {
         <div className="pipe-list-head">
           <h2>Workflows <span>{rows.length}</span></h2>
           {(rows.length > 5 || filter) && <input type="search" aria-label="Search workflows" placeholder="Search workflows" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+          {add}
         </div>
-        {visible.map(({ loc, p, latest }) => <FactoryRow key={href(loc, { path: p.path })} loc={loc} pipeline={p} latest={latest} />)}
+        {visible.map(({ loc, p, latest }) => <FactoryRow key={href(loc, { path: p.path })} loc={loc} pipeline={p} latest={latest} where={locs.length > 1} />)}
         {!visible.length && <div className="pipe-blank">No matching workflows.</div>}
       </div>
     )}
@@ -169,22 +183,20 @@ function Catalog({ locs }: { locs: Location[] }) {
   </>;
 }
 
-function FactoryRow({ loc, pipeline: p, latest }: { loc: Location; pipeline: PipelineCard; latest?: PipelineSummary }) {
-  const invalid = p.problems.length > 0;
+// `where`: the checkout, in a list of several's.
+function FactoryRow({ loc, pipeline: p, latest, where }: { loc: Location; pipeline: PipelineCard; latest?: PipelineSummary; where: boolean }) {
   return (
     <div className="pipe-row">
       <a className="pipe-select" href={href(loc, { path: p.path })}>
         <span className="pipe-symbol"><Icon name={p.stages ? "branch" : "agents"} /></span>
         <span className="pipe-row-text">
           <strong>{p.name}</strong>
-          <span className="pipe-source">{loc.label}</span>
+          {where && <span className="pipe-source">{loc.label}</span>}
           <code>{p.path}</code>
           <span className="pipe-meta">
-            <code><Icon name="commit" />{p.revision.slice(0, 8)}</code>
-            {invalid ? <span className="pipe-error">{p.problems[0]}</span> :
-              <><span>{p.stages ? `${p.stages} ${p.stages === 1 ? "step" : "steps"}` : "Delegated"}</span>
-              <span>{p.workers} {p.workers === 1 ? "worker" : "workers"}</span>
-              {p.gates > 0 && <span>{p.gates} {p.gates === 1 ? "approval" : "approvals"}</span>}
+            {p.problems.length ? <span className="pipe-error">{p.problems[0]}</span> : <>
+              {p.harnesses && <Team loc={loc} harnesses={p.harnesses} />}
+              {(p.stages ? facts(p.stages, p.gates, p.crons) : ["Delegated"]).map((fact) => <span key={fact}>{fact}</span>)}
               {p.needs.length > 0 && <span>Preview only</span>}</>}
           </span>
         </span>
@@ -195,22 +207,56 @@ function FactoryRow({ loc, pipeline: p, latest }: { loc: Location; pipeline: Pip
   );
 }
 
-function Definition({ loc, path }: { loc: Location; path: string }) {
-  const state = useRead<{ definition: Pipeline }>(request(loc, "definition", { path }));
-  const p = state.data?.definition;
-  if (!p) return state.error ? <Issue {...state} /> : <Loading />;
+// `definition`: none once the newest commit hasn't got a workflow whose schedule is still on. `revision`: that commit.
+// `branch`: where an edit would be committed, "" while none is checked out.
+type Defined = { definition?: Pipeline; revision?: string; branch?: string; schedules?: Record<string, PipelineSchedule> };
+
+// Look again once the next start is due. Browsers take no wait over 24 days.
+function untilStart({ schedules = {} }: Defined) {
+  const next = Object.values(schedules).map((s) => Date.parse(s.next));
+  return next.length ? Math.min(Math.max(Math.min(...next) - Date.now(), 0) + 20e3, 3600e3) : 0;
+}
+
+function Definition({ loc, path, edit = false }: { loc: Location; path: string; edit?: boolean }) {
+  const state = useRead<Defined>(request(loc, "definition", { path }), untilStart);
+  const { definition: p, revision, branch, schedules = {} } = state.data || {};
+  // What was picked on the map, which its editor opens on, and the workflow as it was before a Save.
+  const at = useRef("");
+  const [before, setBefore] = useState<Defined>();
+  if (!p && state.error) return <Issue {...state} />;
+  if (!p && revision) return <section className="card pipe-info">
+    <h2>Workflow unavailable</h2>
+    <code>{path}</code>
+    <Gone loc={loc} source={{ path, revision }} schedules={schedules} refresh={state.refresh} />
+  </section>;
+  if (!p || (state.data === before && !state.error)) return <Loading />;
+  const page = href(loc, { path });
+  const edits = !!branch && canEdit(p);
+  if (edit && edits) return <Editor loc={loc} pipeline={p} revision={p.revision} schedules={schedules} at={at.current} shut={() => stepOut(page)} saved={() => {
+    setBefore(state.data);
+    state.refresh();
+    stepOut(page);
+  }} />;
   const preview = p.problems.length || p.needs.length;
+  const start = (p.automations || Object.keys(schedules).length > 0) && {
+    text: startText(p.automations, schedules),
+    panel: <Schedules loc={loc} pipeline={p} schedules={schedules} refresh={state.refresh} />,
+    first: Object.entries(schedules).some(([id, s]) => !!s.last?.error || !p.automations?.some((a) => a.id === id)),
+  };
   return <section className="card pipe-workflow" key={p.revision}>
     <header className="pipe-heading">
       <div>
         <h2>{p.name}</h2>
         <div className="pipe-meta"><code>{p.path}</code><code><Icon name="commit" /> {p.revision.slice(0, 8)}</code></div>
       </div>
-      {preview ? <span className="chip"><Icon name="eye" />Preview only</span> : <Launch loc={loc} pipeline={p} />}
+      <div className="pipe-group pe-acts">
+        {edits && <button type="button" className="btn" onClick={() => stepIn(href(loc, { path, edit: true }))}><Icon name="pencil" />{keptEdit(loc, path) ? "Keep editing" : "Edit"}</button>}
+        {preview ? <span className="chip"><Icon name="eye" />Preview only</span> : <Launch loc={loc} pipeline={p} />}
+      </div>
     </header>
     {p.problems.map((problem, i) => <div key={i} className="pipe-issue"><Icon name="alert" />{problem}</div>)}
     {p.needs.length > 0 && <details className="pipe-requires"><summary>Requirements ({p.needs.length})</summary><div className="pipe-group">{p.needs.map((n) => <span className="chip" key={n}>{n}</span>)}</div></details>}
-    {p.team.length || p.graph ? <WorkflowMap pipeline={p} /> : null}
+    {p.team.length || p.graph ? <WorkflowMap loc={loc} pipeline={p} start={start} onPick={(key) => (at.current = key)} /> : null}
   </section>;
 }
 
@@ -220,7 +266,7 @@ function RunRow({ loc, run: r }: { loc: Location; run: PipelineSummary }) {
       <span className="pipe-row-text"><strong>{r.name}</strong>
         <span className="pipe-source">{loc.label}</span>
         {r.input && <span className="pipe-line">{r.input}</span>}
-        <span className="pipe-meta"><span>{dayTime(r.started)}</span><code>{r.revision.slice(0, 8)}</code><span>{r.stage}</span></span>
+        <span className="pipe-meta"><span>{dayTime(r.started)}</span>{r.automation && <span>Scheduled</span>}<code>{r.revision.slice(0, 8)}</code><span>{r.step}</span></span>
       </span>
       <State run={r} />
       <Icon name="next" />

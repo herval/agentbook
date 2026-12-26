@@ -39,6 +39,9 @@ export interface Session {
   doing?: string | null;
   turn_started?: Iso;
   turn_ended?: Iso;
+  // When the last turn that ended by itself had started. Claude Code's sessions say an end as they start, resume and sit
+  // idle too (turn_ended), so this is what says a turn ran and is over. Not one an error cut off: that one may go on.
+  turn_over?: Iso;
   // The API error that ended its turn, until the next turn starts.
   failed?: SessionFailure | null;
   ended: Iso | null;

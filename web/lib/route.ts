@@ -30,10 +30,12 @@ export function scopeHref(name: "feed" | "tasks" | "worktrees", scope: Scope = N
 
 // Parse the raw query once. Pipeline paths can contain encoded &, + and #.
 function pipelineParams(q: URLSearchParams) {
+  const view = q.get("view");
   return {
     machine: q.get("machine") || undefined,
     pipeline: {
-      folder: q.get("folder") || undefined, path: q.get("path") || undefined, run: q.get("run") || undefined, history: q.get("view") === "runs",
+      folder: q.get("folder") || undefined, path: q.get("path") || undefined, run: q.get("run") || undefined, history: view === "runs",
+      ...(view === "edit" ? { edit: true } : view === "new" ? { make: q.get("from") || "" } : {}),
     },
   };
 }
@@ -276,14 +278,16 @@ export function overOf(href: string): string {
 // It opens there as a step of its own, and shutting it takes that step back, so Back doesn't open it again. One that a
 // reload or a link opened has no step before it to go back to: its address changes.
 const OVER = "abOver";
-export function openOver(id: string) {
-  pushHash(openHref(getApp().route, id));
+export function stepIn(href: string) {
+  pushHash(href);
   history.replaceState({ ...(history.state || {}), [OVER]: true }, "");
 }
-export function shutOver() {
+export function stepOut(href: string) {
   if ((history.state as Record<string, unknown> | null)?.[OVER]) history.back();
-  else replaceHash(openHref(getApp().route));
+  else replaceHash(href);
 }
+export const openOver = (id: string) => stepIn(openHref(getApp().route, id));
+export const shutOver = () => stepOut(openHref(getApp().route));
 // A screen is drawn anew when it shows another thing (another thread, agent, page), and kept as its tab or filters
 // change.
 export const viewKey = (r: { name: string; id?: string; kind?: string; acct?: string }) =>

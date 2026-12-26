@@ -11,7 +11,7 @@ import { useApp, useThreadRow } from "../../lib/store.ts";
 import type { Question } from "../../lib/types.ts";
 import { Avatar, PersonAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
-import { ASKING_WORDS, dismiss, useBellLists } from "../../components/bar/bell.ts";
+import { ASKING_WORDS, dismiss, failingWords, useBellLists } from "../../components/bar/bell.ts";
 import type { AskingThread, BellLine, Failing } from "../../components/bar/bell.ts";
 import { dismissInvite, inviteHref, inviteWhat, openedInvite } from "../../components/bar/invites.tsx";
 import { dismissable, dismissAsk } from "../../components/thread/DismissAsk.tsx";
@@ -73,11 +73,11 @@ function FailingRow({ f }: { f: Failing }) {
     >
       <a className="rail-need-row" href={f.href}>
         <span className="rail-need-ico">
-          <Icon name="repeat" />
+          <Icon name={f.pipeline ? "branch" : "repeat"} />
         </span>
         <span className="rail-need-txt">
           <b>{f.name}</b>
-          <small>{f.times > 1 ? `Failed ${f.times}×` : "Routine failed"}{f.error ? ` · ${f.error}` : ""}</small>
+          <small>{failingWords(f)}{f.error ? ` · ${f.error}` : ""}</small>
         </span>
         {f.at ? <time>{ago(f.at)}</time> : null}
       </a>

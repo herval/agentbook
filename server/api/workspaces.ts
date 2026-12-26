@@ -370,6 +370,8 @@ route("POST", "/api/workspaces/:id/delete", (req, res, { params }) => {
   const w = mineToEdit(req, res, params.id);
   if (!w) return;
   const hadSync = !!githubRepo(w.repo) && (w.sync_issues === "assigned" || w.sync_issues === "all");
+  // Each machine keeps the schedules turned on there, for any folder of the workspace.
+  for (const D of relay.devices.values()) if (ownerOf(D)?.id === w.owner) relay.command(D, "workspace.forget", { workspace: w.id }, { by: viewerName(req), wait: 0 }).catch(() => {});
   commit({ t: "workspace.remove", wid: w.id });
   if (hadSync) connectors.syncKind(req.user.id, "github");
   ok(res);

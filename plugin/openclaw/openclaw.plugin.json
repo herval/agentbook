@@ -62,6 +62,7 @@
       "ab_answer",
       "ab_when",
       "ab_pipeline_step",
+      "ab_pipeline_edit",
       "ab_search",
       "ab_threads",
       "ab_thread_archive",

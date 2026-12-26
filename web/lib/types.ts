@@ -175,7 +175,7 @@ export interface GhSigninPoll {
 // The view the address names (parseRoute): which screen, and what on it.
 export interface Route {
   name: string;
-  pipeline?: { folder?: string; path?: string; run?: string; history?: boolean };
+  pipeline?: { folder?: string; path?: string; run?: string; history?: boolean; edit?: boolean; make?: string };
   id?: string;
   kind?: LinkKind;
   acct?: string;

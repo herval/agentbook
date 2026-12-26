@@ -187,7 +187,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       if (op.turn === "start") Object.assign(post, { busy: true, turn_started: now });
       // What the last turn said of itself and no reply took (session.shape) isn't this turn's.
       if (op.turn === "start") delete post.shape;
-      if (op.turn === "end") Object.assign(post, { busy: false, turn_ended: now });
+      if (op.turn === "end") Object.assign(post, { ...(post.busy && !op.failed ? { turn_over: post.turn_started } : {}), busy: false, turn_ended: now });
       // `failed`: the API error that ended its turn (Claude Code's kind of it: "server_error", "rate_limit"…), with
       // what it said; null once nothing should pick it up (archived). The next turn's start clears it.
       if (op.turn === "start" || op.failed === null) post.failed = null;
@@ -216,7 +216,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       // archived it) isn't over: its post stays, and writing to it wakes it. Only the prompts its process was
       // holding go; questions it asked get their answers when it wakes.
       if (!post || post.state === "done" || post.asleep) break;
-      Object.assign(post, { asleep: true, slept: now, sleep_reason: op.reason || null, state: "idle", busy: false });
+      Object.assign(post, { asleep: true, slept: now, sleep_reason: op.reason || null, state: "idle", ...(post.busy ? { turn_over: post.turn_started } : {}), busy: false });
       for (const [proc, key] of Object.entries(state.procs)) if (key === op.post) delete state.procs[proc];
       for (const q of state.questions) if (q.post === op.post && !q.answered && (q.kind === "permission" || q.hook)) Object.assign(q, { answered: now, value: null, by: "gone" });
       touch(post, now);
@@ -462,7 +462,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
         // Put away only if both were: one of them going on is the thread going on.
         for (const f of ["archived", "hidden"]) if (into[f] && !from[f]) Object.assign(into, { [f]: false, [`${f}_at`]: null });
         if (op.follow) {
-          for (const k of ["session_id", "transcript", "proc", "pid", "host", "channel", "app", "cloud", "url", "state", "busy", "doing", "turn_started", "turn_ended", "failed", "ended", "end_reason", "rests", "asleep", "slept", "sleep_reason", "ai_title", "model", "plan", "stats", "context", "skill_uses", "mcps", "mcp_uses", "loops", "shape"]) {
+          for (const k of ["session_id", "transcript", "proc", "pid", "host", "channel", "app", "cloud", "url", "state", "busy", "doing", "turn_started", "turn_ended", "turn_over", "failed", "ended", "end_reason", "rests", "asleep", "slept", "sleep_reason", "ai_title", "model", "plan", "stats", "context", "skill_uses", "mcps", "mcp_uses", "loops", "shape"]) {
             if (from[k] !== undefined && !(k === "ai_title" && into.ai_title)) into[k] = from[k];
           }
         }

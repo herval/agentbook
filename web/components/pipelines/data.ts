@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { pipelinesHref } from "../../lib/route.ts";
 import { signedOut } from "../../lib/session.ts";
-import type { PipelineCheckout, PipelineStatus } from "../../../plugin/shared/pipelines.ts";
+import type { PipelineCheckout, PipelinePage, PipelineStatus } from "../../../plugin/shared/pipelines.ts";
 
 export type Location = { workspace: string; source: PipelineCheckout; label: string };
 export const endpoint = (workspace: string) => `/api/workspaces/${encodeURIComponent(workspace)}/pipelines`;
 export function address({ source: { machine, folder } }: Location) {
   return { machine, folder };
 }
-export function href(loc: Location, page: { path?: string; run?: string; history?: boolean } = {}) {
+export function href(loc: Location, page: Pick<PipelinePage, "path" | "run" | "history" | "edit" | "make"> = {}) {
   return pipelinesHref({ workspace: loc.workspace, ...address(loc), ...page });
 }
 export function request(loc: Location, view: string, extra: Record<string, string> = {}) {
