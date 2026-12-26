@@ -137,7 +137,7 @@ function SettingsPanel({ settings, presets, keepFocus, close, refocus }: { setti
   const [naming, setNaming] = useState<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const from = useRef<string | null>(null);
-  // Within the tap, so in the phone's sheet a list's find box takes the focus there: iOS keeps the keyboard up only then.
+  // Within the tap, so a list's find box takes the focus there: iOS opens the keyboard only then.
   const go = (to: string | null) => {
     from.current = at;
     flushSync(() => setAt(to));

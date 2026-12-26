@@ -186,7 +186,7 @@ try {
   }
 
   // ---------- the settings chip's long list, on a phone ----------
-  // Its find box took the focus as the list opened, so the keyboard came up over the rows.
+  // Its find box takes the focus as the list opens, so the keyboard comes up with it: it did so over the rows.
   const { list: had } = (await get("/api/auth/me")).presets;
   for (const bird of ["crane", "dipper", "egret", "fulmar", "gannet", "hoopoe", "jackdaw", "kestrel", "linnet", "merlin"]) await t.req("POST", "/api/me/presets", { body: { save: { agent: had[0].agent, branch: `in:${bird}`, ws, bird } }, cookie: t.cookie });
   const touch = await t.openTab(t.cookie, 390, 844);
@@ -207,12 +207,11 @@ try {
   await touch.click('.run-menu [data-set="agent"]');
   const opened = await listAt();
   await touch.shot("phone-list");
-  check(opened?.find && !opened.typing, "on a phone the Agent list opens with no box focused, so the keyboard stays down", JSON.stringify(opened));
-  await touch.click(".pk-menu [data-pk-q]");
+  check(opened?.find && (await touch.js("!!document.activeElement?.matches('.pk-menu [data-pk-q]')")), "on a phone the Agent list opens with its find box focused, ready to type in", JSON.stringify(opened));
   await touch.js("keyboard(true)");
   const over = await listAt();
   await touch.shot("phone-list-keyboard");
-  check(over?.typing && over.top >= 0 && over.bottom <= over.left && over.q < over.bottom && over.rows >= 100, "a tap on the find box brings the keyboard up, and the list moves over it", JSON.stringify(over));
+  check(over?.typing && over.top >= 0 && over.bottom <= over.left && over.q < over.bottom && over.rows >= 100, "the keyboard comes up with it, and the list moves over that", JSON.stringify(over));
   await touch.type("kest");
   const found = () => touch.js("[...document.querySelectorAll('.pk-menu [data-pk-value]')].filter((r) => !r.hidden).map((r) => (r.querySelector('.fb-nm-t') || r.querySelector('.fb-nm')).textContent).join()");
   check(await until(async () => (await found()) === "kestrel", 3000), "what you type there finds one", String(await found()));
