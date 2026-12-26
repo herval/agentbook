@@ -44,6 +44,13 @@ impl Place {
         ended(c, None, seconds).await
     }
 
+    /// Whether anything gets through to this Linux: a locked up one leaves every call hanging. Where that Linux still has
+    /// to start, a slow PC can take most of a minute.
+    #[cfg(windows)]
+    pub async fn answers(&self, seconds: u64) -> bool {
+        within(self.command("true"), None, seconds).await.is_some()
+    }
+
     /// What a script prints. It goes in on /bin/sh's input: Windows' command line would change its quotes and dollars.
     pub async fn sh(&self, script: &str, words: &[&str], seconds: u64) -> Result<String, String> {
         let mut c = self.command("/bin/sh");
@@ -111,26 +118,33 @@ pub fn open(app: &tauri::AppHandle, what: &str) -> Result<(), String> {
 }
 
 /// What a program says, once it ended. `input` goes in first.
-pub async fn ended(mut c: Command, input: Option<&str>, seconds: u64) -> Result<String, String> {
+pub async fn ended(c: Command, input: Option<&str>, seconds: u64) -> Result<String, String> {
+    within(c, input, seconds).await.unwrap_or_else(|| Err(format!("Took longer than {seconds} seconds.")))
+}
+/// None: not within so many seconds, and stopped then.
+async fn within(mut c: Command, input: Option<&str>, seconds: u64) -> Option<Result<String, String>> {
     if input.is_some() {
         c.stdin(Stdio::piped());
     }
-    let mut child = c.spawn().map_err(|e| e.to_string())?;
+    let mut child = match c.spawn() {
+        Ok(child) => child,
+        Err(e) => return Some(Err(e.to_string())),
+    };
     if let (Some(text), Some(mut pipe)) = (input, child.stdin.take()) {
         let text = text.to_string();
         tokio::spawn(async move {
             let _ = pipe.write_all(text.as_bytes()).await;
         });
     }
-    let out = match timeout(Duration::from_secs(seconds), child.wait_with_output()).await {
-        Ok(out) => out.map_err(|e| e.to_string())?,
-        Err(_) => return Err(format!("Took longer than {seconds} seconds.")),
+    let out = match timeout(Duration::from_secs(seconds), child.wait_with_output()).await.ok()? {
+        Ok(out) => out,
+        Err(e) => return Some(Err(e.to_string())),
     };
     let said = text(&out.stdout);
     if out.status.success() {
-        return Ok(said);
+        return Some(Ok(said));
     }
-    Err([text(&out.stderr), said].iter().find_map(|t| why(t)).unwrap_or_else(|| format!("Ended with {}.", out.status.code().unwrap_or(-1))))
+    Some(Err([text(&out.stderr), said].iter().find_map(|t| why(t)).unwrap_or_else(|| format!("Ended with {}.", out.status.code().unwrap_or(-1)))))
 }
 /// Why a program failed: the last line it said. wsl.exe's own reasons come first, once it's said what it was doing
 /// ("Installing: Ubuntu"): after them it has a command to try, a page to read, a code (Wsl/…) and where to report it.

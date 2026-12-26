@@ -35,8 +35,8 @@ function show(s) {
   $("buttons").replaceChildren(...s.buttons.map(button));
   main.classList.toggle("busy", s.busy);
   main.hidden = !s.title;
-  // Enter presses the first, but restarts nobody's PC.
-  if (s.buttons[0]?.id !== "linux/restart") document.querySelector("#rows button, #buttons button.main")?.focus({ focusVisible: false });
+  // Enter presses the first, but restarts nobody's PC or Linux.
+  if (!["linux/restart", "linux/end"].includes(s.buttons[0]?.id)) document.querySelector("#rows button, #buttons button.main")?.focus({ focusVisible: false });
 }
 
 await tauri.invoke("plugin:event|listen", { event: "screen", target: { kind: "Any" }, handler: tauri.transformCallback((e) => show(e.payload)) });
