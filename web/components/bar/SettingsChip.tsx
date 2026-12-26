@@ -9,7 +9,7 @@ import { ADMIN } from "../../../plugin/shared/admin.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
-import { MenuPick, PkMenu, PkRow, placePk, RenameRow } from "../MenuPick.tsx";
+import { MenuPick, PkMenu, PkRow, RenameRow, replacePk, useOverKeyboard } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { effortName } from "./compose-state.ts";
 
@@ -137,7 +137,7 @@ function SettingsPanel({ settings, presets, keepFocus, close, refocus }: { setti
   const [naming, setNaming] = useState<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const from = useRef<string | null>(null);
-  // Within the tap, so a list's find box takes the focus there: iOS opens the keyboard only then.
+  // Within the tap, so in the phone's sheet a list's find box takes the focus there: iOS keeps the keyboard up only then.
   const go = (to: string | null) => {
     from.current = at;
     flushSync(() => setAt(to));
@@ -153,13 +153,9 @@ function SettingsPanel({ settings, presets, keepFocus, close, refocus }: { setti
   // Put at its chip as it opens, as it comes back, and again once it has more or fewer lines.
   const lines = [at, naming, first.length, !!presets?.save, ...settings.map((s) => `${s.key}${s.note || ""}`)].join();
   useLayoutEffect(() => {
-    const m = panel.current;
-    if (!m) return;
-    m.removeAttribute("style");
-    m.classList.remove("pk-menu--up", "pk-menu--fixed");
-    m.querySelector<HTMLElement>(".fb-list").style.maxHeight = "";
-    placePk(m);
+    if (panel.current) replacePk(panel.current);
   }, [lines]);
+  useOverKeyboard(panel, !keepFocus);
   useLayoutEffect(() => {
     if (at || keepFocus) return;
     (panel.current?.querySelector<HTMLElement>(`[data-set="${from.current}"]`) || panel.current)?.focus({ preventScroll: true });

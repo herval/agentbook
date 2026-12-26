@@ -185,6 +185,43 @@ try {
     await phone.js("document.execCommand('selectAll'); document.execCommand('delete')");
   }
 
+  // ---------- the settings chip's long list, on a phone ----------
+  // Its find box took the focus as the list opened, so the keyboard came up over the rows.
+  const { list: had } = (await get("/api/auth/me")).presets;
+  for (const bird of ["crane", "dipper", "egret", "fulmar", "gannet", "hoopoe", "jackdaw", "kestrel", "linnet", "merlin"]) await t.req("POST", "/api/me/presets", { body: { save: { agent: had[0].agent, branch: `in:${bird}`, ws, bird } }, cookie: t.cookie });
+  const touch = await t.openTab(t.cookie, 390, 844);
+  await touch.cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await touch.go("#/threads/sess-host");
+  await until(() => touch.js(`!!document.querySelector('${box}')`), 5000);
+  await touch.js(`(() => {
+    const vv = new EventTarget();
+    let height = innerHeight;
+    Object.defineProperties(vv, { width: { value: innerWidth }, scale: { value: 1 }, height: { get: () => height }, pageLeft: { value: 0 }, pageTop: { get: () => scrollY } });
+    Object.defineProperty(window, "visualViewport", { value: vv, configurable: true });
+    window.keyboard = (up) => (height = up ? innerHeight - 400 : innerHeight, vv.dispatchEvent(new Event("resize")));
+  })()`);
+  const listAt = () => touch.js(`(() => { const m = document.querySelector('.pk-menu'); if (!m) return null; const r = m.getBoundingClientRect(); const q = m.querySelector('[data-pk-q]'); const f = q?.getBoundingClientRect(); return { find: !!q, typing: !!document.activeElement?.matches('input, textarea, ab-box'), top: Math.round(r.top), bottom: Math.round(r.bottom), q: f && Math.round(f.bottom), rows: Math.round(m.querySelector('.fb-list').getBoundingClientRect().height), left: visualViewport.height }; })()`) as Promise<{ find: boolean; typing: boolean; top: number; bottom: number; q: number; rows: number; left: number } | null>;
+  await touch.click('[data-sub-tab=""]');
+  await touch.click(box);
+  await touch.click(agentChip);
+  await touch.click('.run-menu [data-set="agent"]');
+  const opened = await listAt();
+  await touch.shot("phone-list");
+  check(opened?.find && !opened.typing, "on a phone the Agent list opens with no box focused, so the keyboard stays down", JSON.stringify(opened));
+  await touch.click(".pk-menu [data-pk-q]");
+  await touch.js("keyboard(true)");
+  const over = await listAt();
+  await touch.shot("phone-list-keyboard");
+  check(over?.typing && over.top >= 0 && over.bottom <= over.left && over.q < over.bottom && over.rows >= 100, "a tap on the find box brings the keyboard up, and the list moves over it", JSON.stringify(over));
+  await touch.type("kest");
+  const found = () => touch.js("[...document.querySelectorAll('.pk-menu [data-pk-value]')].filter((r) => !r.hidden).map((r) => (r.querySelector('.fb-nm-t') || r.querySelector('.fb-nm')).textContent).join()");
+  check(await until(async () => (await found()) === "kestrel", 3000), "what you type there finds one", String(await found()));
+  await touch.js("document.activeElement.blur(); keyboard(false)");
+  const down = await listAt();
+  check(down && down.top >= 0 && down.bottom <= down.left, "and the list stays on screen as the keyboard goes", JSON.stringify(down));
+  await touch.click('.pk-menu [data-pk-value="preset:kestrel"]');
+  check(await until(() => touch.js(`document.querySelector('${agentChip}').textContent.includes('kestrel')`), 3000), "one tapped there is picked");
+
   // ---------- an agent your presets use, as it is, in another agent's thread ----------
   // Its plain name was only under "Agents (as context)", so the message went to the thread's own agent (out of its
   // usage) and no subthread started.
