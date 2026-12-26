@@ -40,7 +40,7 @@ const state = modelsOf({ models: { currentModelId: "y", availableModels: [{ mode
 check(state?.list.length === 2 && state.default === "y" && state.option === null, "ACP's model state works too, picked with session/set_model");
 check(modelsOf({}) === null && modelsOf(null) === null, "a session that says no models leaves the kept list as it was");
 const kept = { list: [{ id: "gemini-4-neon", name: "Gemini 4 Neon" }, { id: "claude-opus-5-5", name: "Claude Opus 5.5" }], default: "gemini-4-neon", efforts: ["low", "medium", "high", "xhigh"], effort: "high" };
-check(effortsOf(kept, "claude-opus-5-5").efforts.join() === "low,medium,high,xhigh" && effortsOf(kept, "gemini-4-neon").effort === "high", "the composer's effort menu has agy's thinking levels whatever the model: they're the session's, not a model's");
+check(effortsOf(kept, "claude-opus-5-5").efforts.join() === "low,medium,high,xhigh" && effortsOf(kept, "gemini-4-neon").effort === "high", "a model agy hasn't been asked about yet has the levels of the one it was last on");
 check(effortsOf({ list: [{ id: "a", name: "A", efforts: [] }], efforts: ["low", "high"], effort: "high" }, "a").efforts.length === 0, "a model that lists no levels of its own (one of Codex's) takes none");
 check(bookTool({ title: "agentbook: ab_post" }) === "ab_post" && bookTool({ title: "mcp_agentbook_ab_ask" }) === "ab_ask" && bookTool({ title: "ab_post", _meta: { server: "agentbook" } }) === "ab_post", "agentbook's tools are known by their name and server");
 check(!bookTool({ title: "ab_post" }) && !bookTool({ title: "other-server: ab_post" }) && !bookTool({ title: "Read agentbook/README.md" }), "a tool of the same name from another server, or a file of agentbook's, isn't");
@@ -156,7 +156,11 @@ try {
   check(shown.some((s) => s.kind === "tool" && s.title === "Run ls" && s.done) && !shown.some((s) => /Private reasoning/.test(s.text || "")), "its tool calls are steps, done once they finish; its thoughts aren't");
   check((await detail(id)).ai_title === "Reading the files" || (await detail(id)).title === "Reading the files", "the title agy gives the session is the thread's");
   const listed = await until(async () => (await all()).agents.find((a) => a.id === "antigravity")?.models);
-  check(listed?.list?.map((m) => m.id).join() === "gemini-4-neon-medium,gemini-4-neon-high,claude-sonnet-5-5" && listed.efforts?.join() === "low,medium,high" && fs.existsSync(path.join(tmp, "cli", "antigravity-models.json")), "its models and thinking levels are the picker's, kept for the next start");
+  check(listed?.list?.map((m) => m.id).join() === "gemini-4-neon-medium,gemini-4-neon-high,claude-sonnet-5-5,gemini-pro-orchestrator" && listed.efforts?.join() === "low,medium,high" && fs.existsSync(path.join(tmp, "cli", "antigravity-models.json")), "its models and thinking levels are the picker's, kept for the next start");
+  check(effortsOf(listed, "gemini-4-neon-high").efforts.join() === "low,medium,high,xhigh" && effortsOf(listed, "claude-sonnet-5-5").efforts.join() === "low,medium,high" && !effortsOf(listed, "gemini-pro-orchestrator").efforts.length, "each model has the thinking levels it takes, and one that takes none has none");
+  const firstPrompt = calls().findIndex((c) => c.method === "session/prompt");
+  const back = calls().slice(0, firstPrompt).filter((c) => c.method === "session/set_config_option" && c.params.configId === "model").at(-1);
+  check(back?.params.value === "gemini-4-neon-medium" && (await detail(id)).model === "gemini-4-neon-medium", "asking for them leaves its session on the model it started on");
 
   await send(id, "Headline: Antigravity is connected");
   check((await said(id, "Set the headline.")) && (await until(async () => (await detail(id)).title === "Antigravity is connected")), "a real ab_post call through agentbook's tools sets the headline");
@@ -200,7 +204,7 @@ try {
   await post(`/api/sessions/${id}/model`, { model: "claude-sonnet-5-5" });
   await send(id, "Use another model");
   await said(id, "Done: Use another model");
-  const setAt = calls().findIndex((c) => c.method === "session/set_config_option" && c.params.configId === "model" && c.params.value === "claude-sonnet-5-5");
+  const setAt = calls().findIndex((c, i) => i > firstPrompt && c.method === "session/set_config_option" && c.params.configId === "model" && c.params.value === "claude-sonnet-5-5");
   const promptAt = calls().findIndex((c) => c.method === "session/prompt" && c.params.prompt[0].text === "Use another model");
   check(setAt >= 0 && setAt < promptAt && (await detail(id)).model === "claude-sonnet-5-5", "a model picked for the thread is set (as its config option) before the next prompt, and the thread says it");
   const toPlan = await post(`/api/sessions/${id}/mode`, { mode: "plan" });
@@ -220,6 +224,14 @@ try {
   const set = acp("session/set_config_option").filter((c) => c.params.sessionId === second);
   check((await said(second, "Done: Picked from the start")) && set.some((c) => c.params.configId === "model" && c.params.value === "gemini-4-neon-high") && set.some((c) => c.params.configId === "thought_level" && c.params.value === "high"), "a model and thinking level picked as a thread starts are set before its first prompt");
   check(set.some((c) => c.params.configId === "mode" && c.params.value === "plan") && !set.some((c) => c.params.configId === "mode" && c.params.value === "auto") && (await all()).sessions.find((s) => s.id === second)?.mode === "plan", "so is the mode picked (Plan), and the thread keeps it");
+  check((await all()).agents.find((a) => a.id === "antigravity")?.models?.default === "gemini-4-neon-medium", "a model picked for a thread isn't the default of the next one");
+  const over = await post("/api/launch", { agent: "antigravity", root: bare, prompt: "Think harder than it can", model: "claude-sonnet-5-5", effort: "xhigh" });
+  const third = await until(async () => (await all()).sessions.find((s) => s.launch === over.lid)?.id);
+  check((await said(third, "Done: Think harder than it can")) && !(await detail(third)).messages.some((m) => /thinking level/.test(m.text || "")) && !acp("session/set_config_option").some((c) => c.params.sessionId === third && c.params.value === "xhigh"), "a level the model doesn't take, from a preset saved with another, isn't asked for, and nothing fails on the thread");
+  check((await detail(third)).effort === "medium", "and the thread says the level it runs at");
+  const xhigh = await post("/api/launch", { agent: "antigravity", root: bare, prompt: "Think as hard as it can", model: "gemini-4-neon-high", effort: "xhigh" });
+  const fourth = await until(async () => (await all()).sessions.find((s) => s.launch === xhigh.lid)?.id);
+  check((await said(fourth, "Done: Think as hard as it can")) && acp("session/set_config_option").some((c) => c.params.sessionId === fourth && c.params.value === "xhigh") && (await detail(fourth)).effort === "xhigh", "one it does take is set");
   await idle(second);
   await send(second, "Shared Headline: Kept on second");
   check((await said(second, "Set the headline.")) && (await until(async () => (await detail(second)).title === "Kept on second")) && (await detail(id)).title === "Antigravity is connected", "even if a shared MCP pool sends a tool call to another session's proc, callerOf routes it to the session that made the call");
@@ -253,7 +265,7 @@ try {
   check(loaded?.cwd === project && new URL(loaded.mcpServers[0].url).searchParams.get("proc") === `agy:${id}`, "loading it gives it agentbook's tools again, for its thread");
   check((await steps(id)).filter((s) => s.title === "Run rm -rf build").length === 1, "loading a session whose steps came from its transcript doesn't add its replay to them");
   check((await detail(id)).messages.filter((m) => m.text === "Done: Read the files").length === 1, "and its replayed replies aren't said on the thread twice");
-  check((await detail(id)).model === "claude-sonnet-5-5" && !acp("session/set_config_option").some((c, i, a) => i > a.findIndex((x) => x.params.value === "claude-sonnet-5-5") && c.params.sessionId === id && c.params.configId === "model"), "the session comes back on the model it had, without setting it again");
+  check((await detail(id)).model === "claude-sonnet-5-5" && !calls().some((c, i) => i > loadAt && c.method === "session/set_config_option" && c.params.sessionId === id && c.params.configId === "model"), "the session comes back on the model it had, without setting it again");
 
   await send(fullId, "delete the build in Full access after restart");
   const fullRestarted = await said(fullId, "Done: delete the build in Full access after restart");
