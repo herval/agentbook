@@ -64,7 +64,9 @@ export const relay = createRelay({
   log,
   // Something waits for a machine that's off: one in a cloud sandbox is woken for it (cloud.ts, made in core/services.ts).
   onHeld: (...args) => on.onHeld(...args),
-  onChange: (...args) => on.onChange(...args),
+  // Not there yet while load() opens the machines, which can change what they hold (a thread two of them turn out to
+  // share takes what was set on it): nobody has a page open then.
+  onChange: (...args) => on.onChange?.(...args),
 });
 export const blobs = createBlobs({ storage, files: storage.files(path.join(SERVER_HOME, "blobs")) });
 relay.load();
