@@ -618,7 +618,7 @@ export interface AgentModels {
   effort?: string;
 }
 // The effort levels a model takes, and its default: its own when it lists them (Codex's, none for one that takes
-// none), else the agent's, for a runtime whose level is the session's whatever the model (Antigravity's).
+// none), else the agent's.
 export function effortsOf(m: AgentModels | null | undefined, id: string | null | undefined): { efforts: string[]; effort: string | null } {
   const mod = m?.list?.find((x) => x.id === id);
   const own = Array.isArray(mod?.efforts);

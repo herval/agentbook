@@ -20,12 +20,13 @@ log({ cmd: "started", args: process.argv.slice(2) });
 const skipPermissions = process.argv.includes("--dangerously-skip-permissions");
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
 const update = (sessionId, u) => send({ method: "session/update", params: { sessionId, update: u } });
-const MODELS = ["gemini-4-neon-medium", "gemini-4-neon-high", "claude-sonnet-5-5"];
-const LEVELS = ["low", "medium", "high"];
+// Each model's thinking levels, as 1.5.32 has them: xhigh on some, and none on one. What a session is on now is all it says.
+const LEVELS: Record<string, string[]> = { "gemini-4-neon-medium": ["low", "medium", "high"], "gemini-4-neon-high": ["low", "medium", "high", "xhigh"], "claude-sonnet-5-5": ["low", "medium", "high"], "gemini-pro-orchestrator": [] };
+const MODELS = Object.keys(LEVELS);
 const MODES = ["default", "accept-edits", "auto", "plan"];
 const options = (s) => [
   { id: "model", name: "Model", category: "model", type: "select", currentValue: s.model, options: MODELS.map((value) => ({ value, name: value.replace(/-/g, " ") })) },
-  { id: "thought_level", name: "Thinking level", category: "thought_level", type: "select", currentValue: s.level, options: LEVELS.map((value) => ({ value, name: value })) },
+  ...(LEVELS[s.model].length ? [{ id: "thought_level", name: "Thinking level", category: "thought_level", type: "select", currentValue: s.level, options: LEVELS[s.model].map((value) => ({ value, name: value })) }] : []),
   { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: s.mode, options: MODES.map((value) => ({ value, name: value })) },
 ];
 const saved = (id) => path.join(dir, `session-${id}.json`);
@@ -191,12 +192,16 @@ input.on("line", async (line) => {
         break;
       }
       case "session/set_config_option":
-        if (p.configId === "model" && MODELS.includes(p.value)) s.model = p.value;
-        else if (p.configId === "thought_level" && LEVELS.includes(p.value)) s.level = p.value;
+        if (p.configId === "model" && MODELS.includes(p.value)) {
+          s.model = p.value;
+          if (!LEVELS[s.model].includes(s.level)) s.level = "medium";
+        } else if (p.configId === "thought_level" && LEVELS[s.model].includes(p.value)) s.level = p.value;
+        else if (p.configId === "thought_level") throw Object.assign(new Error(`Thinking level "${p.value}" is not offered for model "${s.model}"`), { code: -32602 });
         else if (p.configId === "mode" && MODES.includes(p.value)) s.mode = p.value;
         else throw new Error(`Unknown value ${p.value} for ${p.configId}`);
         keep(p.sessionId, s);
         result = { configOptions: options(s) };
+        setImmediate(() => update(p.sessionId, { sessionUpdate: "config_option_update", configOptions: options(s) }));
         break;
       case "session/prompt":
         if (s.busy) {

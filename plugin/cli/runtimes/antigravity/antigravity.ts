@@ -19,7 +19,8 @@
 // - Its model, and its thinking level when it has one, are ACP config options (or ACP's model state, when that's what
 //   it answers with): picked for a thread, the model is set before its next prompt, and a session that loads on
 //   another goes back to the thread's. The models it lists are kept (antigravity-models.json), for the composer's
-//   picker before any session has started.
+//   picker before any session has started, each with the thinking levels it takes (askLevels): they aren't the same for
+//   all, and one without "xhigh" refuses it.
 // - agy keeps each session's transcript (log.ts), which agentbook reads, read-only, for a thread's steps after a
 //   restart. Writing on the thread then loads its session again (session/load, else session/resume), with agentbook's
 //   tools; when there was no transcript to read, what agy replays as it loads is the thread's steps.
@@ -105,6 +106,9 @@ interface Conv {
   calls: Map<string, Record<string, any>>;
   option?: string | null;
   effortOption?: string | null;
+  // The thinking levels the model it's on takes, and the one it's at.
+  efforts?: string[];
+  effort?: string | null;
   // The config option it's switched to another mode with.
   modeOption?: string | null;
   replay: "fold" | "skip" | null;
@@ -132,6 +136,9 @@ export const pickable = (list: { id: string }[] | null | undefined, model: strin
   return list.some((m) => m.id === family) ? family : null;
 };
 const flat = (vs?: ConfigValue[]): ConfigValue[] => (vs || []).flatMap((v) => (Array.isArray(v.options) ? flat(v.options) : [v])).filter((v) => typeof v.value === "string");
+
+// Each model's thinking levels, and the one it starts at.
+type Levels = Map<string, { efforts: string[]; effort: string | null }>;
 
 // The models a session offers, from its config options or its model state, or null when it says none.
 export function modelsOf(r: AcpResult | null | undefined): (Models & { option: string | null; effortOption: string | null }) | null {
@@ -196,6 +203,7 @@ export function createAntigravity(): Runtime {
   const changed = (id: string, save = false) => ctx.emit({ e: "changed", thread: id, ...(save ? { save } : {}) });
   const failed = (id: string, why: string) => ctx.emit({ e: "failed", thread: id, why });
   const say = (id: string, text: string) => ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text });
+  const setOption = (a: AcpServer, id: string, configId: string, value: string) => a.rpc.call<AcpResult>("session/set_config_option", { sessionId: id, configId, value });
 
   // A thread's steps from agy's transcript (log.ts), after a restart: kept as they are when it has none to read.
   function reload(id: string) {
@@ -213,17 +221,52 @@ export function createAntigravity(): Runtime {
     c.digest = d;
   }
 
+  // Each model's thinking levels, and the one it starts at. agy says only those of the model a session is on, so a new
+  // session (`r`, its answer) goes on each and back before anything else: a few milliseconds each, once for each agy
+  // that starts.
+  const asked = new WeakSet<AcpServer>();
+  async function askLevels(a: AcpServer, id: string, r: AcpResult): Promise<Levels> {
+    const levels: Levels = new Map();
+    const m = modelsOf(r);
+    if (!m?.option || asked.has(a)) return levels;
+    asked.add(a);
+    levels.set(m.default, { efforts: m.efforts || [], effort: m.effort || null });
+    for (const { id: model } of m.list) {
+      if (model === m.default) continue;
+      try {
+        const on = modelsOf(await setOption(a, id, m.option, model));
+        if (on?.default === model) levels.set(model, { efforts: on.efforts || [], effort: on.effort || null });
+        const back = modelsOf(await setOption(a, id, m.option, m.default));
+        if (m.effortOption && m.effort && back?.effort !== m.effort) await setOption(a, id, m.effortOption, m.effort);
+      } catch (e) {
+        ctx.log(`Antigravity's thinking levels on ${model}: ${e.message}`);
+      }
+    }
+    return levels;
+  }
+
   // The models a session answered with: the thread's model now, how it's picked, and the list, kept for the picker.
-  function noteModels(id: string | null, r: AcpResult | null | undefined) {
+  // `levels`: a new session's, which is on the model and level agy starts on by itself: one that's been going may be on
+  // others, picked for it.
+  function noteModels(id: string | null, r: AcpResult | null | undefined, levels?: Levels) {
     const m = modelsOf(r);
     if (!m) return;
-    const { option, effortOption, ...list } = m;
+    const { option, effortOption, default: now, efforts = [], effort = null } = m;
     if (id) {
       const c = conv(id);
-      c.option = option;
-      c.effortOption = effortOption;
-      if (list.default) c.digest.model = list.default;
+      Object.assign(c, { option, effortOption, efforts, effort });
+      if (now) c.digest.model = now;
     }
+    const known = (x: string) => levels?.get(x) || models?.list.find((y) => y.id === x && y.efforts);
+    const own = m.list.map((x) => {
+      const k = known(x.id);
+      if (option && x.id === now) return { ...x, efforts, effort: efforts.includes(k?.effort) ? k.effort : effort };
+      return k ? { ...x, efforts: k.efforts, effort: k.effort } : x;
+    });
+    const def = !levels && own.some((x) => x.id === models?.default) ? models.default : now;
+    const its = own.find((x) => x.id === def) as Models["list"][number] | undefined;
+    const top = its?.efforts ? its : { efforts, effort };
+    const list: Models = { list: own, default: def, ...(top.efforts.length ? { efforts: top.efforts, effort: top.effort } : {}) };
     if (JSON.stringify(list) === JSON.stringify(models)) return;
     models = list;
     try {
@@ -415,15 +458,23 @@ export function createAntigravity(): Runtime {
     if (!chosen) return;
     const c = conv(id);
     try {
-      if (c.option) noteModels(id, await a.rpc.call<AcpResult>("session/set_config_option", { sessionId: id, configId: c.option, value: chosen }));
+      if (c.option) noteModels(id, await setOption(a, id, c.option, chosen));
       else await a.rpc.call("session/set_model", { sessionId: id, modelId: chosen });
       c.digest.model = chosen;
+      sayLevel(id);
       // Kept now, so the thread says the model its turn runs on, not the one it had until the turn ends.
       changed(id, true);
     } catch (e) {
       say(id, `agentbook couldn't switch this thread to ${chosen}, so it carries on as it was: ${e.message}`);
     }
     if (post(id)?.model_pick) ctx.emit({ e: "fact", op: { t: "session.model", post: id, model: null } });
+  }
+
+  // The thinking level a thread runs at, where that isn't the one it was started on: the model it's on doesn't take that.
+  function sayLevel(id: string) {
+    const { effort } = conv(id);
+    const s = post(id);
+    if (effort && s?.effort && s.effort !== effort) ctx.emit({ e: "fact", op: { t: "session.effort", post: id, pick: null, effort } });
   }
 
   // The thread's mode (Auto when none was picked) for a session that offers it and isn't in it: a new one, or one
@@ -433,7 +484,7 @@ export function createAntigravity(): Runtime {
     const m = (Array.isArray(r?.configOptions) ? r.configOptions : []).find(isMode);
     if (m) conv(id).modeOption = m.id;
     if (!m || m.currentValue === want || !flat(m.options).some((v) => v.value === want)) return;
-    await a.rpc.call("session/set_config_option", { sessionId: id, configId: m.id, value: want }).catch((e) => say(id, `agentbook couldn't put ${NAME} in ${MODE_NAMES[mode || "auto"] || "Auto"} mode, so it carries on in ${m.currentValue}: ${e.message}`));
+    await setOption(a, id, m.id, want).catch((e) => say(id, `agentbook couldn't put ${NAME} in ${MODE_NAMES[mode || "auto"] || "Auto"} mode, so it carries on in ${m.currentValue}: ${e.message}`));
   }
 
   // A prompt as a turn: the thread works until agy answers it, then says the turn's reply. `then`: what goes after
@@ -540,17 +591,24 @@ export function createAntigravity(): Runtime {
       const r = await a.rpc.call<AcpResult>("session/new", { cwd, mcpServers: acp.equip(ctx, a, `launch:${lid}`, cwd) });
       const id = r?.sessionId;
       if (!id || !/^[\w-]+$/.test(id)) throw new Error("Antigravity didn't return a valid session id.");
+      const levels = await askLevels(a, id, r);
       const c = conv(id);
       a.open.add(id);
-      noteModels(id, r);
+      noteModels(id, r, levels);
       ctx.emit({ e: "thread", thread: id, agent: AGENT, agent_name: NAME, cwd, launch: lid, started: new Date().toISOString(), prompt: short(shown, 2000) });
       ctx.emit({ e: "message", thread: id, from: "human", via: "dash", text: shown, resume: lid });
       if (model && model !== c.digest.model) await pick(a, id, model);
-      if (effort && c.effortOption) await a.rpc.call("session/set_config_option", { sessionId: id, configId: c.effortOption, value: effort }).catch((e) => say(id, `agentbook couldn't set the thinking level to ${effort}: ${e.message}`));
+      // One the model doesn't take (picked while it ran on another) is left at the model's own.
+      if (effort && effort !== c.effort && c.efforts?.includes(effort))
+        await setOption(a, id, c.effortOption, effort).then(
+          (r) => noteModels(id, r),
+          (e) => say(id, `agentbook couldn't set the thinking level to ${effort}: ${e.message}`),
+        );
+      sayLevel(id);
       await inMode(a, id, r, mode);
       changed(id, true);
       turn(a, id, prompt, context);
-      return { id };
+      return { id, ...(c.effort ? { effort: c.effort } : {}) };
     } catch (e) {
       lastError = e.message;
       throw e;
@@ -724,7 +782,7 @@ export function createAntigravity(): Runtime {
         const a = await ready(s.id);
         const option = conv(s.id).modeOption;
         if (!option) throw new Error(`${NAME} doesn't offer a mode for this thread.`);
-        await a.rpc.call("session/set_config_option", { sessionId: s.id, configId: option, value: AGY_MODES[mode] });
+        await setOption(a, s.id, option, AGY_MODES[mode]);
       },
     },
   };
