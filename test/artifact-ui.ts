@@ -62,6 +62,7 @@ const b64 = (s: string) => Buffer.from(s).toString("base64");
 const INDEX = `<!doctype html><title>Demo</title><link rel="stylesheet" href="css/site.css"><h1 id="t">Hello</h1><script src="app.js"></script>`;
 const APP = `const out = { title: document.getElementById("t").textContent, color: getComputedStyle(document.getElementById("t")).color };
 fetch("data.json").then((r) => r.json()).then((d) => (out.rows = d.rows.length), (e) => (out.rows = "failed: " + e));
+fetch(globalThis.URL.createObjectURL(new Blob(["in the page"]))).then((r) => r.text()).then((t) => (out.blob = t), (e) => (out.blob = "failed: " + e));
 fetch("https://example.com/").then(() => (out.net = "reached"), () => (out.net = "blocked"));
 try { localStorage.setItem("from-art", "1"); out.storage = "allowed"; } catch { out.storage = "blocked"; }
 try { out.cookie = "read: " + document.cookie; } catch { out.cookie = "blocked"; }
@@ -190,9 +191,10 @@ try {
   await tab.go(`#/pages/${made.id}`);
   const frame = await until(() => tab.js("(() => { const f = document.querySelector('iframe.art-frame'); return f && f.getAttribute('src') ? { src: f.getAttribute('src'), sandbox: f.getAttribute('sandbox') } : null })()"));
   check(frame && /^\/api\/artifact\/[0-9a-f]{32}\/index\.html\?theme=light$/.test(frame.src) && frame.sandbox === "allow-scripts", "its page frames it, sandboxed, under its link, in agentbook's theme", JSON.stringify(frame));
-  const said = await until(() => tab.js("window.__art && window.__art.rows !== undefined && window.__art.net ? window.__art : null"));
+  const said = await until(() => tab.js("window.__art && window.__art.rows !== undefined && window.__art.net && window.__art.blob ? window.__art : null"));
   check(said?.title === "Hello" && said.color === "rgb(0, 128, 128)" && said.rows === 3, "its scripts run, and its stylesheet and data load by their relative paths", JSON.stringify(said));
   check(said?.net === "blocked", "a fetch anywhere else is blocked", JSON.stringify(said));
+  check(said?.blob === "in the page", "a blob of the page's own is fetched, as three.js does the pictures inside a .glb", JSON.stringify(said));
   check(said?.storage === "allowed" && said.cookie === "read: " && (await tab.js("document.cookie + JSON.stringify(localStorage)"))?.includes("from-art") === false, "its storage and cookies are its own, with nothing of agentbook's in them, and agentbook has none of its", JSON.stringify(said));
   const head = await tab.js("({ by: document.querySelector('.pg-by')?.textContent || '', tabs: [...document.querySelectorAll('nav.tabs a')].map((a) => a.textContent.replace(/\\d+$/, '')), edit: !!document.querySelector('.pg-edit'), download: !!document.querySelector('.pg-acts button[aria-label=\"Download\"], button[aria-label=\"Download\"]'), chip: [...document.querySelectorAll('.prof-now .chip')].map((c) => c.textContent).join(' | ') })");
   check(/^A page by/.test(head?.by) && head.tabs.join() === "Page,Source,Versions" && !head.edit && head.download && /4 files, /.test(head.chip), "its head says it's a page: its files, Source beside Versions, Download, and no Edit", JSON.stringify(head));

@@ -232,7 +232,7 @@ try {
   const sky = await raw(bob, `${base}sky.png`);
   const css = String(index.headers["content-security-policy"] || "");
   check(index.bytes.toString().includes("<h1>Orbit</h1>") && index.bytes.toString().includes("window.agentbook = Object.freeze(") && sky.bytes.equals(BIG), "his page serves its files from what came: its HTML with the bridge, its picture byte for byte", `${index.status} ${sky.status} ${sky.bytes.length}`);
-  check(/sandbox allow-scripts/.test(css) && /default-src 'none'/.test(css) && new RegExp(`connect-src http://127\\.0\\.0\\.1:${bob.port}/api/artifact/`).test(css), "in the artifact's frame on his side: sandboxed, its network only its own files there", css);
+  check(/sandbox allow-scripts/.test(css) && /default-src 'none'/.test(css) && new RegExp(`connect-src blob: http://127\\.0\\.0\\.1:${bob.port}/api/artifact/`).test(css), "in the artifact's frame on his side: sandboxed, its network only its own files there", css);
   check(theirFilesOf(bob).includes(sha(BIG)) && !fs.existsSync(path.join(bob.home, "server", "blobs", sha(BIG))), "kept apart from his own files");
 
   // ---------- a whiteboard, whose elements aren't files of it ----------

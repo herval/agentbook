@@ -564,7 +564,7 @@ export function artifactCsp(base: string, deck = false): string {
     `img-src data: blob: ${base}`,
     `font-src data: ${base}`,
     `media-src data: blob: ${base}`,
-    `connect-src ${base}`,
+    `connect-src blob: ${base}`, // three.js fetches the pictures inside a .glb as blobs: they're in the page already
     `worker-src blob: ${base}`,
     `frame-src ${base}`,
     "form-action 'none'",

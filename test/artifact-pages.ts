@@ -287,7 +287,7 @@ try {
   check(framed.status === 200 && framed.body.includes('<h1 id="t">Hello</h1>') && framed.headers["content-type"]?.startsWith("text/html"), "the link serves its index.html, with no sign-in (the token is it)");
   const base = `http://127.0.0.1:${PORT}/api/artifact/${token}/ https://127.0.0.1:${PORT}/api/artifact/${token}/`;
   check(/(^|; )sandbox allow-scripts(;|$)/.test(csp) && !/allow-same-origin|allow-popups|allow-forms|allow-top-navigation/.test(csp), "it runs sandboxed: scripts, but no origin of its own (no cookies, no storage of agentbook's), forms, popups or navigation", csp);
-  check(/default-src 'none'/.test(csp) && csp.includes(`connect-src ${base}`) && (csp.match(/connect-src ([^;]*)/)?.[1] || "").split(" ").every((x) => x === `http://127.0.0.1:${PORT}/api/artifact/${token}/` || x === `https://127.0.0.1:${PORT}/api/artifact/${token}/`) && csp.includes(`script-src 'unsafe-inline' 'unsafe-eval' blob: ${base}`) && /form-action 'none'/.test(csp) && /base-uri 'none'/.test(csp), "it loads and fetches only its own files: nothing from elsewhere, nowhere to send anything", csp);
+  check(/default-src 'none'/.test(csp) && csp.includes(`connect-src blob: ${base}`) && (csp.match(/connect-src ([^;]*)/)?.[1] || "").split(" ").every((x) => x === "blob:" || x === `http://127.0.0.1:${PORT}/api/artifact/${token}/` || x === `https://127.0.0.1:${PORT}/api/artifact/${token}/`) && csp.includes(`script-src 'unsafe-inline' 'unsafe-eval' blob: ${base}`) && /form-action 'none'/.test(csp) && /base-uri 'none'/.test(csp), "it loads and fetches only its own files: nothing from elsewhere, nowhere to send anything", csp);
   check(framed.headers["x-content-type-options"] === "nosniff" && framed.headers["referrer-policy"] === "no-referrer", "nothing is sniffed, and no address goes on as a referrer");
   const js = await req("GET", `/api/artifact/${token}/app.js`);
   const css = await req("GET", `/api/artifact/${token}/css/site.css`);
@@ -505,7 +505,7 @@ try {
   const there = await oscar.get(`/api/pages/${ONE}/artifact`);
   const at = there.url?.replace(`http://${PREVIEW_HOST}`, "") || "/";
   const shown = await atPreview(at, PREVIEW_HOST);
-  check(there.url?.startsWith(`http://${PREVIEW_HOST}/api/artifact/`) && shown.status === 200 && shown.body.includes("again") && String(shown.headers["content-security-policy"]).includes(`connect-src http://${PREVIEW_HOST}/api/artifact/`), "with a previews' name, its link is there, and its files only fetch from there", JSON.stringify({ url: there.url, status: shown.status }));
+  check(there.url?.startsWith(`http://${PREVIEW_HOST}/api/artifact/`) && shown.status === 200 && shown.body.includes("again") && String(shown.headers["content-security-policy"]).includes(`connect-src blob: http://${PREVIEW_HOST}/api/artifact/`), "with a previews' name, its link is there, and its files only fetch from there", JSON.stringify({ url: there.url, status: shown.status }));
   check((await raw(at)) === 404, "the page's own name serves no artifact, so one never runs next to agentbook's page");
   check((await atPreview(`/api/pages/${ONE}/artifact`, PREVIEW_HOST)).status === 404, "and the previews' name serves nothing else of agentbook's");
 } finally {
