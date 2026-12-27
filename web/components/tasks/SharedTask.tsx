@@ -89,10 +89,11 @@ export function SharedTaskItem({ x }: { x: SharedRow }) {
   );
 }
 // On the board.
-export function SharedTaskCard({ x }: { x: SharedRow }) {
+// `feed`: on the Feed's, whose whole card is its link.
+export function SharedTaskCard({ x, feed = false }: { x: SharedRow; feed?: boolean }) {
   const says = sharedSays(x);
   return (
-    <article className={`bcard${x.done ? " is-done" : ""}`} data-shared={x.id}>
+    <article className={`bcard${feed ? " fcard" : ""}${x.done ? " is-done" : ""}`} data-shared={x.id}>
       <SharedTick x={x} />
       <a className="bcard-t task-t" href={hrefOf(x)} title={titleOf(x)}>
         {titleOf(x)}

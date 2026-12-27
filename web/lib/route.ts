@@ -210,6 +210,8 @@ export function goBack(href = "#/") {
 export const showsThreads = (r: Route | null | undefined): boolean => !!r && (r.name === "feed" || (r.name === "group" && (r.tab || "group") === "group") || ((r.name === "workspace" || r.name === "agent") && (r.tab || "threads") === "threads"));
 // The thread open on such a page: its id, launch:<id> while it starts, new, or "".
 export const openOn = (r: Route | null | undefined): string => (showsThreads(r) && r.open) || "";
+// The task open over the board there (&open=task:<id>), or "".
+export const taskOn = (r: Route | null | undefined): string => (openOn(r).startsWith("task:") ? openOn(r).slice(5) : "");
 // Such a page's address with a thread open on it, or none; from any other screen, the Feed's.
 export function openHref(r: Route | null | undefined, open = ""): string {
   if (!showsThreads(r)) return scopeHref("feed", NO_SCOPE, null, null, open || null);
@@ -227,6 +229,9 @@ export const openedByItself = (id: string) => !!id && (history.state as Record<s
 // nor one with several agents outside the Chat, which has no other there. On a thread's page its own links stay there. In the other modes &open=<thread>
 // is its page, but in Compact on a phone, where a row opens it over the list.
 function inMode(route: Route, was: Route | null): string | null {
+  // A task opens over the board alone: elsewhere that address is the task's page.
+  const task = taskOn(route);
+  if (task) return appMode() === "board" ? null : taskHref(task);
   if (opensHere(appMode())) {
     const stays = route.own || route.changes || route.file || route.at || route.msg || (isTalkId(route.id) && appMode() !== "chat") || (was?.name === "session" && was.id === route.id);
     return route.name === "session" && route.id && !stays ? openHref(was, route.id) : null;

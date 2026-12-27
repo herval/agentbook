@@ -98,7 +98,7 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 /* White board columns and completed cards need visible edges on Cutout's white page.
    Keep the yellow question cards and the Tasks drop indicators. */
 :root[data-form=mono] .board-col:not(.is-over) { box-shadow: inset 0 0 0 1px var(--line-2); }
-:root[data-form=mono] .bcard, :root[data-form=mono] .fcard[data-thread] a.bcard-t::after { border-radius: var(--ab-corner); }
+:root[data-form=mono] .bcard, :root[data-form=mono] .fcard a.bcard-t::after { border-radius: var(--ab-corner); }
 :root[data-form=mono] .bcard:not(.is-needs, .is-over-top, .is-over-bottom) { box-shadow: 0 0 0 1px var(--ab-rule); }
 :root[data-form=mono] .bcard:hover { --ab-rule: var(--ink); }
 

@@ -32,7 +32,7 @@
     border-radius: var(--ab-mini);
   }
   .board-col:not(.is-over) { background: color-mix(in srgb, var(--bg) 48%, var(--card)); }
-  .bcard, .fcard[data-thread] a.bcard-t::after, .bcard-ask { border-radius: var(--ab-mini); }
+  .bcard, .fcard a.bcard-t::after, .bcard-ask { border-radius: var(--ab-mini); }
   :is(.bcard-t, .prl-t, .ask-q, .pg-tile b, .feed-rows .act-row b, .cm-row-t > b) {
     font-family: var(--ab-head); letter-spacing: var(--title-tracking); font-style: var(--title-style);
   }

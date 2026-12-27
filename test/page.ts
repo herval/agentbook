@@ -1755,7 +1755,7 @@ for (let i = 0; i < 50; i++) {
   if (board.cards > 1) break;
   await sleep(100);
 }
-check(boardPicked && board.view === "board" && board.lanes.join() === "idle,running,needs,done" && board.cards > 1 && board.needs > 0 && !board.rail, `Board, picked from the Mode row, shows the feed's threads in Idle, Running, Needs you and Done, without the right column (${JSON.stringify(board)})`);
+check(boardPicked && board.view === "board" && board.lanes.join() === "todo,idle,running,needs,done" && board.cards > 1 && board.needs > 0 && !board.rail, `Board, picked from the Mode row, shows To do, then the feed's threads in Idle, Running, Needs you and Done, without the right column (${JSON.stringify(board)})`);
 await desktop.load(`${BASE}/#/?status=working`);
 let boardStatus = { board: true, label: "" };
 for (let i = 0; i < 40; i++) {
