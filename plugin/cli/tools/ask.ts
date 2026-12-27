@@ -41,6 +41,7 @@ async function askSecret(args: Record<string, any>, { who, call, driven }: { who
   const r = await call("POST", "/questions", { kind: "secret", name, title: args.question, detail: args.detail, url: args.url, ...(who.sub ? { sub: who.sub } : {}) });
   const cli = r.cli || "agentbook-cli";
   if (r.exists) return text(`The person has ${name} in their Vault already, so nothing was asked. ${savedHowTo(name, cli)}`);
+  if (r.elsewhere) return text(`The person has ${name} in their Vault, but not for this thread's workspace, so nothing was asked. If you need it here, ask them (ab_ask, kind approve) to add this workspace to ${name} in agentbook's Settings › Vault.`);
   return text(`Asked for ${name} (question ${r.id}): it's in their Needs you${who.sub ? ", as from your subthread" : ""}, where what they paste goes into their Vault, not the thread. ${holding({ driven, defaulted: false, until: null, sub: !!who.sub })} Once it's there, ${savedHowTo(name, cli).replace(/^It's never shown to you: u/, "u")}`);
 }
 

@@ -1,14 +1,22 @@
 # Vault
 
-**Settings › Vault** keeps the keys your agents use by name: API keys, tokens, a database URL. You type a value once and it's never shown again, on the page or to an agent. An agent runs a command with the key in that command's environment, and what the command prints has the key masked. The design, with what's still to come (narrowing a key to some agents or workspaces, spokes, Ask first), is [design/vault.md](../design/vault.md).
+**Settings › Vault** keeps the keys your agents use by name: API keys, tokens, a database URL. You type a value once and it's never shown again, on the page or to an agent. An agent runs a command with the key in that command's environment, and what the command prints has the key masked. The design, with what's still to come (narrowing a key to some agents, spokes, Ask first), is [design/vault.md](../design/vault.md).
 
 ## Adding keys
 
-**Add** takes a name (as an environment variable: `OPENAI_API_KEY`), the value, and a note for you and the agents. **Paste .env** reads a file's `NAME=value` lines (with `export`, quotes and comments) and adds a key for each; a name you have already is left as it is unless you tick **Replace**. Each key's row shows its note, a hint of its value (`sk_live_••••a9F2`: what it starts with and its last four characters, kept in plain beside the sealed value), and when it was last used. Opening a key gives its note, **Replace** (a new value), **Remove**, and its log: every command it was handed to, which thread and agent, on which machine, kept 90 days.
+**Add** takes a name (as an environment variable: `OPENAI_API_KEY`), the value, and a note for you and the agents. **Paste .env** reads a file's `NAME=value` lines (with `export`, quotes and comments) and adds a key for each; a name you have already is left as it is unless you tick **Replace**. Each key's row shows its note, a hint of its value (`sk_live_••••a9F2`: what it starts with and its last four characters, kept in plain beside the sealed value), and when it was last used. Opening a key gives **Rename**, **Replace** (a new value), its note, its workspaces (below), **Remove**, and its log: every command it was handed to, which thread and agent, on which machine, kept 90 days.
+
+**Rename** changes only the name: the value, note, workspaces and log stay. Commands and scripts that use the old name stop getting the key, and there's no alias.
+
+### Keys for some workspaces
+
+A key is for **All workspaces** until you turn that off, as you add the key or later in its panel. Then only threads in the workspaces you pick get it: none until you pick one, and a workspace you add later stays out until you pick it. A thread is in a workspace when it works in its repo, or in one of its folders on that machine. The server checks at every handout, and a change reaches your machines within seconds.
+
+Everywhere else the key isn't named: not in the brief, `ab_vault` or `vault list`. A command that asks for it by name hears it isn't for that workspace, and a variable of that name in a Claude Code command is left alone. A command outside any thread, or in a folder that's in no workspace, gets only the keys for all of them. Deleting a workspace takes it off the keys that named it, and doesn't widen them. This stops mistakes, not a hostile program running as you on one of your hubs, which can pass for any thread there.
 
 ## How agents use them
 
-Every agent of yours on your hubs may use every key: not a spoke, nor a cloud machine, and nobody else's agents. A key you save on one hub's page is on all of them within a few seconds of their being linked, and so is a note changed, a key replaced or removed; if the same name changes on two hubs while they can't reach each other, the later change wins on both. Each hub keeps the values sealed with its own secret key, and they travel between your machines over the encrypted link they already share, never to a spoke. A thread's brief names the keys, and `ab_vault` lists them with their notes. The agent uses one through its shell:
+Every agent of yours on your hubs may use every key that's for its thread's workspace: not a spoke, nor a cloud machine, and nobody else's agents. A key you save on one hub's page is on all of them within a few seconds of their being linked, and so is a note changed, a key renamed, replaced, removed or given other workspaces; if the same name changes on two hubs while they can't reach each other, the later change wins on both. A hub on an older version doesn't know about workspaces: it gives a key to any thread there until it's updated, when it learns them. Each hub keeps the values sealed with its own secret key, and they travel between your machines over the encrypted link they already share, never to a spoke. A thread's brief names the keys, and `ab_vault` lists them with their notes. The agent uses one through its shell:
 
 ```sh
 ~/.agentbook/bin/agentbook-cli vault run OPENAI_API_KEY -- python eval.py

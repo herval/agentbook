@@ -254,6 +254,43 @@ try {
   check(clash.status === 409 && clash.code === "exists", "a name they've added since is replaced only when they say so");
   check((await me.post(`/api/questions/${card2.id}/secret`, { value: V3, replace: true })).status === 200, "and Replace it does");
 
+  // ---------- for some workspaces ----------
+  const [wsShop, wsBlog] = await Promise.all([shop, path.join(HOME, "dev", "blog")].map(async (p) => (await me.post("/api/workspaces", { folder: { machine: HOST, path: p } })).id));
+  const seenWs = (await me.get("/api/vault")).workspaces || [];
+  check(!!wsShop && !!wsBlog && seenWs.length === 2, `the page has the workspaces to pick from (${JSON.stringify(seenWs)})`);
+  const reach = (body: unknown) => me.post(`/api/vault/${resend.id}/workspaces`, body);
+  const runs = () => vault(["run", "RESEND_API_KEY", "--", "true"]);
+  const context = () => fetch(`${URL}/api/procs/${PROC}/context`).then((r) => r.text());
+  check((await reach({ workspace: "nope", on: true })).status === 404 && (await reach({})).status === 400, "a workspace that isn't theirs is refused, and so is saying nothing");
+  check((await reach({ all: false })).key?.workspaces?.length === 0 && (await until(() => runs().code === 125, 10000)), "a key for no workspace yet: the thread that held it gets it no more");
+  check((await reach({ workspace: wsBlog, on: true })).key?.workspaces?.join() === wsBlog, "a key for blog's threads only");
+  const kept = await until(() => /isn't for this thread's workspace/.test(runs().err), 10000);
+  check(kept, `a command in shop hears why it gets none (${runs().err.trim().slice(0, 120)})`);
+  check(!vault(["list"]).out.includes("RESEND_API_KEY") && vault(["list"]).out.includes("OPENAI_API_KEY") && !(await context()).includes("RESEND_API_KEY") && !(await tool("ab_vault")).raw.includes("RESEND_API_KEY"), "and vault list, the brief and ab_vault there don't name it");
+  const piped = vault(["mask"], { input: `a ${V1} b\n` });
+  check(piped.code === 0 && piped.out === `a ${MARK} b\n`, "vault mask with no names still masks the thread's own");
+  check(/not for this thread's workspace/.test(await ask({ question: "Your Resend key?", kind: "secret", name: "RESEND_API_KEY" })) && !(await openSecret()), "asking for it makes no card, whose value would write over blog's");
+  const own = hook({ tool_name: "Bash", permission_mode: "bypassPermissions", tool_input: { command: "echo $RESEND_API_KEY" } });
+  check(own.raw === "" && fs.readFileSync(path.join(HOME, "cli", "vault-names"), "utf8").includes("RESEND_API_KEY"), "a command there with a variable of that name runs as it is");
+  await reach({ workspace: wsShop, on: true });
+  check(await until(() => runs().code === 0, 10000), "shop picked too: its threads have it");
+  const rewritten = hook({ tool_name: "Bash", permission_mode: "bypassPermissions", tool_input: { command: "echo $RESEND_API_KEY" } }).out?.hookSpecificOutput?.updatedInput?.command || "false";
+  check(shellRun("/bin/sh", rewritten).includes("[redacted: RESEND_API_KEY]"), "and in Full access its commands are run with it");
+  const outside = spawnSync(process.execPath, [CLI, "vault", "run", "RESEND_API_KEY", "--", "true"], { env: { ...envOf, AGENTBOOK_PID: "99999" }, encoding: "utf8", timeout: 20000 });
+  check(outside.status === 125, "a command outside any thread gets no key that's for some workspaces");
+  const scoped = await me.post("/api/vault", { name: "BLOG_ONLY", value: V4, workspaces: [wsBlog] });
+  check(scoped.key?.workspaces?.join() === wsBlog && (await me.post("/api/vault", { name: "NOT_MINE", value: V4, workspaces: ["nope"] })).status === 404, "a key can be added for some workspaces from the start");
+  check((await reach({ all: true })).key?.workspaces === null, "and one put back to all of them");
+
+  // ---------- renamed ----------
+  const rename = (name: string) => me.post(`/api/vault/${resend.id}/rename`, { name });
+  check((await rename("OPENAI_API_KEY")).status === 409 && (await rename("resend key")).status === 400, "a name another key has, or that isn't one, is refused");
+  const uses = (await me.get(`/api/vault/${resend.id}/log`)).log.length;
+  const renamed = await rename("RESEND_LIVE_KEY");
+  check(renamed.key?.name === "RESEND_LIVE_KEY" && renamed.key.note === resend.note && uses > 0 && (await me.get(`/api/vault/${resend.id}/log`)).log.length === uses, "a key renamed keeps its note and its log");
+  check(await until(() => vault(["run", "RESEND_LIVE_KEY", ...node(`process.exit(process.env.RESEND_LIVE_KEY === ${JSON.stringify(V3)} ? 0 : 3)`)]).code === 0, 10000), "a command has its value by the new name");
+  check(await until(() => /no key named RESEND_API_KEY/.test(runs().err), 10000), "and none by the old one");
+
   // ---------- replaced, removed ----------
   check((await me.post(`/api/vault/${key.id}/replace`, { value: V2 })).status === 200, "the key is replaced");
   const fresh = await until(() => vault(["run", "OPENAI_API_KEY", ...node(`process.exit(process.env.OPENAI_API_KEY === ${JSON.stringify(V2)} ? 0 : 3)`)]).code === 0, 10000);

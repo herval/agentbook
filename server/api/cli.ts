@@ -37,7 +37,7 @@ import { vaultRefusal } from "./vault.ts";
 import { terminals } from "./terminals.ts";
 import { allAgents } from "./agents.ts";
 import { gitGithub, machinePrefs, sleepArchived } from "./archive.ts";
-import { AGENT_TASKS, answersOf, inWorkspace, linkForAgent, onTask, peopleOn, tasksForAgent, tickForAgent, todoForAgent } from "./tasks.ts";
+import { AGENT_TASKS, answersOf, inWorkspace, linkForAgent, onTask, peopleOn, tasksForAgent, tickForAgent, todoForAgent, workspacesIn } from "./tasks.ts";
 import { dashboardReadForAgent, dashboardWriteForAgent, pageForAgent, pageKeptBy, pageLink, pagePicturesSent, pageReachable, pageWriteForAgent, postPage, threadPages } from "./pages.ts";
 import { artifactDataForAgent } from "./app-data.ts";
 import { sheetForAgent } from "./sheet-agent.ts";
@@ -481,7 +481,8 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     }
     case "vault/list": {
       const why = vaultRefusal(D);
-      return why ? { keys: [], why } : { keys: vault.names(o.id) };
+      // `all`: for the machine itself, which looks for any key's name in a command before it asks whose it is.
+      return why ? { keys: [], why } : { ...vault.names(o.id, b.all === true ? null : workspacesIn(o, me)) };
     }
     case "vault/get": {
       const why = vaultRefusal(D);
@@ -499,7 +500,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
         machine: D.name,
         command: b.command ? str(b.command, 300) : null,
         how: b.how === "mask" ? "mask" : "run",
-      });
+      }, workspacesIn(o, me));
       const given = Object.keys(r.values);
       if (given.length) log(`${D.name}: vault gave ${given.join(", ")}${agent ? ` to ${said(agent.name)}` : ""}`);
       return r;
@@ -691,7 +692,7 @@ async function contextFacts(D: Device, o: User, me: Asker, b: AskBody) {
   const mine = me.post ? postRef(me.post) : null;
   const admin = mine ? onAdmin(mine) && { where: placeWords(heldTo(mine)) || null } : !!l?.admin && startWords(D, l);
   // The names in its person's Vault it may use, when there are any (`agentbook-cli vault run`).
-  const keys = o && !vaultRefusal(D) ? vault.names(o.id).map((k) => k.name) : [];
+  const keys = o && !vaultRefusal(D) ? vault.names(o.id, workspacesIn(o, me)).keys.map((k) => k.name) : [];
   return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility: "private", people, through, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys, mcps: o ? await mcpNames(D, o, me, b) : [], admin };
 }
 // A thread's folder as its workspace is named: the repo's, for a worktree inside it.

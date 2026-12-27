@@ -1781,7 +1781,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // That path as an agent is told it: under ~ when it's there.
   const vaultCliShown = () => (vaultCli ? vaultCli.replace(os.homedir(), "~") : null);
   const VAULT_HOLD_MS = 5 * 60e3;
-  // `agentbook-cli vault run` and `vault mask`: { values: { NAME: value }, missing: [names] } for the thread the
+  // The thread a command runs in, by its `proc`; null outside any.
+  const vaultPost = (proc: unknown): string | null => {
+    const key = proc ? postKeyOf(String(proc)) : null;
+    return key && state.sessions[key] ? key : null;
+  };
+  // `agentbook-cli vault run` and `vault mask`: { values: { NAME: value }, missing: [names], elsewhere: [the
+  // missing ones that are for other workspaces' threads] } for the thread the
   // caller runs in (`proc`, as the hooks name it), or for none (a command outside any thread), which the server's log
   // says. Only with this machine's key: on a shared machine another person's process can reach this port.
   route("POST", "/api/local/vault", async (req, res) => {
@@ -1798,8 +1804,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const names: string[] = [...new Set<string>((Array.isArray(b.names) ? b.names : []).map((n) => String(n)))].slice(0, 50);
     const bad = names.map(nameError).find(Boolean);
     if (!names.length || bad) return fail(res, 400, bad || "Say which keys, by name.");
-    const key = b.proc ? postKeyOf(String(b.proc)) : null;
-    const post = key && state.sessions[key] ? key : null;
+    const post = vaultPost(b.proc);
     const at = Date.now();
     const values: Record<string, string> = {};
     const want: string[] = [];
@@ -1809,6 +1814,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       else want.push(n);
     }
     let missing: string[] = [];
+    let elsewhere: string[] = [];
     if (want.length) {
       const r = await ask("POST", "/vault/get", { ...(post ? agentMe(post) : {}), names: want, command: b.command ? str(b.command, 300) : null, how: b.how === "mask" ? "mask" : "run" });
       if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
@@ -1820,9 +1826,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         values[n] = v;
       }
       missing = (Array.isArray(r.missing) ? r.missing : []).map(String).filter((n) => names.includes(n));
+      elsewhere = (Array.isArray(r.elsewhere) ? r.elsewhere : []).map(String).filter((n) => missing.includes(n));
     }
-    log(`vault: ${Object.keys(values).join(", ") || "no key"} for ${post ? state.sessions[post].label || post : "a command outside a thread"}${missing.length ? `; none named ${missing.join(", ")}` : ""}`);
-    ok(res, { values, missing });
+    log(`vault: ${Object.keys(values).join(", ") || "no key"} for ${post ? state.sessions[post].label || post : "a command outside a thread"}${missing.length ? `; not given ${missing.join(", ")}` : ""}`);
+    ok(res, { values, missing, elsewhere });
   });
   // A Bash command of Claude Code's that uses keys as variables, rewritten by the hook (hooks/hook.ts, in Full access):
   // its `vault env` gets them with this id, once, within a minute. -> { once }
@@ -1861,7 +1868,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   let vaultNamesFor: string | null = null; // the stamp VAULT_NAMES was written for
   async function writeVaultNames(stamp: string) {
     vaultNamesFor = stamp;
-    const r = stamp ? await ask("POST", "/vault/list", {}) : { keys: [] };
+    const r = stamp ? await ask("POST", "/vault/list", { all: true }) : { keys: [] };
     if (r.error || vaultNamesFor !== stamp) return;
     const names = (Array.isArray(r.keys) ? r.keys : []).map((k) => String(k?.name || "")).filter((n) => !nameError(n));
     try {
@@ -1877,11 +1884,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (!fs.existsSync(VAULT_HANDED)) fs.writeFileSync(VAULT_HANDED, "");
     } catch {}
   }
-  // The names (and notes) of the keys this machine's agents may use: never a value.
+  // The names (and notes) of the keys the thread the caller runs in may use, or a command outside any: never a value.
   route("POST", "/api/local/vault/list", async (req, res) => {
     if (!localKeyOk(req)) return fail(res, 403, "That takes this machine's key (cli/local.key).");
     if (!started) return fail(res, 409, NOT_LOGGED_IN, { code: "login" });
-    const r = await ask("POST", "/vault/list", {});
+    const post = vaultPost((await readBody(req)).proc);
+    const r = await ask("POST", "/vault/list", post ? agentMe(post) : {});
     r.error ? fail(res, r.status && r.status < 500 ? r.status : 502, r.error) : ok(res, { keys: Array.isArray(r.keys) ? r.keys : [], why: r.why || null });
   });
 
@@ -2450,9 +2458,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const name = typeof b.name === "string" ? b.name.trim() : "";
       const bad = nameError(name);
       if (bad) return fail(res, 400, bad);
-      const v = await ask("POST", "/vault/list", {});
+      const v = await ask("POST", "/vault/list", agentMe(post));
       if (v.error || v.why) return fail(res, 409, `There's no Vault to ask for a key into from here: ${v.why || v.error}`);
       if ((v.keys || []).some((k) => k?.name === name)) return ok(res, { exists: name, cli: vaultCliShown() });
+      // One they have for other workspaces: a value pasted here would write over that one, and still not be this thread's.
+      if ((v.elsewhere || []).includes(name)) return ok(res, { elsewhere: name });
       const op = commit({ t: "question.ask", post, kind: "secret", title: str(b.title, 300), detail: str(b.detail, 1000), preview: "", options: [], default: null, until: null, key: secretKey(name), ...(page.web !== undefined ? { web: page.web } : {}), ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}) });
       return ok(res, { id: op.qid, name, cli: vaultCliShown() });
     }
@@ -2697,7 +2707,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   route("GET", "/api/procs/:proc/vault", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
-    const r = await ask("POST", "/vault/list", {});
+    const r = await ask("POST", "/vault/list", agentMe(post));
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
     ok(res, { keys: Array.isArray(r.keys) ? r.keys : [], why: r.why || null, cli: vaultCliShown(), ...(hosted() ? { from_server: "vault" } : {}) });
   });

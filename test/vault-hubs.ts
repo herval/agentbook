@@ -107,6 +107,61 @@ try {
   both();
   check(value(beta, "STRIPE_KEY") === V1, "a name removed, saved again on alpha, is back on beta");
 
+  // ---------- renamed ----------
+  await sleep(5);
+  alpha.v.add(ME, { name: "MAIL_KEY", value: V3, note: "Mail" });
+  both();
+  const mailId = key(beta, "MAIL_KEY")!.id;
+  value(beta, "MAIL_KEY");
+  alpha.v.rename(ME, key(alpha, "MAIL_KEY")!.id, "RESEND_KEY");
+  both();
+  check(!key(beta, "MAIL_KEY") && key(beta, "RESEND_KEY")?.id === mailId && value(beta, "RESEND_KEY") === V3 && beta.v.log(ME, mailId).length === 2, "a key renamed on alpha is renamed on beta, its log there with it");
+  await sleep(5);
+  beta.v.rename(ME, mailId, "MAIL_KEY");
+  both();
+  check(value(alpha, "MAIL_KEY") === V3 && !key(alpha, "RESEND_KEY") && !key(beta, "RESEND_KEY"), "and renamed back on beta, on both");
+  // An older page drops `was`: the old name goes and the new one comes, its log starting again.
+  await sleep(5);
+  alpha.v.rename(ME, key(alpha, "MAIL_KEY")!.id, "POST_KEY");
+  const noWas = JSON.parse(JSON.stringify(alpha.v.share(ME, alpha.machine)));
+  for (const k of noWas.keys) delete k.was;
+  send(alpha, beta, noWas);
+  check(!key(beta, "MAIL_KEY") && value(beta, "POST_KEY") === V3, "without its old name said, it's still only the new one there");
+
+  // ---------- for some workspaces ----------
+  const inWs = (h: Hub, name: string, ws: string[]) => h.v.take(ME, [name], { machine: "test", how: "run" }, ws);
+  // alpha's w1 is beta's w1-x, as a workspace whose id was taken there is.
+  const ref = (id: string) => ({ id, machine: "m-alpha" });
+  const told = () => JSON.parse(JSON.stringify(alpha.v.share(ME, alpha.machine, ref)));
+  const take = (body: Json) => beta.v.takeShared(ME, body, { from: "alpha", machine: "m-alpha", here: (r) => (r.machine === "m-alpha" && r.id === "w1" ? "w1-x" : r.id) });
+  await sleep(5);
+  alpha.v.reach(ME, key(alpha, "POST_KEY")!.id, { workspace: "w1", on: true });
+  // beta on older code: it takes the change, and not the workspaces.
+  const older = told();
+  for (const k of older.keys) delete k.workspaces;
+  take(older);
+  check(key(beta, "POST_KEY")?.workspaces === null, "an older page's copy says nothing of workspaces");
+  take(told());
+  check(key(beta, "POST_KEY")?.workspaces?.join() === "w1-x", "once beta knows of them, the same change told again brings them, by beta's own ids");
+  check(inWs(beta, "POST_KEY", ["w1-x"]).values.POST_KEY === V3 && inWs(beta, "POST_KEY", ["w2"]).elsewhere.join() === "POST_KEY" && !inWs(beta, "POST_KEY", []).values.POST_KEY, "and only a thread in that workspace gets the key there");
+  await sleep(5);
+  alpha.v.note(ME, key(alpha, "POST_KEY")!.id, "Noted");
+  const older2 = told();
+  for (const k of older2.keys) delete k.workspaces;
+  take(older2);
+  check(key(beta, "POST_KEY")?.note === "Noted" && key(beta, "POST_KEY")?.workspaces?.join() === "w1-x", "a later change from a page that says nothing of workspaces leaves them as they are");
+  await sleep(5);
+  alpha.v.note(ME, key(alpha, "POST_KEY")!.id, "Bad");
+  const junk = told();
+  junk.keys.find((k: Json) => k.name === "POST_KEY").workspaces = "everything";
+  take(junk);
+  check(key(beta, "POST_KEY")?.workspaces?.length === 0, "workspaces that can't be read are none, never all");
+  await sleep(5);
+  alpha.v.reach(ME, key(alpha, "POST_KEY")!.id, { all: true });
+  take(told());
+  check(key(beta, "POST_KEY")?.workspaces === null, "and put back to all, all of them there");
+  for (const h of [alpha, beta]) h.v.remove(ME, key(h, "POST_KEY")!.id);
+
   // ---------- what isn't taken ----------
   const bad = beta.v.takeShared(ME, { keys: [{ name: "openai", value: V1, changed: new Date().toISOString() }, { name: "PATH", value: V1, changed: new Date().toISOString() }, { name: "NO_TIME", value: V1 }, { name: "EMPTY", value: "", changed: new Date().toISOString() }], gone: { STRIPE_KEY: "2001-01-01T00:00:00.000Z" } }, { from: "mallory", machine: "m-x" });
   check(bad.length === 0 && value(beta, "STRIPE_KEY") === V1, "a name that isn't one, no time, no value, or a removal from long ago: nothing changes");
