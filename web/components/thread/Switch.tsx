@@ -11,7 +11,7 @@
 // ReplyBox draws them, so they're wherever a thread is written to.
 import { useShallow } from "zustand/react/shallow";
 import { agentMachine, groupAgents } from "../../lib/agent-groups.ts";
-import { takesWords } from "../../lib/agents.ts";
+import { takesWords, threadName } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agentOf, threadRow, useAgent, useApp, useThreadRow } from "../../lib/store.ts";
 import type { Thread } from "../../lib/types.ts";
@@ -56,11 +56,11 @@ function whoOf(s: Thread, fresh: NewSub | null): RunWho {
   const at = fresh ? null : replyPerson(s);
   const agents = startsWith(s);
   const presets = presetPicks(s);
-  const words = (id: string, name: string, label?: string | null) => {
+  const words = (id: string) => {
     const t = id === s.id ? s : threadRow(id) || guestsOn(s).find((g) => g.id === id);
-    return [label !== name && label, t?.title || (t && guestWords(t))].filter(Boolean).join(" · ");
+    return t?.title || (t && guestWords(t)) || "";
   };
-  const here: MenuRow[] = people.map((p, i) => ({ value: `to:${p.id}`, text: p.name, find: `${p.name} ${p.label || ""} ${agentOf(p.agent).name}`, sub: words(p.id, p.name, p.label), face: <Avatar agent={p.agent} size="av--xs" on={p.effective === "working" ? "active" : false} />, on: at?.id === p.id, later: i >= SHOWN && at?.id !== p.id }));
+  const here: MenuRow[] = people.map((p, i) => ({ value: `to:${p.id}`, text: p.name, find: p.name, sub: words(p.id), face: <Avatar agent={p.agent} size="av--xs" on={p.effective === "working" ? "active" : false} />, on: at?.id === p.id, later: i >= SHOWN && at?.id !== p.id }));
   const more = here.filter((r) => r.later).length;
   const machines = new Set(agents.map(agentMachine)).size > 1;
   const rest: MenuRow[] = agents.map((a) => ({ value: `new:${a.id}`, text: a.name, face: <Avatar agent={a.id} size="av--xs" />, note: [machines && (agentMachine(a) || "Cloud"), a.machine_off && "offline"].filter(Boolean).join(" · "), on: fresh?.by === "agent" && !fresh.preset && fresh.agent === a.id }));
@@ -75,7 +75,7 @@ function whoOf(s: Thread, fresh: NewSub | null): RunWho {
     const c = getCompose();
     setFresh(s.id, { agent: id, from: null, by: "agent", model: launchModel(id, c.modelPick)?.pick || "", effort: launchEffort(id, c.modelPick, c.effortPick)?.pick || "", mode: launchMode(id, c.modePick)?.pick || "" });
   };
-  const who = { agent: fresh ? fresh.agent : at ? at.agent : people.length ? "" : s.agent, name: fresh ? fresh.preset || agentOf(fresh.agent).name : at?.name || (people.length ? "Choose agent" : agentOf(s.agent).name) };
+  const who = { agent: fresh ? fresh.agent : at ? at.agent : people.length ? "" : s.agent, name: fresh ? fresh.preset || agentOf(fresh.agent).name : at?.name || (people.length ? "Choose agent" : threadName(s)) };
   if (people.length + agents.length + presets.length < 2 || !(takesWords(s) || fresh || hasReplyPicker(s))) return who;
   return {
     ...who,

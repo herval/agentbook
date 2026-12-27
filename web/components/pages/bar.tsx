@@ -27,6 +27,7 @@ import { ArchiveLaunch } from "../ThreadRow.tsx";
 import { StartError } from "../StartError.tsx";
 import { Answered } from "../thread/guest-convo.tsx";
 import { AskBlock, askSpot, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
+import { FallbackLine, FallbackLive, showsFallback } from "../post/Fallback.tsx";
 import { Bubble, ROUTINE_HEAD, startedFrom, typedText } from "../thread/Bubble.tsx";
 import { LiveLine, showsLive } from "../thread/Live.tsx";
 import { BgTasks } from "../thread/BgTasks.tsx";
@@ -510,6 +511,7 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
     ...history
       .filter((v) => v.by?.post && onPageMachine(p, v.by.post) === s.id)
       .map((v) => ({ at: v.at, key: `v:${v.v}`, node: <BarChange p={p} v={v} history={history} /> })),
+    ...(showsFallback(s as unknown as Thread) ? [{ at: s.fallback.at, key: "fallback", node: <FallbackLine s={s as unknown as Thread} /> }] : []),
     // Its subthreads that are over, where that happened.
     ...subs.filter((y) => settledAt(y)).map((y) => ({ at: settledAt(y), key: `sub:${y.id}`, node: <SubLines s={s as unknown as Thread} list={[y]} /> })),
   ].sort((a, b) => a.at.localeCompare(b.at));
@@ -521,6 +523,8 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
     <InConvo thread={s}>
       <WaitingElsewhere thread={s} />
     </InConvo>
+  ) : showsFallback(s) ? (
+    <FallbackLive s={s} />
   ) : null;
   const prompt = s.prompt ? typedText(s.routine ? s.prompt.replace(ROUTINE_HEAD, "") : s.prompt) : "";
   const when = barWhen(s);
@@ -604,7 +608,7 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
             <>
               <WaitTray s={s} list={s.waiting} />
               <QueueTray s={s} queue={queue} />
-              <ReplyBox s={s} name={tabs.tabs.length ? s.label : undefined} />
+              <ReplyBox s={s} name={tabs.tabs.length ? threadName(s) : undefined} />
             </>
           )}
         </div>

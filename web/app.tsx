@@ -5,6 +5,7 @@ import { FileViewer } from "./components/FileViewer.tsx";
 import { FullHead } from "./components/Full.tsx";
 import { ThemeDialog } from "./components/ThemePick.tsx";
 import { Goto } from "./components/Goto.tsx";
+import { HoldKeys } from "./components/HoldKeys.tsx";
 import { Icon, IconSprite } from "./components/Icon.tsx";
 import { InstallBanner, InstallDialog } from "./components/InstallApp.tsx";
 import { PasskeyAsk } from "./components/people/PasskeyAsk.tsx";
@@ -129,6 +130,7 @@ function SignedIn() {
       <div className="scrim" onClick={closeDrawer} />
       <NeedsSheet />
       <Goto />
+      <HoldKeys />
       <FileViewer />
       <AddWsDialog />
       <AddAgentDialog />

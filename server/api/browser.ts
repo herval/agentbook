@@ -6,7 +6,7 @@ import { PORT, PUBLIC_ORIGIN } from "../config.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { postOr404, threadPeople, throughOf } from "../core/follows.ts";
 import type { Req, Res } from "../core/http.ts";
-import { ownerOf, postRef } from "../core/refs.ts";
+import { ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { accounts, relay } from "../core/state.ts";
 import type { PostRef, Reply } from "../core/types.ts";
 import type { Device } from "../relay.ts";
@@ -131,7 +131,7 @@ route("GET", "/api/browser", (req, res, { query }) => {
   const mine = view.sessions
     .filter((s) => s.mine !== false && ids.has(s.agent) && !s.cron && !s.hidden && !s.off && !s.people?.length && !s.through?.length && !s.guest_of && !s.cloud);
   const row = (s: typeof mine[number]): BrowserHome["threads"][number] => ({
-    id: s.id, title: (s.title || s.prompt || s.label).split("\n")[0].slice(0, 140), agent: s.agent, updated: s.updated,
+    id: s.id, title: (s.title || s.prompt || threadNameOf(postRef(s.id), s.label)).split("\n")[0].slice(0, 140), agent: s.agent, updated: s.updated,
     label: s.label,
     where: wsName.get(ws.of(s)[0]),
     state: s.effective === "needs" || s.open_questions ? "needs" : s.busy || s.effective === "working" ? "working" : s.effective === "done" ? "done" : undefined,

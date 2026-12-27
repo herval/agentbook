@@ -58,6 +58,12 @@ export function applyAgent(state: State, op: AgentOp, now: Iso): void {
       else delete a.feed_off;
       break;
     }
+    case "agent.fallbacks": {
+      const a = state.agents[op.agent];
+      if (a && op.list.length) a.fallbacks = { list: op.list, auto: !!op.auto };
+      else if (a) delete a.fallbacks;
+      break;
+    }
     case "agent.gone": {
       const a = state.agents[op.agent];
       if (a && op.gone) a.gone = true;

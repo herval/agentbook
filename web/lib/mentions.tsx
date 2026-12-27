@@ -7,7 +7,7 @@
 // Ported from the old page (app.ts's mentions section, and "another thread, named in a message").
 import type React from "react";
 import { agentById, unseen } from "../../plugin/shared/mentions.ts";
-import { agentName, hiddenAgent, inactiveAgent, sortAgents, threadName, whereWords, workspaces, wsWhere } from "./agents.ts";
+import { agentName, atNames, hiddenAgent, inactiveAgent, sortAgents, threadName, whereWords, workspaces, wsWhere } from "./agents.ts";
 import { pageWhat } from "./artifacts.ts";
 import { ago, esc, groupCss, groupStyle, hue, hueCss, hueVars, pageCss, pageStyle, plural, reEsc } from "./format.ts";
 import { registerInline } from "./markdown.ts";
@@ -309,7 +309,8 @@ export interface Asks {
 // A row that names an agent (a thread's guests): who's in the thread ("in"), who it can
 // bring in ("bring"), or a thread of yours that's running, which joins as it is ("join"), or a preset of yours named for
 // context ("mention"), which brings nothing in. `to` is who what you write
-// goes to; `sub` what it is there; `hay` the words typing finds it by.
+// goes to; `sub` what it is there; `hay` the words typing finds it by; `aka` what else a name typed by hand can call it
+// (atNames).
 export interface AgentPick {
   kind: "in" | "bring" | "join" | "mention";
   preset?: boolean;
@@ -320,6 +321,7 @@ export interface AgentPick {
   to: string;
   agent: string | null;
   name: string;
+  aka?: string[];
   sub: string;
   hay?: string;
   machine?: string | null;
@@ -380,9 +382,9 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
   // Context agents: shown right at the top when no guest-addressing agents are offered (post box, or a thread without
   // guest rows), and when searching in reply boxes too, but for the agents the list addresses or brings in as they are:
   // at a message's start an @ is who it's to, and a second row by the same name sent it to the thread's own agent.
-  // Further on, the rows are only who's in the thread: one there by its thread's name leaves its agent to be named too.
+  // Further on, the rows are only who's in the thread: with two of an agent there, its name alone is the agent's.
   const only = agents.every((r) => r.kind === "in");
-  const offered = new Set(agents.filter((r) => (r.kind === "in" && (!only || r.name === agentOf(r.agent).name)) || r.to.startsWith("agent:")).map((r) => r.agent));
+  const offered = new Set(agents.filter((r) => (r.kind === "in" && (!only || !!r.aka?.includes(agentOf(r.agent).name))) || r.to.startsWith("agent:")).map((r) => r.agent));
   const hitsAgent = (a: AgentRow) => !words.length || hit(`${a.name} ${a.id} ${a.kind || ""} ${a.machine || data?.machine || ""} ${a.host || ""} ${a.bio || ""} agent`);
   const hitsThread = (t: Thread) => !words.length || hit(`${t.label || ""} ${t.title || ""} ${t.talk ? "your thread" : agentOf(t.agent).name} ${t.branch || ""} ${t.repo || ""} ${t.machine || ""} thread`);
   const latest = (a: Thread, b: Thread) => String(b.updated || b.started || "").localeCompare(String(a.updated || a.started || ""));
@@ -707,30 +709,29 @@ export function ThreadLink({ s, name }: { s: NameRef; name: string }) {
 
 /* ---------- the agents of a thread's conversation, named in a message of yours ---------- */
 
-type Guest = Thread & { removed?: string | null };
-const guestsOn = (s: Thread): Guest[] => ((s.guests || []) as Guest[]).filter((g) => !g.removed);
-// Who's in a thread's conversation: its own agent first, then its guests, each by its agent's name, or by its thread's
-// when two of them are the same agent.
-function together(s: Thread): { id: string; agent: string | null; label: string; name: string }[] {
-  // A thread of yours has no agent of its own: only its guests.
-  const all = [...(s.talk ? [] : [{ id: s.id, agent: s.agent, label: s.label }]), ...guestsOn(s).filter((g) => g.label)];
-  return all.map((x) => ({ id: x.id, agent: x.agent, label: x.label, name: all.filter((y) => y.agent === x.agent).length > 1 ? x.label : agentOf(x.agent).name }));
+// Each name an @ gives those in a thread's conversation (atNames), whoever has left it too, as a chip draws it.
+export interface AgentNames {
+  re: RegExp;
+  by: Map<string, { agent: string | null; name: string }>;
 }
-const withAgentsMemo = new WeakMap<object, { re: RegExp; by: Map<string, string | null> }>();
-// The agents a message of yours names in a thread's conversation (`from`: its id), by the names @ gives them: the
-// pattern that finds them, and each one's agent. Null for a thread with no guests.
-export function agentNamesIn(from: string | null | undefined): { re: RegExp; by: Map<string, string | null> } | null {
-  const s = recOf(from);
+const withAgentsMemo = new WeakMap<object, AgentNames>();
+// The agents a message of yours names in a thread's conversation: the pattern that finds them, and each one's agent and
+// what its chip says: its thread's whole name, whichever way it was written. Null for a thread with no guests.
+export function agentNamesOf(s: Thread | null): AgentNames | null {
   if (!s?.guests?.length) return null;
   const was = withAgentsMemo.get(s);
   if (was) return was;
-  const names = [...together(s), ...(s.guests || []).filter((g) => g.label).map((g) => ({ agent: g.agent, name: g.label })), ...(s.guests || []).map((g) => ({ agent: g.agent, name: agentOf(g.agent).name }))].filter((x) => x.name).sort((a, b) => b.name.length - a.name.length);
-  const by = new Map<string, string | null>();
-  for (const x of names) if (!by.has(x.name)) by.set(x.name, x.agent);
-  const out = { re: new RegExp(`(^|[\\s(])@(${[...by.keys()].map(reEsc).join("|")})(?![\\w-])`, "g"), by };
+  // A thread of yours has no agent of its own: only its guests.
+  const all: Pick<Thread, "agent" | "label">[] = [...(s.talk ? [] : [s]), ...s.guests];
+  const by: AgentNames["by"] = new Map();
+  for (const x of all) for (const name of atNames(x, all)) if (!by.has(name)) by.set(name, { agent: x.agent, name: threadName(x) });
+  // An agent with several threads in it, named alone: which one isn't said.
+  for (const { agent } of all) if (!by.has(agentOf(agent).name)) by.set(agentOf(agent).name, { agent, name: agentOf(agent).name });
+  const out = { re: new RegExp(`(^|[\\s(])@(${[...by.keys()].sort((a, b) => b.length - a.length).map(reEsc).join("|")})(?![\\w-])`, "g"), by };
   withAgentsMemo.set(s, out);
   return out;
 }
+export const agentNamesIn = (from: string | null | undefined): AgentNames | null => agentNamesOf(recOf(from));
 
 /* ---------- what <Markdown> and <Plain> draw of them ---------- */
 
@@ -808,10 +809,10 @@ registerInline({
   name: "agent-mention",
   re: (cx) => agentNamesIn(cx.from)?.re || null,
   render: (m, cx) => {
-    const by = agentNamesIn(cx.from)?.by;
-    return by?.has(m[2]) ? (
-      <span className="mchip" style={hueVars(by.get(m[2]))}>
-        @{m[2]}
+    const who = agentNamesIn(cx.from)?.by.get(m[2]);
+    return who ? (
+      <span className="mchip" style={hueVars(who.agent)}>
+        @{who.name}
       </span>
     ) : null;
   },

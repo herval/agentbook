@@ -20,6 +20,7 @@ import { CONVO_PX, Fold } from "./Fold.tsx";
 import { Icon } from "./Icon.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { askerOf, askSpot, AskBlock, InConvo, threadQs, WaitingElsewhere, waitsElsewhere } from "./post/Ask.tsx";
+import { FallbackLine, FallbackLive, showsFallback } from "./post/Fallback.tsx";
 import { PageFeedCard } from "./post/PageFeedCard.tsx";
 import { TaskFeedCard } from "./post/TaskFeedCard.tsx";
 import { FeedPostCard } from "./post/FeedPostCard.tsx";
@@ -138,6 +139,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
         </InConvo>
       ),
     })),
+    ...(showsFallback(s) ? [{ at: s.fallback.at, key: "fallback", el: <FallbackLine s={s} /> }] : []),
   ].sort((a, b) => a.at.localeCompare(b.at));
   const waiting = !qs.some((q) => q.post === s.id) && waitsElsewhere(s);
   const n = typeof s.messages === "number" ? s.messages : 0;
@@ -197,6 +199,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
               viewAll
             )}
             <LiveLine s={s} />
+            <FallbackLive s={s} />
             {waiting && (
               <InConvo thread={s}>
                 <WaitingElsewhere thread={s} />
@@ -205,7 +208,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
             <WaitTray s={s} list={s.waiting} compact />
             <QueueTray s={s} queue={s.queue} compact />
             <BgTasks s={s} />
-            <ReplyBox s={s} name={tabs.tabs.length ? s.label : undefined} />
+            <ReplyBox s={s} name={tabs.tabs.length ? threadName(s) : undefined} />
           </div>
         </>
       )}

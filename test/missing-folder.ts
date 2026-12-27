@@ -148,7 +148,7 @@ try {
   ran("t-holder", path.join(HOME, "worktrees", "holder"), 8004);
   const taken = (await get("/api/sessions/t-erp/folder")).gone;
   check(taken?.ways?.[0] === "copy" && taken.taken === path.join(HOME, "worktrees", "holder"), "its branch checked out in another folder, it can have a copy, as git won't check a branch out twice");
-  check(taken?.taken_by === "t-holder" && taken.taken_label === (await session("t-holder"))?.label, "and it names the thread working there, to go to instead");
+  check(taken?.taken_by === "t-holder" && taken.taken_label === `Claude ${(await session("t-holder"))?.label}`, "and it names the thread working there, to go to instead");
   const no = await post("/api/sessions/t-erp/folder", { way: "checkout" });
   check(no.status >= 400 && /erp-sync is checked out in/.test(no.error || "") && !fs.existsSync(wt("erp-sync")), "it won't check out the branch a second time");
   const copied = await post("/api/sessions/t-erp/folder", { way: "copy" });

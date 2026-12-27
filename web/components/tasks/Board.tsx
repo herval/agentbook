@@ -24,7 +24,7 @@ export const boardLane = (t: TaskRow) => (t.done ? "done" : sentOn(t) ? "with" :
 const BOARD_MOVES = { todo: ["todo", "with", "done"], with: ["done"], done: ["todo"] };
 // Someone else's task goes to no other column but With an agent: moving it in or out of Done ticks it, which only its
 // owner does.
-const laneOk = (t: TaskRow | undefined, to: string) => !!t && BOARD_MOVES[boardLane(t)].includes(to) && (canEdit(t) || to === boardLane(t));
+const laneOk = (t: TaskRow | undefined, to: string, laneOf = boardLane) => !!t && BOARD_MOVES[laneOf(t)].includes(to) && (canEdit(t) || to === laneOf(t));
 // Where a dragged card is over: a column to move to, or a card in its own column and which half.
 const useBoardOver = create<{ lane: string | null; card: string | null; edge: string | null }>(() => ({ lane: null, card: null, edge: null }));
 const clearOver = () => useBoardOver.setState({ lane: null, card: null, edge: null });
@@ -43,6 +43,35 @@ const BoardMark = ({ k }: { k: string }) => (
   <span className="fb-mark">{k === "done" ? <Icon name="check" /> : <i className={`fb-dot fb-dot--${k === "with" ? "live" : "ring"}`} />}</span>
 );
 
+// A column takes a card dragged over it when the card may go there. `laneOf`: the column a task is in, on a board with others
+// (the Feed's, whose To do has the sent ones whose threads are done too).
+export const taskLane = (k: string, laneOf = boardLane) => ({
+  onDragOver: (e: DragEvent<HTMLElement>) => {
+    const id = useTasksUi.getState().cardDrag;
+    const t = taskById(id);
+    if (!laneOk(t, k, laneOf)) return clearOver();
+    e.preventDefault();
+    if (k !== laneOf(t)) return useBoardOver.setState({ lane: k, card: null, edge: null });
+    const card = (e.target as HTMLElement).closest<HTMLElement>("[data-bcard]");
+    if (card && card.dataset.bcard !== id) useBoardOver.setState({ lane: null, card: card.dataset.bcard, edge: cardBefore(card.dataset.bcard, card, e.clientY).edge });
+    else clearOver();
+  },
+  onDrop: (e: DragEvent<HTMLElement>) => {
+    const id = useTasksUi.getState().cardDrag;
+    const t = taskById(id);
+    clearOver();
+    if (!laneOk(t, k, laneOf)) return;
+    e.preventDefault();
+    if (k === laneOf(t)) {
+      const card = (e.target as HTMLElement).closest<HTMLElement>("[data-bcard]");
+      const { before } = card && card.dataset.bcard !== id ? cardBefore(card.dataset.bcard, card, e.clientY) : { before: undefined };
+      if (before !== undefined && before !== id) void moveTask(id, before);
+      return;
+    }
+    if (k === "with") return sendTask(t);
+    void post(`/api/tasks/${encodeURIComponent(id)}/done`, { done: k === "done" });
+  },
+});
 export function TasksBoard({ scope, setView }: { scope: Scope; setView: (v: string) => void }) {
   const data = useApp((s) => s.data);
   useApp((s) => s.rows);
@@ -59,36 +88,8 @@ export function TasksBoard({ scope, setView }: { scope: Scope; setView: (v: stri
   const theirDone = theirTasks("done", scope);
   const theirWeek = theirDone.filter(recent);
   const older = done.length - week.length + theirDone.length - theirWeek.length;
-  // A column takes a card dragged over it when the card may go there.
-  const lane = (k: string) => ({
-    onDragOver: (e: DragEvent<HTMLElement>) => {
-      const id = useTasksUi.getState().cardDrag;
-      const t = taskById(id);
-      if (!laneOk(t, k)) return clearOver();
-      e.preventDefault();
-      if (k !== boardLane(t)) return useBoardOver.setState({ lane: k, card: null, edge: null });
-      const card = (e.target as HTMLElement).closest<HTMLElement>("[data-bcard]");
-      if (card && card.dataset.bcard !== id) useBoardOver.setState({ lane: null, card: card.dataset.bcard, edge: cardBefore(card.dataset.bcard, card, e.clientY).edge });
-      else clearOver();
-    },
-    onDrop: (e: DragEvent<HTMLElement>) => {
-      const id = useTasksUi.getState().cardDrag;
-      const t = taskById(id);
-      clearOver();
-      if (!laneOk(t, k)) return;
-      e.preventDefault();
-      if (k === boardLane(t)) {
-        const card = (e.target as HTMLElement).closest<HTMLElement>("[data-bcard]");
-        const { before } = card && card.dataset.bcard !== id ? cardBefore(card.dataset.bcard, card, e.clientY) : { before: undefined };
-        if (before !== undefined && before !== id) void moveTask(id, before);
-        return;
-      }
-      if (k === "with") return sendTask(t);
-      void post(`/api/tasks/${encodeURIComponent(id)}/done`, { done: k === "done" });
-    },
-  });
   const col = (k: string, name: string, list: TaskRow[], n: number, foot: ReactNode, shared: SharedRow[] = []) => (
-    <section className={`board-col${over === k ? " is-over" : ""}`} data-board-lane={k} {...lane(k)}>
+    <section className={`board-col${over === k ? " is-over" : ""}`} data-board-lane={k} {...taskLane(k)}>
       <h2 className="board-h">
         <BoardMark k={k} />
         <span>{name}</span>
@@ -132,12 +133,13 @@ export function TasksBoard({ scope, setView }: { scope: Scope; setView: (v: stri
 }
 // A task on the board: its title, what its thread asks you if it needs you, and a line with who left it or where
 // it came from, where it lives or how it's going, and how old it is. Click its title to open its page.
-function TaskCard({ t }: { t: TaskRow }) {
+// `feed`: on the Feed's board, where the whole card opens it over the board, to edit there.
+export function TaskCard({ t, feed = false }: { t: TaskRow; feed?: boolean }) {
   const questions = useApp((s) => s.data?.questions);
   const editing = useTasksUi((s) => s.taskEdit === t.id);
   const dragging = useTasksUi((s) => s.cardDrag === t.id);
   const over = useBoardOver((s) => (s.card === t.id ? s.edge : null));
-  if (editing)
+  if (editing && !feed)
     return (
       <article className="bcard is-editing">
         <TaskEditForm t={t} />
@@ -186,7 +188,7 @@ function TaskCard({ t }: { t: TaskRow }) {
   const what = g && !q ? <TaskState t={t} /> : by || <TaskWhere t={t} />;
   return (
     <article
-      className={`bcard${q ? " is-needs" : ""}${t.done ? " is-done" : ""}${dragging ? " is-dragging" : ""}${over ? ` is-over-${over}` : ""}`}
+      className={`bcard${feed ? " fcard" : ""}${q ? " is-needs" : ""}${t.done ? " is-done" : ""}${dragging ? " is-dragging" : ""}${over ? ` is-over-${over}` : ""}`}
       draggable
       data-bcard={t.id}
       onDragStart={(e) => {

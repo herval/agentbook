@@ -10,8 +10,8 @@
 // A thread with several agents (views/thread/TalkPage.tsx) is one conversation too: each of them in it by name, what you
 // say to one of several says who it went to, and the box writes to the one you're answering.
 //
-// Nothing here is about the work: its steps, changes, branch, pull request and what it ran are in the Workbench, a button
-// away. What a reply has besides its words (a picture, what it decided, what's next) is more messages under it
+// Little here is about the work: its steps, changes, branch and what it ran are in the Workbench, a button away. On a
+// phone its pull requests are a folded line over it (PrsStrip). What a reply has besides its words (a picture, what it decided, what's next) is more messages under it
 // (ChatShape.tsx). The subagents it has at work are named at the end while they are, and open there.
 import type { ReactNode } from "react";
 import { pingFrom, threadName, workspaces } from "../../lib/agents.ts";
@@ -20,8 +20,9 @@ import type { ChatLine } from "../../lib/chat.ts";
 import { openInWorkbench } from "../../lib/feed-view.ts";
 import { clock, hhmm, listText } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
+import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { threadPageHref } from "../../lib/route.ts";
-import { agentOf, threadRow, useApp } from "../../lib/store.ts";
+import { threadRow, useApp } from "../../lib/store.ts";
 import { failedStart, hrefOf, inTabs, runs } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import { loadOlder } from "../../lib/thread.ts";
@@ -31,6 +32,7 @@ import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import type { IconName } from "../../components/Icon.tsx";
 import { answerInWords, askerOf, AskBlock, AskPreview, askSpot, choicesOf, threadQs, useAllowAuto, useAnswering, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { FallbackLine, showsFallback } from "../../components/post/Fallback.tsx";
 import { postHref } from "../../components/post/FeedPostCard.tsx";
 import { Poll } from "../../components/post/Poll.tsx";
 import { Bubble, pollShown, pollTold, quickOk, routineOfMsg, Undelivered, writerOf } from "../../components/thread/Bubble.tsx";
@@ -39,6 +41,7 @@ import { closedBy } from "../../components/thread/guest-convo.tsx";
 import { guestsOn } from "../../components/thread/Guests.tsx";
 import { goingNow, showsLive, stoppable, StopButton } from "../../components/thread/Live.tsx";
 import { foldPics, knownFiles } from "../../components/thread/msg-pics.ts";
+import { PrsStrip } from "../../components/thread/Results.tsx";
 import { QueueTray, ReplyBox, WaitTray } from "../../components/thread/ReplyBox.tsx";
 import { splitReply } from "../../components/thread/reply-split.ts";
 import { hasShape, useShape } from "../../components/thread/ReplyShape.tsx";
@@ -65,8 +68,7 @@ export function whereIs(t: Thread): string {
   if (t.talk) return listText(guestsOn(t).map((g) => threadName(g))) || "No agents";
   const names = new Map(workspaces().map((w) => [w.id, w.name]));
   const ws = (t.workspaces || []).map((id) => names.get(id)).find(Boolean);
-  const who = t.label ? `${t.label}, ${agentOf(t.agent).name}` : agentOf(t.agent).name;
-  return `${who}${ws ? ` in ${ws}` : ""}${t.offline ? ", offline" : ""}`;
+  return `${threadName(t)}${ws ? ` in ${ws}` : ""}${t.offline ? ", offline" : ""}`;
 }
 
 // `first`: what you started it with, shown until its session has it.
@@ -79,6 +81,7 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
   const t = s as unknown as ThreadX;
   const queue = t.talk ? [] : said.filter((m) => m.queued);
   const subs = useSubs(t);
+  const narrow = useMedia(NARROW);
   // A guest's question, here only while it waits for you: once answered, it's in its own thread with the rest it said.
   // With several agents, what each said is here.
   const qs = threadQs(t, all).filter((q) => t.talk || q.post === s.id || !q.answered);
@@ -112,6 +115,7 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
   const by = open ? waysTo(open, t) : null;
   return (
     <>
+      {narrow ? <PrsStrip t={t} /> : null}
       <div className="cm-convo" ref={scroller} onScroll={onScroll}>
         <div className="cm-in" ref={inner}>
           {detail.older ? (
@@ -141,6 +145,8 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
               <QueueTray s={t} queue={queue} />
             </div>
           ) : null}
+          <FallbackLine s={t} />
+          {showsFallback(t) && !t.talk ? <AtWork t={{ ...t, guests: (t.guests || []).filter((g) => g.over) }} said={messages} /> : null}
           <Helpers t={t} on={helpers} />
         </div>
       </div>

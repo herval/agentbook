@@ -3,7 +3,7 @@
 // (bar/invites.tsx), cycling kept-unread items to the back of the deck.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
-import { agentName } from "../../lib/agents.ts";
+import { agentName, threadLabelled } from "../../lib/agents.ts";
 import { feedMore } from "../../lib/feed.ts";
 import { ago, agoText, hueVars, plural } from "../../lib/format.ts";
 import { markRead, markUnread, useUnreadCounts } from "../../lib/read.ts";
@@ -74,13 +74,13 @@ function buildInboxItems(F: FeedList | null, failed: Failing[], invites: BellLin
       (lastMsg?.shape?.verdict?.line ? String(lastMsg.shape.verdict.line) : "") ||
       (lastMsg?.text ? saidShort(lastMsg.text) : "") ||
       t.text ||
-      agentName(t.agent);
+      agentName(t.agent, t.label);
     raw.push({
       kind: "thread",
       key: `thread:${t.id}`,
       id: t.id,
       needs: isNeeds,
-      title: t.title || t.label || "Untitled thread",
+      title: t.title || threadLabelled(t) || "Untitled thread",
       sub: String(sub || ""),
       time: ago(t.notable_at || t.updated || t.started),
       thread: t,
@@ -322,11 +322,11 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
   const gs = isTalk ? guestsOn(s) : [];
   const whoLabel = isTalk
     ? gs.length
-      ? `with ${gs.map((g) => agentName(g.agent)).join(", ")}`
+      ? `with ${gs.map((g) => agentName(g.agent, g.label)).join(", ")}`
       : s.mine === false
         ? `@${s.owner}`
         : "Your thread"
-    : agentName(s.agent);
+    : agentName(s.agent, s.label);
   const ageLabel = item.time === "now" ? "just now" : `${item.time} ago`;
   const headSub = [whoLabel, s.repo || "", ageLabel].filter(Boolean).join(" · ");
   const msgCount = typeof s.messages === "number" ? s.messages : Array.isArray(s.messages) ? s.messages.length : 0;
@@ -343,7 +343,7 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
           <div className="inbox-who-txt">
             <div className="inbox-who-l1">
               <a className="inbox-head-title" href={threadHref(s.id)}>
-                {s.title || s.label || "Untitled thread"}
+                {s.title || threadLabelled(s) || "Untitled thread"}
               </a>
               {laterSet.includes(item.key) ? <span className="chip chip--later">Kept unread</span> : null}
             </div>
@@ -439,7 +439,7 @@ export function InboxDeck({ feed, status = "all", here = false }: { feed: FeedLi
         },
       },
     });
-    void markRead(id, { label: it.thread.label || it.title });
+    void markRead(id, { label: threadLabelled(it.thread) || it.title });
   };
 
   const handleKeepUnread = (it: InboxItem) => {

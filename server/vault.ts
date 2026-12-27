@@ -3,9 +3,10 @@
 // its name, its note and a hint (sk_live_••••a9F2), and a command gets it through `agentbook-cli vault run`, which asks
 // for it here (server/api/cli.ts, `vault/get`) for the thread it runs in. Every handout is logged, kept 90 days.
 //
-// Who gets a key: every agent of its person's on their hubs (step 1 of the design). Not a spoke, nor a cloud machine
+// Who gets a key: every agent of its person's on their hubs, or only its threads in the workspaces picked for it (a
+// command outside any thread, or in no workspace, gets only the keys for all of them). Not a spoke, nor a cloud machine
 // (they're the boxes you trust less, and get a key only when it's ticked for them: later), and never another person.
-// The routes say which machine asks; this says what it may have.
+// The routes say which machine asks, and which workspaces its thread is in; this says what it may have.
 //
 // Every hub keeps the same keys (hub-vault.ts carries them): a key added, replaced, noted or removed on one hub's page
 // goes to the others (share), each sealing it with its own secret key as it takes it (takeShared). For each name the
@@ -33,7 +34,13 @@ export interface SharedKey {
   updated: string;
   changed: string;
   made: string;
+  // The workspaces it's for, as your other pages know them; null, all of them. Left out while nobody ever said (or by
+  // a page from before keys had them): the page that takes it keeps what it has.
+  workspaces?: WorkspaceRef[] | null;
+  // Its name before it was last renamed, so the other hubs rename theirs, its log with it.
+  was?: string;
 }
+type WorkspaceRef = { id: string; machine: string | null };
 export interface SharedVault {
   keys: SharedKey[];
   gone: Record<string, string>;
@@ -58,6 +65,8 @@ export interface KeyView {
   hint: string;
   created: string;
   updated: string;
+  // The workspaces whose threads may use it, by id; null, all of them.
+  workspaces: string[] | null;
   uses: number;
   last: (Handout & { at: string }) | null;
 }
@@ -95,9 +104,23 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
     }
   };
 
+  // The workspaces a key is for, by id; null, all of them. One that can't be read is for none.
+  const reachOf = (r: VaultRow): string[] | null => {
+    if (!r.workspaces) return null;
+    try {
+      const ids = JSON.parse(r.workspaces);
+      return ids === null ? null : Array.isArray(ids) ? ids.map(String) : [];
+    } catch {
+      return [];
+    }
+  };
+  const reaches = (r: VaultRow, workspaces: string[]) => {
+    const only = reachOf(r);
+    return !only || only.some((w) => workspaces.includes(w));
+  };
   const view = (r: VaultRow, last: Map<string, { at: string; data: string; n: number }>): KeyView => {
     const l = last.get(r.id);
-    return { id: r.id, name: r.name, note: r.note, hint: r.hint, created: r.created, updated: r.updated, uses: l?.n || 0, last: l ? { ...(parse(l.data) || { machine: "", how: "run" }), at: l.at } : null };
+    return { id: r.id, name: r.name, note: r.note, hint: r.hint, created: r.created, updated: r.updated, workspaces: reachOf(r), uses: l?.n || 0, last: l ? { ...(parse(l.data) || { machine: "", how: "run" }), at: l.at } : null };
   };
   function put(owner: string, name: string, value: string, note: string | undefined, replace: boolean): VaultRow {
     mustSeal();
@@ -108,7 +131,7 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
     if (!was && tables.count(owner) >= KEYS_MAX) throw new VaultError(`A vault keeps at most ${KEYS_MAX} keys.`);
     const id = was?.id || crypto.randomBytes(9).toString("base64url");
     const at = now();
-    const row: VaultRow = { id, owner, name, note: note === undefined ? was?.note || "" : clip(note, NOTE_MAX), value: secrets.seal(value, what(id)), hint: hintOf(value), created: was?.created || at, updated: at, changed: was ? after(was.changed) : at, made: "" };
+    const row: VaultRow = { id, owner, name, note: note === undefined ? was?.note || "" : clip(note, NOTE_MAX), value: secrets.seal(value, what(id)), hint: hintOf(value), created: was?.created || at, updated: at, changed: was ? after(was.changed) : at, made: "", workspaces: was?.workspaces || "", was: was?.was || "" };
     tables.put(row);
     return row;
   }
@@ -125,19 +148,27 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
       const last = tables.lastOf(owner);
       return tables.of(owner).map((r) => view(r, last));
     },
-    // The names (and notes) their agents may use, as ab_vault and the brief say them.
-    names(owner: string): { name: string; note: string }[] {
-      return tables.of(owner).map((r) => ({ name: r.name, note: r.note }));
+    // The names (and notes) a thread in these workspaces may use, as ab_vault and the brief say them (`workspaces`
+    // null: every key's, for what a machine looks for in a command), and the names of the ones it may not.
+    names(owner: string, workspaces: string[] | null): { keys: { name: string; note: string }[]; elsewhere: string[] } {
+      const rows = tables.of(owner);
+      const may = (r: VaultRow) => !workspaces || reaches(r, workspaces);
+      return { keys: rows.filter(may).map((r) => ({ name: r.name, note: r.note })), elsewhere: rows.filter((r) => !may(r)).map((r) => r.name) };
     },
     count: (owner: string) => tables.count(owner),
-    // What changes whenever a key is added, replaced or removed: a machine that sees it change drops what it holds.
+    // What changes whenever a key is added, replaced, renamed, removed or for other workspaces: a machine that sees it change drops what it holds.
     stamp(owner: string): string {
       const rows = tables.of(owner);
       if (!rows.length) return "";
-      return crypto.createHash("sha256").update(rows.map((r) => `${r.id}:${r.updated}`).join(",")).digest("base64url").slice(0, 12);
+      return crypto.createHash("sha256").update(rows.map((r) => `${r.id}:${r.updated}:${r.name}:${r.workspaces}`).join(",")).digest("base64url").slice(0, 12);
     },
-    add(owner: string, { name, value, note }: { name?: unknown; value?: unknown; note?: unknown }): KeyView {
+    // `workspaces`: the ones it's for, by id (the route says they're this person's); null or left out, all of them.
+    add(owner: string, { name, value, note, workspaces = null }: { name?: unknown; value?: unknown; note?: unknown; workspaces?: string[] | null }): KeyView {
       const row = put(owner, String(name ?? "").trim(), typeof value === "string" ? value : "", note == null ? "" : String(note), false);
+      if (workspaces) {
+        row.workspaces = JSON.stringify(workspaces);
+        tables.put(row);
+      }
       log(`vault: ${row.name} added`);
       changed();
       return view(row, new Map());
@@ -180,6 +211,40 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
       changed();
       return view(tables.get(owner, id), tables.lastOf(owner));
     },
+    // Another name for it: its value, note, workspaces and log stay. To your other hubs the old name is removed, and the
+    // new one says what it was.
+    rename(owner: string, id: string, to: unknown): KeyView {
+      const was = tables.get(owner, id);
+      if (!was) throw new VaultError("No such key.", 404);
+      const name = String(to ?? "").trim();
+      const bad = nameError(name);
+      if (bad) throw new VaultError(bad);
+      if (name !== was.name) {
+        if (tables.named(owner, name)) throw new VaultError(`You have ${name} already: pick another name.`, 409);
+        // Later than its last change, and than a key of the new name was removed.
+        const gone = tables.gone(owner)[name] || "";
+        const at = after(gone > was.changed ? gone : was.changed);
+        storage.transaction(() => {
+          tables.put({ ...was, name, was: was.name, changed: at });
+          tables.setGone(owner, was.name, at);
+        });
+        log(`vault: ${was.name} renamed ${name}`);
+        changed();
+      }
+      return view(tables.get(owner, id), tables.lastOf(owner));
+    },
+    // Which workspaces' threads may use it: all of them or only the ones picked (none, until one is), or one of those
+    // put in or taken out.
+    reach(owner: string, id: string, to: { all: boolean } | { workspace: string; on: boolean }): KeyView {
+      const was = tables.get(owner, id);
+      if (!was) throw new VaultError("No such key.", 404);
+      const only = reachOf(was);
+      const next = "all" in to ? (to.all ? null : only || []) : [...(only || []).filter((w) => w !== to.workspace), ...(to.on ? [to.workspace] : [])];
+      tables.put({ ...was, workspaces: JSON.stringify(next), changed: after(was.changed) });
+      log(`vault: ${was.name} is for ${next ? `${next.length} workspace${next.length === 1 ? "" : "s"}` : "all workspaces"}`);
+      changed();
+      return view(tables.get(owner, id), tables.lastOf(owner));
+    },
     remove(owner: string, id: string): string {
       const was = tables.get(owner, id);
       if (!was) throw new VaultError("No such key.", 404);
@@ -194,16 +259,22 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
       if (!tables.get(owner, id)) throw new VaultError("No such key.", 404);
       return tables.log(id).map((r) => ({ ...(parse(r.data) || { machine: "", how: "run" as const }), at: r.at }));
     },
-    // Keys handed to a command: { values: { NAME: value }, missing: [names there's no key for] }, each one given
-    // logged. A key that can't be opened (sealed with another secret key) is missing, and the log of the server says
+    // Keys handed to a command of a thread in these workspaces: { values: { NAME: value }, missing: [names it gets no
+    // key for], elsewhere: [the ones of those there is a key for, in other workspaces] }, each one given logged. A key that can't be opened (sealed with another secret key) is missing, and the log of the server says
     // why.
-    take(owner: string, names: string[], who: Handout): { values: Record<string, string>; missing: string[] } {
+    take(owner: string, names: string[], who: Handout, workspaces: string[] = []): { values: Record<string, string>; missing: string[]; elsewhere: string[] } {
       mustSeal();
       const values: Record<string, string> = {};
       const missing: string[] = [];
+      const elsewhere: string[] = [];
       const given: VaultRow[] = [];
       for (const name of [...new Set(names)]) {
         const r = nameError(name) ? null : tables.named(owner, name);
+        if (r && !reaches(r, workspaces)) {
+          missing.push(name);
+          elsewhere.push(name);
+          continue;
+        }
         const open = r ? secrets.open(r.value, what(r.id)) : null;
         if (!r || open?.value == null) {
           if (r) log(`vault: ${name} can't be opened: ${open?.error}`);
@@ -218,7 +289,7 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
       for (const [name, v] of Object.entries(values)) if (command && v.length >= MASK_MIN) command = command.split(v).join(markOf(name));
       const at = now();
       for (const r of given) tables.logged(r.id, owner, at, { ...who, command: command ? clip(command, 300) : null });
-      return { values, missing };
+      return { values, missing, elsewhere };
     },
     // Everything of a person's, their account deleted.
     forget(owner: string) {
@@ -229,7 +300,7 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
       tables.prune(new Date(at - LOG_DAYS * DAY).toISOString());
       tables.pruneGone(new Date(at - GONE_DAYS * DAY).toISOString());
     },
-    // A key added, replaced, noted or removed here, by your hand. -> a call that stops hearing it.
+    // A key changed here in any way, by your hand. -> a call that stops hearing it.
     onChange(f: () => void): () => void {
       listeners.add(f);
       return () => void listeners.delete(f);
@@ -237,8 +308,9 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
 
     // ---------- your other hubs (hub-vault.ts, api/mesh.ts) ----------
     // What this page tells them of a person's Vault (`self`: this page's machine, for the keys set here). A key that
-    // can't be opened here (sealed with another secret key) isn't told: the server's log says why.
-    share(owner: string, self: string): SharedVault {
+    // can't be opened here (sealed with another secret key) isn't told: the server's log says why. `ref`: a workspace
+    // as your other pages know it (core/machines.ts).
+    share(owner: string, self: string, ref: (id: string) => WorkspaceRef = (id) => ({ id, machine: null })): SharedVault {
       const keys: SharedKey[] = [];
       for (const r of tables.of(owner)) {
         const open = secrets.open(r.value, what(r.id));
@@ -246,7 +318,7 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
           log(`vault: ${r.name} isn't sent to your other hubs, as it can't be opened here: ${open?.error}`);
           continue;
         }
-        keys.push({ name: r.name, note: r.note, value: open.value, created: r.created, updated: r.updated, changed: r.changed || r.updated, made: r.made || self });
+        keys.push({ name: r.name, note: r.note, value: open.value, created: r.created, updated: r.updated, changed: r.changed || r.updated, made: r.made || self, ...(r.workspaces ? { workspaces: reachOf(r)?.map(ref) ?? null } : {}), ...(r.was ? { was: r.was } : {}) });
       }
       const cutoff = Date.now() - GONE_DAYS * DAY;
       const gone = Object.fromEntries(Object.entries(tables.gone(owner)).filter(([, at]) => Date.parse(at) > cutoff));
@@ -255,13 +327,27 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
     // What another hub told (`from`: its name, `machine`: its id): each key that changed there later than here, kept
     // here sealed with this server's secret key, and each removed there after it last changed here, removed. Keys
     // this one hears of are told on to your other hubs too, as yours are (`onChange`). -> the names that changed here.
-    takeShared(owner: string, body: unknown, { from, machine }: { from: string; machine: string }): string[] {
+    // `here`: a workspace it names, by its id on this page.
+    takeShared(owner: string, body: unknown, { from, machine, here: idHere = (r) => r.id }: { from: string; machine: string; here?: (ref: WorkspaceRef) => string }): string[] {
       mustSeal();
       const b = (body && typeof body === "object" ? body : {}) as { keys?: unknown; gone?: unknown };
       const took: string[] = [];
       const cutoff = Date.now() - GONE_DAYS * DAY;
       storage.transaction(() => {
         const gone = tables.gone(owner);
+        const sent = (Array.isArray(b.keys) ? b.keys.slice(0, KEYS_MAX) : []).map((x) => (x && typeof x === "object" ? x : {}) as Partial<Record<keyof SharedKey, unknown>>);
+        // A key renamed there takes its new name here first, so its row and its log stay; the rest of it comes below.
+        for (const k of sent) {
+          const [name, old, at] = [String(k.name || ""), String(k.was || ""), iso(k.changed)];
+          const left = iso((b.gone as Record<string, unknown> | undefined)?.[old]);
+          const here = old && left ? tables.named(owner, old) : null;
+          if (!here || !at || nameError(name) || valueError(k.value) || tables.named(owner, name)) continue;
+          const since = here.changed || here.updated;
+          if (since >= left || since >= at || (gone[name] && gone[name] >= at)) continue;
+          tables.put({ ...here, name, was: old });
+          tables.setGone(owner, old, left);
+          gone[old] = left;
+        }
         for (const [name, t] of Object.entries(b.gone && typeof b.gone === "object" ? (b.gone as Record<string, unknown>) : {}).slice(0, 2 * KEYS_MAX)) {
           const at = iso(t);
           if (!at || nameError(name) || Date.parse(at) < cutoff || (gone[name] && gone[name] >= at)) continue;
@@ -276,8 +362,7 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
             took.push(name);
           }
         }
-        for (const x of Array.isArray(b.keys) ? b.keys.slice(0, KEYS_MAX) : []) {
-          const k = (x && typeof x === "object" ? x : {}) as Partial<Record<keyof SharedKey, unknown>>;
+        for (const k of sent) {
           const name = typeof k.name === "string" ? k.name : "";
           const value = typeof k.value === "string" ? k.value : "";
           const changedAt = iso(k.changed);
@@ -285,14 +370,22 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
           // Removed after that copy last changed: here, or there and heard of above.
           if (gone[name] && gone[name] >= changedAt) continue;
           const here = tables.named(owner, name);
-          if (here && (here.changed || here.updated) >= changedAt) continue;
+          const workspaces = k.workspaces === undefined ? here?.workspaces || "" : JSON.stringify(k.workspaces === null ? null : (Array.isArray(k.workspaces) ? k.workspaces : []).filter((w) => typeof w?.id === "string").map((w) => idHere({ id: w.id, machine: typeof w.machine === "string" ? w.machine : null })));
+          const since = here ? here.changed || here.updated : "";
+          // The same change, taken before this page knew of workspaces: they're all that's new.
+          if (here && since === changedAt && !here.workspaces && workspaces) {
+            tables.put({ ...here, workspaces });
+            took.push(name);
+            continue;
+          }
+          if (since >= changedAt) continue;
           if (!here && tables.count(owner) >= KEYS_MAX) {
             log(`vault: ${name} from ${from}'s page isn't kept: a vault keeps at most ${KEYS_MAX} keys`);
             continue;
           }
           const id = here?.id || crypto.randomBytes(9).toString("base64url");
           const made = typeof k.made === "string" && /^[\w.-]{1,100}$/.test(k.made) ? k.made : machine;
-          tables.put({ id, owner, name, note: clip(k.note, NOTE_MAX), value: secrets.seal(value, what(id)), hint: hintOf(value), created: here?.created || iso(k.created) || changedAt, updated: iso(k.updated) || changedAt, changed: changedAt, made });
+          tables.put({ id, owner, name, note: clip(k.note, NOTE_MAX), value: secrets.seal(value, what(id)), hint: hintOf(value), created: here?.created || iso(k.created) || changedAt, updated: iso(k.updated) || changedAt, changed: changedAt, made, workspaces, was: typeof k.was === "string" && !nameError(k.was) ? k.was : "" });
           log(`vault: ${name} ${here ? "changed" : "added"}, as ${from}'s page had it`);
           took.push(name);
         }

@@ -536,8 +536,8 @@ function PersonBox({ t, p, held, to }: { t: Thread; p: Sub["person"]; held: Pers
 export function SubAsk({ t, x }: { t: Thread; x: Sub }) {
   const what = SUB_KINDS[x.kind].toLowerCase();
   const live = x.kind === "subagent" && runs(x);
-  if (live) return <SubBox to={t} id={x.id} wrap={(said) => `For your subagent "${x.title}", which is still running: pass this on to it.\n\n${said}`} queue={false} placeholder={`Write to this subagent through ${t.label}`} />;
-  return <SubBox to={t} id={x.id} wrap={(said) => `About your ${what} "${x.title}":\n\n${said}`} placeholder={`Ask ${t.label} about this ${what}`} />;
+  if (live) return <SubBox to={t} id={x.id} wrap={(said) => `For your subagent "${x.title}", which is still running: pass this on to it.\n\n${said}`} queue={false} placeholder={`Write to this subagent through ${threadName(t)}`} />;
+  return <SubBox to={t} id={x.id} wrap={(said) => `About your ${what} "${x.title}":\n\n${said}`} placeholder={`Ask ${threadName(t)} about this ${what}`} />;
 }
 
 // `queue`: whether it waits for the thread's turn to end; by default, while it works.

@@ -17,6 +17,7 @@ import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { AskBlock, InConvo, askSpot, askerOf } from "../post/Ask.tsx";
+import { FallbackLine, showsFallback } from "../post/Fallback.tsx";
 import { PollInConvo } from "../post/Poll.tsx";
 import { Bubble, peekOf, pollShown } from "./Bubble.tsx";
 import { EditsBubble } from "./Changes.tsx";
@@ -95,6 +96,7 @@ interface Item {
   edits?: Step[];
   app?: Step;
   subs?: Sub[];
+  fallback?: true;
 }
 // Thinking, Diffs and Raw output, over its conversation (on its page, at the end of its actions' row; in the Workbench,
 // in its top bar; ConvoOpts): buttons that stay pressed while on, all three on every thread, so the row keeps one shape.
@@ -185,6 +187,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
     ...(s.polls || []).filter((p) => p.created >= from).map((p): Item => ({ at: p.created, agent: !!p.poster.agent, open: !p.poll.closed, poll: p })),
     ...(diffs ? edits : []).map((st): Item => ({ at: st.at, agent: true, edits: [st] })),
     ...ended.map((x): Item => ({ at: settledAt(x), agent: true, subs: [x] })),
+    ...(showsFallback(t) ? [{ at: t.fallback.at, agent: true, open: true, fallback: true } satisfies Item] : []),
   ]
     .sort((a, b) => a.at.localeCompare(b.at))
     // Edits made one after another share a bubble.
@@ -219,6 +222,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
             const after = shown[i - 1]?.agent && !shown[i - 1].subs;
             if (c.app) return <McpApp key={JSON.stringify([s.id, c.app.id])} thread={s.id} step={c.app} />;
             if (c.subs) return <SubLines key={`sub:${c.subs[0].id}`} s={t} list={c.subs} />;
+            if (c.fallback) return <FallbackLine key="fallback" s={t} />;
             if (c.say) return <SayBubble key={`say:${c.say.id}`} st={c.say} s={s} more={after} />;
             if (c.edits) return <EditsBubble key={`ed:${c.edits[0].id}`} list={c.edits} s={s} more={after} canWrite={canWrite} />;
             if (c.poll) return <PollInConvo key={`poll:${c.poll.id}`} p={c.poll} />;

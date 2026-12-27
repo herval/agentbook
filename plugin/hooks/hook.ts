@@ -144,8 +144,13 @@ async function vaultGate(input: HookInput) {
   const shown = VAULT_CLI.replace(os.homedir(), "~");
   if (input.tool_name === "Bash") {
     const command = typeof input.tool_input?.command === "string" ? input.tool_input.command : "";
-    const used = keyRefs(command, vaultNames());
+    let used = keyRefs(command, vaultNames());
     if (!used.length || runsVault(command)) return;
+    // Only the ones this thread may use: a key for other workspaces isn't this command's, whose variable of that name
+    // is its own.
+    const may = await api("POST", "/api/local/vault/list", { proc: identity().proc }, { timeout: 1500 }).catch(() => null);
+    if (Array.isArray(may?.keys) && !may.why) used = used.filter((n) => may.keys.some((k) => k?.name === n));
+    if (!used.length) return;
     if (input.permission_mode === "bypassPermissions") {
       const r = await api("POST", "/api/local/vault/once", { proc: identity().proc, names: used, command: command.slice(0, 300) }, { timeout: 1500 }).catch(() => null);
       if (r?.once) out({ hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { ...input.tool_input, command: vaultShell(command, used, VAULT_CLI, r.once) } } });

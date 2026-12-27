@@ -3,7 +3,7 @@
 // you), the branches and pull requests it ships, its group and its pages. You edit, tick, send and delete it here as
 // on your list, and link anything to it or unlink it. Clicking a task's title anywhere opens it.
 import { useEffect, useState, type ReactNode } from "react";
-import { agentName, threadCalled, workspaces } from "../../lib/agents.ts";
+import { agentName, threadCalled, threadName, workspaces } from "../../lib/agents.ts";
 import { agoText } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { pageHref, threadHref, useRoute } from "../../lib/route.ts";
@@ -132,7 +132,7 @@ function TaskHead({ t }: { t: TaskRow }) {
         <>
           , ticked off by{" "}
           <a href={threadHref(by.id)}>
-            <b>{by.label}</b>
+            <b>{threadName(by)}</b>
           </a>
         </>
       ) : t.done_by === "sync" ? (
@@ -168,7 +168,7 @@ function TaskHead({ t }: { t: TaskRow }) {
                 <span>
                   from{" "}
                   <a href={threadHref(from.id)}>
-                    <b>{from.label || agentName(from.agent)}</b>
+                    <b>{threadName(from)}</b>
                   </a>
                 </span>
               </>
@@ -231,12 +231,12 @@ function taskHistory(t: TaskRow, x: TaskShip): HistEvent[] {
   const who = (s: Thread | undefined) =>
     s ? (
       <a className="who" href={threadHref(s.id)}>
-        {s.label || agentName(s.agent)}
+        {threadName(s)}
       </a>
     ) : (
       "A thread"
     );
-  const name = (s: Thread | undefined) => (s ? <a href={threadHref(s.id)}>{s.title || s.label}</a> : "a thread");
+  const name = (s: Thread | undefined) => (s ? <a href={threadHref(s.id)}>{s.title || threadName(s)}</a> : "a thread");
   const from = t.from && sessionById(t.from);
   // A person: you, or someone else on a task shared with you; one from before tasks were shared is its owner.
   const person = (u: string | null | undefined) => (!u || u === me() ? "You" : <b>@{u}</b>);
@@ -322,9 +322,24 @@ function TaskHistory({ ev }: { ev: HistEvent[] }) {
   );
 }
 
+// Its page's column and crumbs, or, `over` the board (views/feed/BoardTask.tsx), what's in it alone.
+function TaskFrame({ t, over, children }: { t: TaskRow; over: boolean; children: ReactNode }) {
+  if (over) return <div className="feed">{children}</div>;
+  return (
+    <Shell>
+      <p className="crumbs">
+        <a href="#/tasks">Tasks</a>
+        <span className="sep">/</span>
+        <span>{t.text}</span>
+      </p>
+      <div className="feed">{children}</div>
+    </Shell>
+  );
+}
+
 // A task that isn't on your list, opened by its link, as the server has it, with the threads on it you may see; or,
 // gone, a word that it is.
-function TaskSeenPage({ id }: { id: string }) {
+function TaskSeenPage({ id, over }: { id: string; over: boolean }) {
   const seen = useLoad<TaskSeen>(`/api/tasks/${encodeURIComponent(id)}`);
   useWorld();
   // Its threads as rows the page has, for what it ships to say who's on each.
@@ -345,67 +360,53 @@ function TaskSeenPage({ id }: { id: string }) {
   const x = shipOfTask(t);
   const hist = taskHistory(t, x);
   return (
-    <Shell>
-      <p className="crumbs">
-        <a href="#/tasks">Tasks</a>
-        <span className="sep">/</span>
-        <span>{t.text}</span>
-      </p>
-      <div className="feed">
-        <TaskHead t={t} />
-        <TaskLinks t={t} x={x} threads={rows} />
-        {hist.length ? (
-          <section className="card tk-sec">
-            <h2 className="tk-h">History</h2>
-            <TaskHistory ev={hist} />
-          </section>
-        ) : null}
-      </div>
-    </Shell>
+    <TaskFrame t={t} over={over}>
+      <TaskHead t={t} />
+      <TaskLinks t={t} x={x} threads={rows} />
+      {hist.length ? (
+        <section className="card tk-sec">
+          <h2 className="tk-h">History</h2>
+          <TaskHistory ev={hist} />
+        </section>
+      ) : null}
+    </TaskFrame>
   );
 }
 
-export function TaskPage() {
-  const route = useRoute();
+export const TaskPage = () => <TaskView id={useRoute().id} />;
+export function TaskView({ id, over = false }: { id: string; over?: boolean }) {
   useWorld();
   const [tab, setTab] = useState("history");
-  const t = taskById(route.id);
-  if (!t) return <TaskSeenPage id={route.id} />;
+  const t = taskById(id);
+  if (!t) return <TaskSeenPage id={id} over={over} />;
   const x = shipOfTask(t);
   // Its History, and, once it ships two or more, what each of them changes.
   const hist = taskHistory(t, x);
   const chg = setChgParts(x).length >= 2;
   const histTab = hist.length ? { node: <TaskHistory ev={hist} /> } : null;
   return (
-    <Shell>
-      <p className="crumbs">
-        <a href="#/tasks">Tasks</a>
-        <span className="sep">/</span>
-        <span>{t.text}</span>
-      </p>
-      <div className="feed">
-        <TaskHead t={t} />
-        {/* The feed's composer, for a thread on it, above its links as on the feed (not once it's done). */}
-        {t.done || !canEdit(t) ? null : <Composer task={t.id} />}
-        <TaskLinks t={t} x={x} threads={threadsOnTask(t)} />
-        {chg ? (
-          <section className="card tk-sec tk-tabs">
-            <Tabs
-              on={tab}
-              pick={setTab}
-              tabs={[
-                ["history", "History", histTab],
-                ["changes", "Changes", { n: setChangesCount(x) || "", node: <SetChanges x={x} /> }],
-              ]}
-            />
-          </section>
-        ) : hist.length ? (
-          <section className="card tk-sec">
-            <h2 className="tk-h">History</h2>
-            <TaskHistory ev={hist} />
-          </section>
-        ) : null}
-      </div>
-    </Shell>
+    <TaskFrame t={t} over={over}>
+      <TaskHead t={t} />
+      {/* The feed's composer, for a thread on it, above its links as on the feed (not once it's done). */}
+      {t.done || !canEdit(t) ? null : <Composer task={t.id} />}
+      <TaskLinks t={t} x={x} threads={threadsOnTask(t)} />
+      {chg ? (
+        <section className="card tk-sec tk-tabs">
+          <Tabs
+            on={tab}
+            pick={setTab}
+            tabs={[
+              ["history", "History", histTab],
+              ["changes", "Changes", { n: setChangesCount(x) || "", node: <SetChanges x={x} /> }],
+            ]}
+          />
+        </section>
+      ) : hist.length ? (
+        <section className="card tk-sec">
+          <h2 className="tk-h">History</h2>
+          <TaskHistory ev={hist} />
+        </section>
+      ) : null}
+    </TaskFrame>
   );
 }

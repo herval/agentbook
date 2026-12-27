@@ -1,5 +1,6 @@
 // Questions, legacy to-dos, and files reducers (store.ts).
 
+import { formText } from "../forms.ts";
 import { applyRoutine } from "../routines.ts";
 import type { FileOp, QuestionOp, TodoOp } from "../ops.ts";
 import type { State } from "../types.ts";
@@ -34,6 +35,7 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
         routine: op.routine || null, // the OK for a page routine's version: { rid, v, yes } (routines.ts)
         ...(op.mcp ? { mcp: op.mcp } : {}), // a call to an MCP server's tool that asks first (ab_mcp)
         ...(op.sub?.id ? { sub: { id: String(op.sub.id), title: String(op.sub.title || "") } } : {}), // a subagent of its agent asked it
+        ...(op.fields?.length ? { fields: op.fields } : {}), // a form's (../forms.ts)
         ...(op.web ? { web: op.web } : {}), // the web page it's about
         asked: now,
         answered: null,
@@ -46,7 +48,7 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
     case "question.answer": {
       const q = state.questions.find((x) => x.id === op.qid);
       if (!q || q.answered) break;
-      Object.assign(q, { answered: now, value: op.value, by: op.by || "human", file_id: op.file_id || null, file: op.file || null, ...(op.mode ? { mode: op.mode } : {}), ...(op.by === "agent" ? { agent: op.user || "Another agent" } : {}) });
+      Object.assign(q, { answered: now, value: op.value, by: op.by || "human", file_id: op.file_id || null, file: op.file || null, ...(op.mode ? { mode: op.mode } : {}), ...(op.answers ? { answers: op.answers, files: op.files || [] } : {}), ...(op.by === "agent" ? { agent: op.user || "Another agent" } : {}) });
       if (q.by === "human") unarchive(state.sessions[q.post], now);
       // The OK for a routine's version: its first option uses it, the other keeps the one that runs.
       if (q.routine && op.by === "human") applyRoutine(state, { t: "routine.ok", rid: q.routine.rid, v: q.routine.v, use: op.value === q.routine.yes, by: { user: op.user || null } }, now);
@@ -57,7 +59,7 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
         if (op.by !== "terminal" && op.value) deliver(state, ctx, q.post, { type: "permission", request_id: q.request_id, behavior: op.value === "allow" || always ? "allow" : "deny", ...(always ? { always } : {}) });
       } else if (op.by !== "terminal" && op.by !== "gone") {
         // Closed unanswered: skipped, archived, or set aside by a reply of yours (`comment`), which comes right after.
-        deliver(state, ctx, q.post, { type: "answer", question_id: q.id, key: q.key, question: q.title, value: op.value, by: q.by, ...(q.agent ? { agent: q.agent } : {}), skipped: op.by === "skipped" || op.by === "archived" || op.by === "comment", file: op.file || null });
+        deliver(state, ctx, q.post, { type: "answer", question_id: q.id, key: q.key, question: q.title, value: q.fields && op.answers ? `\n${formText(q.fields, op.answers, op.files || [])}` : op.value, by: q.by, ...(q.agent ? { agent: q.agent } : {}), skipped: op.by === "skipped" || op.by === "archived" || op.by === "comment", file: op.file || null });
       }
       const s = state.sessions[q.post];
       // Its last open question answered, a session that was waiting on you carries on.

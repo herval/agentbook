@@ -2,13 +2,14 @@ import fs from "node:fs";
 import { emojiOf, pictureFile, prunePictures, savePicture } from "../avatars.ts";
 import { fileForOthers } from "../policy.ts";
 import { outOfMemory } from "../../plugin/shared/store.ts";
+import { fallbacksFrom } from "../../plugin/shared/fallbacks.ts";
 import { threadKey } from "../../plugin/shared/routine-threads.ts";
 import { blobs, relay } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { AgentRef, Answer, ReadAnswer } from "../core/types.ts";
 import type { McpServerSeen, Session } from "../../plugin/shared/types.ts";
-import { agentRef, agentsById, deviceFor, isOwner, markAll, ownerOf } from "../core/refs.ts";
+import { agentRef, agentsById, deviceFor, isOwner, markAll, ownerOf, threadNameOf } from "../core/refs.ts";
 import { connectors, mcp } from "../core/services.ts";
 import { connectorKey } from "../../plugin/shared/mcps.ts";
 import { knownMcp, mcpSlug } from "../../plugin/shared/mcp-servers.ts";
@@ -196,6 +197,24 @@ route("POST", "/api/agents/:id/hidden", async (req, res, { params }) => {
   if (!isOwner(req, a.D)) return fail(res, 403, "Only the agent's owner can do that.");
   markAll(a, "agent", { t: "agent.hidden", hidden: !!b.hidden });
   ok(res);
+});
+// Who takes its threads over when it can't go on (plugin/shared/fallbacks.ts): agents of the same machine, in order, and
+// whether that one switches by itself. Kept there, as it starts them.
+route("POST", "/api/agents/:id/fallbacks", async (req, res, { params }) => {
+  const b = await readBody<{ list?: unknown; auto?: boolean }>(req);
+  const a = agentRef(params.id);
+  if (!a || !seesAgent(req, a)) return fail(res, 404, "No such agent");
+  if (!isOwner(req, a.D)) return fail(res, 403, "Only the agent's owner can do that.");
+  const picks = fallbacksFrom(b.list);
+  if ("error" in picks) return fail(res, 400, picks.error);
+  const list = [];
+  for (const x of picks) {
+    const to = agentRef(x.agent);
+    if (!to || to.D !== a.D) return fail(res, 400, `A fallback has to be on ${a.D.name}.`);
+    list.push({ ...x, agent: to.local });
+  }
+  if (!relay.online(a.D)) return fail(res, 503, `${a.D.name} is offline.`);
+  await steer(req, res, a.D, "agent.fallbacks", { agent: a.local, list, auto: b.auto !== false });
 });
 // Its name, as its owner calls it. It stays when its runtime says another (an OpenClaw gateway's, Claude Code's own).
 route("POST", "/api/agents/:id/name", async (req, res, { params }) => {
@@ -401,7 +420,7 @@ route("GET", "/api/agents/:id/skills/:name", async (req, res, { params }) => {
   const uses = sessions
     .filter((s) => s.skill_uses?.[name])
     .reverse()
-    .map((s) => ({ id: relay.idOf(a.D, s.id), title: s.title || s.ai_title || s.label, label: s.label, started: s.started, count: s.skill_uses[name] }));
+    .map((s) => ({ id: relay.idOf(a.D, s.id), title: s.title || s.ai_title || threadNameOf({ s, agent: a.a }), label: s.label, started: s.started, count: s.skill_uses[name] }));
   if (!listed && !uses.length) return fail(res, 404, "No such skill");
   const r = (await relay.read(a.D, "read.skill", { agent: a.local, name: str(name, 300) }, { wait: 10e3 })) as ReadAnswer<Answer & { doc?: { description?: string; body?: string } | null; file?: string }>;
   const doc = r.data?.doc || null;

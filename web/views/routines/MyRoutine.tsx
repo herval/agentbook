@@ -3,7 +3,7 @@
 // runs and its runs; on the right, about it.
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { agentName, fromNow, verb } from "../../lib/agents.ts";
+import { agentName, fromNow, threadName, verb } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agoText, clock, dayTime, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
@@ -406,10 +406,10 @@ function Runs({ r }: { r: Full }) {
           {r.thread ? "Sent to" : "Started"}{" "}
           <a href={`#/threads/${encodeURIComponent(s.id)}`}>
             <Avatar agent={s.agent} size="av--xs" />
-            <b>{s.title || s.label}</b>
+            <b>{s.title || threadName(s)}</b>
           </a>{" "}
           <span className="muted">
-            {s.label} {verb(s)}
+            {threadName(s)} {verb(s)}
           </span>
         </>
       ) : r.thread ? (
@@ -572,15 +572,13 @@ function About({ r }: { r: Full }) {
       "You"
     ) : (
       <>
-        {agentName(r.by.agent) || "an agent"}
         {by ? (
-          <>
-            {" in "}
-            <a href={`#/threads/${encodeURIComponent(r.by.post)}`}>
-              <b>{by.label}</b>
-            </a>
-          </>
-        ) : null}
+          <a href={`#/threads/${encodeURIComponent(r.by.post)}`}>
+            <b>{threadName(by)}</b>
+          </a>
+        ) : (
+          agentName(r.by.agent) || "an agent"
+        )}
       </>
     );
   return (

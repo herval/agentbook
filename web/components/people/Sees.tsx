@@ -2,6 +2,7 @@
 // that shows them, then the agents whose new threads start with them, then the threads they're on themselves. Each is taken
 // back where it's let: off the group, page, task or doc, off the agent, or off the thread.
 import { useState, type ReactNode } from "react";
+import { threadLabelled } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, listText, plural } from "../../lib/format.ts";
 import { agentHref, groupHref, machineHref, noteHref, pageHref, personHref, taskHref, theirThingHref, threadHref } from "../../lib/route.ts";
@@ -61,7 +62,7 @@ function Rows({ list, children }: { list: ReactNode[]; children?: ReactNode }) {
 // What they see since less than a week ago.
 const New = ({ of }: { of: { new?: boolean } }) => (of.new ? <span className="chip chip--done">New</span> : null);
 function ThreadLine({ t, act }: { t: SeenThread; act?: ReactNode }) {
-  const says = [t.label, t.files ? plural(t.files, "changed file") : null].filter(Boolean).join(" · ");
+  const says = [threadLabelled(t), t.files ? plural(t.files, "changed file") : null].filter(Boolean).join(" · ");
   return (
     <li className="sees-row">
       <a className="act-row" href={threadHref(t.id)}>

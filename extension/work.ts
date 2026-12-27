@@ -4,6 +4,7 @@
 // says with each request what they allowed.
 import { browserAction } from "../plugin/shared/browser.ts";
 import type { BrowserAction, BrowserRequest, Step } from "../plugin/shared/browser.ts";
+import { wholeName } from "../plugin/shared/ids.ts";
 import { saved } from "./account.ts";
 import { Book, BookError, pause } from "./connection.ts";
 import { DebugTab, real } from "./debug.ts";
@@ -104,7 +105,7 @@ export function watchWork() {
     if (has?.profile === book.id) return has.tabs;
     const { books = [book.origin], agents, threads } = await book.home();
     const t = threads.find((x) => x.id === post);
-    const name = t?.label || agents.find((a) => a.id === t?.agent)?.name || "Agentbook";
+    const name = wholeName(t?.label, agents.find((a) => a.id === t?.agent)?.name) || "Agentbook";
     const tabs = await OwnTabs.of(ownKey(book.id, post), name.slice(0, 80), [...books, book.origin]);
     held.set(post, { profile: book.id, tabs });
     tabs.observe(() => {});

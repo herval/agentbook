@@ -7,6 +7,7 @@
 // on. Until then, and while AGENTBOOK_AGENT_RULE is "log", it does what its person may, as before, and what it would be
 // refused is only logged (api/cli.ts).
 
+import { typedIn } from "../../plugin/shared/forms.ts";
 import { agentsOn, agentRole } from "../../plugin/shared/agents-on.ts";
 import type { HasAgents } from "../../plugin/shared/agents-on.ts";
 import { atLeast, roleOf } from "../../plugin/shared/roles.ts";
@@ -206,7 +207,7 @@ export function saidAt(p: PostRef): { text: string; at: string }[] {
     if (m.from !== "human" || m.user || m.ping || m.poll || m.hook) continue;
     out.push({ text: m.routine ? ownPrompt(m.routine.id) : (m.own ?? m.text), at: m.at });
   }
-  for (const q of st.questions) if (q.post === p.local && q.answered && q.by === "human" && !q.options.some((o) => o.label === q.value)) out.push({ text: q.value, at: q.answered });
+  for (const q of st.questions) if (q.post === p.local && q.answered && q.by === "human" && !q.options.some((o) => o.label === q.value)) for (const text of q.fields ? typedIn(q.fields, q.answers) : [q.value]) out.push({ text, at: q.answered });
   return out.flatMap(({ text, at }) => (text ? [{ text, at }] : []));
 }
 // The threads of its person's around a thread, by their names, as the page links those in its words.

@@ -139,7 +139,7 @@ const startSaying = async (text: string) => {
   );
   const note = mentionNote("Use @thread:sess-uuid-1 and ping @agent:orchard~codex when done.", {}, Date.now(), {}, { threads: tMap, agents: aMap });
   check(
-    note.includes('- @thread:sess-uuid-1: the thread "Peer pings" (kite 28, Antigravity, archived, in agentbook on worktree-pings)') &&
+    note.includes('- @thread:sess-uuid-1: the thread "Peer pings" (Antigravity kite 28, archived, in agentbook on worktree-pings)') &&
       note.includes("Description: Added ab_ping") &&
       note.includes("Latest results: Committed 22f0772") &&
       note.includes('kite 28: "Pings are live."') &&
@@ -149,7 +149,7 @@ const startSaying = async (text: string) => {
     note,
   );
   check(
-    note.includes('- @agent:orchard~codex: the agent "Codex" (codex, on orchard, online) — Reviews diffs; active threads: kite 28 "Peer pings" (idle, thread sess-uuid-1)'),
+    note.includes('- @agent:orchard~codex: the agent "Codex" (codex, on orchard, online) — Reviews diffs; active threads: Codex kite 28 "Peer pings" (idle, thread sess-uuid-1)'),
     "mentionNote formats @agent:<id> with kind, machine, online, bio and active threads",
     note,
   );
@@ -173,7 +173,7 @@ const startSaying = async (text: string) => {
     JSON.stringify(linked),
   );
   const lnote = mentionNote(`Read ${share}?msg=m1.`, {}, Date.now(), {}, { threads: { [`${share}?msg=m1`]: { ...tMap["sess-uuid-1"], msg: "m1" } } });
-  check(lnote.includes(`- ${share}?msg=m1: the thread "Peer pings" (kite 28`) && lnote.includes('ab_thread_read({ thread: "sess-uuid-1" })') && lnote.includes('at: "m1"'), "mentionNote formats a linked thread as one named, with the message the link opens at", lnote);
+  check(lnote.includes(`- ${share}?msg=m1: the thread "Peer pings" (Antigravity kite 28`) && lnote.includes('ab_thread_read({ thread: "sess-uuid-1" })') && lnote.includes('at: "m1"'), "mentionNote formats a linked thread as one named, with the message the link opens at", lnote);
   const both = mentionNote(`Read @thread:sess-uuid-1 (${share})`, {}, Date.now(), {}, { threads: { ...tMap, [share]: tMap["sess-uuid-1"] } });
   check(both.split('the thread "Peer pings"').length === 2, "a thread both named and linked is told of once", both);
   const people = { dana: { username: "dana", name: "Dana Reyes", bio: "Runs support", elsewhere: true }, ops: { username: "ops", name: "ops" } };
@@ -255,7 +255,7 @@ await (async () => {
     check(launched.status === 200 && !!launched.lid, "post box /api/launch succeeds with @thread and @agent");
     const startedArgs = await startSaying("Follow up on @thread:sess-ctx");
     check(
-      startedArgs.includes('@thread:sess-ctx: the thread \\"Envelope design\\" (kite, Claude, archived') &&
+      startedArgs.includes('@thread:sess-ctx: the thread \\"Envelope design\\" (Claude kite, archived') &&
         startedArgs.includes("Landed envelope v1 in 22f0772") &&
         startedArgs.includes('Shipped and verified 44 tests.') &&
         startedArgs.includes('ab_thread_read({ thread: \\"sess-ctx\\" })'),
@@ -277,7 +277,7 @@ await (async () => {
     await owner.post("/api/sessions/sess-launched/messages", { text: `Follow up on @thread:sess-ctx and ping @agent:codex when done` });
     const ownerTitle = (await stateOf(owner.get)).sessions.find((s) => s.id === "sess-launched")?.title || "";
     check(
-      ownerTitle.includes("Follow up on kite and ping Codex") && !/@thread:|@agent:/.test(ownerTitle),
+      ownerTitle.includes("Follow up on Claude kite and ping Codex") && !/@thread:|@agent:/.test(ownerTitle),
       `owner sees expanded thread title ("${ownerTitle}")`,
     );
     // sess-launched shared with Alice, sess-ctx and codex not.

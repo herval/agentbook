@@ -2,6 +2,7 @@
 // "Needs you" or "Blocked") or the error that stopped it: your mark on the thread, as Archive is, on every device and
 // page of yours (plugin/shared/marks.ts). It's idle again and read; asking again later brings it back. An open
 // question has Skip instead, a permission prompt Deny, and what a person wrote on it Dismiss on their card.
+import { threadName } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { markRead, markUnread } from "../../lib/read.ts";
 import { threadRow } from "../../lib/store.ts";
@@ -21,7 +22,7 @@ export async function dismissAsk(s: Thread) {
   const unread = !!(threadRow(s.id) || s).unread;
   if (!(await flag(s.id, a.at)).ok) return;
   if (unread) void markRead(s.id, { silent: true });
-  toast(`Dismissed · ${s.title || s.label || "thread"}`, {
+  toast(`Dismissed · ${s.title || threadName(s)}`, {
     label: "Undo",
     run: () => void flag(s.id, "").then((r) => r.ok && unread && markUnread(s.id, { silent: true })),
   });

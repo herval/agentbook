@@ -134,4 +134,3 @@ export function mentionRows(q: string, open: string | null): Named[] {
 // A row's colour in the @ list.
 export const namedStyle = (x: Named) => (x.ws || x.task || x.note ? "--hue:var(--ink-2);--tint:var(--well)" : x.group ? groupCss(x.group) : pageCss(x.p));
 
-export const threadName = (s: Thread) => plainMentions(s.title || s.label || "A thread");

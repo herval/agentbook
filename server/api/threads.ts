@@ -1,3 +1,4 @@
+import { formAnswers } from "../../plugin/shared/forms.ts";
 import type { ScopeChanges } from "../work.ts";
 import { browserAnswered, endBrowsing } from "./browser-yes.ts";
 import { browserNote } from "../../plugin/shared/browser.ts";
@@ -32,7 +33,7 @@ import { agentsByMachine, agentsNamed, peopleNamed, presetsNamed, threadsNamed }
 import { pagesSeenBy, postPage } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { answerRoutineQuestion } from "./routines.ts";
-import { resetPingHops, threadNewsFor } from "./guests.ts";
+import { hasIt, resetPingHops, threadNewsFor } from "./guests.ts";
 import { pollNewsFor } from "./polls.ts";
 import { flagsSoon } from "./task-ship.ts";
 import { launchId, modeFor } from "./launch.ts";
@@ -123,8 +124,11 @@ const back = (p: PostRef) => {
 // waits for you to send it on (./people-comments.ts).
 route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   const b = await readBody<UnderPost & { text?: string; command?: string | null; files?: unknown[]; side?: boolean; model?: string; effort?: string; mode?: string; queue?: boolean; own?: string; browser?: boolean }>(req);
-  const p = postOr404(req, res, params.id, "own");
-  if (!p) return;
+  const asked = postOr404(req, res, params.id, "own");
+  if (!asked) return;
+  // A thread another agent took over (its fallback): that one gets it. A side thread goes on from its own agent's.
+  const p = b.side ? asked : hasIt(asked);
+  if (p !== asked) b.command = null;
   if (b.browser === true && (p.s.off || !privateBrowserThread(req.user.id, p.id))) return fail(res, 403, "Chrome needs a private thread.");
   const files = uploadsOf(req, b.files);
   // A widget named in short is one on the thread's page: written out in full, it means the same thing anywhere. Its
@@ -153,7 +157,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
     const effort = b.effort ? str(b.effort, 20).trim() : undefined;
     if (effort && !/^[a-z]+$/.test(effort)) return fail(res, 400, "Not an effort level.");
     const mode = modeFor(b, p.D.store.state.agents[p.s.agent]);
-    if (mode === false) return fail(res, 400, `${p.s.label} can't start a side thread in that mode.`);
+    if (mode === false) return fail(res, 400, `${threadNameOf(p)} can't start a side thread in that mode.`);
     const shared = mode === "full" ? noFullAccess({ post: p.id }) : null;
     if (shared) return fail(res, 403, shared);
     const note = [about, mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), { tasks: {}, groups: {}, notes: notesNamed(req.user, said), threads: threadsNamed(req, said), agents: agentsNamed(req, said, p.id, { ping: true }), presets: presetsNamed(req.user, said), people: peopleNamed(req.user, said) })].filter(Boolean).join("\n\n");
@@ -229,6 +233,15 @@ route("POST", "/api/sessions/:id/pickup", async (req, res, { params }) => {
   if (!p) return;
   if (p.s.cloud) return fail(res, 409, "It runs in the cloud. Pick it up there.");
   await steer(req, res, p.D, "post.pickup", { post: p.local });
+});
+// A thread its agent can't go on with, taken over by one of that agent's fallbacks (`do`: "go"), or given back ("back").
+route("POST", "/api/sessions/:id/fallback", async (req, res, { params }) => {
+  const b = await readBody<{ do?: string }>(req);
+  const p = postOr404(req, res, params.id, "own");
+  if (!p) return;
+  if (b.do !== "go" && b.do !== "back") return fail(res, 400, "Say whether to go on or switch back.");
+  if (!relay.online(p.D)) return fail(res, 503, `${p.D.name} is offline.`);
+  await steer(req, res, p.D, "post.fallback", { post: p.local, do: b.do }, { wait: 60e3 });
 });
 // Claude Code signed in again on a thread's machine, from its Login expired card (cli/claude-signin.ts): `step`
 // "start" answers with the link to sign in to claude.ai with, and "code" sends the code claude.ai showed then. Its
@@ -569,7 +582,7 @@ route("POST", "/api/launches/:id/retry", async (req, res, { params }) => {
 // Your answer to a question on one of your posts: to its machine, which hands it to its agent. A question the
 // server asked itself (the OK for a routine's version) is answered here.
 route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {
-  const b = await readBody<{ skip?: boolean; value?: string; mode?: string }>(req);
+  const b = await readBody<{ skip?: boolean; value?: string; mode?: string; answers?: unknown[] }>(req);
   const r = relay.resolve(params.id);
   const q = r && r.D.store.state.questions.find((x) => x.id === r.local);
   // Questions are their owner's: nobody else sees them.
@@ -597,5 +610,15 @@ route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {
   if (req.user && q.post) commit({ t: "thread.read", user: req.user.id, post: relay.idOf(r.D, q.post) });
   // Allow + Auto (`mode`): allowed, and its thread switched to that mode; not to Full access, which needs its own pick.
   const mode = !b.skip && b.value === "allow" && q.kind === "permission" && isMode(b.mode) && b.mode !== "full" ? b.mode : null;
+  if (q.fields && !b.skip) {
+    // A form: an answer for each field. A file's is the upload it went up as, which is its sender's.
+    const files = q.fields.flatMap((f, at) => {
+      const up = f.kind === "file" && b.answers?.[at] ? blobs.uploadOf(String(b.answers[at])) : null;
+      return up?.owner === req.user.id ? [{ at, file: blobs.ref(up) }] : [];
+    });
+    const a = formAnswers(q.fields, q.fields.map((f, at) => (f.kind === "file" ? files.find((x) => x.at === at)?.file.name : b.answers?.[at])));
+    if ("error" in a) return fail(res, 400, `${q.fields[a.at].label}: ${a.error}`);
+    return steer(req, res, r.D, "post.answer", { post: q.post, qid: q.id, answers: a.answers, files, user: viewerName(req) });
+  }
   await steer(req, res, r.D, "post.answer", { post: q.post, qid: q.id, ...(b.skip ? { skip: true } : { value: str(b.value, 2000) }), user: viewerName(req), ...(mode ? { mode } : {}) }, { sending: () => { if (q.post && !b.skip) browserAnswered(req.user.id, relay.idOf(r.D, q.post), q, str(b.value, 2000)); } });
 });

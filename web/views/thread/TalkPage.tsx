@@ -7,11 +7,11 @@ import type { ReactNode } from "react";
 import { setChrome } from "../../lib/chrome.ts";
 import { ago, hueVars } from "../../lib/format.ts";
 import { getDraft, useDraft } from "../../lib/hooks.ts";
-import { threadName, workspaces } from "../../lib/agents.ts";
+import { threadLabelled, threadName, workspaces } from "../../lib/agents.ts";
 import { aimed, personHref, threadHref } from "../../lib/route.ts";
 import { startAtEnd } from "../../lib/scroll.ts";
 import { markRead, markUnread } from "../../lib/read.ts";
-import { agentOf, getApp, useApp } from "../../lib/store.ts";
+import { getApp, useApp } from "../../lib/store.ts";
 import type { Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { CopyLink } from "../../components/CopyLink.tsx";
@@ -52,7 +52,7 @@ export function TalkSentTo({ m, s }: { m: Message; s: Thread }) {
         return (
           <span key={id}>
             {i ? ", " : ""}
-            <a href={threadHref(id)}>{g?.label || (g ? agentOf(g.agent).name : "") || "its thread"}</a>
+            <a href={threadHref(id)}>{threadLabelled(g) || "a thread"}</a>
           </span>
         );
       })}
@@ -80,7 +80,7 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
         {/* At the right of its first line, as a thread's (PostHead): its chips go under them, not beside them. */}
         <div className="post-tools">
           {gs.length > 0 && (
-            <span className="talk-with" title={`With ${gs.map((g) => (g.label ? `${g.label} (${agentOf(g.agent).name})` : agentOf(g.agent).name)).join(", ")}`}>
+            <span className="talk-with" title={`With ${gs.map((g) => threadName(g)).join(", ")}`}>
               With
               <span className="faces">
                 {gs.map((g) => (
@@ -153,19 +153,18 @@ function TalkToRow({ s, msgs, plain = false }: { s: Thread; msgs: Message[]; pla
   if (plain && to.length && guestsOn(s).length === 1) return null;
   const later = guestsOn(s)
     .filter((g) => !to.includes(`thread:${g.id}`))
-    .map((g) => g.label || agentOf(g.agent).name);
+    .map((g) => threadName(g));
   const hint = !to.length ? "nobody. @ an agent to send." : later.length && !plain ? `${later.join(" and ")} ${later.length > 1 ? "get" : "gets"} your message with the next one.` : "";
   return (
     <div className="to-row">
       <span className="to-h">To</span>
       {to.map((t) => {
         const x = talkTarget(s, t);
-        const name = agentOf(x.agent).name;
+        const name = threadName(x);
         return (
           <span className="to-chip" style={hueVars(x.agent)} key={t}>
             <Avatar agent={x.agent} size="av--xs" />
             <b>{name}</b>
-            {x.label && <small>{x.label}</small>}
             <button
               type="button"
               aria-label={`Not to ${name}`}
@@ -197,7 +196,7 @@ export function TalkReplyBox({ s, msgs, plain = false }: { s: Thread; msgs: Mess
   const picked = useTalkTo((st) => st.to);
   if (s.mine === false) return null;
   const to = plain ? talkToNow(s, msgs, picked).map((t) => talkTarget(s, t)) : [];
-  const placeholder = to.length ? `Message ${to.map((x) => x.label || agentOf(x.agent).name).join(" and ")}` : guestsOn(s).length ? "Reply, or @ an agent to add" : "Write more, or @ an agent to add";
+  const placeholder = to.length ? `Message ${to.map((x) => threadName(x)).join(" and ")}` : guestsOn(s).length ? "Reply, or @ an agent to add" : "Write more, or @ an agent to add";
   return (
     <>
       <TalkToRow s={s} msgs={msgs} plain={plain} />
@@ -351,15 +350,12 @@ function InIt({ s }: { s: Thread }) {
               <a href={threadHref(g.id)}>
                 <Avatar agent={g.agent} size="av--sm" on={g.effective === "working" ? "active" : false} />
                 <span className="t">
-                  <b>
-                    {agentOf(g.agent).name}
-                    {g.label ? ` · ${g.label}` : ""}
-                  </b>
+                  <b>{threadName(g)}</b>
                   <small className={g.effective === "needs" ? "is-asks" : ""}>{g.removed ? "Left" : g.effective === "needs" ? "Asked you something" : guestWords(g)}</small>
                 </span>
               </a>
               {s.mine !== false && !g.removed && (
-                <BusyButton className="icon-btn" title="Take it out of this thread: what it said stays" label={`Take ${agentOf(g.agent).name} out`} run={() => talkOut(s.id, g.id)}>
+                <BusyButton className="icon-btn" title={`Take ${threadName(g)} out`} label={`Take ${threadName(g)} out`} run={() => talkOut(s.id, g.id, threadName(g))}>
                   <Icon name="x" />
                 </BusyButton>
               )}

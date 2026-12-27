@@ -1,5 +1,6 @@
 // The Feed's right column's Coming up (the old page's comingUp): questions that go with their default answer at a
 // time, unless you answer first, the soonest first.
+import { threadLabelled } from "../../lib/agents.ts";
 import { clock } from "../../lib/format.ts";
 import { threadHref } from "../../lib/route.ts";
 import { useApp, useThreadRow } from "../../lib/store.ts";
@@ -14,7 +15,7 @@ function ComingRow({ q }: { q: Question }) {
       <Avatar agent={s?.agent || "claude"} size="av--sm" />
       <p>
         <a href={threadHref(q.post)}>
-          <b>{s?.label || ""}</b>
+          <b>{threadLabelled(s) || "A thread"}</b>
         </a>{" "}
         goes with “{q.default}” unless you answer
       </p>
