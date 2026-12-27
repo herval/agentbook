@@ -621,7 +621,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     case "group/read":
       return groupAsk(D, o, me, what, b);
     case "browser/action":
-      return browserFor(D, b.post, b.write);
+      return browserFor(D, b.post, b.write, b.asks === true);
     case "thread/read":
       return threadReadFor(D, o, me, b);
     case "thread/ping":

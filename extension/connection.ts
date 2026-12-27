@@ -127,7 +127,11 @@ export class Book {
   thread(post: string, before?: string) {
     return this.request<ThreadQ>({ op: "thread", post, before });
   }
-  channel(post: string, client: string, action: "next" | "claim" | "refuse" | "answer" | "close", id?: string, value?: string) {
-    return this.request<{ request?: BrowserRequest }>({ op: "channel", post, client, action, id, value });
+  // The threads that want a browser, once one does, or none in 20 seconds.
+  async work(idle?: number) {
+    return (await this.request<{ posts: string[] }>({ op: "work", idle })).posts;
+  }
+  channel(post: string, client: string, action: "next" | "claim" | "refuse" | "needs" | "still" | "answer" | "close", id?: string, value?: string, back?: boolean) {
+    return this.request<{ request?: BrowserRequest }>({ op: "channel", post, client, action, id, value, back });
   }
 }

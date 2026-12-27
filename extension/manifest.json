@@ -5,7 +5,7 @@
   "description": "Chat with your Agentbook agents in Chrome. Agents read and organize your tabs, and you review their actions in the side panel.",
   "version": "0.8.1",
   "homepage_url": "https://useagentbook.com",
-  "minimum_chrome_version": "120",
+  "minimum_chrome_version": "125",
   "incognito": "not_allowed",
   "action": {
     "default_title": "Open Agentbook",
@@ -23,7 +23,7 @@
     "128": "icons/slip-128.png"
   },
   "background": { "service_worker": "worker.js" },
-  "permissions": ["sidePanel", "tabs", "tabGroups", "scripting", "storage", "activeTab", "webNavigation"],
+  "permissions": ["sidePanel", "tabs", "tabGroups", "scripting", "storage", "alarms", "debugger", "activeTab", "webNavigation"],
   "commands": {
     "preview-screenshot": {
       "suggested_key": { "default": "Alt+Shift+V" },

@@ -6,6 +6,7 @@ import { watchNeeds } from "./needs.ts";
 import type { RunMessage, RunStatus, StartRun } from "./run.ts";
 import { Tabs } from "./tabs.ts";
 import { watchThread } from "./watch.ts";
+import { watchWork } from "./work.ts";
 
 void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
@@ -43,6 +44,7 @@ watchNeeds((titles) => {
   unseen = titles;
   badge();
 });
+watchWork();
 chrome.runtime.onConnect.addListener(port => {
   if (!port.sender || !fromPanel(port.sender)) return;
   waiting.set(port, port.name);

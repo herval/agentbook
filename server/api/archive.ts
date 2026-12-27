@@ -1,4 +1,5 @@
 import { prefsOf } from "./prefs.ts";
+import { endBrowsing } from "./browser-yes.ts";
 import type { Device } from "../relay.ts";
 import { accounts, commit, log, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
@@ -41,6 +42,7 @@ export async function archiveThread(p: PostRef, by: string | null, { self = fals
   // And unpins it, for everyone who had: it's out of the feed, and doesn't come back on top when it's brought back.
   // Before the flag, so the live update the flag sends has it unpinned.
   accounts.unpinAll(p.id);
+  endBrowsing(p.id);
   markAll(p, "post", { t: "session.flag", archived: true, when });
   flagsSoon(ownerOf(p.D)?.id);
   let slept = false;
@@ -130,6 +132,7 @@ function topOf(p: PostRef, hosts = guestHosts()): PostRef | null {
 export function archiveOff(p: PostRef) {
   if (p.s.archived) return;
   accounts.unpinAll(p.id);
+  endBrowsing(p.id);
   markAll(p, "post", { t: "session.flag", archived: true });
   flagsSoon(ownerOf(p.D)?.id);
 }

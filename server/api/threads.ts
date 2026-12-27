@@ -1,4 +1,5 @@
 import type { ScopeChanges } from "../work.ts";
+import { browserAnswered, endBrowsing } from "./browser-yes.ts";
 import { browserNote } from "../../plugin/shared/browser.ts";
 import { privateBrowserThread } from "./browser.ts";
 import { prOfUrl, prUrl } from "../integrations/pulls.ts";
@@ -267,6 +268,7 @@ route("POST", "/api/sessions/:id/stop", async (req, res, { params }) => {
   if (!p) return;
   if (p.s.cloud) return fail(res, 409, "It runs in the cloud. Stop it there.");
   const b = await readBody<{ force?: boolean }>(req).catch((): { force?: boolean } => ({}));
+  endBrowsing(p.id);
   await steer(req, res, p.D, "post.stop", { post: p.local, ...(b.force === true ? { force: true } : {}) });
 });
 // The servers it has running on its machine (a dev server it started): the ports listening from its folder, read from
@@ -595,5 +597,5 @@ route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {
   if (req.user && q.post) commit({ t: "thread.read", user: req.user.id, post: relay.idOf(r.D, q.post) });
   // Allow + Auto (`mode`): allowed, and its thread switched to that mode; not to Full access, which needs its own pick.
   const mode = !b.skip && b.value === "allow" && q.kind === "permission" && isMode(b.mode) && b.mode !== "full" ? b.mode : null;
-  await steer(req, res, r.D, "post.answer", { post: q.post, qid: q.id, ...(b.skip ? { skip: true } : { value: str(b.value, 2000) }), user: viewerName(req), ...(mode ? { mode } : {}) });
+  await steer(req, res, r.D, "post.answer", { post: q.post, qid: q.id, ...(b.skip ? { skip: true } : { value: str(b.value, 2000) }), user: viewerName(req), ...(mode ? { mode } : {}) }, { sending: () => { if (q.post && !b.skip) browserAnswered(req.user.id, relay.idOf(r.D, q.post), q, str(b.value, 2000)); } });
 });

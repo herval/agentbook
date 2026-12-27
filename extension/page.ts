@@ -1,16 +1,36 @@
 // This function is serialized by chrome.scripting and runs in the isolated
 // world of the selected document. Keep every dependency inside the function.
-import type { BrowserAction } from "../plugin/shared/browser.ts";
+import type { BrowserAction, Where } from "../plugin/shared/browser.ts";
 
-export type Target = { ref: string; kind: string; label: string; link?: string; replaces?: boolean };
+export type Target = { ref: string; kind: string; label: string; link?: string; replaces?: boolean; grave?: boolean };
+// What a control says when pressing it pays, deletes, sends or publishes: in English, Portuguese, Spanish, French and
+// German, without accents.
+export const graveWords = String.raw`\b(send|publish|post|tweet|reply|submit|deploy|delete|remove|erase|discard|destroy|unsubscribe|subscribe|purchase|payment|checkout|check out|(place|confirm|complete) (your |my )?order|buy|pay|donate|transfer|withdraw|confirm|authori[sz]e|approve|merge|invite|share|enviar|envia|publicar|postar|responder|excluir|apagar|deletar|remover|eliminar|borrar|descartar|comprar|pagar|pague|pagamento|pago|finalizar|confirmar|autorizar|aprovar|aprobar|transferir|assinar|doar|compartilhar|compartir|convidar|envoyer|publier|supprimer|effacer|acheter|payer|valider|confirmer|partager|senden|absenden|veroffentlichen|loschen|entfernen|kaufen|bezahlen|zahlungspflichtig|bestellen|bestatigen|teilen)\b`;
+// What a step (steps.ts) is about to do with a control, for real input to follow.
+// click: where to press. text: the same, in a field. key: what has the focus. option: a dropdown's, set at once.
+// over: where to point or drop. view: scrolled to. there: only whether it's on the page.
+export interface Aim {
+  need: "click" | "text" | "key" | "option" | "over" | "view" | "there";
+  where?: Where;
+  option?: string;
+  key?: string;
+  // Sees to it that the press lands on this control as it is now, or on nothing.
+  arm?: boolean;
+  // The person allowed this very press.
+  allowed?: boolean;
+}
 export type PageOp = {
-  op: "pick" | "cancel" | "preview" | "run" | "clear";
+  op: "pick" | "cancel" | "preview" | "run" | "clear" | "aim" | "landed" | "caret" | "search";
   url: string;
   scope: string;
   command?: BrowserAction;
   ticket?: string;
   embedded?: boolean;
   until?: number;
+  words?: string;
+  aim?: Aim;
+  caret?: "all" | "end";
+  text?: string;
 };
 export interface PageResult {
   error?: string;
@@ -19,6 +39,16 @@ export interface PageResult {
   next?: number;
   controls?: Target[];
   done?: boolean;
+  // Of an aim: what it waits for, or where the control is, in its frame's window.
+  wait?: string;
+  x?: number;
+  y?: number;
+  checked?: boolean;
+  // Whether what has the focus takes text.
+  inField?: boolean;
+  // A press that the page moved something else under, and that was stopped.
+  missed?: boolean;
+  lines?: string[];
 }
 
 export async function onPage(input: PageOp): Promise<PageResult> {
@@ -34,6 +64,7 @@ export async function onPage(input: PageOp): Promise<PageResult> {
     approved?: { ticket: string; element: HTMLElement; value: string };
     notice?: HTMLElement;
     outline?: HTMLElement;
+    guard?: { missed: boolean; end: () => void };
   };
   // One for each panel at work here: a thread reading the page leaves another's refs and selection alone.
   const isolated = globalThis as typeof globalThis & { bookStates?: Map<string, State> };
@@ -43,6 +74,7 @@ export async function onPage(input: PageOp): Promise<PageResult> {
     s.picking?.();
     s.notice?.remove();
     s.outline?.remove();
+    s.guard?.end();
     states.delete(s.scope);
   }
   if (op === "clear" || op === "cancel") {
@@ -105,6 +137,19 @@ export async function onPage(input: PageOp): Promise<PageResult> {
     try { path = decodeURIComponent(path); } catch { return true; }
     const description = [label(e), e.id, e.getAttribute("name"), e.getAttribute("title"), path].join(" ");
     return sensitive.test(description) || /send|publish|post\b|submit|delete|remove|erase|discard|destroy|upload|download|share|save|accept|confirm|subscribe|cancel|revoke|connect|purchase|payment|checkout|order\b|buy\b|pay\b|transfer|sign[\s_-]*(in|out|up)|log[\s_-]*(in|out)|authorize|approve|invite|password|account|security/i.test(description);
+  }
+  // Pays, deletes, sends or publishes, as far as the words on a control and its form say.
+  const words = new RegExp(input.words || "(?!)", "i");
+  function grave(e: HTMLElement) {
+    const a = link(e);
+    let path = a?.pathname || "";
+    try { path = decodeURIComponent(path); } catch { return true; }
+    const says = [label(e), e.id, e.getAttribute("name"), e.getAttribute("title"), e.getAttribute("value"), path].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]/g, " ").normalize("NFD").replace(/\p{M}/gu, "");
+    if (words.test(says)) return true;
+    // "Continue" on a form with a card, or a password.
+    const form = (e as HTMLButtonElement).form;
+    const submits = !!form && (e instanceof HTMLButtonElement ? e.type === "submit" : e instanceof HTMLInputElement && ["submit", "image"].includes(e.type));
+    return submits && [...form.elements].some((f) => f instanceof HTMLInputElement && (f.type === "password" || sensitive.test([f.id, f.name, f.autocomplete].join(" "))));
   }
   function signature(e: HTMLElement) {
     const form = e.closest("form");
@@ -205,6 +250,177 @@ export async function onPage(input: PageOp): Promise<PageResult> {
       }, listen);
     });
   }
+  function isText(e: HTMLElement) {
+    return (field(e) && !(e instanceof HTMLInputElement && /^(button|submit|radio|checkbox)$/.test(e.type)) && !e.readOnly) ||
+      (e.isContentEditable && e.matches('[contenteditable="true"]') && !e.querySelector('input,textarea,select'));
+  }
+  const badLink = (a: HTMLAnchorElement | null) => !!a && (!/^https?:$/.test(a.protocol) || !!a.username || !!a.password || a.hasAttribute("download"));
+  if (op === "landed") {
+    const { missed } = state.guard || {};
+    state.guard?.end();
+    return missed ? { missed } : { done: true };
+  }
+  if (op === "search") {
+    const plain = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+    const want = plain(input.text || "");
+    const lines = rendered(document.body, 500_000).split("\n");
+    const found = Array.from(document.querySelectorAll<HTMLElement>(controls))
+      .filter((e) => e instanceof HTMLElement && !privateField(e) && visible(e) && plain(label(e)).includes(want)).slice(0, 20).map(target);
+    const has = lines.filter((line) => plain(line).includes(want)).slice(0, 20).map((line) => line.replace(/\s+/g, " ").slice(0, 300));
+    // Words the page splits over several elements.
+    return { done: !!found.length || !!has.length || plain(lines.join(" ")).includes(want), controls: found, lines: has };
+  }
+  if (op === "caret") {
+    const e = document.activeElement;
+    if (!(e instanceof HTMLElement) || !isText(e) || privateField(e)) return { error: "The field lost the focus. Read the tab again." };
+    if (field(e) && input.caret === "all") e.select();
+    else if (field(e)) try { e.setSelectionRange(e.value.length, e.value.length); } catch { /* An email field has no caret to set. */ }
+    else {
+      getSelection()!.selectAllChildren(e);
+      if (input.caret === "end") getSelection()!.collapseToEnd();
+    }
+    return { done: true };
+  }
+  if (op === "aim") {
+    const { need, where, option, key = "", arm, allowed } = input.aim!;
+    state.guard?.end();
+    const kinds: Record<string, string> = {
+      button: 'button,input[type="submit"],input[type="button"],summary', link: "a[href]", combobox: "select", listbox: "select", checkbox: 'input[type="checkbox"]',
+      radio: 'input[type="radio"]', searchbox: 'input[type="search"]', heading: "h1,h2,h3,h4,h5,h6", img: "img",
+      textbox: '[contenteditable="true"],textarea,input:not([type]),input[type="text"],input[type="search"],input[type="email"],input[type="url"],input[type="tel"]',
+    };
+    // A box drawn by its label, with the real one hidden.
+    const shown = (e: HTMLElement) => visible(e) ? e : e instanceof HTMLInputElement && /^(checkbox|radio)$/.test(e.type) && !e.closest(skip) ? [...e.labels || []].find(visible) : undefined;
+    let e: HTMLElement;
+    if (!where) {
+      const has = document.activeElement;
+      if (has?.matches("iframe,frame")) return { error: "The focus is in an embedded page. Name the frame." };
+      e = has instanceof HTMLElement ? has : document.body;
+    } else {
+      let all: Element[];
+      if ("ref" in where) {
+        const known = state.refs.get(where.ref);
+        if (!known?.element.isConnected || signature(known.element) !== known.signature) return { error: "Control changed. Read the tab again." };
+        all = [known.element];
+      } else if ("css" in where) {
+        try { all = [...document.querySelectorAll(where.css)]; } catch { return { error: "Invalid CSS selector." }; }
+      } else {
+        const name = where.name.replace(/\s+/g, " ").toLowerCase();
+        all = [...document.querySelectorAll(`[role="${where.role}"]` + (kinds[where.role] ? "," + kinds[where.role] : ""))]
+          .filter((e) => (!e.hasAttribute("role") || e.getAttribute("role") === where.role) && label(e as HTMLElement).toLowerCase() === name);
+      }
+      const html = all.filter((e) => e instanceof HTMLElement);
+      const seen = html.filter(shown);
+      if (!html.length) return { wait: "no such control" };
+      if (!seen.length) return { wait: "the control is hidden" };
+      if (seen.length > 1) return { error: seen.length + " controls match. Use a ref from read or find." };
+      e = seen[0];
+    }
+    if (need === "there") return { done: true };
+    if (e.matches(":disabled,[aria-disabled=true]")) return { wait: "the control is disabled" };
+    if ((need === "text" || need === "option") && privateField(e)) return { error: "Password, card and key fields are for the person to fill in." };
+    if (need === "option") {
+      if (!(e instanceof HTMLSelectElement)) return { error: "Not a dropdown. Click to open the list, then click the option." };
+      const o = [...e.options].find((o) => o.value === option || o.label.trim() === option!.trim());
+      if (!o || o.disabled) return { error: "No such option. There are: " + [...e.options].slice(0, 30).map((o) => short(o.label)).join(", ").slice(0, 250) };
+      // Chrome draws an open list outside the page, where no input of ours goes.
+      e.value = o.value;
+      e.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      e.dispatchEvent(new Event("change", { bubbles: true }));
+      activity();
+      return { done: true };
+    }
+    if (need === "text" && !isText(e)) return { error: "Choose an editable text field." };
+    // Holds until the press has been, for this page's own clicks and keys as for the person's.
+    const guard = (events: string[], right: (event: Event) => boolean) => {
+      const controller = new AbortController();
+      // Our own Stop is never what gets pressed.
+      const pills = [...states.values()].map((s) => s.notice).filter((n) => !!n);
+      for (const n of pills) n.style.setProperty("pointer-events", "none", "important");
+      const g = { missed: false, end: () => {
+        clearTimeout(timer);
+        controller.abort();
+        for (const n of pills) n.style.removeProperty("pointer-events");
+        if (state.guard === g) delete state.guard;
+      } };
+      const timer = setTimeout(() => g.end(), 8000);
+      state.guard = g;
+      for (const type of events) window.addEventListener(type, (event) => {
+        if (!event.isTrusted) return;
+        if (!g.missed && location.href === url && right(event)) return;
+        g.missed = true;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, { capture: true, signal: controller.signal });
+    };
+    if (need === "key") {
+      if (where && document.activeElement !== e) {
+        e.focus();
+        if (document.activeElement !== e) return { error: "The control doesn't take the focus." };
+      }
+      const pressed = key.split("+").pop()!;
+      const editor = e instanceof HTMLTextAreaElement || e.isContentEditable || (e.matches('[role="textbox"]') && !(e instanceof HTMLInputElement));
+      const inField = editor || (field(e) && isText(e)) || (e instanceof HTMLInputElement && e.type === "password");
+      const chat = /message|comment|reply|chat|mensagem|mensaje|coment|respost|respuesta|nachricht|kommentar|antwort/i;
+      const sends = () => {
+        if (pressed === "Delete" || pressed === "Backspace") return !inField && e !== document.body;
+        if (pressed === "Space") return !inField && grave(e);
+        if (pressed !== "Enter") return false;
+        // In an editor Enter alone sends in a chat, and with Shift it's a new line.
+        if (editor) return key !== "Shift+Enter";
+        if (!inField) return grave(e);
+        const form = (e as HTMLInputElement).form;
+        if (!form) return chat.test(label(e) + " " + e.id);
+        const button = [...form.elements].find((b) => (b instanceof HTMLButtonElement || b instanceof HTMLInputElement) && /^(submit|image)$/.test(b.type)) as HTMLElement | undefined;
+        return chat.test(label(e)) || (button ? grave(button) : [...form.elements].some((f) => f instanceof HTMLInputElement && f.type === "password"));
+      };
+      const isGrave = sends();
+      if (!inField && (pressed === "Enter" || pressed === "Space") && badLink(link(e))) return { error: "Choose a button or web link." };
+      activity();
+      if (arm) guard(["keydown"], (event) => event.composedPath().includes(e) && (allowed || !sends()));
+      return { inField, target: { ref: "", kind: kind(e), label: label(e), ...(isGrave && { grave: true }) } };
+    }
+    const on = shown(e)!;
+    if (need === "view" || arm === undefined) on.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    if (need === "view") {
+      activity();
+      return { done: true };
+    }
+    const box = [...on.getClientRects()].find((r) => r.width > 1 && r.height > 1) || on.getBoundingClientRect();
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    const pills = [...states.values()].map((s) => s.notice).filter((n) => !!n);
+    for (const n of pills) n.style.setProperty("pointer-events", "none", "important");
+    let top = document.elementFromPoint(x, y);
+    for (const n of pills) n.style.removeProperty("pointer-events");
+    while (top && !on.contains(top) && (top.getRootNode() as ShadowRoot).host) top = (top.getRootNode() as ShadowRoot).host;
+    const covers = (t: Element | null) => !t || !(on.contains(t) || (e as HTMLInputElement).labels && [...(e as HTMLInputElement).labels!].some((l) => l.contains(t)));
+    if (covers(top)) return { wait: "something covers the control" };
+    // A row or a card can have a button of its own right where it's pressed.
+    const under = (t: Element | null) => {
+      const c = t?.closest(controls);
+      return c instanceof HTMLElement && on.contains(c) ? c : e;
+    };
+    const press = under(top);
+    if (press instanceof HTMLInputElement && press.type === "file") return { error: "Files are for the person to add." };
+    const a = link(press);
+    if (need === "click" && badLink(a)) return { error: "Choose a button or web link." };
+    const isGrave = need === "text" ? false : grave(press);
+    if (arm) {
+      const was = signature(press);
+      activity();
+      guard(["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"], (event) => {
+        // A press that began well can end on what the page changed in answer.
+        if (!/down$/.test(event.type)) return true;
+        return !covers(event.target as Element) && under(event.target as Element) === press && signature(press) === was && (allowed || need === "text" || !grave(press));
+      });
+    }
+    const destination = a && mask((a.origin + a.pathname).slice(0, 300)) + (a.search || a.hash ? "…" : "");
+    const pressed = e.getAttribute("aria-checked");
+    return {
+      x, y, target: { ...target(press), ...(destination && { link: destination }), ...(isGrave && { grave: true }) },
+      ...(e instanceof HTMLInputElement && /^(checkbox|radio)$/.test(e.type) ? { checked: e.checked } : pressed ? { checked: pressed === "true" } : {}),
+    };
+  }
   if (!command) return changed;
   if (command.action === "read") {
     const text = rendered(document.body, 500_000);
@@ -239,11 +455,9 @@ export async function onPage(input: PageOp): Promise<PageResult> {
     activity();
     return { done: true };
   }
-  const isText = (field(e) && !(e instanceof HTMLInputElement && /^(button|submit|radio|checkbox)$/.test(e.type)) && !e.readOnly) ||
-    (e.isContentEditable && e.matches('[contenteditable="true"]') && !e.querySelector('input,textarea,select'));
-  if (command.action === "fill" && !isText) return { error: "Choose an editable text field." };
+  if (command.action === "fill" && !isText(e)) return { error: "Choose an editable text field." };
   const a = link(e);
-  if (command.action === "click" && (!e.matches(controls) || (a && (!/^https?:$/.test(a.protocol) || a.username || a.password || a.hasAttribute("download"))))) return { error: "Choose a button or web link." };
+  if (command.action === "click" && (!e.matches(controls) || badLink(a))) return { error: "Choose a button or web link." };
   const value = field(e) ? e.value : e.isContentEditable ? e.textContent || "" : "";
   if (input.until) {
     // Recheck the live control both before and after the claim. A run can
@@ -270,7 +484,7 @@ export async function onPage(input: PageOp): Promise<PageResult> {
     // A query-bearing link doesn't go to the agent. Still show the person
     // the destination in the approval, without the query or fragment.
     const destination = a && command.action === "click" ? mask((a.origin + a.pathname).slice(0, 300)) + (a.search || a.hash ? "…" : "") : undefined;
-    return { target: { ...target(e), ...(destination && { link: destination }), replaces: !!value } };
+    return { target: { ...target(e), ...(destination && { link: destination }), replaces: !!value, ...(command.action === "click" && grave(e) && { grave: true }) } };
   }
   const first = state.approved;
   delete state.approved;

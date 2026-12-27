@@ -3255,7 +3255,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // ab_browser: only the caller's thread, never a post supplied in tool arguments.
   route("POST", "/api/procs/:proc/browser", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
-    if (post) await askOr(res, "POST", "/browser/action", { post, write: await readBody(req) }, 42000, "browser");
+    if (!post) return;
+    const r = await ask("POST", "/browser/action", { post, write: await readBody(req), asks: true }, 84000);
+    if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    if (r.ask) {
+      // Its person's yes, which the server takes from them (server/api/browser-yes.ts): in its words, as they are.
+      const op = commit({ t: "question.ask", post, kind: "approve", title: String(r.ask.title), detail: String(r.ask.detail), preview: String(r.ask.preview), options: options(r.ask.options), default: null, until: null, key: String(r.ask.key), web: null });
+      return ok(res, { asked: { question: op.qid, title: r.ask.title }, ...(r.text ? { text: r.text } : {}), ...(hosted() ? { from_server: "browser" } : {}) });
+    }
+    ok(res, hosted() ? { ...r, from_server: "browser" } : r);
   });
   // ab_thread_read: the conversation it's in, with guests (the server keeps who's a guest where), or a file handed
   // over in one (`file`), which may be on another machine.
