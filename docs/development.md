@@ -88,6 +88,7 @@ node test/mac-tabs-ui.ts # the tabs of agentbook for Mac's window, above the pag
 node test/modes-ui.ts # the app's mode: the row that picks it, a group's and an agent's page in each, threads beside other screens, and a phone's cards, in a real browser
 node test/workbench-ui.ts # the Workbench's tabs: a new thread's, a file's and a subthread's, what's read while each shows, and its panel's edge, in a real browser
 node test/task-links-ui.ts # a task's Links: a thread, a pull request, a worktree, a group and a page added, unlinked and put back, in a real browser
+node test/group-artifacts-ui.ts # a group's Artifacts box: a dashboard and a doc added, made, taken out and shared, in a real browser
 node test/made-ui.ts  # a group and a Sheet you just made open at once, before the stream tells of them, in a real browser
 node test/add-folder-ui.ts # Pick a folder on a new machine that shares nothing yet: Documents opened and a folder in it added with no command, and what it says while macOS asks about one, in a real browser
 node test/plain-folder.ts # a folder that isn't a git repo: agentbook runs no git there, which on a new Mac opens an offer to install Apple's developer tools
