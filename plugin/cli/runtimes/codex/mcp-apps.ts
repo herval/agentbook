@@ -4,7 +4,7 @@ import { APP_CALL_BYTES } from "../../../shared/mcp-apps.ts";
 import type { McpAppCall, McpAppLabel, McpAppResult, McpAppView } from "../../../shared/mcp-apps.ts";
 import { failed, ownTurns } from "./items.ts";
 import type { CodexItem, CodexMcpStatus, CodexThreadReply } from "./items.ts";
-import { AppError, MAX_RESULT, appResource, appVisible, isObject, object, size, toolResult, validUri, type Obj } from "../kit/mcp-apps.ts";
+import { AppError, MAX_RESULT, appResource, appVisible, isObject, object, size, toolResult, validUri, type Obj } from "../../../shared/mcp-app-resource.ts";
 
 type Call = <T>(method: string, params: unknown) => Promise<T>;
 const title = (v: unknown) => typeof v === "string" ? v.trim().slice(0, 90) : "";

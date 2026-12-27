@@ -1,5 +1,5 @@
 // The text a host can show on failure. Raw RPC errors can contain private tool data or credentials.
-import type { McpAppResult } from "../../../shared/mcp-apps.ts";
+import type { McpAppResult } from "./mcp-apps.ts";
 
 export class AppError extends Error {
   status: number;

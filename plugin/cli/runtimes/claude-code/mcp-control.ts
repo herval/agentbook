@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { isDeepStrictEqual } from "node:util";
 import { claudeBin, cleanEnv } from "../../drivers/claude.ts";
-import { AppError, object, type Obj } from "../kit/mcp-apps.ts";
+import { AppError, object, type Obj } from "../../../shared/mcp-app-resource.ts";
 
 type Approval = { tool: string; args: Obj; name: string; source: string };
 type Pending = { id: string; approval?: Approval; resolve: (o: Obj) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };

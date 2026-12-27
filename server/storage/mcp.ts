@@ -12,8 +12,10 @@
 
 import { transaction } from "../../plugin/shared/storage/sqlite.ts";
 import type { DatabaseSync } from "../../plugin/shared/storage/sqlite.ts";
+import type { McpTool } from "../../plugin/shared/mcp-client.ts";
 
 export type McpToolRow = {
+  ui?: McpTool["ui"];
   connector: string;
   name: string;
   title: string | null;
@@ -42,6 +44,8 @@ export class McpTables {
   static id = "mcp";
   static schema = [
     "create table mcp_lists (connector text primary key, at text not null, title text); create table mcp_tools (connector text not null, name text not null, title text, does text not null, takes text not null, reads integer not null, first integer not null, changed text, ord integer not null, gone integer not null, primary key (connector, name)); create table mcp_calls (id text primary key, owner text not null, connector text not null, at text not null, tool text not null, post text, agent text, ms integer not null, outcome text not null); create index mcp_calls_connector on mcp_calls (connector, at)",
+    // Refresh pre-Apps catalogs without losing the original read-only marks.
+    "alter table mcp_tools add column ui text; alter table mcp_calls add column app text; update mcp_lists set at = '1970-01-01T00:00:00.000Z'",
   ];
 
   #db: DatabaseSync;
@@ -55,20 +59,25 @@ export class McpTables {
   }
   // A server's tools, in its order, those it dropped too.
   tools(connector: string): McpToolRow[] {
-    return (this.#db.prepare("select * from mcp_tools where connector = ? order by gone, ord").all(connector) as McpToolRow[]).map((r) => ({ ...r }));
+    const rows = this.#db.prepare("select * from mcp_tools where connector = ? order by gone, ord").all(connector) as (Omit<McpToolRow, "ui"> & { ui: string | null })[];
+    return rows.map(({ ui, ...r }) => ui ? { ...r, ui: JSON.parse(ui) } : r);
   }
   // Its tools as they are now: all of its rows, for the ones there were.
   setTools(connector: string, at: string, title: string | null, rows: McpToolRow[]): void {
     transaction(this.#db, () => {
       this.#db.prepare("insert into mcp_lists (connector, at, title) values (?, ?, ?) on conflict (connector) do update set at = excluded.at, title = excluded.title").run(connector, at, title);
       this.#db.prepare("delete from mcp_tools where connector = ?").run(connector);
-      const add = this.#db.prepare("insert into mcp_tools (connector, name, title, does, takes, reads, first, changed, ord, gone) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-      for (const r of rows) add.run(connector, r.name, r.title, r.does, r.takes, r.reads, r.first, r.changed, r.ord, r.gone);
+      const add = this.#db.prepare("insert into mcp_tools (connector, name, title, does, takes, reads, first, changed, ord, gone, ui) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      for (const r of rows) add.run(connector, r.name, r.title, r.does, r.takes, r.reads, r.first, r.changed, r.ord, r.gone, r.ui ? JSON.stringify(r.ui) : null);
     });
   }
 
-  addCall(r: McpCallRow): void {
-    this.#db.prepare("insert into mcp_calls (id, owner, connector, at, tool, post, agent, ms, outcome) values (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(r.id, r.owner, r.connector, r.at, r.tool, r.post, r.agent, r.ms, r.outcome);
+  addCall(r: McpCallRow, app: string | null = null): void {
+    this.#db.prepare("insert into mcp_calls (id, owner, connector, at, tool, post, agent, ms, outcome, app) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(r.id, r.owner, r.connector, r.at, r.tool, r.post, r.agent, r.ms, r.outcome, app);
+  }
+  // The hub keeps only the original binding, never the arguments, result or HTML.
+  appCall(owner: string, post: string, id: string) {
+    return this.#db.prepare("select connector, tool, app from mcp_calls where id = ? and owner = ? and post = ? and outcome = 'ok' and app is not null").get(id, owner, post) as { connector: string; tool: string; app: string } | undefined;
   }
   // The yes a question got, used by the call it was for (`r`, by the id the question carries): false when one was made with
   // it before. A question that another of your hubs asked isn't here yet, and is from then on.

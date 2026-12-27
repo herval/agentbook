@@ -101,6 +101,8 @@ What it can't do: put a thread on Admin (only you do, as you start it or on its 
 
 ## Agents use your MCP servers: ab_mcp
 
+When a tool supplies an [MCP App](threads.md#open-an-mcp-app), the answer includes a card notice. Choose **Open** in the conversation to interact with the result. The agent receives the usual text and files. Private view metadata stays out of the agent response. The owner reviews follow-up requests in the host. App-only tools are unavailable through both `list` and `call`.
+
 `ab_mcp` uses the MCP servers the person connected on Connectors ([MCP servers](connectors.md#mcp-servers-gmail-notion-slack-and-any-other)), with the sign-in kept there, so an agent on any of their hubs has Gmail or Linear without signing in to it. Every agent gets the one tool, whatever it runs on, rather than each server's own: a dozen servers' tools would fill its context. A thread's brief names the servers it may use, except one its agent already has under the same name.
 
 - **`list`** says which servers the thread may use and their tools, a line each. With `search` (words), or `server` and `tool`, those tools with the arguments they take. One that's signed out says so instead.

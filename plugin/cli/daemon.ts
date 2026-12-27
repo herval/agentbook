@@ -125,6 +125,10 @@ import { answerPieces } from "../shared/mcp-answer.ts";
 import { LOCAL_MCPS, localMcp } from "../shared/mcp-local.ts";
 import type { LocalEnd } from "../shared/mcp-local.ts";
 import { createLocalMcps } from "./mcp-local.ts";
+import { ConnectorApps, connectorStep } from "../shared/storage/connector-apps.ts";
+import type { Step } from "./runtimes/kit/steps.ts";
+import { APP_CALL_BYTES } from "../shared/mcp-apps.ts";
+import { isObject, size } from "../shared/mcp-app-resource.ts";
 import { profileError } from "../shared/agent-profile.ts";
 import { isLevel } from "../shared/visibility.ts";
 import { cloneWhy } from "../shared/whynot.ts";
@@ -172,6 +176,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // Its log keeps every op its server hasn't acknowledged, however old (uplink.ts).
   const store = createStore({ acks: true, moveCorrupt: true, namesElsewhere: () => namesElsewhere });
   const { state } = store;
+  const connectorApps = store.storage.use(ConnectorApps);
+  setInterval(() => connectorApps.prune(), 3600e3).unref();
 
   // Private terminals (its person's setting, on their profile): only threads started in agentbook are on it. A
   // session started anywhere else gets no thread, so nothing of it goes up to the server: Claude Code or Codex in a
@@ -1275,6 +1281,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   store.onChange((op) => {
     // Its work changes nothing of what the machine says of itself.
     if (WORK_OPS.includes(op.t)) return;
+    if (op.t === "session.off" && op.off) connectorApps.forget(op.post);
     pageChanged();
     for (const o of state.outbox) if (queued(o)) wake(o.post);
     if (op.t === "session.hello") waking.delete(state.procs[op.proc]);
@@ -3052,8 +3059,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         return fail(res, 502, e.message);
       }
     }
+    let app = false;
+    const s = state.sessions[post];
+    if (reply.app && s && !s.off && !s.cloud) {
+      try {
+        app = connectorApps.keep(post, reply, args);
+        if (app) work.touch(post);
+      } catch {
+        // Saving a view must never turn a completed write into a retryable failure.
+        log("mcp: couldn't keep the connector view");
+      }
+    }
     try {
-      ok(res, mcpAnswerOut(post, reply, where));
+      ok(res, { ...mcpAnswerOut(post, reply, where), ...(app ? { app: true } : {}) });
     } catch (e) {
       fail(res, 502, `${r.server} answered, but the answer couldn't be saved here: ${e.message}`);
     }
@@ -3482,11 +3500,30 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     return { sent };
   };
+  async function threadSteps(s: Session) {
+    const d = await rtOf(s)?.read(s.id).catch(() => null);
+    const original = d?.steps || [];
+    const cards = connectorApps.labels(s.id);
+    if (!d && !cards.length) return null;
+    // Keep the runtime's own order and transcript intact. Only interleave the labels.
+    let steps: Step[] = original;
+    if (cards.length) {
+      steps = [];
+      let i = 0;
+      for (const { id, at, label } of cards) {
+        while (i < original.length && original[i].at <= at) steps.push(original[i++]);
+        const title = label.server + " · " + (label.toolTitle || label.tool);
+        steps.push({ id, at, done: at, turn: steps.at(-1)?.turn || 0, kind: "tool", tool: "ab_mcp", title, server: label.server, mcpApp: label });
+      }
+      steps = steps.concat(original.slice(i));
+    }
+    return { steps, plan: d?.plan ?? null, turn: d?.turn ?? 0, ...(d?.spent ? { spent: { hours: d.spent, ...(d.totals ? { totals: d.totals } : {}) } } : {}) };
+  }
   reads["read.steps"] = async ({ post }) => {
     const s = state.sessions[post];
     if (!s) return no(404, "No such thread");
     if (s.cloud) return { steps: [], plan: null, turn: 0, diff: s.cloud === "codex" ? await cloud.codexDiff(s.session_id) : null };
-    const d = await rtOf(s)?.read(s.id).catch(() => null);
+    const d = await threadSteps(s);
     return d ? { steps: d.steps, plan: d.plan, turn: d.turn } : { steps: [], plan: null, turn: 0 };
   };
   // One of its workers' steps, its latest (workers.ts): a Claude Code subagent's, from its own transcript, or its
@@ -4052,10 +4089,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const work = createWork({
     store,
     historyFrom,
-    stepsOf: async (s) => {
-      const d = await rtOf(s)?.read(s.id).catch(() => null);
-      return d ? { steps: d.steps || [], plan: d.plan ?? null, turn: d.turn ?? 0, ...(d.spent ? { spent: { hours: d.spent, ...(d.totals ? { totals: d.totals } : {}) } } : {}) } : null;
-    },
+    stepsOf: threadSteps,
     imagesOf: async (s, step) => {
       const rt = rtOf(s);
       return rt?.files?.images ? await rt.files.images(s, step) : [];
@@ -5986,6 +6020,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   commands["post.run"] = async (args, c) => codeRuns.start(args, c?.by || null);
   commands["post.mcp_app"] = async ({ post, step, call }) => {
     const s = state.sessions[post];
+    if (s && !s.cloud && !s.off && connectorStep(step)) {
+      const original = connectorApps.get(post, step);
+      if (!original) return no(404, "The original connector result is unavailable.");
+      if (call !== undefined && (!call || typeof call.name !== "string" || !call.name || !isObject(call.arguments) || size(call) > APP_CALL_BYTES || handedIn(JSON.stringify(call.arguments)).length))
+        return no(403, "Invalid app arguments or Vault data.");
+      // The owner reviewed the exact call in the host. Only this owner command reaches
+      // /mcp/app. An agent's /mcp/call cannot supply a step or claim approval.
+      const r = await ask("POST", "/mcp/app", { ...agentMe(post), id: original.id, ...(call ? { call } : {}) }, 88e3);
+      if (r.error) return no(r.status || 502, r.error);
+      if (call && r.result) return { result: r.result };
+      if (!call && r.view) return { view: { ...r.view, input: original.input, result: original.result } };
+      return no(502, "The connector returned an invalid app response.");
+    }
     const rt = s && !s.cloud && !s.off && rtOf(s);
     if (!rt?.mcpApp) return no(404, "No MCP app for this thread.");
     return rt.mcpApp(s, step, call);

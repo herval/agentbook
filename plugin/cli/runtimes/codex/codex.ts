@@ -61,7 +61,7 @@ import { codexRoutines } from "./automations.ts";
 import { codexHome, createModelReader } from "./models.ts";
 import { createCodexLogs } from "../../log-tokens.ts";
 import { createCommands } from "./commands.ts";
-import { AppError } from "../kit/mcp-apps.ts";
+import { AppError } from "../../../shared/mcp-app-resource.ts";
 import { codexApps, mcpToolApproval } from "./mcp-apps.ts";
 import { equip, modeSettings, offerTools, turnModeSettings } from "./tools.ts";
 import { cwdOf, errorOf, failed, heartbeatOf, iso, ownTurns, PLAN, serverIn, settingsOf, stepOf, unwrap } from "./items.ts";

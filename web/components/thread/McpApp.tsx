@@ -77,7 +77,7 @@ export function McpApp({ thread, step }: { thread: string; step: Step }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const label = step.mcpApp;
   const notion = view && notionPreview(view, label.server);
-  const name = notion ? (notion.dashboard ? "Dashboard" : "Page") : label.tool.replace(notionPageTool, "Pages").replace(/[_-]+/g, " ");
+  const name = notion ? (notion.dashboard ? "Dashboard" : "Page") : label.toolTitle || label.tool.replace(notionPageTool, "Pages").replace(/[_-]+/g, " ");
   const url = endpoint(thread);
 
   async function keep() {

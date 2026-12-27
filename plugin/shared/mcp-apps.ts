@@ -2,6 +2,7 @@
 export interface McpAppLabel {
   server: string;
   tool: string;
+  toolTitle?: string;
   title: string;
 }
 
