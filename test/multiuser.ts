@@ -16,6 +16,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { pull } from "./fake-gh-pulls.ts";
 import { startGitHub } from "./fake-github.ts";
 import { startLinear } from "./fake-linear.ts";
@@ -80,9 +81,14 @@ const leaks = (text: unknown, who: string) => [...new Set((String(text).match(CA
   check(!leaks(JSON.stringify(seen), "-").length && seen.title === "PUBLIC-title" && seen.updates[1].text === "PUBLIC-result" && seen.last_messages[0].text === "PUBLIC-message", "a post as others see it has its title, results and conversation, and none of its owner-only fields, a field added later included");
   check(seen.agent === null && seen.effective === "waiting" && seen.open_questions === 0 && !("cwd" in seen) && !("transcript" in seen), "nor its agent, that it needs its owner, its questions, or where it runs");
   check(seen.plan?.[0]?.text === "PUBLIC-plan" && seen.last_files[0].name === "PUBLIC-name.txt" && !seen.last_files[0].stored && seen.updates[0].text.includes("PUBLIC-file.js"), "whoever sees it sees its work: its plan, files and which files a turn changed, still not where files are kept");
-  const detail = detailFor({ ...post, messages: post.last_messages, files: [{ id: "f1", name: "a.txt", stored: "SECRETX-stored", remote: "SECRETX-remote" }], questions: [{ title: "SECRETX-question" }], live: { step: { text: "PUBLIC-step" }, web: [{ url: "https://open-tab.example" }] } }, false, "oscar");
+  // Its live line, whole as a machine sends it, and with a field added later on the line, its step and its plan.
+  const step = { id: "t1", kind: "tool", turn: 1, at: "2026-10-09T00:00:00Z", tool: "Bash", title: "PUBLIC-step", done: null, error: null, images: 1, files: [{ path: "PUBLIC-file.js", kind: "edit", add: 1, del: 0 }], path: "/PUBLIC-file.js" };
+  const line = { steps: 3, turn_steps: 2, turn_start: "2026-10-09T00:00:00Z" };
+  const item = { text: "PUBLIC-item", now: "PUBLIC-now", status: "in_progress" };
+  const live = { ...line, step: { ...step, added_later: "SECRETX-step" }, plan: [{ ...item, added_later: "SECRETX-item" }], web: [{ url: "https://open-tab.example" }], added_later: "SECRETX-line" };
+  const detail = detailFor({ ...post, messages: post.last_messages, files: [{ id: "f1", name: "a.txt", stored: "SECRETX-stored", remote: "SECRETX-remote" }], questions: [{ title: "SECRETX-question" }], live }, false, "oscar");
   check(!leaks(JSON.stringify(detail), "-").length && detail.messages[0].text === "PUBLIC-message", "a post's page as others see it: the same");
-  const sent: Json = { seq: 1, machine: "m", home: "/Users/SECRETX-home", clone_dir: "/SECRETX-clones", drivers: { codex: { error: "SECRETX-driver" } }, folders: [{ root: "/SECRETX-folder" }], questions: [{ title: "SECRETX-q" }], launches: [{ prompt: "SECRETX-launch" }], cloning: [{ dir: "/SECRETX-clone" }], live: { p1: { step: { text: "PUBLIC-step" }, web: [{ url: "https://open-tab.example" }] } }, extra_added_later: "SECRETX-later", agents: [{ id: "claude", name: "Claude", visibility: "public", routines: [{ name: "SECRETX-routine" }], models: ["SECRETX-model"], link: { state: "failed", error: "SECRETX-gateway wss://tower", since: "2026-10-09" }, folders: false, driver: "openclaw" }], sessions: [post, { ...post, id: "p2", visibility: "private", title: "SECRETX-private" }], pages: [] };
+  const sent: Json = { seq: 1, machine: "m", home: "/Users/SECRETX-home", clone_dir: "/SECRETX-clones", drivers: { codex: { error: "SECRETX-driver" } }, folders: [{ root: "/SECRETX-folder" }], questions: [{ title: "SECRETX-q" }], launches: [{ prompt: "SECRETX-launch" }], cloning: [{ dir: "/SECRETX-clone" }], live: { p1: live }, extra_added_later: "SECRETX-later", agents: [{ id: "claude", name: "Claude", visibility: "public", routines: [{ name: "SECRETX-routine" }], models: ["SECRETX-model"], link: { state: "failed", error: "SECRETX-gateway wss://tower", since: "2026-10-09" }, folders: false, driver: "openclaw" }], sessions: [post, { ...post, id: "p2", visibility: "private", title: "SECRETX-private" }], pages: [] };
   // As someone on one of its threads and on its agent sees it.
   const view = viewFor(sent, false, "oscar", "alice", (id) => (id === "p1" ? true : undefined), (id) => id === "claude");
   check(!leaks(JSON.stringify(view), "-").length && view.sessions.length === 1 && view.agents[0].link.state === "failed" && view.agents[0].owner === "oscar", "a machine's view as others see it: only what's listed, not its folders, drivers, questions, starts, routines or why its agents are offline");
@@ -91,7 +97,10 @@ const leaks = (text: unknown, who: string) => [...new Set((String(text).match(CA
   const paged: Json = { seq: 1, agents: [{ id: "claude" }], sessions: [{ ...post, page: "pg-open" }, { ...post, id: "p3", page: "SECRETX-page" }], pages: [{ id: "pg-open", title: "Open", contributors: [{ user: "alice" }], widgets: [] }, { id: "SECRETX-page", title: "SECRETX-title", contributors: [], widgets: [] }] };
   const onPages = viewFor(paged, false, "oscar", "alice", () => true);
   check(onPages.sessions[0].page === "pg-open" && onPages.sessions[1].page === null && !leaks(JSON.stringify(onPages), "-").length, "a thread says which page it was started from to others only when they may see that page");
-  check(!JSON.stringify([seen, detail, view, onPages]).includes("open-tab.example") && seen.last_messages[0].shape.verdict.line === "PUBLIC-line" && view.live.p1.step.text === "PUBLIC-step", "the web page its owner has open is in nothing others get, on a reply or its live line");
+  check(!JSON.stringify([seen, detail, view, onPages]).includes("open-tab.example") && seen.last_messages[0].shape.verdict.line === "PUBLIC-line", "the web page its owner has open is in nothing others get, on a reply or its live line");
+  check([detail.live, view.live.p1].every((l) => isDeepStrictEqual(l, { ...line, step, plan: [item] })), "a thread's live line as others see it has its step, plan and counts whole, and nothing added later to the line, the step or the plan");
+  const idle = detailFor({ ...post, messages: [], files: [], live: { steps: 3, step: null, plan: null } }, false, "oscar");
+  check(isDeepStrictEqual(idle.live, { steps: 3, step: null, plan: null }), "nor does one with no step or plan gain any");
 }
 
 // ---------- a machine's ops and ids are its own ----------

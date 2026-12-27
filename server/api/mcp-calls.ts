@@ -18,7 +18,7 @@ import { isSpokePage } from "../core/commands.ts";
 import { str } from "../core/http.ts";
 import { log, state } from "../core/state.ts";
 import { connectors, mcp } from "../core/services.ts";
-import { inWorkspace } from "./tasks.ts";
+import { workspacesIn } from "./tasks.ts";
 
 type Body = Record<string, unknown>;
 // How this page asks one of your hubs, as this machine (mesh.ts says): what askFor answers there.
@@ -32,7 +32,7 @@ export const machineKey = (D: Device): string => machineOfDevice(D) || D.id;
 const asker = (D: Device, o: User, me: Asker, b: Body): McpAsker => ({
   post: me.post,
   agent: me.agent,
-  workspaces: Object.values(state.workspaces).filter((w) => w.owner === o.id && inWorkspace(w, me)).map((w) => w.id),
+  workspaces: workspacesIn(o, me),
   machine: machineKey(D),
   hub: hubMachine(D),
   plan: !!b.post && D.store.state.sessions[String(b.post)]?.mode === "plan",

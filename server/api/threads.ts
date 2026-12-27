@@ -155,7 +155,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
     const effort = b.effort ? str(b.effort, 20).trim() : undefined;
     if (effort && !/^[a-z]+$/.test(effort)) return fail(res, 400, "Not an effort level.");
     const mode = modeFor(b, p.D.store.state.agents[p.s.agent]);
-    if (mode === false) return fail(res, 400, `${p.s.label} can't start a side thread in that mode.`);
+    if (mode === false) return fail(res, 400, `${threadNameOf(p)} can't start a side thread in that mode.`);
     const shared = mode === "full" ? noFullAccess({ post: p.id }) : null;
     if (shared) return fail(res, 403, shared);
     const note = [about, mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), { tasks: {}, groups: {}, notes: notesNamed(req.user, said), threads: threadsNamed(req, said), agents: agentsNamed(req, said, p.id, { ping: true }), presets: presetsNamed(req.user, said), people: peopleNamed(req.user, said) })].filter(Boolean).join("\n\n");

@@ -12,7 +12,7 @@ import { post } from "../../lib/api.ts";
 import { waits } from "../../lib/agents.ts";
 import { clock, hueVars } from "../../lib/format.ts";
 import { isImage, postPics } from "../../lib/markdown.ts";
-import { plainMentions } from "../../lib/mentions.tsx";
+import { agentNamesOf, plainMentions } from "../../lib/mentions.tsx";
 import { routineHref } from "../../lib/route.ts";
 import { MARKS_HEAD, codexLimit, codexSignedOut, dvQuote, marksQuote } from "../../lib/said.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
@@ -238,19 +238,17 @@ export function LinkCards({ s, text }: { s: Thread; text: string }) {
 // The rest of what you wrote, as Plain draws it.
 export function SaidText({ text, s }: { text: string; s: Thread }) {
   if (!text) return null;
-  if (!s.guests?.length) return <p className="plain">{plainParts(text, { from: s.id })}</p>;
-  const names = [...together(s), ...(s.guests || []).filter((g) => g.label).map((g) => ({ ...g, name: g.label })), ...(s.guests || []).map((g) => ({ ...g, name: agentOf(g.agent).name }))].sort((a, b) => b.name.length - a.name.length);
-  const reEsc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`(^|[\\s(])@(${names.map((x) => reEsc(x.name)).join("|")})(?![\\w-])`, "g");
+  const names = agentNamesOf(s);
+  if (!names) return <p className="plain">{plainParts(text, { from: s.id })}</p>;
   const out: ReactNode[] = [];
   let last = 0;
-  for (const m of text.matchAll(re)) {
+  for (const m of text.matchAll(names.re)) {
     const at = m.index + m[1].length;
-    const who = names.find((x) => x.name === m[2]);
+    const who = names.by.get(m[2]);
     if (at > last) out.push(...plainParts(text.slice(last, at), { from: s.id }));
     out.push(
       <span className="mchip" style={hueVars(who.agent)} key={`a${at}`}>
-        @{m[2]}
+        @{who.name}
       </span>,
     );
     last = at + m[2].length + 1;
@@ -581,7 +579,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
               // The thread's own box.
               const own = `form[data-comment="${CSS.escape(s.id)}"] .text-box`;
               requestAnimationFrame(() => post?.querySelector<HTMLElement>(`${own} [contenteditable], ${own} textarea`)?.focus());
-            }}>Reply to {agentOf(aid).name}</button>
+            }}>Reply to {threadName(g || s)}</button>
           )}
           {long && (
             <button type="button" data-more={m.id} aria-expanded={isOpen} onClick={() => toggleMsgOpen(m.id)}>

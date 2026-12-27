@@ -10,7 +10,7 @@
 // A click anywhere on a card opens its thread over the board (BoardThread.tsx), which the address has (&open=<thread>).
 import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
-import { agentName } from "../../lib/agents.ts";
+import { agentName, threadLabelled, threadName } from "../../lib/agents.ts";
 import { nowOf } from "../../lib/feed.ts";
 import { ago, hueVars, plural } from "../../lib/format.ts";
 import { go, openHref, openOn, pushHash, scopeHref, threadHref, useRoute } from "../../lib/route.ts";
@@ -167,7 +167,7 @@ function BoardCard({ t, lane }: { t: Thread; lane: Lane }) {
       </div>
       <a className="bcard-t" href={threadHref(t.id)}>
         {t.pinned && <Icon name="pin" />}
-        <Hl text={t.title || t.label || "Untitled thread"} />
+        <Hl text={t.title || threadLabelled(t) || "Untitled thread"} />
       </a>
       {body}
       <BoardPr t={t} />
@@ -210,7 +210,7 @@ function BoardAsk({ t }: { t: Thread }) {
     <div className="bcard-ask">
       {q.kind === "permission" ? (
         <p>
-          <b>{asker.label || agentName(asker.agent)}</b> wants to use {q.tool_name || "a tool"}
+          <b>{threadName(asker)}</b> wants to use {q.tool_name || "a tool"}
           {q.preview ? (
             <>
               : <code>{q.preview.slice(0, 80)}</code>
@@ -219,7 +219,7 @@ function BoardAsk({ t }: { t: Thread }) {
         </p>
       ) : asker !== t ? (
         <p>
-          <b>{asker.label || agentName(asker.agent)}</b> asks: {plainMentions(q.title)}
+          <b>{threadName(asker)}</b> asks: {plainMentions(q.title)}
         </p>
       ) : (
         <p>{plainMentions(q.title)}</p>

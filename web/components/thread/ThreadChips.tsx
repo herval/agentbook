@@ -2,7 +2,7 @@
 // switched in the panel it opens, or said with where to switch it. Under a thread's reply box (Switch.tsx) and in
 // Chrome's side panel (extension/composer.tsx).
 import type { ReactNode } from "react";
-import { drivenBy, machineOf, typedIn } from "../../lib/agents.ts";
+import { drivenBy, machineOf, threadName, typedIn } from "../../lib/agents.ts";
 import type { AgentSeen, Thread } from "../../lib/types.ts";
 import { effortsOf } from "../../../plugin/shared/api.ts";
 import { ADMIN } from "../../../plugin/shared/admin.ts";
@@ -119,7 +119,7 @@ export function threadRun({ r, models, who, fresh = null, setFresh, beside = fal
           if ((await switchTo(r, "model", fresh.model)).ok) setFresh?.(null);
         }}
       >
-        Switch {r.label} to {named(fresh.model)}
+        Switch {threadName(r)} to {named(fresh.model)}
       </button>
     ) : !fresh && (r.model_pick || r.effort_pick || held) ? (
       <>

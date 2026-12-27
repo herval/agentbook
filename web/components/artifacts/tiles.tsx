@@ -2,6 +2,7 @@
 // widgets, an app, a canvas or slides as a window with a picture of it, a doc as how it starts. Under it, its type and
 // title, what it is, what's going on with it, and when it last changed.
 import { useState, useSyncExternalStore } from "react";
+import { threadLabelled, threadName } from "../../lib/agents.ts";
 import { agentOf, threadRow, useApp } from "../../lib/store.ts";
 import { ago, hueVars, pageStyle, plural } from "../../lib/format.ts";
 import { artType } from "../../lib/artifacts.ts";
@@ -189,11 +190,11 @@ export function DocTile({ n }: { n: NoteRow }) {
         <span className="pg-tile-f">
           <TypeWord type="doc" />
           {asks.length ? (
-            <span className="st-pill st-pill--needs">{threadRow(asks[0])?.label || "An agent"} asks</span>
+            <span className="st-pill st-pill--needs">{threadLabelled(threadRow(asks[0])) || "An agent"} asks</span>
           ) : working.length ? (
             <span className="st-pill" style={hueVars(working[0].agent)}>
               <Avatar agent={working[0].agent} size="av--xs" />
-              {working[0].label}
+              {threadName(working[0])}
               <i className="pulse" />
             </span>
           ) : null}

@@ -8,7 +8,7 @@
 // subthread's tab when one asked it;
 // ?messages=all shows its whole conversation and scrolls to it; ?tab=<subthread> opens that one's tab.
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { agentName, postOwner } from "../../lib/agents.ts";
+import { agentName, postOwner, threadLabelled, threadName } from "../../lib/agents.ts";
 import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { hueVars } from "../../lib/format.ts";
 import { useReadInView } from "../../lib/read.ts";
@@ -75,7 +75,7 @@ function AskedBy({ s }: { s: ThreadX }) {
     return (
       <>
         <a href={threadOwnHref(from.id)} title={from.title || ""}>
-          {from.label || "The thread that started it"}
+          {threadLabelled(from) || "Another thread"}
         </a>{" "}
         asked
       </>
@@ -261,7 +261,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
           <span className="sep">/</span>
           <a href={agentHref(s.agent)}>Threads</a>
           <span className="sep">/</span>
-          <span>{s.label}</span>
+          <span>{threadName(s)}</span>
         </p>
         <article className="card post post--full" style={hueVars(s.agent)} ref={card}>
           {/* Each part in a box of its own (Keyed), as the stylesheet spaces them. */}
@@ -273,6 +273,9 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
             <h1 className="post-title post-title--big">
               <Hl text={s.title} />
             </h1>
+          </Keyed>
+          <Keyed k="prs">
+            <PrsSection s={t} />
           </Keyed>
           <Keyed k="subs" data-tabs-of={s.id} />
           {parent ? <ParentTabs s={t} parent={parent} on={tabs} className="stabs--page" /> : <SubTabs s={t} on={tabs} className="stabs--page" />}
@@ -305,9 +308,6 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
               </Keyed>
               {/* Its bar shows folded too: how far along, at a glance. */}
               <Keyed k="plan">{plan?.length ? <PlanSection s={t} plan={plan} /> : null}</Keyed>
-              <Keyed k="prs">
-                <PrsSection s={t} />
-              </Keyed>
               <Keyed k="images">
                 <ImagesSection s={s} all={shownSteps} />
               </Keyed>
@@ -362,7 +362,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
               ) : (
                 <>
                   <BgTasks s={t} />
-                  <ReplyBox s={t} wide name={parent || tabs.tabs.length ? s.label : undefined} />
+                  <ReplyBox s={t} wide name={parent || tabs.tabs.length ? threadName(s) : undefined} />
                 </>
               )}
             </div>

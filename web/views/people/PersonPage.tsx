@@ -2,7 +2,7 @@
 // shared agents.
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { agentName, postOwner, presence, sortAgents, workspaces } from "../../lib/agents.ts";
+import { agentName, postOwner, presence, sortAgents, threadName, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { useChrome } from "../../lib/chrome.ts";
 import { ago, agoText, pageStyle, plural } from "../../lib/format.ts";
@@ -480,7 +480,7 @@ export function PersonPage() {
     const f = filters.some(([k]) => k === filter) ? filter : "all";
     // (A row has its title, its name, its project and its branch, not its messages.)
     const terms = searchTerms(q, s);
-    const matched = threads.filter((x) => !q || terms.every((t) => found(haystack([x.title, x.label, x.repo, x.branch].filter(Boolean).join(" ")), t)));
+    const matched = threads.filter((x) => !q || terms.every((t) => found(haystack([x.title, threadName(x), x.repo, x.branch].filter(Boolean).join(" ")), t)));
     const shown = matched.filter((x) => inFilter(x, f)).sort((a, b) => (b.updated || "").localeCompare(a.updated || ""));
     const max = showAll ? Infinity : 40;
     const row = (x: Thread) => (
@@ -489,7 +489,7 @@ export function PersonPage() {
           <Avatar agent={x.agent} size="av--sm" on={x.effective === "working" ? "active" : false} />
           <span>
             <b>
-              <Hl text={x.title || x.label} />
+              <Hl text={x.title || threadName(x)} />
             </b>
             <small>
               {agentName(x.agent)}

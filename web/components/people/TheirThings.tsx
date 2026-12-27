@@ -27,7 +27,7 @@ import { unpictured } from "../../lib/their-text.ts";
 import { ChgSize, DiffView, PathParts } from "../thread/diff-view.tsx";
 import { ThingFace } from "../Avatar.tsx";
 import { CommentBox, TheirAgentAvatar, commentsAt } from "./TheirCard.tsx";
-import { threadName } from "../../lib/agents.ts";
+import { threadLabelled, threadName } from "../../lib/agents.ts";
 import { ROLE_WORDS, atLeast, roleOf, viewsOnly } from "../../../plugin/shared/roles.ts";
 import type { Role } from "../../../plugin/shared/roles.ts";
 import type { AgentOnRow } from "../../../plugin/shared/api.ts";
@@ -405,7 +405,7 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
     </section>
   );
 }
-const threadRowTitle = (rows: Record<string, { title?: string; label?: string }> | undefined, id: string) => rows?.[id]?.title || rows?.[id]?.label || null;
+const threadRowTitle = (rows: Record<string, { title?: string; label?: string; agent?: string | null }> | undefined, id: string) => rows?.[id]?.title || threadLabelled(rows?.[id]) || null;
 
 // A note of theirs you're on: its text, its comments, a box for yours when you may comment on it, and who's on it. Its
 // words are changed on their agentbook only, so an Editor here comments and suggests.

@@ -1,4 +1,4 @@
-// A section of a thread's page. Its heading folds it, and it starts folded, but for its pull requests, its images, its
+// A section of a thread's page. Its heading folds it, and it starts folded, but for its images, its
 // results, where its time went, its steps, files and tasks (cards in the side column) and what it keeps for you to do
 // (For you), and the Workbench's Changes tab, its changes and its assets one over the other; folded, the heading still
 // says how many are in it. `acts`, the heading's own buttons, only show open. Folding or unfolding one from its heading
@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { create } from "zustand";
 import { Icon } from "../Icon.tsx";
 
-const SEC_OPEN = new Set(["prs", "results", "steps", "images", "todos", "time", "people", "files", "tasks", "wb-changes", "wb-assets"]);
+const SEC_OPEN = new Set(["results", "steps", "images", "todos", "time", "people", "files", "tasks", "wb-changes", "wb-assets"]);
 const KEPT = "agentbook.threadSecs";
 function loadKept(): Record<string, boolean> {
   try {

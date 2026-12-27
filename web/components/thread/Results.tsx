@@ -2,7 +2,7 @@
 // pull requests, each with where it stands on GitHub, what agentbook said changed, what it attached (ab_attach), and
 // what its loops do next. On its page, its plan and its pull requests are under its title, and the rest a card in the
 // side column; on its card in the feed too.
-import { useContext, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { nudgedLine, stuckLine, threadName } from "../../lib/agents.ts";
@@ -35,7 +35,7 @@ import { LinkCards, peekOf } from "./Bubble.tsx";
 import { ChangeLine } from "./Changes.tsx";
 import { SubFrom } from "./SubFrom.tsx";
 import { useSubs } from "./Subs.tsx";
-import { setThreadUi, ThemedThread, useThreadUi } from "./page-ui.ts";
+import { setThreadUi, useThreadUi } from "./page-ui.ts";
 import { Sec, unfoldSec, useSecOpen } from "./Sec.tsx";
 import { PR_ASK } from "../worktrees/wips.ts";
 
@@ -111,7 +111,7 @@ interface PrRow {
 }
 // Where it stands, one row each: its state when it's over, its checks, its review or conflicts, its size. `bad`
 // rows hold it up; the feed shows the first of those, or the first row.
-function prRows(g: PrCard, sameSize = false): PrRow[] {
+function prRows(g: PrCard): PrRow[] {
   const rows: PrRow[] = [];
   const row = (cls: string, ico: IconName, body: ReactNode) =>
     rows.push({
@@ -193,7 +193,7 @@ function prRows(g: PrCard, sameSize = false): PrRow[] {
     else if (g.state === "draft") row("", "eye", "No review requested");
   } else if (g.review === "approved" && g.reviewer) row("good", "check", `Approved by @${g.reviewer}`);
   const n = (v: number) => Number(v || 0).toLocaleString("en-US");
-  if (g.files && !sameSize)
+  if (g.files)
     row(
       "",
       "diff",
@@ -242,15 +242,9 @@ function PrState({ g }: { g: PrCard }) {
   return <span className={`chip ${cls}`}>{label}</span>;
 }
 
-// On a themed thread a single PR shares the section's heading and state chip.
-interface SinglePr {
-  g: PrCard;
-  sameSize: boolean;
-  linking: boolean;
-}
-function PrCardOf({ s, p, feed, single }: { s: Thread; p: PostPr; feed: boolean; single?: SinglePr }) {
+function PrCardOf({ s, p, feed }: { s: Thread; p: PostPr; feed: boolean }) {
   const x = usePrWip(p.url);
-  const g = single?.g ?? ghOf(p.gh);
+  const g = ghOf(p.gh);
   // Where it stands comes from GitHub, read as you with your GitHub connector, on this page or another of yours
   // (server/api/marks.ts). Not read anywhere yet, and none here: say how to see it.
   const github = useApp((st) => !!st.data?.github);
@@ -315,7 +309,7 @@ function PrCardOf({ s, p, feed, single }: { s: Thread; p: PostPr; feed: boolean;
       </a>
     );
   }
-  const rows = prRows(g, single?.sameSize);
+  const rows = prRows(g);
   const shown = feed ? [rows.find((r) => r.cls === "bad") || rows[0]].filter(Boolean) : rows;
   const need = prNeeds(s, p, g);
   const fix = need ? (
@@ -330,48 +324,21 @@ function PrCardOf({ s, p, feed, single }: { s: Thread; p: PostPr; feed: boolean;
       <Icon name="x" />
     </button>
   );
-  const branches = single && (
-    <>
-      <Icon name="branch" />
-      <span>
-        <code>{p.repo && p.repo !== s.repo ? `${p.repo} · ` : ""}{g.head} → {g.base}</code>
-        {theirs}
-      </span>
-    </>
-  );
   return (
     <div className={`prl prl--${g.state}${feed ? " prl--sm" : ""}`}>
       <div className="prl-in">
-        {!single && (
-          <div className="prl-top">
-            <span className="how">
-              {p.repo}, {num(g.number)}
-              {how ? ` · ${how}` : ""}
-              {theirs}
-            </span>
-            <PrState g={g} />
-            {unlink}
-          </div>
-        )}
+        <div className="prl-top">
+          <span className="how">
+            {p.repo}, {num(g.number)}
+            {how ? ` · ${how}` : ""}
+            {theirs}
+          </span>
+          <PrState g={g} />
+          {unlink}
+        </div>
         <a className="prl-t" href={href} {...out}>
           <Hl text={g.title} />
         </a>
-        {single && (
-          <div className="prl-branch" data-own-branch={g.head === s.branch || undefined}>
-            {gh ? (
-              <a className="pr-gh" href={gh} target="_blank" rel="noopener" title="Open on GitHub">
-                {branches}
-                <Icon name="external" />
-              </a>
-            ) : branches}
-            {!single.linking && s.mine !== false && (
-              <button className="prl-x" type="button" title="Link pull request" aria-label="Link pull request" onClick={() => openPrLink(s.id)}>
-                <Icon name="plus" />
-              </button>
-            )}
-            {unlink}
-          </div>
-        )}
         {shown.length > 0 && <ul className="prl-rows">{shown.map((r) => r.node)}</ul>}
         {fix && <div className="prl-acts">{fix}</div>}
       </div>
@@ -392,13 +359,14 @@ export function PrCards({ thread: s, feed = false, except = "" }: { thread: Thre
 }
 
 // A thread's pull requests and its subthreads' (a side thread, one it started, a guest), each once, as rows under its
-// own (the Workbench's About, the thread a board's card opens), and how many there are.
-export function useThreadPrs(s: Thread): { n: number; rows: ReactNode } {
+// own (a thread's page, the Workbench's About, the thread a board's card opens), and how many there are. `unlink`: its own
+// can be unlinked there.
+export function useThreadPrs(s: Thread, unlink = false): { n: number; rows: ReactNode } {
   const subs = subPrsOf(s, useSubs(s));
   const n = new Set([s, ...subs.map((o) => o.thread)].flatMap((t) => prsOf(t).map((p) => p.url.toLowerCase()))).size;
   const rows = n ? (
     <ul className="subs-rail">
-      <PrLines thread={s} />
+      <PrLines thread={s} unlink={unlink && s.mine !== false} />
       {subs.map(({ x, thread, skip }) => (
         <PrLines key={x.id} thread={thread} skip={skip} via={x.name} />
       ))}
@@ -409,13 +377,13 @@ export function useThreadPrs(s: Thread): { n: number; rows: ReactNode } {
 // Its pull requests as rows, the way a side column lists its subthreads: where it stands a dot, its title, its repo and
 // number and where it stands on one line under it, and the one thing it needs of its agent a small button. Those in
 // `skip` (lowercased) are listed already. `via`: a subthread's, saying which.
-function PrLines({ thread: s, skip, via }: { thread: Thread; skip?: Set<string>; via?: string }) {
+function PrLines({ thread: s, skip, via, unlink }: { thread: Thread; skip?: Set<string>; via?: string; unlink?: boolean }) {
   return (
     <>
       {prsOf(s)
         .filter((p) => !skip?.has(p.url.toLowerCase()))
         .map((p) => (
-          <PrRowOf key={p.url} s={s} p={p} via={via} />
+          <PrRowOf key={p.url} s={s} p={p} via={via} unlink={unlink} />
         ))}
     </>
   );
@@ -435,7 +403,7 @@ function prSays(g: PrCard): string {
   else if (g.threads) out.push(`${plural(g.threads, "thread")} unresolved`);
   return out.join(" · ");
 }
-function PrRowOf({ s, p, via }: { s: Thread; p: PostPr; via?: string }) {
+function PrRowOf({ s, p, via, unlink }: { s: Thread; p: PostPr; via?: string; unlink?: boolean }) {
   const x = usePrWip(p.url);
   const g = ghOf(p.gh);
   const href = x ? wipHref(x) : webUrl(p.url) || "#";
@@ -480,6 +448,11 @@ function PrRowOf({ s, p, via }: { s: Thread; p: PostPr; via?: string }) {
           {ready ? "Ready" : (PR_CHIP[state] || PR_CHIP.open)[0]}
           {over ? ` · ${ago(over)}` : ""}
         </span>
+        {unlink && (
+          <button className="prl-x" type="button" title="Unlink pull request" aria-label="Unlink pull request" onClick={(e) => prUnlink(e, s, p.url)}>
+            <Icon name="x" />
+          </button>
+        )}
       </div>
       {need && (
         <div className="prr-acts">
@@ -661,38 +634,31 @@ export function Attachment({ a, s }: { a: AttachmentRec; s: Thread }) {
   return null;
 }
 
-// Its pull requests, a section of its page's main column: each one's card, then the form to link one and the lines
-// agentbook wrote as they changed. Folded, only its heading, with how many.
+// Its pull requests and its subthreads', over its page's tabs as the thread a board's card opens has them (BoardThread.tsx):
+// a row each, whichever tab is open, then the form to link one. Folded, only its heading, with how many.
 export function PrsSection({ s }: { s: Thread }) {
   const linking = usePrLinkOpen(s.id);
-  const themed = useContext(ThemedThread);
-  const totals = useApp((st) => st.open?.id === s.id && st.open.chg?.scope === "all" ? st.open.chg.totals : null);
-  const prs = prsOf(s);
-  if (!prs.length && !linking) return null;
-  // Older cards without branches keep the full GitHub link. Omit only totals repeated in Changes.
-  const g = themed && prs.length === 1 ? ghOf(prs[0].gh) : null;
-  const single = g?.head && g.base && g.number ? g : null;
-  const sameSize = !!(single && totals && single.head === s.branch && single.files === totals.files && single.add === totals.add && single.del === totals.del);
-  // Not those about one that's been unlinked since.
-  const linked = new Set(prs.map((p) => p.url.toLowerCase()));
-  const lines = (s.updates || []).filter((u) => aboutPr(u) && linked.has(u.pr.url.toLowerCase()));
+  const prs = useThreadPrs(s, true);
+  if (!prs.n && !linking) return null;
   return (
-    <Sec
-      k="prs"
-      label={single ? `Pull request #${single.number}` : "Pull requests"}
-      count={!single && <span className="muted">{prs.length || ""}</span>}
-      acts={single && <PrState g={single} />}
-    >
-      {single ? <PrCardOf s={s} p={prs[0]} feed={false} single={{ g: single, sameSize, linking }} /> : <PrCards thread={s} />}
-      {(!single || linking) && <PrLinkForm s={s} />}
-      {lines.length > 0 && (
-        <ul className="updates">
-          {lines.map((u, i) => (
-            <PrLine key={i} u={u} />
-          ))}
-        </ul>
-      )}
+    <Sec k="prs" label="Pull requests" count={<span className="muted">{prs.n || ""}</span>}>
+      {prs.rows}
+      <PrLinkForm s={s} />
     </Sec>
+  );
+}
+
+// The same, over its conversation where that scrolls on its own: the thread a board's card opens, and on a phone the
+// Chat's (the Workbench lists them in its sidebar). Folded to how many until you open them, which is kept apart from the fold on its page.
+export function PrsStrip({ t }: { t: Thread }) {
+  const prs = useThreadPrs(t);
+  if (!prs.n) return null;
+  return (
+    <div className="prs-strip" data-board-prs>
+      <Sec k="board-prs" label="Pull requests" count={<span className="muted">{prs.n}</span>}>
+        {prs.rows}
+      </Sec>
+    </div>
   );
 }
 

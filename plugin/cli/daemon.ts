@@ -117,7 +117,7 @@ import { cleanUp, discard, listWip, wipDetail, wipDiff } from "./wip.ts";
 import { syncMain } from "./main-branch.ts";
 import { conversationOf, createStore, fileOf, foldedInto, helloLaunch, keepsNothing, PASSING_ERRORS, publicState, queued, CLI_HOME, HOME } from "../shared/store.ts";
 import { githubRepo, prOfUrl, prUrl } from "../shared/prs.ts";
-import { machineName, namesThread, uuidv7 } from "../shared/ids.ts";
+import { machineName, namesThread, uuidv7, wholeName } from "../shared/ids.ts";
 import { presetNameFrom } from "../shared/presets.ts";
 import { going as workerGoing, goingOf as workersGoing, shown as shownWorkers } from "./workers.ts";
 import { imageSize, imageType, localPicture, names, picture, postWords, readPicture, PICTURE_MAX, pictureOf } from "../shared/pictures.ts";
@@ -368,6 +368,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const { waking, sleeping, resumes, syncRuntime, asleep, listSoon, failedSince, starting, processGone, turnLost } = claudeCode;
   const { LOGIN, cut, resumable, pickable, cutOff, dropCut, signinFor, apiAnswers, carryOn, pickUpAll } = claudeCode;
   const { STEERS, syncSteer } = claudeCode;
+  // A thread by its whole name, "Claude kite", in what a person is told.
+  const calledIn = (s: Pick<Session, "label" | "agent"> | undefined): string => (s ? wholeName(s.label, state.agents[s.agent]?.name) : "");
   const gitCache = new Map();
   // A folder's repository, its branch and its checkout, read once per folder.
   const gitInfoOf = (cwd: string) => {
@@ -1157,7 +1159,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const top = placeOf(s.cwd)?.top;
       return !!top && real(top) === at;
     });
-    return there.map((s) => `${s.label} (${s.id})`).sort().join(", ") || null;
+    return there.map((s) => `${calledIn(s)} (${s.id})`).sort().join(", ") || null;
   };
   let syncingMains = false;
   async function syncMains() {
@@ -1504,7 +1506,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   function keyWaitsFor() {
     if (!keyWaits()) return [];
     for (const set of [before, keyless]) for (const p of set) if (!state.procs[p]) set.delete(p);
-    return [...new Set([...before, ...keyless])].map((p) => state.sessions[state.procs[p]]?.label || p);
+    return [...new Set([...before, ...keyless])].map((p) => calledIn(state.sessions[state.procs[p]]) || p);
   }
   // Once, as it first knows its server: a machine whose server was on loopback (or took a hub's page for one) asked no
   // caller for the key. From now on it asks every caller, whatever its server, and waits for its Claude Code threads
@@ -1689,15 +1691,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (copy.id === s.id) return fail(res, 400, "That's one thread.");
     if (!claudeThread(s) || !claudeThread(copy)) return fail(res, 400, "Only Claude Code's threads on this machine fold.");
     const first = firstMessage(s.transcript);
-    if (!first || !copy.transcript || !readText(copy.transcript)?.includes(`"uuid":"${first}"`)) return fail(res, 400, `${copy.label} isn't a copy of ${s.label}: its conversation doesn't have ${s.label}'s in it.`);
-    if (s.busy || copy.busy) return fail(res, 409, `${s.busy ? s.label : copy.label} is in the middle of a turn. Fold them once it's done.`);
+    if (!first || !copy.transcript || !readText(copy.transcript)?.includes(`"uuid":"${first}"`)) return fail(res, 400, `${calledIn(copy)} isn't a copy of ${calledIn(s)}: the two conversations start differently.`);
+    if (s.busy || copy.busy) return fail(res, 409, `${calledIn(s.busy ? s : copy)} is in the middle of a turn. Fold the two once the turn ends.`);
     const last = (x) => x.turn_ended || x.turn_started || x.started || "";
     const follow = last(copy) > last(s);
     const left = follow ? s : copy;
-    if (!left.asleep && left.state !== "done" && claude.running(claude.info(left.session_id))) return fail(res, 409, `${left.label} is still running, and the thread would go on in ${follow ? copy.label : s.label}. Stop it first.`);
+    if (!left.asleep && left.state !== "done" && claude.running(claude.info(left.session_id))) return fail(res, 409, `${calledIn(left)} is still running, and the thread would go on in ${calledIn(follow ? copy : s)}. Stop ${calledIn(left)} first.`);
     commit({ t: "session.fold", post: s.id, copy: copy.id, follow });
     log(`folded ${copy.id} into ${s.label} (${s.id})${follow ? ", which goes on in it" : ""}`);
-    ok(res, { post: s.id, label: s.label, copy: copy.id, follow });
+    ok(res, { post: s.id, label: calledIn(s), copy: copy.id, follow });
   });
   route("GET", "/api/show", async (req, res, { query }) => {
     const r = await ask("POST", "/show", { post: postKeyOf(query.get("proc") || "") || null });
@@ -1785,7 +1787,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // That path as an agent is told it: under ~ when it's there.
   const vaultCliShown = () => (vaultCli ? vaultCli.replace(os.homedir(), "~") : null);
   const VAULT_HOLD_MS = 5 * 60e3;
-  // `agentbook-cli vault run` and `vault mask`: { values: { NAME: value }, missing: [names] } for the thread the
+  // The thread a command runs in, by its `proc`; null outside any.
+  const vaultPost = (proc: unknown): string | null => {
+    const key = proc ? postKeyOf(String(proc)) : null;
+    return key && state.sessions[key] ? key : null;
+  };
+  // `agentbook-cli vault run` and `vault mask`: { values: { NAME: value }, missing: [names], elsewhere: [the
+  // missing ones that are for other workspaces' threads] } for the thread the
   // caller runs in (`proc`, as the hooks name it), or for none (a command outside any thread), which the server's log
   // says. Only with this machine's key: on a shared machine another person's process can reach this port.
   route("POST", "/api/local/vault", async (req, res) => {
@@ -1802,8 +1810,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const names: string[] = [...new Set<string>((Array.isArray(b.names) ? b.names : []).map((n) => String(n)))].slice(0, 50);
     const bad = names.map(nameError).find(Boolean);
     if (!names.length || bad) return fail(res, 400, bad || "Say which keys, by name.");
-    const key = b.proc ? postKeyOf(String(b.proc)) : null;
-    const post = key && state.sessions[key] ? key : null;
+    const post = vaultPost(b.proc);
     const at = Date.now();
     const values: Record<string, string> = {};
     const want: string[] = [];
@@ -1813,6 +1820,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       else want.push(n);
     }
     let missing: string[] = [];
+    let elsewhere: string[] = [];
     if (want.length) {
       const r = await ask("POST", "/vault/get", { ...(post ? agentMe(post) : {}), names: want, command: b.command ? str(b.command, 300) : null, how: b.how === "mask" ? "mask" : "run" });
       if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
@@ -1824,9 +1832,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         values[n] = v;
       }
       missing = (Array.isArray(r.missing) ? r.missing : []).map(String).filter((n) => names.includes(n));
+      elsewhere = (Array.isArray(r.elsewhere) ? r.elsewhere : []).map(String).filter((n) => missing.includes(n));
     }
-    log(`vault: ${Object.keys(values).join(", ") || "no key"} for ${post ? state.sessions[post].label || post : "a command outside a thread"}${missing.length ? `; none named ${missing.join(", ")}` : ""}`);
-    ok(res, { values, missing });
+    log(`vault: ${Object.keys(values).join(", ") || "no key"} for ${post ? state.sessions[post].label || post : "a command outside a thread"}${missing.length ? `; not given ${missing.join(", ")}` : ""}`);
+    ok(res, { values, missing, elsewhere });
   });
   // A Bash command of Claude Code's that uses keys as variables, rewritten by the hook (hooks/hook.ts, in Full access):
   // its `vault env` gets them with this id, once, within a minute. -> { once }
@@ -1865,7 +1874,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   let vaultNamesFor: string | null = null; // the stamp VAULT_NAMES was written for
   async function writeVaultNames(stamp: string) {
     vaultNamesFor = stamp;
-    const r = stamp ? await ask("POST", "/vault/list", {}) : { keys: [] };
+    const r = stamp ? await ask("POST", "/vault/list", { all: true }) : { keys: [] };
     if (r.error || vaultNamesFor !== stamp) return;
     const names = (Array.isArray(r.keys) ? r.keys : []).map((k) => String(k?.name || "")).filter((n) => !nameError(n));
     try {
@@ -1881,11 +1890,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (!fs.existsSync(VAULT_HANDED)) fs.writeFileSync(VAULT_HANDED, "");
     } catch {}
   }
-  // The names (and notes) of the keys this machine's agents may use: never a value.
+  // The names (and notes) of the keys the thread the caller runs in may use, or a command outside any: never a value.
   route("POST", "/api/local/vault/list", async (req, res) => {
     if (!localKeyOk(req)) return fail(res, 403, "That takes this machine's key (cli/local.key).");
     if (!started) return fail(res, 409, NOT_LOGGED_IN, { code: "login" });
-    const r = await ask("POST", "/vault/list", {});
+    const post = vaultPost((await readBody(req)).proc);
+    const r = await ask("POST", "/vault/list", post ? agentMe(post) : {});
     r.error ? fail(res, r.status && r.status < 500 ? r.status : 502, r.error) : ok(res, { keys: Array.isArray(r.keys) ? r.keys : [], why: r.why || null });
   });
 
@@ -2454,9 +2464,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const name = typeof b.name === "string" ? b.name.trim() : "";
       const bad = nameError(name);
       if (bad) return fail(res, 400, bad);
-      const v = await ask("POST", "/vault/list", {});
+      const v = await ask("POST", "/vault/list", agentMe(post));
       if (v.error || v.why) return fail(res, 409, `There's no Vault to ask for a key into from here: ${v.why || v.error}`);
       if ((v.keys || []).some((k) => k?.name === name)) return ok(res, { exists: name, cli: vaultCliShown() });
+      // One they have for other workspaces: a value pasted here would write over that one, and still not be this thread's.
+      if ((v.elsewhere || []).includes(name)) return ok(res, { elsewhere: name });
       const op = commit({ t: "question.ask", post, kind: "secret", title: str(b.title, 300), detail: str(b.detail, 1000), preview: "", options: [], default: null, until: null, key: secretKey(name), ...(page.web !== undefined ? { web: page.web } : {}), ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}) });
       return ok(res, { id: op.qid, name, cli: vaultCliShown() });
     }
@@ -2701,7 +2713,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   route("GET", "/api/procs/:proc/vault", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
-    const r = await ask("POST", "/vault/list", {});
+    const r = await ask("POST", "/vault/list", agentMe(post));
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
     ok(res, { keys: Array.isArray(r.keys) ? r.keys : [], why: r.why || null, cli: vaultCliShown(), ...(hosted() ? { from_server: "vault" } : {}) });
   });
@@ -4566,7 +4578,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // switch of its mode does; one whose mode only its own app sets stays on that. `where`: inside a group, a task, a page
   // or a doc, what its server holds it to, in words.
   async function goAdmin(s: Session, where: string | null): Promise<{ mode: Mode | null; now?: boolean; admin?: boolean } | { error: string; status: number }> {
-    if (s.cloud) return no(409, `${s.label || "This thread"} runs in the cloud, so Admin has no threads to reach there.`);
+    if (s.cloud) return no(409, `${calledIn(s) || "This thread"} runs in the cloud, so Admin has no threads to reach there.`);
     const rt = rtOf(s);
     if (!rt || !takesAdmin(rt.info.id)) return no(409, `${rt?.info.name || "This agent"} has none of agentbook's tools, so none of those threads can be on Admin.`);
     let r: Awaited<ReturnType<typeof switchMode>> = { mode: null };
@@ -5167,7 +5179,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const bad = wipAsked(root, branch);
     if (bad) return bad;
     const busy = Object.values(state.sessions).find((s) => s.root === root && s.branch === branch && !s.asleep && (s.state === "working" || s.state === "waiting"));
-    if (busy) return no(409, `${busy.label} is working on ${branch}.`);
+    if (busy) return no(409, `${calledIn(busy)} is working on ${branch}.`);
     try {
       const done = await cleanUp(root, branch);
       log(`wip: cleaned up ${branch} in ${root}${done.removed ? `, removing ${done.removed}` : ""}`);
@@ -5184,7 +5196,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const bad = wipAsked(root, branch);
     if (bad) return bad;
     const busy = Object.values(state.sessions).find((s) => s.root === root && s.branch === branch && !s.asleep && (s.state === "working" || s.state === "waiting"));
-    if (busy) return no(409, `${busy.label} is working on ${branch}.`);
+    if (busy) return no(409, `${calledIn(busy)} is working on ${branch}.`);
     try {
       const done = await discard(root, branch, sha);
       log(`wip: discarded ${branch} (at ${done.sha}) in ${root}${done.removed ? `, removing ${done.removed}` : ""}`);
@@ -5726,9 +5738,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       onBranch = branch;
     } else if (worktree || branch || base || b.fresh) {
       const inFolder = (s) => s.cwd && (s.cwd === root || s.cwd.startsWith(root + path.sep)) && !s.cwd.startsWith(path.join(root, ".claude", "worktrees") + path.sep);
-      const busy = Object.values(state.sessions).find((s) => s.state !== "done" && !s.cloud && inFolder(s))?.label;
+      const busy = Object.values(state.sessions).find((s) => s.state !== "done" && !s.cloud && inFolder(s));
       try {
-        ({ cwd, branch: onBranch, make } = await prepare({ root, worktree, branch, fresh: !!b.fresh, base, prompt, busy }));
+        ({ cwd, branch: onBranch, make } = await prepare({ root, worktree, branch, fresh: !!b.fresh, base, prompt, busy: busy && calledIn(busy) }));
       } catch (e) {
         return no(409, e.message);
       } finally {
@@ -5793,7 +5805,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       }
     };
     const by = gone?.taken && Object.values(state.sessions).filter((x) => x.id !== post && x.cwd && real(x.cwd) === real(gone.taken)).sort((a, b) => String(b.updated).localeCompare(String(a.updated)))[0];
-    return { gone: by ? { ...gone, taken_by: by.id, taken_label: by.label || null } : gone };
+    return { gone: by ? { ...gone, taken_by: by.id, taken_label: calledIn(by) || null } : gone };
   };
   commands["folder.restore"] = async ({ post, way }) => {
     const s = state.sessions[post];

@@ -208,7 +208,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
             <WaitTray s={s} list={s.waiting} compact />
             <QueueTray s={s} queue={s.queue} compact />
             <BgTasks s={s} />
-            <ReplyBox s={s} name={tabs.tabs.length ? s.label : undefined} />
+            <ReplyBox s={s} name={tabs.tabs.length ? threadName(s) : undefined} />
           </div>
         </>
       )}

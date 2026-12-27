@@ -2,7 +2,7 @@
 // and its chips (the machine it runs on, its project and branch, the page, group, tasks and note it's on, the thread
 // that started it, when, its status, where it runs, its loops, its guests, its routine), and who can see it in its
 // corner.
-import { agentWhere, inCloud, machineInfo, machineOf, many, postOwner, repoName, threadName, tildeOn, verb, workspaceIds, workspaces, wsWhere } from "../../lib/agents.ts";
+import { agentWhere, atNames, inCloud, machineInfo, machineOf, many, postOwner, repoName, threadLabelled, threadName, tildeOn, verb, workspaceIds, workspaces, wsWhere } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ROLE_WORDS, threadRoleOf } from "../../../plugin/shared/roles.ts";
 import { PHONE, useMedia } from "../../lib/chrome.ts";
@@ -39,12 +39,12 @@ import { Hl, myRoutineHref, seen, useStartedFrom, useThreadGroup, useThreadNote,
 
 // A thread's guests still in it.
 export const guestsOn = (s: Thread | null | undefined) => (s?.guests || []).filter((g) => !seen(g).removed);
-// Who's in a thread's conversation: its own agent first, then its guests, each by its agent's name, or by its thread's
-// when two of them are the same agent.
+// Who's in a thread's conversation: its own agent first, then its guests, each by its thread's whole name (threadName),
+// with what else an @ there can call it (`aka`).
 export function together(s: Thread) {
   // A thread of yours has no agent of its own: only its guests.
   const all = [...(s.talk ? [] : [{ id: s.id, agent: s.agent, label: s.label, host: true, effective: s.effective }]), ...guestsOn(s).filter((g) => g.label)];
-  return all.map((x) => ({ ...x, name: all.filter((y) => y.agent === x.agent).length > 1 ? x.label : agentOf(x.agent).name }));
+  return all.map((x) => ({ ...x, name: threadName(x), aka: atNames(x, all) }));
 }
 export const guestWords = (g: Thread) => (g.effective === "starting" ? "starting" : g.effective === "failed" ? "couldn't start" : g.effective === "working" ? "working" : g.effective === "needs" ? "needs you" : g.finished ? "done" : g.effective === "done" ? "ended" : "idle");
 
@@ -642,7 +642,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
             </>
           )}
         </a>{" "}
-        {(!layout || (layout === "desktop" && waiting)) && <span className="verb">{waiting ? `is waiting for @${owner}` : sub ? statusSubVerb(sub) : verb(s)}</span>}
+        {(!layout || (layout === "desktop" && waiting)) && <span className="verb">{waiting ? `is waiting for @${owner}` : sub ? statusSubVerb(sub, threadLabelled(sub)) : verb(s)}</span>}
         {page && phone && !allChips ? (
           <ShortMeta
             shown={

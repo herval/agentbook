@@ -185,7 +185,7 @@ try {
     const t = await prompted(finch);
     return t.includes("This thread is on oscar's task") ? t : null;
   });
-  check(/This thread is on oscar's task "Cart and search" \([^)]*#\/tasks\//.test(told || "") && /#41 "Add the cart page" in acme\/shop: 1 check failing \(wren\)/.test(told || "") && /#44 "Faster search"[^\n]*\(yours\)/.test(told || ""), "a thread linked to it since it started hears it with its next message: what it ships, and whose");
+  check(/This thread is on oscar's task "Cart and search" \([^)]*#\/tasks\//.test(told || "") && /#41 "Add the cart page" in acme\/shop: 1 check failing \(Claude wren\)/.test(told || "") && /#44 "Faster search"[^\n]*\(yours\)/.test(told || ""), "a thread linked to it since it started hears it with its next message: what it ships, and whose");
   check(!(await prompted(finch)), "and once only");
   const ctx = (await finch.get("/context")).text || "";
   check(/This thread is on oscar's task "Cart and search"/.test(ctx), "a thread on it is told it when it starts, and after compacting");

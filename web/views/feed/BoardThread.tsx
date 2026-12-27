@@ -9,7 +9,7 @@
 // Not a <dialog>: its box's menus, the @ list and the toasts are drawn over the page, and a dialog would cover them.
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { inCloud, whereWords } from "../../lib/agents.ts";
+import { inCloud, threadLabelled, whereWords } from "../../lib/agents.ts";
 import { hueVars, isTalkId } from "../../lib/format.ts";
 import { replaceHash, threadHref, threadPageHref } from "../../lib/route.ts";
 import { getApp, useThreadRecord } from "../../lib/store.ts";
@@ -24,8 +24,7 @@ import { Hl } from "../../components/post/util.tsx";
 import { archivable, archiveThread } from "../../components/thread/Actions.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
 import type { ThreadX } from "../../components/thread/types.ts";
-import { useThreadPrs } from "../../components/thread/Results.tsx";
-import { Sec } from "../../components/thread/Sec.tsx";
+import { PrsStrip } from "../../components/thread/Results.tsx";
 import { whereOf, Who } from "./board-parts.tsx";
 import { OpenConvo } from "./Workbench.tsx";
 
@@ -103,7 +102,7 @@ export function BoardThread({ id, close, sheet = false }: { id: string; close: (
   const head = (
     <header className="bmodal-h">
       <div className="bmodal-t">
-        <h2 title={t?.title || undefined}>{t ? <Hl text={t.title || t.label || "Untitled thread"} /> : null}</h2>
+        <h2 title={t?.title || undefined}>{t ? <Hl text={t.title || threadLabelled(t) || "Untitled thread"} /> : null}</h2>
         {t ? (
           <div className="bmodal-sub">
             <Who t={t} />
@@ -138,7 +137,7 @@ export function BoardThread({ id, close, sheet = false }: { id: string; close: (
   );
   const body = (
     <>
-      {detail && t ? <BoardPrs t={t} /> : null}
+      {detail && t ? <PrsStrip t={t} /> : null}
       {detail ? <OpenConvo key={id} detail={detail} /> : o?.gone ? <p className="wb-note muted">Thread not found.</p> : <Loading />}
     </>
   );
@@ -158,18 +157,5 @@ export function BoardThread({ id, close, sheet = false }: { id: string; close: (
       </section>
     </div>,
     document.body,
-  );
-}
-// Its pull requests, over its conversation: folded to how many until you open them, which is kept apart from the fold on a
-// thread's page.
-function BoardPrs({ t }: { t: ThreadX }) {
-  const prs = useThreadPrs(t);
-  if (!prs.n) return null;
-  return (
-    <div className="bmodal-prs" data-board-prs>
-      <Sec k="board-prs" label="Pull requests" count={<span className="muted">{prs.n}</span>}>
-        {prs.rows}
-      </Sec>
-    </div>
   );
 }

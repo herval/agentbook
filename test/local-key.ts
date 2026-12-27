@@ -274,7 +274,7 @@ console.log(JSON.stringify({ read, hello: hello.status, tools: tools.status }));
   check((await statusOf(`${oldUrl}/api/hello`, { method: "POST", body: helloOf(7) })) === 200, "a thread whose hooks send no key, started since, is waited for too");
   check((await statusOf(`${oldUrl}/api/hello`, { method: "POST", body: helloOf(6), key: oldKey })) === 200, "and one that sends the key isn't");
   const waits = spawnSync(process.execPath, [CLI, "gate"], { env: oldEnv, encoding: "utf8" });
-  check(/by itself once these threads end \(t3, t7\)/.test(waits.stdout), `agentbook-cli gate says which threads it waits for (${waits.stdout.split("\n").find((l) => /no key|key since/.test(l))})`);
+  check(/by itself once these threads end \(Claude t3, Claude t7\)/.test(waits.stdout), `agentbook-cli gate says which threads it waits for (${waits.stdout.split("\n").find((l) => /no key|key since/.test(l))})`);
   await statusOf(`${oldUrl}/api/procs/desk-3/gone`, { method: "POST", body: { reason: "Ended" } });
   await sleep(300);
   check(settingsOf(older).local_key === false, "one ending isn't enough while another is live");

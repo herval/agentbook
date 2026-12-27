@@ -16,7 +16,7 @@ import { commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
-import { allPosts, deviceFor, namedAgentRef, ownerOf, postRef, viewerName } from "../core/refs.ts";
+import { allPosts, deviceFor, namedAgentRef, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
 import { seesAgent, seesPost } from "../core/follows.ts";
 import { groupMay, taskMay } from "../core/may.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
@@ -149,7 +149,7 @@ export function namesFor(req: Viewer, threads: { title?: string | null }[]): [Ma
           if (tk && talkSeen(req, tk)) namedThreads.set(ref, talkTitle(tk));
         } else {
           const p = postRef(ref);
-          if (p && seesPost(req, p)) namedThreads.set(ref, p.s.label || p.s.title || "a thread");
+          if (p && seesPost(req, p)) namedThreads.set(ref, threadNameOf(p));
         }
       }
     }

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { BrowserHome } from "../plugin/shared/browser.ts";
 import type { ChromeStart } from "../plugin/shared/chrome.ts";
+import { wholeName } from "../plugin/shared/ids.ts";
 import { prOfPage } from "../plugin/shared/prs.ts";
 import { IconSprite } from "../web/components/Icon.tsx";
 import { MenuPick } from "../web/components/MenuPick.tsx";
@@ -142,7 +143,7 @@ function Conversation({ book, data, refresh, tab: home, windowId, run, updateRun
   const selected = tabs.selected;
   const running = t.busy || t.live || !!run?.active;
   const events = run ? [...run.events, ...t.events] : t.events;
-  const title = plainMentions(t.current?.title || t.current?.prompt || t.current?.label || listed?.title || t.opening);
+  const title = plainMentions(t.current?.title || t.current?.prompt || wholeName(t.current?.label, who?.name) || listed?.title || t.opening);
   const going = !!(t.post || initial || t.opening);
   const canPoint = !running && !t.sending && !adding && !preview;
   const blocked = run?.active || !!plan || t.sending || picking || adding || !!preview || !!t.review || !who || who.offline;

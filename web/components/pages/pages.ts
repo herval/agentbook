@@ -30,13 +30,13 @@ export const onPageMachine = (p: { id: string }, id: string | null | undefined):
 export const hasQueries = (p: { widgets?: { query?: unknown }[] } | null | undefined) => !!p?.widgets?.some((w) => w.query);
 export const barHref = (p: { id: string }, id = "") => pageHref(p, id ? `threads/${encodeURIComponent(id)}` : "");
 
-// Who made a version or a widget: an agent in one of its posts, or a person by hand.
+// Who made a version or a widget: an agent in one of its posts, by that thread's whole name, or a person by hand.
 export function byName(p: PageRec, by: By | null | undefined): string {
   if (!by) return "Someone";
   if (by.routine) return routineName(p, by.routine);
   if (by.user) return by.user === getApp().me?.username && !by.as ? "You" : by.as ? `@${by.user}'s ${by.as}` : `@${by.user}`;
   if (!by.agent) return "A private agent";
-  return agentName(onPageMachine(p, by.agent)) || by.agent;
+  return agentName(onPageMachine(p, by.agent), pagePost(p, by)?.label) || by.agent;
 }
 export const pagePost = (p: PageRec, by: By | null | undefined): Thread | undefined => (by?.post ? threadRow(onPageMachine(p, by.post)) : undefined);
 

@@ -3,7 +3,7 @@
 // you), the branches and pull requests it ships, its group and its pages. You edit, tick, send and delete it here as
 // on your list, and link anything to it or unlink it. Clicking a task's title anywhere opens it.
 import { useEffect, useState, type ReactNode } from "react";
-import { agentName, threadCalled, workspaces } from "../../lib/agents.ts";
+import { agentName, threadCalled, threadName, workspaces } from "../../lib/agents.ts";
 import { agoText } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { pageHref, threadHref, useRoute } from "../../lib/route.ts";
@@ -132,7 +132,7 @@ function TaskHead({ t }: { t: TaskRow }) {
         <>
           , ticked off by{" "}
           <a href={threadHref(by.id)}>
-            <b>{by.label}</b>
+            <b>{threadName(by)}</b>
           </a>
         </>
       ) : t.done_by === "sync" ? (
@@ -168,7 +168,7 @@ function TaskHead({ t }: { t: TaskRow }) {
                 <span>
                   from{" "}
                   <a href={threadHref(from.id)}>
-                    <b>{from.label || agentName(from.agent)}</b>
+                    <b>{threadName(from)}</b>
                   </a>
                 </span>
               </>
@@ -231,12 +231,12 @@ function taskHistory(t: TaskRow, x: TaskShip): HistEvent[] {
   const who = (s: Thread | undefined) =>
     s ? (
       <a className="who" href={threadHref(s.id)}>
-        {s.label || agentName(s.agent)}
+        {threadName(s)}
       </a>
     ) : (
       "A thread"
     );
-  const name = (s: Thread | undefined) => (s ? <a href={threadHref(s.id)}>{s.title || s.label}</a> : "a thread");
+  const name = (s: Thread | undefined) => (s ? <a href={threadHref(s.id)}>{s.title || threadName(s)}</a> : "a thread");
   const from = t.from && sessionById(t.from);
   // A person: you, or someone else on a task shared with you; one from before tasks were shared is its owner.
   const person = (u: string | null | undefined) => (!u || u === me() ? "You" : <b>@{u}</b>);

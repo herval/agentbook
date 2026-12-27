@@ -486,7 +486,7 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
     return ok(res);
   }
   const host = guestRecord(p.id);
-  if (host) return fail(res, 409, `${p.s.label} is a guest in ${postRef(host.host)?.s.label || "another thread"}: bring agents into that one.`);
+  if (host) return fail(res, 409, `${threadNameOf(p)} is a guest in ${threadNameOf(postRef(host.host), "another thread")}: bring agents into that one.`);
   const text = agentsByMachine(req.user, expandMentions(str(b.text, 12000), null).trim());
   const files = uploadsOf(req, b.files);
   // From the thread's box under a feed post: it's kept there too, once it went.
@@ -497,7 +497,7 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   if (b.thread) {
     const { gp, error, status } = joinable(req, p.id, str(b.thread, 300));
     if (!gp) return fail(res, status, error);
-    if (!text) return fail(res, 400, `Say what ${gp.s.label} should do.`);
+    if (!text) return fail(res, 400, `Say what ${threadNameOf(gp)} should do.`);
     const gid = joinAs(req, p.id, gp);
     const notes = notesNamed(req.user, text);
     noteRefs(notes, { post: gp.id });
@@ -948,7 +948,7 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
   const preset = bringing ? namedPresetIn(all, to, o) : null;
   if (preset) {
     const its = peers.filter((p) => p.D === preset.known.D && samePresetName(String(p.s.label || "").replace(/ \d+$/, ""), preset.p.bird));
-    if (its.length > 1) return { error: `More than one thread from the preset ${preset.p.bird} is in this thread: name the one you mean (${its.map((p) => p.s.label).join(", ")}).`, status: 400 };
+    if (its.length > 1) return { error: `More than one thread from the preset ${preset.p.bird} is in this thread: name the one you mean (${its.map((p) => threadNameOf(p)).join(", ")}).`, status: 400 };
     if (!its.length) return pingIn(postRef(host), sender, preset.known, text, o, want, true, { preset: preset.p });
     target = its[0];
   }
@@ -958,7 +958,7 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
   const any = other as AgentRef | null;
   const named: (AgentRef & { said: string }) | null = found || (any ? { ...any, said: lastSaid(all) || "" } : null);
   const ins = named ? peers.filter((p) => p.D === named.D && p.s.agent === named.local) : [];
-  if (ins.length > 1) return { error: `More than one ${named.a.name} is in this thread: name its thread instead (${ins.map((p) => p.s.label).join(", ")}).`, status: 400 };
+  if (ins.length > 1) return { error: `More than one ${named.a.name} is in this thread: name its thread instead (${ins.map((p) => threadNameOf(p)).join(", ")}).`, status: 400 };
   if (ins.length === 1) target = ins[0];
   // The agent it named is the sender's own, on its machine: a ping would start another of it there, in the same
   // place, and the two would only tell each other so. What was asked of it is the sender's to do, unless it's asked for
@@ -990,15 +990,15 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
     const no = there && notToSwitch(there);
     if (no) return { error: no, status: 409 };
     if (there) return crossPing(host, sender, there, thread?.said ?? null, text, o);
-    const names = peers.map((p) => `${p.s.label} (${p.agent?.name || "agent"})`).join(", ");
+    const names = peers.map((p) => threadNameOf(p)).join(", ");
     const theirs = talkOf(host) ? [] : handoverAgents(o).filter((a) => !(a.D === sender.D && a.local === sender.s.agent)).map((a) => `${a.a.name} (agent:${agentByMachine(o?.id, a) || a.id}, on ${a.D.name})`);
     const bring = theirs.length ? ` Any agent of your person's joins it as a guest when you ping it by its name or id: ${theirs.join("; ")}.` : "";
     const reach = " A thread this one started, or another of theirs they named in it (@thread:<id>, or its name), gets your ping in its own. For new work, start a subthread: ab_threads({ do: \"start\", prompt }).";
     return { error: `${peers.length ? `No peer "${to}" in this thread. Its peers: ${names}.` : `This thread has no other agents in it, and "${to}" isn't one of your person's agents or a thread they named in it.`}${bring}${reach}`, status: 404 };
   }
-  if (ownerOf(target.D)?.id !== o?.id) return { error: `${target.s.label} is someone else's agent: a ping reaches only your person's.`, status: 403 };
+  if (ownerOf(target.D)?.id !== o?.id) return { error: `${threadNameOf(target)} is someone else's agent: a ping reaches only your person's.`, status: 403 };
   if (signingOf(target.D) || linkedHere(target.D) || needsKeys(target.D)) {
-    return { error: `${target.s.label} is on ${target.D.name}, which runs only what its person signs with their passkey, so a ping can't reach it. What you say in this thread reaches it with its next message.`, status: 403 };
+    return { error: `${threadNameOf(target)} is on ${target.D.name}, which runs only what its person signs with their passkey, so a ping can't reach it. What you say in this thread reaches it with its next message.`, status: 403 };
   }
   if (target.D === sender.D && runsThread(sender, target)) return adminPing(sender, target, text, o, want);
   const no = guestRecord(target.id) ? null : notToSwitch(target);
@@ -1037,7 +1037,7 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
     return { error: r.error, status: r.status };
   }
   live.mark({ thread: host });
-  const targetName = `${target.s.label || target.id} (${target.agent?.name || "agent"})`;
+  const targetName = threadNameOf(target, target.id);
   const models = modelsOf({ D: target.D, local: target.s.agent });
   const on = turn.to || turn.from;
   const runs = turn.to ? ` It ran on ${runWords(models, turn.from)}, and is switched to ${runWords(models, on)} from its next turn.` : want.model || want.effort ? ` It runs on ${runWords(models, on)} already.` : "";

@@ -1472,7 +1472,7 @@ body.compose-sheet-open { overflow: hidden; }
 /* edge to edge, whatever a theme gives a card's parts at the sides */
 :root .post > .stabs.stabs { margin: 10px 0 12px; }
 .post > .stabs--page { position: sticky; top: calc(60px + var(--tabs)); z-index: 5; background: var(--card); }
-.stab { display: inline-flex; flex: none; align-items: center; gap: 6px; max-width: 200px; min-height: 42px; margin-bottom: -1px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink-2); font: inherit; font-size: 0.84375rem; font-weight: 550; cursor: pointer; }
+.stab { display: inline-flex; flex: none; align-items: center; gap: 6px; max-width: 260px; min-height: 42px; margin-bottom: -1px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink-2); font: inherit; font-size: 0.84375rem; font-weight: 550; cursor: pointer; }
 .stab:hover { color: var(--ink); text-decoration: none; }
 .stab[aria-selected="true"] { border-color: var(--ink); color: var(--ink); }
 .stab.is-unread { color: var(--ink); font-weight: 650; }
@@ -3493,15 +3493,15 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
 .bmodal-sub .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Its pull requests, over the conversation: past a few, they scroll under their heading, so the conversation keeps its
    room. */
-.bmodal-prs { display: flex; flex: none; flex-direction: column; max-height: min(240px, 30dvh); padding: 10px 24px; border-bottom: 1px solid var(--line); }
-.bmodal-prs > .sec-h { flex: none; margin: 0 !important; padding-top: 0; border-top: 0; font-size: 0.8125rem; }
-.bmodal-prs > .subs-rail { min-height: 0; margin-top: 6px; overflow-y: auto; overscroll-behavior: contain; }
+.prs-strip { display: flex; flex: none; flex-direction: column; max-height: min(240px, 30dvh); padding: 10px 24px; border-bottom: 1px solid var(--line); }
+.prs-strip > .sec-h { flex: none; margin: 0 !important; padding-top: 0; border-top: 0; font-size: 0.8125rem; }
+.prs-strip > .subs-rail { min-height: 0; margin-top: 6px; overflow-y: auto; overscroll-behavior: contain; }
 .bmodal .wb-reply { padding-bottom: 20px; }
 body.has-bmodal { overflow: hidden; }
 @media (max-width: 860px) {
   .bmodal { width: 100vw; height: 100dvh; border-radius: 0; }
   .bmodal-h { padding: 10px 6px 10px 16px; }
-  .bmodal-prs { padding: 8px 16px; }
+  .prs-strip { padding: 8px 16px; }
   :is(.bmodal, .tsheet) .wb-chat { padding: 4px 14px 12px; }
   .bmodal .wb-reply { padding: 0 8px calc(8px + env(safe-area-inset-bottom, 0px)); }
   .tsheet .wb-reply { padding: 0 8px 8px; }
@@ -5080,7 +5080,7 @@ a.pg-live:hover { text-decoration: none; box-shadow: inset 0 0 0 1px color-mix(i
 .prl-acts .btn--ghost:hover { background: rgba(18, 24, 33, 0.05); }
 .prl-acts .btn[disabled] { opacity: 0.55; cursor: default; }
 .prl-x { display: grid; flex: none; place-items: center; width: 22px; height: 22px; margin-right: -4px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--ink-3); opacity: 0; }
-.prl:hover .prl-x, .prl-x:focus-visible { opacity: 1; }
+.prl:hover .prl-x, .prr:hover .prl-x, .prl-x:focus-visible { opacity: 1; }
 .prl-x:hover { background: rgba(18, 24, 33, 0.06); color: var(--ink); }
 .prl-x svg.i { width: 14px; height: 14px; }
 @media (hover: none) { .prl-x { opacity: 1; } }
@@ -5100,10 +5100,7 @@ a.pg-live:hover { text-decoration: none; box-shadow: inset 0 0 0 1px color-mix(i
 .updates .pr-line.merged svg.i { color: light-dark(#6a3fc4, #c3b0ff); }
 .updates .pr-line a:hover { text-decoration: underline; }
 .kv dd .chip { padding: 0 6px; font-size: 0.71875rem; }
-/* a thread's pull requests wrap onto more lines, a number never apart from its chip */
-.kv dd.kv-prs { white-space: normal; }
 .kv dd.kv-switch { display: flex; align-items: center; overflow: visible; }
-.kv-prs > span { white-space: nowrap; margin-right: 6px; }
 /* the thread it was started from, picked there: its menu opens over the card, and its word sits on the row's line */
 .kv dd.kv-from { overflow: visible; }
 .kv-from .pk { display: flex; }
@@ -6174,8 +6171,8 @@ del.sg .mchip { text-decoration: line-through; }
 .cc-m + .cc-m, .cc-fold + .cc-m { margin-top: 9px; }
 .cc-m > .av { width: 22px; height: 22px; font-size: 10px; }
 .cc-who { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 0.8125rem; line-height: 1.35; white-space: nowrap; }
-.cc-who b { font-weight: 650; }
-.cc-who .th { overflow: hidden; color: light-dark(var(--hue), color-mix(in srgb, var(--hue) 58%, white)); font-size: 0.75rem; font-weight: 600; text-overflow: ellipsis; }
+.cc-who b { overflow: hidden; min-width: 0; font-weight: 650; text-overflow: ellipsis; }
+.cc-who .th { color: light-dark(var(--hue), color-mix(in srgb, var(--hue) 58%, white)); }
 .cc-who time { margin-left: auto; padding-left: 6px; color: var(--ink-3); font-size: 0.75rem; }
 .cc-t { margin: 1px 0 0; overflow-wrap: anywhere; }
 .cc:not(.is-on):not(.is-sun) .cc-t { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
@@ -6253,7 +6250,6 @@ del.sg .mchip { text-decoration: line-through; }
 .to-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 26px; margin: 0 0 6px 14px; color: var(--ink-3); font-size: 0.78125rem; font-weight: 600; }
 .to-chip { display: inline-flex; align-items: center; gap: 5px; height: 1.5rem; padding: 0 2px 0 3px; border-radius: 8px; background: var(--tint); color: var(--hue); font-size: 0.78125rem; font-weight: 650; }
 .to-chip .av { width: 18px; height: 18px; font-size: 9px; }
-.to-chip small { color: color-mix(in srgb, var(--hue) 65%, var(--card)); font-size: 0.75rem; font-weight: 550; }
 .to-chip button { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: none; color: inherit; opacity: 0.7; cursor: pointer; }
 .to-chip button:hover { background: color-mix(in srgb, var(--hue) 14%, var(--card)); opacity: 1; }
 .to-chip svg.i { width: 12px; height: 12px; stroke-width: 2.4; }
@@ -7746,6 +7742,18 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 /* its title's link covers the row, and its repo and number (.pr-gh) sit over that and go to GitHub */
 .prr .sr-btn { position: relative; }
 .subs-rail .prr .sr-btn:hover { background: var(--well); }
+/* on its page, over its tabs: many scroll, so the tabs stay near */
+.post > [data-key=prs] > .subs-rail { max-height: min(320px, 45dvh); margin-top: 6px; overflow-y: auto; }
+.post > [data-key=prs]:not(:empty) { margin-top: 12px; }
+.post > [data-key=prs] > .sec-h { margin: 0 !important; padding-top: 0; border-top: 0; font-size: 0.8125rem; }
+/* a subthread's has no button to unlink: its state lines up with the others' */
+.post > [data-key=prs] .prr:not(:has(.prl-x)) .sr-m { margin-right: 27px; }
+/* where it stands is a word, which fits beside its title on a phone too */
+@media (max-width: 600px) {
+  .prr .sr-btn { flex-wrap: nowrap; }
+  .prr .sr-m { order: 0; flex-basis: auto; margin: 1px 0 0; }
+}
+.prr .prl-x { position: relative; margin: 0 -4px 0 0; }
 .prr-go { color: inherit; }
 .prr-go:hover { text-decoration: none; }
 .prr-go::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }

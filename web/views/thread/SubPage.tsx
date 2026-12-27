@@ -4,7 +4,7 @@
 // end of what a command printed, what runs in a process), a live line with Stop while it runs, and a box, which for
 // these writes to its parent about it (Claude Code's subagents hear only from their parent).
 import { useEffect } from "react";
-import { agentName } from "../../lib/agents.ts";
+import { agentName, threadName } from "../../lib/agents.ts";
 import { clock, hueVars } from "../../lib/format.ts";
 import { agentHref, threadHref, threadOwnHref, useRoute } from "../../lib/route.ts";
 import { STATE_WORDS, SUB_KINDS, runs, subAt } from "../../lib/subs.ts";
@@ -48,7 +48,7 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
     <p className="crumbs crumbs--thread">
       <a href={agentHref(t.agent)}>{agentName(t.agent)}</a>
       <span className="sep">/</span>
-      <a href={threadOwnHref(t.id)}>{t.label}</a>
+      <a href={threadOwnHref(t.id)}>{threadName(t)}</a>
       <span className="sep">/</span>
       <span>Background tasks</span>
     </p>
@@ -60,7 +60,7 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
           {crumbs}
           <article className="card post post--full" style={hueVars(t.agent)}>
             <p className="muted" data-sub-gone>
-              This background task is gone: ended ones are kept for a day. <a href={threadOwnHref(t.id)}>Back to {t.label}</a>
+              This background task is gone: ended ones are kept for a day. <a href={threadOwnHref(t.id)}>Back to {threadName(t)}</a>
             </p>
           </article>
         </main>
@@ -76,7 +76,7 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
             <span className="sub-of">
               <Icon name={KIND_ICON[x.kind]} />
               <span>
-                {SUB_KINDS[x.kind]} of <a href={threadOwnHref(t.id)}>{t.label}</a>
+                {SUB_KINDS[x.kind]} of <a href={threadOwnHref(t.id)}>{threadName(t)}</a>
               </span>
             </span>
             <span className={`chip${runs(x) ? " chip--live" : x.state === "failed" ? " chip--err" : ""}`}>
@@ -88,7 +88,7 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
           <p className="post-text muted sub-about">
             {x.started ? `Started ${clock(x.started)}. ` : ""}
             {x.kind === "subagent" ? "Reports back to " : x.kind === "process" ? "" : "Tells "}
-            <a href={threadOwnHref(t.id)}>{t.label}</a>
+            <a href={threadOwnHref(t.id)}>{threadName(t)}</a>
             {x.kind === "subagent" ? "." : x.kind === "process" ? " isn't told when this process ends." : " at the end."}
           </p>
           {x.result && <p className={`post-text sub-result${x.state === "failed" ? " err" : ""}`}>{x.result}</p>}

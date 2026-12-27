@@ -48,6 +48,9 @@ export const threadName = (s: { agent?: string | null; label?: string | null; ta
   const name = agentOf(s.agent).name;
   return s.label && s.label !== name ? `${name} ${s.label}` : name;
 };
+// What a thread in a conversation answers to after an @ there: its whole name, its bird alone, and its agent's name alone
+// where no other thread in the conversation (`all`) is the same agent's.
+export const atNames = <T extends { agent?: string | null; label?: string | null }>(s: T, all: T[]): string[] => [...new Set([threadName(s), s.label, all.filter((x) => x.agent === s.agent).length > 1 ? "" : agentOf(s.agent).name].filter(Boolean))];
 // What a list of threads calls one: its title, cut short, or its agent and label.
 export const briefly = (text: string, max = 60) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 export const threadCalled = (s: { title?: string | null; agent?: string | null; label?: string | null; talk?: unknown }) => briefly(s.title || threadName(s));
@@ -95,7 +98,7 @@ export function typedIn(s) {
   return appName(s) || "the terminal";
 }
 // What a toast about a message calls the thread it went to, `first` in its sentence or not.
-export const calledIn = (s?: { label?: string | null } | null, first = false) => s?.label || (first ? "The thread" : "the thread");
+export const calledIn = (s?: { agent?: string | null; label?: string | null } | null, first = false) => threadLabelled(s) || (first ? "The thread" : "the thread");
 // What you sent to one idle where nothing of agentbook's is waiting to wake it (its Wake hook gave up, or it has none).
 export function stuckLine(s) {
   return `${calledIn(s, true)} is idle in ${typedIn(s)}: the message arrives once someone types there.`;
