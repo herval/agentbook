@@ -1472,7 +1472,7 @@ body.compose-sheet-open { overflow: hidden; }
 /* edge to edge, whatever a theme gives a card's parts at the sides */
 :root .post > .stabs.stabs { margin: 10px 0 12px; }
 .post > .stabs--page { position: sticky; top: calc(60px + var(--tabs)); z-index: 5; background: var(--card); }
-.stab { display: inline-flex; flex: none; align-items: center; gap: 6px; max-width: 200px; min-height: 42px; margin-bottom: -1px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink-2); font: inherit; font-size: 0.84375rem; font-weight: 550; cursor: pointer; }
+.stab { display: inline-flex; flex: none; align-items: center; gap: 6px; max-width: 260px; min-height: 42px; margin-bottom: -1px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink-2); font: inherit; font-size: 0.84375rem; font-weight: 550; cursor: pointer; }
 .stab:hover { color: var(--ink); text-decoration: none; }
 .stab[aria-selected="true"] { border-color: var(--ink); color: var(--ink); }
 .stab.is-unread { color: var(--ink); font-weight: 650; }
@@ -6143,8 +6143,8 @@ del.sg .mchip { text-decoration: line-through; }
 .cc-m + .cc-m, .cc-fold + .cc-m { margin-top: 9px; }
 .cc-m > .av { width: 22px; height: 22px; font-size: 10px; }
 .cc-who { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 0.8125rem; line-height: 1.35; white-space: nowrap; }
-.cc-who b { font-weight: 650; }
-.cc-who .th { overflow: hidden; color: light-dark(var(--hue), color-mix(in srgb, var(--hue) 58%, white)); font-size: 0.75rem; font-weight: 600; text-overflow: ellipsis; }
+.cc-who b { overflow: hidden; min-width: 0; font-weight: 650; text-overflow: ellipsis; }
+.cc-who .th { color: light-dark(var(--hue), color-mix(in srgb, var(--hue) 58%, white)); }
 .cc-who time { margin-left: auto; padding-left: 6px; color: var(--ink-3); font-size: 0.75rem; }
 .cc-t { margin: 1px 0 0; overflow-wrap: anywhere; }
 .cc:not(.is-on):not(.is-sun) .cc-t { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
@@ -6222,7 +6222,6 @@ del.sg .mchip { text-decoration: line-through; }
 .to-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 26px; margin: 0 0 6px 14px; color: var(--ink-3); font-size: 0.78125rem; font-weight: 600; }
 .to-chip { display: inline-flex; align-items: center; gap: 5px; height: 1.5rem; padding: 0 2px 0 3px; border-radius: 8px; background: var(--tint); color: var(--hue); font-size: 0.78125rem; font-weight: 650; }
 .to-chip .av { width: 18px; height: 18px; font-size: 9px; }
-.to-chip small { color: color-mix(in srgb, var(--hue) 65%, var(--card)); font-size: 0.75rem; font-weight: 550; }
 .to-chip button { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: none; color: inherit; opacity: 0.7; cursor: pointer; }
 .to-chip button:hover { background: color-mix(in srgb, var(--hue) 14%, var(--card)); opacity: 1; }
 .to-chip svg.i { width: 12px; height: 12px; stroke-width: 2.4; }

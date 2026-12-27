@@ -215,8 +215,12 @@ function CommentCard({ n, c, quote = false, res = false }: { n: NoteFull; c: Not
 // A comment's words, with the agents and threads it names as chips, and pages and widgets as everywhere.
 function noteSaid(text: string) {
   let html = withMentions(esc(text));
-  const names = [...noteAgents().map((a) => [a.name, a.id]), ...allRows().filter((s) => s.label).map((s) => [s.label, s.agent])].sort((a, b) => b[0].length - a[0].length);
-  for (const [name, aid] of names) html = html.replace(new RegExp(`(^|[\\s(])@${reEsc(esc(name))}(?![\\w-])`, "g"), `$1<span class="mchip" style="${hueCss(aid)}">@${esc(name)}</span>`);
+  // What's written, whose it is, and what its chip says: a thread's whole name, written by that or by its bird alone.
+  const names = [
+    ...noteAgents().map((a) => [a.name, a.id, a.name]),
+    ...allRows().filter((s) => s.label).flatMap((s) => [threadName(s), s.label].map((x) => [x, s.agent, threadName(s)])),
+  ].sort((a, b) => b[0].length - a[0].length);
+  for (const [name, aid, shown] of names) html = html.replace(new RegExp(`(^|[\\s(])@${reEsc(esc(name))}(?![\\w-])`, "g"), `$1<span class="mchip" style="${hueCss(aid)}">@${esc(shown)}</span>`);
   return html.replace(/\n/g, "<br>");
 }
 // A message in a comment: who said it (a person, or an agent and its thread), when, its words, and its suggestion.
@@ -233,15 +237,14 @@ export function NoteMsg({ n = null, m, listed = false }: { n?: NoteFull | null; 
             <b title="Said where the doc was brought in from">{m.name}</b>
           ) : by.user ? (
             <b>{by.user === me ? "You" : `@${by.user}`}</b>
+          ) : by.post ? (
+            <b>
+              <a className="th" href={`#/threads/${encodeURIComponent(by.post)}`}>
+                {threadLabelled(s) || agentOf(by.agent).name}
+              </a>
+            </b>
           ) : (
-            <>
-              <b>{agentOf(by.agent).name}</b>
-              {by.post ? (
-                <a className="th" href={`#/threads/${encodeURIComponent(by.post)}`} title="Open its thread">
-                  {threadLabelled(s) || "its thread"}
-                </a>
-              ) : null}
-            </>
+            <b>{agentOf(by.agent).name}</b>
           )}
           <time title={when(m.at)}>{ago(m.at)}</time>
         </div>

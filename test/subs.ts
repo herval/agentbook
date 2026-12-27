@@ -45,7 +45,9 @@ const launches = [
   { id: "l3", side_of: "egret", prompt: "And the cache", at: T(26), error: "Workspace not trusted. Run `claude` in /x once and accept" },
   { id: "l4", side_of: "kite", prompt: "Not this one", at: T(26) },
 ];
-const subs = subsOf(parent, { started: [side, task, other], launches, messages } as never);
+const NAMES: Record<string, string> = { claude: "Claude", grok: "Grok", codex: "Codex" };
+const agentName = (id: string) => NAMES[id];
+const subs = subsOf(parent, { started: [side, task, other], launches, messages, agentName } as never);
 const by = (id: string) => subs.find((x) => x.id === id);
 
 check(subs.length === 10, `every kind is one subthread: 3 subagents, a command, a monitor, a process, a side thread, a task, two starts (${subs.map((x) => x.id).join(", ")})`);
@@ -83,8 +85,7 @@ const guests = [
   { id: "l9", agent: "claude", effective: "starting", at: T(28), label: null },
   { id: "l8", agent: "grok", effective: "failed", error: "Grok isn't signed in", at: T(27), label: null },
 ] as unknown as Thread[];
-const NAMES: Record<string, string> = { claude: "Claude", grok: "Grok", codex: "Codex" };
-const gs = subsOf(parent, { started: [side, task], launches: [], messages, guests, agentName: (id: string) => NAMES[id] } as never);
+const gs = subsOf(parent, { started: [side, task], launches: [], messages, guests, agentName } as never);
 const g = (id: string) => gs.find((x) => x.id === id);
 check(g("plover")?.kind === "guest" && g("plover").state === "running" && g("plover").now === "Read db/migrate.sql" && g("plover").steps === 3 && g("plover").can.stop && g("plover").can.open === "thread" && g("plover").can.say === "direct" && !g("plover").can.back, "a guest at work is a subthread: what it's on, its steps, Stop, and its own page and box");
 check(g("tern")?.state === "idle" && !g("tern").can.stop && g("tern").started === T(16), "a guest that's done its turn is idle, from when it joined");
@@ -105,9 +106,9 @@ check(subAt(subsOf(parent, { started: [{ ...side, launch: "l2" }] } as never), "
 // A feed card's: one that runs or needs you, has a reply you haven't read, or spoke since the oldest message it shows.
 check(tabs(subs, "", (x) => onCard(x, T(13))) === "starling,ibis" && tabs(subs, "", (x) => onCard(x, T(20))) === "starling", "a feed card has no tab for a side thread that last spoke before its messages");
 check(onCard(subsOf(parent, { started: [{ ...side, unread: true }] } as never).find((x) => x.id === "ibis"), T(20)), "but for one with a reply you haven't read");
-check(fullName(g("plover")) === "plover: Review the migration" && g("plover").name === "plover", "a guest goes by its thread's label, and what it's about");
+check(fullName(g("plover")) === "Codex plover: Review the migration" && g("plover").name === "Codex plover", "a guest goes by its thread's whole name, and what it's about");
 check(g("l9").name === "Claude" && fullName(g("l9")) === "Claude" && !fullName(g("l9")).includes("null"), "a guest still starting has no label yet: it goes by its agent's name");
-check(fullName(by("w:ea1")) === by("w:ea1").title && fullName(by("ibis")).startsWith("ibis: "), "a subagent goes by what it's doing; a side thread by its label and title");
+check(fullName(by("w:ea1")) === by("w:ea1").title && fullName(by("ibis")).startsWith("Claude ibis: ") && by("starling").name === "Claude starling", "a subagent goes by what it's doing; a side thread, or one it started, by its whole name and title");
 check(gs.filter((x) => x.kind === "guest").length === 4 && !subsOf({ ...parent, mine: false } as Thread, { guests }).some((x) => x.can.stop || x.can.say), "on a thread you don't own, its guests show, and nothing stops or takes a message");
 
 // A guest's words, and what you said to it, are its, in its tab: not among its parent's own. When it last had a message
@@ -215,7 +216,7 @@ check(shows([sideOf({ effective: "needs" })], { ...idle, effective: "working" } 
 check(shows([{ ...guest, effective: "working" }, sideOf({ effective: "needs" })]) === "needs:ibis", "needing you comes before working");
 check(shows([sideOf({}), { id: "heron", started_from: "ibis", effective: "needs" } as unknown as Thread], { ...idle, effective: "done" } as Thread) === "needs:heron", "from further down, and on a parent that ended too");
 check(!shows([sideOf({ effective: "needs" })], { ...idle, effective: "waiting" } as Thread), "a parent waiting for its owner shows that");
-check(statusSubVerb(sideOf({ effective: "needs" })) === "needs you in ibis" && statusSubVerb(sideOf({ effective: "working" })) === "has ibis working" && statusSubVerb({ id: "l9" } as never) === "has a subthread starting", "its head says which, and how");
+check(statusSubVerb(sideOf({ effective: "needs" }), "Claude ibis") === "needs you in Claude ibis" && statusSubVerb(sideOf({ effective: "working" }), "Claude ibis") === "has Claude ibis working" && statusSubVerb({ id: "l9" } as never, "") === "has a subthread starting", "its head says which, and how");
 
 // People elsewhere who wrote on it: a tab each (by who), held for you until you send one on or reject it;
 // what you sent on and its agent's answer are in the tab, not among the thread's own messages.

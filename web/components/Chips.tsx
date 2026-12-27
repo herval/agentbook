@@ -1,4 +1,4 @@
-import { agentWhere, appName, archivedNow, drivenBy, inCloud, runtimeOfRow } from "../lib/agents.ts";
+import { agentWhere, appName, archivedNow, drivenBy, inCloud, runtimeOfRow, threadLabelled } from "../lib/agents.ts";
 import { machineHref } from "../lib/route.ts";
 import { useApp } from "../lib/store.ts";
 import { statusSubOf } from "../lib/sub-status.ts";
@@ -50,13 +50,13 @@ export function StatusChip({ thread: s, idle = true }: { thread: Thread; idle?: 
     );
   if (s.effective === "needs" || (sub && needsYouIn(sub)))
     return (
-      <span className="chip chip--sun" title={sub ? statusSubWords(sub) : undefined}>
+      <span className="chip chip--sun" title={sub ? statusSubWords(sub, threadLabelled(sub)) : undefined}>
         Needs you
       </span>
     );
   if (s.effective === "working" || sub)
     return (
-      <span className="chip chip--live" title={sub ? statusSubWords(sub) : undefined}>
+      <span className="chip chip--live" title={sub ? statusSubWords(sub, threadLabelled(sub)) : undefined}>
         <i className="pulse" />
         Live
       </span>

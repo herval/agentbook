@@ -128,7 +128,7 @@ export function shipPartsOf(t: Task, me = null) {
   for (const x of parts) {
     if (x.kind === "branch") x.landed = peopleOn(t).some((uid) => branchLanded(uid, x.branch));
     const on = (p) => (x.url && linkedUrls(p.s).some((u) => u.toLowerCase() === x.url.toLowerCase())) || (!!x.branch && p.s.branch === x.branch);
-    x.threads = posts.filter(on).map((p) => p.s.label);
+    x.threads = posts.filter(on).map((p) => threadNameOf(p));
     x.posts = posts.filter(on).map((p) => p.id);
     x.mine = !!me && on(me);
   }

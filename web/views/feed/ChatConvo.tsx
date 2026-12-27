@@ -21,7 +21,7 @@ import { openInWorkbench } from "../../lib/feed-view.ts";
 import { clock, hhmm, listText } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { threadPageHref } from "../../lib/route.ts";
-import { agentOf, threadRow, useApp } from "../../lib/store.ts";
+import { threadRow, useApp } from "../../lib/store.ts";
 import { failedStart, hrefOf, inTabs, runs } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import { loadOlder } from "../../lib/thread.ts";
@@ -65,8 +65,7 @@ export function whereIs(t: Thread): string {
   if (t.talk) return listText(guestsOn(t).map((g) => threadName(g))) || "No agents";
   const names = new Map(workspaces().map((w) => [w.id, w.name]));
   const ws = (t.workspaces || []).map((id) => names.get(id)).find(Boolean);
-  const who = t.label ? `${t.label}, ${agentOf(t.agent).name}` : agentOf(t.agent).name;
-  return `${who}${ws ? ` in ${ws}` : ""}${t.offline ? ", offline" : ""}`;
+  return `${threadName(t)}${ws ? ` in ${ws}` : ""}${t.offline ? ", offline" : ""}`;
 }
 
 // `first`: what you started it with, shown until its session has it.

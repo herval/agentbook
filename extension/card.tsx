@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SyntheticEvent } from "react";
 import { createRoot } from "react-dom/client";
 import type { PageNeed } from "../plugin/shared/chrome.ts";
+import { wholeName } from "../plugin/shared/ids.ts";
 import { sameWebPage } from "../plugin/shared/web-page.ts";
 import { Avatar } from "../web/components/Avatar.tsx";
 import { Icon, IconSprite } from "../web/components/Icon.tsx";
@@ -114,14 +115,14 @@ function useKeptDraft(need: PageNeed) {
   }, [key, draft]);
 }
 
-function Reply({ thread, m, row }: { thread: PageNeed["thread"]; m: Message; row: Thread }) {
+function Reply({ thread, name, m, row }: { thread: PageNeed["thread"]; name: string; m: Message; row: Thread }) {
   const act = quickOk(m, row);
   const { cx } = useShape({ m, s: row, act });
   const { verdict: v, move, replies = [] } = m.shape!;
   // With something to press in the reply already, what it suggests saying is a press away.
   const picks = act && !rowReply(m.shape).inside ? replies.slice(0, 3) : [];
   const [open, setOpen] = useState(!v?.line);
-  const words = <WordsBox draft={"c:" + thread.id} placeholder={"Message " + thread.label} label={"Message " + thread.label} send={(text) => sayToThread(thread.id, text)} />;
+  const words = <WordsBox draft={"c:" + thread.id} placeholder={"Message " + name} label={"Message " + name} send={(text) => sayToThread(thread.id, text)} />;
   if (open) return <><InboxReplyBody m={m} s={row} quick={act} back={false} />{words}</>;
   return <div className="ask">
     <p className="ask-flag"><Icon name="hand" />{VERDICT_WORD[v!.kind]}<span className="muted">{ago(m.at)}</span></p>
@@ -157,7 +158,7 @@ function Card({ need, book, row, folded, say }: { need: PageNeed; book: Book; ro
     e.preventDefault();
     e.stopPropagation();
   };
-  const title = thread.title || thread.label;
+  const title = thread.title || wholeName(thread.label, agent.name);
   return <Kit className={"pc" + (folded ? " is-folded" : "")}>
     <div ref={box}>
       {folded ? <button className="pc-tab" type="button" aria-label={title + " needs you"} title={title} onClick={() => fold(false)}><Avatar agent={agent.id} on="needs" /></button> : <>
@@ -171,7 +172,7 @@ function Card({ need, book, row, folded, say }: { need: PageNeed; book: Book; ro
           e.preventDefault();
           void book.follow(link);
         }}>
-          {question ? <AskBlock q={question} onPage /> : <Reply thread={thread} m={reply!} row={row} />}
+          {question ? <AskBlock q={question} onPage /> : <Reply thread={thread} name={wholeName(thread.label, agent.name)} m={reply!} row={row} />}
           {toast && <p className="pc-said" role="status">{toast.message}</p>}
         </div>
       </>}

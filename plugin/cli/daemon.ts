@@ -114,7 +114,7 @@ import { cleanUp, discard, listWip, wipDetail, wipDiff } from "./wip.ts";
 import { syncMain } from "./main-branch.ts";
 import { conversationOf, createStore, fileOf, foldedInto, helloLaunch, keepsNothing, PASSING_ERRORS, publicState, queued, CLI_HOME, HOME } from "../shared/store.ts";
 import { githubRepo, prOfUrl, prUrl } from "../shared/prs.ts";
-import { machineName, namesThread, uuidv7 } from "../shared/ids.ts";
+import { machineName, namesThread, uuidv7, wholeName } from "../shared/ids.ts";
 import { presetNameFrom } from "../shared/presets.ts";
 import { going as workerGoing, goingOf as workersGoing, shown as shownWorkers } from "./workers.ts";
 import { imageSize, imageType, localPicture, names, picture, postWords, readPicture, PICTURE_MAX, pictureOf } from "../shared/pictures.ts";
@@ -364,6 +364,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const { waking, sleeping, resumes, syncRuntime, asleep, listSoon, failedSince, starting, processGone, turnLost } = claudeCode;
   const { LOGIN, cut, resumable, pickable, cutOff, dropCut, signinFor, apiAnswers, carryOn, pickUpAll } = claudeCode;
   const { STEERS, syncSteer } = claudeCode;
+  // A thread by its whole name, "Claude kite", in what a person is told.
+  const calledIn = (s: Pick<Session, "label" | "agent"> | undefined): string => (s ? wholeName(s.label, state.agents[s.agent]?.name) : "");
   const gitCache = new Map();
   // A folder's repository, its branch and its checkout, read once per folder.
   const gitInfoOf = (cwd: string) => {
@@ -1153,7 +1155,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const top = placeOf(s.cwd)?.top;
       return !!top && real(top) === at;
     });
-    return there.map((s) => `${s.label} (${s.id})`).sort().join(", ") || null;
+    return there.map((s) => `${calledIn(s)} (${s.id})`).sort().join(", ") || null;
   };
   let syncingMains = false;
   async function syncMains() {
@@ -1498,7 +1500,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   function keyWaitsFor() {
     if (!keyWaits()) return [];
     for (const set of [before, keyless]) for (const p of set) if (!state.procs[p]) set.delete(p);
-    return [...new Set([...before, ...keyless])].map((p) => state.sessions[state.procs[p]]?.label || p);
+    return [...new Set([...before, ...keyless])].map((p) => calledIn(state.sessions[state.procs[p]]) || p);
   }
   // Once, as it first knows its server: a machine whose server was on loopback (or took a hub's page for one) asked no
   // caller for the key. From now on it asks every caller, whatever its server, and waits for its Claude Code threads
@@ -1683,15 +1685,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (copy.id === s.id) return fail(res, 400, "That's one thread.");
     if (!claudeThread(s) || !claudeThread(copy)) return fail(res, 400, "Only Claude Code's threads on this machine fold.");
     const first = firstMessage(s.transcript);
-    if (!first || !copy.transcript || !readText(copy.transcript)?.includes(`"uuid":"${first}"`)) return fail(res, 400, `${copy.label} isn't a copy of ${s.label}: its conversation doesn't have ${s.label}'s in it.`);
-    if (s.busy || copy.busy) return fail(res, 409, `${s.busy ? s.label : copy.label} is in the middle of a turn. Fold them once it's done.`);
+    if (!first || !copy.transcript || !readText(copy.transcript)?.includes(`"uuid":"${first}"`)) return fail(res, 400, `${calledIn(copy)} isn't a copy of ${calledIn(s)}: the two conversations start differently.`);
+    if (s.busy || copy.busy) return fail(res, 409, `${calledIn(s.busy ? s : copy)} is in the middle of a turn. Fold the two once the turn ends.`);
     const last = (x) => x.turn_ended || x.turn_started || x.started || "";
     const follow = last(copy) > last(s);
     const left = follow ? s : copy;
-    if (!left.asleep && left.state !== "done" && claude.running(claude.info(left.session_id))) return fail(res, 409, `${left.label} is still running, and the thread would go on in ${follow ? copy.label : s.label}. Stop it first.`);
+    if (!left.asleep && left.state !== "done" && claude.running(claude.info(left.session_id))) return fail(res, 409, `${calledIn(left)} is still running, and the thread would go on in ${calledIn(follow ? copy : s)}. Stop ${calledIn(left)} first.`);
     commit({ t: "session.fold", post: s.id, copy: copy.id, follow });
     log(`folded ${copy.id} into ${s.label} (${s.id})${follow ? ", which goes on in it" : ""}`);
-    ok(res, { post: s.id, label: s.label, copy: copy.id, follow });
+    ok(res, { post: s.id, label: calledIn(s), copy: copy.id, follow });
   });
   route("GET", "/api/show", async (req, res, { query }) => {
     const r = await ask("POST", "/show", { post: postKeyOf(query.get("proc") || "") || null });
@@ -4515,7 +4517,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // switch of its mode does; one whose mode only its own app sets stays on that. `where`: inside a group, a task, a page
   // or a doc, what its server holds it to, in words.
   async function goAdmin(s: Session, where: string | null): Promise<{ mode: Mode | null; now?: boolean; admin?: boolean } | { error: string; status: number }> {
-    if (s.cloud) return no(409, `${s.label || "This thread"} runs in the cloud, so Admin has no threads to reach there.`);
+    if (s.cloud) return no(409, `${calledIn(s) || "This thread"} runs in the cloud, so Admin has no threads to reach there.`);
     const rt = rtOf(s);
     if (!rt || !takesAdmin(rt.info.id)) return no(409, `${rt?.info.name || "This agent"} has none of agentbook's tools, so none of those threads can be on Admin.`);
     let r: Awaited<ReturnType<typeof switchMode>> = { mode: null };
@@ -5116,7 +5118,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const bad = wipAsked(root, branch);
     if (bad) return bad;
     const busy = Object.values(state.sessions).find((s) => s.root === root && s.branch === branch && !s.asleep && (s.state === "working" || s.state === "waiting"));
-    if (busy) return no(409, `${busy.label} is working on ${branch}.`);
+    if (busy) return no(409, `${calledIn(busy)} is working on ${branch}.`);
     try {
       const done = await cleanUp(root, branch);
       log(`wip: cleaned up ${branch} in ${root}${done.removed ? `, removing ${done.removed}` : ""}`);
@@ -5133,7 +5135,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const bad = wipAsked(root, branch);
     if (bad) return bad;
     const busy = Object.values(state.sessions).find((s) => s.root === root && s.branch === branch && !s.asleep && (s.state === "working" || s.state === "waiting"));
-    if (busy) return no(409, `${busy.label} is working on ${branch}.`);
+    if (busy) return no(409, `${calledIn(busy)} is working on ${branch}.`);
     try {
       const done = await discard(root, branch, sha);
       log(`wip: discarded ${branch} (at ${done.sha}) in ${root}${done.removed ? `, removing ${done.removed}` : ""}`);
@@ -5675,9 +5677,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       onBranch = branch;
     } else if (worktree || branch || base || b.fresh) {
       const inFolder = (s) => s.cwd && (s.cwd === root || s.cwd.startsWith(root + path.sep)) && !s.cwd.startsWith(path.join(root, ".claude", "worktrees") + path.sep);
-      const busy = Object.values(state.sessions).find((s) => s.state !== "done" && !s.cloud && inFolder(s))?.label;
+      const busy = Object.values(state.sessions).find((s) => s.state !== "done" && !s.cloud && inFolder(s));
       try {
-        ({ cwd, branch: onBranch, make } = await prepare({ root, worktree, branch, fresh: !!b.fresh, base, prompt, busy }));
+        ({ cwd, branch: onBranch, make } = await prepare({ root, worktree, branch, fresh: !!b.fresh, base, prompt, busy: busy && calledIn(busy) }));
       } catch (e) {
         return no(409, e.message);
       } finally {
@@ -5742,7 +5744,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       }
     };
     const by = gone?.taken && Object.values(state.sessions).filter((x) => x.id !== post && x.cwd && real(x.cwd) === real(gone.taken)).sort((a, b) => String(b.updated).localeCompare(String(a.updated)))[0];
-    return { gone: by ? { ...gone, taken_by: by.id, taken_label: by.label || null } : gone };
+    return { gone: by ? { ...gone, taken_by: by.id, taken_label: calledIn(by) || null } : gone };
   };
   commands["folder.restore"] = async ({ post, way }) => {
     const s = state.sessions[post];

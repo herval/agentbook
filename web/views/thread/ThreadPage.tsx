@@ -8,7 +8,7 @@
 // subthread's tab when one asked it;
 // ?messages=all shows its whole conversation and scrolls to it; ?tab=<subthread> opens that one's tab.
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { agentName, postOwner } from "../../lib/agents.ts";
+import { agentName, postOwner, threadLabelled, threadName } from "../../lib/agents.ts";
 import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { hueVars } from "../../lib/format.ts";
 import { useReadInView } from "../../lib/read.ts";
@@ -74,7 +74,7 @@ function AskedBy({ s }: { s: ThreadX }) {
     return (
       <>
         <a href={threadOwnHref(from.id)} title={from.title || ""}>
-          {from.label || "The thread that started it"}
+          {threadLabelled(from) || "Another thread"}
         </a>{" "}
         asked
       </>
@@ -260,7 +260,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
           <span className="sep">/</span>
           <a href={agentHref(s.agent)}>Threads</a>
           <span className="sep">/</span>
-          <span>{s.label}</span>
+          <span>{threadName(s)}</span>
         </p>
         <article className="card post post--full" style={hueVars(s.agent)} ref={card}>
           {/* Each part in a box of its own (Keyed), as the stylesheet spaces them. */}
@@ -357,7 +357,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
               ) : (
                 <>
                   <BgTasks s={t} />
-                  <ReplyBox s={t} wide name={parent || tabs.tabs.length ? s.label : undefined} />
+                  <ReplyBox s={t} wide name={parent || tabs.tabs.length ? threadName(s) : undefined} />
                 </>
               )}
             </div>

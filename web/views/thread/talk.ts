@@ -120,9 +120,9 @@ export async function replyTalk(id: string, text: string): Promise<boolean> {
 }
 
 // A guest taken out of a thread of yours: what it said stays in it.
-export async function talkOut(id: string, guest: string) {
+export async function talkOut(id: string, guest: string, name: string) {
   const r = await post(`/api/talks/${encodeURIComponent(id)}/guests`, { remove: guest });
-  if (r.ok) toast("It left this thread. What it said stays here.");
+  if (r.ok) toast(`${name} left this thread. Messages stay.`);
   reloadThread();
 }
 // Archived, or back on your feed.

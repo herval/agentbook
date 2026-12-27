@@ -1562,7 +1562,7 @@ try {
     const at = (s) => listed.indexOf(s);
     check(/^Linked to your thread:\n  k\S+  "Merge the flaky-test fix".*\[your to-do for them\]\n  k\S+  "Fix the flaky smoke test"/.test(listed) && !listed.includes("Book the dentist") && !listed.includes(ospreyTodo.id), "ab_tasks lists the open tasks its agent is on by id, says who left a to-do, and leaves out the person's others and another thread's own");
     const dupe = (await live.call("ab_todo", { text: "Merge the flaky-test fix (PR #12)", later: true })).content[0].text;
-    check(dupe.startsWith(`Not added: their list already has ${egretTodo.id}`) && dupe.includes("from egret") && (await state()).tasks.filter((t) => t.text.includes("flaky-test fix")).length === 1, "another agent's to-do that looks the same isn't added: it hears which task has it");
+    check(dupe.startsWith(`Not added: their list already has ${egretTodo.id}`) && dupe.includes("from Claude egret") && (await state()).tasks.filter((t) => t.text.includes("flaky-test fix")).length === 1, "another agent's to-do that looks the same isn't added: it hears which task has it");
     const linking = (await live.call("ab_tasks", { link: [egretTodo.id, "k-nope"] })).content[0].text;
     const both = (await state()).tasks.find((t) => t.id === egretTodo.id);
     check(linking.includes(`Linked your thread to ${egretTodo.id}`) && linking.includes("k-nope: there's no task") && both.posts.length === 2 && both.posts[0].post === "sess-task" && both.posts[1].post !== "sess-task" && both.posts[1].by === "agent", "so it links its post to that task instead");

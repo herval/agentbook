@@ -3,6 +3,7 @@
 // names you in or put you in (bar/invites.tsx). Each but a question, which has Skip or Deny where it opens, has an X
 // that dismisses it: over its time on the row you point at, beside it on a phone.
 import type { ReactNode } from "react";
+import { threadLabelled, threadName } from "../../lib/agents.ts";
 import { ago } from "../../lib/format.ts";
 import { toast } from "../../lib/toast.ts";
 import { openInbox } from "../../lib/read.ts";
@@ -35,7 +36,7 @@ function QuestionRow({ q }: { q: Question }) {
     <a className="rail-need-row" href={href}>
       <Avatar agent={s?.agent || "claude"} size="av--xs" />
       <span className="rail-need-txt">
-        <b>{s?.title || s?.label || "Waiting thread"}</b>
+        <b>{s?.title || threadLabelled(s) || "Waiting thread"}</b>
         <small>{q.kind === "permission" ? "Permission requested" : q.title || "Needs your answer"}</small>
       </span>
       <time>{ago(q.asked)}</time>
@@ -48,7 +49,7 @@ function AskingRow({ s }: { s: AskingThread }) {
     <a className="rail-need-row" href={threadHref(s.id)}>
       <Avatar agent={s.agent} size="av--xs" />
       <span className="rail-need-txt">
-        <b>{s.title || s.label}</b>
+        <b>{s.title || threadName(s)}</b>
         <small>{s.asking?.line || ASKING_WORDS[s.asking?.kind || "needs_you"] || "Needs you"}</small>
       </span>
       <time>{ago(s.asking?.at || s.updated)}</time>
@@ -56,7 +57,7 @@ function AskingRow({ s }: { s: AskingThread }) {
   );
   if (!dismissable(s)) return row;
   return (
-    <Dismissable title={s.title || s.label} run={() => void dismissAsk(s)}>
+    <Dismissable title={s.title || threadName(s)} run={() => void dismissAsk(s)}>
       {row}
     </Dismissable>
   );

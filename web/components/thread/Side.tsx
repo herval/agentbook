@@ -196,7 +196,7 @@ export function FromRow({ s, brief = false }: { s: Thread; brief?: boolean }) {
     .map((r) => ({ value: r.id, text: r.title || threadName(r), find: `${threadName(r)} ${r.title || ""}`, face: <Avatar agent={r.agent} size="av--xs" />, note: threadName(r), on: r.id === f?.id }));
   if (f && !rows.some((r) => r.on)) rows.unshift({ value: f.id, text: f.title || threadName(f), face: <Avatar agent={f.agent} size="av--xs" />, note: threadName(f), on: true });
   if (!rows.length) return null;
-  const face = f ? <span className="opt-v">{f.label}</span> : <span className="opt-v muted">Pick a thread</span>;
+  const face = f ? <span className="opt-v">{threadName(f)}</span> : <span className="opt-v muted">Pick a thread</span>;
   return (
     <>
       <dt>Started from</dt>
@@ -204,7 +204,7 @@ export function FromRow({ s, brief = false }: { s: Thread; brief?: boolean }) {
         <MenuPick
           id={`from:${s.id}`}
           label="Thread"
-          title={f ? `Started from ${f.label}${f.title ? `: ${f.title}` : ""}` : "The thread this one was started from"}
+          title={f ? `Started from ${threadName(f)}${f.title ? `: ${f.title}` : ""}` : "The thread this one was started from"}
           face={face}
           find
           none={!f}
@@ -350,7 +350,7 @@ function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
               </a>
             </dd>
             <dt>Posted as</dt>
-            <dd>{s.label}</dd>
+            <dd>{threadName(s)}</dd>
             <PrsRow s={s} />
           </>
         )}
