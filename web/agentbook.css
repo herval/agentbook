@@ -3409,15 +3409,23 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
   .board-col { scroll-snap-align: start; }
 }
 
-/* the Feed's Board (views/feed/Board.tsx): the composer and four columns, as wide as the window, so they line up with
+/* the Feed's Board (views/feed/Board.tsx): the composer and five columns, as wide as the window, so they line up with
    the top bar and with the head of the page they're on: the menu is behind ☰, as in the Workbench, and the right column
    leaves. A phone scrolls them sideways, a column at a time. A card: who and where, its title, one line on how it's
-   going, and its pull request. No dragging: a card's column is its thread's state. */
+   going, and its pull request. No dragging a thread: a card's column is its thread's state. */
 @media (min-width: 861px) {
   .feed-shell.is-board { grid-template-columns: minmax(0, 1fr); max-width: none; }
   .feed-shell.is-board > .rail { display: none; }
 }
-.fboard { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 4px; }
+.fboard { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 4px; }
+.fboard .board-h .icon-btn { width: 26px; height: 26px; margin: -4px -4px -4px auto; border-radius: 8px; }
+.fboard .board-h .icon-btn svg.i { width: 15px; height: 15px; }
+.fboard .task-add { padding: 0; }
+.fboard .task-add .tick-box { position: static; opacity: 1; }
+/* a window with no room for five scrolls them sideways */
+@media (min-width: 861px) and (max-width: 1180px) {
+  .fboard { grid-template-columns: repeat(5, minmax(220px, 1fr)); margin: 0 -12px; padding: 4px 12px 8px; overflow-x: auto; }
+}
 .fcard { gap: 6px; padding: 9px 11px 10px; cursor: default; }
 .fcard-top { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink-3); font-size: 0.75rem; line-height: 1.3; }
 .fcard-top .av { flex: none; width: 18px; height: 18px; font-size: 9px; }
@@ -3434,7 +3442,10 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
 /* its title's link is the whole card: what else can be pressed on it is over that */
 .fcard .bcard-t:hover { text-decoration: none; }
 .fcard a.bcard-t::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-.fcard[data-thread], .fcard[data-thread] a.bcard-t::after { border-radius: 12px; cursor: pointer; }
+.fcard:is([data-bcard], [data-shared]) .bcard-t { padding-right: 22px; }
+.fcard:is([data-bcard], [data-shared]) .tick-box { z-index: 1; }
+.fcard:is([data-bcard], [data-shared]) .bcard-meta a { position: relative; z-index: 1; }
+.fcard:is([data-thread], [data-bcard], [data-shared]), .fcard:is([data-thread], [data-bcard], [data-shared]) a.bcard-t::after { border-radius: 12px; cursor: pointer; }
 .fcard a.bcard-t:focus-visible { outline: none; }
 .fcard a.bcard-t:focus-visible::after { outline: 2px solid var(--ink); outline-offset: 1px; }
 .fcard :is(.bcard-acts > *, .fcard-pr, .fcard-x) { z-index: 1; }
@@ -3476,7 +3487,7 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
   .fcard-x { opacity: 1; }
 }
 @media (max-width: 860px) {
-  .fboard { grid-template-columns: repeat(4, minmax(260px, 84%)); }
+  .fboard { grid-template-columns: repeat(5, minmax(260px, 84%)); }
 }
 
 /* the thread a card opens, over the board (BoardThread.tsx): under the menus and toasts, over the top bar. The whole
@@ -3497,6 +3508,10 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
 .prs-strip > .sec-h { flex: none; margin: 0 !important; padding-top: 0; border-top: 0; font-size: 0.8125rem; }
 .prs-strip > .subs-rail { min-height: 0; margin-top: 6px; overflow-y: auto; overscroll-behavior: contain; }
 .bmodal .wb-reply { padding-bottom: 20px; }
+/* a task's: its page's cards, on the page's background */
+.bmodal--task .bmodal-h { align-items: center; padding-block: 8px; }
+.bmodal--task .bmodal-h h2 { flex: 1; margin: 0; font-size: 1rem; font-weight: 650; }
+.bmodal-in { flex: 1; min-height: 0; padding: 16px; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); }
 body.has-bmodal { overflow: hidden; }
 @media (max-width: 860px) {
   .bmodal { width: 100vw; height: 100dvh; border-radius: 0; }
