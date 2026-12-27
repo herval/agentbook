@@ -143,7 +143,7 @@ try {
   await tab.go(`#/groups/${group}`);
   await until(() => tab.js(`!!document.querySelector('.gwip')`));
   await tab.shot("group-home");
-  const boxed = `[...document.querySelectorAll('input')].find((x) => x.getAttribute('aria-label') === 'Put a dashboard in the group' && x.checkVisibility())`;
+  const boxed = `[...document.querySelectorAll('input')].find((x) => x.getAttribute('aria-label') === 'Add an artifact to the group' && x.checkVisibility())`;
   await tab.cdp("Page.bringToFront");
   await tab.js(`${boxed}?.focus()`);
   await tab.type("Salar");
