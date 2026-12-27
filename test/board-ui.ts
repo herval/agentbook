@@ -143,6 +143,12 @@ try {
   await req("POST", `/api/groups/${idOf(billing)}/threads`, { cookie, body: { post: "heron-0001" } });
   await req("POST", `/api/pages/${idOf(queuePage)}/threads`, { cookie, body: { post: "heron-0001" } });
   await req("POST", `/api/tasks/${idOf(queueTask)}/link`, { cookie, body: { post: "heron-0001" } });
+  const releaseTask = await req("POST", "/api/tasks", { cookie, body: { text: "Announce the release" } });
+  await req("POST", `/api/tasks/${idOf(releaseTask)}/link`, { cookie, body: { post: "swift-0001" } });
+
+  // To do has the open tasks with no thread still going: not the queue's, whose thread asks, but the release's, whose thread is done.
+  for (const text of ["Renew the passport", "Order toner"]) await req("POST", "/api/tasks", { cookie, body: { text } });
+  await req("POST", "/api/tasks", { cookie, body: { text: "Send the invoices", group: idOf(billing) } });
 
   const openTab = await connectChrome();
   const card = (name: string) => `document.querySelector('.fcard[data-thread="${name}-0001"]')`;
@@ -161,12 +167,12 @@ try {
   const shut = () => until(() => tab.js(`!${modal}`));
 
   const lanes = await tab.js("[...document.querySelectorAll('.fboard .board-h span:nth-child(2)')].map((h) => h.textContent).join()");
-  check(lanes === "Idle,Running,Needs you,Done", `the columns, in order (${lanes})`);
+  check(lanes === "To do,Idle,Running,Needs you,Done", `the columns, in order (${lanes})`);
   const homes = await tab.js(`["lark", "robin", "heron", "swift"].map((n) => document.querySelector('.fcard[data-thread="' + n + '-0001"]').closest(".board-col").dataset.boardLane).join()`);
   check(homes === "idle,running,needs,done", `each thread in its column (${homes})`);
   // On white, a translucent white column and a finished card without an outline both disappear.
   const edges = await tab.js(`(() => {
-    const lanes = [...document.querySelectorAll(".fboard .board-col")];
+    const lanes = [...document.querySelectorAll(".fboard .board-col:not([data-board-lane=todo])")];
     const shadow = el => getComputedStyle(el).boxShadow;
     const [idle, running, needs, done] = lanes.map(lane => shadow(lane.querySelector(".fcard")));
     return { columns: lanes.every(lane => shadow(lane) !== "none"), idle, running, needs, done };
@@ -181,6 +187,124 @@ try {
   await until(() => tab.js(`!document.body.classList.contains("drawer-left")`));
   await sleep(400);
   await tab.shot("board");
+
+  const todos = (t = tab) => t.js(`[...document.querySelectorAll('[data-board-lane="todo"] .bcard-t')].map((x) => x.textContent).join("|")`);
+  const task = (text: string) => `[...document.querySelectorAll('[data-board-lane="todo"] [data-bcard]')].find((c) => c.innerText.includes(${JSON.stringify(text)}))`;
+  const todoN = () => tab.js(`document.querySelector('[data-board-lane="todo"] .board-h .n').textContent`);
+  check((await todos()) === "Send the invoices|Order toner|Renew the passport|Announce the release" && (await todoN()) === "4", `To do has the open tasks with no thread still going (${await todos()})`);
+  const sent = await tab.js(`(() => { const c = ${task("Announce the release")}; return { says: c.innerText }; })()`);
+  check(/done/i.test(sent.says), `one whose thread is done says so (${JSON.stringify(sent)})`);
+  await tab.click(`document.querySelector('[data-board-lane="todo"] [data-task-new]')`);
+  await until(() => tab.js(`document.activeElement?.matches('[data-board-lane="todo"] .task-add input')`));
+  await tab.type("Book the dentist");
+  await tab.shot("board-todo-new");
+  await tab.js(`document.activeElement.form.requestSubmit()`);
+  check(await until(async () => (await todos()).startsWith("Book the dentist|")), "its + adds a task, on top");
+  await tab.js(`document.activeElement.blur(); document.body.click()`);
+  check(await until(() => tab.js(`!document.querySelector('[data-board-lane="todo"] .task-add')`)), "and a click away shuts the empty box");
+  await tab.click(`${task("Order toner")}.querySelector(".tick-box")`);
+  check(await until(async () => (await tab.js(`${task("Order toner")}?.classList.contains("is-done")`)) && (await todoN()) === "4"), "one ticked is crossed out where it was, and not counted");
+  // Dragged as a mouse would: the events the browser sends for one.
+  const drag = (text: string, to: string) => tab.js(`(() => {
+    const from = ${task(text)}, over = ${to}, dataTransfer = new DataTransfer(), r = over.getBoundingClientRect();
+    const send = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer, clientX: r.x + 20, clientY: r.y + 2 }));
+    send(from, "dragstart"); send(over, "dragover"); send(over, "drop"); send(from, "dragend");
+  })()`);
+  await drag("Renew the passport", task("Book the dentist"));
+  check(await until(async () => (await todos()).startsWith("Renew the passport|Book the dentist")), "one dragged up To do stays there");
+  await drag("Announce the release", task("Renew the passport"));
+  check(await until(async () => (await todos()).startsWith("Announce the release|Renew the passport")), "so does one whose thread is done");
+  await drag("Book the dentist", `document.querySelector('[data-board-lane="running"]')`);
+  await sleep(300);
+  check(await tab.js(`!document.querySelector(".compose").innerText.includes("Book the dentist") && !document.querySelector(".board-col.is-over")`), "and Running takes no task");
+  await tab.shot("board-todo");
+  // A task opens over the board from anywhere on its card, as a thread does.
+  const over = `document.querySelector(".bmodal[data-board-task]")`;
+  const overShut = () => until(() => tab.js(`!${over} && !location.hash.includes("open=")`));
+  const corner = async (text: string) => {
+    const at = await tab.js(`(() => { const r = ${task(text)}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.bottom - 6 }; })()`);
+    await tab.clickAt(at.x, at.y);
+  };
+  await corner("Send the invoices");
+  const opensTask = await until(() => tab.js(`(() => { const m = ${over}; return m?.querySelector(".tk-title") && m.querySelector(".compose") && { title: m.querySelector(".tk-title").textContent, hash: decodeURIComponent(location.hash), board: !!document.querySelector(".fboard"), inert: document.querySelector("[data-view]").inert, crumbs: !!m.querySelector(".crumbs"), wide: m.scrollWidth > m.clientWidth }; })()`));
+  check(opensTask?.title === "Send the invoices" && opensTask.hash.includes("open=task:") && opensTask.board && opensTask.inert && !opensTask.crumbs && !opensTask.wide, `a click on a task's card opens the task over the board (${JSON.stringify(opensTask)})`);
+  await sleep(300);
+  await tab.shot("board-task");
+  // Share, the agent's menu and the links' Add: drawn whole over the task, and Esc shuts them first.
+  for (const [name, button] of [["Share", ".wip-ref button"], ["the agent's menu", ".compose .opt, .compose .run-btn, .compose .menu-btn-x"], ["Add", ".tk-links-h button, .tk-h-end button, .tk-h button"]]) {
+    const had = await tab.js(`document.querySelectorAll(".share-pop, .fb-menu, .put-menu, [role=menu], [role=listbox]").length`);
+    await tab.click(`${over}.querySelector(${JSON.stringify(button)})`);
+    const pop = await until(() => tab.js(`(() => { const all = [...document.querySelectorAll(".share-pop, .fb-menu, .put-menu, [role=menu], [role=listbox]")].filter((x) => x.offsetWidth); if (!all.length || all.length <= ${had} - 1) return null; const r = all[0].getBoundingClientRect(); return { cls: all[0].className, seen: all[0].contains(document.elementFromPoint(r.x + r.width / 2, r.y + 12)), fits: r.bottom <= innerHeight }; })()`), 4e3);
+    await tab.shot(`board-task-${name.replace(/\W/g, "")}`);
+    await tab.key("Escape");
+    await sleep(250);
+    const after = await tab.js(`({ task: !!${over}, menus: [...document.querySelectorAll(".share-pop, .fb-menu, .put-menu, [role=menu], [role=listbox]")].filter((x) => x.offsetWidth).length })`);
+    check(pop?.seen && pop.fits && after.task && !after.menus, `${name} opens over the task, and Esc shuts only that (${JSON.stringify({ pop, after })})`);
+    if (!after.task) await corner("Send the invoices"), await until(() => tab.js(`!!${over}?.querySelector(".tk-title")`));
+  }
+  await tab.click(`${over}.querySelector(".tk-title")`);
+  const edits = await until(() => tab.js(`(() => { const n = [...document.querySelectorAll(".task-edit")].filter((f) => f.offsetWidth).length; return n && { n, on: ${over}.contains(document.activeElement) }; })()`));
+  check(edits?.n === 1 && edits.on, `the title is edited there, and only there (${JSON.stringify(edits)})`);
+  await tab.key("Escape");
+  await sleep(200);
+  check(await tab.js(`!!${over} && !document.querySelector(".task-edit")`), "Esc leaves the edit, and not the task");
+  await tab.cdp("Page.reload");
+  check(await until(() => tab.js(`${over}?.querySelector(".tk-title")?.textContent === "Send the invoices"`)), "a reload brings the open task back");
+  await tab.key("Escape");
+  check(await overShut(), "Esc shuts the task");
+  await until(() => tab.js(`!!${task("Renew the passport")}`));
+  await corner("Renew the passport");
+  await until(() => tab.js(`!!${over}?.querySelector(".tk-title")`));
+  await tab.js("history.back()");
+  check(await overShut(), "Back does too");
+  await tab.click(`${task("Renew the passport")}.querySelector(".tick-box")`);
+  check((await until(() => tab.js(`${task("Renew the passport")}?.classList.contains("is-done")`))) && (await tab.js(`!${over}`)), "the tick box ticks, and opens nothing");
+  await tab.click(`${task("Renew the passport")}.querySelector(".tick-box")`);
+  await until(() => tab.js(`!${task("Renew the passport")}.classList.contains("is-done")`));
+  // A chip on a thread's card, then that thread from the task.
+  await tab.click(`${card("heron")}.querySelector('.put-in a[href^="#/tasks/"], a.put-in[href^="#/tasks/"], .put-in > a')`);
+  check(await until(() => tab.js(`${over}?.querySelector(".tk-title")?.textContent === "Empty the queue"`)), "a task's chip on a thread's card opens the task there too");
+  await tab.js(`${over}.querySelector('.tk-links a[href*="heron-0001"], a[href*="heron-0001"]').click()`);
+  check((await opened("heron")) && (await tab.js(`!${over}`)), "a thread on the task opens in its place");
+  await tab.js("history.back()");
+  check(await until(() => tab.js(`!!${over} && !document.querySelector("[data-board-open]")`)), "and Back is the task again");
+  await tab.click(`${over}.querySelector('[aria-label="Open page"]')`);
+  check(await until(() => tab.js(`!${over} && !!document.querySelector(".shell .tk-page") && location.hash.startsWith("#/tasks/") && !document.querySelector("[data-view]").inert`)), "Open page leaves for the task's page");
+  await tab.js(`location.hash = "#/"`);
+  await until(() => tab.js(`!!${task("Book the dentist")}`));
+  await corner("Book the dentist");
+  await until(() => tab.js(`!!${over}?.querySelector(".tk-acts")`));
+  await tab.click(`[...${over}.querySelectorAll(".tk-acts button")].find((b) => /Delete/.test(b.textContent))`);
+  check((await overShut()) && !(await todos()).includes("Book the dentist"), "deleted there, the task shuts and leaves To do");
+  // Its thread at work again, then done again.
+  await req("POST", "/api/procs/p-swift/status", { body: { state: "working", turn: "start" } });
+  check(await until(async () => !(await todos()).includes("Announce the release")), "a task leaves To do as its thread goes on");
+  await req("POST", "/api/procs/p-swift/shape", { body: { verdict: "done", stage: "done", line: "Release notes published." } });
+  await req("POST", "/api/procs/p-swift/messages", { body: { from: "agent", text: "Release notes published." } });
+  await req("POST", "/api/procs/p-swift/status", { body: { state: "idle", turn: "end" } });
+  check(await until(async () => (await todos()).includes("Announce the release")), "and is back once the thread is done");
+  const five = `(() => { const b = document.querySelector(".fboard"); return { cols: b.children.length, narrow: Math.min(...[...b.children].map((c) => c.offsetWidth)), page: document.documentElement.scrollWidth <= innerWidth }; })()`;
+  const mid = await board(1000, 800);
+  await sleep(400);
+  const midFit = await mid.js(five);
+  check(midFit.cols === 5 && midFit.narrow >= 220 && midFit.page, `a narrow window scrolls the five sideways (${JSON.stringify(midFit)})`);
+  await mid.shot("board-mid");
+  const mobile = await board(390, 844, true);
+  await sleep(400);
+  const phoneFit = await mobile.js(five);
+  check(phoneFit.cols === 5 && phoneFit.narrow >= 260 && phoneFit.page, `so does a phone (${JSON.stringify(phoneFit)})`);
+  await mobile.shot("board-todo-phone");
+  await mobile.js(`document.querySelector('[data-board-lane="todo"] a.bcard-t').click()`);
+  const whole = await until(() => mobile.js(`(() => { const m = ${over}; if (!m?.querySelector(".tk-title")) return null; const r = m.getBoundingClientRect(), b = m.querySelector(".bmodal-in"); return { w: r.width, h: r.height, wide: b.scrollWidth > b.clientWidth }; })()`));
+  check(whole?.w === 390 && whole.h === 844 && !whole.wide, `on a phone a task is the whole window (${JSON.stringify(whole)})`);
+  await sleep(300);
+  await mobile.shot("board-task-phone");
+  // A group's page has the group's tasks, with or without threads.
+  const inGroup = await openTab(`${URL}/#/groups/${idOf(billing)}`, cookie, 1500, 900);
+  await inGroup.js(`localStorage.setItem('agentbook.feedView', 'board')`);
+  await inGroup.cdp("Page.reload");
+  check(await until(async () => (await todos(inGroup)) === "Send the invoices"), `a group's board has the group's tasks (${await todos(inGroup)})`);
+  await inGroup.shot("board-group");
 
   // What a thread is on, in its card's head and in the head of the thread it opens; only the open one has its page's + and ×.
   const on = (box: string, t = tab) => t.js(`(() => { const b = ${box}; return b && { chips: [...b.querySelectorAll(".put-in > .chip")].map((c) => c.lastElementChild.textContent.trim()).join("|"), add: b.querySelectorAll(".put-add").length, off: b.querySelectorAll(".put-x").length, wide: b.scrollWidth > b.clientWidth, tall: Math.max(0, ...[...b.querySelectorAll(".put-in")].map((c) => c.offsetHeight)) }; })()`);
