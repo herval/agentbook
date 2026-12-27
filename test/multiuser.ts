@@ -58,30 +58,31 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000): Promise<T> => {
 };
 
 // ---------- the people's canaries ----------
-const CANARY = /SECRET([AHB])-[\w.-]+/g;
-// The canaries in a text that aren't `who`'s own ("A", "H" or "B").
+const CANARY = /SECRET([A-Z])-[\w.-]+/g;
+// The canaries in a text that aren't `who`'s own ("A", "H" or "B"; "-" for nobody's, so all of them).
 const leaks = (text: unknown, who: string) => [...new Set((String(text).match(CANARY) || []).filter((c) => c[6] !== who))];
 
 // ---------- the policy's allowlists, on their own ----------
 {
   // Records as a machine might send them: with fields the policy doesn't know (one added later), and cut short to what
-  // each check needs, so they're no type of agentbook's.
+  // each check needs, so they're no type of agentbook's. "SECRETX-…" is its owner's alone; "PUBLIC-…" is what whoever
+  // sees the thread sees too, its work included.
   const post: Json = {
     id: "p1", agent: "claude", label: "wren", title: "PUBLIC-title", text: "PUBLIC-text", prompt: "PUBLIC-prompt", started: "2026-10-09T00:00:00Z", updated: "2026-10-09T00:00:00Z", state: "working", effective: "needs", visibility: "public",
     cwd: "/Users/x/SECRETX-cwd", root: "/Users/x/SECRETX-root", transcript: "/x/SECRETX-transcript.jsonl", pid: 4242, proc: "SECRETX-proc", session_id: "SECRETX-session", launch: "SECRETX-launch", url: "https://SECRETX-url", doing: "SECRETX-doing", host: "SECRETX-host", model_pick: "SECRETX-model", channel: true, rt: { secret: "SECRETX-rt" },
-    skills: [{ name: "SECRETX-skill" }], skill_uses: { "SECRETX-skill": 1 }, plan: [{ text: "SECRETX-plan" }], open_questions: 2, some_field_added_later: "SECRETX-new",
-    updates: [{ at: "2026-10-09T00:00:00Z", text: "Changed SECRETX-file.js +1 −0", changes: { turn: 1, files: 1, add: 1, del: 0, last: "2026-10-09:SECRETX-path" } }, { at: "2026-10-09T00:00:00Z", text: "PUBLIC-result", link: "https://example.com" }],
+    skills: [{ name: "SECRETX-skill" }], skill_uses: { "SECRETX-skill": 1 }, plan: [{ text: "PUBLIC-plan" }], open_questions: 2, some_field_added_later: "SECRETX-new",
+    updates: [{ at: "2026-10-09T00:00:00Z", text: "Changed PUBLIC-file.js +1 −0", changes: { turn: 1, files: 1, add: 1, del: 0, last: "2026-10-09:PUBLIC-path" } }, { at: "2026-10-09T00:00:00Z", text: "PUBLIC-result", link: "https://example.com" }],
     last_messages: [{ id: "m1", post: "p1", from: "agent", via: "dash", text: "PUBLIC-message", at: "2026-10-09T00:00:00Z", ext: "SECRETX-ext", shape: { verdict: { kind: "needs_you", line: "PUBLIC-line" }, web: { url: "https://open-tab.example" } } }],
-    last_files: [{ id: "f1", name: "SECRETX-name.txt", stored: "SECRETX-stored" }], files: 1,
+    last_files: [{ id: "f1", name: "PUBLIC-name.txt", stored: "SECRETX-stored" }], files: 1,
     messages: 1,
   };
   const seen = postForOthers(post, "oscar");
   check(!leaks(JSON.stringify(seen), "-").length && seen.title === "PUBLIC-title" && seen.updates[1].text === "PUBLIC-result" && seen.last_messages[0].text === "PUBLIC-message", "a post as others see it has its title, results and conversation, and none of its owner-only fields, a field added later included");
   check(seen.agent === null && seen.effective === "waiting" && seen.open_questions === 0 && !("cwd" in seen) && !("transcript" in seen), "nor its agent, that it needs its owner, its questions, or where it runs");
-  check(seen.plan?.[0]?.text === "SECRETX-plan" && seen.last_files[0].name === "SECRETX-name.txt" && !seen.last_files[0].stored && seen.updates[0].text.includes("SECRETX-file.js"), "whoever sees it sees its work: its plan, files and which files a turn changed, still not where files are kept");
-  const detail = detailFor({ ...post, messages: post.last_messages, files: [{ id: "f1", name: "a.txt", stored: "SECRETX-stored", remote: "SECRETX-remote" }], questions: [{ title: "SECRETX-question" }], live: { doing: "SECRETX-live", web: [{ url: "https://open-tab.example" }] } }, false, "oscar");
+  check(seen.plan?.[0]?.text === "PUBLIC-plan" && seen.last_files[0].name === "PUBLIC-name.txt" && !seen.last_files[0].stored && seen.updates[0].text.includes("PUBLIC-file.js"), "whoever sees it sees its work: its plan, files and which files a turn changed, still not where files are kept");
+  const detail = detailFor({ ...post, messages: post.last_messages, files: [{ id: "f1", name: "a.txt", stored: "SECRETX-stored", remote: "SECRETX-remote" }], questions: [{ title: "SECRETX-question" }], live: { step: { text: "PUBLIC-step" }, web: [{ url: "https://open-tab.example" }] } }, false, "oscar");
   check(!leaks(JSON.stringify(detail), "-").length && detail.messages[0].text === "PUBLIC-message", "a post's page as others see it: the same");
-  const sent: Json = { seq: 1, machine: "m", home: "/Users/SECRETX-home", clone_dir: "/SECRETX-clones", drivers: { codex: { error: "SECRETX-driver" } }, folders: [{ root: "/SECRETX-folder" }], questions: [{ title: "SECRETX-q" }], launches: [{ prompt: "SECRETX-launch" }], cloning: [{ dir: "/SECRETX-clone" }], live: { p1: { doing: "SECRETX-live", web: [{ url: "https://open-tab.example" }] } }, extra_added_later: "SECRETX-later", agents: [{ id: "claude", name: "Claude", visibility: "public", routines: [{ name: "SECRETX-routine" }], models: ["SECRETX-model"], link: { state: "failed", error: "SECRETX-gateway wss://tower", since: "2026-10-09" }, folders: false, driver: "openclaw" }], sessions: [post, { ...post, id: "p2", visibility: "private", title: "SECRETX-private" }], pages: [] };
+  const sent: Json = { seq: 1, machine: "m", home: "/Users/SECRETX-home", clone_dir: "/SECRETX-clones", drivers: { codex: { error: "SECRETX-driver" } }, folders: [{ root: "/SECRETX-folder" }], questions: [{ title: "SECRETX-q" }], launches: [{ prompt: "SECRETX-launch" }], cloning: [{ dir: "/SECRETX-clone" }], live: { p1: { step: { text: "PUBLIC-step" }, web: [{ url: "https://open-tab.example" }] } }, extra_added_later: "SECRETX-later", agents: [{ id: "claude", name: "Claude", visibility: "public", routines: [{ name: "SECRETX-routine" }], models: ["SECRETX-model"], link: { state: "failed", error: "SECRETX-gateway wss://tower", since: "2026-10-09" }, folders: false, driver: "openclaw" }], sessions: [post, { ...post, id: "p2", visibility: "private", title: "SECRETX-private" }], pages: [] };
   // As someone on one of its threads and on its agent sees it.
   const view = viewFor(sent, false, "oscar", "alice", (id) => (id === "p1" ? true : undefined), (id) => id === "claude");
   check(!leaks(JSON.stringify(view), "-").length && view.sessions.length === 1 && view.agents[0].link.state === "failed" && view.agents[0].owner === "oscar", "a machine's view as others see it: only what's listed, not its folders, drivers, questions, starts, routines or why its agents are offline");
@@ -90,7 +91,7 @@ const leaks = (text: unknown, who: string) => [...new Set((String(text).match(CA
   const paged: Json = { seq: 1, agents: [{ id: "claude" }], sessions: [{ ...post, page: "pg-open" }, { ...post, id: "p3", page: "SECRETX-page" }], pages: [{ id: "pg-open", title: "Open", contributors: [{ user: "alice" }], widgets: [] }, { id: "SECRETX-page", title: "SECRETX-title", contributors: [], widgets: [] }] };
   const onPages = viewFor(paged, false, "oscar", "alice", () => true);
   check(onPages.sessions[0].page === "pg-open" && onPages.sessions[1].page === null && !leaks(JSON.stringify(onPages), "-").length, "a thread says which page it was started from to others only when they may see that page");
-  check(!JSON.stringify([seen, detail, view, onPages]).includes("open-tab.example") && seen.last_messages[0].shape.verdict.line === "PUBLIC-line" && view.live.p1.doing, "the web page its owner has open is in nothing others get, on a reply or its live line");
+  check(!JSON.stringify([seen, detail, view, onPages]).includes("open-tab.example") && seen.last_messages[0].shape.verdict.line === "PUBLIC-line" && view.live.p1.step.text === "PUBLIC-step", "the web page its owner has open is in nothing others get, on a reply or its live line");
 }
 
 // ---------- a machine's ops and ids are its own ----------
