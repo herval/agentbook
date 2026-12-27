@@ -219,6 +219,12 @@ a.chip:hover, button.chip:hover { text-decoration: none; filter: brightness(0.97
 .mac-tabs svg.i { width: 14px; height: 14px; }
 /* a right-click's menu, under the row where the click was */
 .mac-tab-menu { position: absolute; top: calc(var(--tabs) - 4px); width: 0; }
+/* The keys there are while ⌘ is held (HoldKeys.tsx), as Search's ⌘K. What one covers goes. */
+.hold-keys { position: fixed; z-index: 1000; inset: 0; pointer-events: none; }
+.hold-keys kbd { position: absolute; padding: 0 5px; border-radius: 5px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2), 0 1px 3px rgba(0, 0, 0, 0.18); color: var(--ink); font: 500 0.6875rem/1.6 var(--mono); white-space: nowrap; transform: translateX(-100%); }
+.hold-keys kbd.is-mid { transform: translate(-100%, -50%); }
+:root[data-hold-keys] :is(.mac-tab-x, .act-row-end time, .wb-row time, .cm-row time) { visibility: hidden; }
+:root[data-hold-keys] .wb-row .wb-main { padding-right: 16px; }
 .wordmark { font-size: 1.3125rem; font-weight: 750; letter-spacing: -0.035em; }
 .wordmark:hover { text-decoration: none; }
 .search { display: flex; align-items: center; gap: 4px; width: 200px; padding: 0 6px 0 12px; border-radius: 999px; background: var(--well); color: var(--ink-3); }
@@ -1430,6 +1436,40 @@ body.compose-sheet-open { overflow: hidden; }
 .ask-secret input[type=password] { font-family: var(--mono); letter-spacing: 0.04em; min-width: 12em; }
 .ask-secret input[type=password]::placeholder { font-family: var(--font); letter-spacing: normal; }
 @media (hover: none) { .ask-secret input[type=password] { font-size: 1rem; } }
+/* Several questions in one card (.ask), sent together. Short fields sit side by side where there's room. */
+.ask-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 14px 12px; margin-top: 12px; }
+.ask-field { display: grid; align-content: start; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.ask-field.is-wide { grid-column: 1 / -1; }
+.ask-field > :is(label, legend, .ask-field-name) { padding: 0; font-size: 0.84375rem; font-weight: 600; }
+.ask-field legend { margin-bottom: 6px; }
+.ask-optional { margin-left: 6px; color: var(--ink-2); font-weight: 450; }
+.ask-field :is(input:not([type="checkbox"]), textarea) { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--sun-edge); border-radius: var(--ab-mini, 10px); background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.07)); color: var(--ink); font: inherit; font-size: 0.90625rem; }
+.ask-field :is(input, textarea):focus { outline: none; border-color: var(--ink); background: var(--card); }
+.ask-field ::placeholder { color: var(--ink-2); opacity: 1; }
+.ask-field textarea { display: block; min-height: 64px; resize: vertical; }
+.ask-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.ask-pick { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 13px; border: 0; border-radius: var(--ab-mini, 10px); background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.07)); box-shadow: inset 0 0 0 1px var(--sun-edge); font-size: 0.875rem; font-weight: 550; }
+.ask-pick:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.ask-pick.is-on { background: var(--ink); box-shadow: none; color: var(--on-ink); }
+.ask-pick b { font-weight: inherit; }
+.ask-pick small { color: var(--ink-3); font-weight: 450; }
+.ask-pick.is-on small { color: inherit; opacity: 0.75; }
+.ask-file { display: flex; align-items: center; gap: 6px; }
+.ask-file .btn { min-width: 0; }
+.ask-file .btn span { overflow: hidden; text-overflow: ellipsis; }
+.ask-field .switch { align-items: center; margin: 0; padding: 0; border: 0; }
+.ask-field .switch .track { margin: 0; }
+.ask-miss { margin: 0; color: var(--red); font-size: 0.8125rem; font-weight: 550; }
+.ask-said { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 5px 16px; margin: 8px 0 0; font-size: 0.875rem; }
+.ask-said > div { display: contents; }
+.ask-said dt { color: var(--ink-2); }
+.ask-said dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+@media (max-width: 600px) {
+  .ask-field :is(input:not([type="checkbox"]), textarea), .ask-file .btn { min-height: 44px; font-size: 1rem; }
+  .ask-pick { min-height: 44px; padding: 6px 15px; }
+  .ask-field .switch { min-height: 44px; }
+  .ask-form-send { width: 100%; min-height: 44px; }
+}
 @media (max-width: 560px) { .ask-secret-name { flex-basis: 100%; } }
 @media (hover: none) { .ask-form[data-signin] input { font-size: 1rem; } } /* under 16px, a phone zooms in on the code box */
 .post--ask { background: var(--card); }
@@ -3152,6 +3192,7 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .gwips .is-gone .t { color: var(--ink-3); }
 .gwips .is-gone .wip-dot { color: var(--ink-3); }
 .gi-ico { display: grid; place-items: center; width: 14px; height: 14px; font-size: 0.8125rem; line-height: 1; }
+.gi-ico svg.i { display: block; width: 14px; height: 14px; }
 .gwips .is-gone .gi-ico { opacity: 0.55; }
 .find-list .fb-row .gi-ico { margin-top: 2px; }
 .gwips .icon-btn { flex: none; width: 26px; height: 26px; border-radius: 8px; color: var(--ink-3); visibility: hidden; }

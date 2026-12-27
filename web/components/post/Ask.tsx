@@ -1,5 +1,5 @@
 // What a thread asks you, in its conversation (askBlock): a permission prompt, a call to an MCP server, an approval, a
-// pick of one or several, a file, or words; and why it needs you when there's nothing to answer here (waitingElsewhere: a prompt elsewhere, or
+// pick of one or several, a form (AskForm.tsx), a file, or words; and why it needs you when there's nothing to answer here (waitingElsewhere: a prompt elsewhere, or
 // an API error that cut off its turn, cutOffLine, which an expired login is, loginExpired).
 import { useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -23,11 +23,13 @@ import { DismissAsk } from "../thread/DismissAsk.tsx";
 import { ContinueWith, noneLeft } from "./Fallback.tsx";
 import { RetryButton, TurnRetryBox } from "../thread/TurnRetryBox.tsx";
 import { SubFrom } from "../thread/SubFrom.tsx";
+import { AskForm } from "./AskForm.tsx";
 import { AskPage } from "./AskPage.tsx";
 import { McpCall } from "./McpCall.tsx";
 import { ANSWER_MAX } from "../../../plugin/shared/agent-answers.ts";
 import { MCP_ALLOW, MCP_ALWAYS, MCP_ANSWERS, MCP_DENY } from "../../../plugin/shared/mcp-servers.ts";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
+import type { FormValue } from "../../../plugin/shared/types.ts";
 import { secretName } from "../../../plugin/shared/vault.ts";
 
 // A bare URL in plain text, without the punctuation, emphasis or quote that ends it.
@@ -51,7 +53,7 @@ export function LinkUrls({ text }: { text: string }) {
 
 // An answer that waits for its machine says so, and for how long: past a minute, the question is still open.
 const answerWaits = (r: Reply) => r?.ok && r.data?.queued && toast(r.data.offline ? `${r.data.waiting} is off: your answer arrives if ${r.data.waiting} is back within a minute.` : waits(r.data, "your answer arrives"));
-type Answered = { value?: string; skip?: boolean; mode?: Mode };
+type Answered = { value?: string; skip?: boolean; mode?: Mode; answers?: FormValue[] };
 export const answerQ = (id: string, body: Answered) => post(`/api/questions/${encodeURIComponent(id)}/answer`, body).then((r) => (answerWaits(r), r));
 // Whether its machine has it: an answer that waits for one may never get there, so the question can be answered again.
 const landed = (r: Reply) => r.ok && !r.data?.queued;
@@ -123,8 +125,8 @@ export function useAllowAuto(q: Question | null): boolean {
 }
 
 // `by`: who asks, by name, where nothing around it says so (a compact row's box, for a guest's or a subthread's).
-// `onPage`: on the web page it's about (extension/card.tsx), where it's answered for this once, and a key or a file goes
-// through agentbook.
+// `onPage`: on the web page it's about (extension/card.tsx), where it's answered for this once, and a key, a file or a
+// form goes through agentbook.
 export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; onPage?: boolean }) {
   const s = useThreadRecord(q.post);
   const picked = useMulti((m) => m[q.id]) || [];
@@ -137,7 +139,7 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
   const toAuto = useAllowAuto(q) && !onPage;
   const page = q.web && !onPage ? <AskPage page={q.web} /> : null;
   let body: ReactNode;
-  if (onPage && (q.kind === "secret" || q.kind === "file")) {
+  if (onPage && (q.kind === "secret" || q.kind === "file" || q.fields)) {
     body = (
       <>
         <Detail q={q} />
@@ -259,6 +261,13 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
           </button>
           <span className="muted">Pick any that apply.</span>
         </div>
+      </>
+    );
+  } else if (q.fields) {
+    body = (
+      <>
+        <Detail q={q} />
+        <AskForm q={q} send={(answers) => answerQ(q.id, { answers }).then(landed)} />
       </>
     );
   } else if (q.kind === "secret") {

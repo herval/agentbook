@@ -8,8 +8,8 @@ import type { Question } from "./types.ts";
 // The key of an "Approve once, Always approve, Cancel" that Hermes's gateway asks before a command (hermes.ts). It's
 // asked as a choice, since it has three answers, but it's an approval.
 export const CONFIRM_KEY = "hcc|";
-// A pick, a pick of several, or words. An OK (a permission, an approval, a routine's version), a key and a file are its
-// person's alone.
+// A pick, a pick of several, or words. An OK (a permission, an approval, a routine's version), a key, a file and a form are
+// its person's alone.
 const KINDS = ["choice", "multi", "text"];
 export const agentMayAnswer = (q: Pick<Question, "kind"> & Partial<Pick<Question, "routine" | "key">>): boolean => KINDS.includes(q.kind) && !q.routine && !String(q.key || "").startsWith(CONFIRM_KEY);
 
@@ -50,7 +50,7 @@ function severalOf(labels: string[], words: string): string[] | null {
 // An open question, as another agent of its person's reads it: what it asks, its options and what each means, or, for one
 // only its person answers, that it's theirs.
 export function questionText(q: Question, person: string): string {
-  if (!agentMayAnswer(q)) return `- Only ${person} answers this one (${q.kind === "secret" ? "a key" : q.kind === "file" ? "a file" : q.kind === "permission" ? "a permission" : "an approval"}): "${oneLine(q.title, 300)}"`;
+  if (!agentMayAnswer(q)) return `- Only ${person} answers this one (${q.kind === "secret" ? "a key" : q.kind === "file" ? "a file" : q.kind === "form" ? "a form" : q.kind === "permission" ? "a permission" : "an approval"}): "${oneLine(q.title, 300)}"`;
   const options = (q.options || []).map((o) => `    - "${o.label}"${o.detail ? `: ${oneLine(o.detail, 200)}` : ""}`);
   return [
     `- Question ${q.id}, asked ${q.asked.slice(0, 16).replace("T", " ")} UTC: "${oneLine(q.title, 600)}"`,

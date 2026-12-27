@@ -25,6 +25,8 @@ assert.deepEqual(rowAsk(q("text"), []), { how: "text", open: "" });
 assert.deepEqual(rowAsk(q("text", { detail: long }), []), { how: "", open: "Answer" });
 assert.deepEqual(rowAsk(q("file"), []), { how: "file", open: "" });
 assert.deepEqual(rowAsk(q("secret"), []), { how: "", open: "Add the key" });
+const field = (label: string) => ({ label, kind: "text" as const });
+assert.deepEqual(rowAsk({ ...q("form"), fields: [field("a"), field("b")] }, []), { how: "", open: "Fill in 2 fields" }, "a form is in the box whole, and folded says how many fields");
 
 // A call to an MCP server on Connectors: what it would send is read before it's allowed, however short.
 const mcp = (args: Record<string, unknown>) => ({ ...q("approve", { preview: JSON.stringify(args) }), mcp: { call: "k1", connector: "c1", name: "Gmail", server: "gmail", account: null, tool: "send_message", args } });

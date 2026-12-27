@@ -40,7 +40,8 @@ final class MainMenu: NSObject, NSMenuItemValidation {
             item("Quit agentbook", #selector(NSApplication.terminate(_:)), "q"),
         ])
         _ = menu("File", [
-            item("New Window", #selector(newWindow), "n", to: self),
+            item("New Thread", #selector(newThread), "n", to: self),
+            item("New Window", #selector(newWindow), "n", [.command, .shift], to: self),
             item("New Tab", #selector(newTab), "t", to: self),
             item("Reopen Closed Tab", #selector(reopenTab), "t", [.command, .shift], to: self),
             .separator(),
@@ -79,6 +80,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         NSApp.mainMenu = main
     }
 
+    @objc private func newThread() { PageWindow.last.newThread() }
     @objc private func newWindow() { PageWindow.add() }
     @objc private func newTab() { PageWindow.last.newTab() }
     @objc private func reopenTab() { PageWindow.key?.reopen() }
@@ -92,7 +94,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
 
     func validateMenuItem(_ i: NSMenuItem) -> Bool {
         switch i.action {
-        case #selector(newWindow), #selector(newTab): PageWindow.canAdd
+        case #selector(newThread), #selector(newWindow), #selector(newTab): PageWindow.canAdd
         case #selector(reopenTab): PageWindow.key?.canReopen ?? false
         case #selector(nextTab), #selector(previousTab), #selector(showTab): PageWindow.key?.hasTabs ?? false
         default: true

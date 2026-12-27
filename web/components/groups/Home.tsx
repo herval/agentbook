@@ -1,5 +1,5 @@
 // A group's Group tab, as a page has its Page: its feed in the middle, newest first, under the box that starts a thread
-// in it; who's in it, its files and what it's for on the left; its tasks, its WIP, pages and notes on the
+// in it; who's in it, its files and what it's for on the left; its tasks, its WIP and its artifacts on the
 // right. Ported from the old page's groupTimeline, groupAddThread, groupLeft, groupRight, groupTasks and groupWipCard.
 import { useState } from "react";
 import { pickFile, post } from "../../lib/api.ts";
@@ -10,7 +10,7 @@ import { groupHref, NO_SCOPE, noteHref, pageHref, personHref, scopeHref, taskHre
 import { allRows, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, GroupView, Thread } from "../../lib/types.ts";
-import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
+import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Composer } from "../Composer.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
@@ -23,10 +23,10 @@ import { addTask, openTasks, tasksLens, ticked } from "../tasks/tasks.ts";
 import { wipHref, wipMeta, wipOrder, wipPutIn, wipWhy } from "../worktrees/wips.ts";
 import type { Wip } from "../worktrees/wips.ts";
 import { FindBox } from "./Find.tsx";
-import { fileBase, fileDir, groupBy, groupById, groupIn, groupMine, groupPeople, groupPrOpen, groupThingNew, groupThingPut, groupThings, groupThreads, groupWips, isImage, loadGroup, thingsToAdd, useGroupUi, wipsToAdd } from "./groups.ts";
+import { fileBase, fileDir, groupBy, groupById, groupIn, groupMine, groupPeople, groupPrOpen, groupThingPut, groupThings, groupThreads, groupWips, isImage, loadGroup, useGroupUi, wipsToAdd } from "./groups.ts";
 import { canEdit, isOwner } from "../../lib/may.ts";
 import type { GroupPr } from "./groups.ts";
-import { WipDot } from "./parts.tsx";
+import { ArtFace, WipDot } from "./parts.tsx";
 import { ThreadsElsewhere, usePending } from "../people/AskedElsewhere.tsx";
 import { FeedStream } from "../FeedStream.tsx";
 import { SeeFirst } from "./SeeFirst.tsx";
@@ -264,7 +264,7 @@ function FilesCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
   );
 }
 
-// The right of a group: its tasks, pages and notes (its owner's, which everyone in it sees), and its WIP (its owner's
+// The right of a group: its tasks and artifacts (its owner's, which everyone in it sees), and its WIP (its owner's
 // alone).
 export function groupRight(g: GroupRow, d: GroupView | null) {
   if (!groupIn(g)) return [];
@@ -273,8 +273,7 @@ export function groupRight(g: GroupRow, d: GroupView | null) {
     { key: "elsewhere", node: mine ? <ThreadsElsewhere id={g.id} /> : null },
     { key: "tasks", node: mine ? <GroupTasks g={g} /> : <OwnersTasks g={g} d={d} /> },
     { key: "wips", node: mine ? <GroupWipCard g={g} /> : null },
-    { key: "pages", node: <GroupThingsCard g={g} kind="page" /> },
-    { key: "docs", node: <GroupThingsCard g={g} kind="note" /> },
+    { key: "artifacts", node: <GroupArtifactsCard g={g} /> },
   ];
 }
 
@@ -499,55 +498,45 @@ function GroupWipCard({ g }: { g: GroupRow }) {
   );
 }
 
-// Its pages, or its notes (Notes): the ones you put in it, each with its × to take it out, and the ones its threads
-// keep (a page) or made (a note); a box to put one of yours in it, or make a new one in it. Its threads are told the
-// ones you put in it.
-function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
+// Its artifacts, pages and notes in one list, newest first: the ones you put in it, each with its × to take it out,
+// and the ones its threads keep (a page) or made (a note); a box to put one of yours in it, or make a new doc or
+// dashboard in it. Its threads are told the ones you put in it.
+function GroupArtifactsCard({ g }: { g: GroupRow }) {
   useApp((s) => s.data);
   useApp((s) => s.rows);
   const [typed, setTyped] = useState("");
-  const { list, gone } = groupThings(g, kind);
-  const words = kind === "page" ? "Dashboards & pages" : "Docs";
-  const one = kind === "page" ? "dashboard" : "doc";
-  const href = (id: string) => (kind === "page" ? pageHref(id) : noteHref(id));
+  const { list, gone } = groupThings(g);
   const mine = groupMine(g);
   if (!mine && !list.length) return null;
-  const out = (id: string, title: string) =>
+  const out = ({ kind, id, title }: { kind: "page" | "note"; id: string; title: string }) =>
     g.archived || !mine ? null : (
       <button className="icon-btn" type="button" aria-label="Take out" title="Take out" onClick={() => groupThingPut(g, kind, id, title, true)}>
         <Icon name="x" />
       </button>
     );
-  const add = () => {
-    const t = typed.trim();
-    if (!t) return void (document.activeElement as HTMLElement | null)?.blur();
-    setTyped("");
-    void groupThingNew(g, kind, t);
-  };
   return (
     <section className="card rail-card gwip gthings">
       <h3 className="rail-h">
         <span>
-          {words}
+          Artifacts
           {list.length ? <span className="n">{list.length}</span> : null}
         </span>
         {mine ? (
           <span className="rail-acts">
-            <a href={artifactsHref(kind === "page" ? "" : "doc", "mine")}>All yours</a>
+            <a href={artifactsHref("", "mine")}>All yours</a>
           </span>
         ) : null}
       </h3>
       {g.archived || !mine ? null : (
         <FindBox
-          kind={kind}
+          kind="artifact"
           gid={g.id}
           className="task-add wip-add"
-          placeholder={thingsToAdd(g, kind).length ? `Add a ${one}, or find one of yours` : `Add a ${one}`}
-          label={`Put a ${one} in the group`}
-          listLabel={`Your ${one}s`}
+          placeholder="Add an artifact"
+          label="Add an artifact to the group"
+          listLabel="Your artifacts"
           value={typed}
           setValue={setTyped}
-          onAdd={add}
           before={
             <span className="ico" aria-hidden="true">
               <Icon name="plus" />
@@ -555,34 +544,35 @@ function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
           }
         />
       )}
-      <SeeFirst g={g} kind={kind} />
+      <SeeFirst g={g} kind="page" />
+      <SeeFirst g={g} kind="note" />
       {list.length || (mine && gone.length) ? (
         <ul className="gwips">
           {list.map((x) => (
-            <li key={x.id} style={x.by ? hueVars(x.by.agent || "claude") : undefined}>
-              <a href={href(x.id)} title={`${x.title}. ${x.put ? `From ${mine ? "you" : `@${g.owner}`}` : `${kind === "page" ? "Kept" : "Made"} by ${threadLabelled(x.by)}`}`}>
-                <ThingFace kind={kind} of={x} className="gi-ico" />
+            <li key={`${x.kind}:${x.id}`} style={x.by ? hueVars(x.by.agent || "claude") : undefined}>
+              <a href={x.kind === "page" ? pageHref(x.id) : noteHref(x.id)} title={`${x.title}. ${x.put ? `From ${mine ? "you" : `@${g.owner}`}` : `${x.kind === "page" ? "Kept" : "Made"} by ${threadLabelled(x.by)}`}`}>
+                <ArtFace kind={x.kind} type={x.type} of={x} />
                 <span className="t">{x.title}</span>
                 <span className="m">{x.put ? agoText(x.at) : threadLabelled(x.by)}</span>
               </a>
-              {x.put ? out(x.id, x.title) : null}
+              {x.put ? out(x) : null}
             </li>
           ))}
           {(mine ? gone : []).map((x) => (
-            <li key={x.id} className="is-gone">
+            <li key={`${x.kind}:${x.id}`} className="is-gone">
               <span className="gw-row" title={`${x.title}: archived, or not yours to see now`}>
                 <span className="gi-ico" aria-hidden="true">
-                  {kind === "page" ? "📊" : "📄"}
+                  <Icon name={x.kind === "page" ? "gauge" : "note"} />
                 </span>
                 <span className="t">{x.title}</span>
                 <span className="m">archived</span>
               </span>
-              {out(x.id, x.title)}
+              {out(x)}
             </li>
           ))}
         </ul>
       ) : (
-        <p className="muted rail-empty">{kind === "page" ? "No dashboards or pages yet." : "No docs yet."}</p>
+        <p className="muted rail-empty">No artifacts yet.</p>
       )}
     </section>
   );

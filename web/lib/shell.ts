@@ -25,10 +25,12 @@ export interface ShellAsks {
   icon: { ask: { theme: ThemeId }; answer: object };
   // agentbook for Mac's tabs, each a page like this one: what's open after `act`, and what was closed, the last one
   // first. It says each change too, in an "agentbook-tabs" event on the window (MacTabs.tsx). `at`: an address after the
-  // #. `i`: a place in the row, from 0. `behind`: this tab stays in front. An app whose tabs have no `at` knows only
+  // #. `i`: a place in the row, from 0. `behind`: this tab stays in front. `prefs`: a tab's own mode, filters
+  // and sort, as text only the page reads (tab-prefs.ts); `act: "keep"` says this tab's, and a new one with none takes
+  // those of the tab in front. An app whose tabs have no `at` knows only
   // list, new with nothing else, pick and close.
   tabs: {
-    ask: { act: "list" } | { act: "new"; at?: string; i?: number; behind?: boolean } | { act: "pick" | "close"; id: string } | { act: "move"; id: string; i: number } | { act: "reopen"; id?: string };
+    ask: { act: "list" } | { act: "new"; at?: string; i?: number; behind?: boolean; prefs?: string } | { act: "keep"; prefs: string } | { act: "pick" | "close"; id: string } | { act: "move"; id: string; i: number } | { act: "reopen"; id?: string };
     answer: { tabs: MacTab[]; closed?: Omit<MacTab, "on">[] };
   };
   // The app's own screens.
@@ -40,12 +42,18 @@ export interface MacTab {
   id: string;
   title: string;
   at?: string;
+  prefs?: string;
   on: boolean;
 }
 export interface Shell {
   v: 1;
   platform: "ios" | "android" | "macos" | "windows" | "linux"; // PhonePlatform in plugin/shared/phones.ts
   scanBrowser?: boolean;
+  // What the app kept for this tab of agentbook for Mac when its page was made (tab-prefs.ts).
+  prefs?: string;
+  // ⌘N in agentbook for Mac starts a thread: the app says so in an "agentbook-new-thread" event, and opens a window if no
+  // page takes that (preventDefault). Without this, ⌘N is New Window (HoldKeys.tsx).
+  newThread?: boolean;
   // The phone's passkey, by its id.
   key: string;
   request<K extends keyof ShellAsks>(t: K, body: ShellAsks[K]["ask"]): Promise<ShellAsks[K]["answer"]>;

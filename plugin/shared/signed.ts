@@ -127,7 +127,7 @@ export const NOT_WRITTEN_HERE = "this routine came from the server and no agent 
 export function needsSignature(c: SignedCommand | null | undefined, kinds: string[] = SIGNED_KINDS): boolean {
   if (!kinds.includes(c?.kind)) return false;
   const a = c.args || {};
-  if (c.kind === "post.answer" && (a.skip || a.archived) && a.value == null && !a.file) return false;
+  if (c.kind === "post.answer" && (a.skip || a.archived) && a.value == null && !a.file && !a.answers) return false;
   // Ask and Plan take nothing away from what its owner allowed: only a mode that lets an agent go ahead unasked is
   // theirs to sign.
   if (c.kind === "post.mode" && (a.mode === "ask" || a.mode === "plan")) return false;

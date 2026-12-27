@@ -73,7 +73,7 @@ try {
   await drag(1, 2);
   check((await names()) === "Feed,Fix the checkout test" && !(await asked("move")), "an older app's tabs stay where they are");
   check(await tab.js("document.querySelector('.mac-tab-t').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))"), "and a right-click there is the browser's own");
-  const three = [{ id: "a", title: "Feed", at: "/", on: true }, { id: "b", title: "Fix the checkout test", at: "/thread/b", on: false }, { id: "c", title: "Notes", at: "/notes", on: false }];
+  const three = [{ id: "a", title: "Feed", at: "/", on: true }, { id: "b", title: "Fix the checkout test", at: "/thread/b", on: false }, { id: "c", title: "Notes", at: "/notes", prefs: "kept", on: false }];
   await say(three);
   await until(() => tab.js("document.querySelectorAll('.mac-tab').length === 3"), 5000);
   await tab.js("window.asked = []");
@@ -111,7 +111,7 @@ try {
   check(!(await asked("pick")), "and the tab in front stays");
   const at = await box(".mac-tab-menu .fb-menu");
   check(Math.abs(at.x - x) < 1 && at.y >= row.b, `the menu is under the row, where the click was (${at.x}, ${at.y})`);
-  check((await pick("Duplicate")) === JSON.stringify([{ act: "new", at: "/notes", i: 3 }]), "Duplicate: another at the same address, after that one");
+  check((await pick("Duplicate")) === JSON.stringify([{ act: "new", at: "/notes", i: 3, prefs: "kept" }]), "Duplicate: another at the same address with the same mode and filters, after that one");
   await tab.js(`window.macClosed = Array.from({ length: 12 }, (_, i) => ({ id: "z" + i, title: "Closed " + i, at: "/z" + i }))`);
   await right(2);
   check((await menu()) === "Duplicate,Close others,Recently closed," + [0, 1, 2, 3, 4].map((i) => `Closed ${i}`), `the last 5 closed are in the menu, the last one first (${await menu()})`);
@@ -152,6 +152,59 @@ try {
   check(await until(async () => (await rows()) === "Server,Notifications", 5000), `Settings has the app's Server and Notifications (${await rows()})`);
   await tab.click("#set-app .set-rows li:nth-child(1) button");
   check(await tab.js("window.asked.some(([t]) => t === 'hubs')"), "Server opens the app's menu of them");
+
+  // Each tab has its own mode, filters and sort, though all of them share what the browser keeps.
+  const other = await t.openTab();
+  await other.cdp("Page.enable");
+  // `prefs`: what the app kept for the tab.
+  const asApp = (prefs: string | null) => other.cdp("Page.addScriptToEvaluateOnNewDocument", {
+    source: `if (window === top) { window.asked = []; Object.defineProperty(window, "agentbookShell", { configurable: true, value: Object.freeze({ v: 1, platform: "macos", key: "", prefs: ${JSON.stringify(prefs)}, request: async (t, body) => { window.asked.push([t, body]); return t === "tabs" ? { tabs: [], closed: [] } : t === "session" ? null : {}; } }) }); }`,
+  });
+  const mode = (of: typeof tab) => of.js(`document.querySelector(".mp-now b")?.textContent || ""`);
+  const shows = (of: typeof tab, m: string) => until(async () => (await mode(of)) === m, 5000);
+  const toMode = async (of: typeof tab, m: string) => {
+    await of.click(".mp-now");
+    await of.click(`.mp-list [data-mode="${m}"]`);
+  };
+  const told = (of: typeof tab) => of.js(`JSON.parse(window.asked.filter(([t, b]) => t === "tabs" && b.act === "keep").at(-1)?.[1].prefs || "{}").feedView`);
+  await tab.go("#/");
+  await shows(tab, "Cards");
+  await tab.js("window.asked = []");
+  await toMode(tab, "compact");
+  check(await shows(tab, "Compact") && (await told(tab)) === "compact", "a mode picked in a tab: the app is told, to keep it", await told(tab));
+  await asApp(null);
+  await other.go("#/");
+  check(await shows(other, "Compact") && (await told(other)) === "compact", "a tab with no mode yet takes the one last picked, and says so", `${await mode(other)} ${await told(other)}`);
+  await toMode(other, "pictures");
+  check(await shows(other, "Pictures"), "another is picked in that tab");
+  // And a status, a scope and a sort in that one: the first has none, whatever its address leaves out.
+  await other.js(`document.querySelector('[data-fb="status"] .fb-opt').click()`);
+  await until(() => other.js(`!!document.querySelector('[data-fb="status"] .fb-row')`), 5000);
+  await other.js(`[...document.querySelectorAll('[data-fb="status"] .fb-row')].find((b) => /^Idle/.test(b.textContent.trim())).click()`);
+  const status = (of: typeof tab) => of.js(`document.querySelector('[data-fb="status"].is-set .fb-v')?.textContent || ""`);
+  check(await until(async () => (await status(other)) === "Idle", 5000), "a status is picked there", await status(other));
+  const all = (of: typeof tab) => of.js(`JSON.parse(sessionStorage.getItem("agentbook.tab"))`);
+  check((await all(other)).feedFilter === "idle" && ((await all(tab)).feedFilter || "all") === "all" && (await other.js(`localStorage.getItem("agentbook.feedFilter")`)) === "idle", "kept for that tab, and as the last picked", JSON.stringify([await all(tab), await all(other)]));
+  // Another screen and back draws the list again.
+  await tab.js(`location.hash = "#/people/oscar/settings"`);
+  await until(() => tab.js("!!document.querySelector('#set-app')"), 5000);
+  await tab.js(`location.hash = "#/"`);
+  check(await shows(tab, "Compact"), `and the first tab stays in its own (${await mode(tab)})`);
+  check(!(await status(tab)) && !/status=/.test(await tab.js("location.hash")), "with no status picked", await status(tab));
+  await tab.cdp("Page.reload");
+  await until(() => tab.js("document.readyState === 'complete'"), 5000);
+  check(await shows(tab, "Compact"), `after a reload too (${await mode(tab)})`);
+  // The next launch: a new page, with what the app kept.
+  await other.js("sessionStorage.clear()");
+  await asApp(JSON.stringify({ feedView: "inbox", feedFilter: "needs", feedSort: "oldest" }));
+  await other.js(`history.replaceState(null, "", "#/")`);
+  await other.cdp("Page.reload");
+  check(await shows(other, "Inbox"), `a tab from the last launch opens in the mode the app kept (${await mode(other)})`);
+  check(await until(async () => /^Needs/.test(await status(other)), 5000) && (await all(other)).feedSort === "oldest", `with its status and sort (${await status(other)})`);
+  await toMode(tab, "cards");
+  await shows(tab, "Cards");
+  await tab.go("#/people/oscar/settings");
+  await until(() => tab.js("!!document.querySelector('#set-phones [data-phone-add]')"), 5000);
 
   // The app asks before it loads the page at another address (move in mac/App/Sources/Model.swift).
   const busy = () => tab.js("window.agentbookBusy()");

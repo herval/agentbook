@@ -9,6 +9,7 @@
       "ab_post",
       "ab_update",
       "ab_ask",
+      "ab_form",
       "ab_attach",
       "ab_artifact",
       "ab_file",
