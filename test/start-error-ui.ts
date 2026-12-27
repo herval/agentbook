@@ -6,10 +6,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { check, start, until as waitFor } from "./harness-chrome.ts";
+import { check, start, until } from "./harness-chrome.ts";
 import type { Json } from "./harness-types.ts";
 
-const until = <T>(f: () => Promise<T>, ms = 8000) => waitFor(f, ms);
 // The folders' names say untrusted, which the stand-in for Claude Code goes by, and its settings are this test's own.
 const t = await start("start-error-ui", 5450, 20, (home) => {
   const fake = path.join(home, "fake-claude");
@@ -118,7 +117,7 @@ try {
     await view(mode, hash);
     if (mode === "chat") await wide.click(`[data-chat-launch="${launch.lid}"]`);
     if (mode === "workbench") await wide.click(`[href*="launch:${launch.lid}"], [data-wb-launch="${launch.lid}"]`);
-    const box = await until(() => said(wide, `${where} ${BOX}`), 8000);
+    const box = await until(() => said(wide, `${where} ${BOX}`));
     check(/^Couldn't start the thread Claude Code doesn't trust \/.*\/untrusted-lib Trust and retry/.test(box || "") && !(await raw(wide)), `${mode}: the same box (${box})`);
     await wide.shot(`start-error-${mode}`);
   }
