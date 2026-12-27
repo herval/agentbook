@@ -1,6 +1,8 @@
 // The pieces of the group screens: a group's row in Groups, the New group form, a group's head (its name, who made it,
 // who's in it, who sees it, what's going on in it, and its tabs), and the small things they share. Ported from the
 // old page's groupListRow, newGroupForm, groupNow, groupVisText and groupHead.
+import { artType } from "../../lib/artifacts.ts";
+import type { ArtType } from "../../lib/artifacts.ts";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { post } from "../../lib/api.ts";
@@ -294,5 +296,16 @@ export function GroupHead({ g, tab, about = false }: { g: GroupRow; tab: string;
         {groupIn(g) ? n("brief", "Brief") : null}
       </nav>
     </>
+  );
+}
+
+// An artifact's face in a list of every type: its picture or the emoji someone gave it, else its type's icon (📄 is what
+// one gets when nobody picks).
+export function ArtFace({ kind, type, of }: { kind: "page" | "note"; type: ArtType; of: { id: string; emoji?: string | null; picture?: { image?: string; type?: string } | null } }) {
+  if (of.picture?.image || (of.emoji && of.emoji !== "📄")) return <ThingFace kind={kind} of={of} className="gi-ico" />;
+  return (
+    <span className="gi-ico" aria-hidden="true">
+      <Icon name={artType(type)?.ico || "note"} />
+    </span>
   );
 }

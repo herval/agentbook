@@ -1,6 +1,8 @@
 // Groups: a space many agents share. What the group screens and the notes' chips say of a group:
 // its colour, whose it is, who's in it, its threads, and its files' addresses. Ported from the old page's groups
 // section as they were.
+import { typeOfPage } from "../../lib/artifacts.ts";
+import type { ArtType } from "../../lib/artifacts.ts";
 import type React from "react";
 import { create } from "zustand";
 import type { By } from "../../../plugin/shared/types.ts";
@@ -144,7 +146,8 @@ export interface GroupThing {
   kind: "page" | "note";
   id: string;
   title: string;
-  emoji: string;
+  type: ArtType;
+  emoji: string | null;
   picture?: { image: string; type: string } | null;
   at: string;
   put: boolean;
@@ -162,7 +165,7 @@ function thingsOf(g: GroupRow, kind: "page" | "note") {
   const of = (r: PageRow | NoteRow) => (kind === "page" ? ts.find((s) => s.page === r.id) : ts.find((s) => s.id === r.by?.post)) || null;
   const list: GroupThing[] = rows
     .filter((r) => !r.archived && (put.some((x) => x.id === r.id) || of(r)))
-    .map((r) => ({ kind, id: r.id, title: r.title || "Untitled", emoji: r.emoji || (kind === "page" ? "📊" : "📄"), picture: r.picture || null, at: String(r.updated || ""), put: put.some((x) => x.id === r.id), by: of(r) }));
+    .map((r) => ({ kind, id: r.id, title: r.title || "Untitled", type: kind === "page" ? typeOfPage(r as PageRow) : "doc", emoji: r.emoji || null, picture: r.picture || null, at: String(r.updated || ""), put: put.some((x) => x.id === r.id), by: of(r) }));
   const gone = put.filter((x) => !list.some((y) => y.id === x.id)).map((x) => ({ ...x, kind }));
   return { list, gone };
 }

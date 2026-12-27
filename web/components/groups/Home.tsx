@@ -10,7 +10,7 @@ import { groupHref, NO_SCOPE, noteHref, pageHref, personHref, scopeHref, taskHre
 import { allRows, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, GroupView, Thread } from "../../lib/types.ts";
-import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
+import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Composer } from "../Composer.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
@@ -26,7 +26,7 @@ import { FindBox } from "./Find.tsx";
 import { fileBase, fileDir, groupBy, groupById, groupIn, groupMine, groupPeople, groupPrOpen, groupThingPut, groupThings, groupThreads, groupWips, isImage, loadGroup, useGroupUi, wipsToAdd } from "./groups.ts";
 import { canEdit, isOwner } from "../../lib/may.ts";
 import type { GroupPr } from "./groups.ts";
-import { WipDot } from "./parts.tsx";
+import { ArtFace, WipDot } from "./parts.tsx";
 import { ThreadsElsewhere, usePending } from "../people/AskedElsewhere.tsx";
 import { FeedStream } from "../FeedStream.tsx";
 import { SeeFirst } from "./SeeFirst.tsx";
@@ -551,7 +551,7 @@ function GroupArtifactsCard({ g }: { g: GroupRow }) {
           {list.map((x) => (
             <li key={`${x.kind}:${x.id}`} style={x.by ? hueVars(x.by.agent || "claude") : undefined}>
               <a href={x.kind === "page" ? pageHref(x.id) : noteHref(x.id)} title={`${x.title}. ${x.put ? `From ${mine ? "you" : `@${g.owner}`}` : `${x.kind === "page" ? "Kept" : "Made"} by ${threadLabelled(x.by)}`}`}>
-                <ThingFace kind={x.kind} of={x} className="gi-ico" />
+                <ArtFace kind={x.kind} type={x.type} of={x} />
                 <span className="t">{x.title}</span>
                 <span className="m">{x.put ? agoText(x.at) : threadLabelled(x.by)}</span>
               </a>
@@ -562,7 +562,7 @@ function GroupArtifactsCard({ g }: { g: GroupRow }) {
             <li key={`${x.kind}:${x.id}`} className="is-gone">
               <span className="gw-row" title={`${x.title}: archived, or not yours to see now`}>
                 <span className="gi-ico" aria-hidden="true">
-                  {x.kind === "page" ? "📊" : "📄"}
+                  <Icon name={x.kind === "page" ? "gauge" : "note"} />
                 </span>
                 <span className="t">{x.title}</span>
                 <span className="m">archived</span>

@@ -50,6 +50,7 @@ try {
   await tab.type("Launch notes");
   await until(async () => (await list()).length === 2, 4000);
   check((await list()).join("|") === 'New doc "Launch notes"|New dashboard "Launch notes"', "a title nothing has offers a doc or a dashboard", String(await list()));
+  check(!(await tab.js(`!!${CARD}.querySelector('.find-list .tf-h')`)), "with no heading of his over them");
   await tab.shot("new");
   await tab.key("Enter");
   check(await has("Import times", "Import plan", "Launch notes"), "Enter makes the doc", await text());
@@ -60,6 +61,8 @@ try {
   check((await pick("New dashboard")) && (await has("Import times", "Import plan", "Launch notes", "Launch numbers")), "a dashboard is made from the same box", await text());
   const kinds = String(await tab.js(`[...${CARD}.querySelectorAll('.gwips a')].map((a) => a.textContent + ' ' + a.getAttribute('href')).join('|')`));
   check(/Launch notes[^|]*#\/notes\//.test(kinds) && /Launch numbers[^|]*#\/pages\//.test(kinds), "each opens as what each is", kinds);
+  const icons = (await tab.js(`['Launch notes', 'Launch numbers'].map((n) => [...${CARD}.querySelectorAll('.gwips li')].find((l) => l.textContent.includes(n)).querySelector('.gi-ico svg')?.innerHTML)`)) as string[];
+  check(icons[0] && icons[1] && icons[0] !== icons[1], "a doc and a dashboard have icons of their own", String(icons));
   await tab.shot("full");
 
   // ---------- × ----------

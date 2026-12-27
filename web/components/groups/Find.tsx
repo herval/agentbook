@@ -9,16 +9,16 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { post } from "../../lib/api.ts";
 import { toast } from "../../lib/toast.ts";
-import type { TaskRow } from "../../lib/types.ts";
+import type { PageRow, TaskRow } from "../../lib/types.ts";
 import { openTasks, taskMovedText } from "../tasks/tasks.ts";
 import { wipWhy, wipWsName } from "../worktrees/wips.ts";
 import type { Wip } from "../worktrees/wips.ts";
 import { groupAsk, groupById, groupThingNew, groupThingPut, groupWipPut, thingIn, thingsToAdd, wipsToAdd, wipWhere } from "./groups.ts";
 import type { ThingToAdd } from "./groups.ts";
 import { Icon } from "../Icon.tsx";
-import { WipDot } from "./parts.tsx";
+import { ArtFace, WipDot } from "./parts.tsx";
 import { reEsc } from "../../lib/format.ts";
-import { ThingFace } from "../Avatar.tsx";
+import { typeOfPage } from "../../lib/artifacts.ts";
 
 const wordStarts = (words: string[], flags = "iu") => new RegExp(`(?<![\\p{L}\\p{N}])(${words.map(reEsc).join("|")})`, flags);
 type Marked = (s: string) => ReactNode;
@@ -32,7 +32,7 @@ interface FindKind<T> {
   text: (x: T) => string;
   title: (x: T) => string;
   row: (x: T, marked: Marked) => ReactNode;
-  head: (q: string) => string;
+  head: (q: string, found: number) => string;
   none?: string;
   pick: (gid: string, x: T) => Promise<void> | void;
 }
@@ -99,7 +99,7 @@ const FIND_ART: FindKind<ArtFind> = {
     const was = thingIn(kind, r.id);
     return (
       <>
-        <ThingFace kind={kind} of={{ ...r, emoji: r.emoji || (kind === "page" ? "📊" : "📄") }} className="gi-ico" />
+        <ArtFace kind={kind} type={kind === "page" ? typeOfPage(r as PageRow) : "doc"} of={r} />
         <span className="fb-t">
           <span className="fb-nm">{marked(r.title || "Untitled")}</span>
           {was ? <span className="fb-n">in {was.name}</span> : null}
@@ -107,7 +107,7 @@ const FIND_ART: FindKind<ArtFind> = {
       </>
     );
   },
-  head: () => "Your artifacts",
+  head: (_, found) => (found ? "Your artifacts" : ""),
   pick: (gid, x) => {
     const g = groupById(gid);
     if ("make" in x) return groupThingNew(g, x.kind, x.make);
@@ -121,7 +121,7 @@ export const FINDS = { task: FIND_TASK, wip: FIND_WIP, artifact: FIND_ART };
 // and, for Add a task, what Enter does with none picked (`onAdd`). Add a WIP never sends.
 export function FindBox({ kind, gid, className, placeholder, label, listLabel, value, setValue, onAdd, onEscape, before }: { kind: keyof typeof FINDS; gid: string; className: string; placeholder: string; label: string; listLabel: string; value: string; setValue: (v: string) => void; onAdd?: () => void; onEscape?: () => void; before: ReactNode }) {
   const k = FINDS[kind] as FindKind<TaskRow | Wip | ArtFind>;
-  const [find, setFind] = useState<{ rows: (TaskRow | Wip | ArtFind)[]; sel: number; q: string } | null>(null);
+  const [find, setFind] = useState<{ rows: (TaskRow | Wip | ArtFind)[]; sel: number; q: string; found: number } | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -131,8 +131,9 @@ export function FindBox({ kind, gid, className, placeholder, label, listLabel, v
     const words = q.split(/\s+/).filter(Boolean);
     const res = words.map((w) => wordStarts([w]));
     const rows = q || all ? k.rows(gid).filter((x) => res.every((re) => re.test(k.text(x)))).slice(0, 60) : [];
+    const found = rows.length;
     if (q && k.make) rows.push(...k.make(q));
-    setFind(rows.length || (q && k.none) ? { rows, sel: Math.min(sel, rows.length - 1), q } : null);
+    setFind(rows.length || (q && k.none) ? { rows, sel: Math.min(sel, rows.length - 1), q, found } : null);
   };
   const close = () => setFind(null);
   // The right column scrolls in a box of its own, which would cut the list off at its foot, so the list sits over the
@@ -231,7 +232,7 @@ export function FindBox({ kind, gid, className, placeholder, label, listLabel, v
       <div className="fb-menu find-list" role="listbox" aria-label={listLabel} hidden={!find} ref={list} onMouseDown={(e) => e.preventDefault()}>
         {find ? (
           <>
-            <p className="tf-h">{k.head(find.q)}</p>
+            {k.head(find.q, find.found) ? <p className="tf-h">{k.head(find.q, find.found)}</p> : null}
             <div className="fb-list">
               {find.rows.length ? (
                 find.rows.map((x, i) => (
