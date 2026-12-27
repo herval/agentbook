@@ -296,7 +296,7 @@ function HandoverCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
   const openKey = `rs:${m.id}:${key}`;
   const open = cx.open(openKey);
   const host = guestParent(s) || s;
-  const joined = a ? guestsOn(host).find((g) => g.agent === a.id && String((g as Thread & { at?: string }).at || "") >= String(m.at || "")) : null;
+  const joined = a ? guestsOn(host).find((g) => g.agent === a.id && g.effective !== "failed" && String((g as Thread & { at?: string }).at || "") >= String(m.at || "")) : null;
   const name = a?.name || listOf(d.to)[0] || "an agent";
   const start = async () => {
     const keys = [`${m.id}:${key}`];

@@ -23,11 +23,11 @@ import { Avatar } from "../Avatar.tsx";
 import { Composer } from "../Composer.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
-import { ArchiveLaunch, RetryLaunch, retriable, TrustButton, untrustedStart } from "../ThreadRow.tsx";
-import { FullAccessBox, startAcceptPath, unacceptedStart } from "../FullAccess.tsx";
+import { ArchiveLaunch } from "../ThreadRow.tsx";
+import { StartError } from "../StartError.tsx";
 import { Answered } from "../thread/guest-convo.tsx";
 import { AskBlock, askSpot, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
-import { Bubble, ROUTINE_HEAD, startedFrom, typedText, untrustedIn } from "../thread/Bubble.tsx";
+import { Bubble, ROUTINE_HEAD, startedFrom, typedText } from "../thread/Bubble.tsx";
 import { LiveLine, showsLive } from "../thread/Live.tsx";
 import { BgTasks } from "../thread/BgTasks.tsx";
 import { SubBody, SubFoot, SubHead } from "../thread/SubPane.tsx";
@@ -429,45 +429,13 @@ function BarThread({ p, id, href }: { p: PageRec; id: string; href: (id?: string
         <Keyed k="body" data-bar-body="">
           <div className="bar-body" style={hueVars(l.agent)}>
             <h3 className="bar-title">{plainMentions(l.prompt.split("\n")[0])}</h3>
-            {untrustedStart(l) ? (
-              <ErrorBox
-                icon="lock"
-                title="Folder isn't trusted in Claude Code"
-                text={
-                  <>
-                    Claude Code won't start a session in <span className="path">{untrustedIn(l.error) || l.cwd || l.root}</span> until you trust it.
-                  </>
-                }
-                actions={
-                  <>
-                    <TrustButton launch={l} />
-                    <ArchiveLaunch launch={l} className="btn btn--sm btn--line">
-                      Archive
-                    </ArchiveLaunch>
-                  </>
-                }
-              />
-            ) : unacceptedStart(l) ? (
-              <FullAccessBox
-                agent={l.agent}
-                accept={startAcceptPath(l)}
+            {l.error ? (
+              <StartError
+                launch={l}
                 more={
                   <ArchiveLaunch launch={l} className="btn btn--sm btn--line">
                     Archive
                   </ArchiveLaunch>
-                }
-              />
-            ) : l.error ? (
-              <ErrorBox
-                title="Couldn't start this thread"
-                text={l.error}
-                actions={
-                  <>
-                    {retriable(l) ? <RetryLaunch launch={l} /> : null}
-                    <ArchiveLaunch launch={l} className="btn btn--sm btn--line">
-                      Archive
-                    </ArchiveLaunch>
-                  </>
                 }
               />
             ) : (

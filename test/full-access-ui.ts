@@ -157,23 +157,23 @@ try {
 
   const browser = await connectChrome();
   type Tab = Awaited<ReturnType<typeof browser.openTab>>;
-  const box = `[...document.querySelectorAll(".err-box")].find((b) => b.querySelector("[data-accept-full]"))`;
+  const box = `[...document.querySelectorAll(".err-box")].find((b) => b.querySelector("[data-fix='accept']"))`;
   const said = (tab: Tab): Promise<string> => tab.js(`${box}?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
-  const press = (tab: Tab) => tab.js(`${box}.querySelector("[data-accept-full]").click()`);
+  const press = (tab: Tab) => tab.js(`${box}.querySelector("[data-fix='accept']").click()`);
   const fits = (tab: Tab) => tab.js("document.documentElement.scrollWidth <= innerWidth");
 
   // Under a message that couldn't wake its thread.
   const talk = await browser.openTab(`${URL}/#/threads/${IDLE}`, COOKIE, 1100, 900);
   await until(() => said(talk), 20000);
   check(/without asking you/.test(await said(talk)) && /accept all responsibility/.test(await said(talk)) && /Accept and retry Delete$/.test(await said(talk)), `a message that couldn't wake its thread says what Full access is, with Accept and retry (${await said(talk)})`);
-  check((await talk.js(`document.querySelectorAll("[data-accept-full]").length`)) === 1, "once on its thread");
+  check((await talk.js(`document.querySelectorAll("[data-fix='accept']").length`)) === 1, "once on its thread");
   await talk.shot("full-access-message");
   const phone = await browser.openTab(`${URL}/#/threads/${IDLE}`, COOKIE, 390, 844, true);
   await until(() => said(phone), 20000);
   check(await fits(phone), "it fits a phone");
   await phone.shot("full-access-message-phone");
   await press(talk);
-  check(!!(await until(() => talk.js(`!document.querySelector("[data-accept-full]")`), 10000)), "pressed, the message is sent and no longer says so");
+  check(!!(await until(() => talk.js(`!document.querySelector("[data-fix='accept']")`), 10000)), "pressed, the message is sent and no longer says so");
   check(!(await thread(IDLE)).messages.some((m) => m.failed), "to its agent");
 
   // On the card of a thread that couldn't start, and its row in a compact feed.
@@ -183,11 +183,11 @@ try {
   await feed.shot("full-access-card");
   await feed.js("localStorage.setItem('agentbook.feedView', 'compact')");
   await feed.cdp("Page.reload");
-  await until(() => feed.js(`!!document.querySelector(".feed-rows .row-box [data-accept-full]")`), 20000);
+  await until(() => feed.js(`!!document.querySelector(".feed-rows .row-box [data-fix='accept']")`), 20000);
   check((await feed.js(`document.querySelector(".feed-rows .act-row small").innerText`)).includes("Claude work"), "its row in a compact feed has it in a box under it");
   await feed.shot("full-access-row");
   await press(feed);
-  check(!!(await until(() => feed.js(`!document.querySelector("[data-accept-full]")`), 10000)) && JSON.parse(fs.readFileSync(path.join(WORK, "settings.json"), "utf8")).skipDangerousModePermissionPrompt === true, "pressed, it starts");
+  check(!!(await until(() => feed.js(`!document.querySelector("[data-fix='accept']")`), 10000)) && JSON.parse(fs.readFileSync(path.join(WORK, "settings.json"), "utf8")).skipDangerousModePermissionPrompt === true, "pressed, it starts");
 } finally {
   ws?.close();
   try {

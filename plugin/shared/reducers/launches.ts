@@ -88,12 +88,13 @@ export function applyLaunch(state: State, op: LaunchOp, now: Iso): void {
       const l = state.launches[op.lid];
       if (!l) break;
       l.session = op.session;
+      delete l.note;
       const s = !l.post && Object.values(state.sessions).find((x) => x.session_id?.startsWith(op.session));
       if (s) adopt(state, l, s.id);
       break;
     }
     case "launch.fail": {
-      if (state.launches[op.lid]) state.launches[op.lid].error = op.error;
+      if (state.launches[op.lid]) Object.assign(state.launches[op.lid], { error: op.error, ...(op.note ? { note: op.note } : {}) });
       break;
     }
     case "launch.retry": {

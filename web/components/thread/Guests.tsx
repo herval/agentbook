@@ -20,6 +20,8 @@ import { launchMode } from "../bar/compose-state.ts";
 import { fixedAgent, getPresets, presetUsed } from "../bar/presets.tsx";
 import { agentPresetKey } from "../../../plugin/shared/presets.ts";
 import { StopButton, stoppable } from "./Live.tsx";
+import { FailedStart } from "./Subs.tsx";
+import { openInTab } from "./SubTabs.tsx";
 import { boxMentions, guestParent, guestPlace, guestRows, guestsOn, guestWords, msgsOf, parentTitle, presetGuestBody, presetHome, replyMentions, startsOne, talkNamed, talkTarget, talkToNow, targetAgent, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
 import type { Guest } from "./guest-rows.ts";
 import type { UnderPost } from "./types.ts";
@@ -30,15 +32,17 @@ export type { Guest, GuestRow } from "./guest-rows.ts";
 // Who asked a question in a thread's conversation, and its conversation's questions: the core area's (post/Ask.tsx).
 export { askerOf, threadQs } from "../post/Ask.tsx";
 
-// A thread of a person's own: its guests at work, under its live line, what each is doing this moment, with Stop.
-// Null when none is. (An agent's thread has its guests in its Subthreads dock, Subs.tsx.)
+// A thread of a person's own: its guests at work, under its live line, what each is doing this moment, with Stop; and one
+// that couldn't start, why, with what starts it again. Null when none is. (An agent's thread has its guests in its Subthreads dock, Subs.tsx.)
+export const guestLive = (g: Thread) => g.effective === "working" || g.effective === "starting" || g.effective === "failed";
 export function GuestLive({ s }: { s: Thread }) {
   useApp((st) => st.rows);
-  const going = guestsOn(s).filter((g) => g.effective === "working" || g.effective === "starting");
+  const going = guestsOn(s).filter(guestLive);
   if (!going.length) return null;
   return (
     <>
       {going.map((g) => {
+        if (g.effective === "failed") return <FailedStart key={g.id} id={g.id} agent={g.agent} error={(g as { error?: string }).error} title={`Couldn't start ${agentOf(g.agent).name}`} may={s.mine !== false} />;
         const row = threadRow(g.id);
         const st = g.live?.step;
         const text = g.effective === "starting" ? "Starting" : !st ? "Working" : st.kind === "say" ? st.text.split("\n")[0] : st.title;
@@ -243,7 +247,8 @@ export function ToHint({ threadId, text, talk = false, picked = null, under = fa
 // while it works, unless you send it now), an agent that isn't in the thread joins it with it, and the thread's own
 // agent gets it only when it's named too. A guest thread routes invites and peer mentions into its parent conversation.
 // Files go with the first. `how`: the model, effort and mode picked for an agent or a preset that joins, "" for its
-// agent's default. `under`: the feed post it was written under. -> the last answer, as post() gives it.
+// agent's default. `under`: the feed post it was written under. -> the last answer, as post() gives it: one that failed
+// with a `lid` is kept as a start that can go again, so the box doesn't get its words back.
 export async function sendToGuests(id: string, { to, host }: { to: string[]; host: boolean }, { text, files, queue, now, how, under }: { text: string; files: string[]; queue?: boolean; now?: boolean; how?: { model: string; effort: string; mode: string }; under?: UnderPost }): Promise<Reply> {
   const s = threadForReply(id);
   const parent = guestParent(s);
@@ -273,13 +278,23 @@ export async function sendToGuests(id: string, { to, host }: { to: string[]; hos
     rest = [];
     return r.ok;
   };
+  // An agent that joins. One its machine couldn't start is there anyway (`lid`), in its tab, which says why and starts it
+  // again: null, and the rest go on.
+  const join = async (body: object) => {
+    if (await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, body)) return true;
+    if (!r.data?.lid) return false;
+    openInTab(guestHostId, r.data.lid);
+    return null;
+  };
   // Written under a post, there's no thread on the page it joins: the toast opens the one it's in.
   const joined = (name: string, line: string) => (under ? toast(`Subthread started with ${name}.`, { label: "Open", run: () => go(threadHref(guestHostId)) }) : toast(line, openParent));
   if (host && !(await send(`/api/sessions/${encodeURIComponent(id)}/messages`, { text, ...(queue ? { queue: true } : {}) }))) return r;
   for (const t of to) {
     const [kind, tid] = [t.slice(0, t.indexOf(":")), t.slice(t.indexOf(":") + 1)];
     if (kind === "agent") {
-      if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { agent: tid, text, ...(how ? { model: how.model || undefined, effort: how.effort || undefined } : {}), mode: how?.mode || launchMode(tid, getCompose().modePick)?.pick }))) return r;
+      const on = await join({ agent: tid, text, ...(how ? { model: how.model || undefined, effort: how.effort || undefined } : {}), mode: how?.mode || launchMode(tid, getCompose().modePick)?.pick });
+      if (on === false) return r;
+      if (!on) continue;
       if (fixedAgent(agentOf(tid))) void presetUsed(agentPresetKey(tid));
       joined(agentOf(tid).name, `${agentOf(tid).name} joins ${where}, in a new thread.`);
     } else if (kind === "preset") {
@@ -288,7 +303,9 @@ export async function sendToGuests(id: string, { to, host }: { to: string[]; hos
         toast(`${tid} isn't one of your presets any more.`);
         return { ok: false, data: { error: `${tid} isn't one of your presets any more.` } };
       }
-      if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { ...presetGuestBody(p, how), text }))) return r;
+      const on = await join({ ...presetGuestBody(p, how), text });
+      if (on === false) return r;
+      if (!on) continue;
       void presetUsed(p.bird);
       const home = presetHome(p);
       joined(p.bird, `${p.bird} (${agentOf(p.agent).name}) joins ${where}, in a new thread${home ? ` in ${home.ws.name}` : ""}.`);

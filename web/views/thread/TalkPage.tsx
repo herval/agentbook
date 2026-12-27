@@ -25,7 +25,7 @@ import { Hl } from "../../components/post/util.tsx";
 import { Bubble, SaidText } from "../../components/thread/Bubble.tsx";
 import { CONVO_PX, Fold } from "../../components/Fold.tsx";
 import { verdictPin } from "../../components/thread/ReplyShape.tsx";
-import { GuestLive, ToHint, askerOf, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
+import { GuestLive, ToHint, askerOf, guestLive, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
 import { AskBlock, InConvo, askSpot } from "../../components/post/Ask.tsx";
 import { PersonCard } from "../../components/thread/SubPane.tsx";
 import { heldNotes } from "../../components/thread/Subs.tsx";
@@ -427,7 +427,7 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
               <p className="muted">No replies yet.</p>
             )}
           </div>
-          {on.some((g) => g.effective === "working" || g.effective === "starting") && (
+          {on.some(guestLive) && (
             <div className="comments">
               <GuestLive s={s} />
             </div>

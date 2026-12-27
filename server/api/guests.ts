@@ -118,6 +118,24 @@ export function sinceJoined<T extends { id: string; at: Iso }>(g: ThreadGuest, m
   const i = g.after ? ms.findIndex((m) => m.id === g.after) : -1;
   return i >= 0 ? ms.slice(i + 1) : ms.filter((m) => String(m.at) >= (g.back || g.at));
 }
+// The start a guest is there by, on its machine; null once it's a thread, or while its machine hasn't taken it.
+const startOf = (g: ThreadGuest) => {
+  const r = !guestPost(g) && g.launch ? relay.resolve(g.launch) : null;
+  return (r && r.D.store.state.launches[r.local]) || null;
+};
+// Whether a guest is only a start that couldn't start: nobody to write to.
+export const guestFailed = (g: ThreadGuest) => !!startOf(g)?.error;
+// A guest whose machine answered its start with an error: it isn't one, unless its machine has that start, which its tab
+// can start again (its folder trusted, Full access accepted, Retry), as this thread's guest.
+export function guestRefused(gid: string) {
+  const g = state.thread_guests?.[gid];
+  if (g && !startOf(g)) commit({ t: "thread.guest", gid, remove: true });
+}
+// A start put away (Archive, Take it back), by the page's id: the guest it would have been goes with it.
+export function guestPutAway(gid: string, by: string | null) {
+  const g = state.thread_guests?.[gid];
+  if (g && !g.removed && !guestPost(g)) commit({ t: "thread.guest", gid, remove: true, by: { user: by } });
+}
 // The guests of `host` that joined that way, by their thread's id.
 function joinedIn(host) {
   const out = {};
@@ -519,8 +537,7 @@ export async function bringIn(req: Req, res: Res, p: PostRef, known: AgentRef, b
     kept?.(a);
   };
   await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: text, files, ...place.args, note, ...(mode ? { mode } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(bird ? { bird } : {}), ...(own === undefined ? {} : { own }) }, { wait: 60e3, sending, after: (out) => { after?.(out); backFor(p); }, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
-  // Its machine wouldn't start it: it isn't one.
-  if (gid && res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });
+  if (gid && res.statusCode >= 400) guestRefused(gid);
 }
 // Who hears what's written to a thread that takes no messages (a scheduled job's run), as its own box has it: the last
 // subthread with its agent in it (`to`), or that agent, to start one (`start`), or one that's still starting. Null for a thread
@@ -677,7 +694,7 @@ async function pingIn(host: PostRef, sender: PostRef, known: AgentRef & { said: 
   const note = `${guestBrief(host, known, o, place, sender, named, twin)}\n\n${pingHeader(ping, host.id, PING_MAX_HOPS)}\n\n${text}`;
   const r = (await relay.command(known.D, "post.start", { lid, agent: known.local, prompt: known.said.slice(0, 12000), own: "", files: [], ...place.args, ...set, note: note.slice(0, 16000) }, { by: o.username || null, wait: 60e3 })) as Answer;
   if (r?.error && r.status) {
-    commit({ t: "thread.guest", gid, remove: true });
+    guestRefused(gid);
     commit({ t: "thread.ping_hops", host: host.id, hops: prevHops });
     return { error: `${who} couldn't join: ${r.error}`, status: r.status };
   }
