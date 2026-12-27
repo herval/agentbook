@@ -30,8 +30,9 @@ try {
     const hold = () => press("rawKeyDown", "Meta", "MetaLeft", 4);
     const letGo = () => press("keyUp", "Meta", "MetaLeft", 0);
     const keys = async () => String(await tab.js("[...document.querySelectorAll('.hold-keys kbd')].map((k) => k.textContent).join(' ')"));
+    // As the mode last picked in any tab, which a tab with none of its own opens in (web/lib/tab-prefs.ts).
     const mode = async (m: string, hash = "#/") => {
-      await tab.js(`localStorage.setItem("agentbook.feedView", ${JSON.stringify(m)}); localStorage.removeItem("agentbook.wbOpen")`);
+      await tab.js(`localStorage.setItem("agentbook.feedView", ${JSON.stringify(m)}); localStorage.removeItem("agentbook.wbOpen"); sessionStorage.removeItem("agentbook.tab")`);
       await tab.go(hash);
     };
     return { tab, press, hold, letGo, keys, mode };

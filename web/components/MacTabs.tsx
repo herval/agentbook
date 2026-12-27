@@ -106,7 +106,7 @@ export function MacTabs() {
   if (asked?.closed.length) rows.push({ divider: "Recently closed" }, ...asked.closed.map((t) => ({ value: `closed|${t.id}`, text: t.title })));
   const choose = (value: string) => {
     done();
-    if (value === "duplicate") tellShell("tabs", { act: "new", at: tabs[about].at, i: about + 1 });
+    if (value === "duplicate") tellShell("tabs", { act: "new", at: tabs[about].at, i: about + 1, prefs: tabs[about].prefs });
     // The tab in front last: the page asking is in it, and goes with it.
     else if (value === "others") for (const t of tabs.filter((_, i) => i !== about).sort((a, b) => Number(a.on) - Number(b.on))) close(t.id);
     else tellShell("tabs", { act: "reopen", id: value.split("|")[1] });
