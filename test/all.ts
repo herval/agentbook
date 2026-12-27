@@ -30,11 +30,12 @@ function run(test, slot = 0) {
   const began = Date.now();
   // Its .ts files' types stripped once for every test, not again in each (harness-strip.ts). The folders it makes in
   // the temp folder removed as it passes, or kept a day as it fails (harness-tmp.ts), and listed, for here to do that
-  // when it was stopped instead. The newest Claude Code and Codex aren't looked up on npm (runtime-update.ts): port 9
-  // here refuses at once. Without the session that runs them, if one does (cleanEnv): its variables would make every
-  // session a test starts one of its own kind (a background job's, an agent profile's), not the one the test means.
+  // when it was stopped instead. Its Claude Code settings its own (harness-claude.ts). The newest Claude Code and Codex
+  // aren't looked up on npm (runtime-update.ts): port 9 here refuses at once. Without the session that runs them, if one
+  // does (cleanEnv): its variables would make every session a test starts one of its own kind (a background job's, an
+  // agent profile's), not the one the test means.
   const made = path.join(tmp, `${test}.${runs++}.tmp-list`); // a run of its own, so a retry that passes leaves the failed one kept
-  const child = spawn(process.execPath, ["--import", path.join(here, "harness-strip.ts"), "--import", path.join(here, "harness-tmp.ts"), `test/${test}`], { cwd: path.dirname(here), stdio: ["ignore", out, out], env: cleanEnv({ AGENTBOOK_TEST_SLOT: String(slot), AGENTBOOK_TEST_TMP_LIST: made, AGENTBOOK_TEST_RUNNER: String(process.pid), AGENTBOOK_NPM_REGISTRY: process.env.AGENTBOOK_NPM_REGISTRY || "http://127.0.0.1:9" }) });
+  const child = spawn(process.execPath, ["--import", path.join(here, "harness-strip.ts"), "--import", path.join(here, "harness-tmp.ts"), "--import", path.join(here, "harness-claude.ts"), `test/${test}`], { cwd: path.dirname(here), stdio: ["ignore", out, out], env: cleanEnv({ AGENTBOOK_TEST_SLOT: String(slot), AGENTBOOK_TEST_TMP_LIST: made, AGENTBOOK_TEST_RUNNER: String(process.pid), AGENTBOOK_NPM_REGISTRY: process.env.AGENTBOOK_NPM_REGISTRY || "http://127.0.0.1:9" }) });
   const limit = setTimeout(() => {
     fs.writeSync(out, `\nStopped after ${limitMs(test) / 1000}s.\n`);
     child.kill("SIGKILL");
