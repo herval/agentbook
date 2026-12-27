@@ -8,6 +8,7 @@
 //     `launch`: the start of its session, while it isn't there yet; `post` once it is. A thread that was there
 //     already has no launch, and `after`: the last message it had when it joined ("none" for none), since what it
 //     said before isn't part of the conversation.
+//     `over`: it took the thread over, as its agent couldn't go on (fallbacks.ts).
 //   thread.guest { gid, post }: the session its launch became.
 //   thread.guest { gid, remove: true, by }: it leaves; what it said stays in the thread.
 //   thread.seen { post, upto }: thread `post` has heard the others' messages up to `upto` (an ISO time).
@@ -19,7 +20,7 @@ import type { By, Iso, PingRef, State, ThreadGuest } from "./types.ts";
 
 // The ops applyGuest applies (above).
 export type GuestOp =
-  | { t: "thread.guest"; gid: string; host?: string; agent?: string | null; launch?: string | null; post?: string | null; by?: By | null; after?: string; remove?: boolean }
+  | { t: "thread.guest"; gid: string; host?: string; agent?: string | null; launch?: string | null; post?: string | null; by?: By | null; after?: string; over?: boolean; remove?: boolean }
   | { t: "thread.seen"; post: string; upto: Iso }
   | { t: "thread.ping_hops"; host: string; hops: number };
 
@@ -50,7 +51,7 @@ export function applyGuest(state: Partial<Pick<State, "thread_guests" | "thread_
       }
       if (!g) {
         if (!op.host) break;
-        guests[op.gid] = { id: op.gid, host: op.host, agent: op.agent || null, launch: op.launch || null, post: op.post || null, by: op.by || null, at: now, removed: null, ...(op.after ? { after: op.after } : {}) };
+        guests[op.gid] = { id: op.gid, host: op.host, agent: op.agent || null, launch: op.launch || null, post: op.post || null, by: op.by || null, at: now, removed: null, ...(op.after ? { after: op.after } : {}), ...(op.over ? { over: true } : {}) };
         break;
       }
       if (op.post) g.post = op.post;

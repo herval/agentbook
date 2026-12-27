@@ -191,6 +191,8 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       // `failed`: the API error that ended its turn (Claude Code's kind of it: "server_error", "rate_limit"…), with
       // what it said; null once nothing should pick it up (archived). The next turn's start clears it.
       if (op.turn === "start" || op.failed === null) post.failed = null;
+      // It goes on: that none of its fallbacks could take it is over.
+      if (op.turn === "start" && post.fallback?.out) delete post.fallback;
       if (op.failed) post.failed = { error: op.failed, text: op.text || null, at: now };
       touch(post, now);
       break;
@@ -380,6 +382,13 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       if (op.paused) post.queue_paused = op.paused;
       else delete post.queue_paused;
       post.rev = (post.rev || 0) + 1;
+      break;
+    }
+    case "session.fallback": {
+      if (!post) break;
+      if (op.fallback) post.fallback = op.fallback;
+      else delete post.fallback;
+      touch(post, now);
       break;
     }
     case "session.from": {

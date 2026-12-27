@@ -17,10 +17,19 @@ export function cloneWhy(url: string, message: string | null | undefined, machin
   return `Couldn't clone ${url}: ${why}`;
 }
 
+// What kind of error stopped a Codex turn, as Claude Code names its own (Session.failed): out of usage, signed out, or its
+// API down after the tries Codex makes itself. Null for any other, which is about that turn.
+export function codexFailed(message: string | null | undefined): "authentication_failed" | "rate_limit" | "server_error" | null {
+  const said = String(message || "");
+  if (/401 Unauthorized|Missing bearer or basic authentication|Not logged in|not signed in|refresh token|token (is )?expired|invalid_api_key|Incorrect API key/i.test(said)) return "authentication_failed";
+  if (/usage limit|rate limit reached|quota/i.test(said)) return "rate_limit";
+  return /stream disconnected|exceeded retry limit|at capacity|experiencing high demand|\b50[0234]\b/i.test(said) ? "server_error" : null;
+}
 // A Codex turn that stopped: `message` is what Codex's app-server said of it.
 export function codexWhy(message: string | null | undefined, machine = "this machine"): string {
   const said = String(message || "").trim();
-  if (/401 Unauthorized|Missing bearer or basic authentication|Not logged in|not signed in|refresh token|token (is )?expired|invalid_api_key|Incorrect API key/i.test(said)) return `Codex isn't signed in on ${machine}, so it can't answer. Sign it in there (codex login), or give it an OPENAI_API_KEY, then send your message again.`;
-  if (/usage limit|rate limit reached|quota/i.test(said)) return `Codex's plan on ${machine} is out of usage for now: ${said}`;
+  const failed = codexFailed(said);
+  if (failed === "authentication_failed") return `Codex isn't signed in on ${machine}, so it can't answer. Sign it in there (codex login), or give it an OPENAI_API_KEY, then send your message again.`;
+  if (failed === "rate_limit") return `Codex's plan on ${machine} is out of usage for now: ${said}`;
   return said;
 }

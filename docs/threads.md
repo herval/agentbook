@@ -164,3 +164,13 @@ A background session idle for 30 minutes sleeps: Claude Code ends its process an
 ## A turn the network cut off picks up again
 
 When an API error ends a background session's turn (the network dropped, the laptop slept mid-reply, the API was overloaded), its thread says what cut it off and when agentbook tries again: it resumes the session once Claude's API answers, telling it to carry on, 20 seconds after the error, then less and less often for about two hours, and again when the machine wakes up. After three tries that are cut off again, or for a session in a terminal or an archived thread, writing to it picks it up. Retry, on the line that says what cut it off, picks a background one up right away, whatever the error. An error time won't fix puts the thread on Needs you, and on the bell, saying why: a usage limit or a request Claude refused waits for you to write to it or press Retry. When Claude Code's login expired (or your Anthropic account needs something), it says what to do; once you've signed in again, a background one picks up by itself.
+
+## Another agent takes over when one can't go on
+
+An agent's profile has a **Fallbacks** card (About tab): up to three agents of the same machine, in order, each with a model and an effort, or the agent itself on another model. When its thread can't go on, the first of them that isn't out of usage carries on in the same conversation and the same folder, on the last thing you wrote, with no more access than the first agent had. The thread gets a line saying why and when, and what you write goes to the fallback until you press **Switch back**; the first agent then hears what was said meanwhile.
+
+- **Out of usage or credits, signed out, or refused by its account:** right away.
+- **The API is down:** once the three tries above are cut off too.
+- **Stuck:** 15 minutes into a turn with nothing new, no command running and no question waiting. The turn is stopped first.
+
+Pressing Stop never switches. With **Switch automatically** off, the box that says what stopped the thread has a Continue button instead. When every fallback is out too, the thread needs you, and says when the first limit resets. agentbook doesn't switch back by itself when a limit resets. A new thread on an agent that's out starts there, fails, and is taken over. Agents on other machines and in a vendor's cloud can't be fallbacks yet.

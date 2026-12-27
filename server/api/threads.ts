@@ -31,7 +31,7 @@ import { agentsByMachine, agentsNamed, peopleNamed, presetsNamed, threadsNamed }
 import { pagesSeenBy, postPage } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { answerRoutineQuestion } from "./routines.ts";
-import { resetPingHops, threadNewsFor } from "./guests.ts";
+import { hasIt, resetPingHops, threadNewsFor } from "./guests.ts";
 import { pollNewsFor } from "./polls.ts";
 import { flagsSoon } from "./task-ship.ts";
 import { launchId, modeFor } from "./launch.ts";
@@ -122,8 +122,11 @@ const back = (p: PostRef) => {
 // waits for you to send it on (./people-comments.ts).
 route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   const b = await readBody<UnderPost & { text?: string; command?: string | null; files?: unknown[]; side?: boolean; model?: string; effort?: string; mode?: string; queue?: boolean; own?: string; browser?: boolean }>(req);
-  const p = postOr404(req, res, params.id, "own");
-  if (!p) return;
+  const asked = postOr404(req, res, params.id, "own");
+  if (!asked) return;
+  // A thread another agent took over (its fallback): that one gets it. A side thread goes on from its own agent's.
+  const p = b.side ? asked : hasIt(asked);
+  if (p !== asked) b.command = null;
   if (b.browser === true && (p.s.off || !privateBrowserThread(req.user.id, p.id))) return fail(res, 403, "Chrome needs a private thread.");
   const files = uploadsOf(req, b.files);
   // A widget named in short is one on the thread's page: written out in full, it means the same thing anywhere. Its
@@ -228,6 +231,15 @@ route("POST", "/api/sessions/:id/pickup", async (req, res, { params }) => {
   if (!p) return;
   if (p.s.cloud) return fail(res, 409, "It runs in the cloud. Pick it up there.");
   await steer(req, res, p.D, "post.pickup", { post: p.local });
+});
+// A thread its agent can't go on with, taken over by one of that agent's fallbacks (`do`: "go"), or given back ("back").
+route("POST", "/api/sessions/:id/fallback", async (req, res, { params }) => {
+  const b = await readBody<{ do?: string }>(req);
+  const p = postOr404(req, res, params.id, "own");
+  if (!p) return;
+  if (b.do !== "go" && b.do !== "back") return fail(res, 400, "Say whether to go on or switch back.");
+  if (!relay.online(p.D)) return fail(res, 503, `${p.D.name} is offline.`);
+  await steer(req, res, p.D, "post.fallback", { post: p.local, do: b.do }, { wait: 60e3 });
 });
 // Claude Code signed in again on a thread's machine, from its Login expired card (cli/claude-signin.ts): `step`
 // "start" answers with the link to sign in to claude.ai with, and "code" sends the code claude.ai showed then. Its

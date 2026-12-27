@@ -21,6 +21,9 @@ import { signedOrigin, type HubList } from "../shared/signed.ts";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import { createPipelines } from "./pipelines/runner.ts";
+import { createFallbacks } from "./fallbacks.ts";
+import { fallbacksFrom } from "../shared/fallbacks.ts";
+import type { Limit } from "../shared/fallbacks.ts";
 import { pipelineLink, runPost } from "../shared/pipelines.ts";
 import type { AgentRow } from "../shared/api.ts";
 import { sha256 } from "../shared/hash.ts";
@@ -334,6 +337,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     undelivered: (post, events, why) => undelivered(post, events, why),
     promptFor: (events) => promptFor(events),
     holdMs: (post) => holdMs(post),
+    gaveUp: (post) => fallbacks.gaveUp(post),
     resumeDir: (s) => resumeDir(s),
     extraDirs: (s) => extraDirs(s),
     pathRefusal: (dir, post) => gate.pathRefusal(dir, { post }),
@@ -1240,7 +1244,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   function releaseNext(post: string) {
     const s = state.sessions[post];
     const [next] = queueOf(post);
-    if (!next || !s || s.busy || s.state === "done" || s.queue_paused || holds(post, next) || goingNow(s)) return;
+    if (!next || !s || s.busy || s.state === "done" || s.queue_paused || fallbacks.holding(post) || holds(post, next) || goingNow(s)) return;
     if (store.pending(post).some((o) => o.event.type !== "permission")) return;
     if (reply(next)) setAside(post);
     commit({ t: "message.release", post, mid: next.id });
@@ -1276,6 +1280,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     pageChanged();
     for (const o of state.outbox) if (queued(o)) wake(o.post);
     if (op.t === "session.hello") waking.delete(state.procs[op.proc]);
+    // (Before the next message of its queue goes in, below.)
+    queueMicrotask(() => fallbacks.heard(op));
     if (op.t !== "outbox.ack" && state.outbox.some(queued)) setTimeout(deliverQueued, 50);
     if (op.post && (op.t === "session.gone" || (op.t === "session.status" && op.turn))) wake(op.post);
     // A process moved to another post (/clear, resume): its delivery loop must re-poll for the new one.
@@ -3385,6 +3391,29 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // A read's or a command's answer when it fails: { error, status }.
   const no = (status, error, extra = {}) => ({ error, status, ...extra });
 
+  // Who takes a thread over when its agent can't go on (fallbacks.ts).
+  const fallbacks = createFallbacks({
+    state, commit, log,
+    launchId: () => launchId(),
+    person: () => personNamed(),
+    ready: (agent) => {
+      const a = state.agents[agent];
+      const rt = a && !a.hidden && !a.gone ? rtOfAgent(agent) : null;
+      return !!rt && !runtimeProviders.changing(rt.id);
+    },
+    limits: async (agent) => ((await rtOfAgent(agent)?.limits?.read(agent)) as { limits?: Limit[] } | null)?.limits ?? null,
+    switches: (s) => {
+      const rt = s.cloud ? null : rtOf(s);
+      return !!rt?.info.caps.models && !rt.models?.refuse?.(s);
+    },
+    start: (args) => commands["post.start"](args),
+    stop: (post, force = false) => commands["post.stop"]({ post, force }),
+    live: (s) => liveOf(s),
+    helpers: (s) => workersOf(s).some((w) => w.state === "running"),
+    settle: (post) => dropCut(post),
+    release: (post) => releaseNext(post),
+  });
+
   const pipelines = createPipelines({
     state, storage: store.storage,
     start: (args) => commands["post.start"](args),
@@ -4100,9 +4129,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // `command`: a slash command's name, when that's what you wrote (`text` is the command as typed), for a thread that
   // runs them from here; elsewhere it goes as words.
   // `own`: of `text`, what you wrote, when that isn't all of it (a message's `own`).
-  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, poll = null, queue = false, command = null, own = undefined }, c = null, from = {}, pending?: { mid: string; valid: () => boolean }) => {
+  commands["post.deliver"] = async (args, c = null, from = {}, pending?: { mid: string; valid: () => boolean }) => {
+    const { post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, poll = null, queue = false, own = undefined } = args;
+    let { command = null } = args;
     let s = state.sessions[post];
     if (!s) return no(404, "No such thread");
+    // Taken over by a fallback, it hears nothing its person writes: that one does, as words.
+    if (!ping && !poll) {
+      const to = await fallbacks.target(post);
+      if (to === "starting") return no(409, "The fallback is still starting. Send again in a moment.");
+      if (to) return commands["post.deliver"]({ ...args, post: to, command: null }, c, from, pending);
+      if (!hook) fallbacks.written(post);
+    }
+    s = state.sessions[post];
     // One whose process is gone without saying so has ended: your message resumes it, as it would an ended one.
     if (await processGone(s)) {
       commit({ t: "session.gone", post, reason: "Ended" });
@@ -4225,6 +4264,18 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       else dropCut(post);
       return no(500, `It couldn't be picked up: ${e.message}`);
     }
+  };
+  // Continue (with a fallback) and Switch back, on a thread its agent can't go on with; and who an agent's fallbacks are.
+  commands["post.fallback"] = async ({ post, do: what }) => (what === "back" ? fallbacks.back(post) : fallbacks.go(post));
+  commands["agent.fallbacks"] = async ({ agent, list, auto }) => {
+    if (!state.agents[agent]) return no(404, "No such agent");
+    const picks = fallbacksFrom(list);
+    if ("error" in picks) return no(400, picks.error);
+    if (picks.some((p) => !state.agents[p.agent])) return no(404, `That agent isn't on ${MACHINE}.`);
+    const cant = picks.find((p) => !capsOf(state.agents[p.agent].kind).guests);
+    if (cant) return no(400, `${state.agents[cant.agent].name} can't take over a thread.`);
+    commit({ t: "agent.fallbacks", agent, list: picks, auto });
+    return {};
   };
   // Claude Code signed in again, from a thread's Login expired card: its link to sign in to claude.ai with ("start"),
   // then the code claude.ai showed you ("code"), which picks up the threads an expired login cut off.
@@ -6201,6 +6252,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (uplink) setTimeout(() => work.backfill(), 3000).unref();
     syncRuntime()
       .then(pickUpAll)
+      .then(() => fallbacks.recover())
       .catch(() => {});
     threads.connect();
     cloud.begin();

@@ -29,6 +29,7 @@ import { AgentHeading } from "../../components/agents/AgentName.tsx";
 import { FileChip } from "../../components/agents/FileChip.tsx";
 import { FollowMenu } from "../../components/agents/FollowMenu.tsx";
 import { LimitsCard, useLimits } from "../../components/agents/Limits.tsx";
+import { FallbacksCard } from "../../components/agents/Fallbacks.tsx";
 import { McpTab } from "../../components/agents/AgentMcps.tsx";
 import type { AgentRow } from "../../components/agents/types.ts";
 import { useWorld } from "../../components/worktrees/wips.ts";
@@ -291,6 +292,7 @@ export function AgentPage() {
         <div>
           <LimitsCard agent={a} limits={limits} />
         </div>
+        <div>{mine && a.machine && !a.bot ? <FallbacksCard agent={a} /> : null}</div>
         <div>{mine && a.bot ? <BotCard agent={a} /> : null}</div>
         <div>{a.routines?.n || ours.length ? <RoutinesCard agent={a} routines={ownRoutines} ours={ours} /> : null}</div>
         <div>{a.workspace ? <AwCard agent={a} folder={folder} /> : null}</div>

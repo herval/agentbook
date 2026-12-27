@@ -14,7 +14,7 @@ import { clock, hueVars } from "../../lib/format.ts";
 import { isImage, postPics } from "../../lib/markdown.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { routineHref } from "../../lib/route.ts";
-import { MARKS_HEAD, codexLimit, dvQuote, marksQuote } from "../../lib/said.ts";
+import { MARKS_HEAD, codexLimit, codexSignedOut, dvQuote, marksQuote } from "../../lib/said.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
@@ -40,6 +40,9 @@ import "./Runs.tsx"; // sets mdActions.runs, wherever a message is drawn
 import { sayToThread } from "./send.ts";
 import { SideMark } from "./Subs.tsx";
 import { TurnRetryBox } from "./TurnRetryBox.tsx";
+import { DismissAsk } from "./DismissAsk.tsx";
+import { ContinueWith, noneLeft } from "../post/Fallback.tsx";
+import { held } from "../../../plugin/shared/fallbacks.ts";
 import type { SaidMsg, ThreadX } from "./types.ts";
 import { TalkSentTo } from "../../views/thread/TalkPage.tsx";
 
@@ -146,15 +149,16 @@ function antigravityError(m: SaidMsg, s: Thread) {
   if (/^Individual quota reached\b/.test(warning)) return { title: "Usage limit", text: warning };
   return /^[A-Z_]+ \(code [45]\d\d\):/.test(warning) ? { title: "Antigravity stopped this turn", text: warning } : null;
 }
-// Codex's usage limit ends its turn with a reply that says so, a guest's too.
+// Codex's usage limit, or its expired sign-in, ends its turn with a reply that says so, a guest's too.
 function codexError(m: SaidMsg, s: Thread) {
   if (m.from !== "agent" || m.command || m.file_id || agentOf(m.guest ? m.agent : s.agent).kind !== "codex") return null;
   const text = codexLimit(m.text);
-  return text ? { title: "Usage limit", text } : null;
+  const out = codexSignedOut(m.text);
+  return text ? { title: "Usage limit", text } : out ? { title: "Codex is signed out", text: `Run codex login on ${out}, then press Retry.` } : null;
 }
 // Whether Retry has a turn to pick up: that error is the last thing said in its thread, which isn't at work. A Codex
 // thread its limit stopped has ended, and goes on with what you send.
-const ownRetry = (m: SaidMsg, s: Thread) => (s.state === "idle" || s.state === "done") && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
+const ownRetry = (m: SaidMsg, s: Thread) => !held(s.fallback) && (s.state === "idle" || s.state === "done") && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
 function guestRetry(m: SaidMsg, s: Thread, g: Guest) {
   const row = threadRow(g.id);
   if (s.mine === false || g.removed || row?.offline || row?.archived || row?.off || (g.effective !== "idle" && g.effective !== "done")) return false;
@@ -532,7 +536,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     sentNode
   );
   const retry = failure && (g ? guestRetry(m, t, g as Guest) : canAct && ownRetry(m, t));
-  const failed = failure ? <TurnRetryBox title={failure.title} text={plainParts(failure.text)} onRetry={retry ? () => sayToThread(g?.id || s.id, "Retry", { toastIt: false }) : undefined} /> : null;
+  const failed = failure ? <TurnRetryBox title={failure.title} text={<>{plainParts(failure.text)}{retry && !g ? noneLeft(t) : null}</>} first={retry && !g ? <ContinueWith s={t} /> : null} more={retry && !g && t.failed ? <DismissAsk s={t} className="btn btn--line btn--sm" /> : null} onRetry={retry ? () => sayToThread(g?.id || s.id, "Retry", { toastIt: false }) : undefined} /> : null;
   if (chat)
     return (
       <div data-msg={m.id} className="cm-words">

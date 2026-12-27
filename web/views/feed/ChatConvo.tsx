@@ -31,6 +31,7 @@ import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import type { IconName } from "../../components/Icon.tsx";
 import { answerInWords, askerOf, AskBlock, AskPreview, askSpot, choicesOf, threadQs, useAllowAuto, useAnswering, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { FallbackLine, showsFallback } from "../../components/post/Fallback.tsx";
 import { postHref } from "../../components/post/FeedPostCard.tsx";
 import { Poll } from "../../components/post/Poll.tsx";
 import { Bubble, pollShown, pollTold, quickOk, routineOfMsg, Undelivered, writerOf } from "../../components/thread/Bubble.tsx";
@@ -141,6 +142,8 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
               <QueueTray s={t} queue={queue} />
             </div>
           ) : null}
+          <FallbackLine s={t} />
+          {showsFallback(t) && !t.talk ? <AtWork t={{ ...t, guests: (t.guests || []).filter((g) => g.over) }} said={messages} /> : null}
           <Helpers t={t} on={helpers} />
         </div>
       </div>

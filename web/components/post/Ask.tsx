@@ -11,14 +11,16 @@ import { ago, clock, hueVars, plural, tooLong } from "../../lib/format.ts";
 import { startDraft } from "../../lib/hooks.ts";
 import { threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
-import { threadRow, useThreadRecord } from "../../lib/store.ts";
+import { agentOf, threadRow, useThreadRecord } from "../../lib/store.ts";
 import type { Message, Question, Thread } from "../../lib/types.ts";
 import { seen } from "./util.tsx";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { WordsBox } from "../WordsBox.tsx";
 import { modesOf, switchesHere } from "../thread/switches.ts";
+import { held } from "../../../plugin/shared/fallbacks.ts";
 import { DismissAsk } from "../thread/DismissAsk.tsx";
+import { ContinueWith, noneLeft } from "./Fallback.tsx";
 import { RetryButton, TurnRetryBox } from "../thread/TurnRetryBox.tsx";
 import { SubFrom } from "../thread/SubFrom.tsx";
 import { AskPage } from "./AskPage.tsx";
@@ -405,7 +407,9 @@ export const waitsElsewhere = (s: Thread) => s.mine !== false && (s.effective !=
 // terminal, once you write to it; its account, once you write to it; a usage limit or a refused request, once you
 // write to it or press Retry.
 const ACCOUNT_ERRORS = new Set(["oauth_org_not_allowed", "account_on_hold", "verification_required", "billing_error"]);
-const cutsOff = (s: Thread) => !(!s.failed || s.busy || s.state === "done" || s.offline || s.effective === "working");
+// Codex says so in its reply, whose box has the same buttons (Bubble.tsx).
+const inReply = (s: Thread) => agentOf(s.agent).kind === "codex" && ["rate_limit", "authentication_failed"].includes(s.failed?.error);
+const cutsOff = (s: Thread) => !(!s.failed || held(s.fallback) || inReply(s) || s.busy || s.state === "done" || s.offline || s.effective === "working");
 export function CutOffLine({ thread: s }: { thread: Thread }) {
   if (!cutsOff(s)) return null;
   const why = s.failed.text || "An API error ended its turn";
@@ -420,7 +424,7 @@ export function CutOffLine({ thread: s }: { thread: Thread }) {
     if (ACCOUNT_ERRORS.has(error)) return <AskNote flag="Your Claude account needs you" icon="alert" text={`Claude Code couldn't reply: ${said}. Fix your Anthropic account, then write to the thread to go on.`} children={<DismissRow s={s} />} />;
     const limit = error === "rate_limit";
     const how = picking ? "Going on now." : `${retry ? "Press Retry or write" : "Write"} to the thread to go on${limit ? ", once the limit has reset" : ""}.`;
-    return <TurnRetryBox key={s.failed.at} title={limit ? "Usage limit" : "Claude stopped this turn"} text={`${said}. ${how}`} onRetry={retry ? pickup : undefined} more={<DismissAsk s={s} className="btn btn--line btn--sm" />} />;
+    return <TurnRetryBox key={s.failed.at} title={limit ? "Usage limit" : `${agentOf(s.agent).kind === "codex" ? "Codex" : "Claude"} stopped this turn`} text={`${said}. ${how}${noneLeft(s)}`} onRetry={retry ? pickup : undefined} first={<ContinueWith s={s} />} more={<DismissAsk s={s} className="btn btn--line btn--sm" />} />;
   }
   const next = !s.pickup ? "write to the thread to go on" : picking ? "going on now" : `goes on at ${clock(s.pickup)}`;
   return (
@@ -430,6 +434,7 @@ export function CutOffLine({ thread: s }: { thread: Thread }) {
       <span className="muted live-n">{next}</span>
       {retry && (
         <span className="live-acts">
+          {!s.pickup && <ContinueWith s={s} />}
           <RetryButton key={s.failed.at} onRetry={pickup} />
         </span>
       )}
@@ -439,6 +444,7 @@ export function CutOffLine({ thread: s }: { thread: Thread }) {
 // Dismiss, under a note with nothing else to press.
 const DismissRow = ({ s }: { s: Thread }) => (
   <div className="ask-acts">
+    <ContinueWith s={s} />
     <DismissAsk s={s} className="btn btn--line btn--sm" />
   </div>
 );

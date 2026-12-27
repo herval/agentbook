@@ -38,6 +38,7 @@ import { noteSharesMemo, pageSharesMemo } from "./api/tasks.ts";
 import { archivePagesRoutines, routines, unremoveRoutines, watchHooks } from "./api/routines.ts";
 import { agentsOutOfGroups, blobOk, groupsHear } from "./api/groups.ts";
 import { reachHears } from "./core/reach.ts";
+import { fallbackHears } from "./api/guests.ts";
 import { startHear } from "./api/thread-people.ts";
 import { shipHear } from "./api/task-ship.ts";
 import { serveStatic } from "./api/static.ts";
@@ -144,6 +145,7 @@ whenRelay({
     startHear(D, op);
     groupsHear(D, op);
     reachHears(D, op);
+    fallbackHears(D, op);
     shipHear(D, op);
     archiveHear(D, op, info);
     offHear(D, op);

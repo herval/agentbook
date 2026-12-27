@@ -10,6 +10,7 @@
 // session id, so resuming a conversation brings back its post and /clear starts a new one. `procs` maps
 // each running Claude Code process to the post it's on; hooks and the MCP server address it by process.
 
+import { held } from "./fallbacks.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { goesInReply, isPicture, lifeKept, lifeOf } from "./life.ts";
@@ -303,6 +304,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "session.model":
       case "session.mode":
       case "session.effort":
+      case "session.fallback":
       case "session.fold":
       case "session.snapshot":
         applySession(state, op, ctx);
@@ -314,6 +316,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "agent.rename":
       case "agent.hidden":
       case "agent.job_feed":
+      case "agent.fallbacks":
       case "agent.gone":
       case "agent.remove":
       case "agent.visual":
@@ -845,10 +848,11 @@ function picturesOf(out: FeedSummary | null | undefined, files: FileRecord[]): {
 // expired, its account, a usage limit, a refused request) stops it until someone does something, so it needs you.
 export const PASSING_ERRORS = new Set(["server_error", "overloaded"]);
 // What of a thread says whether it stopped, and how far along it is: a whole one, or a view's row of one.
-type Progress = Partial<Pick<Session, "state" | "busy" | "asleep" | "rests" | "archived" | "failed" | "dismissed">>;
+type Progress = Partial<Pick<Session, "state" | "busy" | "asleep" | "rests" | "archived" | "failed" | "dismissed" | "fallback">>;
 // Whether you dismissed what it asked then, or the error that stopped it then (session.flag's `dismissed`).
 const dismissed = (s: Progress, at: Iso): boolean => !!s.dismissed && s.dismissed >= at;
-const stopped = (s: Progress): boolean => !s.busy && !s.archived && !!s.failed && !PASSING_ERRORS.has(s.failed.error) && !dismissed(s, s.failed.at);
+// Not one another agent has taken over, or is about to (fallbacks.ts).
+const stopped = (s: Progress): boolean => !held(s.fallback) && !s.busy && !s.archived && !!s.failed && !PASSING_ERRORS.has(s.failed.error) && !dismissed(s, s.failed.at);
 // What stopped it, in a line: the first thing Claude Code said, without the link it gives.
 const stopLine = (f: SessionFailure): string => (f.text || "An API error ended its turn").split(/(?<=\.)\s/)[0].replace(/\s*\(https?:[^)]*\)/, "");
 

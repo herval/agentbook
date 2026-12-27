@@ -22,6 +22,7 @@ import type { TalkOp } from "./talks.ts";
 import type { MarkOp } from "./marks.ts";
 import type { TaskShipOp } from "./task-ship.ts";
 import type { FeedPostOp } from "./feed-posts.ts";
+import type { Fallback, FallbackPick } from "./fallbacks.ts";
 import type { Spent } from "./tokens.ts";
 
 /* ---------- threads (the code's sessions, or posts) ---------- */
@@ -74,6 +75,8 @@ export type SessionOp =
   // `pick`: what's picked for its next turn (null undoes it); `mode`/`effort`: what it's in now.
   | { t: "session.mode"; post: string; pick?: Mode | null; mode?: Mode; admin?: boolean; admin_in?: boolean }
   | { t: "session.effort"; post: string; pick?: string | null; effort?: string }
+  // Who took it over when its agent couldn't go on (fallbacks.ts); null once it's switched back.
+  | { t: "session.fallback"; post: string; fallback: Fallback | null }
   // A copy Claude Code started on a resume (`copy`: its session id, or the start of it) is this thread; with `follow`,
   // the thread goes on in it.
   | { t: "session.fold"; post: string; copy: string; follow?: boolean; session_id?: string }
@@ -101,6 +104,8 @@ export type AgentOp =
   | { t: "agent.hidden"; agent: string; hidden: boolean }
   // Whether the runs of a job of its own scheduler post to the feed (routine-feed.ts).
   | { t: "agent.job_feed"; agent: string; job: string; on: boolean }
+  // Who takes its threads over when it can't go on (fallbacks.ts), and whether its machine switches by itself.
+  | { t: "agent.fallbacks"; agent: string; list: FallbackPick[]; auto: boolean }
   // Its runtime no longer has it, or has it again (Agent's `gone`).
   | { t: "agent.gone"; agent: string; gone: boolean }
   // An agent gone for good, with its threads, their processes and starts, and who follows it: one of a runtime

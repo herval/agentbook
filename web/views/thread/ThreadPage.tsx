@@ -25,6 +25,7 @@ import { Markdown } from "../../components/Markdown.tsx";
 import { Loading } from "../../components/Loading.tsx";
 import { ShellMsg } from "../../components/Shell.tsx";
 import { InConvo, WaitingElsewhere, threadQs, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { FallbackLive, showsFallback } from "../../components/post/Fallback.tsx";
 import { GroupRef, NoteRef, PageRef, PostHead } from "../../components/post/PostHead.tsx";
 import { Hl, myRoutineHref } from "../../components/post/util.tsx";
 import { Actions, PostTasks, ThreadTodos } from "../../components/thread/Actions.tsx";
@@ -337,6 +338,10 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
                     <InConvo thread={t}>
                       <WaitingElsewhere thread={t} />
                     </InConvo>
+                  </div>
+                ) : showsFallback(t) ? (
+                  <div className="comments">
+                    <FallbackLive s={t} />
                   </div>
                 ) : null}
               </Keyed>
