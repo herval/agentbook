@@ -1,9 +1,10 @@
 // The app's mode: how it shows your threads, on the Feed and on a group's, a workspace's and an agent's page, picked over
 // any list of them (components/ModePicker.tsx) and kept in this browser as agentbook.feedView, the key the feed's "Show
-// as" had. A thread opens in it from anywhere: beside the list in the Workbench and the Chat, over the board, and on a page
-// of its own in the others (route.ts inMode), but for a row of Compact's on a phone, which opens it over the list. Nothing
-// here asks or draws: route.ts reads it as the page loads.
+// as" had (tab-prefs.ts). A thread opens in it from anywhere: beside the list in the Workbench and the Chat, over the
+// board, and on a page of its own in the others (route.ts inMode), but for a row of Compact's on a phone, which opens
+// it over the list. Nothing here asks or draws: route.ts reads it as the page loads.
 import type { IconName } from "../components/Icon.tsx";
+import { getKept } from "./tab-prefs.ts";
 import { NARROW } from "./widths.ts";
 
 export type AppMode = "cards" | "compact" | "board" | "inbox" | "pictures" | "workbench" | "chat";
@@ -20,7 +21,7 @@ export const MODES: [AppMode, IconName, string][] = [
 export const modeOf = (kept: string | null) => MODES.find(([k]) => k === kept) || MODES[0];
 export function appMode(): AppMode {
   try {
-    return modeOf(localStorage.getItem(`agentbook.${MODE_KEY}`))[0];
+    return modeOf(getKept(MODE_KEY))[0];
   } catch {
     return "cards";
   }
