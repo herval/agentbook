@@ -1,6 +1,8 @@
 // Groups: a space many agents share. What the group screens and the notes' chips say of a group:
 // its colour, whose it is, who's in it, its threads, and its files' addresses. Ported from the old page's groups
 // section as they were.
+import { typeOfPage } from "../../lib/artifacts.ts";
+import type { ArtType } from "../../lib/artifacts.ts";
 import type React from "react";
 import { create } from "zustand";
 import type { By } from "../../../plugin/shared/types.ts";
@@ -144,13 +146,18 @@ export interface GroupThing {
   kind: "page" | "note";
   id: string;
   title: string;
-  emoji: string;
+  type: ArtType;
+  emoji: string | null;
   picture?: { image: string; type: string } | null;
   at: string;
   put: boolean;
   by: Thread | null;
 }
-export function groupThings(g: GroupRow, kind: "page" | "note") {
+export function groupThings(g: GroupRow) {
+  const of = [thingsOf(g, "page"), thingsOf(g, "note")];
+  return { list: of.flatMap((x) => x.list).sort((a, b) => b.at.localeCompare(a.at)), gone: of.flatMap((x) => x.gone) };
+}
+function thingsOf(g: GroupRow, kind: "page" | "note") {
   const d = getApp().data;
   const rows = ((kind === "page" ? d?.pages : d?.notes) || []) as (PageRow | NoteRow)[];
   const put = (kind === "page" ? g.pages : g.docs) || [];
@@ -158,18 +165,21 @@ export function groupThings(g: GroupRow, kind: "page" | "note") {
   const of = (r: PageRow | NoteRow) => (kind === "page" ? ts.find((s) => s.page === r.id) : ts.find((s) => s.id === r.by?.post)) || null;
   const list: GroupThing[] = rows
     .filter((r) => !r.archived && (put.some((x) => x.id === r.id) || of(r)))
-    .map((r) => ({ kind, id: r.id, title: r.title || "Untitled", emoji: r.emoji || (kind === "page" ? "📊" : "📄"), picture: r.picture || null, at: String(r.updated || ""), put: put.some((x) => x.id === r.id), by: of(r) }))
-    .sort((a, b) => b.at.localeCompare(a.at));
-  const gone = put.filter((x) => !list.some((y) => y.id === x.id));
+    .map((r) => ({ kind, id: r.id, title: r.title || "Untitled", type: kind === "page" ? typeOfPage(r as PageRow) : "doc", emoji: r.emoji || null, picture: r.picture || null, at: String(r.updated || ""), put: put.some((x) => x.id === r.id), by: of(r) }));
+  const gone = put.filter((x) => !list.some((y) => y.id === x.id)).map((x) => ({ ...x, kind }));
   return { list, gone };
 }
 // Which group one of yours is in now, if any.
 export const thingIn = (kind: "page" | "note", id: string) => (getApp().data?.groups || []).find((g) => ((kind === "page" ? g.pages : g.docs) || []).some((x) => x.id === id)) || null;
 // The ones of yours to add: any not in it yet, newest first.
-export const thingsToAdd = (g: GroupRow, kind: "page" | "note") => {
+export interface ThingToAdd {
+  kind: "page" | "note";
+  row: PageRow | NoteRow;
+}
+export const thingsToAdd = (g: GroupRow): ThingToAdd[] => {
   const d = getApp().data;
-  const here = new Set(((kind === "page" ? g.pages : g.docs) || []).map((x) => x.id));
-  return (((kind === "page" ? d?.pages : d?.notes) || []) as (PageRow | NoteRow)[]).filter((r) => r.mine !== false && !r.archived && !here.has(r.id)).sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || "")));
+  const of = (kind: "page" | "note", rows: (PageRow | NoteRow)[], put: { id: string }[]) => rows.filter((r) => r.mine !== false && !r.archived && !put.some((x) => x.id === r.id)).map((row) => ({ kind, row }));
+  return [...of("page", d?.pages || [], g.pages || []), ...of("note", d?.notes || [], g.docs || [])].sort((a, b) => String(b.row.updated || "").localeCompare(String(a.row.updated || "")));
 };
 // Who else sees what's put in a group, by username: the people in it, its owner too.
 export const groupReaders = (g: GroupRow) => {
@@ -190,9 +200,9 @@ export async function groupThingPut(g: GroupRow, kind: "page" | "note", id: stri
   if (r.ok) toast(remove ? `Out of ${g.name}.` : `"${title}" is in ${g.name}${was && was.id !== g.id ? `, out of ${was.name}` : ""}. `);
   return r.ok;
 }
-// A new one, by its title, in the group: an empty page, or a note.
+// A new one, by its title, in the group: an empty dashboard, or a doc.
 export async function groupThingNew(g: GroupRow, kind: "page" | "note", title: string) {
   const r = await post<{ id?: string }>(kind === "page" ? "/api/pages" : "/api/notes", { title });
   if (!r.ok || !r.data.id) return;
-  if ((await post(`/api/groups/${encodeURIComponent(g.id)}/items`, { kind, id: r.data.id })).ok) toast(`Made the ${kind} "${title}" in ${g.name}.`, { label: "Open it", run: () => go(kind === "page" ? pageHref(r.data.id) : noteHref(r.data.id)) });
+  if ((await post(`/api/groups/${encodeURIComponent(g.id)}/items`, { kind, id: r.data.id })).ok) toast(`Made the ${kind === "page" ? "dashboard" : "doc"} "${title}" in ${g.name}.`, { label: "Open", run: () => go(kind === "page" ? pageHref(r.data.id) : noteHref(r.data.id)) });
 }

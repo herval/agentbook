@@ -199,6 +199,12 @@ final class PageTab: NSObject {
     /// from before that doesn't say.
     func busy() async -> Bool { await (try? web?.callAsyncJavaScript("return !!window.agentbookBusy?.()", contentWorld: .page)) as? Bool ?? false }
 
+    /// The page starts a thread, with the keyboard in its box (web/components/HoldKeys.tsx). False from one that's still
+    /// loading, or from before that.
+    func newThread() async -> Bool {
+        await (try? web?.callAsyncJavaScript("return !window.dispatchEvent(new CustomEvent('agentbook-new-thread', { cancelable: true }))", contentWorld: .page)) as? Bool ?? false
+    }
+
     private func put(_ c: WKWebViewConfiguration) -> WKWebView {
         clear()
         c.applicationNameForUserAgent = HubClient.agent
@@ -295,7 +301,7 @@ final class PageTab: NSObject {
     /// What the page finds as `window.agentbookShell` before any of its code runs.
     private static func script(key: String) -> String {
         """
-        Object.defineProperty(window, "agentbookShell", { value: Object.freeze({ v: 1, platform: "macos", key: \(JSON.string(key).canonical),
+        Object.defineProperty(window, "agentbookShell", { value: Object.freeze({ v: 1, platform: "macos", newThread: true, key: \(JSON.string(key).canonical),
           request: (t, body) => window.webkit.messageHandlers.agentbook.postMessage({ t, body: JSON.stringify(body || {}) }).then((s) => JSON.parse(s), (e) => { throw new Error(typeof e === "string" ? e : (e && e.message) || "The app didn't answer.") }) }) });
         """
     }
