@@ -12,9 +12,7 @@ import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { StatusChip } from "../Chips.tsx";
 import { Icon } from "../Icon.tsx";
 import { WordsBox } from "../WordsBox.tsx";
-import { TrustButton, untrustedStart } from "../ThreadRow.tsx";
-import { FullAccessBox, startAcceptPath, unacceptedStart } from "../FullAccess.tsx";
-import { untrustedIn } from "../thread/Bubble.tsx";
+import { StartError } from "../StartError.tsx";
 import { when } from "../groups/groups.ts";
 import { plainMentions, withMentions } from "./html.ts";
 import { MentionRoles } from "../people/MentionRoles.tsx";
@@ -330,13 +328,8 @@ export function NoteLive({ c }: { c: NoteComment }) {
     );
   if (c.launch && !id) {
     const l = (launches || []).find((x) => x.id === c.launch);
-    return l && unacceptedStart(l) ? (
-      <FullAccessBox className="err-box--compact" agent={l.agent} accept={startAcceptPath(l)} />
-    ) : l?.error ? (
-      <div className="cc-live cc-live--err">
-        <span>{untrustedStart(l) ? `Claude Code doesn't trust ${untrustedIn(l.error) || l.cwd || l.root} yet.` : l.error}</span>
-        {untrustedStart(l) && <TrustButton launch={l} />}
-      </div>
+    return l?.error ? (
+      <StartError className="err-box--compact" launch={l} />
     ) : (
       <div className="cc-live">
         <i className="pulse"></i>

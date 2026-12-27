@@ -14,7 +14,7 @@ import { toast } from "../../lib/toast.ts";
 import { threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { useReadInView } from "../../lib/read.ts";
-import { SUB_KINDS, firstPara, hrefOf, runs } from "../../lib/subs.ts";
+import { SUB_KINDS, failedStart, firstPara, hrefOf, runs } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import type { Message, PersonSaid, Question, Thread } from "../../lib/types.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
@@ -37,7 +37,7 @@ import { archivable, archiveThread } from "./Actions.tsx";
 import { useSideRead, useSides } from "./side-read.ts";
 import type { SideRead } from "./side-read.ts";
 import { StagedChips } from "./staged.tsx";
-import { BringBack, SubMeta, SubStop, dotOf } from "./Subs.tsx";
+import { BringBack, SubFailed, SubMeta, SubStop, dotOf } from "./Subs.tsx";
 import { pickTab } from "./SubTabs.tsx";
 import { threadName, threadLabelled, pingFrom } from "../../lib/agents.ts";
 
@@ -118,7 +118,7 @@ export function SubBody({ parent, x, whole = false, card = false }: { parent: Th
   return (
     <InFold x={x} card={card}>
       <div className="spane-b">{body}</div>
-      {x.result && !x.person && <p className={`spane-res${x.state === "failed" ? " err" : ""}`}>{x.result}</p>}
+      {failedStart(x) ? <SubFailed parent={parent} x={x} /> : x.result && !x.person ? <p className={`spane-res${x.state === "failed" ? " err" : ""}`}>{x.result}</p> : null}
     </InFold>
   );
 }

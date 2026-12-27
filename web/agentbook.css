@@ -6167,7 +6167,6 @@ del.sg .mchip { text-decoration: line-through; }
 .cc-live .icon-btn { width: 26px; height: 26px; border-radius: 7px; }
 .cc-live .icon-btn svg.i { width: 13px; height: 13px; }
 .cc-live--ask { background: light-dark(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.07)); }
-.cc-live--err { flex-wrap: wrap; background: #fbe9e5; color: var(--red-ink); }
 .cc > .cmt-form { margin-top: 10px; }
 .cc.is-sun .text-box:not(:focus-within) { background: light-dark(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.07)); }
 .cc-acts { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; padding-left: 16px; background: linear-gradient(to right, transparent, var(--card) 12px); opacity: 0; }

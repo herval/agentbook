@@ -3,7 +3,7 @@ import type { Device } from "../relay.ts";
 import { accounts, commit, log, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
-import { allPosts, isOwner, markAll, ownerOf, postRef } from "../core/refs.ts";
+import { allPosts, isOwner, markAll, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { needsKeys, toSign } from "../core/commands.ts";
 import { connectors, pushLive } from "../core/services.ts";
 import { providerOf } from "../integrations/connectors/machines.ts";
@@ -15,7 +15,7 @@ import { cloudLink } from "./machines.ts";
 import { vaultStamp } from "./vault.ts";
 import { mainsKept } from "./workspaces.ts";
 import { flagsSoon } from "./task-ship.ts";
-import { guestPost } from "./guests.ts";
+import { guestPost, guestPutAway } from "./guests.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 
 // What came in while this server was down is archived once it's up, for whoever has Auto-archive on.
@@ -304,7 +304,8 @@ route("POST", "/api/launches/:id/archive", (req, res, { params }) => {
   for (const D of relay.devices.values()) {
     if (!isOwner(req, D)) continue;
     const c = relay.waiting(D).find((x) => x.kind === "post.start" && x.args.lid === params.id);
-    if (c) return relay.cancel(D, c.cid) ? ok(res, { cancelled: true }) : fail(res, 409, "It's on its way to its machine.");
+    if (c && !relay.cancel(D, c.cid)) return fail(res, 409, "The start is already on the way to the machine.");
+    if (c) return guestPutAway(relay.idOf(D, params.id), viewerName(req)), ok(res, { cancelled: true });
   }
   const r = relay.resolve(params.id);
   const l = r && r.D.store.state.launches[r.local];
@@ -316,6 +317,7 @@ route("POST", "/api/launches/:id/archive", (req, res, { params }) => {
   if (!isOwner(req, r.D)) return fail(res, 403, "Only an agent's owner can do that.");
   if (!l.error) return fail(res, 409, "It hasn't failed: once it starts, it's a thread you can archive.");
   r.D.store.commit({ t: "launch.archive", lid: l.id });
+  guestPutAway(relay.idOf(r.D, l.id), viewerName(req));
   ok(res, {});
 });
 // And so is archiving a page's update off your feed: its card goes under Archived until the page changes again

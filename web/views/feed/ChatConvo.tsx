@@ -22,7 +22,7 @@ import { clock, hhmm, listText } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { threadPageHref } from "../../lib/route.ts";
 import { agentOf, threadRow, useApp } from "../../lib/store.ts";
-import { hrefOf, inTabs, runs } from "../../lib/subs.ts";
+import { failedStart, hrefOf, inTabs, runs } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import { loadOlder } from "../../lib/thread.ts";
 import type { FPostRow, Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
@@ -43,7 +43,7 @@ import { QueueTray, ReplyBox, WaitTray } from "../../components/thread/ReplyBox.
 import { splitReply } from "../../components/thread/reply-split.ts";
 import { hasShape, useShape } from "../../components/thread/ReplyShape.tsx";
 import { clearReplyPicks, markActed } from "../../components/thread/reply-state.ts";
-import { KIND_ICON, useSubs } from "../../components/thread/Subs.tsx";
+import { KIND_ICON, SubFailed, useSubs } from "../../components/thread/Subs.tsx";
 import type { SaidMsg, ThreadX } from "../../components/thread/types.ts";
 import { TalkReplyBox, TalkSentTo } from "../thread/TalkPage.tsx";
 import { ChatParts, ChatPicks } from "./ChatShape.tsx";
@@ -427,6 +427,12 @@ function Asked({ l, q, t }: { l: ChatLine; q: Question; t: ThreadX }) {
 // on its page. What you sent on the side, until it has its thread.
 const KIND_SAYS: Partial<Record<Sub["kind"], string>> = { side: "Side thread", task: "New thread" };
 function SubNote({ t, x }: { t: ThreadX; x: Sub }) {
+  if (failedStart(x))
+    return (
+      <div className="cm-say cm-card">
+        <SubFailed parent={t} x={x} />
+      </div>
+    );
   if (x.thread) {
     const last = (x.said || []).filter((m) => m.from !== "human" && m.text).at(-1);
     const says = last ? saysOf(last) : null;
@@ -449,5 +455,5 @@ function SubNote({ t, x }: { t: ThreadX; x: Sub }) {
         </a>
       </Note>
     );
-  return <Note icon={KIND_ICON.side}>{x.launch?.error ? `Side thread couldn't start: ${x.launch.error}` : "Side thread starting"}</Note>;
+  return <Note icon={KIND_ICON.side}>Side thread starting</Note>;
 }

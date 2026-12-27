@@ -19,9 +19,7 @@ import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
-import { ErrorBox } from "../ErrorBox.tsx";
-import { unaccepted } from "../../../plugin/shared/full-access.ts";
-import { FullAccessBox } from "../FullAccess.tsx";
+import { RefusedBox } from "../StartError.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import type { MdRun } from "../Markdown.tsx";
@@ -75,11 +73,7 @@ function RoutineName({ rt, s }: { rt: NonNullable<Message["routine"]>; s: Thread
 const folds = (m: Message, last: boolean) => (m.via === "terminal" || (m.from !== "human" && !m.command && !m.file_id)) && linesOf(m.text) > (last ? 32 : 16);
 // On a card in a list (`card`) none folds on its own: the card's conversation folds as a whole, to its newest (Fold).
 
-// The folder Claude Code says it doesn't trust, in why it wouldn't start, wake or resume a session.
-export const untrustedIn = (error: string | null | undefined) => /Workspace not trusted\. Run `claude` in (.+?) once and accept/.exec(error || "")?.[1] || null;
 // A message of yours that couldn't be delivered: it says so, and why, and its owner can send it again or delete it.
-// One that couldn't wake its session because Claude Code doesn't trust its folder: agentbook can trust it, as Claude
-// Code's trust prompt there would, and send it again.
 // `boxed`: the box alone, which says so too (the chat's: views/feed/ChatConvo.tsx).
 export function Undelivered({ m, s, boxed = false }: { m: Message; s: Thread; boxed?: boolean }) {
   if (!m.failed) return null;
@@ -90,78 +84,30 @@ export function Undelivered({ m, s, boxed = false }: { m: Message; s: Thread; bo
     </span>
   );
   const raw = String(m.failed.error || "").trim();
-  const dir = untrustedIn(raw);
-  const act = (verb: "retry" | "trust" | "delete") => async (e: React.MouseEvent<HTMLButtonElement>) => {
+  const at = s.mine === false ? undefined : `/api/sessions/${encodeURIComponent(s.id)}/messages/${encodeURIComponent(m.id)}`;
+  const del = async (e: React.MouseEvent<HTMLButtonElement>) => {
     const b = e.currentTarget;
     b.disabled = true;
-    const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages/${encodeURIComponent(m.id)}/${verb}`, {});
+    const r = await post(`${at}/delete`, {});
     if (!r.ok) b.disabled = false;
-    else if (r.data.queued) toast(waits(r.data, verb === "delete" ? "the message is deleted" : "the message is sent again"));
+    else if (r.data.queued) toast(waits(r.data, "the message is deleted"));
   };
-  const mayAct = s.mine !== false;
-  if (dir)
-    return (
-      <>
-        {mark}
-        <ErrorBox
-          icon="lock"
-          title="Folder isn't trusted in Claude Code"
-          text={
-            <>
-              Claude Code won't wake this session in <span className="path">{dir}</span> until you trust it.
-            </>
-          }
-          actions={
-            mayAct ? (
-              <>
-                <button className="btn btn--sm btn--dark" type="button" data-msg-trust={m.id} onClick={act("trust")}>
-                  <Icon name="check" />
-                  Trust and retry
-                </button>
-                <button className="btn btn--sm btn--line" type="button" data-msg-delete={m.id} onClick={act("delete")}>
-                  Delete
-                </button>
-              </>
-            ) : undefined
-          }
-        />
-      </>
-    );
-  if (unaccepted(raw))
-    return (
-      <>
-        {mark}
-        <FullAccessBox
-          agent={s.agent}
-          accept={mayAct ? `/api/sessions/${encodeURIComponent(s.id)}/messages/${encodeURIComponent(m.id)}/accept` : undefined}
-          more={
-            mayAct ? (
-              <button className="btn btn--sm btn--line" type="button" data-msg-delete={m.id} onClick={act("delete")}>
-                Delete
-              </button>
-            ) : undefined
-          }
-        />
-      </>
-    );
   return (
     <>
       {mark}
-      <ErrorBox
+      <RefusedBox
+        error={raw && raw[0].toUpperCase() + raw.slice(1)}
+        agent={s.agent}
         title="Message wasn't delivered"
-        text={raw ? raw[0].toUpperCase() + raw.slice(1) : undefined}
-        actions={
-          mayAct ? (
-            <>
-              <button className="btn btn--sm btn--dark" type="button" data-msg-retry={m.id} onClick={act("retry")}>
-                <Icon name="sync" />
-                Try again
-              </button>
-              <button className="btn btn--sm btn--line" type="button" data-msg-delete={m.id} onClick={act("delete")}>
-                Delete
-              </button>
-            </>
-          ) : undefined
+        at={at}
+        retry
+        again="the message is sent again"
+        more={
+          at && (
+            <button className="btn btn--sm btn--line" type="button" data-msg-delete={m.id} onClick={del}>
+              Delete
+            </button>
+          )
         }
       />
     </>

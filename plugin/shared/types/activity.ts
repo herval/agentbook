@@ -60,6 +60,8 @@ export interface Launch {
   routine?: RoutineRef | null;
   // What it was told is agentbook's words for someone's (a note's comment, a thread it's a guest in).
   noted?: boolean;
+  // That, kept on its machine while it couldn't start, for when it's started again.
+  note?: string;
   // Of its prompt, what its person wrote, when that isn't all of it (a message's `own`).
   own?: string;
   // Who started it, when that isn't the machine's owner.

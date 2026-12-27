@@ -4178,7 +4178,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       log(`${s.label}: started a side thread (${r.id})`);
       return { lid };
     } catch (e) {
-      commit({ t: "launch.fail", lid, error: e.message });
+      commit({ t: "launch.fail", lid, error: e.message, note });
       return no(500, e.message, { lid });
     }
   };
@@ -5337,7 +5337,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     });
   }
   // A start Claude Code refused, made again in `cwd` once what it refused for is put right (`fix`), with what it was
-  // given: the same start, so its card goes back to starting.
+  // given and told (its note: whose guest it is, what the pages it names showed): the same start, so its card goes back
+  // to starting.
   async function fixAndStart(l: Launch, cwd: string, fix: () => Promise<void>) {
     const sideOf = l.side_of ? state.sessions[l.side_of] : null;
     const sideRt = sideOf && !sideOf.cloud ? rtOf(sideOf) : null;
@@ -5348,15 +5349,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (refused) return no(409, refused);
     }
     commit({ t: "launch.retry", lid: l.id }); // first, so a second tap finds it starting
+    const prompt = withFiles([l.prompt, l.note].filter(Boolean).join("\n\n"), l.files);
     try {
       await fix();
       if (l.side_of && sideOf && sideRt?.fork) {
-        const r = await sideRt.fork.side({ id: sideOf.session_id, cwd, prompt: withFiles(l.prompt, l.files), lid: l.id, dirs: extraDirs(sideOf), ...(l.model ? { model: l.model } : {}), ...(l.effort ? { effort: l.effort } : {}), ...(sideOf.mode ? { mode: sideOf.mode } : {}), ...(l.mode && l.mode !== sideOf.mode ? { modePick: l.mode } : {}) });
+        const r = await sideRt.fork.side({ id: sideOf.session_id, cwd, prompt, ...(l.note ? { shown: withFiles(l.prompt, l.files) } : {}), lid: l.id, dirs: extraDirs(sideOf), ...(l.model ? { model: l.model } : {}), ...(l.effort ? { effort: l.effort } : {}), ...(sideOf.mode ? { mode: sideOf.mode } : {}), ...(l.mode && l.mode !== sideOf.mode ? { modePick: l.mode } : {}) });
         commit({ t: "launch.started", lid: l.id, session: r.id });
         log(`${sideOf.label}: started a side thread (${r.id})`);
         return { lid: l.id };
       }
-      commit({ t: "launch.started", lid: l.id, session: (await withAgentConfig(configOfAgent(l.agent), () => claude.start({ cwd, prompt: withFiles(l.prompt, l.files), lid: l.id, model: l.model || undefined, effort: l.effort || undefined, mode: l.mode || undefined, dirs: l.group ? [groupDir(l.group)] : [] }))).id });
+      commit({ t: "launch.started", lid: l.id, session: (await withAgentConfig(configOfAgent(l.agent), () => claude.start({ cwd, prompt, lid: l.id, model: l.model || undefined, effort: l.effort || undefined, mode: l.mode || undefined, dirs: l.group ? [groupDir(l.group)] : [] }))).id });
       return { lid: l.id };
     } catch (e) {
       commit({ t: "launch.fail", lid: l.id, error: e.message });
@@ -5648,7 +5650,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         const dir = await job.promise;
         if (!job.exists) commit({ t: "launch.cloned", lid });
         await start(dir);
-      })().catch((e) => commit({ t: "launch.fail", lid, error: e.message }));
+      })().catch((e) => commit({ t: "launch.fail", lid, error: e.message, note }));
       return { lid, cwd: job.dir, cloning: !job.exists };
     }
     // Another branch, a new one, or a worktree: get the checkout ready first, refusing to switch a folder that
@@ -5699,15 +5701,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         }
         commit({ t: "launch.step", lid, step: null });
         await start(cwd);
-      })().catch((e) => commit({ t: "launch.fail", lid, error: e.message }));
+      })().catch((e) => commit({ t: "launch.fail", lid, error: e.message, note }));
       return { lid, cwd, branch: onBranch, making: true };
     }
     try {
       const on = await start(cwd);
       return { lid, cwd, branch: onBranch, ...on };
     } catch (e) {
-      commit({ t: "launch.fail", lid, error: e.message });
-      return no(500, e.message);
+      commit({ t: "launch.fail", lid, error: e.message, note });
+      return no(500, e.message, { lid });
     }
   }
 

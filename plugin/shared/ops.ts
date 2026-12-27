@@ -119,7 +119,9 @@ export type LaunchOp =
   | { t: "launch.step"; lid: string; step: string | null; done?: number; total?: number }
   // Claude Code started it as `session` (its id, or the start of it).
   | { t: "launch.started"; lid: string; session: string }
-  | { t: "launch.fail"; lid: string; error: string }
+  // `note`: what it was told with its prompt, for the start that Trust or Accept makes again. Its machine's alone: the
+  // protocol doesn't send it.
+  | { t: "launch.fail"; lid: string; error: string; note?: string | null }
   | { t: "launch.retry"; lid: string }
   | { t: "launch.archive"; lid: string };
 

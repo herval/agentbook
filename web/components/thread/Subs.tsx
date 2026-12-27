@@ -15,14 +15,13 @@ import { guestsOn } from "../post/PostHead.tsx";
 import { rowsKin } from "./guest-rows.ts";
 import type { Sub, SubKind } from "../../lib/subs.ts";
 import { toast } from "../../lib/toast.ts";
-import type { Message, PersonSaid, Thread, ThreadDetail } from "../../lib/types.ts";
-import { ErrorBox } from "../ErrorBox.tsx";
+import type { LaunchRow, Message, PersonSaid, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
 import { Since } from "../Time.tsx";
-import { TrustButton, untrustedStart } from "../ThreadRow.tsx";
-import { FullAccessBox, startAcceptPath, unacceptedStart } from "../FullAccess.tsx";
-import { sideOk, untrustedIn } from "./Bubble.tsx";
+import { StartError } from "../StartError.tsx";
+import { ArchiveLaunch } from "../ThreadRow.tsx";
+import { sideOk } from "./Bubble.tsx";
 import { sayToThread } from "./send.ts";
 import { openInConvo } from "./BgTasks.tsx";
 import { openInTab } from "./SubTabs.tsx";
@@ -205,7 +204,6 @@ export function SideMark({ m, s }: { m: Message; s: Thread }) {
   const x = subs.find((y) => y.kind === "side" && (y.from === m.id || (!!m.launch && (y.launch?.id === m.launch || y.thread?.launch === m.launch))));
   if (!x) return null;
   const l = x.launch;
-  const untrusted = !!l && untrustedStart(l);
   return (
     <div className="side-mark">
       {!x.thread && runs(x) ? <SubMark x={x} /> : null}
@@ -215,26 +213,32 @@ export function SideMark({ m, s }: { m: Message; s: Thread }) {
           <span>{fullName(x)}</span>
         </a>
       ) : null}
-      {untrusted ? (
-        <ErrorBox
-          className="err-box--compact"
-          icon="lock"
-          title="Folder isn't trusted in Claude Code"
-          text={
-            <>
-              Claude Code won't start a subthread in <span className="path">{untrustedIn(l.error) || l.cwd || l.root}</span> until you trust it.
-            </>
-          }
-          actions={s.mine !== false ? <TrustButton launch={l} /> : undefined}
-        />
-      ) : l && unacceptedStart(l) ? (
-        <FullAccessBox className="err-box--compact" agent={l.agent} accept={s.mine !== false ? startAcceptPath(l) : undefined} />
-      ) : l?.error ? (
-        <ErrorBox className="err-box--compact" title="Couldn't start the subthread" text={l.error} />
-      ) : null}
+      {l && <StartError className="err-box--compact" launch={l} title="Couldn't start the subthread" may={s.mine !== false} />}
     </div>
   );
 }
+
+// Why an agent brought into a thread, or a side thread, couldn't start, with what starts it again, and Archive, which
+// takes it out of the thread. `id`: its start's. Past two days the page has only its error (launches lists it no more),
+// which its machine can still put right.
+export function FailedStart({ id, agent, error, title = "Couldn't start the subthread", may }: { id: string; agent: string; error: string; title?: string; may: boolean }) {
+  const l = useApp((st) => (st.data?.launches || []).find((x) => x.id === id)) || ({ id, agent, error, named: true } as LaunchRow);
+  return (
+    <StartError
+      launch={l}
+      title={title}
+      may={may}
+      more={
+        may && (
+          <ArchiveLaunch launch={l} className="btn btn--sm btn--line">
+            Archive
+          </ArchiveLaunch>
+        )
+      }
+    />
+  );
+}
+export const SubFailed = ({ parent, x }: { parent: Thread; x: Sub }) => <FailedStart id={x.launch?.id || x.id} agent={x.launch?.agent || x.thread?.agent} error={x.result} may={parent.mine !== false} />;
 
 // The side column's lists: those that are over, which are only a line in the conversation, its subthreads and its
 // background tasks apart. On a background task's own page (`all`), every one, running first.

@@ -9,10 +9,10 @@ import { toast } from "../lib/toast.ts";
 import type { LaunchRow as Launch, PageRow, Thread } from "../lib/types.ts";
 import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "./Avatar.tsx";
 import { StatusChip } from "./Chips.tsx";
-import { FullAccessBox, startAcceptPath, unacceptedStart } from "./FullAccess.tsx";
 import { Icon } from "./Icon.tsx";
 import { guestHostId, guestsOn, PutChips } from "./post/PostHead.tsx";
 import { Hl } from "./post/util.tsx";
+import { StartError } from "./StartError.tsx";
 import { plainMentions } from "../lib/mentions.tsx";
 
 export interface RowOpts {
@@ -151,51 +151,6 @@ export function PageRowLine({ page: p }: { page: PageRow }) {
   );
 }
 
-// A Claude Code session that couldn't start because Claude Code doesn't trust its folder yet: agentbook can
-// trust it, as Claude Code's trust prompt there would, and start it again.
-export const untrustedStart = (l: Launch) => /^Workspace not trusted\. Run `claude` in /.test(l.error || "") && !!l.named && !l.resume && !l.teleport && !l.archived;
-// Trust and retry: agentbook trusts its folder, and it starts again.
-export function TrustButton({ launch: l, className = "btn btn--sm btn--dark" }: { launch: Launch; className?: string }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <button
-      className={className}
-      type="button"
-      data-trust-launch={l.id}
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        const r = await post(`/api/launches/${encodeURIComponent(l.id)}/trust`, {});
-        if (!r.ok) setBusy(false);
-      }}
-    >
-      <Icon name="check" />
-      {busy ? "Trusting…" : "Trust and retry"}
-    </button>
-  );
-}
-// Retry: one that couldn't start for another reason (no `claude` command, git losing its connection) goes again as it
-// went, on the same card (POST /api/launches/:id/retry). Not a side thread's or a message's, which go again from their thread.
-export const retriable = (l: Launch) => !!l.error && !l.archived && !l.resume && !l.teleport && !l.side_of && !untrustedStart(l);
-export function RetryLaunch({ launch: l, className = "btn btn--sm btn--dark" }: { launch: Launch; className?: string }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <button
-      className={className}
-      type="button"
-      data-retry-launch={l.id}
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        const r = await post(`/api/launches/${encodeURIComponent(l.id)}/retry`, {});
-        if (!r.ok) setBusy(false);
-      }}
-    >
-      <Icon name="sync" />
-      {busy ? "Retrying…" : "Retry"}
-    </button>
-  );
-}
 // `label`: the name of one that's only an icon (a board card's corner), as its title and aria-label.
 export function ArchiveLaunch({ launch: l, className, label, children }: { launch: Launch; className?: string; label?: string; children: React.ReactNode }) {
   const [busy, setBusy] = useState(false);
@@ -218,8 +173,8 @@ export function ArchiveLaunch({ launch: l, className, label, children }: { launc
   );
 }
 
-// One starting has no thread to open yet; one that couldn't start says why, with what its card offers. Why Full access
-// stopped one is in a box under its row, as what a thread needs is in a compact feed.
+// One starting has no thread to open yet; one that couldn't start says why in a box under its row, with what its card
+// offers, as what a thread needs is in a compact feed.
 export function LaunchRow({ launch: l }: { launch: Launch }) {
   const host = useApp((st) => (l.guest_of ? threadRow(l.guest_of, st) : null));
   const title = l.teleport ? l.prompt.replace(/^https:\/\//, "") : plainMentions(l.prompt.split("\n")[0]);
@@ -233,16 +188,14 @@ export function LaunchRow({ launch: l }: { launch: Launch }) {
       {l.teleport ? "Teleporting" : l.cloning ? "Cloning" : l.progress?.total ? `${Math.floor((l.progress.done / l.progress.total) * 100)}%` : "Starting"}
     </span>
   );
-  const full = unacceptedStart(l);
   const row = (
     <div className="act-row">
       <Avatar agent={l.agent} size="av--sm" on={!l.error} />
       <span>
         <b>{title}</b>
-        <small className={l.error && !full ? "err" : undefined}>{l.error && !full ? l.error : [agentOf(l.agent).name, whereWords(l.agent), guestInText(host), l.step || (l.root || "").split("/").pop()].filter(Boolean).join(" · ")}</small>
+        <small>{[agentOf(l.agent).name, whereWords(l.agent), guestInText(host), l.step || (l.root || "").split("/").pop()].filter(Boolean).join(" · ")}</small>
       </span>
       {chip}
-      {untrustedStart(l) && <TrustButton launch={l} className="btn btn--sm btn--dark" />}
       {(l.error || l.waiting) && (
         <ArchiveLaunch launch={l} className="btn btn--sm">
           {l.waiting ? "Take it back" : "Archive"}
@@ -251,12 +204,12 @@ export function LaunchRow({ launch: l }: { launch: Launch }) {
       <time>{ago(l.at)}</time>
     </div>
   );
-  if (!full) return row;
+  if (!l.error) return row;
   return (
     <>
       {row}
       <div className="row-box">
-        <FullAccessBox agent={l.agent} accept={startAcceptPath(l)} />
+        <StartError launch={l} />
       </div>
     </>
   );

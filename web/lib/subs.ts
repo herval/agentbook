@@ -63,6 +63,8 @@ export interface Sub {
 
 export const SUB_KINDS: Record<SubKind, string> = { side: "Side thread", task: "Task", guest: "Guest", subagent: "Subagent", command: "Command", monitor: "Monitor", process: "Process", person: "Person" };
 export const runs = (x: Sub) => x.state === "starting" || x.state === "running" || x.state === "needs";
+// A side thread or a guest that couldn't start: it's only its start, which can go again (FailedStart).
+export const failedStart = (x: Sub) => x.state === "failed" && !!x.result && !x.person && !inBackground(x);
 // A background task of its agent's: a subagent, a command, a monitor or a process, not a thread to write to.
 export const inBackground = (x: Sub) => x.kind === "subagent" || x.kind === "command" || x.kind === "monitor" || x.kind === "process";
 // Those that run, as rows at the end of its conversation (BgTasks.tsx): the oldest first, so a new one goes under them.
@@ -385,6 +387,7 @@ export function subLine(x: Sub): string {
   if (x.state === "starting") return x.now || "Starting";
   if (x.state === "needs") return "Needs you";
   if (runs(x)) return x.now || SUB_KINDS[x.kind];
+  if (failedStart(x)) return "Couldn't start";
   return x.result || SUB_KINDS[x.kind];
 }
 export const STATE_WORDS: Record<SubState, string> = { starting: "Starting", running: "Running", needs: "Needs you", idle: "Idle", done: "Done", failed: "Failed", stopped: "Stopped" };
