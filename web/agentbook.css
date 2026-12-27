@@ -3493,15 +3493,15 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
 .bmodal-sub .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Its pull requests, over the conversation: past a few, they scroll under their heading, so the conversation keeps its
    room. */
-.bmodal-prs { display: flex; flex: none; flex-direction: column; max-height: min(240px, 30dvh); padding: 10px 24px; border-bottom: 1px solid var(--line); }
-.bmodal-prs > .sec-h { flex: none; margin: 0 !important; padding-top: 0; border-top: 0; font-size: 0.8125rem; }
-.bmodal-prs > .subs-rail { min-height: 0; margin-top: 6px; overflow-y: auto; overscroll-behavior: contain; }
+.prs-strip { display: flex; flex: none; flex-direction: column; max-height: min(240px, 30dvh); padding: 10px 24px; border-bottom: 1px solid var(--line); }
+.prs-strip > .sec-h { flex: none; margin: 0 !important; padding-top: 0; border-top: 0; font-size: 0.8125rem; }
+.prs-strip > .subs-rail { min-height: 0; margin-top: 6px; overflow-y: auto; overscroll-behavior: contain; }
 .bmodal .wb-reply { padding-bottom: 20px; }
 body.has-bmodal { overflow: hidden; }
 @media (max-width: 860px) {
   .bmodal { width: 100vw; height: 100dvh; border-radius: 0; }
   .bmodal-h { padding: 10px 6px 10px 16px; }
-  .bmodal-prs { padding: 8px 16px; }
+  .prs-strip { padding: 8px 16px; }
   :is(.bmodal, .tsheet) .wb-chat { padding: 4px 14px 12px; }
   .bmodal .wb-reply { padding: 0 8px calc(8px + env(safe-area-inset-bottom, 0px)); }
   .tsheet .wb-reply { padding: 0 8px 8px; }
@@ -5049,7 +5049,7 @@ a.pg-live:hover { text-decoration: none; box-shadow: inset 0 0 0 1px color-mix(i
 .prl-acts .btn--ghost:hover { background: rgba(18, 24, 33, 0.05); }
 .prl-acts .btn[disabled] { opacity: 0.55; cursor: default; }
 .prl-x { display: grid; flex: none; place-items: center; width: 22px; height: 22px; margin-right: -4px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--ink-3); opacity: 0; }
-.prl:hover .prl-x, .prl-x:focus-visible { opacity: 1; }
+.prl:hover .prl-x, .prr:hover .prl-x, .prl-x:focus-visible { opacity: 1; }
 .prl-x:hover { background: rgba(18, 24, 33, 0.06); color: var(--ink); }
 .prl-x svg.i { width: 14px; height: 14px; }
 @media (hover: none) { .prl-x { opacity: 1; } }
@@ -5069,10 +5069,7 @@ a.pg-live:hover { text-decoration: none; box-shadow: inset 0 0 0 1px color-mix(i
 .updates .pr-line.merged svg.i { color: light-dark(#6a3fc4, #c3b0ff); }
 .updates .pr-line a:hover { text-decoration: underline; }
 .kv dd .chip { padding: 0 6px; font-size: 0.71875rem; }
-/* a thread's pull requests wrap onto more lines, a number never apart from its chip */
-.kv dd.kv-prs { white-space: normal; }
 .kv dd.kv-switch { display: flex; align-items: center; overflow: visible; }
-.kv-prs > span { white-space: nowrap; margin-right: 6px; }
 /* the thread it was started from, picked there: its menu opens over the card, and its word sits on the row's line */
 .kv dd.kv-from { overflow: visible; }
 .kv-from .pk { display: flex; }
@@ -7714,6 +7711,18 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 /* its title's link covers the row, and its repo and number (.pr-gh) sit over that and go to GitHub */
 .prr .sr-btn { position: relative; }
 .subs-rail .prr .sr-btn:hover { background: var(--well); }
+/* on its page, over its tabs: many scroll, so the tabs stay near */
+.post > [data-key=prs] > .subs-rail { max-height: min(320px, 45dvh); margin-top: 6px; overflow-y: auto; }
+.post > [data-key=prs]:not(:empty) { margin-top: 12px; }
+.post > [data-key=prs] > .sec-h { margin: 0 !important; padding-top: 0; border-top: 0; font-size: 0.8125rem; }
+/* a subthread's has no button to unlink: its state lines up with the others' */
+.post > [data-key=prs] .prr:not(:has(.prl-x)) .sr-m { margin-right: 27px; }
+/* where it stands is a word, which fits beside its title on a phone too */
+@media (max-width: 600px) {
+  .prr .sr-btn { flex-wrap: nowrap; }
+  .prr .sr-m { order: 0; flex-basis: auto; margin: 1px 0 0; }
+}
+.prr .prl-x { position: relative; margin: 0 -4px 0 0; }
 .prr-go { color: inherit; }
 .prr-go:hover { text-decoration: none; }
 .prr-go::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
