@@ -15,6 +15,7 @@ import type { AddressInfo } from "node:net";
 
 export interface FakeTool {
   name: string;
+  _meta?: Record<string, unknown>;
   title?: string;
   description?: string;
   readOnly?: boolean;
@@ -32,6 +33,7 @@ export interface FakeRemote {
   events?: boolean; // answers as a stream of events, not JSON
   page?: number; // tools to a page of its list
   tools?: FakeTool[];
+  resource?: (uri: string) => object;
   expires?: number; // seconds a sign-in's token lasts
   secret?: boolean; // a client that registers gets a secret too (Figma, Supabase)
   title?: string;
@@ -185,9 +187,10 @@ export async function startRemoteMcp(o: FakeRemote = {}) {
     }
     if (msg.method === "tools/list") {
       const from = Number(params.cursor || 0);
-      const list = tools.slice(from, from + at.page).map((t) => ({ name: t.name, ...(t.title ? { title: t.title } : {}), description: t.description || "", inputSchema: t.schema || { type: "object" }, ...(t.readOnly ? { annotations: { readOnlyHint: true } } : {}) }));
+      const list = tools.slice(from, from + at.page).map((t) => ({ name: t.name, ...(t.title ? { title: t.title } : {}), description: t.description || "", inputSchema: t.schema || { type: "object" }, ...(t.readOnly ? { annotations: { readOnlyHint: true } } : {}), _meta: t._meta }));
       return answer({ ...(now ? { resultType: "complete" } : {}), tools: list, ...(from + at.page < tools.length ? { nextCursor: String(from + at.page) } : {}) });
     }
+    if (msg.method === "resources/read" && at.resource) return answer({ contents: [at.resource(params.uri)] });
     if (msg.method !== "tools/call") return rpc(now ? 404 : 200, -32601, "Method not found");
     const t = tools.find((x) => x.name === params.name);
     if (now && req.headers["mcp-name"] !== params.name) return rpc(400, -32020, "Header mismatch: Mcp-Name");

@@ -26,6 +26,22 @@ const clientOf = (s: RemoteMcp, headers: Record<string, string> = {}) => mcpClie
 const failed = async (p: Promise<unknown>): Promise<Partial<McpError>> => p.then(() => ({}), (e) => e);
 const methods = (s: RemoteMcp) => s.sent.map((x) => x.method).join(" ");
 
+for (const speaks of ["before", "now"] as const) {
+  const uri = "ui://acme/post";
+  const s = await start({ speaks, tools: [
+    { name: "show", _meta: { "ui/resourceUri": uri, ui: { visibility: ["model"] } } },
+    { name: "move", _meta: { ui: { visibility: ["app"] } } },
+    { name: "bad", _meta: { ui: { resourceUri: "https://example.org", visibility: "model" } } },
+  ], resource: (uri) => ({ uri, text: "<p>App</p>" }) });
+  const c = mcpClient({ name: "Acme", url: s.mcp, apps: true });
+  const [show, move, bad] = await c.tools();
+  const p = s.sent.find((r) => r.method === (speaks === "before" ? "initialize" : "tools/list")).params;
+  const caps = speaks === "before" ? p.capabilities : (p._meta as Record<string, unknown>)["io.modelcontextprotocol/clientCapabilities"];
+  check(JSON.stringify(caps).includes("text/html;profile=mcp-app") && show.ui.uri === uri && !show.ui.app && !move.ui.model && move.ui.app, speaks + ": advertises MCP Apps and respects both visibility directions");
+  check(!bad.ui.uri && !bad.ui.app && !bad.ui.model, speaks + ": invalid metadata grants no access");
+  check((await c.appContents(uri)).length === 1 && (await failed(c.appContents("file:///tmp/view"))).status === 400 && s.sent.filter((x) => x.method === "resources/read").length === 1, speaks + ": only ui resources reach the server");
+}
+
 // ---------- each way of talking, answering in JSON and in events ----------
 for (const events of [false, true]) {
   const how = events ? "a stream of events" : "JSON";

@@ -33,7 +33,10 @@ const at = (n: Name) => `http://127.0.0.1:${PORTS[n]}`;
 const project = path.join(BASE, "dev", "app");
 fs.mkdirSync(project, { recursive: true });
 
-const mail = await startRemoteMcp({ signin: "doc", title: "Mailroom", tools: [{ name: "search_threads", description: "Finds mail.", readOnly: true, run: (_a, who) => `mail of ${who}` }, { name: "send_message", description: "Sends mail." }, { name: "create_draft", description: "Writes a draft." }] });
+const mail = await startRemoteMcp({ signin: "doc", title: "Mailroom", tools: [
+  { name: "search_threads", description: "Finds mail.", readOnly: true, run: (_a, who) => `mail of ${who}`, _meta: { ui: { resourceUri: "ui://mail/threads" } } },
+  { name: "send_message", description: "Sends mail." }, { name: "create_draft", description: "Writes a draft." },
+], resource: (uri) => ({ uri, mimeType: "text/html;profile=mcp-app", text: "<p>Mailroom</p>" }) });
 // (With no relay to come back through that knows of MCP sign-ins, a page on this machine is an address of its own.)
 mail.at.signin = "reg";
 const wiki = await startRemoteMcp({ signin: "none", title: "Wiki", tools: [{ name: "read_page", description: "Reads a page.", readOnly: true }] });
@@ -184,6 +187,15 @@ try {
   check(allowed.status === 200, "a hub's page answers for it, signed with oscar's passkey when gamma asks for that", allowed);
   const sent = await until(async () => ((r) => (/isn't answered yet/.test(r.text) ? null : r))(await mcp("gamma", { action: "call", server: "mailroom", tool: "send_message", args: { to: "kim@acme.com" }, approved: qid })));
   check(!sent?.error && sent.text.includes("send_message did it for maria@acme.com"), "and gamma's agent makes the call", sent?.text);
+
+  // A view opened from alpha for the thread on gamma travels back through the owner
+  // command on gamma and uses the same hub connection as the original call.
+  const base = "/api/sessions/" + here.post;
+  const step = await until(async () => (await get("alpha", base + "/steps")).steps?.find((s: Json) => s.mcpApp)?.id);
+  const open = await signed("alpha", base + "/mcp-app", { step });
+  check(open.view?.input.query === "gamma" && open.view.uri === "ui://mail/threads" && !tokens.some((t) => has("gamma", t)), "gamma's card opens with the original input and the sign-in stays on the hub", open.error);
+  const detail = await signed("alpha", base + "/mcp-app", { step, call: { name: "search_threads", arguments: { query: "from card" } } });
+  check(detail.result?.content[0].text.includes("mail of maria@acme.com") && mail.calls.at(-1).args.query === "from card", "a confirmed card call uses the hub from the spoke", detail.error);
 
   // ---------- a program, on each machine its own ----------
   const lid = (await post("alpha", "/api/connect", { server: "browsermcp" })).connector.id;
