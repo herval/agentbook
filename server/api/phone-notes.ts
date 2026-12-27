@@ -61,7 +61,7 @@ export function wantsOf(uid: string, up: Set<string> = new Set(), recentMs = REC
     for (const q of open) {
       needy.add(p.id);
       const options = optionsOf(q);
-      wants.push({ kind: "question", key: `question:${q.id}`, ...thread(p), body: [cut(q.title, 300), cut(q.mcp ? callOf(q) : q.preview || q.detail, SHOWN)].filter(Boolean).join("\n"), ...(options.length ? { question: { id: relay.idOf(p.D, q.id), options } } : {}), at: q.asked });
+      wants.push({ kind: "question", key: `question:${q.id}`, ...thread(p), body: [cut(q.title, 300), cut(q.mcp ? callOf(q) : q.fields ? q.fields.map((f) => f.label).join(", ") : q.preview || q.detail, SHOWN)].filter(Boolean).join("\n"), ...(options.length ? { question: { id: relay.idOf(p.D, q.id), options } } : {}), at: q.asked });
     }
     if (open.length) continue;
     const ended = p.s.failed?.at || p.s.turn_ended;

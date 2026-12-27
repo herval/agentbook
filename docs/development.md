@@ -48,6 +48,7 @@ node test/one-gateway.ts # an OpenClaw thread two of your machines have is one t
 node test/tokens.ts   # the tokens a thread used: from Claude Code's transcripts and Codex's running total, their list prices, kept across a restart
 node test/said.ts     # a comment on diff lines, and marks on a picture, as a message: what the agent reads, read back
 node test/hub.ts      # a server and a laptop's CLI: threads, messages that wait, the gate's log
+node test/forms.ts    # a form an agent asks you to fill in (ab_form): its fields, the answers and the file it gets; forms-ui.ts (on a thread and in Compact, in a real browser)
 node test/rests.ts    # a Codex thread that Codex lets go of: what it asked stays on Needs you, and your answer picks it up
 node test/mcp-apps.ts # Codex MCP Apps, tool visibility and server scope. mcp-apps-ui.ts covers the sandbox, approvals and offline copies in a real browser
 node test/mcp-apps-claude.ts # Claude Code transcript, which calls show an app, folder trust and live calls with a simulated control pipe
