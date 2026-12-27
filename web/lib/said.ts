@@ -78,3 +78,5 @@ export function saidShort(text: string): string {
 // What Codex said of its usage limit, from a reply that's its machine's word of one ("Stopped: " and codexWhy's,
 // plugin/shared/whynot.ts), which shows as an error to retry. Null for any other reply.
 export const codexLimit = (reply: string | null | undefined): string | null => String(reply || "").trim().match(/^Stopped: Codex's plan on .+? is out of usage for now: (.+)$/s)?.[1] ?? null;
+// And of its sign-in, the machine it isn't signed in on.
+export const codexSignedOut = (reply: string | null | undefined): string | null => String(reply || "").trim().match(/^Stopped: Codex isn't signed in on (.+?), so it can't answer\./)?.[1] ?? null;

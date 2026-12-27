@@ -1400,6 +1400,33 @@ await codexLimited("its own thread", stopped.find((x) => !hostOf(x))?.id);
 await codexLimited("a guest's tab", QUAIL, stopped.find((x) => hostOf(x) === QUAIL)?.id);
 await codexLimited("a thread of yours", talk.id);
 
+/* ---------- an agent's fallbacks ---------- */
+const fbk = (what: string) => `document.querySelector('.fbk-card')${what}`;
+const kept = async () => (await stateOf((p) => iphone.js<Json>(`fetch(${JSON.stringify(p)}).then((r) => r.json())`))).agents.find((a: Json) => a.id === "claude")?.fallbacks;
+async function keeps(ok: (f: Json) => boolean): Promise<boolean> {
+  for (let i = 0; i < 40; i++) {
+    if (ok((await kept()) || { list: [] })) return true;
+    await sleep(100);
+  }
+  return false;
+}
+await iphone.load(`${BASE}/#/agents/claude/about`);
+check(await iphone.js<boolean>(`${fbk("?.textContent.includes('No fallbacks yet.')")} && !${fbk(".querySelector('[role=\"switch\"]')")}`), "an agent's profile has its Fallbacks card, empty and with no switch");
+for (const [n, id] of ["codex", "claude"].entries()) {
+  await iphone.js(`${fbk(".querySelector('.fbk-add button').click()")}`);
+  await iphone.js(`[...document.querySelectorAll('.fbk-add [data-pk-value="${id}"]')][0]?.click()`);
+  check(await keeps((f) => f.list.length === n + 1 && f.list[n].agent === id && (id !== "claude" || !!f.list[n].model)), id === "claude" ? "the agent itself is one on another model" : "Codex goes on the list, and the machine keeps it");
+}
+check(await iphone.js<boolean>(`${fbk(".querySelector('[role=\"switch\"]')?.checked")} === true && document.documentElement.scrollWidth <= innerWidth`), "Switch automatically is on from the first one, and the card fits a phone");
+await iphone.js(`${fbk(".querySelectorAll('.fbk-grip')[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))")}`);
+check(await keeps((f) => f.list[0]?.agent === "claude" && f.list[1]?.agent === "codex"), "the grip's arrow keys reorder them");
+await iphone.js(`${fbk(".querySelector('[role=\"switch\"]').click()")}`);
+check(await keeps((f) => f.auto === false), "the switch turns switching by itself off");
+for (let left = 1; left >= 0; left--) {
+  await iphone.js(`${fbk(".querySelector('.fbk-row .icon-btn').click()")}`);
+  check(await keeps((f) => f.list.length === left), `Remove leaves ${left}`);
+}
+
 /* ---------- mobile feed composer: corner FAB + bottom sheet ---------- */
 await desktop.load(`${BASE}/`);
 await iphone.load(`${BASE}/`);

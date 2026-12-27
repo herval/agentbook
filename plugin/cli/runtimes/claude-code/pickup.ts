@@ -8,6 +8,7 @@ import { loginChangedAt, watchLogin } from "../../claude-login.ts";
 import { createSignin } from "../../claude-signin.ts";
 import { PASSING_ERRORS } from "../../../shared/store.ts";
 import type { Session } from "../../../shared/types.ts";
+import { held } from "../../../shared/fallbacks.ts";
 import { mine } from "./host.ts";
 import type { ClaudeHost } from "./host.ts";
 import type { Supervisor } from "./supervisor.ts";
@@ -30,7 +31,8 @@ export function createPickup(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "sle
   const MAX_PICKUPS = 3;
   const cut = new Map(); // post -> { step, pickups, timer, at }: the next wait in PICKUP_SEC, resumes so far, the next try
   const resumable = (s: Session) => !!s?.failed && s.state !== "done" && !s.busy && s.state !== "waiting" && mine(s) && (s.asleep ? s.sleep_reason !== "Archived" : claude.background(s.session_id));
-  const pickable = (s: Session) => resumable(s) && (PASSING_ERRORS.has(s.failed.error) || s.failed.error === LOGIN);
+  // (One another agent has taken over is that agent's to go on with.)
+  const pickable = (s: Session) => resumable(s) && !held(s.fallback) && (PASSING_ERRORS.has(s.failed.error) || s.failed.error === LOGIN);
   function pickUpIn(post: string, c, sec) {
     c.at = new Date(Date.now() + sec * 1e3).toISOString();
     c.timer = setTimeout(() => pickUp(post).catch((e) => log(`picking up ${post}: ${e.message}`)), sec * 1e3).unref();
@@ -49,7 +51,7 @@ export function createPickup(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "sle
     else if (sec != null && c.pickups < MAX_PICKUPS) {
       c.step++;
       pickUpIn(post, c, sec);
-    }
+    } else if (!fresh) h.gaveUp(post);
     pageChanged();
   }
   function dropCut(post: string) {

@@ -27,6 +27,11 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 4000) => {
 const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-lease-")));
 const cwd = path.join(BASE, "work");
 fs.mkdirSync(cwd);
+// A plain shell with no startup files: yours can ask something as they start (Oh My Zsh's "Would you like to update?"),
+// which takes the first letter of what's typed here.
+process.env.SHELL = "/bin/sh";
+process.env.HOME = BASE;
+delete process.env.ENV;
 class Line extends EventTarget {
   readyState = 1;
   bufferedAmount = 0;

@@ -4341,6 +4341,37 @@ a.task-text { cursor: pointer; }
 .md-img { cursor: zoom-in; }
 .md-img-gone { color: var(--ink-3); font-style: italic; }
 
+/* In a thread: who took it over, and why (components/post/Fallback.tsx) */
+.fbk-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; padding: 8px 0; border-block: 1px solid var(--line); color: var(--ink-2); font-size: 0.84375rem; }
+.fbk-line > svg.i { flex: none; width: 16px; height: 16px; }
+.fbk-line > span { flex: 1; min-width: 200px; }
+.fbk-line b { color: var(--ink); font-weight: 600; }
+
+/* A profile's Fallbacks: who takes over, in order (components/agents/Fallbacks.tsx) */
+.fbk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0 -8px; padding: 0; list-style: none; }
+.fbk-row { position: relative; display: flex; align-items: center; min-height: 46px; border-radius: 10px; background: var(--card); }
+.fbk-row:hover { background: var(--well); }
+.fbk-row.is-drag { z-index: 2; background: var(--card); box-shadow: 0 0 0 1px var(--ink), 0 6px 18px rgba(18, 24, 33, 0.16); }
+.fbk-grip { display: grid; flex: none; place-items: center; align-self: stretch; width: 30px; padding: 0; border: 0; background: none; color: var(--ink-3); cursor: grab; touch-action: none; }
+.fbk-grip svg.i { width: 16px; height: 16px; }
+.fbk-row > .pk { flex: 1; min-width: 0; }
+.fbk-row > .pk > .opt { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; max-width: none; min-width: 0; height: auto; min-height: 46px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink); font: inherit; text-align: left; }
+.fbk-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
+.fbk-t b { font-weight: 600; }
+.fbk-t span { margin-left: 4px; color: var(--ink-2); }
+.fbk-out { flex: none; margin-left: 8px; color: var(--red); font-size: 0.8125rem; font-weight: 550; white-space: nowrap; }
+.fbk-row .icon-btn { flex: none; width: 34px; height: 34px; margin-right: 4px; }
+.fbk-row .icon-btn svg.i { width: 16px; height: 16px; }
+.fbk-none { margin: 0 0 10px; color: var(--ink-2); font-size: 0.875rem; }
+.fbk-add { display: inline-block; margin-top: 8px; }
+.fbk-card .switch { justify-content: space-between; align-items: center; margin-top: 14px; }
+.fbk-card .switch .track { margin-top: 0; }
+@media (max-width: 560px) {
+  .fbk-row:has(.fbk-out) { min-height: 58px; }
+  .fbk-row:has(.fbk-out) > .pk > .opt { padding-bottom: 14px; }
+  .fbk-out { position: absolute; bottom: 7px; left: 68px; margin: 0; font-size: 0.78125rem; pointer-events: none; }
+}
+
 .chip--bad { background: #fbe9e6; color: var(--red-ink); font-weight: 600; }
 .skill-ico--off { background: var(--well); color: var(--ink-3); }
 .skill p.rt-title { align-items: baseline; row-gap: 2px; } /* wraps: on a phone a chip squeezed the name to a few letters a line */

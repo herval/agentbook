@@ -38,7 +38,7 @@ import path from "node:path";
 import { COMMITS, codexEdits, noteEdit, shaIn } from "../../changes.ts";
 import { notePrs } from "../../../shared/prs.ts";
 import { RUNTIMES } from "../../../shared/runtimes.ts";
-import { codexWhy } from "../../../shared/whynot.ts";
+import { codexFailed, codexWhy } from "../../../shared/whynot.ts";
 import { cleanEnv } from "../../../lib/common.ts";
 import { isOlder, runCommand } from "../../runtime-update.ts";
 import { said } from "../../transcript.ts";
@@ -619,10 +619,12 @@ export function createCodex(): Runtime {
         if (finished && (finished === th.endedByPoll || (th.turn && finished !== th.turn))) return snapshot(id);
         th.turn = null;
         th.turnsHeard++;
-        if (p.turn?.error?.message) say(id, `Stopped: ${codexWhy(p.turn.error.message, ctx.machine)}`);
+        const error = p.turn?.error?.message;
+        const failed = error ? codexFailed(error) : null;
+        if (error) say(id, `Stopped: ${codexWhy(error, ctx.machine)}`);
         else sayLast(id, th);
         th.lastSay = th.saying = null;
-        if (post(id).busy) ctx.emit({ e: "turn.end", thread: id, text: p.turn?.status === "interrupted" ? "Stopped" : "Finished, waiting for your next message" });
+        if (post(id).busy) ctx.emit({ e: "turn.end", thread: id, text: failed ? short(codexWhy(error, ctx.machine), 200) : p.turn?.status === "interrupted" ? "Stopped" : "Finished, waiting for your next message", ...(failed ? { failed } : {}) });
         return snapshot(id);
       }
       case "turn/plan/updated":

@@ -3,6 +3,7 @@
 import type { Mode } from "../runtimes.ts";
 import type { Avatar } from "./agents.ts";
 import type { Iso, Visibility } from "./common.ts";
+import type { Fallback } from "../fallbacks.ts";
 import type { Hook } from "./hooks.ts";
 import type { TurnShape } from "./shapes.ts";
 import type { WidgetData } from "./widgets.ts";
@@ -44,6 +45,8 @@ export interface Session {
   turn_over?: Iso;
   // The API error that ended its turn, until the next turn starts.
   failed?: SessionFailure | null;
+  // Who took it over when its agent couldn't go on, until it's switched back (fallbacks.ts).
+  fallback?: Fallback;
   ended: Iso | null;
   end_reason: string | null;
   // Ended, but only let go of by its runtime (a Codex thread quiet for an hour, or one its daemon unloaded as it

@@ -44,6 +44,7 @@ import { setBar, useBar } from "../../components/bar/scope.ts";
 import { FeedMore, LaunchState } from "../../components/ThreadCard.tsx";
 import type { AskingThread } from "../../components/bar/bell.ts";
 import { InConvo, WaitingElsewhere, threadQs, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { FallbackLive, showsFallback } from "../../components/post/Fallback.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import "../../components/thread/card-parts.tsx";
 import { ArchiveIcon, archivable, archiveThread } from "../../components/thread/Actions.tsx";
@@ -1020,6 +1021,10 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
                   <InConvo thread={t}>
                     <WaitingElsewhere thread={t} />
                   </InConvo>
+                </div>
+              ) : showsFallback(t) ? (
+                <div className="comments">
+                  <FallbackLive s={t} />
                 </div>
               ) : null}
               {(queue.length > 0 || s.waiting?.length > 0) && (

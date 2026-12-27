@@ -51,6 +51,8 @@ export interface ClaudeHost {
   promptFor: (events: OutboxEntry[]) => string;
   // How long a thread's delivery waits for its turn's end.
   holdMs: (post: string) => number;
+  // Claude's API still doesn't answer after its pickups: a fallback of its agent's can take it (cli/fallbacks.ts).
+  gaveUp: (post: string) => void;
   // Where a thread resumes, its group's folder, and what changed in its group since it last heard.
   resumeDir: (s: Session) => string;
   extraDirs: (s: Session) => string[];

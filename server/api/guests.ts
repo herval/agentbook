@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { workspacesOf } from "../feed.ts";
 import { AGENT_MENTION, expandMentions, mentionNote, THREAD_MENTION } from "../../plugin/shared/mentions.ts";
 import { guestsOf, NEWS_LINES, newsQuote, newsText, PING_HEAD, PING_MAX_HOPS, READ_FILES, pingHeader, saidWith } from "../../plugin/shared/guests.ts";
+import { elsewhere } from "../../plugin/shared/fallbacks.ts";
 import { talkTitle } from "../../plugin/shared/talks.ts";
 import { postForGroup } from "../../plugin/shared/groups.ts";
 import { conversationOf, effectiveOf, fileOf } from "../../plugin/shared/store.ts";
@@ -114,6 +115,8 @@ export function together(post: string) {
 // it said before isn't part of it. Of its messages `ms`, those since it joined (again, if it had left): the ones after
 // the last it had then, or, if that one is gone, by the time.
 export function sinceJoined<T extends { id: string; at: Iso }>(g: ThreadGuest, ms: T[]): T[] {
+  // One that took the thread over started with its person's last message there, which is in the conversation already.
+  if (g?.over && g.after !== "none") return ms.slice(1);
   if (!g || g.launch || !g.post || g.after === "none") return ms;
   const i = g.after ? ms.findIndex((m) => m.id === g.after) : -1;
   return i >= 0 ? ms.slice(i + 1) : ms.filter((m) => String(m.at) >= (g.back || g.at));
@@ -136,10 +139,10 @@ export function guestPutAway(gid: string, by: string | null) {
   const g = state.thread_guests?.[gid];
   if (g && !g.removed && !guestPost(g)) commit({ t: "thread.guest", gid, remove: true, by: { user: by } });
 }
-// The guests of `host` that joined that way, by their thread's id.
+// The guests of `host` that joined that way, or took it over, by their thread's id: only some of what they say is said there.
 function joinedIn(host) {
   const out = {};
-  for (const g of guestsOf(state, host)) if (!g.launch && g.post) out[g.post] = g;
+  for (const g of guestsOf(state, host)) if (g.over || (!g.launch && g.post)) out[guestPost(g) || g.id] = g;
   return out;
 }
 // The files message `m` of machine `D` hands over (an agent's ab_file, what the person attached), each with the page's
@@ -289,7 +292,7 @@ export function guestsSeen(host) {
     const r = !p && g.launch && relay.resolve(g.launch);
     const failed = (r && r.D.store.state.launches[r.local]?.error) || null;
     const now = p && p.s.state !== "done" && relay.online(p.D) ? relay.infoOf(p.D)[`post:${p.local}`]?.live ?? null : null;
-    return { id: id || g.launch, agent: g.agent, label: p?.s.label || null, title: p ? titleOf(p.s) : null, effective: p ? effectiveOf(p.D.store.state, p.local) : failed ? "failed" : "starting", ...(failed ? { error: failed } : {}), live: g.removed ? null : now, at: g.at, removed: g.removed || null };
+    return { id: id || g.launch, agent: g.agent, label: p?.s.label || null, title: p ? titleOf(p.s) : null, effective: p ? effectiveOf(p.D.store.state, p.local) : failed ? "failed" : "starting", ...(failed ? { error: failed } : {}), live: g.removed ? null : now, ...(g.over ? { over: true } : {}), at: g.at, removed: g.removed || null };
   });
 }
 // A change on a guest's thread is one on the thread it's a guest in, which shows what it says and does.
@@ -411,6 +414,7 @@ export function guestFacts(post: string, o: User) {
   const tk = g && talkOf(g.host);
   if (tk) return `You're in ${person}'s own thread "${talkTitle(tk)}", ${postLink(g.host)}: it's theirs, not an agent's, and what you say at the end of each turn shows there as your reply. ${person}'s messages there that name you come to you, and you hear what the others there say with your next message. ab_thread_read reads it.${pingFact(post, person)}${talkReadersFacts(tk)}`;
   const h = g && postRef(g.host);
+  if (h && elsewhere(h.s.fallback) && (h.s.fallback.post === postRef(post)?.local || relay.idOf(h.D, h.s.fallback.lid) === g.launch)) return `You took over ${person}'s thread "${titleOf(h.s)}" from ${whoOf(g.host)}, whose agent can't go on, ${postLink(g.host)}: its work is yours until ${person} switches back. What ${person} writes there comes to you, and what you say shows there. ab_thread_read reads that thread.${pingFact(post, person)}`;
   if (h) return `You're a guest in ${person}'s thread "${titleOf(h.s)}" (${whoOf(g.host)}), ${postLink(g.host)}: what you say shows there too. ${person}'s messages there that @ you come to you, and you hear what the others there say with your next message. ab_thread_read reads that thread.${pingFact(post, person)}`;
   const names = together(post).slice(1).map(whoOf).filter(Boolean);
   if (!names.length) return null;
@@ -538,6 +542,26 @@ export async function bringIn(req: Req, res: Res, p: PostRef, known: AgentRef, b
   };
   await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: text, files, ...place.args, note, ...(mode ? { mode } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(bird ? { bird } : {}), ...(own === undefined ? {} : { own }) }, { wait: 60e3, sending, after: (out) => { after?.(out); backFor(p); }, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
   if (gid && res.statusCode >= 400) guestRefused(gid);
+}
+// A thread's machine had a fallback take it over (session.fallback, plugin/cli/fallbacks.ts): the thread that one works in
+// shows in it as a guest's, from its start. Its machine says so of its own threads and agents, whose person allowed it.
+export function fallbackHears(D: Device, op: { t?: string; post?: string } | null | undefined): void {
+  if (op?.t !== "session.fallback" || !op.post) return;
+  const f = D.store.state.sessions[op.post]?.fallback;
+  const id = relay.idOf(D, op.post);
+  // One that's a guest itself: in the thread that one is in.
+  const host = guestRecord(id)?.host || id;
+  const gid = elsewhere(f) ? relay.idOf(D, f.lid) : null;
+  // One before it that couldn't start has said nothing here.
+  for (const g of guestsOf(state, host)) if (g.over && !g.removed && g.id !== gid && guestFailed(g)) commit({ t: "thread.guest", gid: g.id, remove: true });
+  if (!elsewhere(f) || !gid || state.thread_guests?.[gid]) return;
+  commit({ t: "thread.guest", gid, host, agent: relay.idOf(D, f.agent), launch: gid, over: true, by: null });
+}
+// The thread that has what's written to `p`: the one that took it over, once that's there.
+export function hasIt(p: PostRef): PostRef {
+  const f = p.s.fallback;
+  const local = elsewhere(f) ? f.post || p.D.store.state.launches[f.lid]?.post : null;
+  return (local && postRef(relay.idOf(p.D, local))) || p;
 }
 // Who hears what's written to a thread that takes no messages (a scheduled job's run), as its own box has it: the last
 // subthread with its agent in it (`to`), or that agent, to start one (`start`), or one that's still starting. Null for a thread

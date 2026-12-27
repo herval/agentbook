@@ -147,6 +147,8 @@ export function subsOf(t: Thread, { started, launches, messages, guests, agentNa
   // it; they show in its tab. One still starting has no thread to open yet.
   for (const g of guests || []) {
     if (g.id === t.id || out.some((x) => x.thread?.id === g.id)) continue;
+    // One that took this thread over (plugin/shared/fallbacks.ts) goes on with its conversation, among its own messages.
+    if (g.over || (t.fallback && [t.fallback.post, t.fallback.lid].includes(g.id))) continue;
     const state: SubState = g.effective === "starting" ? "starting" : g.effective === "failed" ? "failed" : threadState(g);
     const st = g.live?.step;
     const name = wholeName(g.label, agentName?.(g.agent)) || "A guest";

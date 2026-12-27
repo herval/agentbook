@@ -77,6 +77,8 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   // The topmost thread it's under, for one that a subthread of that one made (server/api/views.ts, topsOf).
   under?: string | null;
   guests?: Thread[];
+  // A guest that took the thread over (fallbacks.ts).
+  over?: boolean;
   talk?: boolean;
   messages?: Message[] | number;
   last_messages?: Message[];
