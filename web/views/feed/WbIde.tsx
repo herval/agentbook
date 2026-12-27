@@ -13,7 +13,7 @@
 // - the panel under the editor: the thread's terminal and its steps.
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
-import { archivedNow } from "../../lib/agents.ts";
+import { archivedNow, threadLabelled } from "../../lib/agents.ts";
 import { hueVars } from "../../lib/format.ts";
 import { plural } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
@@ -144,7 +144,7 @@ function TabName({ x, on }: { x: EdTab; on: boolean }) {
   const l = useApp((st) => (x.id.startsWith("launch:") ? (st.data?.launches || []).find((y) => y.id === x.id.slice(7)) : undefined));
   const first = startOf.get(x.id);
   const said = useApp((st) => !!(st.open?.id === x.id && st.open.detail?.messages?.length));
-  const name = x.k === "f" ? base(x.path) : x.k === "c" ? (x.sha || "").slice(0, 7) : x.k === "p" ? "Preview" : x.id === "new" ? "New thread" : l ? startTitle(l) : first && !said ? startTitle(first) : t?.title || t?.label || "Thread";
+  const name = x.k === "f" ? base(x.path) : x.k === "c" ? (x.sha || "").slice(0, 7) : x.k === "p" ? "Preview" : x.id === "new" ? "New thread" : l ? startTitle(l) : first && !said ? startTitle(first) : t?.title || threadLabelled(t) || "Thread";
   return <span className={on ? "wb-tn wb-title" : "wb-tn"}>{name}</span>;
 }
 function TabDot({ id }: { id: string }) {

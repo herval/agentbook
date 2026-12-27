@@ -22,7 +22,7 @@ import type { User } from "./accounts.ts";
 import type { RECORD_TYPES } from "../plugin/shared/contacts-connection/wire.ts";
 import { versionOf } from "../plugin/shared/contacts-connection/sign.ts";
 import { accounts, relay, state, work } from "./core/state.ts";
-import { postRef } from "./core/refs.ts";
+import { postRef, threadNameOf } from "./core/refs.ts";
 import { ARTIFACT_FILES } from "../plugin/shared/artifacts.ts";
 import { AVATAR_BIRDS } from "../plugin/shared/avatar-birds.ts";
 import { PAGE_WIDGETS, pageRole } from "../plugin/shared/pages.ts";
@@ -251,7 +251,7 @@ export function threadRecord(row: Row, messages: Row[], named: Named, tidy: Tidy
   const earlier = Math.max(0, messages.filter((m) => !m.draft && !m.pending && !m.poll && typeof m.text === "string" && m.text.trim()).length - shown.length);
   const prs = Object.values((row.prs || {}) as Record<string, Row>).map((p) => ({ url: p.url, title: p.title, state: p.state, number: p.number, repo: p.repo }));
   const updates = (row.updates || []).map((u: Row) => ({ text: u.text, at: u.at }));
-  const title = row.title || row.ai_title || row.label || "A thread";
+  const title = row.title || row.ai_title || threadNameOf(isTalkId(String(row.id)) ? null : postRef(String(row.id)), row.label || "A thread");
   const plan = Array.isArray(row.plan) ? row.plan.map((x: Row) => ({ text: x.text, status: x.status })) : undefined;
   const heard = threadHeard.of(String(row.id));
   // To someone put on it: their role, and to an Owner who else is (core/follows.ts's rolesOn).

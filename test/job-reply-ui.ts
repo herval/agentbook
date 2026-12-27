@@ -119,7 +119,7 @@ try {
   await tab.go(`#/feed/posts/${brief.id}`);
   const onPost = await parts(postForm(brief.id));
   const has = JSON.parse(own);
-  check(has && !has.you && has.words && has.attach && has.send && has.chips.includes("Hermes") && onPost === own, "a post Hermes made has its thread's own box: Attach, Send, and who it goes to and what they run on, and no picture of yours beside it", `${onPost}\n      not ${own}\n      ${brief.why}`);
+  check(has && !has.you && has.words && has.attach && has.send && has.chips.some((x: string) => /^Hermes \S/.test(x)) && onPost === own, "a post Hermes made has its thread's own box: Attach, Send, and who it goes to and what they run on, and no picture of yours beside it", `${onPost}\n      not ${own}\n      ${brief.why}`);
   await tab.shot("post-page");
   await tab.go("#/");
   check((await parts(postForm(brief.id))) === (await parts('form[data-comment="cli_1"]')), "and so on the feed, as the thread's card there");

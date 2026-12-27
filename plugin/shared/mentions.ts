@@ -24,7 +24,7 @@ import { typeOfPage } from "./artifact-type.ts";
 import { outline } from "./pages.ts";
 import type { Page as FullPage, Widget as FullWidget } from "./types.ts";
 import { plural } from "./text.ts";
-import { isUuid } from "./ids.ts";
+import { isUuid, wholeName } from "./ids.ts";
 import { threadLinksIn } from "./links.ts";
 type Widget = Pick<FullWidget, "id" | "type"> & Partial<Omit<FullWidget, "id" | "type">>;
 type Page = Pick<FullPage, "id"> & Partial<Omit<FullPage, "id" | "widgets">> & { widgets?: Widget[] };
@@ -372,8 +372,7 @@ function taskIs(t: NamedTask): string {
 // Another thread named for context: what it is, its latest results and recent messages, and how ab_thread_read reads it.
 function threadIs(ref: string, t: NamedThread): string {
   const meta = [
-    t.label || "",
-    t.agent || "",
+    wholeName(t.label, t.agent),
     t.status || "",
     t.repo ? `in ${t.repo}${t.branch ? ` on ${t.branch}` : ""}` : t.branch ? `on ${t.branch}` : "",
     t.link || "",
@@ -403,7 +402,7 @@ function agentIs(ref: string, a: NamedAgent): string {
   const bio = oneLine(a.bio, 200);
   const active = (a.threads || [])
     .slice(0, 3)
-    .map((th) => `${th.label ? `${th.label} ` : ""}"${oneLine(th.title, 60)}" (${th.status}, thread ${th.id})`)
+    .map((th) => `${th.label ? `${wholeName(th.label, a.name)} ` : ""}"${oneLine(th.title, 60)}" (${th.status}, thread ${th.id})`)
     .join("; ");
   const join = a.self
     ? `; it's you, this thread's own agent: what's asked of it is yours to do here, unless it's asked for on another model than yours: ab_ping to agent:${a.to || a.id} with that model starts another of you on it`

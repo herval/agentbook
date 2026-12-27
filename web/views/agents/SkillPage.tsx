@@ -1,4 +1,4 @@
-import { agentName } from "../../lib/agents.ts";
+import { agentName, threadName } from "../../lib/agents.ts";
 import { nowOf } from "../../lib/feed.ts";
 import { ago, hue, hueVars, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
@@ -156,7 +156,7 @@ export function SkillPage() {
                     <span>
                       <b>{s?.title || u.title}</b>
                       <small>
-                        {u.label}, {plural(u.count, "time")}, {ago(u.started)} ago
+                        {threadName({ agent: id, label: u.label })}, {plural(u.count, "time")}, {ago(u.started)} ago
                       </small>
                     </span>
                   </a>

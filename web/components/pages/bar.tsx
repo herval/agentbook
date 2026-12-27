@@ -604,7 +604,7 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
             <>
               <WaitTray s={s} list={s.waiting} />
               <QueueTray s={s} queue={queue} />
-              <ReplyBox s={s} name={tabs.tabs.length ? s.label : undefined} />
+              <ReplyBox s={s} name={tabs.tabs.length ? threadName(s) : undefined} />
             </>
           )}
         </div>

@@ -12,7 +12,7 @@ import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { Asker } from "../core/types.ts";
-import { isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
+import { isOwner, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
 import { notContact, seesPost } from "../core/follows.ts";
 import { readOf } from "../core/commands.ts";
 import { keptOut } from "../core/guards.ts";
@@ -420,9 +420,9 @@ export function alike(a, b) {
   const n = [...A].filter((w) => B.has(w)).length;
   return (n >= 3 && n >= 0.6 * Math.min(A.size, B.size)) || n >= 6;
 }
-// A post's name ("finch"), by the page's id.
+// A post's whole name ("Claude finch"), by the page's id.
 export function postLabel(key) {
-  return postRef(key)?.s.label || null;
+  return threadNameOf(postRef(key), "") || null;
 }
 // A page's title, or its id when it's gone.
 const pageTitle = (id: string) => state.pages[id]?.title || id;

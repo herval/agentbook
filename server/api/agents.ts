@@ -8,7 +8,7 @@ import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { AgentRef, Answer, ReadAnswer } from "../core/types.ts";
 import type { McpServerSeen, Session } from "../../plugin/shared/types.ts";
-import { agentRef, agentsById, deviceFor, isOwner, markAll, ownerOf } from "../core/refs.ts";
+import { agentRef, agentsById, deviceFor, isOwner, markAll, ownerOf, threadNameOf } from "../core/refs.ts";
 import { connectors, mcp } from "../core/services.ts";
 import { connectorKey } from "../../plugin/shared/mcps.ts";
 import { knownMcp, mcpSlug } from "../../plugin/shared/mcp-servers.ts";
@@ -401,7 +401,7 @@ route("GET", "/api/agents/:id/skills/:name", async (req, res, { params }) => {
   const uses = sessions
     .filter((s) => s.skill_uses?.[name])
     .reverse()
-    .map((s) => ({ id: relay.idOf(a.D, s.id), title: s.title || s.ai_title || s.label, label: s.label, started: s.started, count: s.skill_uses[name] }));
+    .map((s) => ({ id: relay.idOf(a.D, s.id), title: s.title || s.ai_title || threadNameOf({ s, agent: a.a }), label: s.label, started: s.started, count: s.skill_uses[name] }));
   if (!listed && !uses.length) return fail(res, 404, "No such skill");
   const r = (await relay.read(a.D, "read.skill", { agent: a.local, name: str(name, 300) }, { wait: 10e3 })) as ReadAnswer<Answer & { doc?: { description?: string; body?: string } | null; file?: string }>;
   const doc = r.data?.doc || null;

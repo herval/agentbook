@@ -6,7 +6,7 @@
 // viewer. Needs you and Running are chips on a picture, or over what's drawn, and Archive is in the corner on hover.
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { agentName } from "../../lib/agents.ts";
+import { agentName, threadLabelled } from "../../lib/agents.ts";
 import { ago, groupStyle, hueVars, pageStyle } from "../../lib/format.ts";
 import { useNow } from "../../lib/hooks.ts";
 import { postPics } from "../../lib/markdown.ts";
@@ -174,7 +174,7 @@ const ThreadPin = memo(function ThreadPin({ t }: { t: Thread; minute?: number })
   const pic = coverPic(t, pics);
   const url = pic && coverUrl(pic, t);
   const made = url && url !== broke ? null : madeBy(t);
-  const title = t.title || t.label || "Untitled thread";
+  const title = t.title || threadLabelled(t) || "Untitled thread";
   const said = lastSaid(t);
   useApp((st) => st.data?.workspaces);
   const ws = wsOfThread(t);

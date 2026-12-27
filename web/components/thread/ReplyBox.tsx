@@ -6,7 +6,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import { drivenBy, machineOf, resumable, runtimeOfRow, tildeOn, waits } from "../../lib/agents.ts";
+import { drivenBy, machineOf, resumable, runtimeOfRow, threadLabelled, threadName, tildeOn, waits } from "../../lib/agents.ts";
 import { post, sendStaged } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
 import { sendingDone, sendingStarted, useMedia } from "../../lib/chrome.ts";
@@ -704,20 +704,17 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
   // Who its button can send to: the agents here, and one of the threads it started while that's who it writes to.
   const people = !showRecipient && !fresh ? [] : [...replyPeople(s), ...(selected && !replyPeople(s).some((p) => p.id === selected.id) ? [selected] : [])];
   const canPickRecipient = (showRecipient && !hasMentions) || !!fresh;
-  const personName = (id: string, fallbackAgent?: string | null) => (people.find((p) => p.id === id) || callPeople(s).find((p) => p.id === id))?.name || threadForReply(id)?.label || agentOf(fallbackAgent).name;
+  const personName = (id: string, fallbackAgent?: string | null) => (people.find((p) => p.id === id) || callPeople(s).find((p) => p.id === id))?.name || threadLabelled(threadForReply(id)) || agentOf(fallbackAgent).name;
   const recipient = targets ? [...(targets.host ? [personName(s.id, s.agent)] : []), ...targets.to.map((t) => t.startsWith("thread:") ? personName(t.slice(7), receivers.find((r) => r.id === t.slice(7))?.agent) : targetName(t))].join(" and ") : "";
   const recipientRows: SendRecipient[] = canPickRecipient
-    ? people.map((p) => {
-        const detail = p.name === p.label ? agentOf(p.agent).name : p.label;
-        return {
-          id: p.id,
-          agent: p.agent,
-          name: p.name,
-          sub: [detail, guestWords(p as Thread)].filter(Boolean).join(" · "),
-          active: !fresh && selected?.id === p.id,
-          working: p.effective === "working" || p.effective === "starting",
-        };
-      })
+    ? people.map((p) => ({
+        id: p.id,
+        agent: p.agent,
+        name: p.name,
+        sub: guestWords(p as Thread),
+        active: !fresh && selected?.id === p.id,
+        working: p.effective === "working" || p.effective === "starting",
+      }))
     : [];
   if (s.mine === false) return null;
   // One you stopped following: nothing written here reaches its session (its machine refuses it) until you follow it again.
@@ -741,7 +738,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
   const gone = !toOthers && (done || receiver.asleep) && !!gone_;
   const between = q && !receivers.some((r) => r.busy); // working on something between turns (s.going)
   const reply = themed && !name ? "Reply…" : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
-  const placeholder = fresh ? `What should ${fresh.preset || agentOf(fresh.agent).name} do?` : starting ? `${agentOf(starting.agent).name} is starting…` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : s.label || agentOf(s.agent).name}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done && !unsure ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : reply;
+  const placeholder = fresh ? `What should ${fresh.preset || agentOf(fresh.agent).name} do?` : starting ? `${agentOf(starting.agent).name} is starting…` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : threadName(s)}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done && !unsure ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : reply;
   const off = busy || (fresh ? !!fresh.from && gone : gone || !targets || !!unavailable);
   const sideTo = !fresh && receivers.length === 1 && sideOk(receiver) && !gone && !unavailable;
   const go = (h: "queue" | "now" | "side", text?: string) => {

@@ -1,6 +1,7 @@
 // On a task's page, its Links: everything it's linked to in one list, a row each: the threads on it, the pull requests
 // and branches it ships (ShipCard.tsx), its group and its pages. Add finds any of yours and links it; × unlinks one.
 import { useEffect, type ReactNode } from "react";
+import { threadName } from "../../lib/agents.ts";
 import { artType, typeOfPage } from "../../lib/artifacts.ts";
 import { ago, groupStyle, pageStyle } from "../../lib/format.ts";
 import { canEdit, isOwner } from "../../lib/may.ts";
@@ -49,7 +50,7 @@ function LinkAdd({ t, x, threads }: { t: TaskRow; x: TaskShip; threads: Thread[]
     .slice(0, 80);
   const on = new Set(taskPageIds(t));
   const rows = [
-    ...section("Thread", linkableThreads(new Set(threads.map((s) => s.id))).map((s) => ({ value: `thread|${s.id}`, text: s.title || s.label, face: <Avatar agent={s.agent} size="av--xs" />, note: ago(s.updated || s.started) }))),
+    ...section("Thread", linkableThreads(new Set(threads.map((s) => s.id))).map((s) => ({ value: `thread|${s.id}`, text: s.title || threadName(s), face: <Avatar agent={s.agent} size="av--xs" />, note: ago(s.updated || s.started) }))),
     ...section(
       "Pull request or worktree",
       wips.map((w) => {
@@ -162,7 +163,7 @@ export function TaskLinks({ t, x, threads }: { t: TaskRow; x: TaskShip; threads:
             <li className="tk-thread" key={s.id}>
               <ThreadRow thread={s} />
               {/* Only a thread's owner, or the task's, unlinks it; you link your own threads. */}
-              {isOwner(t) || (edits && s.mine !== false) ? <UnlinkX onClick={() => void unlink(s.title || s.label, () => linkThread(t.id, s.id, false), () => linkThread(t.id, s.id))} /> : null}
+              {isOwner(t) || (edits && s.mine !== false) ? <UnlinkX onClick={() => void unlink(s.title || threadName(s), () => linkThread(t.id, s.id, false), () => linkThread(t.id, s.id))} /> : null}
             </li>
           ))}
           {/* Threads people on other agentbooks put on it: their copies here, read only. */}

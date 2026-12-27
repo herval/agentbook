@@ -9,7 +9,7 @@
 // Not a <dialog>: its box's menus, the @ list and the toasts are drawn over the page, and a dialog would cover them.
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { inCloud, whereWords } from "../../lib/agents.ts";
+import { inCloud, threadLabelled, whereWords } from "../../lib/agents.ts";
 import { hueVars, isTalkId } from "../../lib/format.ts";
 import { replaceHash, threadHref, threadPageHref } from "../../lib/route.ts";
 import { getApp, useThreadRecord } from "../../lib/store.ts";
@@ -103,7 +103,7 @@ export function BoardThread({ id, close, sheet = false }: { id: string; close: (
   const head = (
     <header className="bmodal-h">
       <div className="bmodal-t">
-        <h2 title={t?.title || undefined}>{t ? <Hl text={t.title || t.label || "Untitled thread"} /> : null}</h2>
+        <h2 title={t?.title || undefined}>{t ? <Hl text={t.title || threadLabelled(t) || "Untitled thread"} /> : null}</h2>
         {t ? (
           <div className="bmodal-sub">
             <Who t={t} />

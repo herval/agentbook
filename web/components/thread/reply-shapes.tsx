@@ -7,6 +7,7 @@
 // reply's one Send bar (reply-choices.ts).
 import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { threadName } from "../../lib/agents.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Cases, Clip, Flow, Move, OpenItem, Parts, ShapeAct, TurnCall, TurnShape, Wording } from "../../../plugin/shared/types.ts";
 import { Icon } from "../Icon.tsx";
@@ -25,7 +26,7 @@ export const Md = ({ cx, text }: { cx: ReplyCx; text: string }) => <InlineMd tex
 // A button that sends what it says, once; then a line that it went.
 function Act({ cx, k, a }: { cx: ReplyCx; k: string; a: ShapeAct | null | undefined }) {
   if (!a || !cx.act) return null;
-  if (cx.gone(k)) return <AheadLine what={`Told ${cx.s.label || "it"}`} />;
+  if (cx.gone(k)) return <AheadLine what={`Told ${threadName(cx.s)}`} />;
   return <GoBtn cx={cx} k={k} label={a.label} says={a.says} dark={false} />;
 }
 
@@ -79,7 +80,7 @@ export function NextCard({ cx, calls, open, replies, bar }: { cx: ReplyCx; calls
   const { m, act } = cx;
   const on = useReplyPicks(m.id);
   const id = useId();
-  const told = <AheadLine what={`Told ${cx.s.label || "it"}`} />;
+  const told = <AheadLine what={`Told ${threadName(cx.s)}`} />;
   const next = act ? replies : [];
   return (
     <div className="sh sh-next">
@@ -204,7 +205,7 @@ export function MoveBlock({ cx, mv }: { cx: ReplyCx; mv: Move }) {
       </ol>
       {(cx.act || mv.then) && (
         <div className="sh-move-f">
-          {cx.act && (done ? <AheadLine what={`Told ${cx.s.label || "it"}`} /> : <GoBtn cx={cx} k="move" label={mv.done.label} says={mv.done.says} />)}
+          {cx.act && (done ? <AheadLine what={`Told ${threadName(cx.s)}`} /> : <GoBtn cx={cx} k="move" label={mv.done.label} says={mv.done.says} />)}
           {mv.then && (
             <span className="muted">
               <Md cx={cx} text={mv.then} />

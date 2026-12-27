@@ -47,7 +47,7 @@ import { contactOf, setElsewhere, threadRole } from "../core/follows.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import { unasked } from "../../plugin/shared/admin.ts";
 import { fullAccessGuards } from "../core/guards.ts";
-import { agentRef, isOwner, namedAgentRef, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
+import { agentRef, allPosts, isOwner, namedAgentRef, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
 import { askedFor, docsFor, keyOf, rec, recordSources, setWhoOf, threadRecord, type Rec, type Someone } from "../publish.ts";
 import type { Op } from "../../plugin/shared/ops.ts";
 import { addRel, connection, syncRel, syncRelNow, type Who } from "./contacts-connection.ts";
@@ -150,7 +150,7 @@ elsewhere.ask = (space, name, uid, remove, role) => {
   const full = threadsIn(space).find(unasked);
   if (full) {
     const [there, on] = sp.kind === "group" ? ["in the group", "in a group with a thread"] : sp.kind === "task" ? ["on the task", "on a task with a thread"] : ["tied to the doc", "on a doc tied to a thread"];
-    return { error: `"${full.label || full.title || "A thread"}" ${there} ${full.admin ? "is on Admin" : "runs in Full access"}. Someone on another agentbook can't be ${on} ${full.admin ? "on Admin" : "in Full access"}, since what they write reaches that thread. Change the thread's mode first.`, status: 409 };
+    return { error: `"${threadNameOf(allPosts().find((p) => p.s === full || p.id === full.id), full.label || full.title || "A thread")}" ${there} ${full.admin ? "is on Admin" : "runs in Full access"}. Someone on another agentbook can't be ${on} ${full.admin ? "on Admin" : "in Full access"}, since what they write reaches that thread. Change the thread's mode first.`, status: 409 };
   }
   // What they'd do in it, as picked; asked again with another while they haven't answered, that one.
   people().setSpacePerson(space, uid, "asked", now(), role);
@@ -478,7 +478,7 @@ function groupRecord(g: Row, role: Role | null): Rec {
     members: peopleIn(space),
     ...askedOf(space, role),
     threads: [
-      ...mine.map((s) => ({ id: s.id, acct: ACCOUNT?.account, by: connection.status().handle, title: s.title || s.label || "" })),
+      ...mine.map((s) => ({ id: s.id, acct: ACCOUNT?.account, by: connection.status().handle, title: s.title || threadNameOf(postRef(s.id), s.label || "") })),
       ...theirThreads(space).map((r) => {
         const it = JSON.parse(r.item);
         return { id: it.id, acct: r.author, by: it.author?.handle, title: it.body?.title || "" };

@@ -192,7 +192,7 @@ export function presetsNamed(user: User | null | undefined, text: string | null 
   if (!list.length || !mentionsAfter(text, list.map((p) => p.bird), true).length) return [];
   const others = new Set<string>();
   for (const D of relay.devices.values()) if (ownerOf(D)?.id === user.id) for (const a of Object.values(D.store.state.agents)) others.add(a.name || "");
-  for (const p of allPosts()) if (p.s.label && ownerOf(p.D)?.id === user.id) others.add(p.s.label);
+  for (const p of allPosts()) if (p.s.label && ownerOf(p.D)?.id === user.id) others.add(p.s.label).add(threadNameOf(p));
   const out: NamedPreset[] = [];
   for (const { name, at } of mentionsAfter(text, [...list.map((p) => p.bird), ...others], addressed)) {
     const p = list.find((x) => samePresetName(x.bird, name));

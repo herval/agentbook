@@ -3,6 +3,7 @@
 // (under its live line), the line under a box saying who what you write goes to, and sending to them. The data of
 // it (who's in it, who @ lists) is guest-rows.ts.
 import { useState } from "react";
+import { threadLabelled, threadName } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
 import { hueVars, isTalkId } from "../../lib/format.ts";
@@ -53,7 +54,7 @@ export function GuestLive({ s }: { s: Thread }) {
               <i className="pulse" />
               <b>{text}</b>
               <span className="muted live-n">
-                {g.label || agentOf(g.agent).name}
+                {threadName(g)}
                 {s.talk ? "" : " · guest"}
                 {st && g.live.steps ? ` · step ${g.live.steps}` : ""}
               </span>
@@ -83,14 +84,14 @@ function GuestOut({ g, host, name }: { g: Guest; host: string; name: string }) {
       className="with-x"
       type="button"
       disabled={busy}
-      title="Take it out of this thread: what it said stays"
+      title={`Take ${name} out`}
       aria-label={`Take ${name} out of this thread`}
       onClick={async (e) => {
         e.preventDefault();
         setBusy(true);
         const r = await post(`/api/sessions/${encodeURIComponent(host)}/guests`, { remove: g.id });
         if (r.ok) {
-          toast("It left this thread. What it said stays here.");
+          toast(`${name} left this thread. Messages stay.`);
           if (getApp().route.name === "session") reloadThread();
         } else setBusy(false);
       }}
@@ -121,7 +122,7 @@ export function WithRow({ s }: { s: Thread }) {
       <p className="with-row">
         <a className="chip with-of" href={`#/threads/${encodeURIComponent(h.id)}`} style={hueVars(h.agent)}>
           <Avatar agent={h.agent} size="av--xs" />
-          {h.removed ? "Was a guest in" : "A guest in"} {h.label || "a thread"} ↗
+          {h.removed ? "Was a guest in" : "A guest in"} {threadLabelled(h) || "a thread"} ↗
         </a>
         {h.title && <span className="muted">{h.title}</span>}
       </p>
@@ -136,16 +137,15 @@ export function WithRow({ s }: { s: Thread }) {
       <span className="with-chip is-host" style={hueVars(host.agent)}>
         <Avatar agent={host.agent} size="av--xs" />
         <b>{host.name}</b>
-        <small>{host.label}</small>
       </span>
       {gs.map((g) => {
-        const name = named.find((x) => x.id === g.id)?.name || agentOf(g.agent).name;
+        const name = threadName(g);
         return (
           <span className="with-chip" style={hueVars(g.agent)} key={g.id}>
             <a href={`#/threads/${encodeURIComponent(g.id)}`} title="Open its thread">
               <Avatar agent={g.agent} size="av--xs" on={g.effective === "working" ? "active" : false} />
               <b>{name}</b>
-              <small>{g.label ? `${g.label} · ${guestWords(g)}` : guestWords(g)}</small>
+              <small>{guestWords(g)}</small>
             </a>
             {s.mine !== false && <GuestOut g={g} host={s.id} name={name} />}
           </span>
@@ -190,10 +190,7 @@ export function toHintText(threadId: string | null, text: string, { talk = false
     const also = s
       ? named
           .filter((t) => t.startsWith("thread:") && !now.includes(t))
-          .map((t) => {
-            const x = talkTarget(s, t);
-            return x.label || agentOf(x.agent).name;
-          })
+          .map((t) => threadName(talkTarget(s, t)))
       : [];
     const asIs = named.filter((t) => t.startsWith("join:")).map(targetName);
     return [also.length ? `Also to ${also.join(" and ")}` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} ${s ? "this thread" : "it"} as ${asIs.length > 1 ? "they are" : "it is"}` : "", joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} ${s ? "this thread" : "it"}, ${joins.length > 1 ? "each in a thread of its own" : "in a thread of its own"}` : ""].filter(Boolean).join(" · ");
@@ -201,14 +198,14 @@ export function toHintText(threadId: string | null, text: string, { talk = false
   const { to, host } = replyMentions(threadId, text);
   const s = threadForReply(threadId);
   const parent = guestParent(s);
-  const label = (under && s?.label) || null;
+  const label = (under && threadLabelled(s)) || null;
   const target = parent ? parentTitle(parent) : label || "this thread";
   const roster = parent ? together(parent) : guestsOn(s);
   const name = (t: string) => {
     const id = t.slice(t.indexOf(":") + 1);
-    return t.startsWith("agent:") || t.startsWith("preset:") || t.startsWith("join:") ? null : roster.find((g) => g.id === id)?.label || threadForReply(id)?.label || id;
+    return t.startsWith("agent:") || t.startsWith("preset:") || t.startsWith("join:") ? null : threadLabelled(roster.find((g) => g.id === id) || threadForReply(id)) || id;
   };
-  const sent = [...(host ? [s?.label || "this thread"] : []), ...to.map(name).filter(Boolean)];
+  const sent = [...(host ? [threadLabelled(s) || "this thread"] : []), ...to.map(name).filter(Boolean)];
   const bringing = to.filter((t) => targetAgent(t));
   const joins = bringing.map(targetName);
   // Where they work, when it's the same for all of them: a preset in its workspace ("ws:<name>"), the others where the
@@ -223,7 +220,7 @@ export function toHintText(threadId: string | null, text: string, { talk = false
   };
   const hows = [...new Set(bringing.map(placeOf))];
   const where = hows.length !== 1 ? "" : hows[0] === "same" ? `, in ${target}'s folder` : hows[0] === "none" ? ", with no folder" : hows[0].startsWith("ws:") ? `, in ${hows[0].slice(3)}` : "";
-  const asIs = to.filter((t) => t.startsWith("join:")).map((t) => threadRow(t.slice(5))?.label).filter(Boolean);
+  const asIs = to.filter((t) => t.startsWith("join:")).map((t) => threadLabelled(threadRow(t.slice(5)))).filter(Boolean);
   // Agents and threads it names further on: mentioned to whoever gets it, which can bring them in, not brought in.
   const said = [...new Set(boxMentions(threadId, text).map((r) => (r.kind === "join" || r.to.startsWith("preset:") ? r.name : agentOf(r.agent).name)))];
   const mentions = said.length ? `Mentions ${said.join(" and ")} without bringing ${said.length > 1 ? "them" : "it"} in` : "";
@@ -311,18 +308,18 @@ export async function sendToGuests(id: string, { to, host }: { to: string[]; hos
       joined(p.bird, `${p.bird} (${agentOf(p.agent).name}) joins ${where}, in a new thread${home ? ` in ${home.ws.name}` : ""}.`);
     } else if (kind === "join") {
       if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { thread: tid, text }))) return r;
-      if (under) toast(`Sent to ${threadRow(tid)?.label || "the thread"}.`, { label: "Open", run: () => go(threadHref(tid)) });
-      else toast(`${threadRow(tid)?.label || "The thread"} joins ${where}.`, openParent);
+      if (under) toast(`Sent to ${threadLabelled(threadRow(tid)) || "the thread"}.`, { label: "Open", run: () => go(threadHref(tid)) });
+      else toast(`${threadLabelled(threadRow(tid)) || "The thread"} joins ${where}.`, openParent);
     } else {
       const g = (parent ? guestsOn(parent) : guestsOn(s)).find((g) => g.id === tid) || threadForReply(tid);
       const busy = !!(g?.busy ?? (g?.effective === "working")) || !!g?.going?.length;
       if (!(await send(`/api/sessions/${encodeURIComponent(tid)}/messages`, { text, ...(busy && !now ? { queue: true } : {}) }))) return r;
       if (parent && !host && to.length === 1) {
-        const who = tid === parent.id ? `${agentOf(g?.agent).name} (${where})` : `${g?.label || agentOf(g?.agent).name} in ${where}`;
+        const who = tid === parent.id ? where : `${threadLabelled(g) || "the thread"} in ${where}`;
         toast(`Sent to ${who}.`, openParent);
       } else if (!parent && !guestsOn(s).some((x) => x.id === tid)) {
         // One beside the conversation (besideOf): what you wrote shows only there.
-        toast(`Sent to ${g?.label || agentOf(g?.agent).name}.`, { label: "Open", run: () => go(threadHref(tid)) });
+        toast(`Sent to ${threadLabelled(g) || "the thread"}.`, { label: "Open", run: () => go(threadHref(tid)) });
       }
     }
   }

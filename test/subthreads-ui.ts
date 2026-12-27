@@ -319,7 +319,7 @@ check(await until(`[...document.querySelectorAll('${pane(PIPER)} [data-msg]')].s
 check((await tasks()) === "", "egret's subagent isn't: it's at the end of egret's own");
 check((await until(`!document.querySelector('[data-sub-tab="${PIPER}"] .is-new')`)) && (await until(`fetch('/api/q/thread/${PIPER}?n=1').then((r) => r.json()).then((q) => !q.records[q.thread].unread)`)), "which reads it");
 const gbox = `form[data-comment="${PIPER}"] ab-box`;
-check(await until(`(document.querySelector(${JSON.stringify(gbox)})?.dataset.ph || "").startsWith("Reply to piper")`), "its box says it writes to piper");
+check(await until(`(document.querySelector(${JSON.stringify(gbox)})?.dataset.ph || "").startsWith("Reply to Claude piper")`), "its box says it writes to piper");
 await click(gbox);
 await cdp("Input.insertText", { text: "Split it into its own migration" });
 await enter();

@@ -676,13 +676,15 @@ await desktop.load(`${BASE}/#/threads/${QUAIL}`);
 await desktop.click(`${CHIPS} [data-pk$=":agent"] button`);
 await desktop.click('.run-menu [data-set="agent"]');
 const agentRows = await desktop.js<string[]>(`[...document.querySelectorAll('.pk-menu .pk-div, .pk-menu [data-pk-value]')].map((x) => x.dataset.pkValue || x.textContent)`);
+const agentTexts = await desktop.js<string[]>(`[...document.querySelectorAll('.pk-menu [data-pk-value^="to:"]')].map((x) => x.textContent)`);
 await desktop.click(".pk-menu [data-pk-back]");
 await shutPanel();
 const newAt = agentRows.indexOf("New subthread");
 const savedAt = agentRows.indexOf("Presets");
 check(agentRows[0] === "In this thread" && agentRows[1] === `to:${QUAIL}` && agentRows.slice(1, savedAt).includes(`to:${IBIS}`) && agentRows.slice(1, savedAt).every((x) => x.startsWith("to:")) && agentRows[savedAt + 1] === "preset:gannet" && agentRows.slice(savedAt + 1, newAt).every((x) => x.startsWith("preset:")) && agentRows.slice(newAt + 1).includes("new:codex") && agentRows.slice(newAt + 1).every((x) => x.startsWith("new:")), `the agent menu lists who's in the thread first, then your presets, then the other agents (${agentRows.join(", ")})`);
+check(agentTexts.length > 1 && agentTexts.some((x) => x.startsWith("Claude quail")) && agentTexts.some((x) => x.startsWith("Claude ibis")), `each by its agent's name and its bird (${agentTexts.join(" | ")})`);
 await pickChip("agent", `to:${IBIS}`);
-check((await buttonSays()) === "Send to ibis" && (await chipSays("agent")) === "ibis", `picking a subthread writes to that subthread (${await buttonSays()})`);
+check((await buttonSays()) === "Send to Claude ibis" && (await chipSays("agent")) === "Claude ibis", `picking a subthread writes to that subthread (${await buttonSays()})`);
 const toIbis = await sendPicked("Only for ibis", `/api/sessions/${IBIS}/messages`);
 check(toIbis?.status === 200 && !JSON.parse(toIbis.body).side, "and what you send goes to its thread");
 await pickChip("agent", `to:${QUAIL}`);
@@ -690,7 +692,7 @@ check((await buttonSays()) === "Enqueue", `picking the thread's own agent goes b
 const wasOn = await chipSays("model");
 await pickChip("model", "sonnet");
 const switchLink = await desktop.js<string>(`document.querySelector('${CHIPS} [data-switch-model]')?.textContent || ''`);
-check((await buttonSays()) === "New subthread" && (await chipSays("model")) === "Sonnet" && switchLink === "Switch quail to Sonnet", `picking another model turns the button into New subthread, with switching the thread a click away (${await buttonSays()}; ${switchLink})`);
+check((await buttonSays()) === "New subthread" && (await chipSays("model")) === "Sonnet" && switchLink === "Switch Claude quail to Sonnet", `picking another model turns the button into New subthread, with switching the thread a click away (${await buttonSays()}; ${switchLink})`);
 await pickChip("model", "opus");
 check((await buttonSays()) === "Enqueue" && (await chipSays("model")) === wasOn, "picking the thread's own model turns it back");
 await pickChip("model", "sonnet");
@@ -813,13 +815,13 @@ const sentReply = async (text: string) => {
   await desktop.type(QBOX, text);
   return submitReply(text);
 };
-check(await chosen() === QUAIL && await desktop.js<boolean>(`!document.querySelector('${RF} .reply-recipient') && !document.querySelector('${RF} select') && !!document.querySelector('${RF} button.btn--dark.send-to-agent[aria-label="Enqueue for Claude"]')`), "the dark send button names its current recipient without a separate Reply to dropdown");
+check(await chosen() === QUAIL && await desktop.js<boolean>(`!document.querySelector('${RF} .reply-recipient') && !document.querySelector('${RF} select') && !!document.querySelector('${RF} button.btn--dark.send-to-agent[aria-label="Enqueue for Claude quail"]')`), "the dark send button names its current recipient without a separate Reply to dropdown");
 await desktop.click(`${RF} [data-send-menu]`);
 await sleep(100);
-check(await desktop.js<boolean>(`!!document.querySelector('.q-menu [data-recipient="${QUAIL}"][aria-checked="true"]') && document.querySelector('.q-menu [data-recipient="${QUAIL}"]')?.textContent.includes('Send to Claude') && document.querySelector('.q-menu [data-recipient="th-live"]')?.textContent.includes('Send to Codex')`), "the dark send button menu lists Send to options for each agent");
+check(await desktop.js<boolean>(`!!document.querySelector('.q-menu [data-recipient="${QUAIL}"][aria-checked="true"]') && document.querySelector('.q-menu [data-recipient="${QUAIL}"]')?.textContent.includes('Send to Claude quail') && document.querySelector('.q-menu [data-recipient="th-live"]')?.textContent.includes('Send to Codex')`), "the dark send button menu lists Send to options for each agent");
 await desktop.click('.q-menu [data-recipient="th-live"]');
 await sleep(150);
-check(await chosen() === "th-live" && await desktop.js<boolean>(`!!document.querySelector('${RF} button.btn--dark[aria-label="Send to Codex"]') && !document.querySelector('${RF}.is-queueing') && !!document.querySelector('${RF} [data-send-menu][data-side]')`), "choosing idle Codex changes the dark send label, keeps Send on the side in the menu, and does not enqueue for busy Claude");
+check(await chosen() === "th-live" && await desktop.js<boolean>(`!!document.querySelector('${RF} button.btn--dark[aria-label^="Send to Codex "]') && !document.querySelector('${RF}.is-queueing') && !!document.querySelector('${RF} [data-send-menu][data-side]')`), "choosing idle Codex changes the dark send label, keeps Send on the side in the menu, and does not enqueue for busy Claude");
 const toGuest = await sentReply("Only Codex should get this");
 check(toGuest?.url === "/api/sessions/th-live/messages" && toGuest.status === 200 && !JSON.parse(toGuest.body).queue, `a plain reply goes only to the selected guest (${toGuest ? `${toGuest.status} ${toGuest.url} ${toGuest.body}` : "nothing sent"})`);
 await desktop.open("#/agents");
@@ -830,7 +832,7 @@ check(await desktop.js<boolean>(`!document.querySelector('[data-reply-to="th-liv
 check(await desktop.click(`[data-reply-to="${QUAIL}"]`) && await chosen() === QUAIL && await desktop.js<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(QBOX)})`), "Reply to Claude selects the message's agent, and puts the cursor in the thread's own box, not its side thread's");
 await choose("th-live");
 await desktop.type(QBOX, "@Claude explicit mention");
-check(await desktop.js<boolean>(`!!document.querySelector('${RF} button.btn--dark[aria-label="Enqueue for Claude"]') && !!document.querySelector('${RF} .to-hint')?.textContent.includes('only')`), "an explicit @mention shows its actual recipient and queue state");
+check(await desktop.js<boolean>(`!!document.querySelector('${RF} button.btn--dark[aria-label="Enqueue for Claude quail"]') && !!document.querySelector('${RF} .to-hint')?.textContent.includes('only')`), "an explicit @mention shows its actual recipient and queue state");
 const toHost = await submitReply("@Claude explicit mention");
 check(toHost?.url === `/api/sessions/${QUAIL}/messages` && toHost.status === 200 && await desktop.js<boolean>(`!window.__posts.some((p) => p.url.endsWith('/guests'))`), "@Claude addresses the host without also bringing in another machine's Claude");
 check(await chosen() === "th-live", "after sending an @mention, the composer restores the selected recipient");
@@ -1943,7 +1945,7 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
     await sleep(100);
     seen = await subPr();
   }
-  check(linked === 200 && /from starling/i.test(seen.text) && !seen.x, `a subthread's pull request shows on its parent's About in the Workbench, saying it's a subthread's, without unlinking there (${JSON.stringify({ linked, ...seen })})`);
+  check(linked === 200 && /from Claude starling/i.test(seen.text) && !seen.x, `a subthread's pull request shows on its parent's About in the Workbench, saying it's a subthread's, without unlinking there (${JSON.stringify({ linked, ...seen })})`);
   await link(true);
   // A guest's too, on the Workbench's About and on the thread's own page.
   const DUNLIN = "dunlin-0000-4000-8000-demo-dunlin";
@@ -2184,7 +2186,7 @@ const groupBy = await desktop.js<{ who: string[]; faces: number; acts: string[] 
   acts: [...document.querySelectorAll('.cm-acts button')].map((el) => (el.getAttribute('aria-label') || '').split(':')[0]),
 })`);
 check(group0.list && group0.hash.includes(`open=${encodeURIComponent(GROUP)}`) && group0.where === "Claude wren" && group1.you[0]?.startsWith("Why did signups drop Tuesday?") && group1.said.some((x) => x.includes("The 14:02 deploy")) && groupBy.who.join() === "Claude wren" && !groupBy.faces, `a thread with several agents opens in the chat, with what each said by face and name (${JSON.stringify({ ...groupBy, where: group0.where, you: group1.you, said: group1.said.length })})`);
-check(group1.box === "Message wren" && !!group1.asks && group1.picks.includes("Yes, open it"), `its box writes to the one you're answering, and what one asks has its answers over the box (${JSON.stringify({ box: group1.box, picks: group1.picks })})`);
+check(group1.box === "Message Claude wren" && !!group1.asks && group1.picks.includes("Yes, open it"), `its box writes to the one you're answering, and what one asks has its answers over the box (${JSON.stringify({ box: group1.box, picks: group1.picks })})`);
 check(groupBy.acts.join() === "Share,Open page,Archive,More", `and its head shares it, opens its page and archives it (${groupBy.acts.join()})`);
 // From a link too, as from the list: its address opens it in the chat, not on its page.
 const groupLink = await desktop.js<string>(`(async () => {
@@ -2533,11 +2535,11 @@ if (talkInfo.withGuestId) {
   await sleep(250);
   const hostPop = await popSections();
   check(
-    hostPop.headings.includes("In egret") &&
-      hostPop.headings.includes("Bring into egret") &&
-      (hostPop.bySection["In egret"] || []).includes("egret") &&
-      (hostPop.bySection["In egret"] || []).includes("kite") &&
-      (hostPop.bySection["Bring into egret"] || []).includes("raven"),
+    hostPop.headings.includes("In Claude egret") &&
+      hostPop.headings.includes("Bring into Claude egret") &&
+      (hostPop.bySection["In Claude egret"] || []).includes("Claude egret") &&
+      (hostPop.bySection["In Claude egret"] || []).includes("Claude kite") &&
+      (hostPop.bySection["Bring into Claude egret"] || []).includes("raven"),
     `guest of a regular thread shows In egret (egret + kite) and Bring into egret (Codex, by its preset raven) on @ (got: ${JSON.stringify(hostPop.bySection)})`,
   );
 
@@ -2546,7 +2548,7 @@ if (talkInfo.withGuestId) {
   await press("c", { text: "c" });
   await sleep(250);
   const searchPop = await popSections();
-  const joinCount = (searchPop.bySection["Bring a running thread into egret"] || []).length;
+  const joinCount = (searchPop.bySection["Bring a running thread into Claude egret"] || []).length;
   const plainAgents = searchPop.bySection["Agents"] || [];
   check(joinCount <= 6 && plainAgents.includes("Codex") && !(searchPop.bySection["Agents (as context)"] || []).includes("Codex"), `searching @c caps join rows (${joinCount}) and lists Codex to bring in, not as context (got: ${JSON.stringify(searchPop.bySection)})`);
   await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
@@ -2559,8 +2561,8 @@ if (talkInfo.withGuestId) {
   await press("@", { text: "@" });
   await sleep(250);
   const midPop = await popSections();
-  const midIn = midPop.bySection["In egret"] || [];
-  check(!midPop.headings.some((h) => h.startsWith("Bring ")) && midPop.headings[0] === "In egret" && midIn[0] === "egret" && midIn.at(-1) === "kite" && midPop.headings.includes("Agents (as context)"), `an @ mid-sentence lists who's in the thread, then agents as context, none to bring in (got: ${JSON.stringify(midPop.bySection)})`);
+  const midIn = midPop.bySection["In Claude egret"] || [];
+  check(!midPop.headings.some((h) => h.startsWith("Bring ")) && midPop.headings[0] === "In Claude egret" && midIn[0] === "Claude egret" && midIn.at(-1) === "Claude kite" && midPop.headings.includes("Agents (as context)"), `an @ mid-sentence lists who's in the thread, then agents as context, none to bring in (got: ${JSON.stringify(midPop.bySection)})`);
   await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
   await clearEditor();
   await desktop.js(`window.__posts.length = 0`);
@@ -2580,7 +2582,7 @@ if (talkInfo.withGuestId) {
   await desktop.js(`window.__posts.length = 0`);
   await desktop.type(editor, "@Codex check kite's diff");
   const inviteHint = await desktop.js<string>(`document.querySelector('.cmt-form .to-hint')?.textContent || ''`);
-  check(inviteHint.includes("Codex joins egret"), `hint in thread guest names parent thread (${inviteHint})`);
+  check(inviteHint.includes("Codex joins Claude egret"), `hint in thread guest names parent thread (${inviteHint})`);
   await desktop.click('.cmt-form button[type="submit"]:not([data-how="side"])');
   const invitePost = await waitPost((p) => p.url === `/api/sessions/${EGRET}/guests` && !!p.status);
   check(invitePost?.status === 200 && JSON.parse(invitePost.body).agent === "codex", "@Codex from kite's reply box invites Codex into parent egret");
@@ -2589,7 +2591,7 @@ if (talkInfo.withGuestId) {
   await desktop.js(`window.__posts.length = 0`);
   await desktop.type(editor, "@egret what did you find?");
   const peerHint = await desktop.js<string>(`document.querySelector('.cmt-form .to-hint')?.textContent || ''`);
-  check(peerHint.includes("To egret only"), `addressing parent thread shows To egret only (${peerHint})`);
+  check(peerHint.includes("To Claude egret only"), `addressing parent thread shows To egret only (${peerHint})`);
   await desktop.click('.cmt-form button[type="submit"]:not([data-how="side"])');
   const peerPost = await waitPost((p) => p.url === `/api/sessions/${EGRET}/messages` && !!p.status);
   check(peerPost?.status === 200, "@egret from kite's reply box sends directly to parent egret");
