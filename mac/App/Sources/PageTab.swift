@@ -63,6 +63,8 @@ final class PageTab: NSObject {
     private(set) var origin: String?
     /// The page on screen, as its address after the #.
     private(set) var showing = ""
+    /// The page's mode, filters and sort, as text only the page reads (web/lib/tab-prefs.ts). Each tab has its own.
+    var prefs: String?
     private var watching: [NSKeyValueObservation] = []
     private(set) var instead: Instead?
     /// Its hub is out of reach.
@@ -93,7 +95,7 @@ final class PageTab: NSObject {
         c.websiteDataStore = WKWebsiteDataStore(forIdentifier: hub.id)
         c.mediaTypesRequiringUserActionForPlayback = []
         c.userContentController.addScriptMessageHandler(Handler(self), contentWorld: .page, name: "agentbook")
-        c.userContentController.addUserScript(WKUserScript(source: Self.script(key: hub.key), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        c.userContentController.addUserScript(WKUserScript(source: Self.script(key: hub.key, prefs: prefs), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         showing = hash ?? ""
         put(c).allowsBackForwardNavigationGestures = true
         load(at: hash)
@@ -199,6 +201,12 @@ final class PageTab: NSObject {
     /// from before that doesn't say.
     func busy() async -> Bool { await (try? web?.callAsyncJavaScript("return !!window.agentbookBusy?.()", contentWorld: .page)) as? Bool ?? false }
 
+    /// The page starts a thread, with the keyboard in its box (web/components/HoldKeys.tsx). False from one that's still
+    /// loading, or from before that.
+    func newThread() async -> Bool {
+        await (try? web?.callAsyncJavaScript("return !window.dispatchEvent(new CustomEvent('agentbook-new-thread', { cancelable: true }))", contentWorld: .page)) as? Bool ?? false
+    }
+
     private func put(_ c: WKWebViewConfiguration) -> WKWebView {
         clear()
         c.applicationNameForUserAgent = HubClient.agent
@@ -293,9 +301,9 @@ final class PageTab: NSObject {
     }
 
     /// What the page finds as `window.agentbookShell` before any of its code runs.
-    private static func script(key: String) -> String {
+    private static func script(key: String, prefs: String?) -> String {
         """
-        Object.defineProperty(window, "agentbookShell", { value: Object.freeze({ v: 1, platform: "macos", key: \(JSON.string(key).canonical),
+        Object.defineProperty(window, "agentbookShell", { value: Object.freeze({ v: 1, platform: "macos", newThread: true, key: \(JSON.string(key).canonical), prefs: \((prefs.map(JSON.string) ?? .null).canonical),
           request: (t, body) => window.webkit.messageHandlers.agentbook.postMessage({ t, body: JSON.stringify(body || {}) }).then((s) => JSON.parse(s), (e) => { throw new Error(typeof e === "string" ? e : (e && e.message) || "The app didn't answer.") }) }) });
         """
     }
@@ -365,7 +373,12 @@ final class PageTab: NSObject {
         case "tabs":
             guard let tabs = owner else { return .object([:]) }
             switch body["act"]?.string {
-            case "new": tabs.newTab(at: body["at"]?.string, to: body["i"]?.int, behind: body["behind"] == .bool(true))
+            case "new": tabs.newTab(at: body["at"]?.string, to: body["i"]?.int, behind: body["behind"] == .bool(true), prefs: body["prefs"]?.string)
+            case "keep":
+                if let prefs = body["prefs"]?.string, prefs != self.prefs {
+                    self.prefs = prefs
+                    tabs.told()
+                }
             case "pick": tabs.pick(body["id"]?.string ?? "")
             case "move": tabs.move(body["id"]?.string ?? "", to: body["i"]?.int ?? 0)
             case "close": tabs.close(body["id"]?.string ?? "")

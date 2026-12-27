@@ -6,6 +6,7 @@ import profile from "./profile.ts";
 import post from "./post.ts";
 import update from "./update.ts";
 import ask from "./ask.ts";
+import form from "./form.ts";
 import attach from "./attach.ts";
 import artifact from "./artifact.ts";
 import file from "./file.ts";
@@ -71,6 +72,7 @@ export const TOOLS: Tool[] = [
   post,
   update,
   ask,
+  form,
   attach,
   artifact,
   file,

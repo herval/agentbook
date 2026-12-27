@@ -1,3 +1,4 @@
+import { formAnswers } from "../../plugin/shared/forms.ts";
 import type { ScopeChanges } from "../work.ts";
 import { browserNote } from "../../plugin/shared/browser.ts";
 import { privateBrowserThread } from "./browser.ts";
@@ -567,7 +568,7 @@ route("POST", "/api/launches/:id/retry", async (req, res, { params }) => {
 // Your answer to a question on one of your posts: to its machine, which hands it to its agent. A question the
 // server asked itself (the OK for a routine's version) is answered here.
 route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {
-  const b = await readBody<{ skip?: boolean; value?: string; mode?: string }>(req);
+  const b = await readBody<{ skip?: boolean; value?: string; mode?: string; answers?: unknown[] }>(req);
   const r = relay.resolve(params.id);
   const q = r && r.D.store.state.questions.find((x) => x.id === r.local);
   // Questions are their owner's: nobody else sees them.
@@ -595,5 +596,15 @@ route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {
   if (req.user && q.post) commit({ t: "thread.read", user: req.user.id, post: relay.idOf(r.D, q.post) });
   // Allow + Auto (`mode`): allowed, and its thread switched to that mode; not to Full access, which needs its own pick.
   const mode = !b.skip && b.value === "allow" && q.kind === "permission" && isMode(b.mode) && b.mode !== "full" ? b.mode : null;
+  if (q.fields && !b.skip) {
+    // A form: an answer for each field. A file's is the upload it went up as, which is its sender's.
+    const files = q.fields.flatMap((f, at) => {
+      const up = f.kind === "file" && b.answers?.[at] ? blobs.uploadOf(String(b.answers[at])) : null;
+      return up?.owner === req.user.id ? [{ at, file: blobs.ref(up) }] : [];
+    });
+    const a = formAnswers(q.fields, q.fields.map((f, at) => (f.kind === "file" ? files.find((x) => x.at === at)?.file.name : b.answers?.[at])));
+    if ("error" in a) return fail(res, 400, `${q.fields[a.at].label}: ${a.error}`);
+    return steer(req, res, r.D, "post.answer", { post: q.post, qid: q.id, answers: a.answers, files, user: viewerName(req) });
+  }
   await steer(req, res, r.D, "post.answer", { post: q.post, qid: q.id, ...(b.skip ? { skip: true } : { value: str(b.value, 2000) }), user: viewerName(req), ...(mode ? { mode } : {}) });
 });

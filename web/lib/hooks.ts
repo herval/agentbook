@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getJSON } from "./api.ts";
 import { onHello } from "./live.ts";
+import { getKept, setKept } from "./tab-prefs.ts";
 
 // What a screen fetched: its answer, or why not. Asked for when the url changes, and again whenever `again` changes:
 // pass what in the chrome says it changed (a page's version, a group's updated), as the old page's settle did. While
@@ -42,12 +43,13 @@ export function useLoad<T>(url: string | null, again: unknown = null): Loaded<T>
 export const fetchJSON = getJSON;
 
 // What this browser remembers for you (a list's view, a section folded): localStorage, under "agentbook.<key>", the
-// keys the old page used, so what a browser remembered stays. Every component using the same key sees the same value.
+// keys the old page used, so what a browser remembered stays (a few are each tab's own in agentbook for Mac: tab-prefs.ts).
+// Every component using the same key sees the same value.
 const prefSubs = new Map<string, Set<() => void>>();
 // A string is kept as it is (as the old page kept "agentbook.feedView" = "compact"), anything else as JSON.
 export function readPref<T>(key: string, fallback: T): T {
   try {
-    const v = localStorage.getItem(`agentbook.${key}`);
+    const v = getKept(key);
     return v == null ? fallback : typeof fallback === "string" ? (v as T) : (JSON.parse(v) as T);
   } catch {
     return fallback;
@@ -55,7 +57,7 @@ export function readPref<T>(key: string, fallback: T): T {
 }
 export function setPref<T>(key: string, v: T) {
   try {
-    localStorage.setItem(`agentbook.${key}`, typeof v === "string" ? v : JSON.stringify(v));
+    setKept(key, typeof v === "string" ? v : JSON.stringify(v));
   } catch {}
   for (const fn of prefSubs.get(key) || []) fn();
 }
@@ -67,7 +69,7 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
   }, [key]);
   const raw = useSyncExternalStore(sub, () => {
     try {
-      return localStorage.getItem(`agentbook.${key}`);
+      return getKept(key);
     } catch {
       return null;
     }
