@@ -46,6 +46,9 @@ export interface Shell {
   v: 1;
   platform: "ios" | "android" | "macos" | "windows" | "linux"; // PhonePlatform in plugin/shared/phones.ts
   scanBrowser?: boolean;
+  // ⌘N in agentbook for Mac starts a thread: the app says so in an "agentbook-new-thread" event, and opens a window if no
+  // page takes that (preventDefault). Without this, ⌘N is New Window (HoldKeys.tsx).
+  newThread?: boolean;
   // The phone's passkey, by its id.
   key: string;
   request<K extends keyof ShellAsks>(t: K, body: ShellAsks[K]["ask"]): Promise<ShellAsks[K]["answer"]>;

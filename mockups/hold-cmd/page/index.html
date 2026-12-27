@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hold ⌘</title>
+<meta name="agentbook:search" content="A clickable mock of agentbook for Mac where holding ⌘ puts a key badge, like Search's ⌘K, on window tabs, threads, side bars and pages. Shows the Workbench and Cards, and lists every key.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111316);--ink:light-dark(#14161a,#e9ebee);--dim:light-dark(#5c626b,#a0a6af);--line:light-dark(#dfe2e6,#2b2f35);--key:light-dark(#f1f2f4,#22262b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow:hidden}
+.bar{display:flex;flex:none;justify-content:space-between;gap:8px;padding:6px 10px;background:#14161a}
+.bar div{display:flex;gap:2px}
+button{min-height:44px;padding:0 12px;border:0;border-radius:8px;background:none;color:#a6abb3;font:600 14px/1.2 system-ui,sans-serif;white-space:nowrap;cursor:pointer}
+button:hover{color:#fff}
+button[aria-pressed=true]{background:#fff;color:#14161a}
+button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+.stage{flex:1;overflow-x:auto;overflow-y:hidden}
+.stage div{overflow:hidden}
+iframe{display:block;border:0;transform-origin:0 0}
+.keys{flex:1;overflow-y:auto;padding:28px 20px 48px}
+.keys section{max-width:760px;margin:0 auto 32px}
+h2{margin:0 0 6px;font-size:20px;line-height:1.3}
+table{width:100%;border-collapse:collapse}
+td{padding:10px 0;border-top:1px solid var(--line);vertical-align:top}
+td:first-child{width:118px}
+td:last-child{width:34%;padding-left:12px;color:var(--dim);font-size:14px}
+kbd{padding:2px 7px;border-radius:5px;background:var(--key);box-shadow:inset 0 0 0 1px var(--line);font:500 14px/1.6 ui-monospace,monospace;white-space:nowrap}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="bar">
+  <div role="group" aria-label="Screen">
+    <button type="button" data-s="workbench">Workbench</button>
+    <button type="button" data-s="cards">Cards</button>
+    <button type="button" data-s="keys">Keys</button>
+  </div>
+  <button type="button" id="hold">Hold ⌘</button>
+</div>
+<div class="stage"><div><iframe title="agentbook"></iframe></div></div>
+<main class="keys" hidden></main>
+<script>
+{
+  const KEYS = [
+    ["Everywhere", [
+      ["⌘1 – ⌘9", "Window tabs, left to right", "Works today, no badge"],
+      ["⌘0", "Feed", "New"],
+      ["⌘T", "New tab", "Works today, no badge"],
+      ["⌘K", "Search", "Works today"],
+      ["⌘/", "Mode menu", "New"],
+      ["⌘Y", "Needs you", "New"],
+      ["⌘L", "Message box", "New"],
+      ["⌘,", "Your profile", "New"],
+    ]],
+    ["Threads", [
+      ["⌥⌘1 – ⌥⌘9", "First nine threads on screen. In Cards, the Needs you list", "New"],
+      ["⌘N", "New thread", "Opens a window today. New Window moves to ⇧⌘N"],
+    ]],
+    ["Workbench", [
+      ["⌃⌘1 – ⌃⌘9", "Open threads and files, left to right", "New"],
+      ["⌘B", "Thread list", "New. Stays Bold while typing in a note"],
+      ["⌥⌘B", "Sidebar", "New"],
+      ["⌘J", "Panel", "New"],
+      ["⌘I", "Details", "New. Stays Italic while typing in a note"],
+      ["⌘D", "Changes", "New"],
+      ["⌘P", "Preview", "New"],
+      ["⌘O", "Open page", "New"],
+    ]],
+    ["Menu", [
+      ["⇧⌘P", "People", "New"],
+      ["⇧⌘G", "Groups", "New"],
+      ["⇧⌘A", "Artifacts", "New"],
+      ["⇧⌘M", "Machines", "New"],
+      ["⇧⌘K", "Tasks", "New"],
+    ]],
+  ];
+  const $ = (q) => document.querySelector(q);
+  $(".keys").innerHTML = KEYS.map(([h, rows]) => `<section><h2>${h}</h2><table>${rows.map(([k, to, was]) => `<tr><td><kbd>${k}</kbd></td><td>${to}</td><td>${was}</td></tr>`).join("")}</table></section>`).join("");
+  const stage = $(".stage"), box = $(".stage div"), frame = $("iframe"), btn = $("#hold");
+  const at = new URLSearchParams(location.hash.slice(1));
+  const S = { s: at.get("screen") || "workbench", held: at.get("held") !== "0" };
+  const theme = () => document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const tell = (m) => frame.contentWindow.postMessage(m, "*");
+  const fit = () => {
+    const { clientWidth: W, clientHeight: H } = stage;
+    if (!W) return;
+    // Never smaller than two thirds: a phone scrolls sideways instead.
+    const k = Math.min(1, Math.max(W / 1440, 0.66));
+    const w = Math.max(1440, W / k), h = H / k;
+    Object.assign(frame.style, { width: `${w}px`, height: `${h}px`, transform: `scale(${k})` });
+    Object.assign(box.style, { width: `${Math.floor(w * k)}px`, height: `${H}px` });
+  };
+  const show = () => {
+    const keys = S.s === "keys";
+    document.querySelectorAll("[data-s]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === S.s));
+    stage.hidden = btn.hidden = keys;
+    $(".keys").hidden = !keys;
+    btn.setAttribute("aria-pressed", S.held);
+    if (!keys) fit();
+  };
+  frame.src = `frame.html#screen=${S.s === "keys" ? "workbench" : S.s}&held=${S.held ? 1 : 0}&theme=${theme()}`;
+  document.querySelectorAll("[data-s]").forEach((b) => b.addEventListener("click", () => {
+    S.s = b.dataset.s;
+    show();
+    if (S.s !== "keys") tell({ screen: S.s });
+  }));
+  btn.addEventListener("click", () => { S.held = !S.held; show(); tell({ hold: S.held }); });
+  addEventListener("message", ({ data: m }) => { if (m && "held" in m) { S.held = m.held; show(); } });
+  const pack = (e) => ({ key: e.key, code: e.code, repeat: e.repeat, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey });
+  addEventListener("keydown", (e) => tell({ down: pack(e) }));
+  addEventListener("keyup", (e) => tell({ up: pack(e) }));
+  new MutationObserver(() => tell({ theme: theme() })).observe(document.documentElement, { attributeFilter: ["data-theme"] });
+  addEventListener("resize", fit);
+  show();
+}
+</script>
+</body>
+</html>
