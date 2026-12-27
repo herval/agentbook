@@ -3,7 +3,7 @@ import AppKit
 import WebKit
 
 /// A window of the app: the hub's page, in as many tabs as you open (PageTab.swift). The tab in front is what shows, and
-/// the page draws them all, above its top bar. ⌘N opens another window, with tabs of its own. Before this Mac is signed
+/// the page draws them all, above its top bar. ⇧⌘N opens another window, with tabs of its own. Before this Mac is signed
 /// in anywhere there's one, with the servers to pick from, or the page this Mac serves (Instead.signedOut).
 @MainActor
 final class PageWindow: NSObject, NSWindowDelegate {
@@ -211,6 +211,13 @@ final class PageWindow: NSObject, NSWindowDelegate {
         let tab = add(at: i ?? tabs.firstIndex { $0 === front }.map { $0 + 1 })
         tab.show(hub, at: hash)
         if behind { told() } else { bring(tab) }
+    }
+
+    /// A new thread, in the tab in front. A hub's page from before that has another window instead, as ⌘N was.
+    func newThread() {
+        guard window.isVisible, let front, !front.empty else { return open() }
+        open()
+        Task { if await !front.newThread() { Self.add() } }
     }
 
     func pick(_ id: String) { if let tab = tabs.first(where: { $0.id == id }) { bring(tab) } }
