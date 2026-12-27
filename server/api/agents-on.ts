@@ -6,6 +6,7 @@
 // under Share. What one makes, it's on from the start (the store's page.create and note.create). An agent naming another
 // puts nobody on anything.
 
+import { typedIn } from "../../plugin/shared/forms.ts";
 import type { AgentOn, AgentSet } from "../../plugin/shared/agents-on.ts";
 import { agentsOn } from "../../plugin/shared/agents-on.ts";
 import { agentsIn, GROUP_MENTION, mentionsIn, notesIn } from "../../plugin/shared/mentions.ts";
@@ -221,8 +222,9 @@ export function toldIn(req: Viewer, D: Device, kind: string, args: Record<string
   const local = kind === "post.start" || kind === "bot.tell" ? args.agent : ["post.deliver", "post.side", "post.answer"].includes(kind) ? st.sessions[String(args.post)]?.agent : null;
   if (!local || !isOwner(req, D)) return;
   const agent = relay.idOf(D, String(local));
-  // An option of a question's is its agent's words.
-  const typed = kind === "post.answer" && !st.questions.find((q) => q.id === args.qid)?.options.some((o) => o.label === args.value) ? args.value : "";
+  // An option of a question's is its agent's words, and so are a form's labels and what came filled in.
+  const q = kind === "post.answer" ? st.questions.find((x) => x.id === args.qid) : null;
+  const typed = q?.fields ? typedIn(q.fields, args.answers).join("\n") : kind === "post.answer" && !q?.options.some((o) => o.label === args.value) ? args.value : "";
   namedTo(req, String(args.own ?? (args.routine ? "" : args.text ?? args.prompt ?? typed)), agent);
   for (const [key, on] of [["page", "page"], ["for_note", "note"]] as const) if (typeof args[key] === "string") putOn(req, on, args[key], agent);
   // Started in a group: it works there.

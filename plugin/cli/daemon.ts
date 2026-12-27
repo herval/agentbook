@@ -7,6 +7,7 @@
 //
 // createCli() makes one; plugin/cli/main.mjs runs it, talking to its server over HTTP (uplink.ts).
 
+import { fieldsFrom, formAnswers, formText } from "../shared/forms.ts";
 import { AGENT_CONFIGS } from "../shared/agent-config.ts";
 import type { AgentConfig } from "../shared/agent-config.ts";
 import { agentDirectory, bindAgentConfig, canonicalAgentDirectory, currentAgentConfig, defaultAgentDirectory, isDefaultAgentConfig, withAgentConfig } from "./agent-context.ts";
@@ -141,7 +142,7 @@ import { createDetached } from "./detached.ts";
 import { createFileKeep } from "./file-keep.ts";
 import type { stayUp } from "./crash.ts";
 import type { Worker } from "./workers.ts";
-import type { FileRecord, Hook, Launch, Loop, Message, OutboxEntry, OutboxEvent, PostPr, Question, Session, SubRef } from "../shared/types.ts";
+import type { FormFile, FileRecord, Hook, Launch, Loop, Message, OutboxEntry, OutboxEvent, PostPr, Question, Session, SubRef } from "../shared/types.ts";
 import { HOOKS_MAX, waitingFor } from "../shared/hooks.ts";
 import type { Logged, Op, OpKind, OpOf } from "../shared/ops.ts";
 import { CODE_ROOT } from "../shared/bundle.ts";
@@ -2466,6 +2467,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const op = commit({ t: "question.ask", post, kind: "secret", title: str(b.title, 300), detail: str(b.detail, 1000), preview: "", options: [], default: null, until: null, key: secretKey(name), ...(page.web !== undefined ? { web: page.web } : {}), ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}) });
       return ok(res, { id: op.qid, name, cli: vaultCliShown() });
     }
+    // "form": several fields, answered together (ab_form, shared/forms.ts).
+    if (b.kind === "form") {
+      const f = fieldsFrom(b.fields);
+      if ("error" in f) return fail(res, 400, f.error);
+      const op = commit({ t: "question.ask", post, kind: "form", title: str(b.title, 300), detail: str(b.detail, 1000), preview: "", options: [], default: null, until: null, key: b.key ? str(b.key, 60) : null, fields: f.fields, ...(page.web !== undefined ? { web: page.web } : {}), ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}) });
+      return ok(res, { id: op.qid });
+    }
     // "multi": a poll where you pick several (the answer is their labels, joined with ", ").
     const kinds = ["permission", "approve", "choice", "multi", "text", "file"];
     const kind = kinds.includes(b.kind) ? b.kind : b.options?.length ? "choice" : "text";
@@ -4380,7 +4388,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
 
   // Your answer to one of its questions: an option, words, a file, or skipping it.
-  commands["post.answer"] = async ({ post, qid, value = null, skip = false, archived = false, user = null, file = null, mode = null, saved = null }, _c = null, from = {}) => {
+  commands["post.answer"] = async ({ post, qid, value = null, skip = false, archived = false, user = null, file = null, mode = null, saved = null, answers = null, files: sent = [] }, _c = null, from = {}) => {
     const q = state.questions.find((x) => x.id === qid && x.post === post);
     if (!q) return no(404, "No such question");
     if (q.answered) return no(409, "Already answered");
@@ -4391,6 +4399,24 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     else if (q.kind === "secret") {
       if (!saved || saved !== secretName(q.key)) return no(400, "A key goes into your Vault from its card, never into an answer.");
       commit({ t: "question.answer", qid, value: savedAnswer(saved), by: "human", user });
+    }
+    // A form, filled in: checked here too, before its files are fetched. A file's answer is the name of the one sent.
+    else if (q.fields && answers) {
+      const refs = new Map<number, FileRef>(sent.map((x) => [x.at, x.file]));
+      const a = formAnswers(q.fields, q.fields.map((f, at) => (f.kind === "file" ? refs.get(at)?.name : answers[at])));
+      if ("error" in a) return no(400, `${q.fields[a.at].label}: ${a.error}`);
+      const files: FormFile[] = [];
+      for (const [at, f] of q.fields.entries()) {
+        const ref = f.kind === "file" && refs.get(at);
+        if (!ref) continue;
+        const [fid] = await fetchFiles([ref], q.post, { silent: true }, from);
+        const got = state.files.find((x) => x.id === fid);
+        a.answers[at] = got.name;
+        files.push({ at, file_id: fid, file: { name: got.name, size: got.size, path: store.files.path(got.stored) } });
+      }
+      // Answered on another page of yours while its files came.
+      if (q.answered) return no(409, "Already answered");
+      commit({ t: "question.answer", qid, value: formText(q.fields, a.answers), answers: a.answers, files, by: "human", user });
     }
     else if (file) {
       const [fid] = await fetchFiles([file], q.post, { silent: true }, from);

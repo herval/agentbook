@@ -213,7 +213,8 @@ Use **`ab_ask`** instead of stopping to ask in the terminal. A question holds th
 
 - A key never goes in the thread. Ask for one with kind `secret`: it goes into their Vault, and you use it by name through `agentbook-cli vault run NAME -- command`, never seeing it.
 
-- One question per call. Put each option's trade-off after a `|`.
+- One question per call, and **`ab_form`** for 2 or more at once: one form, up to 8 fields (`text`, `long`, `number`, `date`, `choice`, `several`, `switch`, `file`), one Send, the answers back together by label. Fill in what you can guess with `value`, but never a yes to spending, sending or deleting. `ab_form({ title: "Winter release details", fields: [{ label: "Ship date", kind: "date", value: "2027-01-12" }, { label: "Audience", options: ["Everyone", "Beta teams"] }, { label: "Banner", kind: "file", optional: true }] })`
+- Put each option's trade-off after a `|`.
 - About a web page, they also get the question (or your `ab_move` steps) on that page, in Chrome. It's the page your browser was on just now; pass `url` for another, or "none".
 - Set `default` and `until` only when picking for them would be safe. Never default on spending money, sending messages, deleting data, or pushing to production.
 - A default isn't an answer. It applies only once `until` passes, and agentbook tells you when it does; without `until`, never.
