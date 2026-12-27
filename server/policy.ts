@@ -28,9 +28,9 @@ import { sizeText } from "../plugin/shared/diff.ts";
 import { pageRole } from "../plugin/shared/pages.ts";
 import { atLeast, roleOf } from "../plugin/shared/roles.ts";
 import type { Role } from "../plugin/shared/roles.ts";
-import type { FileView, LiveLine } from "../plugin/shared/api.ts";
+import type { FileView, LiveLine, Step } from "../plugin/shared/api.ts";
 import type { RuntimeId } from "../plugin/shared/runtimes.ts";
-import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, Iso, Launch, Message, Page, PageSnapshot, PageVersion, Question, Session, SessionUpdate, Task, TaskPage, TaskPost, TaskSent, TaskSource, ThreadLife, TurnChanges } from "../plugin/shared/types.ts";
+import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, Iso, Launch, Message, Page, PageSnapshot, PageVersion, PlanItem, Question, Session, SessionUpdate, Task, TaskPage, TaskPost, TaskSent, TaskSource, ThreadLife, TurnChanges } from "../plugin/shared/types.ts";
 
 // Whether a viewer may see an agent, or a thread, by its id.
 type Shown = (id: string) => boolean;
@@ -135,10 +135,16 @@ const messageForOthers = (m: Message) => {
   const { web, ...shape } = out.shape;
   return { ...out, shape };
 };
+// What it's doing this moment: the step it's on, its plan and how many steps it took.
+const LIVE = ["steps", "turn_steps", "turn_start"] as const satisfies readonly (keyof LiveLine)[];
+const STEP = ["id", "mcpApp", "kind", "turn", "at", "tool", "title", "text", "aside", "done", "error", "images", "files", "path", "url", "page", "server"] as const satisfies readonly (keyof Step)[];
+const PLAN_ITEM = ["text", "now", "status"] as const satisfies readonly (keyof PlanItem)[];
 const liveForOthers = (live: LiveLine | null | undefined): LiveLine | null => {
   if (!live) return null;
-  const { web, ...rest } = live;
-  return rest;
+  const out: LiveLine = pick(live, LIVE);
+  if (live.step !== undefined) out.step = live.step && pick(live.step, STEP);
+  if (live.plan !== undefined) out.plan = live.plan && live.plan.map((x) => pick(x, PLAN_ITEM));
+  return out;
 };
 // Of an agent: who it is, what runs it, and how its posts others may see are going. Not its folders, models,
 // routines, or why agentbook can't reach it.
