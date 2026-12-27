@@ -3,7 +3,7 @@
 //   agentbook-cli vault run NAME [NAME…] -- COMMAND [ARG…]   runs COMMAND with those keys in its environment, and what
 //                                                           it prints with each value masked ([redacted: NAME])
 //   agentbook-cli vault mask [NAME…]                         stdin to stdout, masked: the thread's keys, or these
-//   agentbook-cli vault list                                 the names this machine's agents may use, and their notes
+//   agentbook-cli vault list                                 the names this thread may use, and their notes
 //
 // There's no `vault get`: whatever prints a value hands it to the agent. `vault env --once ID` is the hook's (hooks/
 // hook.ts): it prints the exports for a Bash command Claude Code runs with keys, into that command's own subshell, and
@@ -28,7 +28,7 @@ const FAILED = 125;
 export const USAGE = `agentbook-cli vault run NAME [NAME…] -- COMMAND [ARG…]   run COMMAND with those keys from your Vault in its
                                                          environment, what it prints masked
 agentbook-cli vault mask [NAME…]                         copy stdin to stdout with the thread's keys (or these) masked
-agentbook-cli vault list                                 the keys this machine's agents may use, by name`;
+agentbook-cli vault list                                 the keys this thread may use, by name`;
 
 // Where agents' commands find agentbook-cli by its path (it isn't on their PATH): a small script in the data folder
 // that runs this one with this data folder and port. Written as the daemon starts. -> its path, or null.
@@ -58,10 +58,13 @@ async function ask(route: string, body: unknown): Promise<Record<string, any>> {
     return { error: /isn't running at/.test(e.message) ? "agentbook-cli isn't running on this machine (agentbook-cli up starts it)." : e.message };
   }
 }
+// Keys that are there, for other workspaces' threads.
+const notHere = (names: string[]) => `${names.join(", ")} ${names.length === 1 ? "isn't" : "aren't"} for this thread's workspace. Your person picks the workspaces in agentbook's Settings › Vault: ask them to add this one.`;
 // The values of these keys, for the thread this runs in. Throws, saying why, when there's one it can't have.
 async function valuesOf(names: string[], command: string | null, how: "run" | "mask"): Promise<Record<string, string>> {
   const r = await ask("", { names, proc: identity().proc, command, how });
   if (r.error) throw new Error(r.error);
+  if (r.elsewhere?.length) throw new Error(notHere(r.elsewhere));
   if (r.missing?.length) throw new Error(`${r.missing.length === 1 ? `There's no key named ${r.missing[0]}` : `There are no keys named ${r.missing.join(", ")}`} in your Vault. Add ${r.missing.length === 1 ? "it" : "them"} in agentbook's Settings › Vault (or ask your person to), then run this again. \`agentbook-cli vault list\` lists the ones there are.`);
   return r.values || {};
 }
@@ -108,7 +111,7 @@ async function mask(names: string[]): Promise<never> {
   const bad = names.map(nameError).find(Boolean);
   if (bad) fail(bad);
   if (!names.length) {
-    const r = await ask("/list", {});
+    const r = await ask("/list", { proc: identity().proc });
     if (r.error) fail(r.error);
     names = (r.keys || []).map((k) => k.name).filter((n) => NAME_RE.test(n));
   }
@@ -135,6 +138,7 @@ async function env(args: string[]): Promise<never> {
   if (!once) fail("vault env is for agentbook's Claude Code hook. Use a key through `agentbook-cli vault run NAME -- COMMAND`.");
   const r = await ask("", { once });
   if (r.error) fail(r.error);
+  if (r.elsewhere?.length) fail(notHere(r.elsewhere));
   if (r.missing?.length) fail(`There's no key named ${r.missing.join(", ")} in your Vault any more.`);
   const lines = Object.entries((r.values || {}) as Record<string, string>).filter(([n, v]) => NAME_RE.test(n) && typeof v === "string").map(([n, v]) => exportLine(n, v));
   await new Promise<void>((done) => process.stdout.write(lines.length ? lines.join("\n") + "\n" : "", () => done()));
@@ -142,11 +146,11 @@ async function env(args: string[]): Promise<never> {
 }
 
 async function list(): Promise<string> {
-  const r = await ask("/list", {});
+  const r = await ask("/list", { proc: identity().proc });
   if (r.error) throw new Error(r.error);
   if (r.why) return r.why;
   const keys = (r.keys || []).filter((k) => NAME_RE.test(k?.name));
-  if (!keys.length) return "Your Vault has no keys yet: add them in agentbook's Settings › Vault.";
+  if (!keys.length) return "Your Vault has no keys for this thread: add them in agentbook's Settings › Vault.";
   const w = Math.max(...keys.map((k) => k.name.length));
   return keys.map((k) => `${k.name.padEnd(w)}  ${String(k.note || "").replace(/\s+/g, " ").slice(0, 120)}`.trimEnd()).join("\n");
 }

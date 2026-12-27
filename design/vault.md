@@ -332,3 +332,23 @@ asks its own page.
   command on beta getting it; replaced on alpha, beta's agentbook-cli, which held the old value, handing out the new;
   its note changed on beta reaching alpha with the value as it was; removed on gamma, gone from the others; and gamma
   dropping what the hubs sent once it's a spoke, and getting no key saved after.
+
+### Some workspaces, and renaming, 2026-12-27
+
+Step 3's per-workspace rule (per-agent ones, spokes, Ask first and Expires are still to come), and a key's name changed.
+
+- **A list of who's in, not who's out.** An MCP server keeps the workspaces it leaves out; a key keeps the ones it's
+  for, so a workspace added later doesn't get it. `vault.workspaces`: a JSON list of ids, "null" for all, "" for all
+  when nobody ever said.
+- **Checked by the server** (`vault.take`, `vault.names`) against `workspacesIn` (server/api/tasks.ts), which MCP
+  servers use too. `vault/get` and `vault/list` say `elsewhere`, the names there are for other workspaces, which are in
+  `missing` too, so an older agentbook-cli runs nothing without its key. An unknown caller is in no workspace.
+- **The hook's gate** still looks for every key's name (`vault/list` with `all`), and the hook then asks which are this
+  thread's (`/api/local/vault/list` with its `proc`), so a variable that only shares a name is left alone.
+- **`ab_ask` kind `secret`** makes no card for a key that's for other workspaces: the value would write over it and
+  still not reach the thread.
+- **Between hubs**: a shared key says `workspaces`, each by its id on its own machine's page (`recordRef`), and `was`,
+  its last name. A rename is the old name in `gone` and the new one with `was`, so a hub renames its row and keeps its
+  log; an older one removes and adds. A copy that says nothing of workspaces leaves them as they are, and the same
+  change told again brings them to a hub that took it before it knew of them.
+- **Tests.** `test/vault.ts`, `test/vault-hubs.ts`, and `test/vault-ui.ts` in a real browser.

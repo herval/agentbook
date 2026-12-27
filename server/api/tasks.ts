@@ -410,6 +410,8 @@ export function todoForAgent(owner, me: Asker, { text, note, answers }, { fresh 
 }
 // Whether a post works in a workspace: in its repo, or in one of its folders on the post's machine.
 export const inWorkspace = (w: Workspace, me: Asker) => !!w && ((w.repo && w.repo === me.remote) || (!!me.root && w.folders.some((f) => f.machine === me.machine && (me.root === f.path || me.root.startsWith(f.path + path.sep)))));
+// The person's workspaces it works in, by id.
+export const workspacesIn = (o: User, me: Asker): string[] => Object.values(state.workspaces).filter((w) => w.owner === o.id && inWorkspace(w, me)).map((w) => w.id);
 // Two tasks about the same thing, to notice an agent's to-do that's already on the list: they share most of
 // the words of the shorter one, or many words.
 const STOP = new Set("the and for with that this from into your you are was were has have its but not can run then them they when what which will".split(" "));
