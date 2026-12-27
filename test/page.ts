@@ -910,17 +910,21 @@ const resMore = await desktop.js<string>(`document.querySelector('.sess-side [da
 await desktop.click(".sess-side [data-results-all]");
 await sleep(250);
 check(resAt === "side:true" && resCut === 6 && resMore === "Show 2 earlier" && (await resLines()) === 8, `a thread's Results are a card in its side column, with its latest six lines, then all of them (${resAt}; ${resCut}; ${resMore}; ${await resLines()})`);
-// Its pull requests aren't among them, nor in About: they're a section of the main column, open, with no cards once you
-// fold it, and the side column's button opens the form to link one there, unfolding it.
+// Its pull requests aren't among them, nor in About: they're rows over its tabs and what it's about, as over a board's
+// thread, folded to how many until you open them, and the side column's button opens the form to link one there, unfolding it.
 await desktop.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
 for (let i = 0; i < 50 && !(await desktop.js(`!!document.querySelector('[data-sec="prs"]') && !!document.querySelector('[data-sec="results"]')`)); i++) await sleep(200);
 const prsAt = () =>
   desktop.js<string>(`(() => {
-    const cards = [...document.querySelectorAll('.prl, a.pr:not(.pr--link), .pr--two')].filter((c) => !c.closest('.comments'));
-    const sec = document.querySelector('[data-sec="prs"]');
-    return [cards.length ? cards.length + (cards.some((c) => c.matches('.prl--sm')) ? ' short' : ' whole') + (cards.some((c) => c.closest('.sess-side')) ? ' beside' : ' main') : 'no cards', sec?.closest('.sess-side') ? 'heading beside' : sec?.textContent.trim(), sec?.getAttribute('aria-expanded'), document.querySelectorAll('.sess-side .pr-line, .sess-side .kv-prs').length].join(', ');
+    const rows = [...document.querySelectorAll('.thread-page [data-pr-row]')];
+    const sec = document.querySelector('[data-sec="prs"]'), about = document.querySelector('.thread-page [data-key="about"]');
+    const over = !!sec && !!about && !!(sec.compareDocumentPosition(about) & 4) && !!(sec.compareDocumentPosition(document.querySelector('.thread-page [data-key="subs"]')) & 4);
+    return [rows.length, over ? 'over' : 'under', sec?.textContent.trim(), sec?.getAttribute('aria-expanded'), document.querySelectorAll('.sess-side .pr-line, .sess-side [data-pr-row], .thread-page .post > [data-key] > .prl').length].join(', ');
   })()`);
 const prsFirst = await prsAt();
+await desktop.click('[data-sec="prs"]');
+await sleep(250);
+const prsShown = await prsAt();
 await desktop.click('[data-sec="prs"]');
 await sleep(250);
 const prsFolded = await prsAt();
@@ -928,7 +932,7 @@ await desktop.click("[data-pr-link]");
 await sleep(250);
 const prsLink = await desktop.js<boolean>(`(() => { const f = document.querySelector('[data-pr-link-form]'); return !!f && !f.closest('.sess-side') && f.contains(document.activeElement); })()`);
 const prsOpen = await prsAt();
-check(prsFirst === "1 whole main, Pull request #16613, true, 0" && prsFolded === "no cards, Pull request #16613, false, 0" && prsOpen === prsFirst && prsLink, `the main column folds a single pull request to its number and reopens for linking (${prsFirst}; ${prsFolded}; ${prsOpen}; ${prsLink})`);
+check(prsFirst === "0, over, Pull requests1, false, 0" && prsShown === "1, over, Pull requests1, true, 0" && prsFolded === prsFirst && prsOpen === prsShown && prsLink, `a thread's pull requests are rows over its tabs, folded to how many until opened, and opened for linking (${prsFirst}; ${prsShown}; ${prsFolded}; ${prsOpen}; ${prsLink})`);
 // On a phone the button is in the side column's drawer, which gives way to the form.
 await iphone.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
 await iphone.click('[aria-label="Side column"]');
@@ -939,24 +943,59 @@ await sleep(400);
 const linkSeen = await iphone.js<boolean>(`(() => { const i = document.querySelector('[data-pr-link-form] input'); const r = i?.getBoundingClientRect(); return !!r && document.elementFromPoint(r.left + 20, r.top + r.height / 2) === i; })()`);
 check(linkDrawer && linkSeen && !(await iphone.js<boolean>(`document.body.classList.contains('drawer-right')`)), `on a phone, Link a pull request closes the side column and shows its form (open: ${linkDrawer}; form in view: ${linkSeen})`);
 
-// A live theme switch on a narrow thread with a long branch, failed checks and a pinned action.
-// Keep the form open while the other tab changes the theme. Original retains the separate heading.
+// On a phone the Chat has the same rows over the conversation, folded to how many until opened; the Workbench has them
+// in its sidebar, a button away, and not over the conversation too.
+const phoneView = await iphone.js<string | null>(`localStorage.getItem('agentbook.feedView')`);
+const openIn = async (mode: string, there: string) => {
+  await iphone.js(`localStorage.setItem('agentbook.feedView', '${mode}')`);
+  await iphone.load(`${BASE}/#/?open=finch-0000-4000-8000-demo-finch`);
+  for (let i = 0; i < 50 && !(await iphone.js(`!!document.querySelector('${there}')`)); i++) await sleep(100);
+};
+{
+  await openIn("chat", "[data-board-prs]");
+  const strip = () => iphone.js<string>(`(() => { const s = document.querySelector('[data-board-prs]'), c = document.querySelector('.cm-convo'); return [s?.querySelector('.sec-h').textContent.trim(), s?.querySelectorAll('[data-pr-row]').length, !!s && !!c && s.getBoundingClientRect().bottom <= c.getBoundingClientRect().top + 1, document.documentElement.scrollWidth <= innerWidth].join(); })()`);
+  const shut = await strip();
+  await iphone.click('[data-sec="board-prs"]');
+  await sleep(250);
+  const shown = await strip();
+  await iphone.click('[data-sec="board-prs"]'); // the fold is kept, so shut again for what comes next
+  await sleep(250);
+  check(shut === "Pull requests1,0,true,true" && shown === "Pull requests1,1,true,true", `on a phone, the Chat has a thread's pull requests over its conversation, folded until opened (${shut}; ${shown})`);
+  await openIn("workbench", ".wb-chat .cmt");
+  const over = await iphone.js<boolean>(`!!document.querySelector('[data-board-prs]')`);
+  await iphone.click('.wb-acts [aria-label="Sidebar"]');
+  const row = () => iphone.js<boolean>(`(() => { const r = document.querySelector('[data-prs-card] [data-pr-row]'); r?.scrollIntoView({ block: 'center' }); const b = r?.getBoundingClientRect(); return !!b && b.width > 0 && b.left >= 0 && b.right <= innerWidth && r.contains(document.elementFromPoint(b.left + b.width / 2, b.top + 8)); })()`);
+  let beside = false;
+  for (let i = 0; i < 30 && !beside; i++) {
+    await sleep(100);
+    beside = await row();
+  }
+  check(!over && beside, `on a phone, the Workbench has them in its sidebar alone (over: ${over}; in the sidebar: ${beside})`);
+  await iphone.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+}
+await iphone.js(phoneView == null ? `localStorage.removeItem('agentbook.feedView')` : `localStorage.setItem('agentbook.feedView', ${JSON.stringify(phoneView)})`);
+await iphone.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
+await iphone.click('[aria-label="Side column"]');
+await sleep(300);
+await iphone.click("[data-pr-link]"); // the form, open again
+await sleep(400);
+
+// A live theme switch on a narrow thread with failed checks and a pinned action.
+// Keep the form open while the other tab changes the theme.
 await desktop.load(`${BASE}/#/people/demo/settings`);
 for (const theme of ["slip", "longhand", "getaway", "courier", "original", "cutout"]) {
   await desktop.click(`#set-appearance .theme-tiles button[value="${theme}"]`);
   const changed = await editionOn(iphone, theme);
-  const thread = await iphone.js<{ label: string; branch: string; fits: boolean; form: boolean }>(`(() => {
+  const thread = await iphone.js<{ label: string; gh: boolean; fits: boolean; form: boolean }>(`(() => {
     const card = document.querySelector('.thread-page [data-key=prs]');
-    const branch = card?.querySelector('.prl-branch .pr-gh');
     return {
       label: card?.querySelector('[data-sec=prs]')?.textContent,
-      branch: branch?.href?.endsWith('/pull/16613') ? branch.textContent : '',
+      gh: !!card?.querySelector('[data-pr-row] .pr-gh')?.href.endsWith('/pull/16613'),
       fits: document.documentElement.scrollWidth <= innerWidth,
       form: !!card?.querySelector('[data-pr-link-form] input'),
     };
   })()`);
-  const single = theme === "original" ? thread.label === "Pull requests1" && !thread.branch : thread.label === "Pull request #16613" && thread.branch.includes("daring-swan → prod");
-  check(changed && single && thread.fits && thread.form, `${theme} keeps the PR, its actions and the open link form on screen (${JSON.stringify(thread)})`);
+  check(changed && thread.label === "Pull requests1" && thread.gh && thread.fits && thread.form, `${theme} keeps the PR, its actions and the open link form on screen (${JSON.stringify(thread)})`);
 }
 
 // On the Worktrees page, a pull request's #number goes to GitHub and the rest of its row to its page, as a list and as
@@ -1963,10 +2002,11 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
   };
   const onAbout = await guestPr('[data-prs-card] [data-pr-row*="16621"]');
   // A thread opens on its own page where the Workbench isn't the view picked.
-  await desktop.js(`localStorage.setItem('agentbook.feedView', 'cards')`);
+  // Its pull requests start folded.
+  await desktop.js(`localStorage.setItem('agentbook.feedView', 'cards'); localStorage.setItem('agentbook.threadSecs', '{"prs":true}')`);
   await desktop.load(`${BASE}/#/threads/${DUNLIN}`);
-  const onPage = await guestPr(".kv-prs span:has(a[href*='16621'])");
-  check(guestJoined === 200 && guestLinked === 200 && / · from /.test(onAbout) && /^#16621.* from /.test(onPage), `a guest's pull request shows on its thread's About in the Workbench and on its page, saying whose (${JSON.stringify({ guestJoined, guestLinked, onAbout, onPage })})`);
+  const onPage = await guestPr('.thread-page [data-key=prs] [data-pr-row*="16621"]');
+  check(guestJoined === 200 && guestLinked === 200 && / · from /.test(onAbout) && /#16621.* · from /.test(onPage), `a guest's pull request shows on its thread's About in the Workbench and on its page, saying whose (${JSON.stringify({ guestJoined, guestLinked, onAbout, onPage })})`);
   await write("/api/sessions/th-live/prs", { url: GUESTPR, off: true });
   await write(`/api/sessions/${DUNLIN}/guests`, { remove: "th-live" });
   await desktop.js(`localStorage.setItem('agentbook.feedView', 'workbench')`);

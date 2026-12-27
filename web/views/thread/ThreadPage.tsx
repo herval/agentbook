@@ -273,6 +273,9 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
               <Hl text={s.title} />
             </h1>
           </Keyed>
+          <Keyed k="prs">
+            <PrsSection s={t} />
+          </Keyed>
           <Keyed k="subs" data-tabs-of={s.id} />
           {parent ? <ParentTabs s={t} parent={parent} on={tabs} className="stabs--page" /> : <SubTabs s={t} on={tabs} className="stabs--page" />}
           {x ? (
@@ -304,9 +307,6 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
               </Keyed>
               {/* Its bar shows folded too: how far along, at a glance. */}
               <Keyed k="plan">{plan?.length ? <PlanSection s={t} plan={plan} /> : null}</Keyed>
-              <Keyed k="prs">
-                <PrsSection s={t} />
-              </Keyed>
               <Keyed k="images">
                 <ImagesSection s={s} all={shownSteps} />
               </Keyed>
