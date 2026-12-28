@@ -133,7 +133,7 @@ export function TasksBoard({ scope, setView }: { scope: Scope; setView: (v: stri
 }
 // A task on the board: its title, what its thread asks you if it needs you, and a line with who left it or where
 // it came from, where it lives or how it's going, and how old it is. Click its title to open its page.
-// `feed`: on the Feed's board, where the whole card opens it over the board, to edit there.
+// `feed`: on the Feed's board, where the whole card opens it over the board, to edit there, and one you tick is gone.
 export function TaskCard({ t, feed = false }: { t: TaskRow; feed?: boolean }) {
   const questions = useApp((s) => s.data?.questions);
   const editing = useTasksUi((s) => s.taskEdit === t.id);
@@ -198,7 +198,7 @@ export function TaskCard({ t, feed = false }: { t: TaskRow; feed?: boolean }) {
       }}
       onDragEnd={() => (setUi({ cardDrag: null }), clearOver())}
     >
-      <TaskTick t={t} title />
+      <TaskTick t={t} title undo={feed} />
       <a className="bcard-t task-t" href={taskHref(t)} title={t.text} draggable={false}>
         {t.text}
       </a>

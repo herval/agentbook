@@ -6,7 +6,7 @@
 // worth), what it's doing, what it last said, or what it finished with; and its pull request. In a column the feed's
 // sort decides the order. Idle shows 8 and then Show N more; Done shows the past week and links the older ones. Threads
 // still starting are on top of Running. Pages and posts have no status, so they stay in Cards and Compact.
-// To do's cards are the Tasks board's (components/tasks/Board.tsx): dragged up and down To do and nowhere else. One you tick stays, crossed out, until you leave the page.
+// To do's cards are the Tasks board's (components/tasks/Board.tsx): dragged up and down To do and nowhere else. One you tick leaves at once, with Undo for a few seconds (herval, 2026-12-28).
 // No dragging a thread (herval, 2026-12-13): a card's column is its thread's state, set by its agent; you move a thread by
 // answering it, writing to it or archiving it (its corner, on hover).
 // A click anywhere on a card opens its thread or its task over the board (BoardThread.tsx, BoardTask.tsx), which the
@@ -174,23 +174,23 @@ function going(t: TaskRow, st: AppState): boolean {
 function useTodo(scope: Scope) {
   useApp((s) => s.data);
   useApp((s) => s.rows);
-  useTasksUi((s) => s.justDone);
   const words = useChrome((c) => c.q).toLowerCase().split(/\s+/).filter(Boolean);
   const said = (...text: (string | null | undefined)[]) => words.every((w) => text.join(" ").toLowerCase().includes(w));
   return {
-    tasks: openTasks().filter((t) => !going(t, getApp()) && inScope(tasksLens.of, t, scope) && said(t.text, t.note, t.source?.key)),
+    tasks: openTasks().filter((t) => !t.done && !going(t, getApp()) && inScope(tasksLens.of, t, scope) && said(t.text, t.note, t.source?.key)),
     theirs: theirTasks("todo", scope).filter((x) => said(x.title)),
   };
 }
 function TodoColumn({ tasks, theirs, scope }: ReturnType<typeof useTodo> & { scope: Scope }) {
   const [more, setMore] = useState(false);
   const [draft] = useDraft("task-new");
+  // What you tick here isn't kept, crossed out, on the Tasks page's list.
   useEffect(() => forgetTicked, []);
   const adding = useTasksUi((s) => s.taskNew) || !!draft;
-  const n = tasks.filter((t) => !t.done).length + theirs.length;
+  const n = tasks.length + theirs.length;
   const mine = more ? tasks : tasks.slice(0, SHOWN);
   const others = more ? theirs : theirs.slice(0, SHOWN - mine.length);
-  const hidden = tasks.length + theirs.length - mine.length - others.length;
+  const hidden = n - mine.length - others.length;
   // The + opens the box for a new task, or closes the box when nothing is in it.
   const plus = () => {
     if (!adding) for (const k of ["task-new-ws", "task-new-agent", "task-new-group"]) setDraft(k, "");
@@ -225,7 +225,7 @@ function TodoColumn({ tasks, theirs, scope }: ReturnType<typeof useTodo> & { sco
           Show {hidden} more
         </button>
       )}
-      {!tasks.length && !theirs.length && !adding ? <p className="board-empty">Nothing to do.</p> : null}
+      {!n && !adding ? <p className="board-empty">Nothing to do.</p> : null}
     </section>
   );
 }

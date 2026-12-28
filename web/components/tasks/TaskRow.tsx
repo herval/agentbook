@@ -23,8 +23,9 @@ import { atNames, cancelEdit, connectorName, deleteTask, editTask, groupById, me
 
 // A task's tick box: a button for its Editors, only a mark for a Viewer. `title`: whether the button says what it does on
 // hover too.
-// `doneSays`: what to say once you tick it off (the feed's card, which goes under Archived).
-export function TaskTick({ t, title = false, doneSays }: { t: TaskRow; title?: boolean; doneSays?: string }) {
+// `doneSays`: what to say once you tick it off (the feed's card, which goes under Archived). `undo`: ticked, it leaves
+// the screen (the Feed's board), so what it says has Undo.
+export function TaskTick({ t, title = false, doneSays, undo = false }: { t: TaskRow; title?: boolean; doneSays?: string; undo?: boolean }) {
   const now = t.done ? "Done" : "Not done";
   if (!canEdit(t))
     return (
@@ -40,8 +41,11 @@ export function TaskTick({ t, title = false, doneSays }: { t: TaskRow; title?: b
       aria-label={act}
       title={title ? act : undefined}
       onClick={async () => {
-        const res = await tickTask(t, !t.done);
-        if (doneSays && !t.done && res.ok) toast(doneSays);
+        const done = !t.done;
+        const res = await tickTask(t, done);
+        if (!done || !res.ok) return;
+        if (undo) toast("Task done.", { label: "Undo", run: () => void tickTask(t, false) });
+        else if (doneSays) toast(doneSays);
       }}
     >
       {t.done ? "✓" : ""}

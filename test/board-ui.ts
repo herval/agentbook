@@ -207,7 +207,14 @@ try {
   await tab.js(`document.activeElement.blur(); document.body.click()`);
   check(await until(() => tab.js(`!document.querySelector('[data-board-lane="todo"] .task-add')`)), "and a click away shuts the empty box");
   await tab.click(`${task("Order toner")}.querySelector(".tick-box")`);
-  check(await until(async () => (await tab.js(`${task("Order toner")}?.classList.contains("is-done")`)) && (await todoN()) === "4"), "one ticked is crossed out where it was, and not counted");
+  check(await until(async () => (await tab.js(`!${task("Order toner")}`)) && (await todoN()) === "4"), "one ticked leaves To do, and isn't counted");
+  const undo = `[...document.querySelectorAll(".toast button")].find((b) => b.textContent === "Undo")`;
+  await until(() => tab.js(`!!${undo}`));
+  await tab.shot("board-todo-ticked");
+  await tab.click(undo);
+  check(await until(async () => (await todos()) === "Book the dentist|Send the invoices|Order toner|Renew the passport|Announce the release" && (await todoN()) === "5"), `Undo puts the task back where it was (${await todos()})`);
+  await tab.click(`${task("Order toner")}.querySelector(".tick-box")`);
+  await until(() => tab.js(`!${task("Order toner")}`));
   // Dragged as a mouse would: the events the browser sends for one.
   const drag = (text: string, to: string) => tab.js(`(() => {
     const from = ${task(text)}, over = ${to}, dataTransfer = new DataTransfer(), r = over.getBoundingClientRect();
@@ -262,9 +269,10 @@ try {
   await tab.js("history.back()");
   check(await overShut(), "Back does too");
   await tab.click(`${task("Renew the passport")}.querySelector(".tick-box")`);
-  check((await until(() => tab.js(`${task("Renew the passport")}?.classList.contains("is-done")`))) && (await tab.js(`!${over}`)), "the tick box ticks, and opens nothing");
-  await tab.click(`${task("Renew the passport")}.querySelector(".tick-box")`);
-  await until(() => tab.js(`!${task("Renew the passport")}.classList.contains("is-done")`));
+  check((await until(() => tab.js(`!${task("Renew the passport")}`))) && (await tab.js(`!${over}`)), "the tick box ticks, and opens nothing");
+  await until(() => tab.js(`!!${undo}`));
+  await tab.click(undo);
+  await until(() => tab.js(`!!${task("Renew the passport")}`));
   // A chip on a thread's card, then that thread from the task.
   await tab.click(`${card("heron")}.querySelector('.put-in a[href^="#/tasks/"], a.put-in[href^="#/tasks/"], .put-in > a')`);
   check(await until(() => tab.js(`${over}?.querySelector(".tk-title")?.textContent === "Empty the queue"`)), "a task's chip on a thread's card opens the task there too");
