@@ -2,7 +2,7 @@
 // 3D models in the app, in a real browser (web/model/; test/models.ts has the rest): New asks an agent for one, Import takes
 // a .glb and a .relic, its page draws the parts and the scene (with the pictures inside the .glb), a size changes a part,
 // it follows the app's theme, a link in one of its tabs opens, it fits a phone, and one HTML file of it opens from a disk.
-// Run: node test/models-ui.ts   (AGENTBOOK_SHOT_DIR=<folder> keeps pictures)
+// Run: node test/models-ui.ts   (AGENTBOOK_SHOT_DIR=<folder> keeps pictures, AGENTBOOK_TEST_NO_GPU=1 draws as CI does)
 
 import fs from "node:fs";
 import path from "node:path";
@@ -12,11 +12,13 @@ import { png } from "./board-sample.ts";
 import { zipOf } from "./harness-zip.ts";
 import { PENCIL_BOX, glb, modelFiles } from "./model-sample.ts";
 
+// Without a graphics card (CI's machines) Chrome draws WebGL in software only when it's told it may.
+const SOFTWARE = ["--enable-unsafe-swiftshader"];
 const t = await start("models-ui", 7965, 14, (home) => {
   const [fake, config] = ["fake", "claude"].map((x) => path.join(home, x));
   for (const x of [fake, config]) fs.mkdirSync(x, { recursive: true });
   return { AGENTBOOK_APP_PICTURES_MS: "300", FAKE_CLAUDE_DIR: fake, CLAUDE_CONFIG_DIR: config };
-});
+}, undefined, [...SOFTWARE, ...(process.env.AGENTBOOK_TEST_NO_GPU ? ["--disable-gpu"] : [])]);
 // The share of a canvas's middle that isn't one flat color, and its average color: whether something is drawn there. The
 // scene's drawing is asked for again first, as a canvas is empty once it's on the screen.
 const LOOK = (canvas: string) => `new Promise((done) => {
