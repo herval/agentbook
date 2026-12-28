@@ -78,13 +78,13 @@ function GroupNow({ g }: { g: GroupRow }) {
       {needs.length ? (
         <span className="st-pill st-pill--needs" title={needs[0].title}>
           <Avatar agent={needs[0].agent} size="av--xs" />
-          {needs.length === 1 ? `${threadName(needs[0])} needs you` : `${needs.length} need you`}
+          <span className="st-who">{needs.length === 1 ? `${threadName(needs[0])} needs you` : `${needs.length} need you`}</span>
         </span>
       ) : null}
       {live.length === 1 ? (
         <span className="st-pill" style={hueVars(live[0].agent)} title={live[0].title}>
           <Avatar agent={live[0].agent} size="av--xs" />
-          {threadName(live[0])}
+          <span className="st-who">{threadName(live[0])}</span>
           <i className="pulse"></i>
         </span>
       ) : live.length ? (

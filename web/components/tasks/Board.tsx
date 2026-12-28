@@ -204,10 +204,12 @@ export function TaskCard({ t, feed = false }: { t: TaskRow; feed?: boolean }) {
       </a>
       {ask}
       <span className="bcard-meta">
-        <TaskMark t={t} />
-        <TaskFaces t={t} />
-        {what}
-        <ShipStrip t={t} />
+        <span className="bcard-on">
+          <TaskMark t={t} />
+          <TaskFaces t={t} />
+          {what}
+          <ShipStrip t={t} />
+        </span>
         {when ? (
           <time className="task-at" dateTime={when} title={`${t.done ? "Closed" : "Added"} ${new Date(when).toLocaleString()}`}>
             {ago(when)}

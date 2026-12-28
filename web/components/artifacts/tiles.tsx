@@ -31,7 +31,7 @@ function PageNow({ p }: { p: PageRec }) {
       {live.length === 1 ? (
         <span className="st-pill" style={hueVars(live[0].agent)} title={live[0].title}>
           <Avatar agent={live[0].agent} size="av--xs" />
-          {live[0].label}
+          <span className="st-who">{live[0].label}</span>
           <i className="pulse" />
         </span>
       ) : live.length ? (
@@ -42,7 +42,7 @@ function PageNow({ p }: { p: PageRec }) {
       ) : bad ? (
         <span className="st-pill st-pill--err">
           <Icon name="alert" />
-          {bad.name} fails
+          <span className="st-who">{bad.name} fails</span>
         </span>
       ) : null}
     </>
@@ -190,11 +190,13 @@ export function DocTile({ n }: { n: NoteRow }) {
         <span className="pg-tile-f">
           <TypeWord type="doc" />
           {asks.length ? (
-            <span className="st-pill st-pill--needs">{threadLabelled(threadRow(asks[0])) || "An agent"} asks</span>
+            <span className="st-pill st-pill--needs">
+              <span className="st-who">{threadLabelled(threadRow(asks[0])) || "An agent"} asks</span>
+            </span>
           ) : working.length ? (
             <span className="st-pill" style={hueVars(working[0].agent)}>
               <Avatar agent={working[0].agent} size="av--xs" />
-              {threadName(working[0])}
+              <span className="st-who">{threadName(working[0])}</span>
               <i className="pulse" />
             </span>
           ) : null}

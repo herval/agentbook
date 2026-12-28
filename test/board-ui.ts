@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { THEMES } from "../plugin/shared/themes.ts";
+import { issue, startLinear } from "./fake-linear.ts";
 import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -44,8 +45,11 @@ async function req(method: string, p: string, { body, cookie }: { body?: unknown
   return { status: r.status, cookie: (r.headers.get("set-cookie") || "").split(";")[0], ...data };
 }
 
-const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false" };
-for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_FILES"]) delete env[k];
+const linear = await startLinear({ key: "lin_api_test" });
+linear.issues.push(issue("ENG", 7, "Versioned, shareable files"), issue("ENG", 8, "Read-only apps in the chat"));
+
+const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_LINEAR_URL: linear.url, AGENTBOOK_LINEAR_WEB_URL: linear.web };
+for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_FILES", "AGENTBOOK_LINEAR_CLIENT_ID", "LINEAR_API_KEY"]) delete env[k];
 
 const server = spawnAgentbook({ env, stdio: "ignore" });
 const chromeProfile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-board-chrome-")));
@@ -114,8 +118,8 @@ try {
   await until(async () => (await fetch(`${URL}/api/health`)).ok);
   const cookie = (await req("POST", "/api/auth/test-person", { body: { username: "oscar", display_name: "Oscar" } })).cookie as string;
 
-  const thread = async (name: string, title: string, says: string, status: object) => {
-    await req("POST", "/api/hello", { body: { proc: `p-${name}`, label: name, agent: "Claude", session_id: `${name}-0001`, cwd: HOME } });
+  const thread = async (name: string, title: string, says: string, status: object, label = name) => {
+    await req("POST", "/api/hello", { body: { proc: `p-${name}`, label, agent: "Claude", session_id: `${name}-0001`, cwd: HOME } });
     await req("POST", `/api/procs/p-${name}/post`, { body: { title } });
     await req("POST", `/api/procs/p-${name}/messages`, { body: { from: "agent", text: says } });
     await req("POST", `/api/procs/p-${name}/status`, { body: status });
@@ -616,6 +620,30 @@ try {
     return { gap };
   })()`));
   check(clearsBar && clearsBar.gap >= 1, `the phone's Group drawer shows both columns below the close bar (${clearsBar?.gap}px)`);
+
+  // A long agent name beside the task's source stays in its card, on a line of its own where the row is full.
+  await req("POST", "/api/connectors", { cookie, body: { kind: "linear", api_key: "lin_api_test" } });
+  const narrow = await board(1240, 900);
+  const lineOf = (text: string) => narrow.js(`(() => {
+    const c = ${task(text)}, pill = c?.querySelector(".st-pill"), row = c?.querySelector(".bcard-meta");
+    if (!pill) return null;
+    const edge = c.getBoundingClientRect(), r = pill.getBoundingClientRect(), age = c.querySelector(".task-at").getBoundingClientRect(), src = c.querySelector(".chip--src").getBoundingClientRect(), name = pill.querySelector(".st-who");
+    return { room: edge.right - Math.max(r.right, age.right), under: r.top >= src.bottom, age: Math.abs(age.top + age.height / 2 - src.top - src.height / 2) < 3, wide: row.scrollWidth > row.clientWidth, name: name.textContent, cut: name.scrollWidth > name.clientWidth, tip: pill.parentElement.title };
+  })()`);
+  for (const [text, label] of [["Versioned, shareable files", "rosella 5"], ["Read-only apps in the chat", "Telepatia of the green hills rosella 5"]]) {
+    const id = label.replace(/\W+/g, "-").toLowerCase();
+    const card = await until(() => narrow.js(`${task(text)}?.dataset.bcard`));
+    await thread(id, `Work on ${text}`, "Looking.", { state: "idle", turn: "end" }, label);
+    await req("POST", `/api/tasks/${card}/link`, { cookie, body: { post: `${id}-0001` } });
+    // Archived, a thread isn't going, so its task is back in To do with its name.
+    await req("POST", `/api/sessions/${id}-0001/flag`, { cookie, body: { archived: true } });
+  }
+  const short = await until(() => lineOf("Versioned, shareable files"));
+  const long = await until(() => lineOf("Read-only apps in the chat"));
+  await sleep(400);
+  await narrow.shot("board-long-name");
+  check(short?.room > 0 && !short.wide && !short.cut && short.name === "Claude rosella 5" && short.age, `an agent's name on a task's card is whole where it fits (${JSON.stringify(short)})`);
+  check(long?.room > 0 && !long.wide && long.cut && long.under && long.age && long.tip.includes("Telepatia of the green hills rosella 5"), `a longer one gets a line of its own, cut at the card's edge (${JSON.stringify(long)})`);
 } finally {
   ws?.close();
   try {

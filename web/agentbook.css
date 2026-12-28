@@ -3373,12 +3373,14 @@ button.chip--track { border: 0; line-height: inherit; }
 .src-mark { display: inline-grid; flex: none; place-items: center; width: 15px; height: 15px; color: var(--ink-3); }
 .src-mark svg { width: 14px; height: 14px; }
 .src-mark svg.i { width: 15px; height: 15px; }
-.st-link { display: inline-flex; min-width: 0; }
+.st-link { display: inline-flex; min-width: 0; max-width: 100%; }
 .st-link:hover { text-decoration: none; }
 a.st-link:hover .st-pill { filter: brightness(0.97); }
-.st-pill { display: inline-flex; align-items: center; gap: 5px; height: 1.375rem; padding: 0 8px 0 3px; border-radius: 11px; background: var(--tint, var(--well)); color: var(--hue, var(--ink-2)); font-size: 0.75rem; font-weight: 600; line-height: 1; white-space: nowrap; }
+.st-pill { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; height: 1.375rem; padding: 0 8px 0 3px; border-radius: 11px; background: var(--tint, var(--well)); color: var(--hue, var(--ink-2)); font-size: 0.75rem; font-weight: 600; line-height: 1; white-space: nowrap; }
 .st-pill .av { width: 16px; height: 16px; font-size: 8px; background: #fff; }
 .st-pill .pulse { width: 6px; height: 6px; }
+.st-pill > :is(.av, .pulse, svg.i) { flex: none; }
+.st-pill > .st-who { min-width: 0; overflow: hidden; line-height: 1.375rem; text-overflow: ellipsis; } /* a long name is cut, not the pill's edge passed */
 .st-pill--needs { background: var(--sun); color: var(--on-sun); }
 .st-pill--done { padding-left: 7px; background: #e4f2ea; color: var(--green-ink); }
 .st-pill--done svg.i { width: 13px; height: 13px; stroke-width: 2.4; }
@@ -3427,7 +3429,11 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
 .bcard-meta .av { width: 18px; height: 18px; font-size: 9px; }
 .bcard-meta .st-pill .av { width: 16px; height: 16px; font-size: 8px; }
 .bcard-meta .task-where { flex: 0 1 auto; }
-.bcard-meta .task-at { margin-left: auto; padding-left: 4px; }
+/* What doesn't fit beside the source (an agent's long name) goes on a line of its own; the age stays on the first. */
+.bcard-on { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.bcard-on > *, .bcard-meta > .chip { min-width: 0; max-width: 100%; }
+.bcard-meta :is(.src-name, .chip--people > span:not(.av)) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bcard-meta .task-at { flex: none; align-self: flex-start; margin-left: auto; padding-left: 4px; line-height: 1.25rem; }
 .task-mark { display: inline-grid; flex: none; place-items: center; }
 .bcard-ask { padding: 8px 10px; border-radius: 9px; background: light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.07)); font-size: 0.78125rem; line-height: 1.4; }
 .bcard-ask p { margin: 0; overflow-wrap: anywhere; }

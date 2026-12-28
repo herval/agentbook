@@ -651,7 +651,7 @@ export function TaskState({ t }: { t: TaskRow }) {
     pill = (
       <span className="st-pill" style={hueVars(agent)}>
         {av}
-        {who}
+        <span className="st-who">{who}</span>
         {s.effective === "working" ? <i className="pulse" /> : null}
       </span>
     );
