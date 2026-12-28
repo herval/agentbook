@@ -84,10 +84,11 @@ Right before the reply that ends a turn, an agent says how it went with tools, a
 You can open an [MCP App](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx) in a thread you own, even with Thinking off. The thread's machine must be online.
 
 - An app shows in the conversation with **Open**, where the agent called the tool. A call to a tool without an app shows nothing.
+- **Connectors** works with any local runtime that calls `ab_mcp`. For example, ask for upcoming Sociallite posts, then choose **Open** to reschedule a post or move a post back to drafts. The comment inbox lets you edit and confirm a suggested public reply. The performance view lets you save a follow-up draft. Review each request in the thread and choose **Allow once** or **Decline**.
 - **Codex** says which calls have an app. When Codex asks first, the thread shows the server and arguments with **Allow** and **Deny**. Approval applies to one call.
 - **Claude Code** records the call and result without saying whether the tool has an app, so the machine asks. After a call to a server agentbook hasn't asked about that day, a separate Claude Code process starts in the trusted project folder for a few seconds, lists the MCP servers configured for that profile, and ends. The check sends no prompt, and an app shows a few seconds after the first call. Cloud conversations and servers available only inside the original process show no apps.
 
-**Open** gives the screen the original inputs and result. Reopening doesn't run the tool again. Only tools that provide a `ui://` screen in the MCP Apps HTML format can open. Servers that wait for the client to advertise UI support can return plain text instead.
+**Open** gives the screen the original inputs and result. Reopening doesn't run the tool again. Only tools that provide a `ui://` screen in the MCP Apps HTML format can open. The shared connector advertises UI support. Direct connections depend on the runtime.
 
 If the screen requests network access, choose **Block sites** or **Allow once** for the listed sites. The screen runs in a sandbox. You review each follow-up tool call and the arguments before the machine runs the call. The app can only request tools available to apps on the same server and connector. Links need your approval too. **Add to reply** puts suggested text in your draft for you to edit or send.
 
