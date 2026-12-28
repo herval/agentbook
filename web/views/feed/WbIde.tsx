@@ -202,20 +202,14 @@ export function EdTabs({ pick, close, acts, subs }: { pick: (x: EdTab) => void; 
                   const subOn = k === on && subs.on.x?.id === y.id;
                   return (
                     <div key={y.id} className={`wb-etab wb-etab--sub${subOn ? " is-on" : ""}${off ? " is-archived" : ""}`} data-ed={`s:${x.id}|${y.id}`} style={hueVars(y.thread?.agent || subs.s.agent)}>
-                      <button className="wb-etab-b" type="button" role="tab" aria-selected={subOn} data-sub-tab={y.id} title={`${SUB_KINDS[y.kind]} · ${fullName(y)}`} onClick={() => {
+                      <button className="wb-etab-b" type="button" role="tab" aria-selected={subOn} data-sub-tab={y.id} title={`${SUB_KINDS[y.kind]} · ${fullName(y)}${off ? " · Archived" : ""}`} onClick={() => {
                           subs.on.pick(y.id);
                           pick(x);
                         }}>
                         {y.person ? <PersonAvatar who={y.person.who} size="av--xs" /> : y.thread ? <Avatar agent={y.thread.agent} size="av--xs" /> : <Icon name={KIND_ICON[y.kind]} />}
                         <span className={subOn ? "wb-tn wb-title" : "wb-tn"}>{y.name}</span>
                       </button>
-                      {off ? (
-                        <i className="stab-off" title="Archived">
-                          <Icon name="archive" />
-                        </i>
-                      ) : (
-                        <SubDot needs={y.state === "needs"} on={runs(y)} unread={!subOn && !!y.thread?.unread} />
-                      )}
+                      {!off && <SubDot needs={y.state === "needs"} on={runs(y)} unread={!subOn && !!y.thread?.unread} />}
                     </div>
                   );
                 })

@@ -150,6 +150,21 @@ try {
   check(df.status === 200 && df.hunks?.[0]?.lines.includes("+.cart { padding: 8px; }"), "and a file of it opens to its diff");
   check((await alice.get(`/api/pulls?${q(41)}`)).status === 404 && !(await stateOf(alice.get)).workspaces.length && (await me.get(`/api/pulls?${q("x")}`)).status === 400 && (await me.get(`/api/pulls?workspace=${folderWs.id}&number=1`)).status === 400, "only its person can open its pull requests, by number, in a repo on GitHub");
 
+  // Link a pull request's menu: what's typed, looked for in the thread's repo as oscar.
+  const a1 = (await stateOf(me.get)).sessions[0].id;
+  const find = async (typed: string, who = me) => {
+    const r = await who.get(`/api/sessions/${encodeURIComponent(a1)}/prs/find?${new URLSearchParams({ q: typed })}`);
+    return { status: r.status, says: (r.pulls || []).map((p) => `${p.url.split("/pull/")[1]} ${p.title || "-"} ${p.state || "-"}`).join() };
+  };
+  const byTitle = await find("someone WORK");
+  const signs = await find('feat(cart): -"page');
+  check(byTitle.says === "39 Someone else's work open" && (await find("#12")).says === "12 An old one merged", `someone else's pull request is found by its title's words, and an old one by its number (${byTitle.says})`);
+  const asked = ghCalls().map((c) => c.variables?.q).filter((x) => /in:title/.test(x || "")).at(-1);
+  check(signs.status === 200 && ghCalls().some((c) => c.variables?.q === "repo:acme/shop is:pr feat cart page in:title sort:updated-desc"), `GitHub's search syntax in what's typed is only words (${asked})`);
+  check((await find("")).says.split(",").every((x) => !/^(38|39) /.test(x)) && (await find("")).says.includes("41 Add the cart page open"), "untyped, yours");
+  check((await find("https://github.com/acme/shop/pull/39/files")).says === "39 Someone else's work open" && (await find("https://github.com/acme/secret/pull/7")).says === "7 - -", "a pasted link is that one, by its link alone where GitHub doesn't show the repo");
+  check((await find("cart", alice)).status === 404, "and only its owner can look");
+
   // Answering it on GitHub, as oscar: a reply on a review thread (resolving it with that), Undo, a comment on it.
   const t41 = d.threads_list[0];
   check(t41.hunk?.at(-1) === "+  return round(sum(items));" && t41.hunk.length === 3 && t41.can.reply && t41.can.resolve && t41.comments[0].n != null && d.node && d.comments_list[0].bot && d.comments_list[0].who === "vercel", "its review threads carry the lines they're on, whether you may answer them, and what to answer them by; a bot's comment says it's a bot's");

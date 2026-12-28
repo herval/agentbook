@@ -928,20 +928,55 @@ const prsShown = await prsAt();
 await desktop.click('[data-sec="prs"]');
 await sleep(250);
 const prsFolded = await prsAt();
-await desktop.click("[data-pr-link]");
+check(prsFirst === "0, over, Pull requests1, false, 0" && prsShown === "1, over, Pull requests1, true, 0" && prsFolded === prsFirst, `a thread's pull requests are rows over its tabs, folded to how many until opened (${prsFirst}; ${prsShown}; ${prsFolded})`);
+// Link a pull request, in the side column: a menu to find one in, under its button.
+const PRPK = '.sess-side [data-pk^="pr:"]';
+interface PrMenu {
+  rows: string[];
+  focus: boolean;
+  seen: boolean;
+}
+const prMenu = (tab: typeof desktop) =>
+  tab.js<PrMenu | null>(`(() => {
+    const m = document.querySelector('${PRPK} .pr-menu'), i = m?.querySelector('[data-pk-q]');
+    if (!m) return null;
+    const r = m.getBoundingClientRect(), q = i.getBoundingClientRect();
+    return { rows: [...m.querySelectorAll('[data-pk-value]:not([hidden])')].map((e) => e.innerText.replace(/\\s+/g, ' ').trim() + (e.getAttribute('aria-disabled') ? ' (off)' : '')), focus: document.activeElement === i, seen: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(q.left + 20, q.top + q.height / 2) === i };
+  })()`);
+const prTyped = async (tab: typeof desktop, text: string, want: (m: PrMenu) => boolean) => {
+  await tab.js(`(() => { const i = document.querySelector('${PRPK} [data-pk-q]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(text)}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  let m = await prMenu(tab);
+  for (let i = 0; i < 40 && !(m && want(m)); i++) {
+    await sleep(100);
+    m = await prMenu(tab);
+  }
+  return m;
+};
+await desktop.click(`${PRPK} > button`);
 await sleep(250);
-const prsLink = await desktop.js<boolean>(`(() => { const f = document.querySelector('[data-pr-link-form]'); return !!f && !f.closest('.sess-side') && f.contains(document.activeElement); })()`);
-const prsOpen = await prsAt();
-check(prsFirst === "0, over, Pull requests1, false, 0" && prsShown === "1, over, Pull requests1, true, 0" && prsFolded === prsFirst && prsOpen === prsShown && prsLink, `a thread's pull requests are rows over its tabs, folded to how many until opened, and opened for linking (${prsFirst}; ${prsShown}; ${prsFolded}; ${prsOpen}; ${prsLink})`);
-// On a phone the button is in the side column's drawer, which gives way to the form.
+const prMine = await prMenu(desktop);
+check(!!prMine?.focus && prMine.seen && prMine.rows.length > 0 && !prMine.rows.some((r) => r.includes("#16613")) && !(await desktop.js<boolean>(`!!document.querySelector('.thread-page .post form.prl-link, .thread-page .prl-more')`)), `Link a pull request opens a menu of yours, less the one linked, ready to type in (${JSON.stringify(prMine)})`);
+const prHas = await prTyped(desktop, "16613", (m) => m.rows.length === 1);
+check(/#16613 · Linked \(off\)$/.test(prHas?.rows[0] || "") && prHas?.rows.length === 1, `one that's linked says so, once (${JSON.stringify(prHas?.rows)})`);
+const prPasted = await prTyped(desktop, "https://github.com/acme/elsewhere/pull/7", (m) => m.rows.length === 1);
+check(prPasted?.rows.join() === "elsewhere #7 acme/elsewhere", `a pasted link to one GitHub doesn't show is a row too (${JSON.stringify(prPasted?.rows)})`);
+await desktop.click(`${PRPK} [data-pk-value="https://github.com/acme/elsewhere/pull/7"]`);
+let prsLinked = "";
+for (let i = 0; i < 40 && !prsLinked.startsWith("2, over, Pull requests2, true"); i++) {
+  await sleep(100);
+  prsLinked = await prsAt();
+}
+check(prsLinked.startsWith("2, over, Pull requests2, true") && !(await prMenu(desktop)), `picking it links it, and opens the thread's pull requests on it (${prsLinked})`);
+await desktop.js(`fetch('/api/sessions/finch-0000-4000-8000-demo-finch/prs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: 'https://github.com/acme/elsewhere/pull/7', off: true }) }).then((r) => r.ok)`);
+// On a phone the button is in the side column's drawer, and its menu over that.
 await iphone.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
 await iphone.click('[aria-label="Side column"]');
 await sleep(300);
 const linkDrawer = await iphone.js<boolean>(`document.body.classList.contains('drawer-right')`);
-await iphone.click("[data-pr-link]");
+await iphone.click(`${PRPK} > button`);
 await sleep(400);
-const linkSeen = await iphone.js<boolean>(`(() => { const i = document.querySelector('[data-pr-link-form] input'); const r = i?.getBoundingClientRect(); return !!r && document.elementFromPoint(r.left + 20, r.top + r.height / 2) === i; })()`);
-check(linkDrawer && linkSeen && !(await iphone.js<boolean>(`document.body.classList.contains('drawer-right')`)), `on a phone, Link a pull request closes the side column and shows its form (open: ${linkDrawer}; form in view: ${linkSeen})`);
+const linkSeen = await prMenu(iphone);
+check(linkDrawer && !!linkSeen?.seen && linkSeen.rows.length > 0, `on a phone, its menu is on the screen, over the side column (open: ${linkDrawer}; ${JSON.stringify(linkSeen)})`);
 
 // On a phone the Chat has the same rows over the conversation, folded to how many until opened; the Workbench has them
 // in its sidebar, a button away, and not over the conversation too.
@@ -975,27 +1010,28 @@ const openIn = async (mode: string, there: string) => {
 }
 await iphone.js(phoneView == null ? `localStorage.removeItem('agentbook.feedView')` : `localStorage.setItem('agentbook.feedView', ${JSON.stringify(phoneView)})`);
 await iphone.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
+await iphone.click('[data-sec="prs"]');
 await iphone.click('[aria-label="Side column"]');
 await sleep(300);
-await iphone.click("[data-pr-link]"); // the form, open again
+await iphone.click(`${PRPK} > button`); // the menu, open again
 await sleep(400);
 
 // A live theme switch on a narrow thread with failed checks and a pinned action.
-// Keep the form open while the other tab changes the theme.
+// Keep the menu open while the other tab changes the theme.
 await desktop.load(`${BASE}/#/people/demo/settings`);
 for (const theme of ["slip", "longhand", "getaway", "courier", "original", "cutout"]) {
   await desktop.click(`#set-appearance .theme-tiles button[value="${theme}"]`);
   const changed = await editionOn(iphone, theme);
-  const thread = await iphone.js<{ label: string; gh: boolean; fits: boolean; form: boolean }>(`(() => {
+  const thread = await iphone.js<{ label: string; gh: boolean; fits: boolean; menu: boolean }>(`(() => {
     const card = document.querySelector('.thread-page [data-key=prs]');
     return {
       label: card?.querySelector('[data-sec=prs]')?.textContent,
       gh: !!card?.querySelector('[data-pr-row] .pr-gh')?.href.endsWith('/pull/16613'),
       fits: document.documentElement.scrollWidth <= innerWidth,
-      form: !!card?.querySelector('[data-pr-link-form] input'),
+      menu: !!document.querySelector('${PRPK} .pr-menu'),
     };
   })()`);
-  check(changed && thread.label === "Pull requests1" && thread.gh && thread.fits && thread.form, `${theme} keeps the PR, its actions and the open link form on screen (${JSON.stringify(thread)})`);
+  check(changed && thread.label === "Pull requests1" && thread.gh && thread.fits && thread.menu, `${theme} keeps the PR, its actions and the open link menu on screen (${JSON.stringify(thread)})`);
 }
 
 // On the Worktrees page, a pull request's #number goes to GitHub and the rest of its row to its page, as a list and as
@@ -1968,14 +2004,14 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
   await said("/api/procs/page-wbstart/status", { state: "idle", turn: "end" });
 }
 // About has a thread's details first, its subthreads, then its pull requests under a heading of their own, a row
-// each, without Link a pull request (its form is on the thread's page).
+// each, without Link a pull request (on the thread's page).
 {
   await desktop.js(`location.hash = '#/?open=finch-0000-4000-8000-demo-finch'`);
   await sleep(600);
   let order: { kids: string[]; head: string; rows: number; link: boolean } = { kids: [], head: "", rows: 0, link: true };
   for (let i = 0; i < 30 && !order.kids.includes("prs"); i++) {
     await sleep(100);
-    order = await desktop.js<typeof order>(`({ kids: [...(document.querySelector('.wb-pane--about')?.children || [])].map((e) => e.matches('[data-prs-card]') ? 'prs' : e.matches('[data-subs-card]') ? 'subs' : e.querySelector('.kv') ? 'details' : e.className), head: document.querySelector('[data-prs-card] .rail-h')?.textContent.replace(/\\s+/g, ' ').trim() || '', rows: document.querySelectorAll('[data-prs-card] [data-pr-row]').length, link: !!document.querySelector('.wb-side [data-pr-link]') })`);
+    order = await desktop.js<typeof order>(`({ kids: [...(document.querySelector('.wb-pane--about')?.children || [])].map((e) => e.matches('[data-prs-card]') ? 'prs' : e.matches('[data-subs-card]') ? 'subs' : e.querySelector('.kv') ? 'details' : e.className), head: document.querySelector('[data-prs-card] .rail-h')?.textContent.replace(/\\s+/g, ' ').trim() || '', rows: document.querySelectorAll('[data-prs-card] [data-pr-row]').length, link: !!document.querySelector('.wb-side [data-pk^="pr:"]') })`);
   }
   check(order.kids[0] === "details" && order.kids.indexOf("prs") === order.kids.indexOf("subs") + 1 && /^Pull requests \d/.test(order.head) && order.rows > 0 && !order.link, `the Workbench's About has its details, its subthreads, then its pull requests under their heading, a row each, and no Link a pull request (${JSON.stringify(order)})`);
 }

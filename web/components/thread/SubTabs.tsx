@@ -183,16 +183,10 @@ export function SubTabs({ s, on: { tabs, x, pick, href }, className = "" }: { s:
       {tabs.map((y) => {
         const off = !!y.thread && archivedNow(y.thread);
         return (
-          <Tab key={y.id} className={`stab${off ? " is-archived" : y !== x && y.thread?.unread ? " is-unread" : ""}`} aria-selected={y === x} data-sub-tab={y.id} title={`${SUB_KINDS[y.kind]} · ${fullName(y)}`} style={hueVars(y.thread?.agent || s.agent)} href={href?.(y.id)} onClick={open(y.id)}>
+          <Tab key={y.id} className={`stab${off ? " is-archived" : y !== x && y.thread?.unread ? " is-unread" : ""}`} aria-selected={y === x} data-sub-tab={y.id} title={`${SUB_KINDS[y.kind]} · ${fullName(y)}${off ? " · Archived" : ""}`} style={hueVars(y.thread?.agent || s.agent)} href={href?.(y.id)} onClick={open(y.id)}>
             {y.person ? <PersonAvatar who={y.person.who} size="av--xs" /> : y.thread ? <Avatar agent={y.thread.agent} size="av--xs" /> : <Icon name={KIND_ICON[y.kind]} />}
             <span>{y.name}</span>
-            {off ? (
-              <i className="stab-off" title="Archived">
-                <Icon name="archive" />
-              </i>
-            ) : (
-              <Dot needs={y.state === "needs"} on={runs(y)} unread={y !== x && !!y.thread?.unread} />
-            )}
+            {!off && <Dot needs={y.state === "needs"} on={runs(y)} unread={y !== x && !!y.thread?.unread} />}
           </Tab>
         );
       })}

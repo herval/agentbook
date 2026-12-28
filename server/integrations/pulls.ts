@@ -10,6 +10,7 @@
 import crypto from "node:crypto";
 import { capped, parseUnified, sizeOf } from "../../plugin/shared/diff.ts";
 import { githubRepo } from "../../plugin/shared/prs.ts";
+import type { FoundPull } from "../../plugin/shared/api.ts";
 import type { Iso, PrCard, PrChecks, PrLineKind, PrReview, PrState } from "../../plugin/shared/types.ts";
 
 export { githubRepo, HOW, notePrs, prOfUrl, prsInShell, prUrl, pullNumbers, strongest } from "../../plugin/shared/prs.ts";
@@ -331,6 +332,29 @@ query($q: String!, $owner: String!, $name: String!${hs.map((_, i) => `, $h${i}: 
   const pulls = [...byNumber.values()].filter((p) => !p.closed || Date.parse(p.closed) >= recent || branches.has(p.number)).sort((a, b) => b.updated.localeCompare(a.updated));
   await forksOf(r, pulls, { host, token });
   return { login: data.viewer?.login || null, pulls, heads: [...branches] };
+}
+
+// Pull requests to link by hand, for what someone typed: a number's in the repo first, then those with the words in their
+// titles, the latest first. Untyped, or with no repo to look in (`slug` null), only theirs.
+export async function findPulls(slug: string | null, typed: string, { host, token }: GithubAs = {}): Promise<FoundPull[]> {
+  const [owner, name] = (slug || "").split("/");
+  const number = slug ? Number(typed.match(/^#?(\d{1,9})$/)?.[1] || 0) : 0;
+  // Words alone: GitHub's search reads the rest (a colon, brackets, a leading minus, AND) as its own syntax.
+  const words = typed.replace(/[^\p{L}\p{N}._-]+/gu, " ").split(" ").map((w) => w.replace(/^[-.]+/, "")).filter(Boolean).join(" ").toLowerCase();
+  if (typed && !words) return [];
+  const q = [slug ? `repo:${slug}` : "", "is:pr", slug && words ? "" : "author:@me", words && `${words} in:title`, "sort:updated-desc"].filter(Boolean).join(" ");
+  const fields = "number title url state isDraft";
+  const data = await graphql<GhData & { found?: { nodes?: GhPull[] } }>(
+    `query($q: String!${number ? ", $owner: String!, $name: String!" : ""}) {
+  found: search(query: $q, type: ISSUE, first: 20) { nodes { ... on PullRequest { ${fields} } } }
+  ${number ? `repository(owner: $owner, name: $name) { p${number}: pullRequest(number: ${number}) { ${fields} } }` : ""}
+}`,
+    { q, ...(number ? { owner, name } : {}) },
+    { host, token },
+  );
+  const byUrl = new Map<string, FoundPull>();
+  for (const p of [data?.repository?.[`p${number}` as const], ...(data?.found?.nodes || [])]) if (p?.url && !byUrl.has(p.url)) byUrl.set(p.url, { url: p.url, title: p.title, state: stateOf(p) });
+  return [...byUrl.values()];
 }
 
 // Where each open pull request left its base: the commit they share last, and how far its base moved since,

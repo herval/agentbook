@@ -763,6 +763,14 @@ export interface GhPull {
   on_branch?: string[];
 }
 
+// A pull request found for Link a pull request (GET /api/sessions/:id/prs/find). One pasted that GitHub doesn't show you
+// has only its url.
+export interface FoundPull {
+  url: string;
+  title?: string;
+  state?: string;
+}
+
 // A connector set up (Connectors): its kind and name, how it signed in (`via`), and whether it's off.
 export interface ConnectorRow {
   id: string;

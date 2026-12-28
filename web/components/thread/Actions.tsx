@@ -198,13 +198,14 @@ export async function applyCloud(e: React.MouseEvent<HTMLButtonElement>, id: str
 }
 
 // `opts`: on its page, its conversation's switches (ConvoOpts), at the row's end, its buttons kept to their words.
-export function Actions({ thread: s, watch = true, opts }: { thread: Thread; watch?: boolean; opts?: ReactNode }) {
-  const row = opts ? "post-acts post-acts--opts" : "post-acts";
+// `sub`: a subthread, on its own page under its parent's tabs, so Archive says that's all that goes.
+export function Actions({ thread: s, watch = true, sub = false, opts }: { thread: Thread; watch?: boolean; sub?: boolean; opts?: ReactNode }) {
+  const row = `post-acts${opts ? " post-acts--opts" : ""}${sub ? " post-acts--sub" : ""}`;
   const stop = !s.talk && stoppable(s) && !showsLive(s) ? <StopButton s={s} className="" /> : null;
   // An archived thread isn't pinned (archiving unpins it), so it has no Pin, as it has no Hide.
   const pin = !pinnable(s) ? null : <Flag s={s} k="pinned" on={!!s.pinned} label={s.pinned ? "Pinned" : "Pin"} icon="pin" />;
   // One you stopped following comes back by following it again, not by Unarchive.
-  const archive = !archivable(s) ? <OffButton s={s} className="" /> : <Flag s={s} k="archived" on={!!s.archived} label={s.archived ? "Unarchive" : "Archive"} icon="archive" />;
+  const archive = !archivable(s) ? <OffButton s={s} className="" /> : <Flag s={s} k="archived" on={!!s.archived} label={`${s.archived ? "Unarchive" : "Archive"}${sub ? " subthread" : ""}`} icon="archive" />;
   const hide = s.talk || s.archived ? null : <Flag s={s} k="hidden" on={!!s.hidden} label={s.hidden ? "Unhide" : "Hide"} icon="eyeOff" />;
   // A routine's run has no Watch, only its routine's button: the card's title opens the thread.
   const look = watchRoutine(s) ? (

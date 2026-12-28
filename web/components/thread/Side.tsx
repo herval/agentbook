@@ -26,7 +26,7 @@ import { useWorld, wipHref, wipOfPost } from "../worktrees/wips.ts";
 import { applyCloud, OffButton, teleport } from "./Actions.tsx";
 import { ADMIN } from "../../../plugin/shared/admin.ts";
 import { modeSetIn, modesOf, modeWaits, offersAdmin, ranOn, switchesHere, switchTo } from "./switches.ts";
-import { openPrLink } from "./Results.tsx";
+import { PrLink } from "./PrLink.tsx";
 import { loopAct, useLoopBusy } from "../post/Loops.tsx";
 import { SubsCard, useSubs } from "./Subs.tsx";
 import { nestsUnder, parentOf } from "../../lib/subs.ts";
@@ -285,7 +285,7 @@ function ProjectRow({ s, split = false }: { s: Thread; split?: boolean }) {
 // `brief`: in the Workbench, whose top bar has its pull request's number and Archive, whose About has its pull requests
 // under this, whose tabs have its terminal, and whose post box has its model and mode; its agent and name (one row),
 // and its workspace and its branch (a row each), are here. Left out there: those, how it hears you, the people on it,
-// Link a pull request (its form is on its page), and Stop following, all on its page. Someone else's thread, with no
+// Link a pull request, and Stop following, all on its page. Someone else's thread, with no
 // post box of yours, keeps its model and mode.
 function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
   const driven = drivenBy(s);
@@ -416,12 +416,7 @@ function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
               Copy the resume command
             </button>
           )}
-          {!brief && (
-            <button className="btn btn--line" type="button" data-pr-link={s.id} onClick={() => openPrLink(s.id)}>
-              <Icon name="link" />
-              Link a pull request
-            </button>
-          )}
+          {!brief && <PrLink s={s} />}
           {!brief && <OffButton s={s} />}
         </div>
       )}

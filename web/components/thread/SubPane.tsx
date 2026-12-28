@@ -96,7 +96,7 @@ export function SubHead({ parent, x }: { parent: Thread; x: Sub }) {
               }}
             >
               <Icon name="archive" />
-              {own.archived ? "Unarchive" : "Archive"}
+              {own.archived ? "Unarchive subthread" : "Archive subthread"}
             </button>
           )}
         </div>
