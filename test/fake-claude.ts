@@ -17,6 +17,8 @@
 // While FAKE_CLAUDE_DIR/asks-full is there, a background session in Full access is refused until
 // $CLAUDE_CONFIG_DIR/settings.json has its warning accepted, as Claude Code's own does.
 // While FAKE_CLAUDE_DIR/start-fails is there, a background session doesn't start, and says what it holds.
+// While FAKE_CLAUDE_DIR/hangs is there, a background session's start or resume never answers; with "keychain" in it, it
+// hangs as Claude Code does while the Mac's keychain is stuck: on a `security` it runs to read its login.
 // While FAKE_CLAUDE_DIR/logged-out is there, Claude Code has no login: a background session it starts or resumes stops
 // before its turn, listed as blocked and saved as "Login expired", and runs no hook.
 
@@ -272,6 +274,16 @@ if (args[0] === "attach") {
       console.error(`--bg with bypassPermissions requires accepting the disclaimer first. Run \`claude --dangerously-skip-permissions\` once interactively.${id ? ` Your message is saved and will be delivered when session ${id} next starts.` : ""}`);
       process.exit(1);
     }
+  }
+  const hangs = path.join(dir, "hangs");
+  if (fs.existsSync(hangs)) {
+    if (/keychain/.test(fs.readFileSync(hangs, "utf8"))) {
+      const security = path.join(dir, "security");
+      fs.writeFileSync(security, "#!/bin/sh\nread -r _\n", { mode: 0o755 });
+      // Its input is this process's: it goes when this one does.
+      spawn(security, ["find-generic-password", "-a", "tester", "-w", "-s", "Claude Code-credentials"], { stdio: ["pipe", "ignore", "ignore"] });
+    }
+    await new Promise((r) => setTimeout(r, 60000));
   }
   const fails = path.join(dir, "start-fails");
   if (fs.existsSync(fails)) {

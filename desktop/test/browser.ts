@@ -11,7 +11,7 @@ type Said = { id?: number; result?: { targetInfos?: { type: string; targetId: st
 
 export async function browser(url: string, { x = 40, y = 40, w = 760, h = 640 } = {}): Promise<{ js: (code: string) => Promise<unknown>; go: (url: string) => Promise<unknown>; close: () => void }> {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-try-chrome-"));
-  const chrome: ChildProcess = spawn(AT.find((p) => fs.existsSync(p)) || "google-chrome", ["--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-search-engine-choice-screen", "--password-store=basic", "--disable-features=Translate", `--window-position=${x},${y}`, `--window-size=${w},${h}`, url], { stdio: "ignore" });
+  const chrome: ChildProcess = spawn(AT.find((p) => fs.existsSync(p)) || "google-chrome", ["--remote-debugging-port=0", `--user-data-dir=${profile}`, "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--disable-search-engine-choice-screen", "--password-store=basic", "--disable-features=Translate", `--window-position=${x},${y}`, `--window-size=${w},${h}`, url], { stdio: "ignore" });
   let port = "";
   for (let i = 0; i < 100 && !port; i++) {
     await new Promise((r) => setTimeout(r, 200));

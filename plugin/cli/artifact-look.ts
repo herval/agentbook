@@ -107,7 +107,8 @@ async function withChrome<T>(f: (cdp: Cdp) => Promise<T>): Promise<T> {
   if (!chrome) throw new Error("There's no Chrome on agentbook's machine to look with (AGENTBOOK_CHROME names one).");
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-look-"));
   // Its frame in the page's process (as agentbook's frame is, mostly): what its scripts say comes to the page's session.
-  const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=IsolateSandboxedIframes,MacAppCodeSignClone,OverlayScrollbar", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--disable-extensions", "--disable-background-networking", "--disable-sync", "--disable-component-update", ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"];
+  // --use-mock-keychain: a prompt for the Mac's keychain, with nobody there to answer, blocks whoever else reads it.
+  const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=IsolateSandboxedIframes,MacAppCodeSignClone,OverlayScrollbar", "--hide-scrollbars", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--disable-extensions", "--disable-background-networking", "--disable-sync", "--disable-component-update", ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"];
   const proc = spawn(chrome, args, { stdio: "ignore", detached: process.platform !== "win32" });
   let ws: WebSocket | null = null;
   try {

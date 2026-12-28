@@ -333,10 +333,24 @@ interface RunOpts {
   env?: NodeJS.ProcessEnv;
   timeout?: number;
 }
-function run(args: string[], { cwd, env, timeout = 30000 }: RunOpts = {}) {
+const RUN_MS = Number(process.env.AGENTBOOK_CLAUDE_RUN_MS) || 30000;
+
+// Whether a `claude` that hangs waits for the Mac's keychain, where its login is: it reads that with `security`, which
+// hangs while a keychain prompt is open on the Mac's screen.
+const onKeychain = (pid: number | undefined) =>
+  new Promise<boolean>((resolve) => {
+    execFile("ps", ["-axo", "ppid=,command="], { timeout: 3000, maxBuffer: 16 << 20 }, (_err, stdout) => {
+      resolve(!!pid && String(stdout || "").split("\n").some((l) => Number(/^\s*(\d+)/.exec(l)?.[1]) === pid && /[\s/]security find-generic-password\s/.test(l)));
+    });
+  });
+
+function run(args: string[], { cwd, env, timeout = RUN_MS }: RunOpts = {}) {
   return new Promise<string>((resolve, reject) => {
-    const child = execFile(claudeBin(), args, { cwd, env: env || cleanEnv(), timeout, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+    let late = "";
+    const child = execFile(claudeBin(), args, { cwd, env: env || cleanEnv(), maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+      clearTimeout(timer);
       const out = plain(`${stdout}\n${stderr}`);
+      if (late) return reject(new Error(late));
       if (err) {
         if (err.code === "ENOENT") return reject(goneOrMissing(cwd, "Claude Code isn't installed here (no `claude` command)."));
         if (err.code === "EACCES") return reject(goneOrMissing(cwd, `Claude Code can't be run here: ${err.message}`));
@@ -344,6 +358,14 @@ function run(args: string[], { cwd, env, timeout = 30000 }: RunOpts = {}) {
       }
       resolve(out);
     });
+    // Stopped here rather than by execFile's own timeout: what it waits for shows only while it runs.
+    const timer = setTimeout(async () => {
+      const keychain = await onKeychain(child.pid);
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const machine = os.hostname().split(".")[0];
+      late = `Claude Code didn't answer in ${Math.round(timeout / 1000)} seconds${keychain ? `: the keychain on ${machine} is stuck. Answer the keychain prompt on the screen of ${machine}, then retry.` : "."}`;
+      child.kill();
+    }, timeout);
     // Nothing more is coming on its input. Left open, Claude Code waits 3 seconds for a prompt piped to it, each time it
     // starts, wakes or resumes a session.
     child.stdin?.on("error", () => {});

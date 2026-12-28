@@ -26,7 +26,7 @@ const url = `http://127.0.0.1:${port}`;
 const env = { PATH: process.env.PATH, HOME: home, AGENTBOOK_HOME: home, AGENTBOOK_PORT: String(port), AGENTBOOK_CODEX_SOCK: sock, AGENTBOOK_CODEX_SYNC_MS: "200", AGENTBOOK_RUNTIME_MS: "200", AGENTBOOK_SNAPSHOT_MS: "200", AGENTBOOK_CODEX_BIN: path.join(TEST, "fake-codex-cli.ts"), AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0" };
 const fake = spawnTied(process.execPath, [path.join(TEST, "fake-codex.ts"), sock, path.join(home, "codex.jsonl"), project], { stdio: "ignore", env: { ...process.env, FAKE_CODEX_MODELS_READY: ready, FAKE_CODEX_EARLY_ACCOUNT: "1" } });
 const server = spawnAgentbook({ env, stdio: "ignore" });
-const chrome = spawnTied(chromePath, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone", "--no-first-run", "--no-default-browser-check", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+const chrome = spawnTied(chromePath, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
 let ws: WebSocket;
 process.on("exit", () => {
   ws?.close();
