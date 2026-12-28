@@ -30,6 +30,7 @@ function asStep(c: BrowserAction): Step | null {
   if (c.action === "fill") return { do: "fill", at: { ref: c.ref }, text: c.text, ...(c.frame && { frame: c.frame }) };
   return c.action === "screenshot" ? { do: "screenshot" } : null;
 }
+const inTime = <T>(work: Promise<T>, end: number) => Promise.race([work, pause(end - Date.now()).then(() => { throw new Error("Chrome didn't answer. Try again."); })]);
 // One request in the thread's own tabs.
 async function act(tabs: OwnTabs, { id, command: raw, left, granted, approved }: BrowserRequest, ask: Ask): Promise<object> {
   const { claim } = ask;
@@ -60,7 +61,7 @@ async function act(tabs: OwnTabs, { id, command: raw, left, granted, approved }:
     if (!real()) throw new Error("Update Agentbook for Chrome to use steps.");
     // One of the thread's own, before Chrome's debugger goes near the tab.
     await tabs.pick([command.tab]);
-    const run = { tabs, tab: command.tab, approved, end: deadline - 1500, claim, still: ask.still, t: await ask.control(command.tab) };
+    const run = { tabs, tab: command.tab, approved, end: deadline - 1500, claim, still: ask.still, t: await inTime(ask.control(command.tab), deadline) };
     if (command.action === "steps") {
       const { done, need } = await runSteps({ ...run, steps: command.steps });
       if (need) throw Object.assign(new Needs(need), { done });
@@ -93,7 +94,8 @@ async function act(tabs: OwnTabs, { id, command: raw, left, granted, approved }:
   return { tab: s.tab, ...(s.frame && { frame: s.frame.ref }), ...result };
 }
 
-export function watchWork() {
+// `taken`: whether an unattended run from a panel has the thread, or is about to.
+export function watchWork(taken: (post: string) => boolean) {
   let listening = false;
   let quiet = 0;
   // The threads served now.
@@ -131,13 +133,25 @@ export function watchWork() {
     if (!c) return;
     clearTimeout(c.timer);
     controlled.delete(tab);
-    void c.t.then((t) => t.off()).catch(() => {});
+    leaving.set(tab, c.t.then((t) => t.off()).catch(() => {}).finally(() => leaving.delete(tab)));
   }
+  // Off a tab, and what a worker from before this one left on: done before the debugger goes on again, or the end of the
+  // one would take the other along.
+  const leaving = new Map<number, Promise<void>>();
+  const swept = !real() ? Promise.resolve() : chrome.debugger.getTargets().then(async (all) => {
+    await Promise.all(all.map(({ tabId, attached }) => tabId && attached && chrome.debugger.detach({ tabId }).catch(() => {})));
+  }).catch(() => {});
   async function control(tab: number): Promise<DebugTab> {
+    await swept;
+    await leaving.get(tab);
     const had = controlled.get(tab);
     clearTimeout(had?.timer);
-    const gone = had && await had.t.then((t) => !!t.detached, () => true);
-    const t = had && !gone ? had.t : DebugTab.on(tab);
+    const gone = had && await had.t.then((t) => !!t.detached || t.stuck, () => true);
+    if (gone) {
+      release(tab);
+      await leaving.get(tab);
+    }
+    const t = had && !gone ? had.t : inTime(DebugTab.on(tab), Date.now() + 10_000);
     // A dialog waits for its answer: without the debugger it would come up in front of the person.
     const quiet = () => void t.then((d) => { if (d.dialog) controlled.set(tab, { t, timer: setTimeout(() => release(tab), 5 * HOLD) }); else release(tab); }, () => controlled.delete(tab));
     controlled.set(tab, { t, timer: setTimeout(quiet, HOLD) });
@@ -145,7 +159,7 @@ export function watchWork() {
   }
 
   async function serve(book: Book, post: string) {
-    if (serving.has(post)) return;
+    if (serving.has(post) || taken(post)) return;
     serving.add(post);
     const client = crypto.randomUUID();
     let last = Date.now();
@@ -170,6 +184,8 @@ export function watchWork() {
         const { request } = await book.channel(post, client, "next", undefined, undefined, true);
         if (!request) continue;
         last = Date.now();
+        // The run's own call takes the thread over, with what's asked.
+        if (taken(post)) await pause(PANEL);
         // One that expired meanwhile is the agent's to ask again.
         // Stopped partway, too: then off its tabs at once.
         await answer(request).catch((e) => {
@@ -235,8 +251,6 @@ export function watchWork() {
   }
   // Cancel, where Chrome says that Agentbook is debugging: a Stop as good as ours.
   chrome.debugger?.onDetach.addListener(({ tabId }, reason) => { if (tabId && reason === "canceled_by_user") void stop(tabId).catch(() => {}); });
-  // What a worker from before this one left on.
-  void chrome.debugger?.getTargets().then((all) => { for (const { tabId, attached } of all) if (tabId && attached && !controlled.has(tabId)) void chrome.debugger.detach({ tabId }).catch(() => {}); });
   // The tab in front in each window, and the one before.
   const fronts = new Map<number, [now: number, before?: number]>();
   void chrome.tabs.query({ active: true }).then((all) => { for (const t of all) if (!fronts.has(t.windowId)) fronts.set(t.windowId, [t.id!]); });

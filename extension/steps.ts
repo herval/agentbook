@@ -47,7 +47,9 @@ export async function runSteps({ tabs, t, tab, steps, approved, claim, still: go
   let heard = 0;
   let pressed = false;
   const first = approved;
+  let over = false;
   const go = async () => {
+    if (over) throw new Error("Out of time.");
     if (heard && Date.now() - heard < 700) return;
     await (heard ? goOn() : claim());
     heard = Date.now();
@@ -347,7 +349,14 @@ export async function runSteps({ tabs, t, tab, steps, approved, claim, still: go
   for (const step of steps) {
     try {
       if (Date.now() >= end - 500) throw new Error("Out of time. Call steps again from this one on.");
-      done.steps.push({ do: step.do, ...await run(step) });
+      // Chrome can leave a call unanswered. The agent hears so in time, and what's left of the step does nothing more.
+      const late = pause(end - Date.now()).then(() => {
+        over = true;
+        t.stuck = !!t.doing && !t.dialog;
+        throw new Error("Out of time" + (t.doing ? ": Chrome didn't answer " + t.doing : "") + ". Check the page before going on.");
+      });
+      late.catch(() => {});
+      done.steps.push({ do: step.do, ...await Promise.race([run(step), late]) });
     } catch (e) {
       // Stopped, or the hub has gone: nobody's waiting for the rest.
       if (e instanceof BookError) throw e;

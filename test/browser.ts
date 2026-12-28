@@ -214,6 +214,24 @@ for (const between of [false, true]) {
 }
 console.log("PASS  A worker that Chrome stopped leaves its threads to the next one, and no click waits for that");
 
+// A run or a panel that comes while the worker holds a look at the tabs answers that look itself.
+{
+  const both = browserChannels({ startup: 200, deadline: 1500 });
+  const asked = both.ask("owner", "thread", tabs);
+  const w = await both.next("owner", "thread", "a/worker", true);
+  // Also when that Chrome isn't waiting to hear of work just then.
+  assert.deepEqual(both.where("owner", "thread"), { browser: "a" });
+  assert("request" in w && w.request);
+  const p = await both.next("owner", "thread", "a/panel");
+  assert("request" in p && p.request?.id === w.request.id);
+  assert.deepEqual(both.where("owner", "thread"), { panel: true });
+  assert(!both.respond("owner", "thread", "a/worker", "claim", w.request.id));
+  assert(both.respond("owner", "thread", "a/panel", "claim", p.request.id));
+  assert(both.respond("owner", "thread", "a/panel", "answer", p.request.id, "panel's tabs"));
+  assert.deepEqual(await asked, { text: "panel's tabs" });
+  console.log("PASS  A look at the tabs goes along to the panel that takes the thread over");
+}
+
 // Steps: checked at each end the same, ended by a button to allow with what was done before it, and by Stop.
 {
   const own = browserChannels({ startup: 200, deadline: 1500 });

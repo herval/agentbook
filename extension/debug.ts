@@ -35,6 +35,10 @@ export class DebugTab {
   private listens = new Set<string>();
   private requests = new Map<string, string>();
   detached?: string;
+  // What Chrome hasn't answered yet.
+  doing?: string;
+  // Left so to the end of a call: the next one starts over.
+  stuck = false;
   private children = new Map<string, chrome.debugger.DebuggerSession>();
   private opened = new Set<() => void>();
   // The pages, each by its load, that have taken input.
@@ -123,7 +127,10 @@ export class DebugTab {
 
   private async send(method: string, params: object = {}, session: chrome.debugger.DebuggerSession = { tabId: this.tab }): Promise<any> {
     if (this.detached) throw new Error("Chrome took Agentbook's control of the tab away.");
-    return chrome.debugger.sendCommand(session, method, params as Record<string, unknown>);
+    this.doing = method;
+    const r = await chrome.debugger.sendCommand(session, method, params as Record<string, unknown>);
+    this.doing = undefined;
+    return r;
   }
   // Input that opens a dialog gets no answer until the dialog is closed.
   private async input(method: string, params: object, session?: chrome.debugger.DebuggerSession) {

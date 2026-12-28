@@ -44,7 +44,7 @@ watchNeeds((titles) => {
   unseen = titles;
   badge();
 });
-watchWork();
+watchWork((post) => [...runs.values()].some(({ state }) => state.active && (!state.post || state.post === post)));
 chrome.runtime.onConnect.addListener(port => {
   if (!port.sender || !fromPanel(port.sender)) return;
   waiting.set(port, port.name);

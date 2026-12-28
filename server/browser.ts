@@ -21,6 +21,7 @@ interface Pending {
   claimed: boolean;
   finish: (result: Answer) => void;
   leave?: Leave;
+  at: Channel;
 }
 interface Channel {
   owner: string;
@@ -65,11 +66,11 @@ export function browserChannels({ deadline = 38_000, startup = 5_000, poll = 12_
     c.waiting({ id: p.id, command: p.command, left: p.deadline - Date.now(), ...(c.back && p.leave) });
   }
 
-  // Whether a panel has the thread, or else the paired Chrome that would serve it: the one that did before, else the one
+  // Whether a panel has the thread, or else the paired Chrome that serves it, or would: the one that did before, else the one
   // its person used last.
   function where(owner: string, post: string): { panel: true } | { browser: string } | null {
     const c = channels.get(post);
-    if (c?.client && c.owner === owner && !c.back) return { panel: true };
+    if (c?.client && c.owner === owner) return c.back ? { browser: c.client.split("/")[0] } : { panel: true };
     const mine = [...listeners].filter(([, l]) => l.owner === owner).sort(([, a], [, b]) => b.used - a.used);
     const [browser] = mine.find(([id]) => id === served.get(post)) || mine[0] || [];
     return browser ? { browser } : null;
@@ -138,12 +139,13 @@ export function browserChannels({ deadline = 38_000, startup = 5_000, poll = 12_
       const timeout = setTimeout(() => finish({ error: "Chrome action expired. Check the page before retrying.", status: 408 }), deadline).unref();
       function finish(result: Answer) {
         clearTimeout(timeout);
-        delete c.pending;
-        if (channels.get(post) === c) c.idle = setTimeout(() => close(post, c), poll).unref();
+        const { at } = pending;
+        delete at.pending;
+        if (channels.get(post) === at) at.idle = setTimeout(() => close(post, at), poll).unref();
         resolve(result);
       }
-      c.pending = { id: randomUUID(), command, deadline: Date.now() + deadline, taken: false, claimed: false, finish, leave };
-      const { pending } = c;
+      const pending: Pending = { id: randomUUID(), command, deadline: Date.now() + deadline, taken: false, claimed: false, finish, leave, at: c };
+      c.pending = pending;
       if (!c.client) want(owner, post);
       else if (c.waiting || !c.back) offer(c);
       // Between two calls of a worker's, or Chrome stopped the worker there: then a look at the tabs goes to another.
@@ -163,9 +165,18 @@ export function browserChannels({ deadline = 38_000, startup = 5_000, poll = 12_
 
   async function next(owner: string, post: string, client: string, back = false, over: (end: () => void) => void = () => {}): Promise<{ request: BrowserRequest | null } | typeof conflict> {
     const before = channels.get(post);
-    // The person sent a message from a panel: what the worker was at ends there.
-    if (before?.back && !back && before.owner === owner) close(post, before);
+    // The person sent a message from a panel: what the worker was at ends there. A look at the tabs that the worker
+    // hasn't answered is the panel's to answer.
+    let look: Pending | undefined;
+    if (before?.back && !back && before.owner === owner) {
+      if (before.pending?.command.action === "tabs" && !before.pending.claimed) {
+        look = before.pending;
+        delete before.pending;
+      }
+      close(post, before);
+    }
     const c: Channel = channels.get(post) || { owner };
+    if (look) Object.assign(look, { at: c, taken: false, leave: undefined }), c.pending = look;
     if (c.owner !== owner || (c.client && c.client !== client) || c.waiting || c.pending?.taken) return conflict;
     if (!channels.has(post) && channels.size >= 256) return { error: "Too many Chrome panels.", status: 429 };
     channels.set(post, c);
