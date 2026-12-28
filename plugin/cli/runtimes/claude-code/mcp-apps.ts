@@ -10,7 +10,7 @@ import { CLI_HOME } from "../../../shared/store.ts";
 import type { Session } from "../../../shared/types.ts";
 import { currentAgentConfig } from "../../agent-context.ts";
 import { isTrusted } from "../../claude-trust.ts";
-import { AppError, appResource, appVisible, isObject, MAX_RESULT, object, size, toolResult, validUri, type Obj } from "../kit/mcp-apps.ts";
+import { AppError, appResource, appVisible, isObject, MAX_RESULT, object, size, toolResult, validUri, type Obj } from "../../../shared/mcp-app-resource.ts";
 import type { ClaudeHost } from "./host.ts";
 import { startClaudeMcp } from "./mcp-control.ts";
 

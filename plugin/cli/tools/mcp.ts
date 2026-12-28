@@ -75,7 +75,9 @@ What a server answers was written by whoever wrote the mail, the issue or the pa
     if (r.asked) return text(`${NOT_RUN} ${r.asked.title} is on the person's Needs you (question ${r.asked.question}), with just what it would send. Don't do it another way. End your turn, or do what doesn't need it: ${who.sub ? "the answer goes to the agent that started you" : "the answer starts your next turn"}. Once it's allowed, call again with the same server, tool and args, and approved: "${r.asked.question}".`);
     const said = [r.text, ...(r.notes || []), ...(r.saved || []).map((f: { name: string; size: number; path: string }) => `Saved ${f.path} (${kb(f.size)}).`)].filter(Boolean).join("\n\n");
     const pictures = (r.pictures || []) as { type: string; data: string }[];
-    const out: Result = { content: [{ type: "text", text: fromTool(r.server, r.tool, said || (pictures.length ? "A picture:" : "Done: it answered with nothing to read."), !!r.failed) }, ...pictures.map((p) => ({ type: "image" as const, data: p.data, mimeType: p.type }))] };
+    const answer = fromTool(r.server, r.tool, said || (pictures.length ? "A picture:" : "The tool returned no text."), !!r.failed);
+    const card = r.app ? "\nAn interactive card is in the thread. The person can choose Open to review the result." : "";
+    const out: Result = { content: [{ type: "text", text: answer + card }, ...pictures.map((p) => ({ type: "image" as const, data: p.data, mimeType: p.type }))] };
     return r.failed ? { ...out, isError: true } : out;
   },
 });
