@@ -342,6 +342,8 @@ async function handle(c: Client, m: RpcMessage) {
       // Start between thread/list (idle) and thread/loaded/list. The poll
       // should never overwrite the newer active notification.
       if (/start during poll/.test(text)) await new Promise<void>((resolve) => { startDuringPoll = resolve; });
+      // "late start": Codex takes a moment to say which turn a message started.
+      if (/late start/.test(text)) await sleep(1200);
       // "instant": a turn that's over before the reply to the call that started it goes out.
       if (/instant/.test(text)) {
         await runTurn(t, turnId, text, p.clientUserMessageId || null);

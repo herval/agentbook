@@ -93,16 +93,20 @@ interface CodexDigest extends Digest {
 }
 const blank = (): CodexDigest => Object.assign(blankDigest(), { noted: new Set<string>() });
 
+// How long Stop waits for Codex to say which turn a message started.
+const STARTING_MS = 10_000;
 // What agentbook keeps of a thread it follows: its folder, whether it's subscribed to its events, the turn it's running
-// (and how many turns it heard start or end, `turnsHeard`), the messages agentbook sent it (by their client ids), what
-// it last said in this turn, its digest, when it was last read whole (ms), what it runs with, its subagents as workers,
-// its fileChange items' changes by item, and whether a compaction it started is running.
+// (how many turns it heard start or end, `turnsHeard`, and how many messages are on their way to start one, `starting`),
+// the messages agentbook sent it (by their client ids), what it last said in this turn, its digest, when it was last read
+// whole (ms), what it runs with, its subagents as workers, its fileChange items' changes by item, and whether a
+// compaction it started is running.
 interface ThreadState {
   cwd: string;
   subscribed: boolean;
   turn: string | null;
   endedByPoll?: string;
   turnsHeard: number;
+  starting: number;
   sent: Set<string>;
   lastSay: string | null;
   // The message it's writing now, as far as it got.
@@ -259,7 +263,7 @@ export function createCodex(): Runtime {
     return hosting.get(id);
   }
   const thread = (id: string) => {
-    if (!threads.has(id)) threads.set(id, { cwd: "", subscribed: false, turn: null, turnsHeard: 0, sent: new Set(), lastSay: null, digest: blank(), read: 0 });
+    if (!threads.has(id)) threads.set(id, { cwd: "", subscribed: false, turn: null, turnsHeard: 0, starting: 0, sent: new Set(), lastSay: null, digest: blank(), read: 0 });
     return threads.get(id);
   };
 
@@ -835,7 +839,16 @@ export function createCodex(): Runtime {
   // the next turn it starts (steering keeps the running turn's), and stays with the thread's later turns, as `effort`
   // does.
   // `also`: more input beside the text (a skill it's to use).
-  async function sendTurn(id: string, text: string, { effort, also = [] }: { effort?: string; also?: CodexInput[] } = {}) {
+  async function sendTurn(id: string, text: string, opts: { effort?: string; also?: CodexInput[] } = {}) {
+    const th = thread(id);
+    th.starting++;
+    try {
+      return await sendNow(id, text, opts);
+    } finally {
+      th.starting--;
+    }
+  }
+  async function sendNow(id: string, text: string, { effort, also = [] }: { effort?: string; also?: CodexInput[] }) {
     const th = await follow(id);
     const clientUserMessageId = `ab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     th.sent.add(clientUserMessageId);
@@ -925,6 +938,8 @@ export function createCodex(): Runtime {
 
   async function interrupt(id: string) {
     const th = thread(id);
+    // A message on its way to Codex, or still to be handed over: Stop is for the turn it starts, once Codex says which.
+    for (const until = Date.now() + STARTING_MS; !th.turn && (th.starting || ctx.pending(id).length) && Date.now() < until; ) await new Promise((r) => setTimeout(r, 25));
     let turnId = th.turn;
     // After a CLI restart, resume reports an active thread without replaying turn/started.
     // Ask for just the latest turn ID. A newer turn must never inherit this Stop.
