@@ -245,7 +245,7 @@ try {
   check(await until(async () => /tower-2,|tower-2$/.test(String(await cards()))), `and on Workspaces (${await cards()})`);
   fakes.set("GET /api/q/side", () => ({ json: sideWith(true) }));
   await tab.go("#/people/oscar/machines");
-  check(await until(async () => !!(await tab.js(`!!${row("orchard")}`))) && String(await rows()).split(",").sort().join() === "orchard,tower-2-oscar,tower-sandbox", `logged out, it's off Machines, which has your three others (${await rows()})`);
+  check(await until(async () => String(await rows()).split(",").sort().join() === "orchard,tower-2-oscar,tower-sandbox"), `logged out, it's off Machines, which has your three others (${await rows()})`);
   await tab.shot("machine-gone");
   await tab.go("#/people/oscar/agents");
   check(await until(async () => !!(await tab.js(`!!${card("orchard")}`))) && !/tower-2,|tower-2$/.test(String(await cards())), `and off Agents (${await cards()})`);
