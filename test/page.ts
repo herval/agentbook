@@ -182,16 +182,26 @@ async function tab(kind: "desktop" | "iphone") {
   };
   // A click as a person makes one, with the mouse, at the middle of what the selector finds: not el.click(), which
   // runs the button's default (a form's submit) before React draws again, so it can pass where a real click fails.
+  // Pressed only once it's still where the mouse went: a message or a row that came in between moved it, and the press
+  // then landed on what took its place (another preset's pencil, a message over the reply box).
   const click = async (selector: string): Promise<boolean> => {
-    const at = await js<{ x: number; y: number } | null>(`(() => {
+    const where = () => js<{ x: number; y: number } | null>(`(() => {
       const el = document.querySelector(${JSON.stringify(selector)});
       if (!el) return null;
       el.scrollIntoView({ block: 'center' });
       const r = el.getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     })()`);
+    let at = await where();
+    for (let i = 0; at && i < 10; i++) {
+      await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y, button: "left", clickCount: 0 });
+      const now = await where();
+      const still = !!now && Math.abs(now.x - at.x) < 1 && Math.abs(now.y - at.y) < 1;
+      at = now;
+      if (still) break;
+    }
     if (!at) return false;
-    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: type === "mouseMoved" ? 0 : 1 });
+    for (const type of ["mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
     await sleep(150);
     return true;
   };
@@ -272,16 +282,18 @@ await keyPage.click("#set-passkeys .set-act");
 const keyAppeared = await keyPage.js(`(async () => { for (let i = 0; i < 50 && !document.querySelector('#set-passkeys .set-name button'); i++) await new Promise(r => setTimeout(r, 100)); return !!document.querySelector('#set-passkeys .set-name button'); })()`);
 check(keyAppeared, "Settings adds a passkey through Chrome WebAuthn");
 if (keyAppeared) {
+  // Each change is a request, then the list read again.
+  const keyUntil = (cond: string) => keyPage.js<boolean>(`(async () => { for (let i = 0; i < 50; i++) { if (${cond}) return true; await new Promise((r) => setTimeout(r, 100)); } return false; })()`);
   await keyPage.click("#set-passkeys .set-name button");
   await keyPage.click("dialog[open] .modal-f .btn");
   await keyPage.js(`document.querySelector('input[aria-label="Passkey name"]').select()`);
   await keyPage.cdp("Input.insertText", { text: "Backup phone" });
   await keyPage.click("dialog[open] form button[type=submit]");
-  check(await keyPage.js(`document.querySelector('#set-passkeys .set-name')?.textContent === 'Backup phone' && document.querySelector('dialog[open] .viewer-t')?.textContent === 'Backup phone'`), "Settings renames the registered key, in its panel and its row");
+  check(await keyUntil(`document.querySelector('#set-passkeys .set-name')?.textContent === 'Backup phone' && document.querySelector('dialog[open] .viewer-t')?.textContent === 'Backup phone'`), "Settings renames the registered key, in its panel and its row");
   await keyPage.click("dialog[open] .modal-f .set-red");
   check(await keyPage.js(`document.querySelector('dialog[open] .modal-f .set-red')?.textContent === 'Remove Backup phone?'`), "removing a passkey asks first, by name");
   await keyPage.click("dialog[open] .modal-f .set-red");
-  check(await keyPage.js(`!document.querySelector('#set-passkeys .set-name') && !document.querySelector('dialog[open]')`), "Settings removes the passkey after confirmation");
+  check(await keyUntil(`!document.querySelector('#set-passkeys .set-name') && !document.querySelector('dialog[open]')`), "Settings removes the passkey after confirmation");
 }
 await keyPage.cdp("WebAuthn.disable");
 
@@ -1269,6 +1281,8 @@ await sleep(150);
 const undoNow = await presetNow();
 check(presetGone && !offNow && stillOpen && stillPlan === "plan" && undone && undoNow === savedBird, `× on ${savedBird} in the panel takes it out with Plan still picked and the panel still open, and Undo puts it back (gone: ${presetGone}; open: ${stillOpen}; after: ${offNow || "none"}; access: ${stillPlan}; undone: ${undone}, ${undoNow})`);
 await desktop.js(`fetch('/api/me/presets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remove: ${JSON.stringify(savedBird)} }) }).then((r) => r.ok)`);
+// Off the page too, where the stream takes it out: its row going moves the ones under it, in the panel opened next.
+for (let i = 0; i < 30 && (await presetNow()) === savedBird; i++) await sleep(100);
 // The pencil puts a box where the name is: another preset's name is refused under it, Esc leaves the
 // name, and Enter saves the new one, with the menu still open and nothing sent.
 const penOn = async (bird: string) => {
@@ -1446,6 +1460,10 @@ async function keeps(ok: (f: Json) => boolean): Promise<boolean> {
   }
   return false;
 }
+// The machine keeps a change before the page has drawn it, and the next press needs its row.
+const fbkRows = async (n: number) => {
+  for (let i = 0; i < 40 && (await iphone.js<number>(`document.querySelectorAll('.fbk-card .fbk-row').length`)) !== n; i++) await sleep(100);
+};
 await iphone.load(`${BASE}/#/agents/claude/about`);
 check(await iphone.js<boolean>(`${fbk("?.textContent.includes('No fallbacks yet.')")} && !${fbk(".querySelector('[role=\"switch\"]')")}`), "an agent's profile has its Fallbacks card, empty and with no switch");
 for (const [n, id] of ["codex", "claude"].entries()) {
@@ -1453,6 +1471,7 @@ for (const [n, id] of ["codex", "claude"].entries()) {
   await iphone.js(`[...document.querySelectorAll('.fbk-add [data-pk-value="${id}"]')][0]?.click()`);
   check(await keeps((f) => f.list.length === n + 1 && f.list[n].agent === id && (id !== "claude" || !!f.list[n].model)), id === "claude" ? "the agent itself is one on another model" : "Codex goes on the list, and the machine keeps it");
 }
+await fbkRows(2);
 check(await iphone.js<boolean>(`${fbk(".querySelector('[role=\"switch\"]')?.checked")} === true && document.documentElement.scrollWidth <= innerWidth`), "Switch automatically is on from the first one, and the card fits a phone");
 await iphone.js(`${fbk(".querySelectorAll('.fbk-grip')[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))")}`);
 check(await keeps((f) => f.list[0]?.agent === "claude" && f.list[1]?.agent === "codex"), "the grip's arrow keys reorder them");
@@ -1461,6 +1480,7 @@ check(await keeps((f) => f.auto === false), "the switch turns switching by itsel
 for (let left = 1; left >= 0; left--) {
   await iphone.js(`${fbk(".querySelector('.fbk-row .icon-btn').click()")}`);
   check(await keeps((f) => f.list.length === left), `Remove leaves ${left}`);
+  await fbkRows(left);
 }
 
 /* ---------- mobile feed composer: corner FAB + bottom sheet ---------- */
@@ -1578,6 +1598,9 @@ const cardTop = `(() => {
   const a = [...document.querySelectorAll('.posts article[data-thread]')].find((x) => x.getBoundingClientRect().top > 150);
   return a ? { id: a.getAttribute('data-thread'), top: Math.round(a.getBoundingClientRect().top) } : null;
 })()`;
+// That thread is on the feed first: landing between the two looks, it moves the card by the part of a pixel that
+// Chrome's scroll anchoring leaves (167.56px in, scrolled by 167).
+for (let i = 0; i < 50 && !(await iphone.js<boolean>(`[...document.querySelectorAll('.posts > .post')].some((el) => el.textContent.includes('Draft saved across close'))`)); i++) await sleep(100);
 await iphone.cdp("Emulation.setDeviceMetricsOverride", { width: 768, height: 844, deviceScaleFactor: 3, mobile: true });
 await sleep(600);
 const feedFind = await iphone.js<{ x: number; y: number; card: { id: string; top: number } | null }>(`(() => {
@@ -1883,6 +1906,7 @@ await wbWait(`${wb.rows[0]}|${wb.rows[0]}`);
 await desktop.click('.wb-side [data-wb-view="details"]');
 // ▤ at the start of the head hides the list, and brings it back.
 const wbListed = () => desktop.js<boolean>(`!!document.querySelector('.wb-railbox')?.offsetWidth`);
+await wbUntil(`document.querySelector('.wb-acts') ? 'head' : ''`); // it comes with the thread, once it has loaded
 await desktop.click('.wb-head [aria-label="Threads"]');
 const wbAlone = (await wbUntil(`document.querySelector('.wb--nobar') ? 'hidden' : ''`)) && !(await wbListed());
 await desktop.click('.wb-head [aria-label="Threads"]');
@@ -2180,11 +2204,13 @@ await desktop.js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key
 const chat3 = await chatWait(desktop, (v) => !v.thread);
 check(!chat3.thread && chat3.fresh && chat3.hash === `#/?workspace=${chatWs.slice(3)}`, `Esc shuts it, and the chip stays (${chatSaid(chat3)})`);
 // The open thread: yours on one side and its agent's on the other, with no card or fold. What its agent suggests you
-// say is over the box, out of what scrolls.
+// say is over the box, out of what scrolls. Read once the box is this thread's: the address changes before the one
+// that was open goes.
 const chatTalk = (id: string, to = desktop) => to.js<{ you: string[]; said: string[]; side: boolean; folds: number; under: string[]; parts: string[]; picks: string[]; asks: string; row: boolean; box: string }>(`(async () => {
   location.hash = '#/?open=${id}';
   const q = (sel) => [...document.querySelectorAll('.cm-convo ' + sel)];
-  for (let i = 0; i < 60 && !(location.hash.includes('${id}') && q('[data-chat-said]').length); i++) await new Promise((r) => setTimeout(r, 100));
+  const here = () => document.querySelector('.cm-reply form')?.getAttribute('data-comment') === '${id}';
+  for (let i = 0; i < 60 && !(here() && q('[data-chat-said]').length); i++) await new Promise((r) => setTimeout(r, 100));
   await new Promise((r) => setTimeout(r, 300));
   const text = (el) => el.textContent.trim();
   const mine = q('.cm-say.is-you > .cm-bub'), theirs = q('.cm-say:not(.is-you):not([data-chat-part]) > .cm-bub');
@@ -2221,7 +2247,8 @@ const talkPicked = await chatTalk(SANDPIPER);
 check(talkPicked.row && talkPicked.picks.join() === "Send 1 choice" && talkPicked.you.length === talk2.you.length, `a tick only picks a line, and Send is over the box (${talkPicked.picks.join(" | ")})`);
 await desktop.click("[data-chat-send]");
 let talk3 = await chatTalk(SANDPIPER);
-for (let i = 0; i < 30 && talk3.picks.length; i++) talk3 = await chatTalk(SANDPIPER);
+// The row goes at the press, the message shows once the server has it.
+for (let i = 0; i < 30 && (talk3.picks.length || talk3.you.length === talk2.you.length); i++) talk3 = await chatTalk(SANDPIPER);
 check(!talk3.picks.length && talk3.you.at(-1) === keys2.at(-1), `Send says that line as your message, and the row goes (${JSON.stringify({ picks: talk3.picks, you: talk3.you })})`);
 // What a reply decided and what's next are under it. What you pick of that waits for Send
 // over the box, which sends all of it as one message; after that there's nothing left to pick.
@@ -2323,7 +2350,12 @@ const over3 = await chatOver();
 await chatEsc();
 const over4 = await chatOver();
 check(over3.menu.join() === "Pin,Mark unread,Copy link" && !over4.menu.length && over4.open, `its menu has Pin, Mark unread and Copy link (${JSON.stringify([over3, over4])})`);
-const chatDo = async (id: string) => void ((await desktop.click(".cm-menu > button")), await desktop.click(`.cm-menu [data-chat-do="${id}"]`));
+// `name`: what the item says by then. The list's row has a change before the open thread does.
+const chatDo = async (id: string, name = "") => {
+  await desktop.click(".cm-menu > button");
+  await until(`document.querySelector('.cm-menu [data-chat-do="${id}"]')?.textContent.includes(${JSON.stringify(name)})`);
+  await desktop.click(`.cm-menu [data-chat-do="${id}"]`);
+};
 const chatRow = async (ok: (r: { pin: boolean; dot: boolean; first: boolean; open: boolean }) => boolean) => {
   const read = () => desktop.js<{ pin: boolean; dot: boolean; first: boolean; open: boolean }>(`(() => { const row = document.querySelector('[data-chat-thread="${PLAIN}"]'); return { pin: !!row?.querySelector('.cm-row-r svg'), dot: !!row?.querySelector('.cm-dot'), first: [...document.querySelectorAll('[data-chat-thread]')].slice(0, 2).includes(row), open: !!document.querySelector('.cm-thread') }; })()`);
   let r = await read();
@@ -2332,7 +2364,7 @@ const chatRow = async (ok: (r: { pin: boolean; dot: boolean; first: boolean; ope
 };
 await chatDo("pin");
 const pin1 = await chatRow((r) => r.pin && r.first);
-await chatDo("pin");
+await chatDo("pin", "Unpin");
 const pin2 = await chatRow((r) => !r.pin);
 check(pin1.pin && pin1.first && !pin2.pin && pin2.open, `Pin puts the thread on top, and Unpin puts it back (${JSON.stringify([pin1, pin2])})`);
 await desktop.js(`navigator.clipboard.writeText = (t) => ((window.__copied = t), Promise.resolve())`);
@@ -2449,11 +2481,12 @@ for (const t of [desktop, iphone]) await t.js(`for (const k of ['feedView', 'fee
 // sidebar, the terminal button the panel, and a tap beside either shuts it. The feed's head has the Mode row.
 await iphone.js(`localStorage.setItem('agentbook.feedView', 'workbench'); localStorage.removeItem('agentbook.wbOpen');`);
 await iphone.load(`${BASE}/#/`);
-const wbPhoneSeen = () => iphone.js<{ wb: string; title: string; railOpen: boolean; railInert: boolean; side: boolean; scrim: boolean; open: string; rows: string[] }>(`({
+const wbPhoneSeen = () => iphone.js<{ wb: string; title: string; railOpen: boolean; railInert: boolean; acts: boolean; side: boolean; scrim: boolean; open: string; rows: string[] }>(`({
   wb: document.querySelector('.wb')?.className || '',
   title: document.querySelector('.wb-mid .wb-title')?.textContent?.trim() || '',
   railOpen: !!document.querySelector('.wb-railbox.is-open'),
   railInert: !!document.querySelector('.wb-railbox')?.inert,
+  acts: !!document.querySelector('.wb-acts [aria-label="Sidebar"]'),
   side: !!document.querySelector('.wb-side'),
   scrim: !!document.querySelector('.wb-scrim'),
   open: document.querySelector('.wb-rail [aria-current]')?.getAttribute('data-wb-row') || '',
@@ -2474,7 +2507,7 @@ const wbP1 = await wbPhoneWait((v) => v.railOpen);
 await sleep(300); // it slides in
 const wbPick = wbP0.rows.find((r) => r !== wbP0.open && !r.startsWith("launch:")) || "";
 await iphone.click(`.wb-rail [data-wb-row="${wbPick}"]`);
-const wbP2 = await wbPhoneWait((v) => !v.railOpen && v.open === wbPick);
+const wbP2 = await wbPhoneWait((v) => !v.railOpen && v.open === wbPick && v.acts); // ▥ comes with the thread, once it has loaded
 check(wbP1.railOpen && !wbP1.railInert && wbP1.scrim && !wbP2.railOpen && wbP2.railInert && wbP2.open === wbPick, `on a phone the Workbench's rail opens from its button, and picking a thread there shuts it and opens the thread (${JSON.stringify({ opened: wbP1.railOpen, picked: wbPick, open: wbP2.open, shut: !wbP2.railOpen })})`);
 await iphone.click('.wb-acts [aria-label="Sidebar"]');
 const wbP3 = await wbPhoneWait((v) => v.side);
@@ -2682,6 +2715,9 @@ if (talkInfo.withGuestId) {
   const mentionPost = await waitPost((p) => p.url === `/api/sessions/${KITE}/messages` && !!p.status);
   check(mentionPost?.status === 200 && JSON.parse(mentionPost.body).text === "ask @agent:codex about kite's diff" && !(await desktop.js<Post[]>(`window.__posts`)).some((p) => p.url.endsWith("/guests")), `a mid-sentence @Codex goes to kite as @agent:codex, and brings no one in (${mentionPost?.body})`);
 
+  // It lands in the conversation, over the box it moves down.
+  await until(`[...document.querySelectorAll('.cmt-bub')].some((el) => el.textContent.includes("about kite's diff"))`);
+
   // A thread is named by its agent's name and its bird, never its bird alone: in the nav, in chips that link to one.
   const bare = await desktop.js<string[]>(`[...document.querySelectorAll('.wip-nav .t, a.chip[href*="/threads/"]')].map((e) => e.textContent.trim()).filter((t) => /^[a-z]+( \\d+)?$/.test(t))`);
   const whole = await desktop.js<boolean>(`/Claude (kite|egret)/.test(document.body.innerText)`);
@@ -2735,6 +2771,8 @@ if (talkInfo.withGuestId) {
   check(threadY > 0 && backY === feedY, `Back from a thread scrolled to ${threadY}px puts the Feed where it was (${feedY}px, now ${backY}px)`);
   await iphone.js(`history.forward()`);
   await sleep(500);
+  // The thread is asked for again, and gets back to its place as it's drawn.
+  for (let i = 0; i < 40 && (await iphone.js<number>(`Math.round(scrollY)`)) !== threadY; i++) await sleep(100);
   const fwdY = await iphone.js<number>(`Math.round(scrollY)`);
   check(fwdY === threadY, `Forward puts the thread where it was (${threadY}px, now ${fwdY}px)`);
   await iphone.open("#/");
