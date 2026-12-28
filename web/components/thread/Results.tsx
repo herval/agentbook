@@ -2,12 +2,9 @@
 // pull requests, each with where it stands on GitHub, what agentbook said changed, what it attached (ab_attach), and
 // what its loops do next. On its page, its plan and its pull requests are under its title, and the rest a card in the
 // side column; on its card in the feed too.
-import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
-import { create } from "zustand";
 import { nudgedLine, stuckLine, threadName } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
-import { closeDrawer } from "../../lib/chrome.ts";
 import { ago, agoText, plural, webUrl } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { connectorsHref } from "../../lib/route.ts";
@@ -36,7 +33,7 @@ import { ChangeLine } from "./Changes.tsx";
 import { SubFrom } from "./SubFrom.tsx";
 import { useSubs } from "./Subs.tsx";
 import { setThreadUi, useThreadUi } from "./page-ui.ts";
-import { Sec, unfoldSec, useSecOpen } from "./Sec.tsx";
+import { Sec, useSecOpen } from "./Sec.tsx";
 import { PR_ASK } from "../worktrees/wips.ts";
 
 /* ---------- its plan ---------- */
@@ -466,57 +463,6 @@ function PrRowOf({ s, p, via, unlink }: { s: Thread; p: PostPr; via?: string; un
   );
 }
 
-// Link one by hand: the form under a post's pull requests, open on one thread at a time.
-const usePrLink = create<{ id: string | null }>(() => ({ id: null }));
-export function openPrLink(id: string | null) {
-  if (!id) (document.activeElement as HTMLElement | null)?.blur?.(); // the page leaves a section with a field you're in alone
-  else {
-    unfoldSec("prs");
-    closeDrawer(); // on a phone the button is in the side column's drawer, over the form
-  }
-  usePrLink.setState({ id });
-}
-export const usePrLinkOpen = (id: string) => usePrLink((x) => x.id === id);
-export function PrLinkForm({ s }: { s: Thread }) {
-  const open = usePrLinkOpen(s.id);
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (open) requestAnimationFrame(() => input.current?.focus());
-  }, [open]);
-  if (s.mine === false) return null;
-  if (!open)
-    return prsOf(s).length ? (
-      <p className="prl-more">
-        <button className="link-btn" type="button" onClick={() => openPrLink(s.id)}>
-          Link another pull request
-        </button>
-      </p>
-    ) : null;
-  return (
-    <form
-      className="prl-link"
-      data-pr-link-form={s.id}
-      onSubmit={async (e) => {
-        e.preventDefault();
-        const url = input.current?.value.trim();
-        if (!url) return;
-        const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/prs`, { url });
-        if (!r.ok) return;
-        openPrLink(null);
-        toast("Pull request linked.");
-      }}
-    >
-      <input ref={input} type="url" name="url" required placeholder="Paste a pull request URL" aria-label="Pull request URL" />
-      <button className="btn btn--sm btn--dark" type="submit">
-        Link
-      </button>
-      <button className="btn btn--sm" type="button" onClick={() => openPrLink(null)}>
-        Cancel
-      </button>
-    </form>
-  );
-}
-
 /* ---------- its results ---------- */
 
 // A line agentbook wrote when one of the post's pull requests changed: its number links to it.
@@ -635,15 +581,13 @@ export function Attachment({ a, s }: { a: AttachmentRec; s: Thread }) {
 }
 
 // Its pull requests and its subthreads', over its page's tabs as the thread a board's card opens has them (BoardThread.tsx):
-// a row each, whichever tab is open, then the form to link one. Folded, only its heading, with how many.
+// a row each, whichever tab is open (PrLink.tsx links one, from its side column). Folded, only its heading, with how many.
 export function PrsSection({ s }: { s: Thread }) {
-  const linking = usePrLinkOpen(s.id);
   const prs = useThreadPrs(s, true);
-  if (!prs.n && !linking) return null;
+  if (!prs.n) return null;
   return (
-    <Sec k="prs" label="Pull requests" count={<span className="muted">{prs.n || ""}</span>}>
+    <Sec k="prs" label="Pull requests" count={<span className="muted">{prs.n}</span>}>
       {prs.rows}
-      <PrLinkForm s={s} />
     </Sec>
   );
 }

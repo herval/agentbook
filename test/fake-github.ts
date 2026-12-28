@@ -285,8 +285,8 @@ const issueNode = (slug: string, i: GhIssue) => ({ __typename: "Issue", id: i.id
 // GitHub's ids don't change with how a repo's name is written.
 const pullId = (slug: string, p: Pull) => p.id || `PR_${slug.toLowerCase().replace(/\W/g, "_")}_${p.number}`;
 const pullNode = (slug: string, p: Pull) => ({ ...p, __typename: "PullRequest", id: pullId(slug, p), merged: p.state === "MERGED", repository: { nameWithOwner: slug }, files: { nodes: ((p as { fileList?: { nodes?: { path: string }[] } }).fileList?.nodes || []).map((f) => ({ path: f.path })) } });
-// What else a search says, past its repos: is:open or is:closed, label:, author:@me, mentions:@me (anything).
-const searchKeeps = (q: string, me: GhPerson, x: { state?: string; labels?: { nodes?: { name: string }[] } | string[]; author?: { login?: string } | null }) => {
+// What else a search says, past its repos: is:open or is:closed, label:, author:@me, words in:title, mentions:@me (anything).
+const searchKeeps = (q: string, me: GhPerson, x: { state?: string; title?: string; labels?: { nodes?: { name: string }[] } | string[]; author?: { login?: string } | null }) => {
   const s = ` ${q} `;
   const st = String(x.state || "OPEN");
   if (/\sis:open\s/.test(s) && st !== "OPEN") return false;
@@ -294,6 +294,7 @@ const searchKeeps = (q: string, me: GhPerson, x: { state?: string; labels?: { no
   const labels = (Array.isArray(x.labels) ? x.labels : x.labels?.nodes?.map((l) => l.name) || []).map((l) => String(l).toLowerCase());
   for (const m of s.matchAll(/\slabel:"?([^"\s]+)"?/g)) if (!labels.includes(m[1].toLowerCase())) return false;
   if (/\sauthor:@me\s/.test(s) && x.author?.login !== me.login) return false;
+  if (/\sin:title\s/.test(s) && !s.split(/\s+/).every((w) => !w || w.includes(":") || String(x.title || "").toLowerCase().includes(w))) return false;
   return true;
 };
 // The repos a search names (repo:owner/name, org:owner, -repo:owner/name), or every one it can see.

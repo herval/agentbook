@@ -3,7 +3,7 @@
 // (For you), and the Workbench's Changes tab, its changes and its assets one over the other; folded, the heading still
 // says how many are in it. `acts`, the heading's own buttons, only show open. Folding or unfolding one from its heading
 // is kept in this browser for every thread, so Steps folded on one is folded on the next. A link that opens one (to its
-// Changes, Link a pull request, all its steps) opens it on this page only (unfoldSec).
+// Changes, a pull request just linked, all its steps) opens it on this page only (unfoldSec).
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { Icon } from "../Icon.tsx";

@@ -2408,6 +2408,10 @@ svg.rs-price .low { fill: var(--green); }
 .related .ring { flex: none; }
 .related .ring .av { inset: 6px; }
 .side-acts .btn { width: 100%; }
+/* Link a pull request's menu (PrLink.tsx): one width as what's found changes, each title on two lines at most. */
+.side-acts > .pk { display: flex; }
+.fb-menu.pk-menu.pr-menu { width: min(316px, calc(100vw - 32px)); }
+.pr-menu .fb-nm-t { display: -webkit-box; overflow: hidden; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .side-acts .btn[disabled] { opacity: 0.45; cursor: default; }
 
 @media (max-width: 860px) {
@@ -5132,11 +5136,6 @@ a.pg-live:hover { text-decoration: none; box-shadow: inset 0 0 0 1px color-mix(i
 .prl--sm .prl-rows { font-size: 0.8125rem; }
 .prl--sm .prl-acts { margin-top: 8px; }
 .prl--sm .prl-acts .btn { padding: 4px 10px; font-size: 0.8125rem; }
-.prl-more { margin: 8px 0 0; font-size: 0.8125rem; }
-.prl-more .link-btn { color: var(--ink-3); font-weight: 500; }
-.prl-link { display: flex; gap: 6px; margin-top: 10px; }
-.prl-link input { flex: 1; min-width: 0; padding: 7px 12px; border: 0; border-radius: 10px; outline: none; background: var(--well); font: inherit; font-size: 0.84375rem; }
-.prl-link input:focus { box-shadow: inset 0 0 0 1.5px var(--ink); background: var(--card); }
 /* agentbook's own line when one changes, among the post's results */
 .updates .pr-line svg.i { color: var(--ink-2); }
 .updates .pr-line.fail svg.i { color: var(--red); }

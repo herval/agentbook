@@ -50,6 +50,10 @@ export interface MenuPickProps {
   // Rows from the server for what's typed (threads by what's in them), under the ones the find box finds here, less any
   // of those. Rejects with why there are none.
   onFind?: (typed: string) => Promise<MenuRow[]>;
+  // Whether onFind is asked before anything's typed too: for a menu with nothing of its own to show.
+  findUntyped?: boolean;
+  // What the find box says, where "Find a ‹what›" isn't all it takes.
+  placeholder?: string;
   // The span's extra class ("put-pk").
   cls?: string;
   // A row's × (one with `remove`) heard.
@@ -73,7 +77,7 @@ export interface MenuPickProps {
 // value is then its own plus ":" and what you typed. With `of` ("group"), only a row of that kind (its value
 // "group|…") with that very name hides it, where the menu has several kinds. A row with `later` shows only when what
 // you type finds it, and { hint } is a line that shows until you type ("12 more: type to find one").
-export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, keepFocus = false, cls = "", onFind, onRemove, onRename, back = false, says, panel }: MenuPickProps) {
+export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, keepFocus = false, cls = "", onFind, findUntyped, placeholder, onRemove, onRename, back = false, says, panel }: MenuPickProps) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const close = useCallback((refocus?: boolean) => {
@@ -135,7 +139,7 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
         close(byKey);
         if (keepFocus) restoreEditor();
       }, restoreEditor)}
-      {open && !panel && <PkMenu label={label} rows={rows} findAlways={find} what={what} menuClass={menuClass} unpick={unpick} keepFocus={keepFocus} back={back && keepFocus} onFind={onFind} onRemove={onRemove} onRename={onRename} onChoose={choose} onClose={() => { close(true); if (keepFocus) restoreEditor(); }} />}
+      {open && !panel && <PkMenu label={label} rows={rows} findAlways={find} what={what} menuClass={menuClass} unpick={unpick} keepFocus={keepFocus} back={back && keepFocus} onFind={onFind} findUntyped={findUntyped} placeholder={placeholder} onRemove={onRemove} onRename={onRename} onChoose={choose} onClose={() => { close(true); if (keepFocus) restoreEditor(); }} />}
     </span>
   );
 }
@@ -182,9 +186,9 @@ export function RenameRow({ r, onSave, onDone }: { r: MenuRow; onSave: (name: st
 
 const FIND_DELAY_MS = 180;
 // What onFind has for the find box's words. While the next ones are looked for (`asking`), the last ones' rows stay.
-function useFound(typed: string, onFind: MenuPickProps["onFind"]) {
-  const [got, setGot] = useState<{ typed: string; rows: MenuRow[]; error?: string }>({ typed: "", rows: [] });
-  const on = !!onFind && typed.length > 1;
+function useFound(typed: string, onFind: MenuPickProps["onFind"], untyped = false) {
+  const [got, setGot] = useState<{ typed: string | null; rows: MenuRow[]; error?: string }>({ typed: null, rows: [] });
+  const on = !!onFind && (typed.length > 1 || (untyped && !typed));
   useEffect(() => {
     if (!on) return;
     let stale = false;
@@ -271,7 +275,7 @@ export function PkRow({ r, value, hidden, typed = "", unpick = false, role = "me
 }
 
 // The menu itself: its find box when it's long (or always, with `find`), its rows, and "No … called that".
-export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", unpick = false, keepFocus = false, back = false, onFind, onRemove, onRename, onChoose, onClose }: { label: string; rows: MenuRow[]; findAlways?: boolean; what?: string; menuClass?: string; unpick?: boolean; keepFocus?: boolean; back?: boolean; onFind?: MenuPickProps["onFind"]; onRemove?: (value: string) => void; onRename?: MenuPickProps["onRename"]; onChoose: (r: MenuRow, byKey: boolean) => void; onClose: () => void }) {
+export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", unpick = false, keepFocus = false, back = false, onFind, findUntyped, placeholder, onRemove, onRename, onChoose, onClose }: { label: string; rows: MenuRow[]; findAlways?: boolean; what?: string; menuClass?: string; unpick?: boolean; keepFocus?: boolean; back?: boolean; onFind?: MenuPickProps["onFind"]; findUntyped?: boolean; placeholder?: string; onRemove?: (value: string) => void; onRename?: MenuPickProps["onRename"]; onChoose: (r: MenuRow, byKey: boolean) => void; onClose: () => void }) {
   what ||= label.toLowerCase();
   const [typed, setTyped] = useState("");
   const menu = useRef<HTMLDivElement>(null);
@@ -283,7 +287,7 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
     if (value === null) (menu.current?.querySelector(".fb-list")?.children[i] as HTMLElement | undefined)?.focus({ preventScroll: true });
   };
   const words = typed.trim().toLowerCase();
-  const far = useFound(typed.trim(), onFind);
+  const far = useFound(typed.trim(), onFind, findUntyped);
   const hasFind = findAlways || rows.filter((r) => "value" in r).length > 10;
   // A row that makes one stays, named after what's typed, unless a row (of its kind, with `of`) has that very name.
   const same = (of?: string) => rows.some((r) => "value" in r && !r.make && (r.find || r.text || "").toLowerCase() === words && (!of || String(r.value).startsWith(`${of}|`)));
@@ -327,6 +331,10 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
     else if (!keepFocus) (m.querySelector<HTMLElement>(".is-on") || rowsNow()[0])?.focus();
   }, []);
   useOverKeyboard(menu, !keepFocus);
+  // What came from the server makes it taller or shorter: placed again, so it stays by its word and on the screen.
+  useLayoutEffect(() => {
+    if (far.rows.length && !keepFocus && menu.current) replacePk(menu.current);
+  }, [far.rows.length ? far.rows : null, keepFocus]);
   return (
     <div
       ref={menu}
@@ -368,7 +376,7 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
       {hasFind && (
         <div className="fb-find">
           <Icon name="search" />
-          <input data-pk-q placeholder={`Find ${/^[aeiou]/.test(what) ? "an" : "a"} ${what}`} aria-label={`Find ${what}`} autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <input data-pk-q placeholder={placeholder || `Find ${/^[aeiou]/.test(what) ? "an" : "a"} ${what}`} aria-label={`Find ${what}`} autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
         </div>
       )}
       <div className="fb-list">

@@ -41,7 +41,7 @@
   /* Inputs in forms use their own background and focus ring. Bare inputs inside an editor
      or a search field rely on the surrounding control for their shape. */
   :is(.field, .set-form, .prof-edit, .modal-form, .task-edit, .rtf, .pipe-form, .pk-rename, .pipe-list-head, .pipe-group,
-      .ask-form, .wp-rename, .prl-link, .goto-q)
+      .ask-form, .wp-rename, .goto-q)
     :is(input:not([type=checkbox], [type=radio], [type=range], [type=color]), textarea, select),
   :is(.fb-find, .at-find, .cn-repos-search, .rtf-prompt, .wch-in, .vk-env, .art-edit) {
     border-radius: var(--ab-mini);

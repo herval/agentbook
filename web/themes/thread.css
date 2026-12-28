@@ -32,9 +32,6 @@
   [data-key=changes] > .sec-h { justify-content: space-between; margin: 0 !important; padding: 0; border: 0; }
   .sec-fold { min-height: 28px; gap: 7px; font-size: .89rem; font-weight: 670; }
   .sec-fold .muted { font: 470 .8125rem/1.5 var(--font); color: var(--ink-2); letter-spacing: normal; text-transform: none; }
-  .prl-more .link-btn { color: var(--ink-2); }
-  .prl-link { flex-wrap: wrap; }
-  .prl-link input { flex-basis: 10em; background: var(--card); }
 
   [data-sec=changes] { font-weight: 700; letter-spacing: -.01em; }
   .chg { font: 530 .79rem/1.35 var(--mono); gap: 7px; letter-spacing: normal; text-transform: none; }

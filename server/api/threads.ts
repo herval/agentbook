@@ -3,7 +3,7 @@ import type { ScopeChanges } from "../work.ts";
 import { browserAnswered, endBrowsing } from "./browser-yes.ts";
 import { browserNote } from "../../plugin/shared/browser.ts";
 import { privateBrowserThread } from "./browser.ts";
-import { prOfUrl, prUrl } from "../integrations/pulls.ts";
+import { NO_TOKEN as NO_GITHUB, findPulls, prOfUrl, prUrl } from "../integrations/pulls.ts";
 import { expandMentions, mentionNote } from "../../plugin/shared/mentions.ts";
 import { conversationOf } from "../../plugin/shared/store.ts";
 import { ADMIN } from "../../plugin/shared/admin.ts";
@@ -25,7 +25,7 @@ import { postOr404, seesPost } from "../core/follows.ts";
 import { canStart, isSpokePage, readOf, runsItself, signedOr428, steer } from "../core/commands.ts";
 import { connectors, mcp, news } from "../core/services.ts";
 import { aroundThread, threadDetail } from "./views.ts";
-import { prLooked, watchPrs } from "./prs.ts";
+import { ghFor, prLooked, repoOfThread, watchPrs } from "./prs.ts";
 import { workOf } from "./queries.ts";
 import { archiveOff, archiveThread, backFor, unarchiveThread } from "./archive.ts";
 import { mentionLinks, workspacesNamed } from "./workspaces.ts";
@@ -478,6 +478,28 @@ route("POST", "/api/sessions/:id/prs", async (req, res, { params }) => {
     setTimeout(watchPrs, 50);
   }
   ok(res, { url: known || url });
+});
+// Pull requests to link to it, for what's typed in Link a pull request (`q`), read from GitHub as whoever types: in its
+// folder's repo, else its latest pull request's, else theirs anywhere. A link pasted is that one, whether or not GitHub
+// can be read.
+route("GET", "/api/sessions/:id/prs/find", async (req, res, { params, query }) => {
+  const p = postOr404(req, res, params.id, "own");
+  if (!p) return;
+  const q = str(query.get("q"), 300).trim();
+  const gh = ghFor(req.user?.id);
+  const as = gh && { host: "agentbook-server", token: gh.token };
+  const pasted = prOfUrl(q);
+  if (pasted) {
+    const url = prUrl(pasted.repo, pasted.number);
+    const found = as ? await findPulls(pasted.repo, String(pasted.number), as).catch(() => []) : [];
+    return ok(res, { pulls: [found.find((x) => x.url.toLowerCase() === url.toLowerCase()) || { url }] });
+  }
+  if (!as) return fail(res, 403, NO_GITHUB);
+  try {
+    ok(res, { pulls: await findPulls(repoOfThread(p.D, p.s) || Object.values(p.s.prs || {}).filter((x) => x.repo && !x.off).at(-1)?.repo || null, q, as) });
+  } catch (e) {
+    fail(res, e.status || 502, e.message);
+  }
 });
 // The thread one was started from, picked on its page by its owner (`from`: a thread they see), or none (null): for
 // one nothing says it of (a Claude Desktop session says which started it only for its tasks). Kept on the server's
