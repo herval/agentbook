@@ -65,9 +65,9 @@ export async function buildBundle({ out = path.join(ROOT, "plugin", "agentbook.m
   const define: Record<string, string> = {
     AGENTBOOK_MERMAID: JSON.stringify(zlib.gzipSync(engine.outputFiles[0].contents, { level: 9 }).toString("base64")),
     AGENTBOOK_BUNDLE: "true",
-    // Its text gzipped (a third of the size: Mermaid alone is 5.5 MB of code), as the server sends it anyway; fonts and
-    // pictures, already compressed, as they are.
-    AGENTBOOK_WEB: JSON.stringify(Object.fromEntries([...web].map(([k, v]) => [k, /^(text\/|application\/(json|manifest))/.test(v.type) ? { type: v.type, gz: zlib.gzipSync(v.body, { level: 9 }).toString("base64") } : { type: v.type, b64: v.body.toString("base64") }]))),
+    // Its text and WebAssembly gzipped (a third of the size: Mermaid alone is 5.5 MB of code), as the server sends its text
+    // anyway; fonts and pictures, already compressed, as they are.
+    AGENTBOOK_WEB: JSON.stringify(Object.fromEntries([...web].map(([k, v]) => [k, /^(text\/|application\/(json|manifest|wasm))/.test(v.type) ? { type: v.type, gz: zlib.gzipSync(v.body, { level: 9 }).toString("base64") } : { type: v.type, b64: v.body.toString("base64") }]))),
   };
   const r = await esbuild.build({
     absWorkingDir: ROOT,
