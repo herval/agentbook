@@ -308,8 +308,8 @@ try {
   assert(await inPlace(), "the card is in the window's corner");
   for (const zoom of [".3", "8", ""]) {
     await login.js(`document.documentElement.style.zoom = "${zoom}"`);
-    await sleep(300);
-    assert(await inPlace(), "zoomed to " + (zoom || "1") + ", the page leaves the card where it was");
+    // Right with the next picture Chrome draws, which a busy computer takes a while over.
+    assert(await until(inPlace, 5000), "zoomed to " + (zoom || "1") + ", the page leaves the card where it was");
     assert.equal(await c.js("innerWidth"), 360, "and as big as it was");
   }
   assert(await c.ready());
