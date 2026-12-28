@@ -1,12 +1,12 @@
 // How an agent's turn went, as it says it with its ab_* tools: what the page shows on the
 // reply that ends the turn, over its text. ab_verdict (its line),
-// ab_checks, ab_suggest; and what it made or found for them: ab_draft (an email, a pull request, an invite, a
+// ab_checks; and what it made or found for them: ab_draft (an email, a pull request, an invite, a
 // message), ab_cards (places, products, prices against a limit), ab_slots (times to pick from), ab_path (the stages
 // it went through, dead ends too) and ab_highlight (what matters in its reply, or in what it read); and what the work
 // looks like: ab_compare (pictures with a job: before and after, options to pick, a desktop and
 // a phone; or numbers that moved), ab_diagram (boxes and arrows) and ab_chart (numbers plotted, lines or bars). And
 // what it would otherwise write as prose: on ab_verdict, the calls it made on its own
-// (calls) and what's still open (open); ab_move, steps only the person can do; ab_shape, how something works step by
+// (calls) and what's next (open); ab_move, steps only the person can do; ab_shape, how something works step by
 // step (flow), what happens in each case (cases), a whole in its parts (parts), words that changed (wording) and a
 // recording with the moments to check (clip). The machine checks what the agent sent here (shapeOf) before it goes in
 // its store (session.shape).
@@ -486,6 +486,7 @@ export function shapeOf(b: ShapeGiven): ShapeResult {
     }
     shape.checks = checks;
   }
+  // What the person might say next, from Claude Desktop's next-step box and older plugins: what's next, on the page.
   if (b.replies != null) {
     if (!Array.isArray(b.replies)) return fail("replies must be a list of what the person might say");
     const replies = [...new Set(b.replies.map((r) => text(r, LIMITS.reply)).filter(Boolean))].slice(0, LIMITS.replies);

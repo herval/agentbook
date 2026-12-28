@@ -179,7 +179,7 @@ export function instruction(r: Run): string {
   const choices = s.to[0].when && !s.gates.length;
   return [
     `Only perform the current step. Do not edit files, publish, request permissions or change mode. Report the outcome with ab_pipeline_step, once per step, before your final response. Do not infer approval from any other text.`,
-    workerOf(r).harness === "claude-code" && "Stay in Plan mode to the end: there is no plan to write or get approved, and Plan mode turns away agentbook's other tools (ab_verdict, ab_suggest), so leave those out.",
+    workerOf(r).harness === "claude-code" && "Stay in Plan mode to the end: there is no plan to write or get approved, and Plan mode turns away agentbook's other tools (ab_verdict), so leave those out.",
     JSON.stringify({ run: r.id, version: r.version, stage: s.id }),
     s.inputs && `Inputs: ${s.inputs}`,
     s.prompt,

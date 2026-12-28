@@ -124,7 +124,7 @@ assert.deepEqual([by("permission"), by("approve"), by("choice"), by("choice", tr
 
 // What a reply has besides its words.
 assert.equal(hasParts({}), false);
-assert.equal(hasParts({ shape: { verdict: { kind: "done", line: "Fixed" }, replies: ["Merge it"], checks: [{ status: "passed", label: "tests" }] } }), false, "its line is over its words, what it suggests is over the box, and what passed isn't said");
+assert.equal(hasParts({ shape: { verdict: { kind: "done", line: "Fixed" }, checks: [{ status: "passed", label: "tests" }] } }), false, "its line is over its words, and what passed isn't said");
 assert.equal(hasParts({ shape: { verdict: { kind: "found", line: "x", open: [{ text: "Merge", whose: "you" }] } } }), true);
 assert.equal(hasParts({ shape: { checks: [{ status: "failed", label: "lint" }] } }), true);
 assert.equal(hasParts({ shape: { compare: { kind: "numbers", numbers: [] } } as never }), true);

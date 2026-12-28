@@ -232,7 +232,7 @@ try {
   check(init.result?.capabilities?.experimental?.["claude/channel"] && init.result?.capabilities?.experimental?.["claude/channel/permission"], "MCP declares the channel and permission relay");
   live.notify("notifications/initialized", {});
   const names = (await live.request("tools/list", {})).result.tools.map((t) => t.name);
-  check(names.length === 64 && names.includes("ab_form") && names.includes("ab_mcp") && names.includes("ab_threads") && names.includes("ab_answer") && names.includes("ab_browser") && names.includes("ab_pipeline_step") && names.includes("ab_pipeline_edit") && names.includes("ab_poll") && names.includes("ab_vote") && names.includes("ab_sheet") && names.includes("ab_artifact_data") && names.includes("ab_move") && names.includes("ab_shape") && names.includes("ab_when") && names.includes("ab_artifact_write") && names.includes("ab_artifact_guide") && names.includes("ab_artifact_check") && names.includes("ab_api") && names.includes("ab_vault") && names.includes("ab_feed_post") && names.includes("ab_feed_read") && names.includes("ab_keep_off") && names.includes("ab_group_add") && names.includes("ab_thread_archive") && names.includes("ab_profile") && names.includes("ab_artifact") && names.includes("ab_ping") && names.every((n) => n.startsWith("ab_")) && names.includes("ab_search") && names.includes("ab_dashboard_write") && names.includes("ab_source") && names.includes("ab_group_read") && names.includes("ab_group_write") && names.includes("ab_note_suggest") && names.includes("ab_thread_read") && !names.includes("ab_wip_read") && ["ab_verdict", "ab_checks", "ab_suggest", "ab_draft", "ab_cards", "ab_slots", "ab_path", "ab_highlight", "ab_compare", "ab_diagram", "ab_chart"].every((n) => names.includes(n)), `tools/list returns the 64 ab_* tools (ab_form, ab_browser, ab_api, ab_mcp, ab_feed_post, ab_feed_read and ab_vault among them), the dashboard, group, note, thread, ping, when and turn ones, ab_thread_archive and ab_keep_off too, and no WIP one (got ${names.join(", ")})`);
+  check(names.length === 63 && !names.includes("ab_suggest") && names.includes("ab_form") && names.includes("ab_mcp") && names.includes("ab_threads") && names.includes("ab_answer") && names.includes("ab_browser") && names.includes("ab_pipeline_step") && names.includes("ab_pipeline_edit") && names.includes("ab_poll") && names.includes("ab_vote") && names.includes("ab_sheet") && names.includes("ab_artifact_data") && names.includes("ab_move") && names.includes("ab_shape") && names.includes("ab_when") && names.includes("ab_artifact_write") && names.includes("ab_artifact_guide") && names.includes("ab_artifact_check") && names.includes("ab_api") && names.includes("ab_vault") && names.includes("ab_feed_post") && names.includes("ab_feed_read") && names.includes("ab_keep_off") && names.includes("ab_group_add") && names.includes("ab_thread_archive") && names.includes("ab_profile") && names.includes("ab_artifact") && names.includes("ab_ping") && names.every((n) => n.startsWith("ab_")) && names.includes("ab_search") && names.includes("ab_dashboard_write") && names.includes("ab_source") && names.includes("ab_group_read") && names.includes("ab_group_write") && names.includes("ab_note_suggest") && names.includes("ab_thread_read") && !names.includes("ab_wip_read") && ["ab_verdict", "ab_checks", "ab_draft", "ab_cards", "ab_slots", "ab_path", "ab_highlight", "ab_compare", "ab_diagram", "ab_chart"].every((n) => names.includes(n)), `tools/list returns the 63 ab_* tools (ab_form, ab_browser, ab_api, ab_mcp, ab_feed_post, ab_feed_read and ab_vault among them), the dashboard, group, note, thread, ping, when and turn ones, ab_thread_archive and ab_keep_off too, and no WIP one (got ${names.join(", ")})`);
 
   const profileUpdate = await live.call("ab_profile", { bio: "I help build agentbook.", emoji: "🦉" });
   check(!profileUpdate.isError && (await get("/api/agents/claude")).agent.bio === "I help build agentbook.", "Claude Code updates its own profile through the stdio MCP bridge");
@@ -470,9 +470,8 @@ try {
   const unknown = await live.call("ab_verdict", { verdict: "great", line: "It went well" });
   const noLine = await live.call("ab_checks", { checks: [{ status: "not_checked", label: " " }] });
   await live.call("ab_verdict", { verdict: "partly", line: "Half of it" });
-  await live.call("ab_verdict", { verdict: "done", line: "Embeds work,   in a sandboxed frame" });
+  await live.call("ab_verdict", { verdict: "done", line: "Embeds work,   in a sandboxed frame", open: [{ text: "Open the PR", whose: "me" }] });
   await live.call("ab_checks", { checks: [{ status: "failed", label: "Lint", detail: "2 errors, both on main too" }, { status: "not_checked", label: "Safari" }] });
-  await live.call("ab_suggest", { replies: ["Open the PR", "Open the PR", " ", "Not now"] });
   await live.call("ab_draft", { kind: "email", to: ["support@ledgerly.io"], subject: "Raise our limit", body: "Hi,\n\nCould you raise it?" });
   await live.call("ab_draft", { kind: "pull_request", title: "Embed widgets", body: "Web pages and HTML, sandboxed.", branch: "embeds", base: "main" });
   const noSubject = await live.call("ab_draft", { kind: "email", to: ["a@b.c"], body: "x" });
@@ -488,7 +487,7 @@ try {
   check(msgs.some((m) => m.from === "agent" && m.via === "terminal" && m.text === "Done for now."), "Claude's replies in the terminal show in the conversation");
   const shaped = msgs.find((m) => m.text === "Done for now.")?.shape;
   check(unknown.isError && /verdict must be one of done, found, needs_you/.test(unknown.content[0].text) && noLine.isError && /needs a label/.test(noLine.content[0].text), "a verdict agentbook doesn't know, or a check without a label, is turned away saying why");
-  check(shaped?.verdict?.kind === "done" && shaped.verdict.line === "Embeds work, in a sandboxed frame" && shaped.checks.length === 2 && shaped.checks[0].detail === "2 errors, both on main too" && shaped.checks[1].status === "not_checked" && shaped.replies.join("|") === "Open the PR|Not now", "ab_verdict, ab_checks and ab_suggest go on the reply that ends the turn: the last verdict, a reply suggested twice once");
+  check(shaped?.verdict?.kind === "done" && shaped.verdict.line === "Embeds work, in a sandboxed frame" && shaped.checks.length === 2 && shaped.checks[0].detail === "2 errors, both on main too" && shaped.checks[1].status === "not_checked" && shaped.verdict.open?.[0]?.text === "Open the PR" && !shaped.replies, "ab_verdict and ab_checks go on the reply that ends the turn: the last verdict, and what's next");
   check(msgs.filter((m) => m.shape).length === 1, "and on no other message");
   check(shaped?.drafts?.length === 2 && shaped.drafts[0].subject === "Raise our limit" && shaped.drafts[0].body === "Hi,\n\nCould you raise it?" && shaped.drafts[1].kind === "pull_request" && noSubject.isError && /subject/.test(noSubject.content[0].text), "ab_draft's drafts join each other on that reply, an email's lines kept; one without a subject is turned away");
   check(shaped?.path?.stages?.[1]?.dead === "too slow with 30 widgets", "and ab_path's stages, a dead end with why");
@@ -715,10 +714,11 @@ try {
     write(TS, result("sh1"));
     check(!posted.isError && (await share())?.title === "Tunnel drops under the VPN", "a call through a server Desktop shares between its sessions writes to the thread of the session that made it");
     check(!(await state()).sessions.some((x) => x.label === "appserver"), "and makes no thread for the shared server's process");
-    write(TS, tool("sh2", "mcp__agentbook__ab_suggest", { replies: ["Write the fix", "Show the evidence"] }));
-    await app.call("ab_suggest", { replies: ["Write the fix", "Show the evidence"] });
+    const found = { verdict: "found", line: "The split tunnel leaves the relays out", open: [{ text: "Write the fix", whose: "me" }] };
+    write(TS, tool("sh2", "mcp__agentbook__ab_verdict", found));
+    await app.call("ab_verdict", found);
     write(TS, result("sh2"));
-    check(JSON.stringify((await share())?.shape?.replies) === JSON.stringify(["Write the fix", "Show the evidence"]), "its suggested replies are kept for its own reply");
+    check((await share())?.shape?.verdict?.open?.[0]?.text === "Write the fix", "what it says is next is kept for its own reply");
     // A call no session's transcript has (a chat in the app) is the server's process's own, as before.
     await app.call("ab_update", { text: "From a chat in the app" });
     const own = (await state()).sessions.find((x) => x.label === "appserver");
@@ -732,18 +732,18 @@ try {
     write(TS, tool("sh3", "mcp__ccd_turn__wrap_up", { recap: "Cause found, nothing changed.", ask: "Write the fix that excludes the relay addresses?", actions: [{ label: "Yes, write fix" }, { action: "fix_ci" }, { label: "Open PR", action: "create_pr" }] }), result("sh3"));
     runHook("Stop", { session_id: "sess-share", cwd: project, transcript_path: TS, last_assistant_message: "The split tunnel leaves the relays out." }, envS);
     const boxed = await lastSaid();
-    check(JSON.stringify(boxed?.shape?.replies) === JSON.stringify(["Yes, write fix", "Open PR"]) && boxed.text === "The split tunnel leaves the relays out.\n\nWrite the fix that excludes the relay addresses?", "a Desktop session's next-step box shows on its reply: its question ends it, its buttons are the replies");
-    // One that suggested replies itself keeps its own, and its closing words as they are.
+    check(JSON.stringify(boxed?.shape?.replies) === JSON.stringify(["Yes, write fix", "Open PR"]) && boxed.text === "The split tunnel leaves the relays out.\n\nWrite the fix that excludes the relay addresses?", "a Desktop session's next-step box shows on its reply: its question ends it, its buttons are what's next");
+    // One that said what's next itself keeps its own, and its closing words as they are.
     runHook("UserPromptSubmit", { session_id: "sess-share", prompt: "go on", cwd: project, transcript_path: TS }, envS);
     write(TS, { type: "user", message: { content: "go on" } });
     const own2 = startMcp(envS);
     await own2.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } });
-    await own2.call("ab_suggest", { replies: ["Ship it"] });
+    await own2.call("ab_verdict", { verdict: "done", line: "The fix is written", open: [{ text: "Ship it", whose: "me" }] });
     own2.child.kill();
     write(TS, tool("sh4", "mcp__ccd_turn__wrap_up", { recap: "Done.", ask: "Open the PR?", actions: [{ label: "Open PR" }] }), result("sh4"));
     runHook("Stop", { session_id: "sess-share", cwd: project, transcript_path: TS, last_assistant_message: "The fix is written." }, envS);
     const kept = await lastSaid();
-    check(JSON.stringify(kept?.shape?.replies) === JSON.stringify(["Ship it"]) && kept.text === "The fix is written.", "one that suggested replies itself keeps them, and its words");
+    check(!kept?.shape?.replies && kept?.shape?.verdict?.open?.[0]?.text === "Ship it" && kept.text === "The fix is written.", "one that said what's next itself keeps that, and its words");
     runHook("SessionEnd", { session_id: "sess-share", reason: "prompt_input_exit" }, envS);
   }
 

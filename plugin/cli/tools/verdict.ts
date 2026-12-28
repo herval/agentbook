@@ -13,7 +13,7 @@ export default shape({
   inputSchema: {
     type: "object",
     properties: {
-      verdict: { type: "string", enum: VERDICTS, description: "done: this turn's work is done (also set stage: 'done' only if the whole thread's planned work is fully finished). found: you found what was asked (a cause, an answer). needs_you: you need their decision or OK to go on, and they can answer here: a question you left open (ab_ask), or what you send with ab_suggest, ab_move, ab_cards or the like. It shows only once one is there. Not when another thread is the one asking them. partly: some of it is done. blocked: you can't go on. nothing: you looked and there's nothing (no bug, no change needed)." },
+      verdict: { type: "string", enum: VERDICTS, description: "done: this turn's work is done (also set stage: 'done' only if the whole thread's planned work is fully finished). found: you found what was asked (a cause, an answer). needs_you: you need their decision or OK to go on, and they can answer here: a question you left open (ab_ask), a line of yours in open to tick, or what you send with ab_move, ab_cards or the like. It shows only once one is there. Not when another thread is the one asking them. partly: some of it is done. blocked: you can't go on. nothing: you looked and there's nothing (no bug, no change needed)." },
       line: { type: "string", description: `The one line they'd read if they read nothing else, under ${LIMITS.bell} characters (their bell says it too, and keeps only the first sentence of a longer one): "Checkout p95 is 310 ms, down from 820", not "I made some changes".` },
       stage: { type: "string", enum: STAGES, description: "Thread stage after this turn. 'done': the planned work is fully finished (including merged/shipped if applicable) with no pending tasks, open to-dos, or recommendations left. 'idle' (default): work remains, changes aren't merged yet, or you have pending tasks or recommendations." },
       calls: {
@@ -25,7 +25,7 @@ export default shape({
       open: {
         type: "array",
         maxItems: LIMITS.open,
-        description: "What's next once this turn ends, and whose: you (theirs, outside agentbook) or me (yours once they say: a line they tick). ab_suggest's replies show under these, as more to tick: say each thing in one of the two.",
+        description: "What's next once this turn ends, and whose: me (yours once they say: a line they tick, as many as they want, sent to you in one message) or you (theirs, outside agentbook). The 2 to 4 moves they'd likely ask for next, most likely first; none when nothing's left. Not a question you must have answered before going on: that's ab_ask.",
         items: {
           type: "object",
           properties: {
@@ -41,5 +41,5 @@ export default shape({
   },
   part: (args) => ({ verdict: args.verdict ?? "", line: args.line, ...(args.stage != null ? { stage: args.stage } : {}), ...(args.calls != null ? { calls: args.calls } : {}), ...(args.open != null ? { open: args.open } : {}) }),
   said: "It shows on the reply that ends your turn.",
-  brief: "ab_verdict (the one line of the reply that ends your turn, with stage 'done' only when all planned work is fully finished including merged and no pending tasks or recommendations remain, else 'idle'; needs_you only with something to answer: ab_ask, ab_suggest or ab_move) and ab_suggest (what they'd say next, but what its calls and open offer), right before that reply. Its calls and open, ab_move, ab_checks, ab_draft, ab_cards, ab_slots, ab_path, ab_highlight, ab_compare, ab_shape, ab_diagram, ab_chart only when text can't do the job. Your context says how to write the reply (Visual mode).",
+  brief: "ab_verdict (the one line of the reply that ends your turn, with stage 'done' only when all planned work is fully finished including merged and no pending tasks or recommendations remain, else 'idle'; needs_you only with something to answer: ab_ask, open or ab_move; open: what they'd likely ask for next, lines they tick), right before that reply. Its calls, ab_move, ab_checks, ab_draft, ab_cards, ab_slots, ab_path, ab_highlight, ab_compare, ab_shape, ab_diagram, ab_chart only when text can't do the job. Your context says how to write the reply (Visual mode).",
 });

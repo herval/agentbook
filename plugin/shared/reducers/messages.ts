@@ -52,7 +52,7 @@ export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): vo
       // `queue`: one of yours that waits for its post's turn to end, under the live line, until message.release.
       const queue = !!op.queue && op.from === "human";
       // `command`: a slash command you ran (its name), or, on the agent's message, the one whose output it is.
-      // `shape`: how its turn went, as its agent said with ab_verdict, ab_checks and ab_suggest, on the reply that
+      // `shape`: how its turn went, as its agent said with ab_verdict, ab_checks and the rest, on the reply that
       // ends the turn: its first message after them (its closing words, or what it said with ab_reply).
       const shape = op.from === "agent" && post.shape && !op.command && !op.file_id ? oneOfEach(post.shape) : null;
       if (shape) delete post.shape;

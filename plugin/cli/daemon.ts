@@ -2373,15 +2373,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const from = b.from === "human" ? "human" : "agent";
     const via = b.via === "terminal" ? "terminal" : "dash";
     // Its closing words stay out when it already answered on agentbook, unless they're what its turn's shape
-    // (ab_verdict, ab_checks, ab_suggest) goes on.
-    // The next-step box a Claude Desktop session ended its turn on (transcripts.wrapUp), when it suggested no
-    // replies itself (ab_suggest): its buttons are the replies under these closing words, and its question, which
-    // Desktop has it leave out of them, ends them.
+    // (ab_verdict, ab_checks) goes on.
+    // The next-step box a Claude Desktop session ended its turn on (transcripts.wrapUp), when it said nothing itself of
+    // what's next for it (ab_verdict's open): its buttons are what's next under these closing words, and its question,
+    // which Desktop has it leave out of them, ends them.
     let text = str(b.text, 12000);
     const s = state.sessions[post];
-    const box = from === "agent" && via === "terminal" && s && !s.shape?.replies ? rtOf(s)?.wrapUp?.(s) || null : null;
+    const box = from === "agent" && via === "terminal" && s && !s.shape?.verdict?.open?.some((o) => o.whose === "me") ? rtOf(s)?.wrapUp?.(s) || null : null;
     if (box) {
-      // One too long for a button is left out: nobody is there to send it again shorter.
+      // One too long for a line is left out: nobody is there to send it again shorter.
       const replies = box.replies.filter((x) => x.trim().length <= SHAPE_LIMITS.reply);
       const r = replies.length ? shapeOf({ replies }) : null;
       if (r?.shape) commit({ t: "session.shape", post, shape: r.shape });
@@ -2420,10 +2420,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
   }
 
-  // How its turn went, for the reply that ends it: its verdict and gist (ab_verdict), what it
-  // checked (ab_checks), what the person would likely say next (ab_suggest), what it drafted (ab_draft), cards
-  // (ab_cards), times (ab_slots), its path (ab_path), what matters (ab_highlight). Each part it sends replaces the
-  // turn's, but a draft joins the turn's others.
+  // How its turn went, for the reply that ends it: its verdict and what's next (ab_verdict), what it checked (ab_checks),
+  // what it drafted (ab_draft), cards (ab_cards), times (ab_slots), its path (ab_path), what matters (ab_highlight). Each
+  // part it sends replaces the turn's, but a draft joins the turn's others.
   route("POST", "/api/procs/:proc/shape", async (req, res, { params }) => {
     const b = await readBody(req);
     const post = postOf(res, params.proc);

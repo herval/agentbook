@@ -520,7 +520,7 @@ const quail = await session({
   entries: [
     T.title("Add an embed widget to dashy"),
     { type: "attachment", attachment: { type: "skill_listing", content: "- dashy: How to keep the person's dashy dashboard up to date.\n- frontend-design:frontend-design: Guidance for distinctive, intentional visual design when building new UI.\n- docs: Living docs you create and edit together.\n- open-pull-request: Open a pull request with a clear description and checks.\n- spec-writer: Write a short spec before a large change." } },
-    toolsDelta([...mcpTools("plugin_agentbook_agentbook", ["ab_post", "ab_update", "ab_ask", "ab_verdict", "ab_suggest"]), ...mcpTools("claude-in-chrome", ["tabs_context_mcp", "navigate", "computer", "read_page", "find"]), ...mcpTools("claude_ai_Figma", ["authenticate", "complete_authentication"])], ["claude.ai Linear", "claude.ai Notion", "acme-metrics"]),
+    toolsDelta([...mcpTools("plugin_agentbook_agentbook", ["ab_post", "ab_update", "ab_ask", "ab_verdict"]), ...mcpTools("claude-in-chrome", ["tabs_context_mcp", "navigate", "computer", "read_page", "find"]), ...mcpTools("claude_ai_Figma", ["authenticate", "complete_authentication"])], ["claude.ai Linear", "claude.ai Notion", "acme-metrics"]),
     { type: "attachment", attachment: { type: "mcp_instructions_delta", addedNames: ["plugin:agentbook:agentbook", "claude-in-chrome", "claude.ai Linear"], removedNames: [] } },
     toolsDelta([...mcpTools("claude_ai_Linear", ["list_issues", "get_issue", "save_issue", "save_comment", "list_comments", "list_projects"]), ...mcpTools("claude_ai_Notion", ["notion-search", "notion-fetch", "notion-create-pages", "notion-update-page"])], [], [{ name: "acme-metrics", errorCode: "CONNECT_TIMEOUT", error: "MCP server acme-metrics connection timed out after 30000ms" }]),
     T.prompt("make a widget w/ an embedded iframe / html", 1100),
@@ -687,7 +687,7 @@ const swift = await session({
 await post(`${swift}/post`, { title: "The smoke test waits for the server", text: "It failed now and then when the server took over a second to start." });
 await post(`${swift}/gone`, { reason: "Ended" });
 // sandpiper: how its turns went, on their replies: each reply's verdict and what it didn't check, as it said them
-// with ab_verdict and ab_checks, the details it put under a `---` folded, and the latest's suggested replies.
+// with ab_verdict and ab_checks, the details it put under a `---` folded, and what the latest says is next.
 const sandpiper = await session({
   proc: "demo-sandpiper", label: "sandpiper", repo: "platform", branch: "fix-cart-tax-batch",
   // Its second turn edits the totals code, so that turn ends with a Changes line: a chip on its reply (A).

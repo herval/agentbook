@@ -73,7 +73,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-page-chrome-"))
 // it, more often on a busy machine. A hidden tab's clicks wait 5 s or never land, and WebAuthn refuses it ("the page
 // does not have focus"): the passkey check failed 2 runs in 4 with four of this test running at once, and none in 12
 // with --disable-backgrounding-occluded-windows.
-const chrome: ChildProcess = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+const chrome: ChildProcess = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
 function stopAll(): void {
   for (const p of [chrome, demo]) {
     try {
@@ -1354,7 +1354,7 @@ check(launched === 200 && sessionFile, "Antigravity started the quota-limited se
 if (sessionFile) {
   const id = sessionFile.slice("session-".length, -".json".length);
   await iphone.load(`${BASE}/#/threads/${id}`);
-  const offered = await iphone.js<boolean>(`${box}?.querySelector('b')?.textContent === 'Usage limit' && ${box}?.textContent.includes('Resets in 2h23m20s') && !document.querySelector('#convo .quick-row')`);
+  const offered = await iphone.js<boolean>(`${box}?.querySelector('b')?.textContent === 'Usage limit' && ${box}?.textContent.includes('Resets in 2h23m20s') && !document.querySelector('#convo .sh-next')`);
   check(offered && (await iphone.js<string>(`document.querySelector('${retry}')?.outerHTML`)) === claudeButton && await iphone.click(retry), "Antigravity shows the reset time and Claude's Retry control inside the error box");
   let resumed = false;
   for (let i = 0; offered && i < 40 && !resumed; i++) {
@@ -2171,17 +2171,23 @@ const HERON = "heron-0000-4000-8000-demo-heron";
 const chatGuest = `fetch('/api/sessions/${DUNLIN}/guests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(%) }).then((r) => r.status)`;
 const chatBrought = await desktop.js<number>(chatGuest.replace("%", JSON.stringify({ thread: "th-live", text: "Is the notice period in there too?" })));
 const talk1 = await chatTalk(DUNLIN);
-check(talk1.you[0]?.startsWith("before i renew ledgerly") && talk1.said.length > 0 && talk1.side && !talk1.folds && talk1.parts.join() === "excerpts", `the open thread has yours on the right and its agent's on the left, with no card or fold, and what else a reply has is a message under it (${JSON.stringify(talk1)})`);
+check(talk1.you[0]?.startsWith("before i renew ledgerly") && talk1.said.length > 0 && talk1.side && !talk1.folds && talk1.parts.join() === "excerpts,next", `the open thread has yours on the right and its agent's on the left, with no card or fold, and what else a reply has is a message under it (${JSON.stringify(talk1)})`);
 check(chatBrought === 200 && talk1.under.includes("th-live") && ![...talk1.you, ...talk1.said].join(" ").includes("notice period"), `an agent you brought in has a line there, its words in its own thread (${JSON.stringify(talk1)})`);
 await desktop.js(chatGuest.replace("%", JSON.stringify({ remove: "th-live" })));
 const talk2 = await chatTalk(SANDPIPER);
 check(!talk2.folds && talk2.said.some((x) => x.includes("What else has the loop")), `a reply is whole there, in two bubbles where its agent would fold it (${JSON.stringify({ ...talk2, said: talk2.said.length })})`);
-check(talk2.row && !talk2.asks && talk2.picks.length > 1, `the replies it suggests are in a row over the box (${talk2.picks.join(" | ")})`);
-await desktop.click(".cm-thread .quick:last-child");
+const nextKeys = () => desktop.js<string[]>(`[...document.querySelectorAll('.cm-keys label')].map((l) => l.textContent.trim())`);
+const keys2 = await nextKeys();
+check(!talk2.picks.length && !talk2.asks && talk2.parts.at(-1) === "next" && keys2.length > 1, `what's next is lines to tick under the reply, with nothing over the box yet (${keys2.join(" | ")})`);
+await desktop.click(".cm-keys label:last-child input");
+await sleep(200);
+const talkPicked = await chatTalk(SANDPIPER);
+check(talkPicked.row && talkPicked.picks.join() === "Send 1 choice" && talkPicked.you.length === talk2.you.length, `a tick only picks a line, and Send is over the box (${talkPicked.picks.join(" | ")})`);
+await desktop.click("[data-chat-send]");
 let talk3 = await chatTalk(SANDPIPER);
 for (let i = 0; i < 30 && talk3.picks.length; i++) talk3 = await chatTalk(SANDPIPER);
-check(!talk3.picks.length && talk3.you.at(-1) === talk2.picks.at(-1), `a click sends one as your message, and the row goes (${JSON.stringify({ picks: talk3.picks, you: talk3.you })})`);
-// What a reply decided and what's next are under it. What you pick of that, and of the replies it suggests, waits for Send
+check(!talk3.picks.length && talk3.you.at(-1) === keys2.at(-1), `Send says that line as your message, and the row goes (${JSON.stringify({ picks: talk3.picks, you: talk3.you })})`);
+// What a reply decided and what's next are under it. What you pick of that waits for Send
 // over the box, which sends all of it as one message; after that there's nothing left to pick.
 const BARBET = "barbet-0000-4000-8000-demo-barbet";
 const chatNext = () => desktop.js<{ ways: string[]; keys: number; on: number; send: string; row: string[]; words: string }>(`(() => {
@@ -2198,22 +2204,22 @@ const chatNext = () => desktop.js<{ ways: string[]; keys: number; on: number; se
 })()`);
 const pickA = await chatTalk(BARBET);
 const pick0 = await chatNext();
-check(pickA.parts.at(-1) === "next" && pick0.ways.includes("Ask me instead") && pick0.keys === 1 && !pick0.on && !pick0.send && pick0.words.includes("Decided"), `a reply says what its agent decided, with the other ways beside each, and what's next (${JSON.stringify(pick0)})`);
+check(pickA.parts.at(-1) === "next" && pick0.ways.includes("Ask me instead") && pick0.keys === 3 && !pick0.on && !pick0.send && pick0.words.includes("Decided"), `a reply says what its agent decided, with the other ways beside each, and what's next (${JSON.stringify(pick0)})`);
 const pickTop = () => desktop.js<number>(`document.querySelector('.cm-convo').scrollTop`);
 const pickWas = await pickTop();
 await desktop.click('[data-chat-part="next"] .cm-way');
-await desktop.click(".cm-keys input");
-await desktop.click(".cm-thread > .quick-row .quick:first-child");
+await desktop.click(".cm-keys label:first-child input");
+await desktop.click(".cm-keys label:last-child input");
 await sleep(200);
 const pick1 = await chatNext();
 const pickB = await chatTalk(BARBET);
-check(pick1.on === 2 && pick1.send === "Send 3 choices" && pickB.you.length === pickA.you.length && Math.abs((await pickTop()) - pickWas) < 2, `a press on another way, a next step or a reply only picks it, and nothing moves (${JSON.stringify({ on: pick1.on, row: pick1.row, you: pickB.you.length })})`);
+check(pick1.on === 3 && pick1.send === "Send 3 choices" && pickB.you.length === pickA.you.length && Math.abs((await pickTop()) - pickWas) < 2, `a press on another way or a next step only picks it, and nothing moves (${JSON.stringify({ on: pick1.on, row: pick1.row, you: pickB.you.length })})`);
 await desktop.click("[data-chat-send]");
 let pickC = await chatTalk(BARBET);
 for (let i = 0; i < 30 && pickC.you.length === pickA.you.length; i++) pickC = await chatTalk(BARBET);
 const pick2 = await chatNext();
 const pickSaid = pickC.you.at(-1) || "";
-check(pickC.you.length === pickA.you.length + 1 && /ask me which one/.test(pickSaid) && /Fix the threads doc/.test(pickSaid) && pickSaid.includes(pick0.row[0]), `Send sends all of them as one message (${JSON.stringify(pickSaid)})`);
+check(pickC.you.length === pickA.you.length + 1 && /ask me which one/.test(pickSaid) && /Fix the threads doc/.test(pickSaid) && pickSaid.includes("Not now"), `Send sends all of them as one message (${JSON.stringify(pickSaid)})`);
 check(!pick2.ways.length && !pick2.keys && !pick2.send && pick2.words.includes("Decided"), `and what it decided stays, with nothing to pick (${JSON.stringify(pick2)})`);
 // A day that's past has its time too: the demo's Telegram chat starts four days ago, whatever the hour is now.
 await desktop.js(`location.hash = '#/?open=' + encodeURIComponent('agent:main:telegram:direct:oscar')`);

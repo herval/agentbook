@@ -55,7 +55,7 @@ for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "
 
 const server = spawnAgentbook({ env, stdio: "ignore" });
 const chromeProfile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-ca-chrome-")));
-const chrome = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+const chrome = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
 let ws: WebSocket | null = null;
 
 async function connectChrome() {
@@ -189,8 +189,8 @@ try {
   check((await buttons(tab, "snipe")) === "Skip|Unit|Browser|Load|Send your choices|Show less" && /1 more after this/.test(await said(tab, "snipe")), `so is a list to pick several from, which says how many more it asks (${await said(tab, "snipe")})`);
   check((await said(tab, "quail"))?.startsWith(`Claude swift wants to use ${TOOL}`), `a subthread's is on its parent's row, by its name (${await said(tab, "quail")})`);
   check((await buttons(tab, "heron")) === "Merge now|Merge after the next release|Not yet|Skip", "a choice, as its buttons, and Skip");
-  check((await said(tab, "dunlin"))?.startsWith("3 clauses matter") && (await buttons(tab, "dunlin")) === "Renew it|Not now|Read it|Dismiss", `one that asks in its reply: its line, the replies it suggests, the reply to read, and Dismiss (${await buttons(tab, "dunlin")})`);
-  check((await buttons(tab, "tern")) === "Read it|Reply|Dismiss", "with none to suggest, its reply to read, Reply, and Dismiss");
+  check((await said(tab, "dunlin"))?.startsWith("3 clauses matter") && (await buttons(tab, "dunlin")) === "Pick from 2|Reply|Dismiss", `one that asks in its reply: its line, the reply to pick in, Reply, and Dismiss (${await buttons(tab, "dunlin")})`);
+  check((await buttons(tab, "tern")) === "Read reply|Reply|Dismiss", "with nothing to pick, its reply to read, Reply, and Dismiss");
   check(/resets at 14:00/.test(await said(tab, "egret")), `a usage limit says when it resets (${await said(tab, "egret")})`);
   check(/expired/i.test(await said(tab, "osprey")), `an expired login says so (${await said(tab, "osprey")})`);
   const ways = Object.fromEntries(await Promise.all(["wren", "heron", "finch", "plover", "dunlin", "tern", "egret", "osprey"].map(async (n) => [n, (await buttons(tab, n)).split("|").find((b) => /^(Dismiss|Skip|Deny)$/.test(b))])));
@@ -231,7 +231,7 @@ try {
   await press(tab, "finch", "Compare");
   const marked = await until(() => tab.js(`[...${boxOf("finch")}.querySelectorAll(".poll-opt")].map((o) => o.innerText.replace(/\\s+/g, " ").trim()).join("|")`));
   check(marked === "Outline matches the system icons Default|Filled", `Compare says what each option means, and which is the default (${marked})`);
-  await press(tab, "tern", "Read it");
+  await press(tab, "tern", "Read reply");
   check(!!(await until(async () => /Forty chairs are enough/.test(await said(tab, "tern")))), "its reply is read in the box");
   check(await tab.js(`!!${boxOf("tern")}.querySelector('[data-draft="c:tern-0001"]')`), "with the box to write to it");
   await tab.shot("compact-asks-open");
@@ -262,9 +262,14 @@ try {
   check((await answered("snipe"))?.value === "Unit, Load" && !!(await until(async () => /^At what time\?/.test(await said(tab, "snipe")))), `so are several, and its next question comes (${await said(tab, "snipe")})`);
   check(!!(await until(() => tab.js(`!${boxOf("wren")} && !${boxOf("heron")} && !${boxOf("plover")}`))), "their boxes go");
   check(!/Needs you/.test((await row(tab, "wren")) || "Needs you"), `and the row is an ordinary one (${await row(tab, "wren")})`);
-  await press(tab, "dunlin", "Renew it");
+  await press(tab, "dunlin", "Pick from 2");
+  const lines = await until(() => tab.js(`[...${boxOf("dunlin")}.querySelectorAll(".sh-next label")].map((l) => l.textContent.trim()).join("|")`));
+  check(lines === "Renew it|Not now", `what a reply says is next is lines to tick in the row's box, as in the thread (${lines})`);
+  await tab.js(`${boxOf("dunlin")}.querySelector(".sh-next input").click()`);
+  await until(() => tab.js(`!!${boxOf("dunlin")}.querySelector("[data-choices-bar]")`));
+  await press(tab, "dunlin", "Send 1 choice");
   const sent = await until(async () => (await req("GET", `/api/sessions/dunlin-0001`, { cookie })).messages?.find((m: Json) => m.from === "human"));
-  check(sent?.text === "Renew it", "a reply it suggests goes as your message");
+  check(sent?.text === "Renew it", "what you ticked goes as your message");
 
   // Nothing to answer: off Needs you from the box.
   await press(tab, "finch", "Skip");

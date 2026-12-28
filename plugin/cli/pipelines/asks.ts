@@ -70,7 +70,7 @@ export function brief(id: string, d: Draft, { kind, here, zone, again = false }:
     CALL(id),
   ] : [
     "Agentbook pipeline editor. The person is changing a workflow on its map and asks you for a change to it. You change the workflow below, never a file: they see what you hand over on the map, and nothing is saved until they save it there. Do not edit files, publish, request permissions or change mode.",
-    kind === "claude-code" && "Stay in Plan mode to the end: there is no plan to write or get approved, and Plan mode turns away agentbook's other tools (ab_post, ab_verdict, ab_suggest), so leave those out.",
+    kind === "claude-code" && "Stay in Plan mode to the end: there is no plan to write or get approved, and Plan mode turns away agentbook's other tools (ab_post, ab_verdict), so leave those out.",
     [
       "A workflow:",
       "- A step is one agent's work in this checkout: what `prompt` tells it, with `inputs` (what it gets from the steps before) and `outputs` (what it hands on). Steps run in Plan mode, one at a time: an agent reads files, looks things up and reports, but edits and publishes nothing.",
