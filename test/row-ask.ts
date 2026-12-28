@@ -43,11 +43,12 @@ assert.equal(startOf(long).length, 81);
 
 const shape = (x: object) => x as TurnShape;
 const act = { label: "Go", says: "Go" };
-assert.deepEqual(rowReply(null), { open: "Read it", inside: false });
-assert.deepEqual(rowReply(shape({ verdict: { kind: "needs_you", line: "Which?" }, replies: ["A", "B"] })), { open: "Read it", inside: false }, "the replies it suggests are the answers");
-assert.deepEqual(rowReply(shape({ move: { steps: [{ text: "a" }, { text: "b" }], done: act } })), { open: "2 steps", inside: true });
-assert.deepEqual(rowReply(shape({ cards: [{ title: "a", actions: [act] }, { title: "b", actions: [act] }, { title: "only to read" }] })), { open: "Pick from 2", inside: true });
-assert.deepEqual(rowReply(shape({ drafts: [{ kind: "email", subject: "Hi" }], replies: ["Send it"] })), { open: "Read it", inside: true }, "a draft is read before it's sent");
-assert.deepEqual(rowReply(shape({ verdict: { kind: "needs_you", line: "x", open: [{ text: "Push", whose: "me" }] }, replies: ["Not now"] })), { open: "Read it", inside: true }, "lines to tick are in the reply");
+assert.equal(rowReply(null), "Read reply");
+assert.equal(rowReply(shape({ verdict: { kind: "needs_you", line: "Which?" }, replies: ["A", "B"] })), "Pick from 2", "the replies it suggests are lines to tick, in the reply");
+assert.equal(rowReply(shape({ move: { steps: [{ text: "a" }, { text: "b" }], done: act } })), "2 steps");
+assert.equal(rowReply(shape({ cards: [{ title: "a", actions: [act] }, { title: "b", actions: [act] }, { title: "only to read" }] })), "Pick from 2");
+assert.equal(rowReply(shape({ drafts: [{ kind: "email", subject: "Hi" }] })), "Read reply", "a draft is read before it's sent");
+assert.equal(rowReply(shape({ verdict: { kind: "needs_you", line: "x", open: [{ text: "Push", whose: "me" }, { text: "Log in", whose: "you" }] } })), "Read reply", "one line to tick is no list, and yours isn't one to tick");
+assert.equal(rowReply(shape({ verdict: { kind: "needs_you", line: "x", open: [{ text: "Push", whose: "me" }, { text: "Open a PR", whose: "me" }] } })), "Pick from 2", "what's next for its agent counts, however it was said");
 
 console.log("ok  a compact row's box: what's answered on it, and what opens first");

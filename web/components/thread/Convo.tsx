@@ -102,8 +102,8 @@ interface Item {
 // in its top bar; ConvoOpts): buttons that stay pressed while on, all three on every thread, so the row keeps one shape.
 // Thinking shows or hides what its agent said while it worked, here and in its steps, on every thread. Diffs, beside
 // it, shows or hides each edit its agent made, with its diff, where it made it. Raw output shows its agent's replies as
-// it wrote them, instead of what agentbook draws for them (their verdict, checks, cards, drafts, charts, suggested
-// replies). Each greyed out on a thread where it would change nothing: one whose agent said nothing while it worked,
+// it wrote them, instead of what agentbook draws for them (their verdict, checks, cards, drafts, charts, what's
+// next). Each greyed out on a thread where it would change nothing: one whose agent said nothing while it worked,
 // changed no file, or sent no reply with any of those. All three kept in this browser.
 export function ConvoOpts({ s, steps }: { s: ThreadDetail; steps: Step[] }) {
   const [thinking, setThinking] = useThinking();
@@ -141,7 +141,7 @@ export function ConvoOpts({ s, steps }: { s: ThreadDetail; steps: Step[] }) {
         aria-pressed={raw}
         data-raw
         disabled={!shaped}
-        title={shaped ? "The agent's replies as it wrote them, instead of their verdict, checks, cards and suggested replies. Kept in this browser, for every thread." : "None of its agent's replies has a verdict, checks, cards or suggested replies: they show as it wrote them."}
+        title={shaped ? "Replies as the agent wrote them, with no verdict, checks or cards. Kept in this browser, for every thread." : "No reply here has a verdict, checks or cards."}
         onClick={() => setRaw(!raw)}
       >
         <Icon name="code" />

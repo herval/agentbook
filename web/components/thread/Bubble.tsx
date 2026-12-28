@@ -1,6 +1,6 @@
 // A message in a thread's conversation (the old page's bubble): yours or its agent's, a guest's, a routine's run, a
-// slash command's output, a file it sent; with what agentbook draws for a reply (its turn's shape, link cards, the
-// replies it suggests), a message that couldn't be delivered, and what you sent on the side.
+// slash command's output, a file it sent; with what agentbook draws for a reply (its turn's shape, link cards),
+// a message that couldn't be delivered, and what you sent on the side.
 import { type ReactNode, useContext } from "react";
 import { agentName, inactiveAgent, kindCaps, pingFrom, postOwner, resumable, runtimeOfRow, threadName, typedIn } from "../../lib/agents.ts";
 import { ThemedThread } from "./page-ui.ts";
@@ -30,8 +30,7 @@ import { useLinkSeen } from "./link-seen.ts";
 import { knownFiles, namedFiles } from "./msg-pics.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView, MarkedPic, MarksQuoteView } from "./Quotes.tsx";
-import { ShapedBody, QuickRow, hasShape, linesOf } from "./ReplyShape.tsx";
-import { hasNextCard } from "./reply-choices.ts";
+import { ShapedBody, hasShape, linesOf } from "./ReplyShape.tsx";
 import { toggleMsgOpen, useMsgOpen } from "./reply-state.ts";
 import { getDraft } from "../../lib/hooks.ts";
 import { hasReplyPicker, msgsOf, replyMentions, replyPeople, setReplyTo } from "./guest-rows.ts";
@@ -128,8 +127,9 @@ export const runsOf = (s: Thread, m: Message): MdRun | null => (Array.isArray(s.
 export const pollTold = (m: Pick<Message, "poll">) => (m.poll.what === "result" ? "Poll closed" : `${m.poll.what === "remind" ? "Reminded" : "Asked"} to vote${m.poll.from ? ` by ${m.poll.from}` : ""}`);
 export const pollShown = (m: Message, s: Pick<ThreadDetail, "polls">) => !!m.poll && !m.failed && !!s.polls?.some((p) => p.id === m.poll.id);
 export const asksYou = (s: Thread) => (getApp().data?.questions || []).some((q) => q.post === s.id && !q.answered && q.kind !== "permission" && !q.hook && !q.routine);
-// Whether a reply gets its suggested replies: its thread's latest message, from its own agent (not a guest's or a
-// routine's), on a thread of yours that takes one now, with nothing asked of you that they'd talk past.
+// Whether a reply takes an answer (its buttons, what's next to tick): its thread's latest message, from its own agent
+// (not a guest's or a routine's), on a thread of yours that takes one now, with nothing asked of you that they'd talk
+// past.
 export function quickOk(m: SaidMsg, s: Thread) {
   if (m.from === "human" || m.guest || m.command || m.file_id || routineOfMsg(m, s)) return false;
   if (s.mine === false || s.talk || s.rt?.blocked || (s.rt?.kind === "cloud" && !runtimeOfRow(s).caps.replies)) return false;
@@ -275,9 +275,9 @@ export function writerOf(m: SaidMsg, s: Thread | ThreadDetail, me: string | null
   return { by, you, g, aid, sender };
 }
 
-// `quick`: it's the latest message of its thread as shown, so a reply of its agent's gets the replies it suggests.
-// `raw`: a reply of its agent's as it wrote it, without what agentbook draws for it (its turn's shape, link cards,
-// suggested replies): Raw output, over a thread's conversation. `frames`: a claude.ai artifact's copy shows as its
+// `quick`: it's the latest message of its thread as shown, so a reply of its agent's can be answered (quickOk).
+// `raw`: a reply of its agent's as it wrote it, without what agentbook draws for it (its turn's shape, link
+// cards): Raw output, over a thread's conversation. `frames`: a claude.ai artifact's copy shows as its
 // page (a thread's own page), not a chip. `chat`: what it says alone, raw and never folded, with the line of its verdict
 // over it as words: the chat's open thread (views/feed/ChatConvo.tsx) draws who said it, and when. `tab`: in a
 // subthread's tab (SubPane.tsx), which says whose it is and has its box and a way to its page.
@@ -520,7 +520,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
         <SaidText text={text} s={t} />
       )
     ) : shaped ? (
-      <ShapedBody m={m} s={t} text={text} runs={runs} act={canAct} replies={m.shape.replies} card={card} files={sentNode} />
+      <ShapedBody m={m} s={t} text={text} runs={runs} act={canAct} card={card} files={sentNode} />
     ) : text ? (
       <Markdown text={text} peek={peekOf(t)} pics={postPics(s)} from={s.id} run={runs} />
     ) : raw && !chat && !failure && hasShape(m) ? (
@@ -549,8 +549,6 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
   // unless it has files, which its fold would hide.
   const long = !card && !failure && !shaped && !sentNode && folds(m, last);
   const isOpen = long && open;
-  // What it suggests you say, under it, unless they're lines of its card (NextCard).
-  const picks = raw || (shaped && !failure && hasNextCard(m.shape)) ? [] : (m.shape?.replies || []).filter((r) => !failure || r !== "Retry");
   return (
     <div data-msg={m.id} className={`cmt ${you ? "" : "cmt-agent"} ${m.command && !you ? "cmt-cmd" : ""} ${shaped ? "cmt-shaped" : ""} ${framed ? "cmt-framed" : ""} ${pictured ? "cmt-pics" : ""} ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={g ? hueVars(aid) : undefined}>
       {you ? sender ? <PersonAvatar who={sender} /> : <YouAvatar /> : <Avatar agent={aid} size="av--sm" />}
@@ -588,7 +586,6 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
           )}
           <Undelivered m={m} s={t} />
         </div>
-        {canAct && picks.length > 0 && <QuickRow s={t} m={m} picks={picks} />}
       </div>
     </div>
   );

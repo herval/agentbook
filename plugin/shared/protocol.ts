@@ -223,8 +223,8 @@ const SPECS = {
   "post.when": { t: "session.when", fields: { post: ID, "hook?": OBJ(16 * 1024), "id?": S(40), "off?": S(10) } },
   "post.pr": { t: "session.pr", fields: { post: ID, url: S(500), "number?": N, "repo?": S(300), "how?": S(20), "at?": S(40), "off?": B, "gh?": { type: "object", bytes: 32 * 1024, nullable: true } } },
   "post.attach": { t: "session.attach", fields: { post: ID, key: S(60), "type?": S(20), "title?": S(200), "data?": OBJ(512 * 1024), "remove?": B } },
-  // How its turn went, to show on the reply that ends it: its verdict, what it didn't check, the
-  // replies it suggests. Each part replaces what the turn had of it; the reply takes them all (message.add).
+  // How its turn went, to show on the reply that ends it: its verdict, what it didn't check, what it
+  // made. Each part replaces what the turn had of it; the reply takes them all (message.add).
   "post.shape": { t: "session.shape", fields: { post: ID, shape: OBJ(96 * 1024), "pins?": PINS } },
   "post.where": { t: "session.where", fields: { post: ID, "cwd?": S(2000), "root?": S(2000), "repo?": S(300), "branch?": { type: "string", max: 300, nullable: true } } },
   "post.landed": { t: "session.landed", fields: { post: ID, branch: S(300) } },

@@ -1,7 +1,7 @@
-// What a reply's card keeps while you're on the page (the old S.acted, S.quickSent, S.cardPick, S.slotPick,
-// S.msgOpen, S.open, S.baAt): which of its buttons went ahead, whether a suggested reply went, the choices you picked
-// before confirming (drafts, cards, time slot, compare option, lines of its card, to-do answers), what's open, and where a
-// before-and-after's handle is. Gone when you reload, as before.
+// What a reply's card keeps while you're on the page (the old S.acted, S.cardPick, S.slotPick, S.msgOpen, S.open,
+// S.baAt): which of its buttons went ahead, the choices you picked before confirming (drafts, cards, time slot,
+// compare option, lines of its card, to-do answers), what's open, and where a before-and-after's handle is. Gone when
+// you reload, as before.
 import { create } from "zustand";
 import { EMPTY_PICKS } from "./reply-choices.ts";
 import type { ReplyPicks } from "./reply-choices.ts";
@@ -9,8 +9,6 @@ import type { ReplyPicks } from "./reply-choices.ts";
 export interface ReplyState {
   // "<message>:<key>" of each button that went ahead (a draft's, a card's, a time's, a compare option's, a to-do's).
   acted: Set<string>;
-  // The messages a suggested reply of went.
-  quickSent: Set<string>;
   // Unsent choices picked on each reply, by message id.
   picks: Record<string, ReplyPicks>;
   // The long messages shown whole.
@@ -20,7 +18,7 @@ export interface ReplyState {
   // A before and after's handle, by message, 0–100.
   baAt: Record<string, number>;
 }
-export const useReply = create<ReplyState>(() => ({ acted: new Set(), quickSent: new Set(), picks: {}, msgOpen: new Set(), open: new Set(), baAt: {} }));
+export const useReply = create<ReplyState>(() => ({ acted: new Set(), picks: {}, msgOpen: new Set(), open: new Set(), baAt: {} }));
 const R = useReply.getState;
 const setR = useReply.setState;
 
@@ -49,15 +47,6 @@ export function markActed(keys: string[], on: boolean) {
   setR({ acted: next });
 }
 
-// Whether a suggested reply of a message went; marking it gone, or not after all.
-export const useQuickSent = (mid: string) => useReply((s) => s.quickSent.has(mid));
-export const quickSentNow = (mid: string) => R().quickSent.has(mid);
-export function markQuickSent(mid: string, on: boolean) {
-  const next = new Set(R().quickSent);
-  if (on) next.add(mid);
-  else next.delete(mid);
-  setR({ quickSent: next });
-}
 
 // Unsent choices picked on a reply, updated per message id.
 export const useReplyPicks = (mid: string) => useReply((s) => s.picks[mid] || EMPTY_PICKS);
@@ -104,15 +93,6 @@ export function pickWay(mid: string, kind: "calls" | "open", i: number, k: numbe
     if (k == null) delete on[i];
     else on[i] = k;
     return { ...cur, [kind]: on };
-  });
-}
-// A suggested reply ticked in its card, or not.
-export function toggleReplyPick(mid: string, i: number) {
-  updatePicks(mid, (cur) => {
-    const on = { ...(cur.replies || {}) };
-    if (on[i]) delete on[i];
-    else on[i] = true;
-    return { ...cur, replies: on };
   });
 }
 export function clearReplyPicks(mid: string, { keepSlot = false }: { keepSlot?: boolean } = {}) {

@@ -4,6 +4,7 @@
 // asks opens first too: nothing is answered that you haven't seen whole.
 // Pure, for the page and its tests (test/row-ask.ts).
 import type { Question, TurnShape } from "../../plugin/shared/types.ts";
+import { nextOf } from "../components/thread/reply-choices.ts";
 
 // As long as something can be and still be a line or two of it; a button, and how many of them.
 const LINE = 140;
@@ -40,13 +41,12 @@ export function rowAsk(q: Pick<Question, "kind" | "detail" | "preview" | "mcp" |
   return { how: q.kind === "file" ? "file" : "text", open: "" };
 }
 
-// A reply that ended its turn asking: what the button that opens it says, and whether it's answered in the reply itself
-// (a draft's Send, steps to do, cards, times or pictures to pick from, lines to tick), not with the replies it suggests.
-export function rowReply(sh: TurnShape | null | undefined): { open: string; inside: boolean } {
+// A reply that ended its turn asking is answered in the reply itself: what the button that opens it says.
+export function rowReply(sh: TurnShape | null | undefined): string {
   const cards = (sh?.cards || []).filter((c) => c.actions?.length).length;
   const pics = sh?.compare?.kind === "options" ? sh.compare.pictures?.length || 0 : 0;
   const steps = sh?.move?.steps?.length || 0;
-  const inside = !!(steps || cards || pics || sh?.drafts?.length || sh?.slots?.times?.length || sh?.verdict?.calls?.length || sh?.verdict?.open?.length);
-  const open = steps > 1 ? `${steps} steps` : cards > 1 ? `Pick from ${cards}` : pics > 1 ? `Pick from ${pics}` : "Read it";
-  return { open, inside };
+  const next = nextOf(sh).filter((o) => o.whose === "me").length;
+  const picks = [cards, pics, next].find((n) => n > 1);
+  return steps > 1 ? `${steps} steps` : picks ? `Pick from ${picks}` : "Read reply";
 }
