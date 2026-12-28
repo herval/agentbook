@@ -39,7 +39,8 @@ const LOOK = (canvas: string) => `new Promise((done) => {
   requestAnimationFrame(look);
 })`;
 type Seen = { colors: number; mean: number[] };
-const drawn = (js: (x: string) => Promise<unknown>, canvas: string) => until(async () => ((x) => (x && x.colors > 2 ? x : null))((await js(LOOK(canvas))) as Seen | null), 15000);
+// In software a scene's first picture is slow: 7 seconds on a Mac with nothing else to do, and more than 15 on CI.
+const drawn = (js: (x: string) => Promise<unknown>, canvas: string) => until(async () => ((x) => (x && x.colors > 2 ? x : null))((await js(LOOK(canvas))) as Seen | null), 90000);
 try {
   const a = await t.openTab(t.cookie);
   await a.go("#/artifacts");
