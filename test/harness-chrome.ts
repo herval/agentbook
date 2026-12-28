@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { openChrome } from "../plugin/cli/chrome-profile.ts";
 import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -63,7 +64,10 @@ export async function start(name: string, port: number, span = 30, more: (home: 
   const hello = (more: object = {}) => req("POST", "/api/hello", { body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: project, ...more } });
   await hello();
 
-  const { openTab, frame, errors, close, send } = await browserFor(name, URL, cookie, extension, args);
+  const { openTab, frame, errors, close, send } = await browserFor(name, URL, cookie, extension, args).catch((err) => {
+    server.kill("SIGTERM");
+    throw err;
+  });
   // `stop` alone: for a test with another of these after.
   const stop = async () => {
     try {
@@ -82,21 +86,12 @@ export async function start(name: string, port: number, span = 30, more: (home: 
 
 // Tests with more than one agentbook can open a tab on a server they already started.
 export async function browserFor(name: string, URL: string, cookie: string, extension?: string, args: string[] = []) {
-  const profile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `agentbook-${name}-chrome-`)));
   const load = extension ? ["--disable-background-networking", "--disable-sync", `--load-extension=${extension}`, `--disable-extensions-except=${extension}`] : [];
   // --use-mock-keychain, here and wherever a test starts a browser: without it a browser asks for the Mac's keychain, and
   // prompts nobody answers pile up until nothing on the Mac can read it, Claude Code's login included.
-  const chrome = spawnTied(CHROME!, [...(process.env.AGENTBOOK_TEST_HEADED ? [] : ["--headless=new"]), "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), ...load, ...args, "about:blank"], { stdio: "ignore", detached: true });
-  const endpoint = await until(async () => {
-    const [p, ep] = fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n");
-    return p && ep ? `ws://127.0.0.1:${p}${ep}` : null;
-  });
-  if (!endpoint) throw new Error("Headless Chrome didn't start");
-  const ws = new WebSocket(endpoint);
-  await new Promise((resolve, reject) => {
-    ws.addEventListener("open", resolve);
-    ws.addEventListener("error", reject);
-  });
+  const { ws, close } = await openChrome(`agentbook-${name}-chrome-`, (profile) => {
+    return spawnTied(CHROME!, [...(process.env.AGENTBOOK_TEST_HEADED ? [] : ["--headless=new"]), "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), ...load, ...args, "about:blank"], { stdio: "ignore", detached: true });
+  }, 20e3);
   let seq = 0;
   const waiting = new Map<number, { done: (r: Json) => void; sid?: string }>();
   const send = (method: string, params: object = {}, sessionId?: string): Promise<Json> =>
@@ -219,13 +214,5 @@ export async function browserFor(name: string, URL: string, cookie: string, exte
     };
     return { js, go, shot, click, clickAt, type, key, cdp, on };
   }
-  const close = async () => {
-    ws.close();
-    try {
-      process.kill(-chrome.pid!, "SIGTERM");
-    } catch {}
-    await sleep(300);
-    fs.rmSync(profile, { recursive: true, force: true });
-  };
   return { openTab, frame, errors, close, send };
 }

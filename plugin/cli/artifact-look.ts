@@ -21,8 +21,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { openChrome } from "./chrome-profile.ts";
 
 export interface View {
   name: "wide" | "phone";
@@ -105,36 +104,16 @@ function inChrome<T>(f: (cdp: Cdp) => Promise<T>): Promise<T> {
 async function withChrome<T>(f: (cdp: Cdp) => Promise<T>): Promise<T> {
   const chrome = chromePath();
   if (!chrome) throw new Error("There's no Chrome on agentbook's machine to look with (AGENTBOOK_CHROME names one).");
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-look-"));
   // Its frame in the page's process (as agentbook's frame is, mostly): what its scripts say comes to the page's session.
   // --use-mock-keychain: a prompt for the Mac's keychain, with nobody there to answer, blocks whoever else reads it.
-  const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=IsolateSandboxedIframes,MacAppCodeSignClone,OverlayScrollbar", "--hide-scrollbars", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--disable-extensions", "--disable-background-networking", "--disable-sync", "--disable-component-update", ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"];
-  const proc = spawn(chrome, args, { stdio: "ignore", detached: process.platform !== "win32" });
-  let ws: WebSocket | null = null;
+  const { ws, close } = await openChrome("agentbook-look-", (profile) => {
+    const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=IsolateSandboxedIframes,MacAppCodeSignClone,OverlayScrollbar", "--hide-scrollbars", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--disable-extensions", "--disable-background-networking", "--disable-sync", "--disable-component-update", ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"];
+    return spawn(chrome, args, { stdio: "ignore", detached: process.platform !== "win32" });
+  }, 10e3);
   try {
-    let endpoint: string | null = null;
-    for (let i = 0; i < 100 && !endpoint; i++) {
-      try {
-        const [p, ep] = fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n");
-        if (p && ep) endpoint = `ws://127.0.0.1:${p}${ep}`;
-      } catch {}
-      if (!endpoint) await sleep(100);
-    }
-    if (!endpoint) throw new Error("Chrome didn't start.");
-    ws = new WebSocket(endpoint);
-    await new Promise((resolve, reject) => {
-      ws!.addEventListener("open", resolve);
-      ws!.addEventListener("error", () => reject(new Error("Couldn't reach Chrome.")));
-    });
     return await f(client(ws));
   } finally {
-    try {
-      ws?.close();
-    } catch {}
-    try {
-      if (proc.pid) process.kill(process.platform === "win32" ? proc.pid : -proc.pid, "SIGKILL");
-    } catch {}
-    setTimeout(() => fs.rm(profile, { recursive: true, force: true }, () => {}), 1500).unref();
+    await close();
   }
 }
 
