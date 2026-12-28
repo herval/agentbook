@@ -1,4 +1,4 @@
-// A tool for how a turn went (shapes.ts): ab_verdict, ab_checks, ab_suggest, and what the work made or found
+// A tool for how a turn went (shapes.ts): ab_verdict, ab_checks, and what the work made or found
 // (ab_draft, ab_cards, ab_slots, ab_path, ab_highlight, ab_compare, ab_diagram, ab_chart). Each sends its part of the
 // reply that ends the turn, and the reply shows them all.
 

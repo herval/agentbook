@@ -3,9 +3,8 @@
 // is drawn as a card, whatever Raw output says. A long reply is two bubbles, cut where its agent would have folded it.
 // Anyone else who speaks in it has their face and name over theirs. The one box under it writes to its agent.
 //
-// What its agent asks you is a bubble too, with its answers as buttons over the box, where the replies it suggests go
-// when nothing's asked; one to answer in your own words, you answer in the box. Only a question with more to it than
-// that (several to tick, a file, a key) keeps its card.
+// What its agent asks you is a bubble too, with its answers as buttons over the box; one to answer in your own words,
+// you answer in the box. Only a question with more to it than that (several to tick, a file, a key) keeps its card.
 //
 // A thread with several agents (views/thread/TalkPage.tsx) is one conversation too: each of them in it by name, what you
 // say to one of several says who it went to, and the box writes to the one you're answering.
@@ -55,7 +54,7 @@ import { dayName, DoingNow, Dots, Face, useKeptAtEnd } from "./chat-parts.tsx";
 const NONE: Question[] = [];
 const firstLine = (text: string) => text.split("\n").find((l) => l.trim())?.trim() || "";
 const isNote = (m: Message, t: Thread) => !!m.hook || !!m.poll || !!routineOfMsg(m, t) || (m.from === "human" && !!routineRun(m.text));
-// Nothing to say: a reply that's only the replies it suggests.
+// Nothing to say.
 const isEmpty = (m: Message) => !m.text?.trim() && !m.file_id && !m.files?.length && !m.failed && !m.shape?.verdict?.line && !hasParts(m);
 // How a question is answered here. With several agents the box may write to another than the one asking, so one to
 // answer in your own words keeps its card.
@@ -105,12 +104,10 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
   const helpers = atWork(subs);
   const said1 = lines.findLast((l) => l.who !== null);
   const { scroller, inner, onScroll } = useKeptAtEnd(s.id, messages[0]?.id || "", !said1 || said1.who.startsWith("you") ? null : said1.key);
-  // What its latest reply suggests you say, even one that's nothing else.
   const latest = shown.at(-1) as SaidMsg | undefined;
   const act = !open && !!latest && quickOk(latest, t);
-  const replies = (act && latest.shape?.replies) || [];
   // What you've picked of it goes with Send over the box, or with what you write in the box.
-  const { cx, plan } = useShape({ m: latest, s: t, act, replies });
+  const { cx, plan } = useShape({ m: latest, s: t, act });
   const picks = plan.batch && plan.picked.length ? { text: plan.text, went: () => (markActed(plan.keys.map((k) => `${latest.id}:${k}`), true), clearReplyPicks(latest.id)) } : null;
   const by = open ? waysTo(open, t) : null;
   return (
@@ -150,7 +147,7 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
           <Helpers t={t} on={helpers} />
         </div>
       </div>
-      {open && by.picks ? <Answers key={open.id} q={open} /> : act ? <ChatPicks cx={cx} plan={plan} replies={replies} /> : null}
+      {open && by.picks ? <Answers key={open.id} q={open} /> : act ? <ChatPicks cx={cx} plan={plan} /> : null}
       <div className="cm-reply">
         <div className="wb-replycard comments">
           {t.talk ? <TalkReplyBox s={s} msgs={s.messages} plain /> : <ReplyBox s={t} plain onWords={open && by.words ? (text) => answerInWords(open.id, text) : undefined} picks={picks} />}

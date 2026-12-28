@@ -24,8 +24,7 @@ import type { AskingThread, BellLine, Failing } from "../../components/bar/bell.
 import { YoursLine } from "../../components/people/Sees.tsx";
 import { InviteActs, dismissInvite, inviteHref, inviteNote, inviteWhat, isAsk } from "../../components/bar/invites.tsx";
 import { peekOf } from "../../components/thread/Bubble.tsx";
-import { hasNextCard } from "../../components/thread/reply-choices.ts";
-import { hasShape, QuickRow, ShapedBody } from "../../components/thread/ReplyShape.tsx";
+import { hasShape, ShapedBody } from "../../components/thread/ReplyShape.tsx";
 import { foldLabel, splitReply } from "../../components/thread/reply-split.ts";
 import { toggleMsgOpen, useMsgOpen } from "../../components/thread/reply-state.ts";
 import { Cover } from "../../components/thread/FileChip.tsx";
@@ -147,17 +146,15 @@ function latestNotableMessage(s: Thread): Message | null {
 
 // Flat, full-width reply body for Inbox cards, and a compact row's box (no duplicate avatar or chat bubble chrome).
 // Shaped turns render their verdict/summary headline first; a long plain reply folds as a shaped one does (reply-split.ts).
-export function InboxReplyBody({ m, s, quick, back }: { m: Message; s: Thread; quick: boolean; back: boolean }) {
+export function InboxReplyBody({ m, s, back }: { m: Message; s: Thread; back: boolean }) {
   const open = useMsgOpen(m.id);
   const text = String(m.text || "").trim();
   const canAct = !back && s.mine !== false;
-  const picks = quick && canAct && m.shape?.replies?.length ? m.shape.replies : null;
 
   if (hasShape(m)) {
     return (
       <div className="inbox-body">
-        <ShapedBody m={m} s={s} text={text} runs={null} act={canAct} replies={picks} />
-        {picks && !hasNextCard(m.shape) ? <QuickRow s={s} m={m} picks={picks} /> : null}
+        <ShapedBody m={m} s={s} text={text} runs={null} act={canAct} />
       </div>
     );
   }
@@ -175,7 +172,6 @@ export function InboxReplyBody({ m, s, quick, back }: { m: Message; s: Thread; q
           <Icon name="down" />
         </button>
       )}
-      {picks ? <QuickRow s={s} m={m} picks={picks} /> : null}
     </div>
   );
 }
@@ -369,7 +365,7 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
           </div>
         )}
         {latestMsg ? (
-          <InboxReplyBody m={latestMsg} s={s} quick={qs.length === 0} back={back} />
+          <InboxReplyBody m={latestMsg} s={s} back={back} />
         ) : (
           <>
             {s.text ? <Markdown text={s.text} peek={peekOf(s)} pics={postPics(s)} from={s.id} className="post-text md" /> : null}

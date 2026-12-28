@@ -1,7 +1,6 @@
 // How a turn went, on its reply: what its agent said of the turn
-// with ab_verdict, ab_checks and ab_suggest, kept on the reply that ends it (m.shape): the verdict, a chip and a line;
-// what it made for you; what failed or it didn't check; and the replies it suggests, as buttons under it, or as lines of
-// its card when it has one (NextCard).
+// with ab_verdict, ab_checks and the rest, kept on the reply that ends it (m.shape): the verdict, a chip and a line;
+// what it made for you; what it decided and what's next, one card (NextCard); and what failed or it didn't check.
 import { Fragment, useLayoutEffect, useMemo } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { codeBlockCount } from "../../lib/commands.ts";
@@ -25,12 +24,11 @@ import { fileData, isPicFile, openOnClick } from "./FileChip.tsx";
 import { linked } from "./Plain.tsx";
 import { Attachment } from "./Results.tsx";
 import { foldLabel, splitReply } from "./reply-split.ts";
-import { hasNextCard, planReplyChoices } from "./reply-choices.ts";
+import { hasNextCard, nextOf, planReplyChoices } from "./reply-choices.ts";
 import { MoveBlock, NextCard, shownParts } from "./reply-shapes.tsx";
 import { AheadLine, CardsBlock, ChoicesBar, CompareBlock, DraftCard, GoBtn, SlotsBlock, whenText } from "./reply-made.tsx";
 import type { ReplyCx } from "./reply-made.tsx";
-import { markQuickSent, pickTodo, quickSentNow, toggleMsgOpen, toggleOpenKey, useMsgOpen, useQuickSent, useReply, useReplyPicks } from "./reply-state.ts";
-import { sayToThread } from "./send.ts";
+import { pickTodo, toggleMsgOpen, toggleOpenKey, useMsgOpen, useReply, useReplyPicks } from "./reply-state.ts";
 import { threadLabelled } from "../../lib/agents.ts";
 
 export const VERDICT_WORD: Record<string, string> = { done: "Done", found: "Found it", needs_you: "Needs you", partly: "Partly", blocked: "Blocked", nothing: "Nothing found" };
@@ -371,9 +369,10 @@ const markClass = (id: string) => `rs-m-${String(id).replace(/[^\w-]/g, "_")}`;
 /* ---------- the reply ---------- */
 
 // What a reply's parts are drawn from, under it (ShapedBody) and in the chat (views/feed/ChatShape.tsx): its shape, what
-// its buttons need to know (`cx`), what you've picked of it (`plan`), the to-dos its turn left you and when that was.
-export function useShape({ m, s, act, replies = null }: { m: Message | null | undefined; s: Thread; act: boolean; replies?: string[] | null }) {
-  const sh: TurnShape = { ...m?.shape, replies: replies || [] };
+// its buttons need to know (`cx`), what you've picked of it (`plan`), the to-dos its turn left you and when that was. What
+// an agent's app or an older plugin suggests saying next (`replies`) is only on the latest.
+export function useShape({ m, s, act }: { m: Message | null | undefined; s: Thread; act: boolean }) {
+  const sh: TurnShape = { ...m?.shape, replies: (act && m?.shape?.replies) || [] };
   const acted = useReply((st) => st.acted);
   const opened = useReply((st) => st.open);
   const picks = useReplyPicks(m?.id || "");
@@ -421,13 +420,13 @@ export function verdictPin(msgs: Message[], s: Thread): { pin: ReactNode; pinOf:
 // do: the steps only you can do (ab_move), what it made for you (pictures, cards, times, drafts; how something flows,
 // its cases, a whole in parts, wording that changed, a clip with cues; a chart, a diagram; with their buttons when
 // `act`: it's the thread's latest and it takes a message), how far the work got, what the turn made as chips from the
-// thread's own data, the to-dos it left you with their answers, the card of what it decided and what's next (with the
-// replies it suggests, `replies`), the path it took and what it read for you, and the checks, last and small. A gist
-// from an older plugin isn't drawn: the text is there.
+// thread's own data, the to-dos it left you with their answers, the card of what it decided and what's next, the path it
+// took and what it read for you, and the checks, last and small. A gist from an older plugin isn't drawn: the text is
+// there.
 // On a card (`card`) its text isn't folded in it: the card's conversation folds as a whole, to its newest (Fold).
 // `files`: those its agent sent in its turn (msg-pics.ts), under its words, first of what its turn made.
-export function ShapedBody({ m, s, text, runs, act, replies = null, card = false, files = null }: { m: Message; s: Thread; text: string; runs: MdRun | null; act: boolean; replies?: string[] | null; card?: boolean; files?: ReactNode }) {
-  const { sh, cx, plan, yours, t } = useShape({ m, s, act, replies });
+export function ShapedBody({ m, s, text, runs, act, card = false, files = null }: { m: Message; s: Thread; text: string; runs: MdRun | null; act: boolean; card?: boolean; files?: ReactNode }) {
+  const { sh, cx, plan, yours, t } = useShape({ m, s, act });
   const v = sh.verdict;
   const open = useMsgOpen(m.id);
   const marks = sh.marks?.length ? sh.marks : null;
@@ -482,7 +481,7 @@ export function ShapedBody({ m, s, text, runs, act, replies = null, card = false
       <ThingsRow s={s} t={t} m={m} />
       <YoursBlock cx={cx} yours={yours} footer={insideYours ? bar : null} />
       {plan.anchor === "todos" && !insideYours && bar}
-      {hasNextCard(sh) && <NextCard cx={cx} calls={v.calls || []} open={v.open || []} replies={sh.replies} bar={plan.anchor === "next" ? bar : null} />}
+      {hasNextCard(sh) && <NextCard cx={cx} calls={v?.calls || []} open={nextOf(sh)} bar={plan.anchor === "next" ? bar : null} />}
       {(sh.path || sh.excerpts) && (
         <div className="md">
           {sh.path && <PathBlock path={sh.path} />}
@@ -522,27 +521,6 @@ export function ShapedBody({ m, s, text, runs, act, replies = null, card = false
       </button>
       {after}
     </>
-  );
-}
-
-// The replies it suggests, under it: a click sends one as your message, as the box would (held for after the turn
-// while one runs), and what happened to it is said as the box says it.
-export function QuickRow({ s, m, picks }: { s: Thread; m: Message; picks: string[] }) {
-  const sent = useQuickSent(m.id);
-  const send = async (text: string) => {
-    if (quickSentNow(m.id)) return;
-    markQuickSent(m.id, true);
-    const r = await sayToThread(s.id, text, { own: "" });
-    if (!r.ok) markQuickSent(m.id, false);
-  };
-  return (
-    <div className="quick-row">
-      {picks.map((p, i) => (
-        <button className={`quick${i ? "" : " quick--first"}`} type="button" key={i} disabled={sent} onClick={() => send(p)}>
-          {p}
-        </button>
-      ))}
-    </div>
   );
 }
 

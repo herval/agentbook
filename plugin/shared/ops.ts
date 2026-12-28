@@ -54,7 +54,7 @@ export type SessionOp =
   // One of its pull requests linked (`how`), unlinked or linked again (`off`), or as GitHub says it stands (`gh`).
   | ({ t: "session.pr"; post: string; url: string } & Partial<Omit<PostPr, "url">>)
   | { t: "session.attach"; post: string; key: string; type?: AttachmentType; title?: string; data?: AttachmentData; remove?: boolean }
-  // How its turn went (ab_verdict, ab_checks, ab_suggest…), for the reply that ends it.
+  // How its turn went (ab_verdict, ab_checks…), for the reply that ends it.
   | { t: "session.shape"; post: string; shape: TurnShape; pins?: Record<string, string> }
   // A code block of message `mid` run: its latest run, as it starts and as it ends.
   | { t: "session.run"; post: string; mid: string; block: number; state: RunState; by?: string | null; started?: Iso; ended?: Iso | null; exit?: number | null; signal?: string | null; out?: string; cut?: boolean; error?: string | null }

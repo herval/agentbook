@@ -3,7 +3,7 @@
 // has no Needs you; one that's idle, as most are, has no status. After who and where, the row has the tasks, page and
 // group the thread is on (PutChips); only the open thread changes them. What fits is lib/row-ask.ts's to say. A question
 // that doesn't is in the box as the thread itself has it (AskBlock), until you press Show less; the reply that asks
-// opens there with Read it, with the box to write to it. An expired login, a usage limit and a prompt in a terminal are
+// opens there with Read reply, with the box to write to it. An expired login, a usage limit and a prompt in a terminal are
 // the thread's own boxes too (WaitingElsewhere). One whose subthread needs you has that one's.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { threadName } from "../../lib/agents.ts";
@@ -22,10 +22,8 @@ import { ASKING_WORDS } from "../../components/bar/bell.ts";
 import { AnswerBox, AskBlock, choicesOf, threadQs, useAnswering, usesOf, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { AskPage } from "../../components/post/AskPage.tsx";
 import { seen } from "../../components/post/util.tsx";
-import { quickOk } from "../../components/thread/Bubble.tsx";
 import { DismissAsk } from "../../components/thread/DismissAsk.tsx";
 import { ReplyBox } from "../../components/thread/ReplyBox.tsx";
-import { QuickRow } from "../../components/thread/ReplyShape.tsx";
 import type { SaidMsg } from "../../components/thread/types.ts";
 import { ThreadRow } from "../../components/ThreadRow.tsx";
 import { BoardThread } from "./BoardThread.tsx";
@@ -181,16 +179,13 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
   );
 }
 
-// One whose last turn ended asking you something in its reply, or blocked: the line it left, and the replies it
-// suggests, or what opens the reply, or the box to write to it. A subthread's reply isn't in the row's record, so that
+// One whose last turn ended asking you something in its reply, or blocked: the line it left, and what opens the reply,
+// where what there is to pick is, or the box to write to it. A subthread's reply isn't in the row's record, so that
 // one opens its thread.
 function AskingBox({ t, on }: { t: Thread; on: Thread }) {
   const [open, setOpen] = useState<"" | "read" | "reply">("");
   const a = seen(t).asking;
   const m = t === on ? (exchangeOf(t).reply as SaidMsg | null) : null;
-  const r = rowReply(m?.shape);
-  const act = !!m && quickOk(m, t);
-  const picks = act && !r.inside ? (m.shape?.replies || []).slice(0, 3) : [];
   useEffect(() => {
     if (open === "reply") document.querySelector<HTMLElement>(`[data-row-ask="${CSS.escape(on.id)}"] [data-draft]`)?.focus();
   }, [open, on.id]);
@@ -212,21 +207,20 @@ function AskingBox({ t, on }: { t: Thread; on: Thread }) {
       )}
       {read ? (
         <div className="ask-row-more">
-          <InboxReplyBody m={m as Message} s={t} quick={act} back={false} />
+          <InboxReplyBody m={m as Message} s={t} back={false} />
         </div>
       ) : (
         <div className="ask-row-acts">
-          {picks.length ? <QuickRow s={t} m={m as Message} picks={picks} /> : null}
           {m ? (
-            <button className={`btn btn--sm${picks.length ? "" : " btn--dark"}`} type="button" onClick={() => setOpen("read")}>
-              {r.open}
+            <button className="btn btn--sm btn--dark" type="button" onClick={() => setOpen("read")}>
+              {rowReply(m.shape)}
             </button>
           ) : null}
           {t !== on ? (
             <a className="btn btn--sm btn--dark" href={threadHref(t.id)}>
               Open it
             </a>
-          ) : open || picks.length ? null : (
+          ) : open ? null : (
             <button className={`btn btn--sm${m ? "" : " btn--dark"}`} type="button" onClick={() => setOpen("reply")}>
               Reply
             </button>

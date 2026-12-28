@@ -2122,13 +2122,6 @@ label.sh-pick:hover { background: var(--well); }
 .rc-unchk-l li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 2px 0; }
 .rc-unchk-l li > span { flex: 1 1 200px; }
 .md-fold + .rc-chk, .md-fold + .rc-led, .md-fold + .rc-things, .md-fold + .sh { margin-top: 10px; }
-/* the replies it suggests (ab_suggest), under its latest reply: a click sends one */
-.quick-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
-.quick { min-height: 30px; max-width: 100%; padding: 5px 12px; border: 0; border-radius: 15px; background: var(--card); color: light-dark(var(--hue, var(--ink)), color-mix(in srgb, var(--hue, var(--ink)) 58%, white)); font: inherit; font-size: 0.8125rem; font-weight: 650; line-height: 1.35; text-align: left; box-shadow:inset 0 0 0 1.5px color-mix(in srgb, var(--hue, var(--ink)) 35%, var(--card)); }
-.quick:hover:not(:disabled) { background: var(--tint, var(--well)); }
-.quick--first { background: var(--hue, var(--ink)); color: #fff; box-shadow: none; }
-.quick--first:hover:not(:disabled) { background: var(--hue, var(--ink)); filter: brightness(1.08); }
-.quick:disabled { opacity: 0.45; }
 
 /* what a turn made or found, on its reply (ab_draft, ab_cards, ab_slots, ab_path, ab_highlight) */
 .cmt-shaped .cmt-bub { width: 100%; }
@@ -2593,12 +2586,8 @@ svg.rs-price .low { fill: var(--green); }
 .ask-row-q small { display: block; color: var(--ink-2); font-size: 0.8125rem; }
 .ask-row-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .ask-row-acts:empty { display: none; }
-/* The replies it suggests are its answers here, so they're buttons as a question's are. */
-.ask-row-acts .quick-row { display: contents; }
-.ask-row-acts .quick { background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.07)); color: var(--ink); font-weight: 550; box-shadow: none; }
-.ask-row-acts .quick--first { background: var(--ink); color: var(--on-ink); }
-/* As big as a row's buttons: a row's, not a form's. A reply it suggests can take two lines. */
-.ask-row-acts .btn, .ask-row-acts .quick, .row-box > .ask > .ask-acts .btn--sm, .row-box > .err-box .btn--sm { min-height: 1.8125rem; padding: 4px 11px; border-radius: 8px; font-size: 0.78125rem; line-height: 1.35; }
+/* As big as a row's buttons: a row's, not a form's. */
+.ask-row-acts .btn, .row-box > .ask > .ask-acts .btn--sm, .row-box > .err-box .btn--sm { min-height: 1.8125rem; padding: 4px 11px; border-radius: 8px; font-size: 0.78125rem; line-height: 1.35; }
 .ask-row-acts .muted { font-size: 0.78125rem; }
 .ask--row > .cmt-form, .ask-row-more { flex: 1 0 100%; min-width: 0; margin: 0; }
 @media (max-width: 600px) { .row-box { margin-left: 0; } }
@@ -7560,7 +7549,6 @@ body:has(.feed-shell--wb, .feed-shell.is-board) :is(.update-banner-in, .install-
 .inbox-body { display: flex; flex-direction: column; gap: 6px; font-size: 0.90625rem; line-height: 1.5; color: var(--ink); }
 .inbox-body .md > :first-child { margin-top: 0; }
 .inbox-body .md > :last-child { margin-bottom: 0; }
-.inbox-body .quick-row { margin-top: 4px; }
 .inbox-asking-note {
   display: flex;
   flex-direction: column;
@@ -8209,14 +8197,13 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .cm-helpers .cm-dots { flex: none; margin-left: auto; color: var(--green); }
 .cm-trays { margin-top: 10px; }
 .cm-trays .cmt-queued .cmt-bub { padding: 6.5px 10.5px; }
-/* a question's answers, or the replies its agent suggests: one row over the box, at your side of it */
+/* a question's answers, or what sends the picks: one row over the box, at your side of it */
 .cm-thread > .quick-row { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 6px; width: 100%; max-width: 860px; margin: 0 auto; padding: 6px 20px 8px; }
-.cm-thread > .quick-row .quick { max-width: 100%; min-height: 36px; padding: 6px 15px; border-radius: 18px; background: none; color: var(--ink); font-size: 0.90625rem; font-weight: 550; box-shadow: inset 0 0 0 1.5px var(--ink); }
-.cm-thread > .quick-row .quick:hover:not(:disabled) { background: var(--ink); color: var(--on-ink); filter: none; }
-/* picked, to go with the rest; and what sends all of that */
-.cm-thread > .quick-row .quick[aria-pressed="true"] { background: var(--cm-bub); color: var(--ink); }
-.cm-thread > .quick-row .quick svg.i { width: 15px; height: 15px; margin: 0 5px 0 -3px; stroke-width: 2.4; vertical-align: -2px; }
-.cm-thread > .quick-row .quick--send { position: sticky; right: 0; background: var(--ink); color: var(--on-ink); }
+.cm-thread > .quick-row .quick { max-width: 100%; min-height: 36px; padding: 6px 15px; border: 0; border-radius: 18px; background: none; color: var(--ink); font: inherit; font-size: 0.90625rem; font-weight: 550; line-height: 1.35; text-align: left; box-shadow: inset 0 0 0 1.5px var(--ink); }
+.cm-thread > .quick-row .quick:hover:not(:disabled) { background: var(--ink); color: var(--on-ink); }
+.cm-thread > .quick-row .quick:disabled { opacity: 0.45; }
+.cm-thread > .quick-row .quick--send { background: var(--ink); color: var(--on-ink); }
+.cm-thread > .quick-row[data-chat-picks] { min-height: 50px; } /* its buttons' room, before there are any */
 .cm-reply { flex: none; width: 100%; max-width: 860px; margin: 0 auto; padding: 0 16px 14px; }
 .cm-reply .wb-replycard { max-width: none; padding: 2px 5px 2px 4px; border-radius: 25px; box-shadow: none; }
 .cm-reply .wb-replycard .text-box :is(textarea, ab-box) { min-height: 42px; padding-top: 10px; padding-left: 14px; font-size: 1rem; }
@@ -8241,12 +8228,6 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .cm--one :is(.cm-wide, .cm-next.has-keys, .cm-keys) { width: 90%; }
 .cm--one .is-you > .cm-bub { max-width: 84%; }
 .cm--one .cm-thread > .quick-row { padding: 6px 12px 8px; }
-/* the replies it suggests are one row there, which scrolls sideways; a question's answers are all in view */
-.cm--one .cm-thread > .quick-row:not([data-chat-answers]) { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
-.cm--one .cm-thread > .quick-row:not([data-chat-answers]) .quick { flex: none; max-width: 270px; }
-.cm--one .cm-thread > .quick-row:not([data-chat-answers]) .quick:first-child { margin-left: auto; }
-/* what sends the picks stays in view at the end, over those that scroll */
-.cm--one .cm-thread > .quick-row .quick--send { box-shadow: 0 0 0 5px var(--card); }
 .cm--one .cm-reply { padding: 0 8px max(8px, env(safe-area-inset-bottom)); }
 @media (prefers-reduced-motion: reduce) { .cm-dots i { animation: none; } }
 

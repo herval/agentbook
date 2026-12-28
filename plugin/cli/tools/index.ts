@@ -14,7 +14,6 @@ import todo from "./todo.ts";
 import tasks from "./tasks.ts";
 import verdict from "./verdict.ts";
 import checks from "./checks.ts";
-import suggest from "./suggest.ts";
 import draft from "./draft.ts";
 import cards from "./cards.ts";
 import slots from "./slots.ts";
@@ -80,7 +79,6 @@ export const TOOLS: Tool[] = [
   tasks,
   verdict,
   checks,
-  suggest,
   draft,
   cards,
   slots,
