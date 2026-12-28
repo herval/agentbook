@@ -19,27 +19,31 @@ const t = await start("models-ui", 7965, 14, (home) => {
   for (const x of [fake, config]) fs.mkdirSync(x, { recursive: true });
   return { AGENTBOOK_APP_PICTURES_MS: "300", FAKE_CLAUDE_DIR: fake, CLAUDE_CONFIG_DIR: config };
 }, undefined, [...SOFTWARE, ...(process.env.AGENTBOOK_TEST_NO_GPU ? ["--disable-gpu"] : [])]);
-// The share of a canvas's middle that isn't one flat color, and its average color: whether something is drawn there. The
-// scene's drawing is asked for again first, as a canvas is empty once it's on the screen.
+// The share of a canvas's middle that isn't one flat color, and its average color: whether something is drawn there. A
+// canvas is empty again once it's on the screen, so each try asks for the scene's drawing again and reads right after that.
+// Asked for outside a frame: from inside one, every read came just before the redraw and saw nothing, for as long as the
+// scene kept drawing.
 const LOOK = (canvas: string) => `new Promise((done) => {
   const c = document.querySelector(${JSON.stringify(canvas)});
   if (!c || !c.width) return done(null);
-  c.dispatchEvent(new WheelEvent("wheel", { deltaY: 0.001, bubbles: true, cancelable: true }));
   let tries = 0;
   const look = () => {
-    const s = document.createElement("canvas");
-    s.width = 64; s.height = 48;
-    const x = s.getContext("2d");
-    x.drawImage(c, 0, 0, 64, 48);
-    const d = x.getImageData(16, 12, 32, 24).data, seen = new Set(), sum = [0, 0, 0];
-    for (let i = 0; i < d.length; i += 4) { seen.add([d[i] >> 4, d[i + 1] >> 4, d[i + 2] >> 4, d[i + 3] >> 7].join()); for (const k of [0, 1, 2]) sum[k] += d[i + k] / (d.length / 4); }
-    if (seen.size < 3 && ++tries < 40) return requestAnimationFrame(look);
-    done({ colors: seen.size, mean: sum.map(Math.round) });
+    c.dispatchEvent(new WheelEvent("wheel", { deltaY: 0.001, bubbles: true, cancelable: true }));
+    requestAnimationFrame(() => {
+      const s = document.createElement("canvas");
+      s.width = 64; s.height = 48;
+      const x = s.getContext("2d");
+      x.drawImage(c, 0, 0, 64, 48);
+      const d = x.getImageData(16, 12, 32, 24).data, seen = new Set(), sum = [0, 0, 0];
+      for (let i = 0; i < d.length; i += 4) { seen.add([d[i] >> 4, d[i + 1] >> 4, d[i + 2] >> 4, d[i + 3] >> 7].join()); for (const k of [0, 1, 2]) sum[k] += d[i + k] / (d.length / 4); }
+      if (seen.size < 3 && ++tries < 40) return setTimeout(look, 20);
+      done({ colors: seen.size, mean: sum.map(Math.round) });
+    });
   };
-  requestAnimationFrame(look);
+  look();
 })`;
 type Seen = { colors: number; mean: number[] };
-// In software a scene's first picture is slow: 7 seconds on a Mac with nothing else to do, and more than 15 on CI.
+// Long, as CI draws in software on a busy machine; it goes on as soon as the picture is there.
 const drawn = (js: (x: string) => Promise<unknown>, canvas: string) => until(async () => ((x) => (x && x.colors > 2 ? x : null))((await js(LOOK(canvas))) as Seen | null), 90000);
 try {
   const a = await t.openTab(t.cookie);
