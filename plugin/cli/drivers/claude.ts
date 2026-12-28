@@ -386,6 +386,53 @@ const toolArgs = () => ["--allowedTools", "mcp__plugin_agentbook_agentbook__*"];
 // Work in the folder it was started in, rather than in a worktree of its own (see the top of this file).
 const IN_PLACE = ["--settings", JSON.stringify({ worktree: { bgIsolation: "none" } })];
 
+// Even a local listing can start Keychain helpers. execFile's timeout stops only Claude, leaving those
+// helpers behind on every poll. Give each read-only check a group of its own. Commands that launch or
+// resume sessions still use run(): what they start has to outlive the command.
+function probe(args: string[]) {
+  return new Promise<string>((resolve, reject) => {
+    const child = spawn(claudeBin(), args, {
+      env: cleanEnv({ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }),
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
+    });
+    const stdout: Buffer[] = [], stderr: Buffer[] = [];
+    let bytes = 0;
+    let stopped = false;
+    const stop = (error: Error) => {
+      if (stopped) return;
+      stopped = true;
+      if (child.pid && child.pid > 1) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {
+          child.kill("SIGKILL");
+        }
+      }
+      child.stdout.destroy();
+      child.stderr.destroy();
+      reject(error);
+    };
+    // Keep the deadline until both pipes close: a helper can inherit one even if Claude has exited.
+    const timer = setTimeout(() => stop(new Error("Claude Code didn't answer in 10 seconds.")), 10e3);
+    const collect = (chunks: Buffer[]) => (chunk: Buffer) => {
+      bytes += chunk.length;
+      if (bytes > 16 << 20) return stop(new Error("Claude Code returned more than 16 MiB."));
+      chunks.push(chunk);
+    };
+    child.stdout.on("data", collect(stdout)).on("error", stop);
+    child.stderr.on("data", collect(stderr)).on("error", stop);
+    child.on("error", stop);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (stopped) return;
+      const out = plain(Buffer.concat(stdout).toString());
+      if (code === 0) resolve(out);
+      else reject(new Error(reason(Buffer.concat(stderr).toString()) || reason(out) || `Claude Code exited ${code ?? "early"}.`));
+    });
+  });
+}
+
 function backgrounded(out: string) {
   const id = out.match(/backgrounded\s*·\s*(\S+)/i)?.[1];
   if (!id) throw new Error(reason(out) || "Claude Code didn't start the session.");
@@ -479,6 +526,9 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
   let listed = 0;
   let listAsked = 0; // when the list in hand was asked for
   let listing: Promise<boolean> | null = null;
+  // Shared by every caller of this profile's refresh, including hooks between the supervisor's ticks.
+  let retryAt = 0;
+  let retryMs = 0;
   let version = null; // `claude --version`'s ("2.1.316"), read again every few minutes as Claude Code updates itself
   let versionAt = 0;
 
@@ -487,16 +537,19 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
   function refresh() {
     // A machine with no Claude Code to look for (AGENTBOOK_CLAUDE_CODE=0): nothing to ask, every few seconds, forever.
     if (process.env.AGENTBOOK_CLAUDE_CODE === "0") return Promise.resolve(false);
+    if (listing) return listing;
     const asked = Date.now();
+    if (asked < retryAt) return Promise.resolve(false);
     // A listing has no use for the network. Without this, one that starts near a token's renewal can take the login's
     // refresh lock and exit 150 ms later, which may be what loses a login (not proven).
-    listing ||= run(["agents", "--json", "--all"], { timeout: 10000, env: cleanEnv({ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }) })
+    listing = probe(["agents", "--json", "--all"])
       .then(async (out) => {
         const list = JSON.parse(out.slice(out.indexOf("[")));
+        if (!Array.isArray(list)) throw new Error("Claude Code didn't return a list.");
         const next = new Map<string, ClaudeAgentRow>();
         // A session agentbook once ran in the background and Claude Desktop (or a terminal) has open now is listed
         // twice: its stopped job and its running process. The process is where it is.
-        for (const a of Array.isArray(list) ? list : []) if (a.sessionId && !(running(next.get(a.sessionId)) && !running(a))) next.set(a.sessionId, a);
+        for (const a of list) if (a.sessionId && !(running(next.get(a.sessionId)) && !running(a))) next.set(a.sessionId, a);
         const work = new Map<string, WorkItem[]>();
         for (const a of next.values()) {
           const w = a.kind === "background" && running(a) ? workIn(savedState(a.id)) : [];
@@ -507,11 +560,14 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
         works = work;
         listed = Date.now();
         listAsked = asked;
+        retryMs = retryAt = 0;
         if (listed - versionAt > 10 * 60e3) await readVersion();
         return changed;
       })
       .catch((e) => {
-        log(`claude agents: ${e.message}`);
+        retryMs = Math.min(retryMs ? retryMs * 2 : 10e3, 5 * 60e3);
+        retryAt = Date.now() + retryMs;
+        log(`claude agents: ${e.message} Waiting ${retryMs / 1000}s before retrying.`);
         return false;
       })
       .finally(() => (listing = null));
@@ -787,7 +843,7 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
   }
   async function readVersion() {
     versionAt = Date.now();
-    version = /\d+\.\d+\.\d+\S*/.exec(await run(["--version"], { timeout: 10000 }).catch(() => ""))?.[0] || version;
+    version = /\d+\.\d+\.\d+\S*/.exec(await probe(["--version"]).catch(() => ""))?.[0] || version;
   }
   // `claude update`, which goes through however Claude Code was installed here; then its version, read at once. The
   // sessions running now keep the version they started on.
