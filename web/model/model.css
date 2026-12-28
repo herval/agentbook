@@ -1,5 +1,5 @@
 /* A 3D model's page (main.ts): the viewer fills it. */
-@import "./open-relics/viewer.css";
+@import "@open-relics/react/model.css";
 
 :root { color-scheme: light; --model-ground: #e4e9ec; --model-ink: #12181d; --model-go: #1557d6; }
 :root[data-theme="dark"] { color-scheme: dark; --model-ground: #161c21; --model-ink: #e8edf0; --model-go: #7aa7ff; }

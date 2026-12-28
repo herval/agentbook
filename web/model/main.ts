@@ -1,10 +1,10 @@
 // A 3D model's page, in its frame (plugin/shared/model.ts says how it's kept, server/model-frame.ts how it's served). What
-// draws it is Open Relics' own viewer, in open-relics/ (its README says from where). This gives that the files as it asks
-// for them, says how far along they are, and lets the pages in its tabs reach agentbook's page.
+// draws it is Open Relics' own viewer, from @open-relics/react. This gives that the files as it asks for them, says how far
+// along they are, and lets the pages in its tabs reach agentbook's page.
 
-import startManifold from "./open-relics/manifold.js";
-import * as sceneViewer from "./open-relics/scene.js";
-import { mountModel } from "./open-relics/viewer.js";
+import startManifold from "@open-relics/react/model/manifold";
+import * as sceneViewer from "@open-relics/react/model/scene";
+import { mountModel } from "@open-relics/react/model";
 
 type Model = { title?: string; poster?: string };
 const root = document.createElement("div");

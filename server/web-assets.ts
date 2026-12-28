@@ -242,7 +242,7 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
   for (const f of file.outputFiles) assets.set(`alone/${path.basename(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of design.outputFiles) assets.set(`design/design${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of model.outputFiles) assets.set(`model/model${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
-  assets.set("model/manifold.wasm", { type: TYPES[".wasm"], body: fs.readFileSync(path.join(WEB, "model", "open-relics", "manifold.wasm")) });
+  assets.set("model/manifold.wasm", { type: TYPES[".wasm"], body: fs.readFileSync(path.join(packageAt("@open-relics/react"), "dist", "model", "manifold.wasm")) });
   for (const f of board.outputFiles) assets.set(`board/board${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of sheet.outputFiles) assets.set(`sheet/sheet${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of deck.outputFiles) assets.set(`deck/deck${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
