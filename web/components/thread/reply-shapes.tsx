@@ -18,7 +18,7 @@ import { peekOf } from "./Bubble.tsx";
 import { AheadLine, GoBtn, priceText } from "./reply-made.tsx";
 import type { ReplyCx } from "./reply-made.tsx";
 import { callWays, openWays, repeats } from "./reply-choices.ts";
-import { pickWay, toggleReplyPick, useReplyPicks } from "./reply-state.ts";
+import { pickWay, useReplyPicks } from "./reply-state.ts";
 
 // A line of the agent's, its `code`, **bold** and links drawn.
 export const Md = ({ cx, text }: { cx: ReplyCx; text: string }) => <InlineMd text={text} peek={peekOf(cx.s)} from={cx.s.id} />;
@@ -73,15 +73,14 @@ function Pick({ group, on, pick, off, children }: { group?: string; on: boolean;
 }
 
 // What it decided and what's next, one card: a line each. Something it decided has what it chose, picked, over the other
-// ways it could go; what's next is ticked, or one of its ways picked, with its suggested replies (ab_suggest) after it;
-// what's yours to do (outside agentbook) only says so. Picks go together, from the card's foot (`bar`). On an older
-// reply, or someone else's, it's what it decided and what was left, with nothing to pick.
-export function NextCard({ cx, calls, open, replies, bar }: { cx: ReplyCx; calls: TurnCall[]; open: OpenItem[]; replies: string[]; bar: ReactNode }) {
+// ways it could go; what's next is ticked, or one of its ways picked; what's yours to do (outside agentbook) only says
+// so. Picks go together, from the card's foot (`bar`). On an older reply, or someone else's, it's what it decided and
+// what was left, with nothing to pick.
+export function NextCard({ cx, calls, open, bar }: { cx: ReplyCx; calls: TurnCall[]; open: OpenItem[]; bar: ReactNode }) {
   const { m, act } = cx;
   const on = useReplyPicks(m.id);
   const id = useId();
   const told = <AheadLine what={`Told ${threadName(cx.s)}`} />;
-  const next = act ? replies : [];
   return (
     <div className="sh sh-next">
       {calls.length > 0 && (
@@ -120,7 +119,7 @@ export function NextCard({ cx, calls, open, replies, bar }: { cx: ReplyCx; calls
           </ul>
         </section>
       )}
-      {(open.length > 0 || next.length > 0) && (
+      {open.length > 0 && (
         <section>
           <Head title="What's next" />
           <ul>
@@ -164,21 +163,6 @@ export function NextCard({ cx, calls, open, replies, bar }: { cx: ReplyCx; calls
                 </li>
               );
             })}
-            {next.map((r, i) =>
-              cx.gone(`reply:${i}`) ? (
-                <li className="sh-pick is-said" key={`r${i}`}>
-                  <span>
-                    {r} {told}
-                  </span>
-                </li>
-              ) : (
-                <li key={`r${i}`}>
-                  <Pick on={!!on.replies?.[i]} pick={() => toggleReplyPick(m.id, i)}>
-                    {r}
-                  </Pick>
-                </li>
-              ),
-            )}
           </ul>
         </section>
       )}

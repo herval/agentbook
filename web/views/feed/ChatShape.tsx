@@ -11,18 +11,18 @@ import type { OpenItem, ShapeAct, TurnCall } from "../../../plugin/shared/types.
 import { Icon } from "../../components/Icon.tsx";
 import { CardsBlock, CompareBlock, DraftCard, sendLabel, sendPicks, SlotsBlock } from "../../components/thread/reply-made.tsx";
 import type { ReplyCx } from "../../components/thread/reply-made.tsx";
-import { callWays, hasNextCard, openWays, repeats } from "../../components/thread/reply-choices.ts";
+import { callWays, hasNextCard, nextOf, openWays, repeats } from "../../components/thread/reply-choices.ts";
 import type { ReplyChoicePlan } from "../../components/thread/reply-choices.ts";
 import { Md, MoveBlock, shownParts } from "../../components/thread/reply-shapes.tsx";
-import { pickWay, toggleReplyPick, useReplyPicks } from "../../components/thread/reply-state.ts";
-import { ChecksBlock, ExcerptsBlock, PathBlock, QuickRow, useShape, YoursBlock } from "../../components/thread/ReplyShape.tsx";
+import { pickWay, useReplyPicks } from "../../components/thread/reply-state.ts";
+import { ChecksBlock, ExcerptsBlock, PathBlock, useShape, YoursBlock } from "../../components/thread/ReplyShape.tsx";
 
 // The parts that take the whole width.
 const WIDE = new Set(["parts", "clip", "diagram", "chart"]);
 
 // `act`: it's the latest, and its agent takes a message now. `last`: it's the latest, whatever it takes.
 export function ChatParts({ m, s, act, last }: { m: Message; s: Thread; act: boolean; last: boolean }) {
-  const { sh, cx, yours } = useShape({ m, s, act, replies: m.shape?.replies });
+  const { sh, cx, yours } = useShape({ m, s, act });
   const part = (key: string, node: ReactNode, cls = "") => (
     <div className="cm-say is-more" data-chat-part={key} key={key}>
       <div className={`cm-bub cm-part ${cls}`}>{node}</div>
@@ -49,7 +49,7 @@ export function ChatParts({ m, s, act, last }: { m: Message; s: Thread; act: boo
       {sh.slots ? part("slots", <SlotsBlock cx={cx} sl={sh.slots} />, "cm-wide") : null}
       {sh.move ? part("move", <MoveBlock cx={cx} mv={sh.move} />, act ? "cm-asks" : "") : null}
       {yours.length ? part("todos", <YoursBlock cx={cx} yours={yours} />) : null}
-      {hasNextCard(sh) ? <Next cx={cx} calls={sh.verdict.calls || []} open={sh.verdict.open || []} last={last} /> : null}
+      {hasNextCard(sh) ? <Next cx={cx} calls={sh.verdict?.calls || []} open={nextOf(sh)} last={last} /> : null}
     </>
   );
 }
@@ -137,26 +137,13 @@ function Next({ cx, calls, open, last }: { cx: ReplyCx; calls: TurnCall[]; open:
   );
 }
 
-// Over the box: the replies its latest suggests, and once something's picked, the one button that sends all of that. They
-// send at once when there's nothing to pick them with; else they're picked too.
-export function ChatPicks({ cx, plan, replies }: { cx: ReplyCx; plan: ReplyChoicePlan; replies: string[] }) {
-  const on = useReplyPicks(cx.m.id).replies;
+// Over the box: the one button that sends all you've picked. Its row is there, empty, while there's something to pick, so
+// picking moves nothing.
+export function ChatPicks({ cx, plan }: { cx: ReplyCx; plan: ReplyChoicePlan }) {
   const n = plan.picked.length;
-  const together = plan.batch && hasNextCard(cx.m.shape);
-  if (!together && !n) return replies.length ? <QuickRow s={cx.s} m={cx.m} picks={replies} /> : null;
-  if (!n && !replies.length) return null;
+  if (!plan.batch) return null;
   return (
     <div className="quick-row" data-chat-picks={n}>
-      {together
-        ? replies.map((r, i) =>
-            cx.gone(`reply:${i}`) ? null : (
-              <button className="quick" type="button" aria-pressed={!!on?.[i]} key={i} onClick={() => toggleReplyPick(cx.m.id, i)}>
-                {on?.[i] ? <Icon name="check" /> : null}
-                {r}
-              </button>
-            ),
-          )
-        : null}
       {plan.parallel ? (
         <button className="quick" type="button" data-chat-parallel="" onClick={() => void sendPicks(cx, plan, plan.parallel)}>
           In parallel

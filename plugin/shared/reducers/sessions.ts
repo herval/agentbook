@@ -268,7 +268,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       break;
     }
     case "session.shape": {
-      // How its turn went (ab_verdict, ab_checks, ab_suggest): kept until the reply that ends the turn takes it. Each
+      // How its turn went (ab_verdict, ab_checks…): kept until the reply that ends the turn takes it. Each
       // part replaces what the turn had of it. Not shown until then, so the post isn't touched.
       if (!post || !op.shape || typeof op.shape !== "object") break;
       post.shape = { ...(post.shape || {}), ...op.shape };

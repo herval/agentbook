@@ -2,7 +2,7 @@
 // Batched choices on a reply in a real browser: when a reply has several decisions (two drafts + a cover picker),
 // clicking each choice selects it locally and updates one confirmation bar without sending, and clicking the
 // confirmation button sends every picked choice together in one message. A reply with only one decision keeps its
-// one-click send with no confirmation bar. What it decided and what's next are one card, its suggested replies in it.
+// one-click send with no confirmation bar. What it decided and what's next are one card, and what's next alone is that card too.
 // Run: node test/reply-choices-ui.ts
 
 import fs from "node:fs";
@@ -285,7 +285,7 @@ try {
   });
   check(!!sentSingle && sentSingle.text === "Go with cover A", `single-choice click still sends immediately (${JSON.stringify(sentSingle?.text)})`);
 
-  // Thread 3: what it decided and what's next, one card with its suggested replies in it.
+  // Thread 3: what it decided and what's next, one card, with the replies an older plugin suggests in it.
   const cardId = "next-card-0001";
   await req("POST", "/api/hello", { body: { proc: "p-card", label: "jay 32", agent: "Claude", session_id: cardId, cwd: HOME } });
   await req("POST", "/api/procs/p-card/post", { body: { title: "The sidebar's sections" } });
@@ -329,6 +329,27 @@ try {
   const still = await until(() => tab3.js('!document.querySelector(".sh-next input") && document.querySelector(".sh-next")?.textContent'));
   check(/Which section comes first Machines, since/.test(String(still)) && !/Agents first|Use the faces|Not now/.test(String(still)), `answered, it keeps what it decided and what was next, with nothing to pick (${JSON.stringify(still)})`);
   await tab3.shot("next-card-after");
+
+  // Thread 4: only what's next, and no verdict to put it on (Claude Desktop's next-step box, an older plugin): the same
+  // card, never buttons under the reply.
+  const nextId = "next-only-0001";
+  await req("POST", "/api/hello", { body: { proc: "p-next", label: "kite 4", agent: "Claude", session_id: nextId, cwd: HOME } });
+  await req("POST", "/api/procs/p-next/post", { body: { title: "Competitors and product plan" } });
+  await req("POST", "/api/procs/p-next/shape", { body: { replies: ["Compare the two on five trial cases", "Design the first ten minutes"] } });
+  await req("POST", "/api/procs/p-next/messages", { body: { from: "agent", text: "Two of them already do this." } });
+  const tab4 = await browser.openTab(`${URL}/#/threads/${nextId}`, cookie, 420, 860, true);
+  await until(() => tab4.js('!!document.querySelector(".sh-next")'));
+  const only = (await tab4.js(look)) as Json;
+  check(only.cards === 1 && only.heads === "What's next" && only.boxes === 2 && !only.radios && !only.on && !only.send && !only.quick, `what's next alone is the card too, with no buttons under the reply (${JSON.stringify(only)})`);
+  await tab4.shot("next-only");
+  await tab4.js('[...document.querySelectorAll(".sh-next label")].find((l) => l.textContent.includes("Design the first")).click()');
+  await until(() => tab4.js('!!document.querySelector(".sh-next [data-choices-bar] .btn")'));
+  await tab4.js('document.querySelector(".sh-next [data-choices-bar] .btn").click()');
+  const sentNext = await until(async () => {
+    const d = await req("GET", `/api/sessions/${nextId}`, { cookie });
+    return d.messages.length === 2 ? d.messages[1] : null;
+  });
+  check(sentNext?.text === "Design the first ten minutes", `a tick and Send says that line as your message (${JSON.stringify(sentNext?.text)})`);
 } finally {
   ws?.close();
   try {

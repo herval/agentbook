@@ -153,10 +153,10 @@ export const firstOpen = (qs: Question[]): Question | null => qs.filter((q) => !
 export const answersBy = (q: Pick<Question, "kind" | "other">): { picks: boolean; words: boolean } => ({ picks: ["permission", "approve", "choice"].includes(q.kind), words: q.kind === "text" || (q.kind === "choice" && !!q.other) });
 
 // Whether a reply has more than its words and its line, which the chat draws as bubbles under them (ChatShape.tsx): not
-// the replies it suggests, which go over the box, nor a check that passed.
+// a check that passed.
 export function hasParts(m: Pick<Message, "shape">): boolean {
   const s = m.shape;
   if (!s) return false;
   const some = (x: unknown) => Array.isArray(x) && x.length > 0;
-  return some(s.verdict?.calls) || some(s.verdict?.open) || some(s.drafts) || some(s.cards) || some(s.checks?.filter((c) => c.status !== "passed")) || [s.move, s.slots, s.compare, s.flow, s.cases, s.parts, s.wording, s.clip, s.diagram, s.chart, s.path, s.excerpts].some(Boolean);
+  return some(s.verdict?.calls) || some(s.verdict?.open) || some(s.replies) || some(s.drafts) || some(s.cards) || some(s.checks?.filter((c) => c.status !== "passed")) || [s.move, s.slots, s.compare, s.flow, s.cases, s.parts, s.wording, s.clip, s.diagram, s.chart, s.path, s.excerpts].some(Boolean);
 }
