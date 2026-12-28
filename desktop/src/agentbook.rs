@@ -77,6 +77,7 @@ impl State {
                     Needs::Restart => Screen::says("WSL 2 needs a restart.").button("linux/restart", "Restart Windows"),
                     Needs::User(l) => Screen::says(format!("Pick a name and a password in {l}.")).button("linux/open", format!("Open {l}")),
                     Needs::Two(l) => Screen::says(format!("{l} is on WSL 1.")).text("agentbook needs WSL 2.").button("linux/convert", "Move to WSL 2"),
+                    Needs::Start(l) => Screen::says(format!("{l} doesn't answer.")).text(format!("A restart ends what runs in {l}.")).button("linux/end", format!("Restart {l}")),
                 }
             }
             #[cfg(windows)]
@@ -87,6 +88,7 @@ impl State {
                     Needs::Restart => ("restart Windows".into(), "linux/restart"),
                     Needs::User(l) => (format!("open {l}"), "linux/open"),
                     Needs::Two(l) => (format!("move {l} to WSL 2"), "linux/convert"),
+                    Needs::Start(l) => (format!("restart {l}"), "linux/end"),
                 };
                 Screen::says(format!("Couldn't {what}.")).text(why).button(again, "Try again")
             }
@@ -224,11 +226,7 @@ impl Model {
     pub async fn launch(self: Arc<Self>) {
         {
             let _one = self.acting.lock().await;
-            if self.check().await.is_none() && self.is_off().await {
-                self.state(State::Off);
-            } else {
-                self.begin().await;
-            }
+            self.begin(true).await;
         }
         // Windows restarted to turn WSL 2 on: what that was for is still to come.
         #[cfg(windows)]
@@ -262,7 +260,7 @@ impl Model {
     pub async fn start(self: &Arc<Self>) {
         {
             let _one = self.acting.lock().await;
-            self.begin().await;
+            self.begin(false).await;
         }
         self.refresh_machines().await;
     }
@@ -276,12 +274,30 @@ impl Model {
         self.now().runs.is_some()
     }
 
-    async fn begin(self: &Arc<Self>) {
+    /// `opens`: the app has just been opened, so not while agentbook is off.
+    async fn begin(self: &Arc<Self>, opens: bool) {
+        #[cfg(windows)]
+        let new = matches!(self.now().state, State::Lacks(crate::wsl::Needs::User(_)) | State::Missed(crate::wsl::Needs::User(_), _));
         self.state(State::Starting);
         let place = match self.place() {
             Ok(p) => p,
             Err(lacks) => return self.state(lacks),
         };
+        #[cfg(windows)]
+        {
+            // WSL 3.0.5 can lock a Linux up while a user's first shell there starts, and every call into that Linux hangs
+            // from then on. As the setup ends, that's before anything of yours runs there: no need to ask.
+            if new && !place.answers(20).await {
+                eprintln!("agentbook: {} locked up as its setup ended: restarting", place.linux);
+                let _ = crate::wsl::end(&place.linux).await;
+            }
+            if !place.answers(60).await {
+                return self.state(State::Lacks(crate::wsl::Needs::Start(place.linux)));
+            }
+        }
+        if opens && self.check().await.is_none() && self.is_off().await {
+            return self.state(State::Off);
+        }
         // Someone who works on agentbook runs a checkout of it here: the app keeps to that.
         if let Some(runs) = self.check().await {
             let repo = place.sh(CHECKOUT, &[runs.root.as_deref().unwrap_or("")], 30).await.unwrap_or_default().trim().to_string();
@@ -377,7 +393,7 @@ impl Model {
     pub async fn restart(self: &Arc<Self>) {
         let _one = self.acting.lock().await;
         if self.check().await.is_none() {
-            return self.begin().await;
+            return self.begin(false).await;
         }
         let waited = matches!(self.now().state, State::Waiting(_));
         self.state(State::Starting);
@@ -389,7 +405,7 @@ impl Model {
         }
         // The version that waited is still to come.
         if waited {
-            return self.begin().await;
+            return self.begin(false).await;
         }
         self.settle().await
     }
@@ -431,6 +447,13 @@ impl Model {
                 (false, State::Running) if !was => {
                     let off = self.is_off().await;
                     self.state(if off { State::Off } else { State::Stopped })
+                }
+                // Restarting that Linux is up to you. The screen goes once agentbook answers again, whoever saw to that.
+                #[cfg(windows)]
+                (_, State::Lacks(crate::wsl::Needs::Start(_)) | State::Missed(crate::wsl::Needs::Start(_), _)) => {
+                    if up {
+                        self.state(State::Running)
+                    }
                 }
                 #[cfg(windows)]
                 (false, State::Lacks(_) | State::Missed(..)) if self.place().is_ok() => {
@@ -481,6 +504,10 @@ impl Model {
                 wsl::convert(l).await.map(|restart| self.set(|n| n.restart = restart))
             }
             ("open", wsl::Needs::User(l)) => wsl::open(l),
+            ("end", wsl::Needs::Start(l)) => {
+                self.state(State::Getting(format!("Restarting {l}…")));
+                wsl::end(l).await
+            }
             ("restart", _) => wsl::restart(),
             _ => return,
         };

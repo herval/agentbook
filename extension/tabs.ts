@@ -1,5 +1,5 @@
-import type { GroupChange, Screenshot } from "../plugin/shared/browser.ts";
-import { onPage } from "./page.ts";
+import type { GroupChange, GroupColor, Screenshot } from "../plugin/shared/browser.ts";
+import { graveWords, onPage } from "./page.ts";
 import type { PageOp, Target } from "./page.ts";
 import { hostAccess, pause } from "./connection.ts";
 
@@ -71,7 +71,7 @@ export class Tabs {
   attachment?: { tab: Snapshot; image: Screenshot };
   private allowed = new Map<number, string>();
   private versions = new Map<number, number>();
-  private documents = new Map<string, Snapshot>();
+  protected documents = new Map<string, Snapshot>();
   private embeds = new Map<string, Snapshot>();
   private until = 0;
   private picking?: Snapshot;
@@ -131,14 +131,21 @@ export class Tabs {
     }
   }
 
+  // Whether the tab is one of those this is about, wherever it goes: here, the window's.
+  protected holds(t: chrome.tabs.Tab) {
+    return t.windowId === this.windowId;
+  }
+  protected all() {
+    return chrome.tabs.query({ windowId: this.windowId });
+  }
   usable(t: chrome.tabs.Tab) {
-    return t.windowId === this.windowId && available(t, this.books)
+    return this.holds(t) && available(t, this.books)
       && (!this.until || (Date.now() < this.until && this.allowed.get(t.id!) === new URL(t.url!).origin));
   }
 
   observe(refresh: () => void) {
     const updated: Parameters<typeof chrome.tabs.onUpdated.addListener>[0] = (id, change, t) => {
-      if (t.windowId !== this.windowId) return;
+      if (!this.holds(t)) return;
       const leftSite = !!this.until && !!change.url && this.allowed.has(id) && site(change.url, this.books)?.origin !== this.allowed.get(id);
       if (change.url || change.status === "loading") this.change(id, leftSite);
       refresh();
@@ -174,7 +181,7 @@ export class Tabs {
 
   async list() {
     if (this.closed) return [];
-    const tabs = await chrome.tabs.query({ windowId: this.windowId });
+    const tabs = await this.all();
     return tabs.filter((t) => this.usable(t));
   }
 
@@ -341,7 +348,7 @@ export class Tabs {
     if (!await siteAccess(pageUrl(s))) throw new Error("No access to " + new URL(pageUrl(s)).host + ".");
     const [frame] = await chrome.scripting.executeScript({
       target: targetOf(s), world: "ISOLATED", func: onPage,
-      args: [{ ...op, url: pageUrl(s), scope: this.scope, embedded: !!s.frame, until: this.until }],
+      args: [{ ...op, url: pageUrl(s), scope: this.scope, embedded: !!s.frame, until: this.until, words: graveWords }],
     });
     if (!frame?.result || frame.documentId !== documentOf(s) || frame.frameId !== (s.frame?.number || 0)) throw new Error(changed);
     if (frame.result.error) throw new Error(frame.result.error);
@@ -394,5 +401,84 @@ export class Tabs {
   dispose() {
     this.closed = true;
     this.stop();
+  }
+}
+
+// The tabs a thread opened with no panel (work.ts), in a tab group with the agent's name, in whichever window the person
+// has them. None of the person's own is ever one, also when they put it in that group. Kept until Chrome closes, as
+// Chrome stops the worker now and then.
+const most = 20;
+// Under which the tabs of a thread are kept: with the connection, as another account's thread has none of them.
+export const ownKey = (profile: string, post = "") => "own:" + profile + ":" + post;
+interface Own { tabs: number[]; group?: number }
+export class OwnTabs extends Tabs {
+  readonly key: string;
+  readonly name: string;
+  private own = new Set<number>();
+  private group_?: number;
+
+  private constructor(key: string, name: string, books: string[]) {
+    super(chrome.windows.WINDOW_ID_NONE, books, 0);
+    this.key = key;
+    this.name = name;
+  }
+  static async of(key: string, name: string, books: string[]) {
+    const t = new OwnTabs(key, name, books);
+    const kept = (await chrome.storage.session.get<Record<string, Own>>(key))[key];
+    t.own = new Set(kept?.tabs);
+    t.group_ = kept?.group;
+    return t;
+  }
+  private keep() {
+    return chrome.storage.session.set({ [this.key]: { tabs: [...this.own], group: this.group_ } satisfies Own });
+  }
+  protected holds(t: chrome.tabs.Tab) {
+    return this.own.has(t.id!);
+  }
+  protected all() {
+    return chrome.tabs.query({});
+  }
+  get ids() {
+    return [...this.own];
+  }
+  async lost(id: number) {
+    if (this.own.delete(id)) await this.keep();
+  }
+  // One of these tabs opened another, which comes in front in Chrome as if the person had clicked: unless they're looking
+  // at the tab that did, the one they had (`front`) goes back there.
+  async adopt(id: number, from: number, front?: number) {
+    this.own.add(id);
+    await this.keep();
+    if (front !== undefined && front !== from) await chrome.tabs.update(front, { active: true }).catch(() => {});
+    await this.gather(id).catch(() => {});
+  }
+  private async gather(id: number) {
+    const t = await chrome.tabs.get(id);
+    const g = this.group_ === undefined ? null : await chrome.tabGroups.get(this.group_).catch(() => null);
+    if (g?.windowId === t.windowId) return void await chrome.tabs.group({ tabIds: id, groupId: g.id });
+    this.group_ = await chrome.tabs.group({ tabIds: id, createProperties: { windowId: t.windowId } });
+    await chrome.tabGroups.update(this.group_, { title: this.name, color: "yellow" satisfies GroupColor });
+    await this.keep();
+  }
+
+  async mine() {
+    const { tabs } = await this.describe();
+    return tabs.map(({ active: _, group: _g, ...t }) => t);
+  }
+  async open(url: string, active: () => boolean) {
+    const u = site(url, this.books);
+    if (!u || !active()) throw new Error("Chrome can't open the URL.");
+    if ((await this.list()).length >= most) throw new Error("You have " + most + " tabs open. Close some first.");
+    // Beside the thread's other tabs, or in the window the person used last, behind what's in front there.
+    const g = this.group_ === undefined ? null : await chrome.tabGroups.get(this.group_).catch(() => null);
+    const w = g || await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
+    const windowId = g ? g.windowId : (w as chrome.windows.Window | null)?.id;
+    const t = windowId === undefined ? (await chrome.windows.create({ url: u.href, focused: false }))!.tabs![0] : await chrome.tabs.create({ url: u.href, windowId, active: false });
+    this.own.add(t.id!);
+    await this.keep();
+    await this.gather(t.id!);
+    // Chrome says about:blank until the page answers.
+    for (let i = 0; i < 60 && active() && !site((await chrome.tabs.get(t.id!)).url, this.books); i++) await pause(100);
+    return t.id!;
   }
 }

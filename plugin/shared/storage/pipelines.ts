@@ -1,7 +1,7 @@
 // Local to the machine responsible for the launch. The transition and the
 // optimistic version check are one write, before any start or message.
 import type { DatabaseSync } from "./sqlite.ts";
-import { summary, type PipelineRecord as Run, type PipelineSummary } from "../pipelines.ts";
+import { summary, type PipelineRecord as Run, type PipelineScheduleRecord as Schedule, type PipelineSummary } from "../pipelines.ts";
 
 export class PipelineHistory {
   static id = "pipelines";
@@ -12,14 +12,31 @@ export class PipelineHistory {
     );
     create index pipeline_active on pipeline_runs(active) where active = 1;
     create index pipeline_history on pipeline_runs(root, workspace, updated desc, id desc);`,
+    `create table pipeline_schedules (
+      root text not null, path text not null, automation text not null, workspace text not null, data text not null,
+      primary key (root, path, automation)
+    );`,
   ];
   #db: DatabaseSync;
   constructor(db: DatabaseSync) {
     this.#db = db;
   }
 
+  // The runs to look after: those running, and those over whose agent may yet start on them.
   active() {
-    return this.#db.prepare("select id, workspace, root from pipeline_runs where active = 1").all() as { id: string; workspace: string; root: string }[];
+    return this.#db.prepare("select id, workspace, root, json_extract(summary, '$.status') = 'running' running from pipeline_runs where active = 1").all() as { id: string; workspace: string; root: string; running: number }[];
+  }
+
+  settled(id: string) {
+    this.#db.prepare("update pipeline_runs set active = 0 where id = ?").run(id);
+  }
+
+  // A run one of a checkout's automations started that isn't over.
+  open(root: string, path: string, automation: string): string | undefined {
+    const row = this.#db.prepare(`select id from pipeline_runs where root = ?
+      and json_extract(summary, '$.path') = ? and json_extract(summary, '$.automation') = ?
+      and json_extract(summary, '$.status') in ('running', 'waiting') limit 1`).get(root, path, automation);
+    return row && String(row.id);
   }
 
   get(id: string): Run | null {
@@ -40,13 +57,31 @@ export class PipelineHistory {
     return { runs, next: rows.length > runs.length ? `${last.updated}/${last.id}` : undefined };
   }
 
-  save(r: Run) {
+  save(r: Run, lookAfter = r.status === "running") {
     const s = JSON.stringify(summary(r));
     const data = JSON.stringify(r);
-    const active = Number(r.status === "running");
+    const active = Number(lookAfter);
     const write = r.version === 1
       ? this.#db.prepare("insert or ignore into pipeline_runs(id,root,workspace,version,updated,summary,data,active) values(?,?,?,?,?,?,?,?)").run(r.id, r.root, r.workspace, r.version, r.updated, s, data, active)
       : this.#db.prepare("update pipeline_runs set version=?,updated=?,summary=?,data=?,active=? where id=? and version=?").run(r.version, r.updated, s, data, active, r.id, r.version - 1);
     if (!write.changes) throw Error("The run changed. Refresh before trying again.");
+  }
+
+  schedules(): Schedule[] {
+    return this.#db.prepare("select data from pipeline_schedules").all().map((row) => JSON.parse(String(row.data)));
+  }
+
+  // One automation of a checkout has one schedule, whichever workspace turned it on.
+  keep(s: Schedule) {
+    this.#db.prepare(`insert into pipeline_schedules(root,path,automation,workspace,data) values(?,?,?,?,?)
+      on conflict(root,path,automation) do update set workspace=excluded.workspace, data=excluded.data`).run(s.root, s.path, s.automation, s.workspace, JSON.stringify(s));
+  }
+
+  drop(root: string, path: string, automation: string) {
+    this.#db.prepare("delete from pipeline_schedules where root = ? and path = ? and automation = ?").run(root, path, automation);
+  }
+
+  forget(workspace: string) {
+    this.#db.prepare("delete from pipeline_schedules where workspace = ?").run(workspace);
   }
 }

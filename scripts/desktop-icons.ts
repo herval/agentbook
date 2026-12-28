@@ -103,7 +103,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-desktop-icons-"));
 try {
   const file = path.join(tmp, "icons.html");
   fs.writeFileSync(file, page(THEMES.map(tile)));
-  const dom = execFileSync(CHROME, ["--headless=new", "--disable-gpu", "--virtual-time-budget=10000", `--user-data-dir=${tmp}/chrome`, "--dump-dom", pathToFileURL(file).href], { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"] });
+  const dom = execFileSync(CHROME, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--virtual-time-budget=10000", `--user-data-dir=${tmp}/chrome`, "--dump-dom", pathToFileURL(file).href], { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"] });
   const said = dom.match(/ICONS:(\{.*\})/);
   if (!said) throw new Error("Chrome drew no icons.");
   const drawn: Record<string, string> = JSON.parse(said[1].replace(/&amp;/g, "&").replace(/&quot;/g, '"'));

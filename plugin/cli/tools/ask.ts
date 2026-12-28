@@ -2,6 +2,7 @@ import { tool, text, isDriven } from "./tool.ts";
 import type { Call, Who } from "./tool.ts";
 import { api } from "../../lib/common.ts";
 import { capsOf, runtimeOfProc } from "../../shared/runtimes.ts";
+import { formText } from "../../shared/forms.ts";
 import { nameError, savedHowTo } from "../../shared/vault.ts";
 import { WEB_PAGE } from "../web-pages.ts";
 
@@ -23,7 +24,7 @@ export function askWaitSeconds(proc: string | null | undefined, sent: unknown): 
 // working on something else", agents built what they'd asked about on their default while it waited in Needs you,
 // and the answer came after it was done, when it no longer mattered. A default applies only at its deadline (the
 // daemon answers with it then), never sooner.
-function holding({ driven, defaulted, until, sub = false }) {
+export function holding({ driven, defaulted, until, sub = false }) {
   // A subagent's question shows as its subthread's, and its answer goes to the agent that started it, to pass on: ending
   // its turn would end it, so it waits on what's left, or ends saying it's waiting.
   if (sub) return "Until it's answered, don't build what it decides, not even on your default. Do only what doesn't depend on it. The answer goes to the agent that started you, which passes it on to you; if nothing's left to do before then, end with what you have and say you're waiting on it.";
@@ -41,6 +42,7 @@ async function askSecret(args: Record<string, any>, { who, call, driven }: { who
   const r = await call("POST", "/questions", { kind: "secret", name, title: args.question, detail: args.detail, url: args.url, ...(who.sub ? { sub: who.sub } : {}) });
   const cli = r.cli || "agentbook-cli";
   if (r.exists) return text(`The person has ${name} in their Vault already, so nothing was asked. ${savedHowTo(name, cli)}`);
+  if (r.elsewhere) return text(`The person has ${name} in their Vault, but not for this thread's workspace, so nothing was asked. If you need it here, ask them (ab_ask, kind approve) to add this workspace to ${name} in agentbook's Settings › Vault.`);
   return text(`Asked for ${name} (question ${r.id}): it's in their Needs you${who.sub ? ", as from your subthread" : ""}, where what they paste goes into their Vault, not the thread. ${holding({ driven, defaulted: false, until: null, sub: !!who.sub })} Once it's there, ${savedHowTo(name, cli).replace(/^It's never shown to you: u/, "u")}`);
 }
 
@@ -50,6 +52,34 @@ async function ackAnswer(qid: string, call: Call) {
     const oids = events.filter((e) => e.event.question_id === qid).map((e) => e.oid);
     if (oids.length) await call("POST", "/ack", { oids });
   } catch {}
+}
+
+// Waits up to `wait` seconds for a question's answer, and says what it is, or that it's still open (`open`).
+export async function waitFor(id: string, { wait, open, call }: { wait: number; open: string; call: Call }) {
+  awaiting.add(id);
+  try {
+    const end = Date.now() + wait * 1000;
+    while (Date.now() < end) {
+      const q = await api("GET", `/api/questions/${id}`);
+      if (q.answered) {
+        await ackAnswer(id, call);
+        if (q.by === "gone" || q.by === "replaced") return text(`Question ${id} was closed without an answer.`);
+        if (q.by === "skipped") return text("The person skipped the question. Decide yourself if it's safe to, or carry on without it.");
+        // They wrote on the thread instead: sent now, it reaches the agent at its next step; queued, once its turn ends.
+        if (q.by === "comment") return text(`The person replied instead of answering, which closed question ${id}. Go by their reply, not your default: it reaches you at your next step, or starts your next turn once you end this one.`);
+        if (q.by === "archived") return text("The person archived this thread, which closed the question unanswered. Decide yourself if it's safe to, or carry on without it.");
+        if (q.by === "default") return text(`No answer in time, so the default applies: ${q.value}`);
+        if (q.by === "agent") return text(`Answer, from ${q.agent || "another agent"} for the person, who named this thread: ${q.value}`);
+        if (q.answers) return text(`The person filled in the form:\n${formText(q.fields, q.answers, q.files || [])}`);
+        if (q.file) return text(`The person sent a file: ${q.file.name} (${q.file.size} bytes), saved at ${q.file.path}`);
+        return text(`Answer: ${q.value}`);
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    return text(`No answer in ${wait % 60 ? `${wait} second${wait === 1 ? "" : "s"}` : `${wait / 60} minute${wait === 60 ? "" : "s"}`}, so question ${id} stays open in their Needs you. ${open}`);
+  } finally {
+    awaiting.delete(id);
+  }
 }
 
 export default tool({
@@ -84,28 +114,6 @@ export default tool({
     const wait = askWaitSeconds(who.proc, args.wait_seconds);
     const open = holding({ driven, defaulted: args.default != null && args.default !== "", until: args.until, sub: !!who.sub });
     if (!wait) return text(`Asked (question ${id}): it's in their Needs you${who.sub ? ", as from your subthread" : ""}. ${open}`);
-    awaiting.add(id);
-    try {
-      const end = Date.now() + wait * 1000;
-      while (Date.now() < end) {
-        const q = await api("GET", `/api/questions/${id}`);
-        if (q.answered) {
-          await ackAnswer(id, call);
-          if (q.by === "gone" || q.by === "replaced") return text(`Question ${id} was closed without an answer.`);
-          if (q.by === "skipped") return text("The person skipped the question. Decide yourself if it's safe to, or carry on without it.");
-          // They wrote on the thread instead: sent now, it reaches the agent at its next step; queued, once its turn ends.
-          if (q.by === "comment") return text(`The person replied instead of answering, which closed question ${id}. Go by their reply, not your default: it reaches you at your next step, or starts your next turn once you end this one.`);
-          if (q.by === "archived") return text("The person archived this thread, which closed the question unanswered. Decide yourself if it's safe to, or carry on without it.");
-          if (q.by === "default") return text(`No answer in time, so the default applies: ${q.value}`);
-          if (q.by === "agent") return text(`Answer, from ${q.agent || "another agent"} for the person, who named this thread: ${q.value}`);
-          if (q.file) return text(`The person sent a file: ${q.file.name} (${q.file.size} bytes), saved at ${q.file.path}`);
-          return text(`Answer: ${q.value}`);
-        }
-        await new Promise((r) => setTimeout(r, 1000));
-      }
-      return text(`No answer in ${wait % 60 ? `${wait} second${wait === 1 ? "" : "s"}` : `${wait / 60} minute${wait === 60 ? "" : "s"}`}, so question ${id} stays open in their Needs you. ${open}`);
-    } finally {
-      awaiting.delete(id);
-    }
+    return waitFor(id, { wait, open, call });
   },
 });

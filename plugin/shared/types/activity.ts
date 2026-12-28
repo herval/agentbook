@@ -60,6 +60,8 @@ export interface Launch {
   routine?: RoutineRef | null;
   // What it was told is agentbook's words for someone's (a note's comment, a thread it's a guest in).
   noted?: boolean;
+  // That, kept on its machine while it couldn't start, for when it's started again.
+  note?: string;
   // Of its prompt, what its person wrote, when that isn't all of it (a message's `own`).
   own?: string;
   // Who started it, when that isn't the machine's owner.
@@ -99,6 +101,10 @@ export interface Question {
   blocks?: boolean;
   // It takes an answer of your own besides its options.
   other?: boolean;
+  // A form's fields (kind "form", ../forms.ts), and once it's filled in, an answer for each, in order, and the files sent.
+  fields?: FormField[];
+  answers?: FormValue[];
+  files?: FormFile[];
   // A permission its agent can keep, too ("always"): what that covers, in its agent's words ("recursive delete").
   always?: string | null;
   // The OK for a page routine's version.
@@ -141,6 +147,25 @@ export interface QuestionRoutine {
   rid: string;
   v: number;
   yes: string;
+}
+// A field of a form: what it's called, what it takes, and the value its agent filled in.
+export interface FormField {
+  label: string;
+  kind: "text" | "long" | "number" | "date" | "choice" | "several" | "switch" | "file";
+  options?: QuestionOption[];
+  placeholder?: string;
+  optional?: boolean;
+  min?: number;
+  max?: number;
+  value?: FormValue;
+}
+// A date is YYYY-MM-DD, a file its name, several their labels. null: left empty.
+export type FormValue = string | number | boolean | string[] | null;
+// A file sent in a form: its field, by its place in the form.
+export interface FormFile {
+  at: number;
+  file_id: string;
+  file: AnswerFile;
 }
 // A file sent as an answer, as its session reads it.
 export interface AnswerFile {

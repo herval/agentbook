@@ -7,6 +7,7 @@
 // reply's one Send bar (reply-choices.ts).
 import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { threadName } from "../../lib/agents.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Cases, Clip, Flow, Move, OpenItem, Parts, ShapeAct, TurnCall, TurnShape, Wording } from "../../../plugin/shared/types.ts";
 import { Icon } from "../Icon.tsx";
@@ -17,7 +18,7 @@ import { peekOf } from "./Bubble.tsx";
 import { AheadLine, GoBtn, priceText } from "./reply-made.tsx";
 import type { ReplyCx } from "./reply-made.tsx";
 import { callWays, openWays, repeats } from "./reply-choices.ts";
-import { pickWay, toggleReplyPick, useReplyPicks } from "./reply-state.ts";
+import { pickWay, useReplyPicks } from "./reply-state.ts";
 
 // A line of the agent's, its `code`, **bold** and links drawn.
 export const Md = ({ cx, text }: { cx: ReplyCx; text: string }) => <InlineMd text={text} peek={peekOf(cx.s)} from={cx.s.id} />;
@@ -25,7 +26,7 @@ export const Md = ({ cx, text }: { cx: ReplyCx; text: string }) => <InlineMd tex
 // A button that sends what it says, once; then a line that it went.
 function Act({ cx, k, a }: { cx: ReplyCx; k: string; a: ShapeAct | null | undefined }) {
   if (!a || !cx.act) return null;
-  if (cx.gone(k)) return <AheadLine what={`Told ${cx.s.label || "it"}`} />;
+  if (cx.gone(k)) return <AheadLine what={`Told ${threadName(cx.s)}`} />;
   return <GoBtn cx={cx} k={k} label={a.label} says={a.says} dark={false} />;
 }
 
@@ -72,15 +73,14 @@ function Pick({ group, on, pick, off, children }: { group?: string; on: boolean;
 }
 
 // What it decided and what's next, one card: a line each. Something it decided has what it chose, picked, over the other
-// ways it could go; what's next is ticked, or one of its ways picked, with its suggested replies (ab_suggest) after it;
-// what's yours to do (outside agentbook) only says so. Picks go together, from the card's foot (`bar`). On an older
-// reply, or someone else's, it's what it decided and what was left, with nothing to pick.
-export function NextCard({ cx, calls, open, replies, bar }: { cx: ReplyCx; calls: TurnCall[]; open: OpenItem[]; replies: string[]; bar: ReactNode }) {
+// ways it could go; what's next is ticked, or one of its ways picked; what's yours to do (outside agentbook) only says
+// so. Picks go together, from the card's foot (`bar`). On an older reply, or someone else's, it's what it decided and
+// what was left, with nothing to pick.
+export function NextCard({ cx, calls, open, bar }: { cx: ReplyCx; calls: TurnCall[]; open: OpenItem[]; bar: ReactNode }) {
   const { m, act } = cx;
   const on = useReplyPicks(m.id);
   const id = useId();
-  const told = <AheadLine what={`Told ${cx.s.label || "it"}`} />;
-  const next = act ? replies : [];
+  const told = <AheadLine what={`Told ${threadName(cx.s)}`} />;
   return (
     <div className="sh sh-next">
       {calls.length > 0 && (
@@ -119,7 +119,7 @@ export function NextCard({ cx, calls, open, replies, bar }: { cx: ReplyCx; calls
           </ul>
         </section>
       )}
-      {(open.length > 0 || next.length > 0) && (
+      {open.length > 0 && (
         <section>
           <Head title="What's next" />
           <ul>
@@ -163,21 +163,6 @@ export function NextCard({ cx, calls, open, replies, bar }: { cx: ReplyCx; calls
                 </li>
               );
             })}
-            {next.map((r, i) =>
-              cx.gone(`reply:${i}`) ? (
-                <li className="sh-pick is-said" key={`r${i}`}>
-                  <span>
-                    {r} {told}
-                  </span>
-                </li>
-              ) : (
-                <li key={`r${i}`}>
-                  <Pick on={!!on.replies?.[i]} pick={() => toggleReplyPick(m.id, i)}>
-                    {r}
-                  </Pick>
-                </li>
-              ),
-            )}
           </ul>
         </section>
       )}
@@ -204,7 +189,7 @@ export function MoveBlock({ cx, mv }: { cx: ReplyCx; mv: Move }) {
       </ol>
       {(cx.act || mv.then) && (
         <div className="sh-move-f">
-          {cx.act && (done ? <AheadLine what={`Told ${cx.s.label || "it"}`} /> : <GoBtn cx={cx} k="move" label={mv.done.label} says={mv.done.says} />)}
+          {cx.act && (done ? <AheadLine what={`Told ${threadName(cx.s)}`} /> : <GoBtn cx={cx} k="move" label={mv.done.label} says={mv.done.says} />)}
           {mv.then && (
             <span className="muted">
               <Md cx={cx} text={mv.then} />

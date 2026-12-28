@@ -179,7 +179,7 @@ export function foundThreadRead(D: Device, o: User, me: Asker, local: string, wa
   const half = SEARCH_LINES / 2;
   const shown = i >= 0 ? said.slice(Math.max(0, i - half), i + half) : said.slice(-SEARCH_LINES);
   const quoted = (m) => (!m.text ? "" : m === said[i] ? (m.text.length > SEARCH_MESSAGE_CHARS ? `${m.text.slice(0, SEARCH_MESSAGE_CHARS - 1)}…` : m.text) : newsQuote(m.text));
-  const lines = shown.map((m) => `  ${m.from === "human" ? person || "the person" : t.record.label || "the agent"}: ${saidWith(quoted(m), filesOf(m))}`);
+  const lines = shown.map((m) => `  ${m.from === "human" ? person || "the person" : threadNameOf(p, "the agent")}: ${saidWith(quoted(m), filesOf(m))}`);
   const of = at && i < 0 ? `, no message ${at} in it, so the latest ${shown.length}` : i >= 0 ? `, around that message` : said.length > shown.length ? `, the latest ${shown.length} of ${said.length}` : "";
   const files = shown.some((m) => filesOf(m).length) ? [READ_FILES] : [];
   return { text: [head, "", postForGroup({ ...groupState(), messages: [] }, t.record, { person, steps }), ...openQuestions(p, o), `The conversation${of}:\n${lines.join("\n")}`, ...files].join("\n") };

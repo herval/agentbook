@@ -29,7 +29,7 @@ Next: [use agentbook from your phone](docs/phone.md), or run it and its agents i
 - **A thread is a session.** Its live steps, plan, diffs, results, pull requests and your conversation with it, folded into a summary when it ends. [Threads](docs/threads.md)
 - **Steer from anywhere.** Start sessions in any workspace, branch or new worktree; queue a message or send it now; answer permission prompts and questions; Stop. [Threads](docs/threads.md#writing-on-a-thread-reaches-the-session)
 - **What needs you is pinned**, on its card, under the bell, and in the thread. [Threads](docs/threads.md#what-needs-you-is-pinned)
-- **Replies you can glance at.** Agents end a turn with a verdict, buttons for what you'd say next, and what they made as the thing itself: a draft, options to pick, a chart, a before and after. [Threads](docs/threads.md#replies-you-can-glance-at)
+- **Replies you can glance at.** Agents end a turn with a verdict, next steps to tick, and what they made as the thing itself: a draft, options to pick, a chart, a before and after. [Threads](docs/threads.md#replies-you-can-glance-at)
 - **Bring another agent into a thread** with `@`. [Threads](docs/threads.md#bring-another-agent-into-a-thread)
 - **Worktrees and pull requests**: what's open on each branch, what isn't on main yet, checks and reviews, and pull requests landed in order. [Workspaces](docs/workspaces.md)
 - **Tasks**: your to-do list, each sent to an agent in a click, with issues from Linear and GitHub. [Tasks](docs/tasks.md), [Connectors](docs/connectors.md)

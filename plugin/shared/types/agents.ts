@@ -2,6 +2,7 @@
 
 import type { AvatarBird } from "../avatar-birds.ts";
 import type { Iso } from "./common.ts";
+import type { Fallbacks } from "../fallbacks.ts";
 
 // An agent: Claude Code, Codex, an OpenClaw agent, and so on, with its profile.
 export interface Agent {
@@ -25,6 +26,8 @@ export interface Agent {
   // Its runtime no longer has it (deleted from OpenClaw's config): off the lists as an agent of a logged-out machine
   // is, its threads kept to read. Listed again, it's back.
   gone?: boolean;
+  // Who takes its threads over when it can't go on (fallbacks.ts).
+  fallbacks?: Fallbacks;
   bio?: string;
   // The avatar its owner set (null: back to its own), and the one its runtime gives it.
   avatar?: Avatar | null;

@@ -137,3 +137,127 @@ await wait(100);
 assert("error" in await expired);
 assert(!short.respond("a", "b", "c", "claim", ticket.request.id));
 console.log("PASS  An absent panel and a late approval both fail closed");
+
+// No panel: a paired Chrome's worker hears that a thread wants a browser, and serves the thread.
+const running = setInterval(() => {}, 1000); // every timer below lets Node end
+const back = browserChannels({ hear: 400 });
+const tabs = { action: "tabs" } as const;
+assert("error" in await browserChannels({ startup: 20 }).ask("owner", "thread", tabs), "no Chrome listens");
+const hearing = [back.work("owner", "old", 60_000), back.work("owner", "lately", 5), back.work("other", "theirs", 0)];
+const wants = back.ask("owner", "thread", tabs);
+assert.deepEqual(await hearing[1], ["thread"]);
+const serve = async (client: string) => {
+  const r = await back.next("owner", "thread", client, true);
+  assert("request" in r && r.request);
+  assert(back.respond("owner", "thread", client, "claim", r.request.id) && back.respond("owner", "thread", client, "answer", r.request.id, client));
+};
+await serve("lately/worker");
+assert.deepEqual(await wants, { text: "lately/worker" });
+assert.deepEqual([await hearing[0], await hearing[2]], [[], []], "nobody else hears of the thread");
+console.log("PASS  With no panel, the Chrome its person used last hears of the thread, and no one else's does");
+
+const idle = back.next("owner", "thread", "lately/worker", true);
+const over = back.next("owner", "thread", "panel");
+assert.deepEqual(await idle, { request: null });
+assert("error" in await back.next("owner", "thread", "lately/worker", true), "the worker can't take the thread back from a panel");
+const toPanel = back.ask("owner", "thread", { action: "read", tab: 1, offset: 0 });
+const taken = await over;
+assert("request" in taken && taken.request?.command.action === "read");
+back.respond("owner", "thread", "panel", "close", "");
+assert("error" in await toPanel);
+assert("error" in await back.ask("owner", "thread", { action: "click", tab: 1, ref: "a" }), "only a look at the tabs brings a Chrome in");
+console.log("PASS  A panel takes the thread over from the worker, and the worker can't take a panel's");
+
+const both = [back.work("owner", "lately", 90_000), back.work("owner", "old", 0)];
+const again = back.ask("owner", "thread", tabs);
+assert.deepEqual(await both[0], ["thread"], "a thread stays with the Chrome that served it");
+const between = back.ask("owner", "second", tabs);
+await wait(20);
+assert.deepEqual(await both[1], ["second"], "another goes to the one used last");
+back.revoke("lately");
+back.revoke("old");
+let leave = () => {};
+const gone = back.work("owner", "gone", 0, (end) => { leave = end; });
+leave();
+assert.deepEqual(await gone, []);
+void again; void between;
+const late = back.work("owner", "late", 0);
+assert.deepEqual(await late, []);
+const missed = back.ask("owner", "third", tabs);
+assert.deepEqual(await back.work("owner", "late", 0), ["third"], "asked between two calls, the next one brings the thread");
+void missed;
+console.log("PASS  A thread keeps its Chrome, and one that asks between two calls is heard");
+
+// Chrome stops a worker while a call of its waits, or between two of them.
+for (const between of [false, true]) {
+  const dead = browserChannels({ startup: 200, deadline: 1500 });
+  let stop = () => {};
+  const waits = dead.next("owner", "thread", "a/old", true, (end) => { stop = end; });
+  if (between) {
+    void dead.ask("owner", "thread", tabs);
+    const r = await waits;
+    assert("request" in r && r.request);
+    assert(dead.respond("owner", "thread", "a/old", "refuse", r.request.id, "x"));
+  } else {
+    stop();
+    assert.deepEqual(await waits, { request: null });
+  }
+  const heard = dead.work("owner", "a", 0);
+  const asked = dead.ask("owner", "thread", tabs);
+  assert.deepEqual(await heard, ["thread"]);
+  const r = await dead.next("owner", "thread", "a/new", true);
+  assert("request" in r && r.request);
+  assert(dead.respond("owner", "thread", "a/new", "refuse", r.request.id, "new"));
+  assert.deepEqual(await asked, { error: "new", status: 403 });
+  // A click is never kept for a worker to come.
+  assert("error" in await dead.ask("owner", "thread", { action: "click", tab: 1, ref: "a" }));
+}
+console.log("PASS  A worker that Chrome stopped leaves its threads to the next one, and no click waits for that");
+
+// A run or a panel that comes while the worker holds a look at the tabs answers that look itself.
+{
+  const both = browserChannels({ startup: 200, deadline: 1500 });
+  const asked = both.ask("owner", "thread", tabs);
+  const w = await both.next("owner", "thread", "a/worker", true);
+  // Also when that Chrome isn't waiting to hear of work just then.
+  assert.deepEqual(both.where("owner", "thread"), { browser: "a" });
+  assert("request" in w && w.request);
+  const p = await both.next("owner", "thread", "a/panel");
+  assert("request" in p && p.request?.id === w.request.id);
+  assert.deepEqual(both.where("owner", "thread"), { panel: true });
+  assert(!both.respond("owner", "thread", "a/worker", "claim", w.request.id));
+  assert(both.respond("owner", "thread", "a/panel", "claim", p.request.id));
+  assert(both.respond("owner", "thread", "a/panel", "answer", p.request.id, "panel's tabs"));
+  assert.deepEqual(await asked, { text: "panel's tabs" });
+  console.log("PASS  A look at the tabs goes along to the panel that takes the thread over");
+}
+
+// Steps: checked at each end the same, ended by a button to allow with what was done before it, and by Stop.
+{
+  const own = browserChannels({ startup: 200, deadline: 1500 });
+  const given = browserAction({ action: "steps", tab: 1, steps: [{ do: "click", role: "button", name: " Go " }, { do: "press", key: "Shift+Tab" }, { do: "drag", ref: "a", to: { css: "#b" } }] })!;
+  assert.deepEqual(browserAction(JSON.parse(JSON.stringify(given))), given);
+  for (const bad of [{ do: "click" }, { do: "click", ref: "a", css: "b" }, { do: "press", key: "Control+w" }, { do: "press", key: "x" }, { do: "type", ref: "a", text: "a\n" }, { do: "goto", url: "file:///etc/passwd" }, { do: "eval", text: "1" }, { do: "click", ref: "a", force: true }, { do: "wait", seconds: 60 }]) {
+    assert.equal(browserAction({ action: "steps", tab: 1, steps: [bad] }), null, JSON.stringify(bad));
+  }
+  const begin = async (client: string) => {
+    const asked = own.ask("owner", "thread", given, { granted: true });
+    const r = await own.next("owner", "thread", client, true);
+    assert("request" in r && r.request);
+    return { asked, id: r.request.id };
+  };
+  const a = await begin("a/1");
+  assert(!own.respond("owner", "thread", "a/1", "still", a.id), "not before the claim");
+  assert(own.respond("owner", "thread", "a/1", "claim", a.id));
+  assert(own.respond("owner", "thread", "a/1", "still", a.id));
+  assert(!own.respond("owner", "thread", "a/1", "answer", a.id, '{"steps":[],"shot":{"tab":1,"width":9,"height":9,"data":"PHN2Zz4="}}'), "only a JPEG is a picture");
+  assert(own.respond("owner", "thread", "a/1", "needs", a.id, '{"page":"x"}\n{"steps":[{"do":"click"}]}'));
+  assert.deepEqual(await a.asked, { needs: '{"page":"x"}', done: { steps: [{ do: "click" }] } });
+  const b = await begin("a/1");
+  assert(own.respond("owner", "thread", "a/1", "claim", b.id));
+  own.end("thread");
+  assert("error" in await b.asked);
+  assert(!own.respond("owner", "thread", "a/1", "still", b.id), "Stop ends them");
+  console.log("PASS  Steps say what was done before a button that asks, and end with Stop");
+}
+clearInterval(running);

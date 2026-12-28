@@ -20,16 +20,17 @@ import { CONVO_PX, Fold } from "./Fold.tsx";
 import { Icon } from "./Icon.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { askerOf, askSpot, AskBlock, InConvo, threadQs, WaitingElsewhere, waitsElsewhere } from "./post/Ask.tsx";
+import { FallbackLine, FallbackLive, showsFallback } from "./post/Fallback.tsx";
 import { PageFeedCard } from "./post/PageFeedCard.tsx";
 import { TaskFeedCard } from "./post/TaskFeedCard.tsx";
 import { FeedPostCard } from "./post/FeedPostCard.tsx";
 import { TheirFeedCard } from "./people/TheirCard.tsx";
 import { GroupChip, GuestOfChip, PageChip, PostHead } from "./post/PostHead.tsx";
 import { Hl, marks, myRoutineHref, seen, startedFrom, useSearchTerms, useThreadGroup } from "./post/util.tsx";
-import { ArchiveLaunch, RetryLaunch, retriable, TrustButton, untrustedStart } from "./ThreadRow.tsx";
+import { ArchiveLaunch } from "./ThreadRow.tsx";
 import { useChrome } from "../lib/chrome.ts";
-import { Bubble, peekOf, untrustedIn } from "./thread/Bubble.tsx";
-import { FullAccessBox, startAcceptPath, unacceptedStart } from "./FullAccess.tsx";
+import { Bubble, peekOf } from "./thread/Bubble.tsx";
+import { StartError } from "./StartError.tsx";
 import { LiveLine } from "./thread/Live.tsx";
 import { foldPics, knownFiles } from "./thread/msg-pics.ts";
 import { BgTasks } from "./thread/BgTasks.tsx";
@@ -138,6 +139,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
         </InConvo>
       ),
     })),
+    ...(showsFallback(s) ? [{ at: s.fallback.at, key: "fallback", el: <FallbackLine s={s} /> }] : []),
   ].sort((a, b) => a.at.localeCompare(b.at));
   const waiting = !qs.some((q) => q.post === s.id) && waitsElsewhere(s);
   const n = typeof s.messages === "number" ? s.messages : 0;
@@ -197,6 +199,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
               viewAll
             )}
             <LiveLine s={s} />
+            <FallbackLive s={s} />
             {waiting && (
               <InConvo thread={s}>
                 <WaitingElsewhere thread={s} />
@@ -205,7 +208,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
             <WaitTray s={s} list={s.waiting} compact />
             <QueueTray s={s} queue={s.queue} compact />
             <BgTasks s={s} />
-            <ReplyBox s={s} name={tabs.tabs.length ? s.label : undefined} />
+            <ReplyBox s={s} name={tabs.tabs.length ? threadName(s) : undefined} />
           </div>
         </>
       )}
@@ -253,38 +256,7 @@ export function LaunchState({ launch: l }: { launch: Launch }) {
   );
   const machine = l.waiting ? <a href={machineHref(l.waiting)}>{l.waiting}</a> : null;
   let body: React.ReactNode;
-  if (untrustedStart(l))
-    body = (
-      <ErrorBox
-        icon="lock"
-        title="Folder isn't trusted in Claude Code"
-        text={
-          <>
-            Claude Code won't start a session in <span className="path">{untrustedIn(l.error) || l.cwd || l.root}</span> until you trust it.
-          </>
-        }
-        actions={
-          <>
-            <TrustButton launch={l} />
-            {archiveBtn}
-          </>
-        }
-      />
-    );
-  else if (unacceptedStart(l)) body = <FullAccessBox agent={l.agent} accept={startAcceptPath(l)} more={archiveBtn} />;
-  else if (l.error)
-    body = (
-      <ErrorBox
-        title="Couldn't start this thread"
-        text={l.error}
-        actions={
-          <>
-            {retriable(l) ? <RetryLaunch launch={l} /> : null}
-            {archiveBtn}
-          </>
-        }
-      />
-    );
+  if (l.error) body = <StartError launch={l} more={archiveBtn} />;
   else if (l.waiting)
     body =
       !cloud?.waking && cloud?.error ? (

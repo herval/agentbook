@@ -126,8 +126,8 @@ jobs:
       matrix:
         include:
           - { from: windows, os: windows-latest }
-          # With no WSL, as Windows comes: only its small wsl.exe, which gets the rest.
-          - { from: windows, os: windows-latest, name: windows-new, bare: true }
+          # With no WSL, as Windows comes: only its small wsl.exe, which gets the rest. Its Ubuntu locks up once.
+          - { from: windows, os: windows-latest, name: windows-new, bare: true, only: --locks-up }
           # As old as Windows 10, with a WSL that makes no WSL 2: once with no Linux, once with one on WSL 1.
           - { from: windows, os: windows-2022, name: windows-old }
           - { from: windows, os: windows-2022, name: windows-old-wsl-1, only: --wsl-1 }

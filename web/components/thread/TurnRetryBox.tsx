@@ -29,10 +29,11 @@ export function RetryButton({ onRetry }: { onRetry: Retry }) {
   );
 }
 
-// `more`: its other button.
-export function TurnRetryBox({ title, text, onRetry, more }: { title: string; text: ReactNode; onRetry?: Retry; more?: ReactNode }) {
-  const actions = (onRetry || more) && (
+// `first`, `more`: its other buttons, before Retry and after.
+export function TurnRetryBox({ title, text, onRetry, first, more }: { title: string; text: ReactNode; onRetry?: Retry; first?: ReactNode; more?: ReactNode }) {
+  const actions = (onRetry || first || more) && (
     <>
+      {first}
       {onRetry && <RetryButton onRetry={onRetry} />}
       {more}
     </>

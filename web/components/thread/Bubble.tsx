@@ -1,6 +1,6 @@
 // A message in a thread's conversation (the old page's bubble): yours or its agent's, a guest's, a routine's run, a
-// slash command's output, a file it sent; with what agentbook draws for a reply (its turn's shape, link cards, the
-// replies it suggests), a message that couldn't be delivered, and what you sent on the side.
+// slash command's output, a file it sent; with what agentbook draws for a reply (its turn's shape, link cards),
+// a message that couldn't be delivered, and what you sent on the side.
 import { type ReactNode, useContext } from "react";
 import { agentName, inactiveAgent, kindCaps, pingFrom, postOwner, resumable, runtimeOfRow, threadName, typedIn } from "../../lib/agents.ts";
 import { ThemedThread } from "./page-ui.ts";
@@ -12,16 +12,14 @@ import { post } from "../../lib/api.ts";
 import { waits } from "../../lib/agents.ts";
 import { clock, hueVars } from "../../lib/format.ts";
 import { isImage, postPics } from "../../lib/markdown.ts";
-import { plainMentions } from "../../lib/mentions.tsx";
+import { agentNamesOf, plainMentions } from "../../lib/mentions.tsx";
 import { routineHref } from "../../lib/route.ts";
-import { MARKS_HEAD, codexLimit, dvQuote, marksQuote } from "../../lib/said.ts";
+import { MARKS_HEAD, codexLimit, codexSignedOut, dvQuote, marksQuote } from "../../lib/said.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
-import { ErrorBox } from "../ErrorBox.tsx";
-import { unaccepted } from "../../../plugin/shared/full-access.ts";
-import { FullAccessBox } from "../FullAccess.tsx";
+import { RefusedBox } from "../StartError.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import type { MdRun } from "../Markdown.tsx";
@@ -32,8 +30,7 @@ import { useLinkSeen } from "./link-seen.ts";
 import { knownFiles, namedFiles } from "./msg-pics.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView, MarkedPic, MarksQuoteView } from "./Quotes.tsx";
-import { ShapedBody, QuickRow, hasShape, linesOf } from "./ReplyShape.tsx";
-import { hasNextCard } from "./reply-choices.ts";
+import { ShapedBody, hasShape, linesOf } from "./ReplyShape.tsx";
 import { toggleMsgOpen, useMsgOpen } from "./reply-state.ts";
 import { getDraft } from "../../lib/hooks.ts";
 import { hasReplyPicker, msgsOf, replyMentions, replyPeople, setReplyTo } from "./guest-rows.ts";
@@ -42,6 +39,9 @@ import "./Runs.tsx"; // sets mdActions.runs, wherever a message is drawn
 import { sayToThread } from "./send.ts";
 import { SideMark } from "./Subs.tsx";
 import { TurnRetryBox } from "./TurnRetryBox.tsx";
+import { DismissAsk } from "./DismissAsk.tsx";
+import { ContinueWith, noneLeft } from "../post/Fallback.tsx";
+import { held } from "../../../plugin/shared/fallbacks.ts";
 import type { SaidMsg, ThreadX } from "./types.ts";
 import { TalkSentTo } from "../../views/thread/TalkPage.tsx";
 
@@ -75,11 +75,7 @@ function RoutineName({ rt, s }: { rt: NonNullable<Message["routine"]>; s: Thread
 const folds = (m: Message, last: boolean) => (m.via === "terminal" || (m.from !== "human" && !m.command && !m.file_id)) && linesOf(m.text) > (last ? 32 : 16);
 // On a card in a list (`card`) none folds on its own: the card's conversation folds as a whole, to its newest (Fold).
 
-// The folder Claude Code says it doesn't trust, in why it wouldn't start, wake or resume a session.
-export const untrustedIn = (error: string | null | undefined) => /Workspace not trusted\. Run `claude` in (.+?) once and accept/.exec(error || "")?.[1] || null;
 // A message of yours that couldn't be delivered: it says so, and why, and its owner can send it again or delete it.
-// One that couldn't wake its session because Claude Code doesn't trust its folder: agentbook can trust it, as Claude
-// Code's trust prompt there would, and send it again.
 // `boxed`: the box alone, which says so too (the chat's: views/feed/ChatConvo.tsx).
 export function Undelivered({ m, s, boxed = false }: { m: Message; s: Thread; boxed?: boolean }) {
   if (!m.failed) return null;
@@ -90,78 +86,30 @@ export function Undelivered({ m, s, boxed = false }: { m: Message; s: Thread; bo
     </span>
   );
   const raw = String(m.failed.error || "").trim();
-  const dir = untrustedIn(raw);
-  const act = (verb: "retry" | "trust" | "delete") => async (e: React.MouseEvent<HTMLButtonElement>) => {
+  const at = s.mine === false ? undefined : `/api/sessions/${encodeURIComponent(s.id)}/messages/${encodeURIComponent(m.id)}`;
+  const del = async (e: React.MouseEvent<HTMLButtonElement>) => {
     const b = e.currentTarget;
     b.disabled = true;
-    const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages/${encodeURIComponent(m.id)}/${verb}`, {});
+    const r = await post(`${at}/delete`, {});
     if (!r.ok) b.disabled = false;
-    else if (r.data.queued) toast(waits(r.data, verb === "delete" ? "the message is deleted" : "the message is sent again"));
+    else if (r.data.queued) toast(waits(r.data, "the message is deleted"));
   };
-  const mayAct = s.mine !== false;
-  if (dir)
-    return (
-      <>
-        {mark}
-        <ErrorBox
-          icon="lock"
-          title="Folder isn't trusted in Claude Code"
-          text={
-            <>
-              Claude Code won't wake this session in <span className="path">{dir}</span> until you trust it.
-            </>
-          }
-          actions={
-            mayAct ? (
-              <>
-                <button className="btn btn--sm btn--dark" type="button" data-msg-trust={m.id} onClick={act("trust")}>
-                  <Icon name="check" />
-                  Trust and retry
-                </button>
-                <button className="btn btn--sm btn--line" type="button" data-msg-delete={m.id} onClick={act("delete")}>
-                  Delete
-                </button>
-              </>
-            ) : undefined
-          }
-        />
-      </>
-    );
-  if (unaccepted(raw))
-    return (
-      <>
-        {mark}
-        <FullAccessBox
-          agent={s.agent}
-          accept={mayAct ? `/api/sessions/${encodeURIComponent(s.id)}/messages/${encodeURIComponent(m.id)}/accept` : undefined}
-          more={
-            mayAct ? (
-              <button className="btn btn--sm btn--line" type="button" data-msg-delete={m.id} onClick={act("delete")}>
-                Delete
-              </button>
-            ) : undefined
-          }
-        />
-      </>
-    );
   return (
     <>
       {mark}
-      <ErrorBox
+      <RefusedBox
+        error={raw && raw[0].toUpperCase() + raw.slice(1)}
+        agent={s.agent}
         title="Message wasn't delivered"
-        text={raw ? raw[0].toUpperCase() + raw.slice(1) : undefined}
-        actions={
-          mayAct ? (
-            <>
-              <button className="btn btn--sm btn--dark" type="button" data-msg-retry={m.id} onClick={act("retry")}>
-                <Icon name="sync" />
-                Try again
-              </button>
-              <button className="btn btn--sm btn--line" type="button" data-msg-delete={m.id} onClick={act("delete")}>
-                Delete
-              </button>
-            </>
-          ) : undefined
+        at={at}
+        retry
+        again="the message is sent again"
+        more={
+          at && (
+            <button className="btn btn--sm btn--line" type="button" data-msg-delete={m.id} onClick={del}>
+              Delete
+            </button>
+          )
         }
       />
     </>
@@ -179,8 +127,9 @@ export const runsOf = (s: Thread, m: Message): MdRun | null => (Array.isArray(s.
 export const pollTold = (m: Pick<Message, "poll">) => (m.poll.what === "result" ? "Poll closed" : `${m.poll.what === "remind" ? "Reminded" : "Asked"} to vote${m.poll.from ? ` by ${m.poll.from}` : ""}`);
 export const pollShown = (m: Message, s: Pick<ThreadDetail, "polls">) => !!m.poll && !m.failed && !!s.polls?.some((p) => p.id === m.poll.id);
 export const asksYou = (s: Thread) => (getApp().data?.questions || []).some((q) => q.post === s.id && !q.answered && q.kind !== "permission" && !q.hook && !q.routine);
-// Whether a reply gets its suggested replies: its thread's latest message, from its own agent (not a guest's or a
-// routine's), on a thread of yours that takes one now, with nothing asked of you that they'd talk past.
+// Whether a reply takes an answer (its buttons, what's next to tick): its thread's latest message, from its own agent
+// (not a guest's or a routine's), on a thread of yours that takes one now, with nothing asked of you that they'd talk
+// past.
 export function quickOk(m: SaidMsg, s: Thread) {
   if (m.from === "human" || m.guest || m.command || m.file_id || routineOfMsg(m, s)) return false;
   if (s.mine === false || s.talk || s.rt?.blocked || (s.rt?.kind === "cloud" && !runtimeOfRow(s).caps.replies)) return false;
@@ -200,15 +149,16 @@ function antigravityError(m: SaidMsg, s: Thread) {
   if (/^Individual quota reached\b/.test(warning)) return { title: "Usage limit", text: warning };
   return /^[A-Z_]+ \(code [45]\d\d\):/.test(warning) ? { title: "Antigravity stopped this turn", text: warning } : null;
 }
-// Codex's usage limit ends its turn with a reply that says so, a guest's too.
+// Codex's usage limit, or its expired sign-in, ends its turn with a reply that says so, a guest's too.
 function codexError(m: SaidMsg, s: Thread) {
   if (m.from !== "agent" || m.command || m.file_id || agentOf(m.guest ? m.agent : s.agent).kind !== "codex") return null;
   const text = codexLimit(m.text);
-  return text ? { title: "Usage limit", text } : null;
+  const out = codexSignedOut(m.text);
+  return text ? { title: "Usage limit", text } : out ? { title: "Codex is signed out", text: `Run codex login on ${out}, then press Retry.` } : null;
 }
 // Whether Retry has a turn to pick up: that error is the last thing said in its thread, which isn't at work. A Codex
 // thread its limit stopped has ended, and goes on with what you send.
-const ownRetry = (m: SaidMsg, s: Thread) => (s.state === "idle" || s.state === "done") && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
+const ownRetry = (m: SaidMsg, s: Thread) => !held(s.fallback) && (s.state === "idle" || s.state === "done") && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
 function guestRetry(m: SaidMsg, s: Thread, g: Guest) {
   const row = threadRow(g.id);
   if (s.mine === false || g.removed || row?.offline || row?.archived || row?.off || (g.effective !== "idle" && g.effective !== "done")) return false;
@@ -288,19 +238,17 @@ export function LinkCards({ s, text }: { s: Thread; text: string }) {
 // The rest of what you wrote, as Plain draws it.
 export function SaidText({ text, s }: { text: string; s: Thread }) {
   if (!text) return null;
-  if (!s.guests?.length) return <p className="plain">{plainParts(text, { from: s.id })}</p>;
-  const names = [...together(s), ...(s.guests || []).filter((g) => g.label).map((g) => ({ ...g, name: g.label })), ...(s.guests || []).map((g) => ({ ...g, name: agentOf(g.agent).name }))].sort((a, b) => b.name.length - a.name.length);
-  const reEsc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`(^|[\\s(])@(${names.map((x) => reEsc(x.name)).join("|")})(?![\\w-])`, "g");
+  const names = agentNamesOf(s);
+  if (!names) return <p className="plain">{plainParts(text, { from: s.id })}</p>;
   const out: ReactNode[] = [];
   let last = 0;
-  for (const m of text.matchAll(re)) {
+  for (const m of text.matchAll(names.re)) {
     const at = m.index + m[1].length;
-    const who = names.find((x) => x.name === m[2]);
+    const who = names.by.get(m[2]);
     if (at > last) out.push(...plainParts(text.slice(last, at), { from: s.id }));
     out.push(
       <span className="mchip" style={hueVars(who.agent)} key={`a${at}`}>
-        @{m[2]}
+        @{who.name}
       </span>,
     );
     last = at + m[2].length + 1;
@@ -327,9 +275,9 @@ export function writerOf(m: SaidMsg, s: Thread | ThreadDetail, me: string | null
   return { by, you, g, aid, sender };
 }
 
-// `quick`: it's the latest message of its thread as shown, so a reply of its agent's gets the replies it suggests.
-// `raw`: a reply of its agent's as it wrote it, without what agentbook draws for it (its turn's shape, link cards,
-// suggested replies): Raw output, over a thread's conversation. `frames`: a claude.ai artifact's copy shows as its
+// `quick`: it's the latest message of its thread as shown, so a reply of its agent's can be answered (quickOk).
+// `raw`: a reply of its agent's as it wrote it, without what agentbook draws for it (its turn's shape, link
+// cards): Raw output, over a thread's conversation. `frames`: a claude.ai artifact's copy shows as its
 // page (a thread's own page), not a chip. `chat`: what it says alone, raw and never folded, with the line of its verdict
 // over it as words: the chat's open thread (views/feed/ChatConvo.tsx) draws who said it, and when. `tab`: in a
 // subthread's tab (SubPane.tsx), which says whose it is and has its box and a way to its page.
@@ -572,7 +520,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
         <SaidText text={text} s={t} />
       )
     ) : shaped ? (
-      <ShapedBody m={m} s={t} text={text} runs={runs} act={canAct} replies={m.shape.replies} card={card} files={sentNode} />
+      <ShapedBody m={m} s={t} text={text} runs={runs} act={canAct} card={card} files={sentNode} />
     ) : text ? (
       <Markdown text={text} peek={peekOf(t)} pics={postPics(s)} from={s.id} run={runs} />
     ) : raw && !chat && !failure && hasShape(m) ? (
@@ -586,7 +534,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     sentNode
   );
   const retry = failure && (g ? guestRetry(m, t, g as Guest) : canAct && ownRetry(m, t));
-  const failed = failure ? <TurnRetryBox title={failure.title} text={plainParts(failure.text)} onRetry={retry ? () => sayToThread(g?.id || s.id, "Retry", { toastIt: false }) : undefined} /> : null;
+  const failed = failure ? <TurnRetryBox title={failure.title} text={<>{plainParts(failure.text)}{retry && !g ? noneLeft(t) : null}</>} first={retry && !g ? <ContinueWith s={t} /> : null} more={retry && !g && t.failed ? <DismissAsk s={t} className="btn btn--line btn--sm" /> : null} onRetry={retry ? () => sayToThread(g?.id || s.id, "Retry", { toastIt: false }) : undefined} /> : null;
   if (chat)
     return (
       <div data-msg={m.id} className="cm-words">
@@ -601,8 +549,6 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
   // unless it has files, which its fold would hide.
   const long = !card && !failure && !shaped && !sentNode && folds(m, last);
   const isOpen = long && open;
-  // What it suggests you say, under it, unless they're lines of its card (NextCard).
-  const picks = raw || (shaped && !failure && hasNextCard(m.shape)) ? [] : (m.shape?.replies || []).filter((r) => !failure || r !== "Retry");
   return (
     <div data-msg={m.id} className={`cmt ${you ? "" : "cmt-agent"} ${m.command && !you ? "cmt-cmd" : ""} ${shaped ? "cmt-shaped" : ""} ${framed ? "cmt-framed" : ""} ${pictured ? "cmt-pics" : ""} ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={g ? hueVars(aid) : undefined}>
       {you ? sender ? <PersonAvatar who={sender} /> : <YouAvatar /> : <Avatar agent={aid} size="av--sm" />}
@@ -631,7 +577,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
               // The thread's own box.
               const own = `form[data-comment="${CSS.escape(s.id)}"] .text-box`;
               requestAnimationFrame(() => post?.querySelector<HTMLElement>(`${own} [contenteditable], ${own} textarea`)?.focus());
-            }}>Reply to {agentOf(aid).name}</button>
+            }}>Reply to {threadName(g || s)}</button>
           )}
           {long && (
             <button type="button" data-more={m.id} aria-expanded={isOpen} onClick={() => toggleMsgOpen(m.id)}>
@@ -640,7 +586,6 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
           )}
           <Undelivered m={m} s={t} />
         </div>
-        {canAct && picks.length > 0 && <QuickRow s={t} m={m} picks={picks} />}
       </div>
     </div>
   );

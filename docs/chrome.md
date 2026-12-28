@@ -36,6 +36,22 @@ Behind another tab, a panel keeps the thread, the unsent message and browser con
 
 Close the panel and open one again on the same tab to get the same thread back, until you choose **New thread**. Chrome also closes a panel when Memory Saver discards the tab. A tab dragged to another window keeps the panel and the thread. The agent’s browser control ends there, and your next message gives the agent the new window’s tabs.
 
+## With no panel open
+
+A private thread can also work in Chrome with no panel open, in tabs of its own. The thread can be on any of your machines. It gets the paired Chrome you had in front last, and stays with that one while Chrome is running.
+
+- **One question for the thread** — The first page the agent wants to open puts **Browse in Chrome on macOS?** on Needs you, with the address. **Allow** covers any site, signed in as you, until you stop the thread, archive it, share it or disconnect that Chrome. **Don't allow** holds for an hour.
+- **Its own tabs** — They open behind the one in front, up to 20, in a tab group with the thread's name. A tab that one of them opens joins the group. The agent can't see, read or close any of yours, also when you put one in that group.
+- **Asks each time** — A button that pays, deletes, sends or publishes: the question names the button, the site and the page. One yes is for one press. The extension goes by the words on the button and in its link (English, Portuguese, Spanish, French and German), and by a form with a password or a card, so it can miss one that says something else. Enter in a message or a comment asks too, and so do dropping on a bin and OK in a page's “Delete 3 files?”.
+- **Doesn't ask** — Opening pages, reading, scrolling, other buttons and links, filling in text, and pictures of the agent's own tabs, with fields and embedded pages covered. A site can save a field as soon as it changes.
+- **Never** — Password, card and key fields, Agentbook's own pages, and sites you keep Agentbook off.
+- **Real input** — The agent clicks and types with a mouse and keyboard of its own through Chrome's debugger, also in a tab behind yours. Chrome shows that Agentbook is debugging the browser, until a minute after the last command. **Cancel** there stops the thread. A press lands on the control the agent meant, or on nothing: a page that moves another button under the pointer gets no click.
+- **Files** — A page that asks for a file gets none, and Chrome's file box doesn't open.
+- **Needs the panel** — Your own tabs and tab groups. A message from the panel gives the agent the window's tabs, as always.
+- **Stop** — On each page the agent is using, or on the thread in Agentbook.
+
+Chrome calls the hub every 20 seconds to hear of work. If Chrome stops the extension's worker, the next call comes within about 30 seconds. The tabs stay the thread's until Chrome closes. An agent sends up to 25 commands in one call (`steps` in `ab_browser`), which end at the first that fails, at a button that asks, or when you stop the thread. How it's built: `extension/work.ts`, `extension/steps.ts`, `extension/debug.ts`, `server/browser.ts`, and `server/api/browser-yes.ts` for what you allowed.
+
 ## On the page
 
 An agent stuck on a web page, or with a question about one, needs you on agentbook and on that page: the same card shows at the top right, with the question, the steps to do there, the buttons and a box for your own words. Answer in either place, and the card leaves both. Any of your own agents can have a card, whichever browser tool the agent uses: Claude in Chrome, Playwright, Browser MCP, `ab_browser`. A thread that someone else can see gets none.

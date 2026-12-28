@@ -199,7 +199,7 @@ try {
   const todoOnHub = (await stateOf((p) => get(HUB, p))).tasks?.find((t) => t.id === lapTodo.id);
   check(lapTodo.status === 200 && todoOnHub?.from === "lap-2" && todoOnHub.posts[0]?.post === "lap-2", "a to-do an agent on the laptop leaves is a task on the hub, from its post there");
   const sameAgain = await post(NODE, `/api/procs/${HOST}-920002/todos`, { text: "Approve the release build on the laptop", new: false });
-  check(sameAgain.same?.id === lapTodo.id && sameAgain.same.from === "plover", "and one that looks the same isn't added again: it hears which task has it");
+  check(sameAgain.same?.id === lapTodo.id && sameAgain.same.from === "Claude plover", "and one that looks the same isn't added again: it hears which task has it");
   const unlinked = await post(NODE, `/api/procs/${HOST}-920002/tasks/link`, { ids: [task.id], linked: false });
   check(unlinked.results?.[0]?.ok && !(await stateOf((p) => get(HUB, p))).tasks.find((t) => t.id === task.id).posts.length, "an agent on the laptop unlinks its post from a task on the hub");
   const fromPage = await post(HUB, `/api/tasks/${task.id}/link`, { post: "lap-2" });

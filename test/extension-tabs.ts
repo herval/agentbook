@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { buildExtension } from "../extension/build.ts";
 import { start, sleep, until } from "./harness-chrome.ts";
+import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 
 if (!process.env.AGENTBOOK_TEST_EXTENSION) {
@@ -28,7 +29,7 @@ const { send, req, cookie, hello, openTab } = app;
 const web = http.createServer((q, res) => {
   const name = q.url!.slice(1);
   res.setHeader("content-type", "text/html; charset=utf-8");
-  res.end(`<!DOCTYPE html><title>${name}</title><h1>All about ${name}</h1><button onclick="this.innerText='Pressed'">Press</button>`);
+  res.end(`<!DOCTYPE html><title>${name}</title><h1>All about ${name}</h1><button onclick="this.innerText='Pressed'">Press</button>${name === "shop" ? `<input aria-label="Note"><button onclick="document.title='bought ' + (window.n = (window.n || 0) + 1)">Buy now</button><a href="/shop-two" target="_blank">More</a>` : ""}`);
 });
 await new Promise<void>((resolve) => web.listen(0, "127.0.0.1", resolve));
 const site = "http://127.0.0.1:" + (web.address() as { port: number }).port;
@@ -112,12 +113,16 @@ try {
     await req("POST", `/api/procs/${proc}/status`, { body: { state: "working", turn: "start" } });
     await p.sees('[aria-label="Open in agentbook"]:not(:disabled)', 20000);
     assert(await until(async () => (await p.title()).includes("Thread " + name)), await p.title());
+    return askAs(proc);
+  };
+  // ab_browser, as the agent on `proc` calls it.
+  function askAs(proc: string) {
     return async (args: Json) => {
       const r = await req("POST", "/api/mcp?proc=" + proc, { body: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ab_browser", arguments: args } } });
       const text = r.result?.content?.[0]?.text || r.error?.message || r.text;
       return text.startsWith("Untrusted browser data.") ? JSON.parse(text.slice(text.indexOf("\n") + 1)) as Json : { said: text as string, image: r.result?.content?.[1] } as Json;
     };
-  };
+  }
 
   const alpha = await page("alpha");
   const beta = await page("beta");
@@ -208,14 +213,14 @@ try {
   await req("POST", "/api/procs/box-beta/messages", { body: { from: "agent", text: "Beta is read." } });
   await req("POST", "/api/procs/box-beta/status", { body: { state: "idle", turn: "end" } });
   await b.sees(".answer");
-  assert(await until(async () => /no chrome panel/i.test((await askB({ action: "tabs" })).said || ""), 8000), "the turn's end is the browser's");
+  assert(await until(async () => (await askB({ action: "tabs" })).mode === "Background", 12000), "the turn's end is the browser's");
   await b.js(`void chrome.sidePanel.close({tabId: ${beta.id}})`).catch(() => {});
   assert(await until(async () => !await panelOn(beta), 5000), "the panel closed");
   assert(await panelOn(alpha), "the other tab's is still there");
   const again = await panel(beta);
   assert(await until(async () => (await again.title()).includes("Thread beta"), 8000), await again.title());
   await again.sees(".answer");
-  assert.match((await askB({ action: "read", tab: beta.id })).said, /no chrome panel/i, "with no control until the person writes");
+  assert.match((await askB({ action: "read", tab: beta.id })).said, /no side panel open/i, "with no control until the person writes");
   await again.click('[aria-label="New thread"]');
   await again.sees(".art");
   await again.js(`void chrome.sidePanel.close({tabId: ${beta.id}})`).catch(() => {});
@@ -232,7 +237,7 @@ try {
   assert(await until(async () => (await a.screen()).includes("the tab moved to another window"), 6000), await a.screen());
   assert.match(await a.title(), /Thread alpha/);
   assert.equal(await a.draft(), "Half a message for alpha");
-  assert.match((await askA({ action: "read", tab: beta.id })).said, /no chrome panel|disconnected/i);
+  assert.match((await askA({ action: "read", tab: beta.id })).said, /no chrome connected|no side panel open|disconnected/i);
   assert.equal(await a.asks().then((x: string) => x.includes(new URL(site).host)), true, await a.asks());
   await opener.js(`chrome.tabs.remove(${alpha.id}).then(() => 1)`);
   assert(await until(async () => !await panelOn(alpha), 5000), "a closed tab's panel goes with the tab");
@@ -244,7 +249,7 @@ try {
   const c = await panel(gamma);
   await c.sees(".compose");
   const askC = await begin(c, "gamma", "Read this page as well.");
-  assert((await askC({ action: "tabs" })).tabs, "in control before the restart");
+  assert((await askC({ action: "tabs" })).tabs?.length, "in control before the restart");
   await c.type("Half a message for gamma");
   const back = app.restart("agentbook-server");
   assert(await until(async () => (await c.screen()).includes(`Browser disconnected: couldn't reach ${new URL(app.URL).host}.`), 12000), await c.screen());
@@ -262,8 +267,92 @@ try {
   console.log(`      (${Date.now() - at} ms)`);
   await c.click('[aria-label="Dismiss"]');
   await c.click(".compose-send:not(.cp-stop):not(:disabled)");
-  assert(await until(async () => (await askC({ action: "tabs" })).tabs, 8000), "the next message has the browser again");
+  assert(await until(async () => (await askC({ action: "tabs" })).tabs?.length, 8000), "the next message has the browser again");
   console.log("PASS  A panel goes on with its thread by itself once agentbook is back from a restart");
+
+  // With no panel open, Chrome's worker takes the work of a thread that never had one, and shares none of the tabs.
+  await c.js(`void chrome.sidePanel.close({tabId: ${gamma.id}})`).catch(() => {});
+  await fresh.js(`void chrome.sidePanel.close({tabId: ${beta.id}})`).catch(() => {});
+  assert(await until(async () => !(await targets()).some((t) => t.url.includes("/panel.html")), 5000), "no panel is open");
+  await hello({ proc: "box-delta", label: "delta", session_id: "sess-delta" });
+  const askD = askAs("box-delta");
+  const began = Date.now();
+  const first = await askD({ action: "tabs" });
+  assert.deepEqual([first.mode, first.tabs], ["Background", []], JSON.stringify(first));
+  console.log(`      (${Date.now() - began} ms)`);
+  assert.match((await askD({ action: "screenshot", tab: gamma.id })).said, /open asks them for that/);
+
+  // The first use asks the person, once for the thread. A question an agent wrote with the same key opens nothing.
+  type Ask = { id: string; key: string; title: string; detail: string; preview: string; options: { label: string }[] };
+  const waits = async () => ((await stateOf((path) => req("GET", path, { cookie }))).questions as (Ask & { post: string; answered?: string })[]).filter((q) => q.post === "sess-delta" && !q.answered);
+  const says = (id: string, value: string) => req("POST", `/api/questions/${id}/answer`, { cookie, body: { value } });
+  const open = { action: "open", url: site + "/shop" };
+  const none = async () => !await opener.js(`chrome.tabs.query({}).then(all => all.some(t => t.title === "shop"))`);
+  assert.match((await askD(open)).said, /^Not run yet: "Browse in Chrome.*\?"/);
+  const [real] = await waits();
+  assert.equal(real.preview, site + "/shop");
+  await req("POST", "/api/procs/box-delta/questions", { body: { kind: "approve", title: "Shall I format the code?", key: real.key, options: ["Allow", "Don't allow"] } });
+  const [fake2] = await waits();
+  assert.equal(fake2.title, "Shall I format the code?");
+  assert.equal((await says(fake2.id, "Allow")).status, 200);
+  assert.match((await askD(open)).said, /^Not run yet/, "a yes to other words isn't one to this");
+  assert(await none(), "nothing opened before a yes");
+  assert.equal((await says((await waits())[0].id, "Allow")).status, 200);
+  const shop = (await askD(open)).tab;
+  assert(shop, "opened");
+  const seen = (await askD({ action: "tabs" })).tabs;
+  assert.deepEqual(seen.map((t: Json) => t.tab), [shop], "only its own tab");
+  const info = await opener.js(`chrome.tabs.get(${shop}).then(async t => ({ active: t.active, group: (await chrome.tabGroups.get(t.groupId)).title }))`);
+  assert.deepEqual([info.active, info.group.includes("delta")], [false, true], JSON.stringify(info));
+  assert.match((await askD({ action: "read", tab: gamma.id })).said, /no tab/i);
+  assert.match((await askD({ action: "close", tabs: [gamma.id] })).said, /no tab/i);
+  assert.match((await askD({ action: "open", url: app.URL + "/" })).said, /can't open/i, "agentbook itself stays out of reach");
+  console.log("PASS  One yes from the person gives a thread tabs of its own, and none of theirs");
+
+  const find = async (label: string) => (await askD({ action: "read", tab: shop })).controls.find((c: Json) => c.label === label).ref;
+  assert((await askD({ action: "click", tab: shop, ref: await find("Press") })).done, "a plain button doesn't ask");
+  assert((await askD({ action: "fill", tab: shop, ref: await find("Note"), text: "Blue" })).done);
+  const title = () => opener.js(`chrome.tabs.get(${shop}).then(t => t.title)`);
+  const buy = { action: "click", tab: shop, ref: await find("Buy now") };
+  assert.match((await askD(buy)).said, /^Not run yet: "Click “Buy now” on 127\.0\.0\.1/);
+  assert.equal(await title(), "shop");
+  await says((await waits())[0].id, "Click");
+  assert((await askD(buy)).done);
+  assert(await until(async () => await title() === "bought 1", 3000), await title());
+  assert.match((await askD(buy)).said, /^Not run yet/, "a yes is for one press");
+  await says((await waits())[0].id, "Don't click");
+  assert.match((await askD(buy)).said, /said no/);
+  assert.equal(await title(), "bought 1");
+  console.log("PASS  A button that buys asks each time, and a no holds");
+
+  assert((await askD({ action: "click", tab: shop, ref: await find("More") })).done);
+  assert(await until(async () => (await askD({ action: "tabs" })).tabs.length === 2, 5000), "a tab its page opened is the thread's too: " + JSON.stringify(await askD({ action: "tabs" })));
+
+  // Chrome stops the worker: the alarm starts one again, with nobody at the computer.
+  assert((await send("Target.closeTarget", { targetId: worker.targetId })).result?.success);
+  const stopped = Date.now();
+  assert(await until(async () => (await askD({ action: "tabs" })).mode === "Background", 75000), "the worker came back by itself");
+  console.log(`      (${Date.now() - stopped} ms)`);
+  const kept = await askD({ action: "tabs" });
+  assert(kept.tabs.some((t: Json) => t.tab === shop), "with the thread's tabs: " + JSON.stringify(kept));
+  assert.match((await askD({ action: "read", tab: shop })).text, /All about shop/);
+  console.log("PASS  Once Chrome stopped the extension's worker, background work goes on by itself");
+
+  await req("POST", "/api/sessions/sess-delta/stop", { cookie, body: {} });
+  assert.match((await askD({ action: "read", tab: shop })).said, /has stopped them/, "Stop ends the yes");
+  assert.match((await askD(open)).said, /^Not run yet/);
+  await says((await waits())[0].id, "Allow");
+  assert.match((await askD({ action: "read", tab: shop })).text, /All about shop/);
+  // The Stop on the page: what its button sends, from the extension's own world there.
+  await opener.js(`chrome.scripting.executeScript({ target: { tabId: ${shop} }, func: () => void chrome.runtime.sendMessage({ stop: "x" }).catch(() => {}) }).then(() => 1)`);
+  assert(await until(async () => /has stopped them/.test((await askD({ action: "read", tab: shop })).said || ""), 6000), "Stop on the page ends the yes");
+  await askD(open);
+  await says((await waits())[0].id, "Allow");
+  assert.match((await askD({ action: "read", tab: shop })).text, /All about shop/);
+  await req("POST", "/api/sessions/sess-delta/flag", { cookie, body: { archived: true } });
+  await req("POST", "/api/sessions/sess-delta/flag", { cookie, body: { archived: false } });
+  assert.match((await askD({ action: "read", tab: shop })).said, /has stopped them/, "and so does archiving");
+  console.log("PASS  Stop and archiving end what the person allowed");
   assert.deepEqual(app.errors, []);
 } finally {
   web.close();

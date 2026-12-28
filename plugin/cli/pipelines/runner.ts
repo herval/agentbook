@@ -1,13 +1,23 @@
 import { randomUUID } from "node:crypto";
 import type { State } from "../../shared/types.ts";
-import type { PipelineRecord as Run, PipelineRun } from "../../shared/pipelines.ts";
-import { lastVisit, pendingGate } from "../../shared/pipelines.ts";
+import type { Pipeline, PipelineRecord as Run, PipelineRun } from "../../shared/pipelines.ts";
+import { readDraft } from "../../shared/pipeline-draft.ts";
+import { PIPELINE_HARNESSES, firstStage, lastVisit, pendingGate, runPost, stepName, stepWorkers, title, workerOf } from "../../shared/pipelines.ts";
+import { capsOf, runtimeInfo } from "../../shared/runtimes.ts";
 import { PipelineHistory } from "../../shared/storage/pipelines.ts";
-import { conversationOf } from "../../shared/store.ts";
+import { PASSING_ERRORS, conversationOf } from "../../shared/store.ts";
 import type { Storage } from "../../shared/storage.ts";
-import { action, begin, failed, instruction, report, type Start, type Step } from "./engine.ts";
+import { createAsks, type Work } from "./asks.ts";
+import { action, begin, evidence, failed, instruction, report, type Start, type Step } from "./engine.ts";
+import { createSchedules } from "./schedules.ts";
 
 const HOUR = 3600e3;
+// A prompt and what goes with it are one argument of the agent's command, which
+// Linux holds to 128 KB.
+const PROMPT = 12000;
+const NOTE = 24000;
+// How long a Claude Code thread sits idle before its step counts as over.
+const REST = 5000;
 
 type Reply = { error?: string; status?: number };
 type Services = {
@@ -17,47 +27,95 @@ type Services = {
   deliver: (args: Record<string, unknown>, pending: { mid: string; valid: () => boolean }) => Promise<Reply>;
   withdraw: (post: string, mid: string) => void;
   stop: (post: string) => Promise<Reply>;
+  // Whether the thread has work going between its turns: a subagent, a command.
+  going: (post: string) => boolean;
   notice: (run: Run, text: string) => void;
+  // Whether this machine takes a scheduled start in its owner's name: null, or why not.
+  permit: (args: Start, by: string) => Promise<{ error: string } | null>;
+  // A schedule changed: on, off, or how the last start went.
+  changed: () => void;
 };
 
-export function createPipelines({ state, storage, start, deliver, withdraw, stop, notice }: Services) {
+export function createPipelines({ state, storage, start, deliver, withdraw, stop, going, notice, permit, changed }: Services) {
   const db = () => storage.use(PipelineHistory);
+  // The thread that has a step, or a change someone asked for (asks.ts).
+  function threadOf(w: Work) {
+    const launch = state.launches[w.lid];
+    const post = w.post || launch?.post;
+    if (!post || state.sessions[post]?.agent !== w.agent || (w.post !== post && launch?.agent !== w.agent)) return null;
+    w.post = post;
+    return state.sessions[post];
+  }
   function assigned(r: Run) {
-    const launch = state.launches[r.lid];
-    const post = r.post || launch?.post;
-    if (post && state.sessions[post]?.agent === r.agent && (r.post === post || launch?.agent === r.agent)) {
-      r.post = post;
-      return state.sessions[post];
-    }
-    return null;
+    const s = threadOf(r);
+    if (s) lastVisit(r).post = r.post;
+    return s;
   }
 
   function saveFailure(r: Run, message: string) {
+    idle.delete(r.id);
     failed(r, message);
-    db().save(r);
+    db().save(r, coming(r));
     if (r.post && r.message) withdraw(r.post, r.message);
-    if (r.post) notice(r, `Pipeline failed · ${r.stage}`);
+    if (runPost(r)) notice(r, `Pipeline failed · ${stepName(r)}`);
+    else schedules.failed(r);
   }
 
   const sending = new Set<string>();
-  function delivery(r: Run) {
+  function delivery(r: Work) {
     return r.message ? state.outbox.find((o) => o.post === r.post && o.mid === r.message) : undefined;
   }
 
   // An approval can arrive while the previous turn (or another queued
   // message) is still running. Only the turn after *our* message was
-  // released and acknowledged belongs to this attempt.
-  function received(r: Run, s: State["sessions"][string]) {
+  // released and acknowledged belongs to this attempt. Claude Code is awake
+  // and working before its message is acknowledged, so a report with the
+  // version only that message has (`reporting`) needs no more than the release.
+  function received(r: Work, s: State["sessions"][string], reporting = false) {
     const message = delivery(r);
-    if (r.message && !message?.delivered) return false;
+    if (r.message && !message?.delivered && !(reporting && message && !message.held && !message.failed)) return false;
     return Date.parse(s.turn_started) >= Date.parse(message?.at || r.turnRequested);
   }
 
-  // A newer turn can start before the next sweep. The preceding end
-  // still belongs to our instruction if it followed the release.
+  // A newer turn can start before the next sweep. The preceding one still
+  // belongs to our instruction if it started after the release. An end by
+  // itself says nothing: a Claude Code thread says one as it wakes, too.
   function ended(s: State["sessions"][string], released: string) {
-    const end = Date.parse(s.turn_ended || s.ended);
-    return end > Date.parse(released) || (!s.busy && end >= Date.parse(s.turn_started));
+    return Date.parse(s.turn_over) >= Date.parse(released) || (!s.busy && Date.parse(s.turn_ended || s.ended) >= Date.parse(s.turn_started));
+  }
+
+  // Claude Code goes on by itself, in another turn, once what it left going is
+  // done. Its step is over when nothing is, and no turn has started for a
+  // moment: it takes one between hearing back and going on.
+  const idle = new Map<string, { version: number; since: number }>();
+  function rests(r: Work, s: State["sessions"][string]) {
+    if (state.agents[s.agent]?.kind !== "claude-code") return true;
+    if (s.busy || going(s.id)) {
+      idle.delete(r.id);
+      return false;
+    }
+    if (idle.get(r.id)?.version !== r.version) idle.set(r.id, { version: r.version, since: Date.now() });
+    return Date.now() - Math.max(idle.get(r.id).since, Date.parse(s.turn_ended)) >= REST;
+  }
+
+  // An error of Claude's API that passes cut the turn off. Agentbook picks the
+  // thread up again on its own, and the step goes on in that turn.
+  function cutOff(s: State["sessions"][string]) {
+    return !s.busy && PASSING_ERRORS.has(s.failed?.error) && state.agents[s.agent]?.kind === "claude-code";
+  }
+
+  // The turn it was given is over, and no other comes by itself.
+  const over = (w: Work, s: State["sessions"][string]) => !cutOff(s) && received(w, s) && ended(s, delivery(w)?.at || w.turnRequested) && rests(w, s);
+
+  // Why nothing more can come from its thread, if so.
+  function lost(w: Work, s: State["sessions"][string] | null) {
+    const since = Date.parse(w.turnRequested);
+    const l = state.launches[w.lid];
+    if (l?.error) return l.error;
+    if (!s) return w.post ? "The assigned thread disappeared." : Date.now() - since > 180000 ? "No thread registered within three minutes." : "";
+    if (s.off || s.archived) return "The thread left Agentbook or was archived.";
+    if (s.state === "done" && (!s.ended || Date.parse(s.ended) >= since)) return "The thread ended before reporting a result.";
+    return delivery(w)?.failed ? "The message couldn't reach the agent." : "";
   }
 
   // outbox.ack prunes delivered entries after an hour. At the same
@@ -68,6 +126,33 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     if (!sent || sent.from !== "human" || sent.via !== "dash" || sent.queued || sent.failed) return false;
     const at = Date.parse(sent.at);
     return at >= Date.parse(r.turnRequested) && Date.now() - at >= HOUR && Date.parse(s.turn_started) >= at && !ended(s, sent.at);
+  }
+
+  // Whether the step's agent has no turn going and starts one by itself: its
+  // thread is starting, wakes with the message in hand, or goes on after a pause.
+  function coming(r: Run) {
+    const s = assigned(r);
+    if (!s) return !r.post && !state.launches[r.lid]?.error;
+    return !s.busy && (!(Date.parse(s.turn_started) >= Date.parse(r.turnRequested)) || cutOff(s) || going(s.id));
+  }
+
+  // A run can end with that turn still to come. It's interrupted as it starts.
+  // Once someone has written in the thread, its next turn is theirs.
+  function interruptLate() {
+    for (const { id, running } of db().active()) {
+      if (running) continue;
+      const r = db().get(id);
+      const s = assigned(r);
+      const over = Date.parse(r.updated);
+      // What the thread was started with shows there as its owner's own, once the turn takes that up.
+      const first = state.launches[r.lid]?.prompt.trim();
+      const theirs = s && conversationOf(state, s.id).some((m) => m.from === "human" && m.id !== r.message && m.text.trim() !== first && Date.parse(m.at) >= over);
+      const turn = s?.busy && Date.parse(s.turn_started) >= Date.parse(r.turnRequested);
+      const lost = s ? s.off || s.archived || s.state === "done" : state.launches[r.lid]?.error;
+      if (!turn && !theirs && !lost && Date.now() - over < HOUR) continue;
+      db().settled(id);
+      if (turn && !theirs) void interrupt(r);
+    }
   }
 
   async function interrupt(r: Run) {
@@ -87,18 +172,12 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     if (!r || r.root !== root || r.workspace !== workspace) throw Error("No matching run.");
     const s = assigned(r);
     if (r.status !== "running") return r;
-    const since = Date.parse(r.turnRequested);
-    const l = state.launches[r.lid];
     const message = delivery(r);
-    if (l?.error) saveFailure(r, l.error);
-    else if (!s && r.post) saveFailure(r, "The assigned thread disappeared.");
-    else if (!s && Date.now() - since > 180000) saveFailure(r, "No thread registered within three minutes.");
-    else if (s?.off || s?.archived) saveFailure(r, "The thread left Agentbook or was archived.");
-    else if (s?.state === "done" && (!s.ended || Date.parse(s.ended) >= since)) saveFailure(r, "The thread ended before reporting a result.");
-    else if (message?.failed) saveFailure(r, "The next step couldn't reach the agent.");
+    const why = lost(r, s);
+    if (why) saveFailure(r, why);
     else if (restarting && message && !message.delivered && !message.held)
       saveFailure(r, "Delivery was interrupted. Check the thread before retrying.");
-    else if (s && received(r, s) && ended(s, message?.at || r.turnRequested))
+    else if (s && over(r, s))
       saveFailure(r, s.failed?.error || "The turn ended without a step result.");
     else if (Date.now() - Date.parse(lastVisit(r).started) >= HOUR) {
       const active = s?.busy && (received(r, s) || (r.message && !message && expiredReceipt(r, s)));
@@ -126,14 +205,32 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       return changed ? db().list(root, workspace, before, filter) : page;
     }
     if (view === "run") return { run: detail(current(root, workspace, id)) };
-    const { checkout } = await import("./discover.ts");
+    if (view === "ask") return { ask: asks.read(root, workspace, id) };
+    await schedules.follow(root);
     const repo = await checkout(root, revision);
-    return view === "catalog" ? await repo.catalog() : { definition: await repo.definition(path) };
+    const { branch, repository } = repo;
+    if (view === "catalog") {
+      const catalog = { ...await repo.catalog(), branch, repository };
+      for (const p of catalog.pipelines) {
+        const crons = Object.values(schedules.of(root, p.path)).flatMap((s) => s.crons);
+        if (crons.length) p.crons = crons;
+      }
+      return catalog;
+    }
+    const on = schedules.of(root, path);
+    // One the newest commit hasn't got still shows what's on for it, to turn off.
+    if (!repo.has(path) && Object.keys(on).length) return { revision: repo.revision, schedules: on };
+    return { definition: await repo.definition(path), schedules: on, branch };
   }
 
-  function agent(r: Run) {
-    const a = state.agents[r.agent];
-    if (!a || a.gone || a.hidden || a.kind !== r.definition.harness || a.kind !== "codex")
+  // Only a machine that has pipelines loads the YAML and schema libraries.
+  async function checkout(root: string, revision?: string) {
+    return (await import("./discover.ts")).checkout(root, revision);
+  }
+
+  function agent(r: Run, { id, harness } = workerOf(r)) {
+    const a = state.agents[r.agents ? r.agents[id] : r.agent];
+    if (!a || a.gone || a.hidden || a.kind !== harness || !PIPELINE_HARNESSES.includes(a.kind))
       throw Error("Choose an active agent with the matching harness.");
   }
 
@@ -144,73 +241,50 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     return s;
   }
 
-  async function command(a: Start, by: string) {
-    if (!/^[a-zA-Z0-9-]{16,80}$/.test(a.id) || !a.workspace || !a.revision || !a.path) throw Error("Invalid run reference.");
-    let r: Run;
-    let fresh = false;
-    if (a.action === "run") {
-      if (a.version !== 0) throw Error("A new pipeline starts at version zero.");
-      const existing = db().get(a.id);
-      if (existing) {
-        if (existing.workspace === a.workspace && existing.root === a.root && existing.path === a.path && existing.revision === a.revision && existing.agent === a.agent && existing.input === (a.input || "").trim()) return { id: a.id };
-        throw Error("Run ID already in use.");
-      }
-      const { checkout } = await import("./discover.ts");
-      const def = await (await checkout(a.root, a.revision)).definition(a.path);
-      r = begin(a, def, randomUUID());
-      fresh = true;
+  // Set the run up to reach its current step's agent, before that's saved: a
+  // message to the thread its worker has, or the launch of one.
+  function prepare(r: Run) {
+    agent(r);
+    const s = r.post && assigned(r);
+    // A message to an ended Claude Code thread goes in with a launch of its
+    // own, which has no ticket. Its worker goes on in a new thread instead.
+    if (!s || (s.state === "done" && capsOf(state.agents[s.agent].kind).resumes)) {
+      delete r.post;
+      delete r.message;
+      delete lastVisit(r).post;
+      r.lid = randomUUID();
     } else {
-      r = current(a.root, a.workspace, a.id);
-      const wasRunning = r.status === "running";
-      action(r, a, by);
-      if (a.action === "stop") {
-        db().save(r);
-        if (r.post && r.message) withdraw(r.post, r.message);
-        if (r.post) notice(r, `Pipeline stopped · ${r.name}`);
-        if (wasRunning && r.post && state.sessions[r.post]?.busy) {
-          const warning = await interrupt(r);
-          if (warning) return { id: r.id, warning };
-        }
-        return { id: r.id };
-      }
-      if (a.action === "retry" && !r.post) {
-        fresh = true;
-        r.lid = randomUUID();
-      }
+      requirePlan(r);
+      r.message = randomUUID();
     }
-    if (r.status === "running") {
-      agent(r);
-      if (!fresh) {
-        requirePlan(r);
-        r.message = randomUUID();
-      }
-      r.turnRequested = new Date().toISOString();
-    }
-    db().save(r);
-    if (r.status !== "running") {
-      notice(r, r.status === "waiting" ? `Approval needed · ${pendingGate(r).name}` : `Pipeline ${r.status} · ${r.name}`);
-      return { id: r.id };
-    }
-    const version = r.version;
+    r.turnRequested = new Date().toISOString();
+  }
+
+  // Give the current step to its agent, once the run says so on disk.
+  async function send(r: Run, retry = false) {
+    const { version } = r;
+    const fresh = !r.post;
     try {
+      const { id, model, instructions } = workerOf(r);
+      const several = stepWorkers(r.definition).length > 1;
+      // A retry after lost delivery still needs the owner's answers.
+      const decisions = r.visits.findLast((v) => v.edge != null)?.decisions || [];
+      const approved = decisions.length && `Approved · ${decisions.map((d) => `${title(d.gate)} — ${d.answer}`).join("\n")}`;
+      const about = fresh ? [`Agentbook pipeline · ${r.path} @ ${r.revision}`, several && `You are its worker ${id}.`, instructions] : [];
+      const step = instruction(r);
+      const told = [...about, step].filter(Boolean).join("\n\n");
+      const note = [...about, evidence(r, NOTE - told.length), step].filter(Boolean).join("\n\n");
+      const prompt = fresh
+        ? [`Run ${r.name}${several ? ` · ${stepName(r)}` : ""}`, r.input, approved].filter(Boolean).join("\n\n")
+        : [retry && `Retry ${stepName(r)}`, approved].filter(Boolean).join("\n") || `Next step · ${stepName(r)}`;
+      if (prompt.length > PROMPT || note.length > NOTE) throw Error("The prompt exceeds the Agentbook message limit.");
       let outcome: Reply;
       if (fresh) {
-        const def = r.definition;
-        const prompt = [`Run ${r.name}`, r.input].filter(Boolean).join("\n\n");
-        const note = [`Agentbook pipeline · ${r.path} @ ${r.revision}`, def.team[0].instructions, instruction(r)].join("\n\n");
-        if (prompt.length > 12000 || note.length > 16000) throw Error("The prompt exceeds the Agentbook message limit.");
-        outcome = await start({ agent: r.agent, root: r.root, lid: r.lid, worktree: false, mode: "plan", visibility: "private", prompt, note, model: def.model || undefined });
+        outcome = await start({ agent: r.agent, root: r.root, lid: r.lid, worktree: false, mode: "plan", locked: true, visibility: "private", prompt, note, model: model || undefined });
       } else {
-        // A retry after lost delivery still needs the owner's answers.
-        const decisions = r.visits.findLast((v) => v.edge != null)?.decisions || [];
-        const text = [
-          a.action === "retry" && `Retry ${r.stage}`,
-          decisions.length && `Approved · ${decisions.map((d) => `${d.gate} — ${d.answer}`).join("\n")}`,
-        ].filter(Boolean).join("\n");
-        if (text.length > 12000) throw Error("The answers exceed the Agentbook message limit.");
         sending.add(r.message);
         try {
-          outcome = await deliver({ post: r.post, text, note: instruction(r), queue: true }, {
+          outcome = await deliver({ post: r.post, text: prompt, note, queue: true }, {
             mid: r.message, valid: () => db().get(r.id)?.version === version,
           });
         } finally {
@@ -218,13 +292,113 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
         }
       }
       if (outcome?.error) throw Error(outcome.error);
-      const latest = db().get(r.id);
-      if (fresh && latest?.status === "stopped" && assigned(latest)?.busy) await stop(latest.post);
+      // The run can be over since, and its agent at work already.
+      if (fresh) interruptLate();
     } catch (e) {
       // A delayed launch response must never undo a step already reported.
       const pending = db().get(r.id);
       if (pending?.status === "running" && pending.version === version) saveFailure(pending, e.message);
     }
+  }
+
+  // A run of a definition, with every agent it needs here.
+  function ready(a: Start, definition: Pipeline) {
+    const r = begin(a, definition, randomUUID());
+    for (const worker of stepWorkers(definition)) agent(r, worker);
+    return r;
+  }
+
+  // Who does each worker's steps in a newer commit than the one its agents were picked for. A worker that's new there,
+  // or has another harness now, is the agent another one of that harness is, or the first here, as the page would offer.
+  function staff(definition: Pipeline, picked: Record<string, string>) {
+    const agents: Record<string, string> = {};
+    let missing = "";
+    for (const { id, harness } of stepWorkers(definition)) {
+      const a = [picked[id], ...Object.values(picked)].map((x) => state.agents[x]).find((x) => x?.kind === harness)
+        || Object.values(state.agents).find((x) => x.kind === harness && !x.gone && !x.hidden);
+      if (a && !a.gone && !a.hidden) agents[id] = a.id;
+      else missing ||= a ? `${a.name} isn't active on this machine.` : `No active ${runtimeInfo(harness).name} agent on this machine.`;
+    }
+    return { agents, missing };
+  }
+
+  const schedules = createSchedules({
+    db, staff, ready, permit, changed,
+    newest: async (root) => (await import("./discover.ts")).newest(root),
+    async definition(root, path, revision) {
+      const repo = await checkout(root, revision);
+      return { revision: repo.revision, definition: repo.has(path) ? await repo.definition(path) : undefined };
+    },
+    async launch(r) {
+      prepare(r);
+      db().save(r);
+      await send(r);
+    },
+  });
+
+  // Commit an edited workflow, and turn on the schedules that came with the edit. One the edit took out is off for good.
+  // The rest go on as they were.
+  async function store({ root, workspace, path, digest, agents: picked = {}, ...a }: Start, by: string) {
+    const { save } = await import("./save.ts");
+    const starting = (def: Pipeline) => {
+      const { agents, missing } = staff(def, picked);
+      if (missing) throw Error(missing);
+      return (id: string) => schedules.on({ ...a, root, workspace, id, path: def.path, revision: def.revision, agent: agents[firstStage(def).worker], agents }, by, def);
+    };
+    const saved = await save(root, {
+      draft: readDraft(a.draft), path, digest, by,
+      used: (at) => !!Object.keys(schedules.of(root, at)).length,
+      check: (def, on) => on.length && on.map(starting(def)),
+    });
+    if ("stale" in saved) return saved;
+    const { revision, branch, was, definition: def, on } = saved;
+    for (const { id } of was?.automations || []) if (!def.automations?.some((x) => x.id === id)) schedules.drop(root, def.path, id);
+    if (on.length) on.map(starting(def)).forEach(schedules.keep);
+    return { revision, branch, path: def.path, digest: def.digest };
+  }
+
+  const asks = createAsks({
+    state, start, deliver, withdraw, stop, threadOf, over, lost,
+    words: (post, since) => conversationOf(state, post).findLast((m) => m.from === "agent" && Date.parse(m.at) >= Date.parse(since))?.text.trim() || "",
+  });
+
+  async function command(a: Start, by: string) {
+    if (a.action === "save") return store(a, by);
+    if (a.action === "stop" && asks.has(a.id)) return asks.end(a.id);
+    const turns = a.action === "schedule" || a.action === "unschedule";
+    if (a.action === "ask" && /^[a-zA-Z0-9-]{16,80}$/.test(a.id)) return asks.ask(a);
+    if (!(turns ? a.id : /^[a-zA-Z0-9-]{16,80}$/.test(a.id)) || !a.workspace || !a.revision || !a.path) throw Error("Invalid run reference.");
+    if (turns) return schedules.turn(a, by);
+    let r: Run;
+    if (a.action === "run") {
+      if (a.version !== 0) throw Error("A new pipeline starts at version zero.");
+      const existing = db().get(a.id);
+      if (existing) {
+        const first = existing.visits[0].agent || existing.agent;
+        const agents = Object.entries(a.agents || {}).every(([worker, id]) => existing.agents?.[worker] === id);
+        if (existing.workspace === a.workspace && existing.root === a.root && existing.path === a.path && existing.revision === a.revision && first === a.agent && agents && existing.input === (a.input || "").trim()) return { id: a.id };
+        throw Error("Run ID already in use.");
+      }
+      r = ready(a, await (await checkout(a.root, a.revision)).definition(a.path));
+    } else {
+      r = current(a.root, a.workspace, a.id);
+      const was = r.status;
+      action(r, a, by);
+      if (a.action === "stop") {
+        db().save(r, was !== "waiting" && coming(r));
+        if (r.post && r.message) withdraw(r.post, r.message);
+        if (runPost(r)) notice(r, `Pipeline stopped · ${r.name}`);
+        if (was === "running" && r.post && state.sessions[r.post]?.busy) {
+          const warning = await interrupt(r);
+          if (warning) return { id: r.id, warning };
+        }
+        return { id: r.id };
+      }
+    }
+    if (r.status === "running") prepare(r);
+    db().save(r);
+    if (r.status === "running") await send(r, a.action === "retry");
+    else notice(r, r.status === "waiting" ? `Approval needed · ${title(pendingGate(r).name)}` : `Pipeline ${r.status} · ${r.name}`);
     return { id: r.id };
   }
 
@@ -233,20 +407,42 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     if (!saved || assigned(saved)?.id !== post) throw Error("No matching step for the current thread.");
     const r = current(saved.root, saved.workspace, saved.id);
     const s = requirePlan(r);
-    if (s.state === "done" || !received(r, s)) throw Error("No active turn for the assigned step.");
+    if (s.state === "done" || !received(r, s, true)) throw Error("No active turn for the assigned step.");
     report(r, b);
+    idle.delete(r.id);
     // Later stages can share the same turn. Keep its start as the
     // boundary, since the request may have waited through an earlier turn.
     r.turnRequested = s.turn_started;
     delete r.message;
+    if (r.status !== "running" || r.post === post) {
+      db().save(r);
+      if (r.status !== "running") notice(r, r.status === "waiting" ? `Approval needed · ${title(pendingGate(r).name)}` : `Pipeline ${r.status} · ${r.name}`);
+      return { instruction: instruction(r) };
+    }
+    // Another worker has the next step. The result stands whether or not that
+    // one's agent can be reached.
+    let missing = "";
+    try {
+      prepare(r);
+    } catch (e) {
+      missing = e.message;
+    }
     db().save(r);
-    if (r.status !== "running") notice(r, r.status === "waiting" ? `Approval needed · ${pendingGate(r).name}` : `Pipeline ${r.status} · ${r.name}`);
-    return { instruction: instruction(r) };
+    if (missing) {
+      saveFailure(r, missing);
+      return { instruction: instruction(r) };
+    }
+    void send(r).catch(() => {});
+    return { instruction: `Recorded. Another agent has the next step, ${stepName(r)}. End your turn. Give the user your result.` };
   }
 
   function reconcile(restarting = false) {
-    for (const { root, workspace, id } of db().active()) current(root, workspace, id, restarting);
+    interruptLate();
+    asks.sweep();
+    for (const { root, workspace, id, running } of db().active()) if (running) current(root, workspace, id, restarting);
+    if (restarting) schedules.recover();
   }
 
-  return { read, command, step, reconcile };
+  const { tick, forget, failing } = schedules;
+  return { read, command, step, edit: asks.edit, reconcile, tick, forget, failing };
 }

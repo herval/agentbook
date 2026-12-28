@@ -27,6 +27,7 @@ import path from "node:path";
 import { COMMANDS, INFO, MIN_PROTOCOL, READS, check, infoKind, opFrom, OPS, PROTOCOL, stateFrom } from "../plugin/shared/protocol.ts";
 import { machineName } from "../plugin/shared/ids.ts";
 import { cloudSessionId, codexTaskId } from "../plugin/shared/cloud-refs.ts";
+import { turnsOn } from "../plugin/shared/pipeline-draft.ts";
 import { createStore, FAILED_START_KEPT_MS, liveNow, publicState, type Store } from "../plugin/shared/store.ts";
 import type { MachineState, OpSpec } from "../plugin/shared/protocol.ts";
 import type { Avatar, CodeRun, Iso, Loop, RoutineRef } from "../plugin/shared/types.ts";
@@ -48,7 +49,7 @@ const EXPIRES_SCALE = Number(process.env.AGENTBOOK_EXPIRES_SCALE || 1);
 // The ids in a view, by the fields they're in (as the page reads them), and what's left as it is: data an agent
 // wrote, and what a driver says about itself.
 const ID_KEYS = new Set(["id", "post", "file_id", "question_id", "lid", "launch", "agent", "done_post", "started_from", "side_of"]);
-const SKIP = new Set(["steps", "plan", "rt", "skills", "live", "diffs", "changes", "widgets", "snapshot", "attachments", "data", "loops", "prs", "stats", "context", "skill_uses", "mcps", "mcp_uses", "routines", "workspace", "models", "link", "drivers", "updates", "runs"]);
+const SKIP = new Set(["steps", "plan", "rt", "skills", "live", "diffs", "changes", "widgets", "snapshot", "attachments", "data", "loops", "prs", "stats", "context", "skill_uses", "mcps", "mcp_uses", "routines", "pipelines", "workspace", "models", "link", "drivers", "updates", "runs"]);
 
 // `work`: where a post's work goes (server/work.ts), kept apart from the machine's store. `blobOk(D, sha)`: whether
 // bytes a machine names by their sha256 are its person's to name (server/blobs.ts, theirs). `onChange(D, op, { steps,
@@ -263,6 +264,7 @@ export type AgentInfo = {
   modes?: Mode[];
   acp?: AgentRow["acp"];
   routines?: AgentRoutines;
+  pipelines?: AgentRow["pipelines"];
   workspace?: AgentRow["workspace"];
   // How agentbook reaches it (plugin/cli/runtimes/runtime.ts's Link).
   link?: { state: string; connected?: boolean; error?: string | null; since?: Iso | null } | null;
@@ -981,7 +983,16 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
   // thread remains allowed; a side thread or teleport creates a new session.
   function startError(D: Device, kind: string, args: Record<string, unknown> | null): CommandResult | null {
     let agent: unknown = null;
-    if (kind === "post.start" || (kind === "post.pipeline" && args?.action !== "stop") || (kind === "routine.do" && (args?.action === "run" || args?.action === "resume"))) agent = args?.agent;
+    // A pipeline's run starts a thread for each agent it names, as their steps come up. After that its machine checks the
+    // next step's: the one named here has the step before.
+    const opens = kind === "post.pipeline" && (args?.action === "run" || args?.action === "schedule" || args?.action === "ask" || turnsOn(args?.draft));
+    if (opens && args.agents) {
+      for (const each of Object.values(args.agents)) {
+        const error = startError(D, kind, { ...args, agent: each, agents: undefined });
+        if (error) return error;
+      }
+    }
+    if (kind === "post.start" || opens || (kind === "post.pipeline" && args?.action === "retry") || (kind === "routine.do" && (args?.action === "run" || args?.action === "resume"))) agent = args?.agent;
     else if (kind === "post.side" && typeof args?.post === "string") agent = D.store.state.sessions[args.post]?.agent;
     else if (kind === "cloud.pull") agent = codexTaskId(args?.ref) ? "codex" : cloudSessionId(args?.ref) ? "claude" : null;
     const a = typeof agent === "string" ? D.store.state.agents[agent] : null;

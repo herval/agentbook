@@ -17,6 +17,8 @@ From then on the window has the page, signed in. Google's sign-in and passkeys d
 
 On Windows with no Linux, **Install Ubuntu** comes first. Ubuntu asks for a name and a password in a window of its own, and whether to send Canonical reports; the app goes on once it has the answers. A Linux that's still on WSL 1 has **Move to WSL 2** instead. Both also get WSL 2, or bring an old one up to date. Windows then asks for an administrator, and for a restart if WSL 2 was off, after which the app opens by itself and goes on.
 
+Now and then WSL locks a Linux up, and nothing gets through to it any more, from the app or from a terminal. Where that happens as Ubuntu's setup ends, the app restarts Ubuntu by itself. At any other time it has **Restart Ubuntu**, which ends what runs there and starts agentbook again.
+
 Closing the window leaves the app in the tray. Its menu has what waits on you, with the answers to a question, then:
 
 - **Server**: whose page the window shows, of your machines that have one.
@@ -80,7 +82,7 @@ An app built with `AGENTBOOK_UPDATE_KEY` (the public half of a [Tauri signing ke
 `cargo test` in `desktop/` covers the app's logic. [desktop/test/try.ts](../desktop/test/try.ts) runs the installed app on a machine that never had agentbook, from the first screen to questions answered in the menu, on the page and on a notification, with a picture of each step. The sign-in service and the agents in it are made up. The **Desktop app** workflow does that on GitHub's machines:
 
 - Linux: the `.deb` and the AppImage; the `.rpm` only installs, on Fedora.
-- Windows: with WSL there, with none, and with one as old as Windows 10's, once with no Linux and once with one on WSL 1.
+- Windows: with WSL there, with none, and with one as old as Windows 10's, once with no Linux and once with one on WSL 1. Every Ubuntu but that last one is locked up on purpose at the end, and the one where no WSL was also as its setup ends.
 - ARM: Linux until agentbook runs. Windows only until the app wants WSL 2, which those machines can't run.
 
 `gh workflow run desktop.yml -f run=<number>` tries the installers of an earlier run, without making new ones.

@@ -74,7 +74,7 @@ async function thread(title: string): Promise<void> {
 
 type Msg = { id?: number; method?: string; sessionId?: string; params?: Json; result?: Json };
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-goto-live-chrome-"));
-const chrome: ChildProcess = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone", "--no-first-run", "--no-default-browser-check", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+const chrome: ChildProcess = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
 process.on("exit", () => {
   try {
     process.kill(-chrome.pid!, "SIGTERM");

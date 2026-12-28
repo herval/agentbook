@@ -4,10 +4,11 @@
 // screen, and takes a picture at each step: dist/desktop/try/. The sign-in service and the agents are made up
 // (relay.ts, agents.ts); the rest is what people get.
 //
-//   node desktop/test/try.ts <the app's program> [--start | --wsl-1]
+//   node desktop/test/try.ts <the app's program> [--start | --wsl-1 | --locks-up]
 //
 // --start: only until agentbook runs, which takes no browser; on Windows only as far as that gets with no WSL 2.
 // --wsl-1: Windows has an Ubuntu already, on WSL 1, with robin in it.
+// --locks-up: Ubuntu locks up as its setup ends.
 // Only for a machine that's thrown away after (.github/workflows/desktop.yml): it uses agentbook's own folder and ports,
 // and on Windows it installs Ubuntu. On Linux it wants a desktop session to run in (session.sh).
 
@@ -24,6 +25,7 @@ const LOOK = path.join(OUT, "look");
 const WIN = process.platform === "win32";
 const START = process.argv.includes("--start");
 const WSL_1 = process.argv.includes("--wsl-1");
+const LOCKS_UP = process.argv.includes("--locks-up");
 const RELAY = 4999;
 const PASSWORD = "Correct-Horse-7";
 if (!process.env.GITHUB_ACTIONS && !process.argv.includes("--here")) {
@@ -112,6 +114,20 @@ const linux = (...words: string[]) =>
     p.on("exit", (code) => setTimeout(over, 200, code ? `exit ${code}` : ""));
   });
 const sh = (script: string) => linux("sh", "-c", script);
+// WSL starts a user's session with a command that it waits for, and until that ends every call into that Linux waits too.
+// Now and then that's for good, by a mistake of WSL's own (3.0.5). With this in place the command itself doesn't end, once.
+const trap = (root = "") =>
+  `cd ${root}/usr/bin && { [ -e systemctl.real ] || { mv systemctl systemctl.real && printf '%s\\n' '#!/bin/sh' 'case "$*" in "is-active user@"*) [ -e /var/lib/locked-up ] || { touch /var/lib/locked-up; exec sleep 9999; };; esac' 'exec /usr/bin/systemctl.real "$@"' > systemctl && chmod +x systemctl; }; } && rm -f ${root}/var/lib/locked-up && echo set`;
+/** A line for root in the machine that WSL runs every Linux in: what comes back. Ubuntu lets nobody else in during its setup. */
+async function underneath(line: string): Promise<string> {
+  const p = spawn("wsl.exe", ["--debug-shell"], { env: { ...process.env, WSL_UTF8: "1" }, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  let said = "";
+  for (const s of [p.stdout, p.stderr]) s.setEncoding("utf8").on("data", (d) => (said += d));
+  for (const words of ["", "stty -echo", `${line}; echo THE-""END`]) await sleep(2500), p.stdin.write(`${words}\n`);
+  await until(() => said.includes("THE-END"), 20);
+  p.kill();
+  return said;
+}
 const there = (file: string) => (WIN ? `/mnt/${file[0].toLowerCase()}${file.slice(2).replaceAll("\\", "/")}` : file);
 const kids: ChildProcess[] = [];
 function inLinux(words: string[], name: string): ChildProcess {
@@ -140,6 +156,15 @@ function open(...words: string[]): ChildProcess {
   for (const s of [p.stdout, p.stderr]) s!.on("data", (d) => fs.appendFileSync(path.join(OUT, "app.log"), d));
   return p;
 }
+const quit = async () => (await press("quit"), await until(() => ended, 15));
+/** Opened, by you or as Windows starts; what an earlier one said of itself is gone. */
+function start(...words: string[]) {
+  fs.rmSync(path.join(LOOK, "state.json"), { force: true });
+  ended = false;
+  app = open(...words);
+  app.on("exit", () => (ended = true));
+  app.on("error", (e) => check(false, "the app starts", e.message));
+}
 const began = Date.now();
 const minutes = () => ((Date.now() - began) / 60e3).toFixed(1);
 // What's stuck shows in the picture.
@@ -167,17 +192,18 @@ async function end(): Promise<never> {
   process.exit(failures ? 1 : 0);
 }
 
-app = open();
-app.on("exit", () => (ended = true));
-app.on("error", (e) => check(false, "the app starts", e.message));
+start();
 
 await step("The app opens", async () => {
   check(await until(() => state().window.visible, 60), "its window is on the screen", ended ? "the app ended" : "");
   if (!WIN) {
     check(await until(() => state().screen.title === "Starting agentbook…" || ready(), 10), `and says agentbook starts: ${says()}`);
-    const at = run("xdotool", "search", "--onlyvisible", "--name", "^agentbook$").stdout.trim().split("\n").pop() || "";
-    const kind = run("xprop", "-id", at, "WM_CLASS").stdout.trim();
-    return check(kind.includes('"agentbook-app"'), `the desktop knows the window as the app's: ${kind}`);
+    let kind = "";
+    const known = await until(() => {
+      const at = run("xdotool", "search", "--onlyvisible", "--name", "^agentbook$").stdout.trim().split("\n").pop() || "";
+      return (kind = run("xprop", "-id", at, "WM_CLASS").stdout.trim()).includes('"agentbook-app"');
+    }, 10);
+    return check(known, `the desktop knows the window as the app's: ${kind}`);
   }
   if (WSL_1) {
     check(await until(() => state().screen.buttons.some((b) => b.id === "linux/convert"), 30), `Ubuntu is on WSL 1, and the app says so: ${says()}`, state());
@@ -195,10 +221,8 @@ await step("The app opens", async () => {
     check((await until(() => !state().screen.busy, 900)) && !/Wsl\/|github\.com/.test(says()), `as far as Windows gets here, and why: ${says()}`, state());
     await shot("installed-ubuntu");
     // As after the restart that finishes turning WSL on.
-    await press("quit");
-    check(await until(() => ended, 15), "Quit ends the app");
-    fs.rmSync(path.join(LOOK, "state.json"), { force: true });
-    app = open("--go-on");
+    check(await quit(), "Quit ends the app");
+    start("--go-on");
     return check(await until(() => /^Installing/.test(state().screen.title), 30), `opened after a restart, it goes on by itself: ${says()}`, state());
   }
   // Or it says why not. Then nothing's typed: Enter would press the app's own button, which can be Restart Windows.
@@ -206,18 +230,27 @@ await step("The app opens", async () => {
   if (!check(state().screen.buttons.some((b) => b.id === "linux/open"), `Ubuntu is there, and wants a name and a password: ${says()}`, state())) return shot("no-ubuntu");
   await sleep(30e3);
   await shot("ubuntu-asks");
+  if (LOCKS_UP) {
+    const set = await underneath(`for p in /proc/[0-9]*; do [ "$(cat $p/comm)" = systemd ] && break; done; ${trap("$p/root")}`);
+    check(/^set\r?$/m.test(set), "(Ubuntu will lock up as its setup ends)", set);
+  }
   // The name on Windows is there already. After the password, Ubuntu asks to send how it's used: "y" is there already.
   type("robin", 20), await sleep(5000);
   for (const said of [PASSWORD, PASSWORD]) type(said), await sleep(5000);
   await shot("ubuntu-told");
   type("n", 1);
-  check(await until(async () => (await linux("whoami")) === "robin", 60), "which its own window takes", await linux("whoami"));
+  check(await until(() => !state().screen.buttons.some((b) => b.id === "linux/open"), 30), `which its own window takes, and the app goes on: ${says()}`, state());
 });
 
 if (WIN && (START || failures)) await end();
 
 await step("agentbook runs", async () => {
   check(await until(ready, 300), `the app put its agentbook in place and started it: ${says()}`, state());
+  if (WIN) check((await linux("whoami")) === "robin", "as the one whose name that is", await linux("whoami"));
+  if (LOCKS_UP) {
+    const restarted = fs.readFileSync(path.join(OUT, "app.log"), "utf8").includes("locked up as its setup ended");
+    check(restarted && (await sh("ls /var/lib/locked-up")) === "/var/lib/locked-up", "though Ubuntu locked up as its setup ended: the app restarted Ubuntu by itself", { restarted });
+  }
   const runs = state().runs;
   const carried = await sh("cat ~/.agentbook/runtime/current/runtime.json");
   check(runs && JSON.parse(carried).version === runs.version && runs.page === "http://localhost:4310", `version ${runs?.version}, on this PC's own page`, { runs, carried });
@@ -325,13 +358,9 @@ await step("An agent asks", async () => {
 });
 
 await step("Closed, and opened again", async () => {
-  await press("quit");
-  check(await until(() => ended, 15), "Quit ends the app");
+  check(await quit(), "Quit ends the app");
   check((await sh("curl -s http://127.0.0.1:4320/api/health || true")).includes('"cli":true'), "and agentbook goes on");
-  fs.rmSync(path.join(LOOK, "state.json"), { force: true });
-  ended = false;
-  app = open("--hidden");
-  app.on("exit", () => (ended = true));
+  start("--hidden");
   check(await until(() => state().window.page === "http://localhost:4310" && state().window.visible === false, 40), "opened at login, it stays in the tray, signed in", ended ? "it ended" : state());
   const second = open();
   check(await until(() => second.exitCode === 0 && state().window.visible, 20), "opened once more, it only shows the window it has", { exit: second.exitCode });
@@ -341,6 +370,10 @@ await step("Off, and on", async () => {
   await press("off");
   check(await until(() => state().state === "Off" && !state().runs && !state().window.page && !state().badge, 60), `Turn off stops agentbook, and the window says so: ${says()}`, state());
   await shot("off");
+  await quit();
+  start();
+  check(await until(() => state().state === "Off", 60), `opened again, the app leaves agentbook off: ${says()}`, state());
+  check((await sh("curl -s http://127.0.0.1:4320/api/health || true")) === "", "and nothing started");
   await press("start");
   check(await until(() => state().state === "Running" && state().runs, 120), "Turn on starts it", state());
   check(await until(() => state().window.page === "http://localhost:4310", 30), "and the page is back");
@@ -351,6 +384,20 @@ await step("Off, and on", async () => {
   if (WIN) return await sleep(4000), await shot("log");
   const opened = await until(() => fs.readFileSync(OPENED, "utf8").trim(), 20);
   check(/cli\.log with the system's libraries$/.test(opened || ""), `Show log opens the log: ${opened}`);
+});
+
+// Not one that came from WSL 1: WSL starts a user's session only where systemd runs.
+if (WIN && !WSL_1) await step("Ubuntu locks up", async () => {
+  const set = spawnSync("wsl.exe", ["-d", "Ubuntu", "-u", "root", "--exec", "sh", "-s"], { input: trap(), encoding: "utf8", env: { ...process.env, WSL_UTF8: "1" }, timeout: 60e3 });
+  check(set.stdout.trim() === "set", "(its next start will)", set.stdout + set.stderr);
+  await quit();
+  run("wsl.exe", "--terminate", "Ubuntu");
+  start();
+  check(await until(() => state().screen.buttons.some((b) => b.id === "linux/end"), 180), `the app says so: ${says()}`, state());
+  await shot("locked-up");
+  await press("linux/end");
+  check(await until(() => state().state === "Running" && state().runs, 120), "Restart Ubuntu ends that, and agentbook runs again", state());
+  check(await until(() => state().window.page === "http://localhost:4310", 30), "with the page back");
 });
 
 await end();

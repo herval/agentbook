@@ -15,12 +15,7 @@ export function SchedulePicker({ f, set, on }: { f: SchedForm; set: (p: Partial<
   );
   const when = {
     daily: time,
-    weekdays: (
-      <>
-        {time}
-        <small>Monday to Friday</small>
-      </>
-    ),
+    weekdays: time,
     weekly: (
       <>
         <label className="rtf-mini">
@@ -56,8 +51,6 @@ export function SchedulePicker({ f, set, on }: { f: SchedForm; set: (p: Partial<
         <small>{scheduleText({ kind: "cron", expr: f.expr || "" })}</small>
       </label>
     ),
-    hourly: <small>On the hour</small>,
-    manual: <small>Only when you press Run</small>,
   }[f.how];
   return (
     <>

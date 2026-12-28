@@ -8,6 +8,8 @@ import type { ChartSeries, WidgetData } from "./widgets.ts";
 export interface TurnShape {
   verdict?: Verdict;
   checks?: ShapeCheck[];
+  // What the person might say next, from Claude Desktop's next-step box and older plugins: lines of what's next, as its
+  // verdict's `open` for its agent.
   replies?: string[];
   drafts?: Draft[];
   cards?: Card[];

@@ -59,7 +59,7 @@ for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "
 
 const server = spawnAgentbook({ env, stdio: "ignore" });
 const chromeProfile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-hubs-chrome-")));
-const chrome = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+const chrome = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
 let ws: WebSocket | null = null;
 
 // What the browser is answered instead of the server, by path and method: a function of the request's body, or
@@ -245,7 +245,7 @@ try {
   check(await until(async () => /tower-2,|tower-2$/.test(String(await cards()))), `and on Workspaces (${await cards()})`);
   fakes.set("GET /api/q/side", () => ({ json: sideWith(true) }));
   await tab.go("#/people/oscar/machines");
-  check(await until(async () => !!(await tab.js(`!!${row("orchard")}`))) && String(await rows()).split(",").sort().join() === "orchard,tower-2-oscar,tower-sandbox", `logged out, it's off Machines, which has your three others (${await rows()})`);
+  check(await until(async () => String(await rows()).split(",").sort().join() === "orchard,tower-2-oscar,tower-sandbox"), `logged out, it's off Machines, which has your three others (${await rows()})`);
   await tab.shot("machine-gone");
   await tab.go("#/people/oscar/agents");
   check(await until(async () => !!(await tab.js(`!!${card("orchard")}`))) && !/tower-2,|tower-2$/.test(String(await cards())), `and off Agents (${await cards()})`);

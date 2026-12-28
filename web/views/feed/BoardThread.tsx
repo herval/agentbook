@@ -8,8 +8,9 @@
 // threads are there. Its head is there at once, from its row, while its conversation loads.
 // Not a <dialog>: its box's menus, the @ list and the toasts are drawn over the page, and a dialog would cover them.
 import { useEffect, useLayoutEffect, useRef } from "react";
+import type { RefObject } from "react";
 import { createPortal } from "react-dom";
-import { inCloud, whereWords } from "../../lib/agents.ts";
+import { inCloud, threadLabelled, whereWords } from "../../lib/agents.ts";
 import { hueVars, isTalkId } from "../../lib/format.ts";
 import { replaceHash, threadHref, threadPageHref } from "../../lib/route.ts";
 import { getApp, useThreadRecord } from "../../lib/store.ts";
@@ -24,13 +25,50 @@ import { Hl } from "../../components/post/util.tsx";
 import { archivable, archiveThread } from "../../components/thread/Actions.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
 import type { ThreadX } from "../../components/thread/types.ts";
-import { useThreadPrs } from "../../components/thread/Results.tsx";
-import { Sec } from "../../components/thread/Sec.tsx";
+import { PrsStrip } from "../../components/thread/Results.tsx";
 import { whereOf, Who } from "./board-parts.tsx";
 import { OpenConvo } from "./Workbench.tsx";
 
 // What's open over it, which Esc shuts first: a menu, a list to pick from, a picture or ⌘K.
-const OVER = "dialog[open], .fb-menu, .mention-pop, .cmd-pop";
+const OVER = "dialog[open], .fb-menu, .share-pop, .mention-pop, .cmd-pop";
+
+// What's over the board has the keys while up, and Esc shuts it. `kept`: the box whose words are kept as it shuts, so Esc
+// leaves from there too.
+export function useModalKeys(box: RefObject<HTMLElement | null>, close: () => void, kept: string) {
+  // The keys are the modal's while it's up, and go back to the card they came from.
+  useLayoutEffect(() => {
+    const from = document.activeElement as HTMLElement | null;
+    const under = [...document.querySelectorAll<HTMLElement>("[data-view], .top")];
+    for (const el of under) el.inert = true;
+    document.body.classList.add("has-bmodal");
+    box.current?.focus({ preventScroll: true });
+    return () => {
+      for (const el of under) el.inert = false;
+      document.body.classList.remove("has-bmodal");
+      if (from?.isConnected) from.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
+    // Seen before the page's own handlers shut what's over it, then acted on after them.
+    let over = false;
+    const before = (e: KeyboardEvent) => {
+      if (e.key === "Escape") over = !!document.querySelector(OVER);
+    };
+    const after = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || over) return;
+      // What's written in a reply is kept as it shuts; another box (an answer, a comment on a diff's line) isn't left.
+      const typing = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable], ab-box");
+      if (typing && !typing.closest(kept)) return;
+      close();
+    };
+    window.addEventListener("keydown", before, true);
+    window.addEventListener("keydown", after);
+    return () => {
+      window.removeEventListener("keydown", before, true);
+      window.removeEventListener("keydown", after);
+    };
+  }, [close, kept]);
+}
 
 export function BoardThread({ id, close, sheet = false }: { id: string; close: () => void; sheet?: boolean }) {
   const o = useOpenThread(id, { bar: sheet });
@@ -59,39 +97,7 @@ export function BoardThread({ id, close, sheet = false }: { id: string; close: (
     const above = ask.getBoundingClientRect().top - chat.getBoundingClientRect().top;
     if (above < 0) chat.scrollTop += above - 16;
   }, [loaded, id]);
-  // The keys are the modal's while it's up, and go back to the card they came from.
-  useLayoutEffect(() => {
-    const from = document.activeElement as HTMLElement | null;
-    const under = [...document.querySelectorAll<HTMLElement>("[data-view], .top")];
-    for (const el of under) el.inert = true;
-    document.body.classList.add("has-bmodal");
-    box.current?.focus({ preventScroll: true });
-    return () => {
-      for (const el of under) el.inert = false;
-      document.body.classList.remove("has-bmodal");
-      if (from?.isConnected) from.focus({ preventScroll: true });
-    };
-  }, []);
-  useEffect(() => {
-    // Seen before the page's own handlers shut what's over it, then acted on after them.
-    let over = false;
-    const before = (e: KeyboardEvent) => {
-      if (e.key === "Escape") over = !!document.querySelector(OVER);
-    };
-    const after = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || over) return;
-      // What's written in a reply is kept as it shuts; another box (an answer, a comment on a diff's line) isn't left.
-      const typing = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable], ab-box");
-      if (typing && !typing.closest('[data-draft^="c:"]')) return;
-      close();
-    };
-    window.addEventListener("keydown", before, true);
-    window.addEventListener("keydown", after);
-    return () => {
-      window.removeEventListener("keydown", before, true);
-      window.removeEventListener("keydown", after);
-    };
-  }, [close]);
+  useModalKeys(box, close, '[data-draft^="c:"]');
   if (talk) return null;
   const known = detail || (o?.gone ? null : row);
   const t = known ? ({ ...known, files: known.files || [] } as unknown as ThreadX) : null;
@@ -103,7 +109,7 @@ export function BoardThread({ id, close, sheet = false }: { id: string; close: (
   const head = (
     <header className="bmodal-h">
       <div className="bmodal-t">
-        <h2 title={t?.title || undefined}>{t ? <Hl text={t.title || t.label || "Untitled thread"} /> : null}</h2>
+        <h2 title={t?.title || undefined}>{t ? <Hl text={t.title || threadLabelled(t) || "Untitled thread"} /> : null}</h2>
         {t ? (
           <div className="bmodal-sub">
             <Who t={t} />
@@ -138,7 +144,7 @@ export function BoardThread({ id, close, sheet = false }: { id: string; close: (
   );
   const body = (
     <>
-      {detail && t ? <BoardPrs t={t} /> : null}
+      {detail && t ? <PrsStrip t={t} /> : null}
       {detail ? <OpenConvo key={id} detail={detail} /> : o?.gone ? <p className="wb-note muted">Thread not found.</p> : <Loading />}
     </>
   );
@@ -158,18 +164,5 @@ export function BoardThread({ id, close, sheet = false }: { id: string; close: (
       </section>
     </div>,
     document.body,
-  );
-}
-// Its pull requests, over its conversation: folded to how many until you open them, which is kept apart from the fold on a
-// thread's page.
-function BoardPrs({ t }: { t: ThreadX }) {
-  const prs = useThreadPrs(t);
-  if (!prs.n) return null;
-  return (
-    <div className="bmodal-prs" data-board-prs>
-      <Sec k="board-prs" label="Pull requests" count={<span className="muted">{prs.n}</span>}>
-        {prs.rows}
-      </Sec>
-    </div>
   );
 }

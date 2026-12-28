@@ -37,7 +37,7 @@ import { vaultRefusal } from "./vault.ts";
 import { terminals } from "./terminals.ts";
 import { allAgents } from "./agents.ts";
 import { gitGithub, machinePrefs, sleepArchived } from "./archive.ts";
-import { AGENT_TASKS, answersOf, inWorkspace, linkForAgent, onTask, peopleOn, tasksForAgent, tickForAgent, todoForAgent } from "./tasks.ts";
+import { AGENT_TASKS, answersOf, inWorkspace, linkForAgent, onTask, peopleOn, tasksForAgent, tickForAgent, todoForAgent, workspacesIn } from "./tasks.ts";
 import { dashboardReadForAgent, dashboardWriteForAgent, pageForAgent, pageKeptBy, pageLink, pagePicturesSent, pageReachable, pageWriteForAgent, postPage, threadPages } from "./pages.ts";
 import { artifactDataForAgent } from "./app-data.ts";
 import { sheetForAgent } from "./sheet-agent.ts";
@@ -59,7 +59,7 @@ import { groupAddFor, groupNamed, threadArchiveFor } from "./agent-threads.ts";
 import { browserFor } from "./browser.ts";
 import { aLine, putIn, shipFacts, taskLink, taskOpen, taskPostsOf } from "./task-ship.ts";
 import { meshChanged } from "../../plugin/shared/storage/peers.ts";
-import { mcpCall, mcpList, mcpNames, mcpRan } from "./mcp-calls.ts";
+import { mcpApp, mcpCall, mcpList, mcpNames, mcpRan } from "./mcp-calls.ts";
 import { postPut, postRead } from "./feed-posts.ts";
 import { pollPut, pollVote } from "./polls.ts";
 
@@ -325,7 +325,7 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
 // (sources, git, and dashboards/write, which runs the panels it writes), nor a ping or an answer to another machine's thread.
 // An MCP server only when its owner ticked the machine there (mcp-calls.ts).
-const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote", "mcp/list", "mcp/call", "mcp/ran", "mcp/names"]);
+const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote", "mcp/list", "mcp/call", "mcp/app", "mcp/ran", "mcp/names"]);
 // The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
 // a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
 const ASK_IDS = ["page", "artifact", "note", "parent", "gid", "thread", "routine", "post", "launch", "agent", "file", "dashboard"];
@@ -481,7 +481,8 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     }
     case "vault/list": {
       const why = vaultRefusal(D);
-      return why ? { keys: [], why } : { keys: vault.names(o.id) };
+      // `all`: for the machine itself, which looks for any key's name in a command before it asks whose it is.
+      return why ? { keys: [], why } : { ...vault.names(o.id, b.all === true ? null : workspacesIn(o, me)) };
     }
     case "vault/get": {
       const why = vaultRefusal(D);
@@ -499,7 +500,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
         machine: D.name,
         command: b.command ? str(b.command, 300) : null,
         how: b.how === "mask" ? "mask" : "run",
-      });
+      }, workspacesIn(o, me));
       const given = Object.keys(r.values);
       if (given.length) log(`${D.name}: vault gave ${given.join(", ")}${agent ? ` to ${said(agent.name)}` : ""}`);
       return r;
@@ -563,6 +564,8 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return mcpList(D, o, me, b);
     case "mcp/call":
       return mcpCall(D, o, me, b);
+    case "mcp/app":
+      return mcpApp(D, o, me, b);
     case "mcp/ran":
       return mcpRan(D, o, me, b);
     case "mcp/names":
@@ -621,7 +624,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     case "group/read":
       return groupAsk(D, o, me, what, b);
     case "browser/action":
-      return browserFor(D, b.post, b.write);
+      return browserFor(D, b.post, b.write, b.asks === true);
     case "thread/read":
       return threadReadFor(D, o, me, b);
     case "thread/ping":
@@ -691,7 +694,7 @@ async function contextFacts(D: Device, o: User, me: Asker, b: AskBody) {
   const mine = me.post ? postRef(me.post) : null;
   const admin = mine ? onAdmin(mine) && { where: placeWords(heldTo(mine)) || null } : !!l?.admin && startWords(D, l);
   // The names in its person's Vault it may use, when there are any (`agentbook-cli vault run`).
-  const keys = o && !vaultRefusal(D) ? vault.names(o.id).map((k) => k.name) : [];
+  const keys = o && !vaultRefusal(D) ? vault.names(o.id, workspacesIn(o, me)).keys.map((k) => k.name) : [];
   return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility: "private", people, through, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys, mcps: o ? await mcpNames(D, o, me, b) : [], admin };
 }
 // A thread's folder as its workspace is named: the repo's, for a worktree inside it.

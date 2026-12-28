@@ -19,6 +19,27 @@ export function onScreen(): Box {
   return { left, top, right: left + vv.width, bottom: top + vv.height };
 }
 
+// Calls `place` as a phone's keyboard comes up or goes, and as the page is panned for it, which can end after the last
+// scroll it says (the timer). Not while the page is zoomed in: then it's you who moves it. -> stops it.
+export function onKeyboard(place: () => void): () => void {
+  const vv = window.visualViewport;
+  if (!vv) return () => {};
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  const put = () => void (Math.abs(vv.scale - 1) < 0.01 && place());
+  const moved = () => {
+    put();
+    clearTimeout(settle);
+    settle = setTimeout(put, 300);
+  };
+  vv.addEventListener("resize", moved);
+  vv.addEventListener("scroll", moved);
+  return () => {
+    clearTimeout(settle);
+    vv.removeEventListener("resize", moved);
+    vv.removeEventListener("scroll", moved);
+  };
+}
+
 // Puts a fixed box's top left corner at x, y, given in getBoundingClientRect's numbers.
 export function putFixed(el: HTMLElement, x: number, y: number) {
   el.style.left = el.style.top = "0px";

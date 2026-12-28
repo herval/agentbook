@@ -150,7 +150,7 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
     connect: () => {},
     health: () => ({ enabled: process.env.AGENTBOOK_CLAUDE_CODE !== "0", connected: claude.listedAt() > 0 }),
     // A new session in the background, under Claude Code's supervisor, which says its id once it has started it.
-    start: async (req) => commit({ t: "launch.started", lid: req.lid, session: (await claude.start({ cwd: req.cwd, prompt: req.prompt, lid: req.lid, model: req.model, effort: req.effort, mode: req.mode, dirs: req.dirs })).id }),
+    start: async (req) => commit({ t: "launch.started", lid: req.lid, session: (await claude.start({ cwd: req.cwd, prompt: req.prompt, lid: req.lid, model: req.model, effort: req.effort, mode: req.mode, locked: req.locked, dirs: req.dirs })).id }),
     // What you send reaches a session through its hooks, at its next step or turn; one in the background that's idle
     // or asleep has no turn to end, so agentbook wakes it with it (deliver).
     send: () => Promise.reject(new Error("Claude Code's sessions take what you send through their hooks")),

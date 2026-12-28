@@ -195,6 +195,24 @@ try {
   await until(async () => !(await get("/api/sessions/th-live")).busy);
   await until(async () => (await msgs()).length === 2, 3000);
   check(ANY || (await msgs()).at(-1)?.text.trim() === "Here is the plan.\n\nFirst the schema,".trim(), "stopped as it writes, what it wrote stays, as its reply");
+
+  // ---------- one stopped before Codex has said which turn it is ----------
+  const calls = () => fs.readFileSync(LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const asked = () => calls().find((l) => l.method === "turn/start" && JSON.stringify(l.params.input).includes("slow late start"));
+  const stops = () => calls().filter((l) => l.method === "turn/interrupt").length;
+  const before = stops();
+  await post("/api/sessions/th-live/messages", { text: "slow late start" });
+  await until(asked, 5000);
+  const early = await post("/api/sessions/th-live/stop");
+  check(early.status === 200 && stops() === before + 1, `Stop reaches a turn that's only starting (${early.status} ${early.error || ""})`);
+  await sleep(1500);
+  check(!(await get("/api/sessions/th-live")).busy, "and the turn doesn't go on");
+  // And right behind the message, before the machine has handed that to Codex.
+  await post("/api/sessions/th-live/messages", { text: "slow and stopped at once" });
+  const atOnce = await post("/api/sessions/th-live/stop");
+  check(atOnce.status === 200 && stops() === before + 2, `Stop right behind a message stops its turn (${atOnce.status} ${atOnce.error || ""})`);
+  await sleep(500);
+  check(!(await get("/api/sessions/th-live")).busy, "and that turn doesn't go on either");
 } catch (e) {
   console.error(e);
   failures++;

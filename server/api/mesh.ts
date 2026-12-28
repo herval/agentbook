@@ -463,7 +463,7 @@ route("POST", PRESETS_PATH, async (req, res) => {
 // Once you've signed which machines are hubs, and only between them, as connectors go: this page's person's keys.
 const vaultShare = () => {
   const m = ownMachine();
-  return m && isHub(m) && ACCOUNT?.person && vault.ready ? vault.share(ACCOUNT.person, m) : null;
+  return m && isHub(m) && ACCOUNT?.person && vault.ready ? vault.share(ACCOUNT.person, m, (id) => recordRef("workspaces", id)) : null;
 };
 const hubVault = createHubVault({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub, share: vaultShare, log });
 // Once the modules are all loaded, as connectors' are (vault is made in core/services.ts, which loads this one).
@@ -487,7 +487,7 @@ route("POST", VAULT_PATH, async (req, res) => {
   if (!self || !isHub(self)) return fail(res, 409, "This page's machine isn't one of your hubs: keys go to hubs only.");
   if (!vault.ready) return fail(res, 503, vault.problem || "This page keeps no vault: it has no secret key.");
   const body = await readBody(req).catch(() => null);
-  const took = vault.takeShared(ACCOUNT.person, body, { from: row.name, machine: row.machine });
+  const took = vault.takeShared(ACCOUNT.person, body, { from: row.name, machine: row.machine, here: (ref) => recordHere("workspaces", ref) });
   if (took.length) for (const M of relay.devices.values()) if (ownerOf(M)?.id === ACCOUNT.person) relay.nudge(M);
   ok(res, { took: took.length });
 });

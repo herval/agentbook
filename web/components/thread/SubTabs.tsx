@@ -177,7 +177,7 @@ export function SubTabs({ s, on: { tabs, x, pick, href }, className = "" }: { s:
     <div className={`stabs ${className}`} role="tablist" aria-label="Subthreads" ref={strip} data-sub-tabs={s.id}>
       <Tab className={`stab${x && s.unread ? " is-unread" : ""}`} aria-selected={!x} data-sub-tab="" title={href ? s.title : undefined} style={hueVars(s.agent)} href={href?.("")} onClick={open("")}>
         <Avatar agent={s.agent} size="av--xs" />
-        <span>{s.label || threadName(s)}</span>
+        <span>{threadName(s)}</span>
         <Dot needs={s.effective === "needs"} on={showsLive(s)} unread={!!x && !!s.unread} />
       </Tab>
       {tabs.map((y) => {

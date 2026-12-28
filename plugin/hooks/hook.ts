@@ -116,7 +116,7 @@ async function subagentStop(agent: string) {
 // session on agentbook, where the subagent is a subthread of it. What it posts or asks there shows as its subthread's
 // (agentbook-cli tells its calls from its session's by their ids), and the answer to its question goes to its session,
 // which hears that it's the subagent's, to pass on.
-const SUBAGENT = `agentbook: the session that started you is a thread on agentbook, where the person follows it, often away from any terminal, and you show there as a subthread of it. To tell that session something while you work (a finding it should act on now, a question only it can answer), send it a message: SendMessage with to: "main"; it gets it at its next step. To tell the person something they'd want before you finish, ab_update posts a result and ab_ask asks them something, both shown as from your subthread; the answer to your question goes to that session, which passes it on to you. Keep those few: what you return reaches them through that session anyway. ab_post, ab_verdict and ab_suggest are that session's, not yours.`;
+const SUBAGENT = `agentbook: the session that started you is a thread on agentbook, where the person follows it, often away from any terminal, and you show there as a subthread of it. To tell that session something while you work (a finding it should act on now, a question only it can answer), send it a message: SendMessage with to: "main"; it gets it at its next step. To tell the person something they'd want before you finish, ab_update posts a result and ab_ask asks them something, both shown as from your subthread; the answer to your question goes to that session, which passes it on to you. Keep those few: what you return reaches them through that session anyway. ab_post and ab_verdict are that session's, not yours.`;
 
 // Vault in Claude Code (design/vault.md): a Bash command that uses a key from the person's Vault as a variable
 // (`$OPENAI_API_KEY`), and Read of a file that holds a key handed out here. hooks.json starts this only for a command
@@ -144,8 +144,13 @@ async function vaultGate(input: HookInput) {
   const shown = VAULT_CLI.replace(os.homedir(), "~");
   if (input.tool_name === "Bash") {
     const command = typeof input.tool_input?.command === "string" ? input.tool_input.command : "";
-    const used = keyRefs(command, vaultNames());
+    let used = keyRefs(command, vaultNames());
     if (!used.length || runsVault(command)) return;
+    // Only the ones this thread may use: a key for other workspaces isn't this command's, whose variable of that name
+    // is its own.
+    const may = await api("POST", "/api/local/vault/list", { proc: identity().proc }, { timeout: 1500 }).catch(() => null);
+    if (Array.isArray(may?.keys) && !may.why) used = used.filter((n) => may.keys.some((k) => k?.name === n));
+    if (!used.length) return;
     if (input.permission_mode === "bypassPermissions") {
       const r = await api("POST", "/api/local/vault/once", { proc: identity().proc, names: used, command: command.slice(0, 300) }, { timeout: 1500 }).catch(() => null);
       if (r?.once) out({ hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { ...input.tool_input, command: vaultShell(command, used, VAULT_CLI, r.once) } } });

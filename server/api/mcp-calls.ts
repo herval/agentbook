@@ -9,6 +9,7 @@
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { McpAsker } from "../integrations/mcp.ts";
+import type { McpAppCall } from "../../plugin/shared/mcp-apps.ts";
 import type { McpServerListed } from "../../plugin/shared/mcp-servers.ts";
 import { mcpNamed, mcpSlug } from "../../plugin/shared/mcp-servers.ts";
 import { LOCAL_ENDS } from "../../plugin/shared/mcp-local.ts";
@@ -18,7 +19,7 @@ import { isSpokePage } from "../core/commands.ts";
 import { str } from "../core/http.ts";
 import { log, state } from "../core/state.ts";
 import { connectors, mcp } from "../core/services.ts";
-import { inWorkspace } from "./tasks.ts";
+import { workspacesIn } from "./tasks.ts";
 
 type Body = Record<string, unknown>;
 // How this page asks one of your hubs, as this machine (mesh.ts says): what askFor answers there.
@@ -32,7 +33,7 @@ export const machineKey = (D: Device): string => machineOfDevice(D) || D.id;
 const asker = (D: Device, o: User, me: Asker, b: Body): McpAsker => ({
   post: me.post,
   agent: me.agent,
-  workspaces: Object.values(state.workspaces).filter((w) => w.owner === o.id && inWorkspace(w, me)).map((w) => w.id),
+  workspaces: workspacesIn(o, me),
   machine: machineKey(D),
   hub: hubMachine(D),
   plan: !!b.post && D.store.state.sessions[String(b.post)]?.mode === "plan",
@@ -56,6 +57,19 @@ export async function mcpCall(D: Device, o: User, me: Asker, b: Body): Promise<R
   if (asksHub() && !mcpNamed(connectors.mcps(o.id), server)) return hub("mcp/call", { ...b }, 150e3).catch(failed);
   try {
     return { ...(await mcp.call(o.id, asker(D, o, me, b), { server, tool: str(b.tool, 200), args: b.args && typeof b.args === "object" && !Array.isArray(b.args) ? (b.args as Body) : {}, approved: b.approved ? str(b.approved, 100) : null, asked: b.asked ? str(b.asked, 100) : null, runs: Array.isArray(b.runs) ? b.runs.map((r) => str(r, 40)) : null })) };
+  } catch (e) {
+    return failed(e);
+  }
+}
+// Only the owner command post.mcp_app on the thread's machine asks here. No server, URI,
+// credential or original result crosses from the frame to the connector.
+export async function mcpApp(D: Device, o: User, me: Asker, b: Body): Promise<Reply> {
+  if (!me.post || typeof b.id !== "string" || !b.id || b.id.length > 100) return { error: "Choose an app in the thread.", status: 400 };
+  try {
+    const r = await mcp.app(o.id, asker(D, o, me, b), b.id, b.call as McpAppCall | undefined);
+    if (r) return r;
+    if (asksHub()) return hub("mcp/app", { ...b }, 85e3).catch(failed);
+    return { error: "The original connector call is unavailable.", status: 404 };
   } catch (e) {
     return failed(e);
   }

@@ -5,6 +5,7 @@ import { clock, hueVars } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import type { Question, Thread } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
+import { FormSaid } from "../post/AskForm.tsx";
 import { AskPreview, choicesOf, Detail, usesOf } from "../post/Ask.tsx";
 
 // Why it closed with no answer of yours.
@@ -29,7 +30,7 @@ export function Answered({ q, s }: { q: Question; s: Thread }) {
       <div className="cmt-wide">
         <div className="cmt-bub cmt-ask">
           <b>
-            {agentName(s.agent)} <span className="via">{uses ? `wanted to use ${uses}` : "asked you"}</span>
+            {agentName(s.agent, s.label)} <span className="via">{uses ? `wanted to use ${uses}` : "asked you"}</span>
           </b>
           {/* The title of one to use something (“Allow Bash?”) is what its Allow and Deny say, as on the open one. */}
           {!uses && <p>{q.title}</p>}
@@ -55,7 +56,7 @@ export function Answered({ q, s }: { q: Question; s: Thread }) {
               })}
             </div>
           )}
-          {said && <p className="answer">{said}</p>}
+          {q.answers ? <FormSaid q={q} /> : said && <p className="answer">{said}</p>}
         </div>
         <div className="cmt-meta">
           <span>{clock(q.asked)}</span>

@@ -26,10 +26,20 @@ function masks() {
   return { width, height, x, y, scrollX, scrollY, rects, ratio: devicePixelRatio, zoom: v?.scale || 1 };
 }
 
-async function measure(s: Snapshot) {
+export async function measure(s: Snapshot) {
   const [frame] = await chrome.scripting.executeScript({ target: targetOf(s), world: "ISOLATED", func: masks });
   if (!frame?.result || frame.documentId !== s.document || frame.frameId !== 0) throw new Error("Page changed. Preview again.");
   return frame.result;
+}
+
+type Measured = ReturnType<typeof masks>;
+export function still(before: Measured, after: Measured) {
+  const at = ({ width, height, x, y, scrollX, scrollY, rects }: Measured) => JSON.stringify([width, height, x, y, scrollX, scrollY, rects]);
+  if (at(before) !== at(after)) throw new Error("Page moved. Preview again.");
+}
+export function cover(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, rects: number[][], width: number, height: number) {
+  ctx.fillStyle = "#25272b";
+  for (const [x, y, w, h] of rects) ctx.fillRect(Math.floor(x * width), Math.floor(y * height), Math.ceil(w * width) + 2, Math.ceil(h * height) + 2);
 }
 
 // captureVisibleTab takes a window, not a tab. Check the active tab on both
@@ -52,8 +62,7 @@ export async function capture(tabs: Tabs, s: Snapshot): Promise<Screenshot> {
     const data = await chrome.tabs.captureVisibleTab(tabs.windowId, { format: "png" });
     await check();
     const after = await measure(s);
-    if (before.width !== after.width || before.height !== after.height || before.x !== after.x || before.y !== after.y ||
-        before.scrollX !== after.scrollX || before.scrollY !== after.scrollY) throw new Error("Page moved. Preview again.");
+    still(before, after);
     const image = new Image();
     image.src = data;
     await image.decode();
@@ -63,17 +72,13 @@ export async function capture(tabs: Tabs, s: Snapshot): Promise<Screenshot> {
         Math.abs(image.width - before.width * before.ratio) > 2 || Math.abs(image.height - before.height * before.ratio) > 2) {
       throw new Error("Screenshot size differs from the page. Reset zoom or device emulation.");
     }
-    if (JSON.stringify(before.rects) !== JSON.stringify(after.rects)) throw new Error("Page moved. Preview again.");
     const scale = Math.min(1, maxEdge / Math.max(image.width, image.height));
     const canvas = document.createElement("canvas");
     const width = canvas.width = Math.max(1, Math.round(image.width * scale));
     const height = canvas.height = Math.max(1, Math.round(image.height * scale));
     const ctx = canvas.getContext("2d")!;
     ctx.drawImage(image, 0, 0, width, height);
-    ctx.fillStyle = "#25272b";
-    for (const [x, y, w, h] of before.rects) {
-      ctx.fillRect(Math.floor(x * width), Math.floor(y * height), Math.ceil(w * width) + 2, Math.ceil(h * height) + 2);
-    }
+    cover(ctx, before.rects, width, height);
     await check();
     for (const quality of [.88, .74, .58, .42]) {
       const jpeg = canvas.toDataURL("image/jpeg", quality);

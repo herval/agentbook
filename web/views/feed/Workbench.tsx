@@ -19,7 +19,7 @@
 // beside it or press Esc.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { agentName, agentWhere, inCloud, postOwner, threadName, workspaces } from "../../lib/agents.ts";
+import { agentName, agentWhere, inCloud, postOwner, threadLabelled, threadName, workspaces } from "../../lib/agents.ts";
 import { ago, hueVars, plural, tokens } from "../../lib/format.ts";
 import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { useDismiss, usePref } from "../../lib/hooks.ts";
@@ -44,6 +44,7 @@ import { setBar, useBar } from "../../components/bar/scope.ts";
 import { FeedMore, LaunchState } from "../../components/ThreadCard.tsx";
 import type { AskingThread } from "../../components/bar/bell.ts";
 import { InConvo, WaitingElsewhere, threadQs, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { FallbackLive, showsFallback } from "../../components/post/Fallback.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import "../../components/thread/card-parts.tsx";
 import { ArchiveIcon, archivable, archiveThread } from "../../components/thread/Actions.tsx";
@@ -249,7 +250,7 @@ function RailRow({ t, on, pick, archive }: { t: Thread; on: boolean; pick: (id: 
       <span className="wb-main">
         <b>
           {t.pinned && <Icon name="pin" />}
-          <Hl text={t.title || t.label || "Untitled thread"} />
+          <Hl text={t.title || threadLabelled(t) || "Untitled thread"} />
         </b>
         <small>{sub}</small>
       </span>
@@ -267,7 +268,7 @@ function RailRow({ t, on, pick, archive }: { t: Thread; on: boolean; pick: (id: 
         {body}
       </button>
       {archivable(t) && (
-        <button className="wb-arch" type="button" data-wb-archive={t.id} title={label} aria-label={`${label} ${t.title || t.label || "this thread"}`} onClick={() => archive(t)}>
+        <button className="wb-arch" type="button" data-wb-archive={t.id} title={label} aria-label={`${label} ${t.title || threadLabelled(t) || "this thread"}`} onClick={() => archive(t)}>
           <Icon name="archive" />
         </button>
       )}
@@ -1021,6 +1022,10 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
                     <WaitingElsewhere thread={t} />
                   </InConvo>
                 </div>
+              ) : showsFallback(t) ? (
+                <div className="comments">
+                  <FallbackLive s={t} />
+                </div>
               ) : null}
               {(queue.length > 0 || s.waiting?.length > 0) && (
                 <div className="comments">
@@ -1038,7 +1043,7 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
           {x ? (
             <SubFoot parent={t} x={x} />
           ) : (
-            <ReplyBox s={t} wide name={tabs.tabs.length ? s.label : undefined} />
+            <ReplyBox s={t} wide name={tabs.tabs.length ? threadName(s) : undefined} />
           )}
         </div>
       </div>

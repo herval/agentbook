@@ -194,6 +194,8 @@ export interface McpFileOut {
 export interface McpReply {
   server: string;
   tool: string;
+  // For the thread's machine alone. Never include the original result's metadata in the agent's answer.
+  app?: { id: string; title?: string; result: import("./mcp-apps.ts").McpAppResult };
   text?: string;
   json?: unknown;
   files?: McpFileOut[];

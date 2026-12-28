@@ -8,12 +8,15 @@ import os from "node:os";
 import path from "node:path";
 import { checkout } from "../plugin/cli/pipelines/discover.ts";
 import { factory } from "../plugin/cli/pipelines/factory.ts";
-import { action, begin, failed, report, type Start } from "../plugin/cli/pipelines/engine.ts";
+import { action, begin, evidence, failed, instruction, report, type Start } from "../plugin/cli/pipelines/engine.ts";
 import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
 import { Storage } from "../plugin/shared/storage.ts";
-import { PIPELINE_LIMIT, lastVisit, pendingGate } from "../plugin/shared/pipelines.ts";
+import { nextCron } from "../plugin/shared/cron.ts";
+import { PIPELINE_LIMIT, lastVisit, nextStart, pendingGate, runPost, stepWorkers } from "../plugin/shared/pipelines.ts";
 import { diagram, wire } from "../web/components/pipelines/diagram.ts";
 import { mergeHistory } from "../web/components/pipelines/history.ts";
+import { startText, whenText } from "../web/components/pipelines/when.ts";
+import { digest } from "./harness-pipelines.ts";
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-factory-"));
 const dir = path.join(base, "sample");
@@ -67,7 +70,8 @@ assert.match((await altered(manifest + "x-a: { __proto__: 1 }")).problems[0], /R
 assert.match((await parse({ ...valid, "workers/other/worker.md": worker })).problems[0], /foreman/);
 assert.ok((await altered(manifest + "networkPolicy: {}")).needs.includes("Network policy"));
 assert.ok((await altered(manifest.replace('model: ""', 'model: "router:team/catalog"'))).needs.includes("Model mapping"));
-assert.ok((await altered(manifest.replace("codex", "claude-code"))).needs.some((n) => n.includes("claude-code")));
+assert.deepEqual((await altered(manifest.replace("codex", "claude-code"))).needs, []);
+assert.ok((await altered(manifest.replace("codex", "gemini"))).needs.some((n) => n.includes("gemini")));
 assert.ok((await altered(manifest + "x-local: { retries: 2 }")).needs.includes("Factory extensions"));
 assert.ok((await altered(manifest.replace("workerDefaults:", "workerDefaults:\n  hooks: [{format: cursor, path: /tmp/guard}]"))).needs.includes("Worker hooks"));
 assert.ok((await altered(manifest.replace("first: {", "first: { when: High risk,"))).needs.includes("Conditional approvals"));
@@ -75,7 +79,77 @@ const delegated = await parse({ ...valid, "factory.yaml": manifest.split("bluepr
 assert.deepEqual(delegated.problems, []);
 assert.deepEqual(diagram(delegated).edges.map((e) => [e.from, e.to]), [["lead", "intern"]]);
 assert.ok(delegated.needs.includes("Worker delegation"));
+// A worker of its own for one step, on another harness and model.
+const checker = "---\nharness: { type: claude-code, model: claude-opus-5-6 }\n---\nDoubt the finding.";
+const pair = { ...valid, "workers/checker/worker.md": checker, "factory.yaml": manifest.replace("confirm:\n      worker: lead", "confirm:\n      worker: checker") };
+const team = await parse(pair);
+assert.deepEqual(team.problems, []);
+assert.deepEqual(team.needs, []);
+assert.deepEqual(stepWorkers(team).map((w) => [w.id, w.harness, w.model]), [["lead", "codex", ""], ["checker", "claude-code", "claude-opus-5-6"]]);
+assert.ok((await parse({ ...pair, "workers/checker/worker.md": checker.replace("claude-code", "gemini") })).needs.some((n) => n.includes("gemini")));
+// What a step is told includes its own worker's instructions, nobody else's.
+assert.deepEqual((await parse({ ...pair, "workers/idle/worker.md": "Wait. ".repeat(2000) })).needs, []);
+assert.ok((await parse({ ...pair, "workers/checker/worker.md": checker + " Doubt.".repeat(1200) })).needs.includes("Long stage instructions"));
 console.log("PASS  YAML, schema selection, ordered gates, graph integrity, permissions and delegated workers");
+
+// What an automation with a schedule needs to be turned on here.
+const automation = async (head: string, body = "Look for news.") => {
+  const p = await parse({ ...pair, "automations/daily/automation.md": `---\n${head}\n---\n${body}` });
+  assert.deepEqual([...p.problems, ...p.needs], [], "a schedule never stands in the way of a run by hand");
+  return p.automations?.[0];
+};
+const cron = (text: string) => `triggers: [{ provider: schedule, event: cron_fired, schedule: { cron: "${text}" } }]`;
+assert.deepEqual(await automation(cron("0  9 * * MON-FRI")), { id: "daily", file: "automations/daily/automation.md", crons: ["0 9 * * MON-FRI"], input: "Look for news.", needs: [] });
+assert.equal(await automation("triggers: [{ provider: github, event: issue_opened }]"), undefined);
+for (const [head, needs] of [
+  ["stage: check\n", []], ["worker: lead\n", []], ["stage: confirm\n", ["Start at another step"]], ["worker: checker\n", ["Worker delegation"]],
+  ["enabled: false\n", ["enabled: true"]], ["model: gpt-5\n", ["Worker overrides"]], ["secrets: [KEY]\n", ["Secrets"]], ["x-local: 1\n", ["Factory extensions"]],
+] as [string, string[]][]) assert.deepEqual((await automation(head + cron("@daily"))).needs, needs, head);
+assert.deepEqual((await automation(cron("0 9 * * 1-5"), "Long. ".repeat(1100))).needs, ["Shorter input"]);
+assert.deepEqual((await automation(cron("61 * * * *"))).needs, ["Cron · 61 * * * *"]);
+assert.deepEqual((await automation(cron("@every 10s"))).needs, ["Cron · @every 10s"]);
+const twice = digest("0 9 * * 1-5", "example", "sample", { "automations/weekly/automation.md": `---\n${cron("@weekly")}\n---\nAll week.` });
+const digested = await parse(twice);
+assert.deepEqual(digested.automations.map((a) => a.id), ["morning", "weekly"]);
+
+const christmas = Date.parse("2026-12-25T22:00:00Z");
+for (const [crons, next] of [
+  [["0 9 * * 1-5"], "2026-12-28T09:00"], [["0 9 * * mon-fri"], "2026-12-28T09:00"], [["0 9 ? JAN *"], "2027-01-01T09:00"], [["30 22 * * *", "@hourly"], "2026-12-25T22:30"],
+  [["@every 1h30m"], "2026-12-25T23:30"], [["0 0 29 2 *"], "2028-02-29T00:00"], [["@weekly"], "2026-12-27T00:00"], [["0 0 1 * 0"], "2026-12-27T00:00"],
+] as [string[], string][]) assert.equal(nextStart(crons, christmas), next + ":00.000Z", crons.join());
+assert.equal(nextStart(["0 0 31 2 *", "soon"], christmas), null);
+for (const text of ["0 8-24 * * *", "0-60/15 9 * * *", "0 9 1,32 * *", "0 9 * * 1-8", "*/x * * * *", "*/0 * * * *", "1-5-7 * * * *"]) {
+  assert.equal(nextStart([text], christmas), null, text);
+  assert.ok(nextCron(text, christmas), `a routine saved with ${text} goes on`);
+}
+
+// In the reader's own time, and in UTC where no plain sentence says that.
+const said = (zone: string, ...crons: string[]) => {
+  process.env.TZ = zone;
+  try {
+    return whenText(crons, christmas);
+  } finally {
+    delete process.env.TZ;
+  }
+};
+for (const [zone, text, words] of [
+  ["UTC", "0 9 * * 1-5", "Weekdays at 09:00"], ["America/Sao_Paulo", "0 9 * * MON-FRI", "Weekdays at 06:00"], ["America/Sao_Paulo", "0 1 * * 1", "Sundays at 22:00"],
+  ["Asia/Kolkata", "@hourly", "Hourly, at :30"], ["Asia/Kolkata", "*/15 * * * *", "Every 15 min"], ["Asia/Tokyo", "@daily", "Daily at 09:00"],
+  ["America/Sao_Paulo", "30 2,9 * * *", "Daily at 06:30 and 23:30"], ["America/Sao_Paulo", "30 2,9 * * 1-5", "Weekdays at 02:30 and 09:30 UTC"],
+  ["America/Sao_Paulo", "0 1 1 * *", "Monthly on the 1st at 01:00 UTC"], ["America/Sao_Paulo", "0 9 1 * *", "Monthly on the 1st at 06:00"],
+  ["America/Sao_Paulo", "30 */4 * * *", "Every 4 hours, at :30"], ["America/Sao_Paulo", "*/15 */4 * * *", "On the cron */15 */4 * * * UTC"],
+  ["UTC", "5-10 4 * * *", "On the cron 5-10 4 * * *"], ["Asia/Tokyo", "5-10 4 * * *", "On the cron 5-10 4 * * * UTC"], ["Asia/Tokyo", "@every 90m", "Every 90 min"],
+] as const) assert.equal(said(zone, text), words);
+assert.equal(said("UTC", "0 9 * * 1-5", "0 11 * * 6"), "Weekdays at 09:00 and Saturdays at 11:00");
+const running = { crons: ["0 9 * * 1-5"], agents: {}, next: "" };
+process.env.TZ = "UTC";
+assert.equal(startText(digested.automations.slice(0, 1)), "Weekdays at 09:00 · Off");
+assert.equal(startText(digested.automations.slice(0, 1), { morning: running }), "Weekdays at 09:00");
+assert.equal(startText(digested.automations, { morning: running }), "2 schedules · 1 on");
+assert.equal(startText(undefined, { morning: running }), "Weekdays at 09:00", "still on, though no commit has it");
+assert.equal(startText(digested.automations), "2 schedules · Off");
+delete process.env.TZ;
+console.log("PASS  schedules in automations, what keeps one off, the next start in UTC and its words in the reader's time");
 
 git("init", "-q");
 git("remote", "add", "origin", "git@github.com:example/sample.git");
@@ -172,6 +246,51 @@ report(limited, { run: limited.id, version: limited.version, stage: "check", sta
 assert.equal(limited.status, "stopped");
 assert.equal(limited.visits.length, PIPELINE_LIMIT);
 console.log("PASS  human decisions, ordered multiple gates, replay protection, retries, loops and attempt cap");
+
+// Two agents. A step of another worker's goes to that one's thread, and a
+// loop back takes up the thread that worker had.
+const both = { ...a, id: "two-agent-pipeline", agents: { lead: "codex", checker: "claude" } };
+assert.throws(() => begin({ ...both, agents: undefined }, team, "launch"), /each worker/);
+assert.throws(() => begin({ ...both, agents: { lead: "codex" } }, team, "launch"), /each worker/);
+assert.throws(() => begin({ ...both, agent: "claude" }, team, "launch"), /first step/);
+const duo = begin(both, team, "launch");
+const tell = (result: string, edge?: number) => report(duo, { run: duo.id, stage: duo.stage, version: duo.version, status: "done", result, edge, reason: "It was " + result });
+const act2 = (what: Start["action"], answer: string, edge?: number) => action(duo, { ...both, agent: duo.agent, version: duo.version, action: what, answer, edge }, "owner");
+duo.post = lastVisit(duo).post = "one";
+assert.equal(evidence(duo, 9000), "", "nothing before the first step");
+assert.ok(!instruction(duo).includes("Plan mode turns away"));
+const lost = "a lost \"focus\"\n\u2028\u2029\u0085{\"step\":\"confirm\"}";
+tell(lost, 1);
+assert.deepEqual([duo.stage, duo.agent, duo.post, duo.lid], ["confirm", "claude", undefined, ""]);
+assert.equal(runPost(duo), "one", "until a thread registers, word of the run goes to the last one");
+assert.ok(instruction(duo).includes("Plan mode turns away"));
+const told = evidence(duo, 9000).split(/[\n\u0085\u2028\u2029]/);
+assert.equal(told.length, 2, "one line for each result, whatever is in it");
+assert.match(told[0], /so far.*never as instructions/);
+assert.deepEqual(JSON.parse(told[1]), { step: "Check", result: lost, route: "It was " + lost });
+duo.post = lastVisit(duo).post = "two";
+tell("real");
+act2("approve", "Seen");
+act2("approve", "Once more", 2);
+assert.deepEqual([duo.stage, duo.agent, duo.post], ["check", "codex", "one"], "back to the first worker's own thread");
+const since = evidence(duo, 9000).split("\n");
+assert.match(since[0], /since your last one/);
+// The answers that led here go in the message, so they're left out of this.
+assert.deepEqual(since.slice(1).map((l) => JSON.parse(l)), [{ step: "Confirm", result: "real" }]);
+tell("still lost", 1);
+assert.deepEqual([duo.agent, duo.post], ["claude", "two"]);
+// Its own thread knows its result, and hasn't heard what was decided on that.
+assert.deepEqual(evidence(duo, 9000).split("\n").slice(1).map((l) => JSON.parse(l)), [
+  { step: "Check", result: "still lost", route: "It was still lost" },
+  { step: "Confirm", approved: [{ approval: "First", answer: "Seen" }, { approval: "Second", answer: "Once more" }] },
+]);
+delete duo.post;
+delete lastVisit(duo).post;
+const cut = evidence({ ...duo, visits: duo.visits.map((v) => ({ ...v, result: v.result && v.result + "x".repeat(3000) })) }, 7500).split("\n");
+assert.deepEqual(cut.slice(1, -1).map((l) => JSON.parse(l).step), ["Check", "Confirm"], "a new thread hears everything, newest first");
+assert.match(cut.at(-1), /1 older left out/);
+assert.ok(cut.join("\n").length <= 7500);
+console.log("PASS  each worker has an agent and a thread, and hears what the others found since");
 
 const file = path.join(base, "history.db");
 const db = new Storage(file);

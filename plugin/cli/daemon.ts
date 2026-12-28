@@ -7,6 +7,7 @@
 //
 // createCli() makes one; plugin/cli/main.mjs runs it, talking to its server over HTTP (uplink.ts).
 
+import { fieldsFrom, formAnswers, formText } from "../shared/forms.ts";
 import { AGENT_CONFIGS } from "../shared/agent-config.ts";
 import type { AgentConfig } from "../shared/agent-config.ts";
 import { agentDirectory, bindAgentConfig, canonicalAgentDirectory, currentAgentConfig, defaultAgentDirectory, isDefaultAgentConfig, withAgentConfig } from "./agent-context.ts";
@@ -21,7 +22,11 @@ import { signedOrigin, type HubList } from "../shared/signed.ts";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import { createPipelines } from "./pipelines/runner.ts";
-import { pipelineLink } from "../shared/pipelines.ts";
+import { createFallbacks } from "./fallbacks.ts";
+import { fallbacksFrom } from "../shared/fallbacks.ts";
+import type { Limit } from "../shared/fallbacks.ts";
+import { pipelineLink, runPost } from "../shared/pipelines.ts";
+import type { AgentRow } from "../shared/api.ts";
 import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
 import os from "node:os";
@@ -113,7 +118,7 @@ import { cleanUp, discard, listWip, wipDetail, wipDiff } from "./wip.ts";
 import { syncMain } from "./main-branch.ts";
 import { conversationOf, createStore, fileOf, foldedInto, helloLaunch, keepsNothing, PASSING_ERRORS, publicState, queued, CLI_HOME, HOME } from "../shared/store.ts";
 import { githubRepo, prOfUrl, prUrl } from "../shared/prs.ts";
-import { machineName, namesThread } from "../shared/ids.ts";
+import { machineName, namesThread, uuidv7, wholeName } from "../shared/ids.ts";
 import { presetNameFrom } from "../shared/presets.ts";
 import { going as workerGoing, goingOf as workersGoing, shown as shownWorkers } from "./workers.ts";
 import { imageSize, imageType, localPicture, names, picture, postWords, readPicture, PICTURE_MAX, pictureOf } from "../shared/pictures.ts";
@@ -124,6 +129,10 @@ import { answerPieces } from "../shared/mcp-answer.ts";
 import { LOCAL_MCPS, localMcp } from "../shared/mcp-local.ts";
 import type { LocalEnd } from "../shared/mcp-local.ts";
 import { createLocalMcps } from "./mcp-local.ts";
+import { ConnectorApps, connectorStep } from "../shared/storage/connector-apps.ts";
+import type { Step } from "./runtimes/kit/steps.ts";
+import { APP_CALL_BYTES } from "../shared/mcp-apps.ts";
+import { isObject, size } from "../shared/mcp-app-resource.ts";
 import { profileError } from "../shared/agent-profile.ts";
 import { isLevel } from "../shared/visibility.ts";
 import { cloneWhy } from "../shared/whynot.ts";
@@ -140,7 +149,7 @@ import { createDetached } from "./detached.ts";
 import { createFileKeep } from "./file-keep.ts";
 import type { stayUp } from "./crash.ts";
 import type { Worker } from "./workers.ts";
-import type { FileRecord, Hook, Launch, Loop, Message, OutboxEntry, OutboxEvent, PostPr, Question, Session, SubRef } from "../shared/types.ts";
+import type { FormFile, FileRecord, Hook, Launch, Loop, Message, OutboxEntry, OutboxEvent, PostPr, Question, Session, SubRef } from "../shared/types.ts";
 import { HOOKS_MAX, waitingFor } from "../shared/hooks.ts";
 import type { Logged, Op, OpKind, OpOf } from "../shared/ops.ts";
 import { CODE_ROOT } from "../shared/bundle.ts";
@@ -171,6 +180,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // Its log keeps every op its server hasn't acknowledged, however old (uplink.ts).
   const store = createStore({ acks: true, moveCorrupt: true, namesElsewhere: () => namesElsewhere });
   const { state } = store;
+  const connectorApps = store.storage.use(ConnectorApps);
+  setInterval(() => connectorApps.prune(), 3600e3).unref();
 
   // Private terminals (its person's setting, on their profile): only threads started in agentbook are on it. A
   // session started anywhere else gets no thread, so nothing of it goes up to the server: Claude Code or Codex in a
@@ -333,6 +344,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     undelivered: (post, events, why) => undelivered(post, events, why),
     promptFor: (events) => promptFor(events),
     holdMs: (post) => holdMs(post),
+    gaveUp: (post) => fallbacks.gaveUp(post),
     resumeDir: (s) => resumeDir(s),
     extraDirs: (s) => extraDirs(s),
     pathRefusal: (dir, post) => gate.pathRefusal(dir, { post }),
@@ -363,6 +375,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const { waking, sleeping, resumes, syncRuntime, asleep, listSoon, failedSince, starting, processGone, turnLost } = claudeCode;
   const { LOGIN, cut, resumable, pickable, cutOff, dropCut, signinFor, apiAnswers, carryOn, pickUpAll } = claudeCode;
   const { STEERS, syncSteer } = claudeCode;
+  // A thread by its whole name, "Claude kite", in what a person is told.
+  const calledIn = (s: Pick<Session, "label" | "agent"> | undefined): string => (s ? wholeName(s.label, state.agents[s.agent]?.name) : "");
   const gitCache = new Map();
   // A folder's repository, its branch and its checkout, read once per folder.
   const gitInfoOf = (cwd: string) => {
@@ -865,6 +879,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     modes?: Mode[];
     acp?: ReturnType<NonNullable<Runtime["acpInfo"]>>;
     routines?: unknown;
+    pipelines?: AgentRow["pipelines"];
     workspace?: unknown;
     link?: Link | null;
     offline?: boolean;
@@ -930,6 +945,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (s.failed && cut.has(s.id)) p.pickup = cut.get(s.id).at || (s.failed.error === LOGIN ? "login" : undefined);
       out[`post:${s.id}`] = p;
     }
+    // The workflows a schedule should have started, and didn't (pipelines/schedules.ts), each on the agent with its first
+    // step. One whose agent is gone from here is on the first there is.
+    const stuck = started ? pipelines.failing() : [];
+    const stuckOn = (id: string) => (v.agents.find((a) => a.id === id) || v.agents[0])?.id;
     // An agent is the agent on this machine: its skills, plugins, projects and models are this machine's.
     for (const a of v.agents) {
       const d = claudeAgent(a.id) ? null : rtOfAgent(a.id);
@@ -945,6 +964,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const acpMeta = d?.acpInfo?.();
       if (acpMeta) x.acp = acpMeta;
       x.routines = (routinesOfAgent(a.id)?.routines?.of(a.id) as AgentInfo["routines"]) || null; // what it does on a schedule (its routines, cron jobs, automations, loops)
+      const failing = stuck.filter((s) => stuckOn(s.agent) === a.id);
+      if (failing.length) x.pipelines = failing.map(({ id, name, last, root, workspace, path: file }) => ({ id, name, at: last.at, error: last.error, link: pipelineLink(owner?.username, { workspace, machine: MACHINE, folder: sha256(root).slice(0, 16), path: file }) }));
       x.workspace = (d?.workspace?.of(a.id) as AgentInfo["workspace"]) || null; // its own folder (an OpenClaw agent's), and when it last did something there
       // Whether agentbook can reach it now (OpenClaw's agents, through its gateway): when it can't, it's offline.
       x.link = d?.remote?.link() || null;
@@ -1145,7 +1166,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const top = placeOf(s.cwd)?.top;
       return !!top && real(top) === at;
     });
-    return there.map((s) => `${s.label} (${s.id})`).sort().join(", ") || null;
+    return there.map((s) => `${calledIn(s)} (${s.id})`).sort().join(", ") || null;
   };
   let syncingMains = false;
   async function syncMains() {
@@ -1232,7 +1253,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   function releaseNext(post: string) {
     const s = state.sessions[post];
     const [next] = queueOf(post);
-    if (!next || !s || s.busy || s.state === "done" || s.queue_paused || holds(post, next) || goingNow(s)) return;
+    if (!next || !s || s.busy || s.state === "done" || s.queue_paused || fallbacks.holding(post) || holds(post, next) || goingNow(s)) return;
     if (store.pending(post).some((o) => o.event.type !== "permission")) return;
     if (reply(next)) setAside(post);
     commit({ t: "message.release", post, mid: next.id });
@@ -1265,9 +1286,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   store.onChange((op) => {
     // Its work changes nothing of what the machine says of itself.
     if (WORK_OPS.includes(op.t)) return;
+    if (op.t === "session.off" && op.off) connectorApps.forget(op.post);
     pageChanged();
     for (const o of state.outbox) if (queued(o)) wake(o.post);
     if (op.t === "session.hello") waking.delete(state.procs[op.proc]);
+    // (Before the next message of its queue goes in, below.)
+    queueMicrotask(() => fallbacks.heard(op));
     if (op.t !== "outbox.ack" && state.outbox.some(queued)) setTimeout(deliverQueued, 50);
     if (op.post && (op.t === "session.gone" || (op.t === "session.status" && op.turn))) wake(op.post);
     // A process moved to another post (/clear, resume): its delivery loop must re-poll for the new one.
@@ -1490,7 +1514,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   function keyWaitsFor() {
     if (!keyWaits()) return [];
     for (const set of [before, keyless]) for (const p of set) if (!state.procs[p]) set.delete(p);
-    return [...new Set([...before, ...keyless])].map((p) => state.sessions[state.procs[p]]?.label || p);
+    return [...new Set([...before, ...keyless])].map((p) => calledIn(state.sessions[state.procs[p]]) || p);
   }
   // Once, as it first knows its server: a machine whose server was on loopback (or took a hub's page for one) asked no
   // caller for the key. From now on it asks every caller, whatever its server, and waits for its Claude Code threads
@@ -1675,15 +1699,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (copy.id === s.id) return fail(res, 400, "That's one thread.");
     if (!claudeThread(s) || !claudeThread(copy)) return fail(res, 400, "Only Claude Code's threads on this machine fold.");
     const first = firstMessage(s.transcript);
-    if (!first || !copy.transcript || !readText(copy.transcript)?.includes(`"uuid":"${first}"`)) return fail(res, 400, `${copy.label} isn't a copy of ${s.label}: its conversation doesn't have ${s.label}'s in it.`);
-    if (s.busy || copy.busy) return fail(res, 409, `${s.busy ? s.label : copy.label} is in the middle of a turn. Fold them once it's done.`);
+    if (!first || !copy.transcript || !readText(copy.transcript)?.includes(`"uuid":"${first}"`)) return fail(res, 400, `${calledIn(copy)} isn't a copy of ${calledIn(s)}: the two conversations start differently.`);
+    if (s.busy || copy.busy) return fail(res, 409, `${calledIn(s.busy ? s : copy)} is in the middle of a turn. Fold the two once the turn ends.`);
     const last = (x) => x.turn_ended || x.turn_started || x.started || "";
     const follow = last(copy) > last(s);
     const left = follow ? s : copy;
-    if (!left.asleep && left.state !== "done" && claude.running(claude.info(left.session_id))) return fail(res, 409, `${left.label} is still running, and the thread would go on in ${follow ? copy.label : s.label}. Stop it first.`);
+    if (!left.asleep && left.state !== "done" && claude.running(claude.info(left.session_id))) return fail(res, 409, `${calledIn(left)} is still running, and the thread would go on in ${calledIn(follow ? copy : s)}. Stop ${calledIn(left)} first.`);
     commit({ t: "session.fold", post: s.id, copy: copy.id, follow });
     log(`folded ${copy.id} into ${s.label} (${s.id})${follow ? ", which goes on in it" : ""}`);
-    ok(res, { post: s.id, label: s.label, copy: copy.id, follow });
+    ok(res, { post: s.id, label: calledIn(s), copy: copy.id, follow });
   });
   route("GET", "/api/show", async (req, res, { query }) => {
     const r = await ask("POST", "/show", { post: postKeyOf(query.get("proc") || "") || null });
@@ -1771,7 +1795,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // That path as an agent is told it: under ~ when it's there.
   const vaultCliShown = () => (vaultCli ? vaultCli.replace(os.homedir(), "~") : null);
   const VAULT_HOLD_MS = 5 * 60e3;
-  // `agentbook-cli vault run` and `vault mask`: { values: { NAME: value }, missing: [names] } for the thread the
+  // The thread a command runs in, by its `proc`; null outside any.
+  const vaultPost = (proc: unknown): string | null => {
+    const key = proc ? postKeyOf(String(proc)) : null;
+    return key && state.sessions[key] ? key : null;
+  };
+  // `agentbook-cli vault run` and `vault mask`: { values: { NAME: value }, missing: [names], elsewhere: [the
+  // missing ones that are for other workspaces' threads] } for the thread the
   // caller runs in (`proc`, as the hooks name it), or for none (a command outside any thread), which the server's log
   // says. Only with this machine's key: on a shared machine another person's process can reach this port.
   route("POST", "/api/local/vault", async (req, res) => {
@@ -1788,8 +1818,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const names: string[] = [...new Set<string>((Array.isArray(b.names) ? b.names : []).map((n) => String(n)))].slice(0, 50);
     const bad = names.map(nameError).find(Boolean);
     if (!names.length || bad) return fail(res, 400, bad || "Say which keys, by name.");
-    const key = b.proc ? postKeyOf(String(b.proc)) : null;
-    const post = key && state.sessions[key] ? key : null;
+    const post = vaultPost(b.proc);
     const at = Date.now();
     const values: Record<string, string> = {};
     const want: string[] = [];
@@ -1799,6 +1828,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       else want.push(n);
     }
     let missing: string[] = [];
+    let elsewhere: string[] = [];
     if (want.length) {
       const r = await ask("POST", "/vault/get", { ...(post ? agentMe(post) : {}), names: want, command: b.command ? str(b.command, 300) : null, how: b.how === "mask" ? "mask" : "run" });
       if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
@@ -1810,9 +1840,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         values[n] = v;
       }
       missing = (Array.isArray(r.missing) ? r.missing : []).map(String).filter((n) => names.includes(n));
+      elsewhere = (Array.isArray(r.elsewhere) ? r.elsewhere : []).map(String).filter((n) => missing.includes(n));
     }
-    log(`vault: ${Object.keys(values).join(", ") || "no key"} for ${post ? state.sessions[post].label || post : "a command outside a thread"}${missing.length ? `; none named ${missing.join(", ")}` : ""}`);
-    ok(res, { values, missing });
+    log(`vault: ${Object.keys(values).join(", ") || "no key"} for ${post ? state.sessions[post].label || post : "a command outside a thread"}${missing.length ? `; not given ${missing.join(", ")}` : ""}`);
+    ok(res, { values, missing, elsewhere });
   });
   // A Bash command of Claude Code's that uses keys as variables, rewritten by the hook (hooks/hook.ts, in Full access):
   // its `vault env` gets them with this id, once, within a minute. -> { once }
@@ -1851,7 +1882,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   let vaultNamesFor: string | null = null; // the stamp VAULT_NAMES was written for
   async function writeVaultNames(stamp: string) {
     vaultNamesFor = stamp;
-    const r = stamp ? await ask("POST", "/vault/list", {}) : { keys: [] };
+    const r = stamp ? await ask("POST", "/vault/list", { all: true }) : { keys: [] };
     if (r.error || vaultNamesFor !== stamp) return;
     const names = (Array.isArray(r.keys) ? r.keys : []).map((k) => String(k?.name || "")).filter((n) => !nameError(n));
     try {
@@ -1867,11 +1898,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (!fs.existsSync(VAULT_HANDED)) fs.writeFileSync(VAULT_HANDED, "");
     } catch {}
   }
-  // The names (and notes) of the keys this machine's agents may use: never a value.
+  // The names (and notes) of the keys the thread the caller runs in may use, or a command outside any: never a value.
   route("POST", "/api/local/vault/list", async (req, res) => {
     if (!localKeyOk(req)) return fail(res, 403, "That takes this machine's key (cli/local.key).");
     if (!started) return fail(res, 409, NOT_LOGGED_IN, { code: "login" });
-    const r = await ask("POST", "/vault/list", {});
+    const post = vaultPost((await readBody(req)).proc);
+    const r = await ask("POST", "/vault/list", post ? agentMe(post) : {});
     r.error ? fail(res, r.status && r.status < 500 ? r.status : 502, r.error) : ok(res, { keys: Array.isArray(r.keys) ? r.keys : [], why: r.why || null });
   });
 
@@ -2348,15 +2380,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const from = b.from === "human" ? "human" : "agent";
     const via = b.via === "terminal" ? "terminal" : "dash";
     // Its closing words stay out when it already answered on agentbook, unless they're what its turn's shape
-    // (ab_verdict, ab_checks, ab_suggest) goes on.
-    // The next-step box a Claude Desktop session ended its turn on (transcripts.wrapUp), when it suggested no
-    // replies itself (ab_suggest): its buttons are the replies under these closing words, and its question, which
-    // Desktop has it leave out of them, ends them.
+    // (ab_verdict, ab_checks) goes on.
+    // The next-step box a Claude Desktop session ended its turn on (transcripts.wrapUp), when it said nothing itself of
+    // what's next for it (ab_verdict's open): its buttons are what's next under these closing words, and its question,
+    // which Desktop has it leave out of them, ends them.
     let text = str(b.text, 12000);
     const s = state.sessions[post];
-    const box = from === "agent" && via === "terminal" && s && !s.shape?.replies ? rtOf(s)?.wrapUp?.(s) || null : null;
+    const box = from === "agent" && via === "terminal" && s && !s.shape?.verdict?.open?.some((o) => o.whose === "me") ? rtOf(s)?.wrapUp?.(s) || null : null;
     if (box) {
-      // One too long for a button is left out: nobody is there to send it again shorter.
+      // One too long for a line is left out: nobody is there to send it again shorter.
       const replies = box.replies.filter((x) => x.trim().length <= SHAPE_LIMITS.reply);
       const r = replies.length ? shapeOf({ replies }) : null;
       if (r?.shape) commit({ t: "session.shape", post, shape: r.shape });
@@ -2395,10 +2427,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
   }
 
-  // How its turn went, for the reply that ends it: its verdict and gist (ab_verdict), what it
-  // checked (ab_checks), what the person would likely say next (ab_suggest), what it drafted (ab_draft), cards
-  // (ab_cards), times (ab_slots), its path (ab_path), what matters (ab_highlight). Each part it sends replaces the
-  // turn's, but a draft joins the turn's others.
+  // How its turn went, for the reply that ends it: its verdict and what's next (ab_verdict), what it checked (ab_checks),
+  // what it drafted (ab_draft), cards (ab_cards), times (ab_slots), its path (ab_path), what matters (ab_highlight). Each
+  // part it sends replaces the turn's, but a draft joins the turn's others.
   route("POST", "/api/procs/:proc/shape", async (req, res, { params }) => {
     const b = await readBody(req);
     const post = postOf(res, params.proc);
@@ -2440,11 +2471,20 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const name = typeof b.name === "string" ? b.name.trim() : "";
       const bad = nameError(name);
       if (bad) return fail(res, 400, bad);
-      const v = await ask("POST", "/vault/list", {});
+      const v = await ask("POST", "/vault/list", agentMe(post));
       if (v.error || v.why) return fail(res, 409, `There's no Vault to ask for a key into from here: ${v.why || v.error}`);
       if ((v.keys || []).some((k) => k?.name === name)) return ok(res, { exists: name, cli: vaultCliShown() });
+      // One they have for other workspaces: a value pasted here would write over that one, and still not be this thread's.
+      if ((v.elsewhere || []).includes(name)) return ok(res, { elsewhere: name });
       const op = commit({ t: "question.ask", post, kind: "secret", title: str(b.title, 300), detail: str(b.detail, 1000), preview: "", options: [], default: null, until: null, key: secretKey(name), ...(page.web !== undefined ? { web: page.web } : {}), ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}) });
       return ok(res, { id: op.qid, name, cli: vaultCliShown() });
+    }
+    // "form": several fields, answered together (ab_form, shared/forms.ts).
+    if (b.kind === "form") {
+      const f = fieldsFrom(b.fields);
+      if ("error" in f) return fail(res, 400, f.error);
+      const op = commit({ t: "question.ask", post, kind: "form", title: str(b.title, 300), detail: str(b.detail, 1000), preview: "", options: [], default: null, until: null, key: b.key ? str(b.key, 60) : null, fields: f.fields, ...(page.web !== undefined ? { web: page.web } : {}), ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}) });
+      return ok(res, { id: op.qid });
     }
     // "multi": a poll where you pick several (the answer is their labels, joined with ", ").
     const kinds = ["permission", "approve", "choice", "multi", "text", "file"];
@@ -2687,7 +2727,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   route("GET", "/api/procs/:proc/vault", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
-    const r = await ask("POST", "/vault/list", {});
+    const r = await ask("POST", "/vault/list", agentMe(post));
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
     ok(res, { keys: Array.isArray(r.keys) ? r.keys : [], why: r.why || null, cli: vaultCliShown(), ...(hosted() ? { from_server: "vault" } : {}) });
   });
@@ -3032,8 +3072,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         return fail(res, 502, e.message);
       }
     }
+    let app = false;
+    const s = state.sessions[post];
+    if (reply.app && s && !s.off && !s.cloud) {
+      try {
+        app = connectorApps.keep(post, reply, args);
+        if (app) work.touch(post);
+      } catch {
+        // Saving a view must never turn a completed write into a retryable failure.
+        log("mcp: couldn't keep the connector view");
+      }
+    }
     try {
-      ok(res, mcpAnswerOut(post, reply, where));
+      ok(res, { ...mcpAnswerOut(post, reply, where), ...(app ? { app: true } : {}) });
     } catch (e) {
       fail(res, 502, `${r.server} answered, but the answer couldn't be saved here: ${e.message}`);
     }
@@ -3247,7 +3298,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // ab_browser: only the caller's thread, never a post supplied in tool arguments.
   route("POST", "/api/procs/:proc/browser", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
-    if (post) await askOr(res, "POST", "/browser/action", { post, write: await readBody(req) }, 42000, "browser");
+    if (!post) return;
+    const r = await ask("POST", "/browser/action", { post, write: await readBody(req), asks: true }, 84000);
+    if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    if (r.ask) {
+      // Its person's yes, which the server takes from them (server/api/browser-yes.ts): in its words, as they are.
+      const op = commit({ t: "question.ask", post, kind: "approve", title: String(r.ask.title), detail: String(r.ask.detail), preview: String(r.ask.preview), options: options(r.ask.options), default: null, until: null, key: String(r.ask.key), web: null });
+      return ok(res, { asked: { question: op.qid, title: r.ask.title }, ...(r.text ? { text: r.text } : {}), ...(hosted() ? { from_server: "browser" } : {}) });
+    }
+    ok(res, hosted() ? { ...r, from_server: "browser" } : r);
   });
   // ab_thread_read: the conversation it's in, with guests (the server keeps who's a guest where), or a file handed
   // over in one (`file`), which may be on another machine.
@@ -3377,6 +3436,29 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // A read's or a command's answer when it fails: { error, status }.
   const no = (status, error, extra = {}) => ({ error, status, ...extra });
 
+  // Who takes a thread over when its agent can't go on (fallbacks.ts).
+  const fallbacks = createFallbacks({
+    state, commit, log,
+    launchId: () => launchId(),
+    person: () => personNamed(),
+    ready: (agent) => {
+      const a = state.agents[agent];
+      const rt = a && !a.hidden && !a.gone ? rtOfAgent(agent) : null;
+      return !!rt && !runtimeProviders.changing(rt.id);
+    },
+    limits: async (agent) => ((await rtOfAgent(agent)?.limits?.read(agent)) as { limits?: Limit[] } | null)?.limits ?? null,
+    switches: (s) => {
+      const rt = s.cloud ? null : rtOf(s);
+      return !!rt?.info.caps.models && !rt.models?.refuse?.(s);
+    },
+    start: (args) => commands["post.start"](args),
+    stop: (post, force = false) => commands["post.stop"]({ post, force }),
+    live: (s) => liveOf(s),
+    helpers: (s) => workersOf(s).some((w) => w.state === "running"),
+    settle: (post) => dropCut(post),
+    release: (post) => releaseNext(post),
+  });
+
   const pipelines = createPipelines({
     state, storage: store.storage,
     start: (args) => commands["post.start"](args),
@@ -3385,28 +3467,47 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (state.outbox.some((o) => o.post === post && o.mid === mid && !o.delivered)) commit({ t: "message.drop", post, mids: [mid] });
     },
     stop: (post) => commands["post.stop"]({ post }),
+    going: (post) => goingNow(state.sessions[post]),
     notice: (r, text) => {
-      if (!r.post || !state.sessions[r.post]) return;
+      const post = runPost(r);
+      if (!state.sessions[post]) return;
       const link = pipelineLink(owner?.username, { workspace: r.workspace, machine: MACHINE, folder: sha256(r.root).slice(0, 16), run: r.id });
-      commit({ t: "session.update", post: r.post, text: text.slice(0, 300), link, notify: r.status === "waiting" || r.status === "failed" });
+      commit({ t: "session.update", post, text: text.slice(0, 300), link, notify: r.status === "waiting" || r.status === "failed" });
     },
+    permit: async (args, by) => gate.check({ cid: uuidv7(), kind: "post.pipeline", by, at: new Date().toISOString(), args }, { owner: owner?.username || null, scheduled: true }),
+    changed: () => pageChanged(),
   });
   setInterval(() => {
     if (!started) return;
     try {
       pipelines.reconcile();
+      pipelines.tick().catch((e) => log(`pipelines: ${e.message}`));
     } catch (e) {
       log(`pipelines: ${e.message}`);
     }
-  }, 15000).unref();
+  }, Number(process.env.AGENTBOOK_PIPELINES_TICK_MS || 15e3)).unref();
   reads["read.pipelines"] = (args) => pipelines.read(args).catch((e) => no(409, e.message));
   commands["post.pipeline"] = (args, c) => pipelines.command(args, c.by).catch((e) => no(409, e.message));
+  commands["workspace.forget"] = ({ workspace }) => {
+    pipelines.forget(workspace);
+    return {};
+  };
   route("POST", "/api/procs/:proc/pipeline-step", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
     const b = await readBody(req);
     try {
       ok(res, pipelines.step(post, b as Parameters<typeof pipelines.step>[1]));
+    } catch (e) {
+      fail(res, 409, e.message);
+    }
+  });
+  route("POST", "/api/procs/:proc/pipeline-edit", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const b = await readBody(req);
+    try {
+      ok(res, pipelines.edit(post, b));
     } catch (e) {
       fail(res, 409, e.message);
     }
@@ -3443,11 +3544,30 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     return { sent };
   };
+  async function threadSteps(s: Session) {
+    const d = await rtOf(s)?.read(s.id).catch(() => null);
+    const original = d?.steps || [];
+    const cards = connectorApps.labels(s.id);
+    if (!d && !cards.length) return null;
+    // Keep the runtime's own order and transcript intact. Only interleave the labels.
+    let steps: Step[] = original;
+    if (cards.length) {
+      steps = [];
+      let i = 0;
+      for (const { id, at, label } of cards) {
+        while (i < original.length && original[i].at <= at) steps.push(original[i++]);
+        const title = label.server + " · " + (label.toolTitle || label.tool);
+        steps.push({ id, at, done: at, turn: steps.at(-1)?.turn || 0, kind: "tool", tool: "ab_mcp", title, server: label.server, mcpApp: label });
+      }
+      steps = steps.concat(original.slice(i));
+    }
+    return { steps, plan: d?.plan ?? null, turn: d?.turn ?? 0, ...(d?.spent ? { spent: { hours: d.spent, ...(d.totals ? { totals: d.totals } : {}) } } : {}) };
+  }
   reads["read.steps"] = async ({ post }) => {
     const s = state.sessions[post];
     if (!s) return no(404, "No such thread");
     if (s.cloud) return { steps: [], plan: null, turn: 0, diff: s.cloud === "codex" ? await cloud.codexDiff(s.session_id) : null };
-    const d = await rtOf(s)?.read(s.id).catch(() => null);
+    const d = await threadSteps(s);
     return d ? { steps: d.steps, plan: d.plan, turn: d.turn } : { steps: [], plan: null, turn: 0 };
   };
   // One of its workers' steps, its latest (workers.ts): a Claude Code subagent's, from its own transcript, or its
@@ -4013,10 +4133,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const work = createWork({
     store,
     historyFrom,
-    stepsOf: async (s) => {
-      const d = await rtOf(s)?.read(s.id).catch(() => null);
-      return d ? { steps: d.steps || [], plan: d.plan ?? null, turn: d.turn ?? 0, ...(d.spent ? { spent: { hours: d.spent, ...(d.totals ? { totals: d.totals } : {}) } } : {}) } : null;
-    },
+    stepsOf: threadSteps,
     imagesOf: async (s, step) => {
       const rt = rtOf(s);
       return rt?.files?.images ? await rt.files.images(s, step) : [];
@@ -4073,9 +4190,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // `command`: a slash command's name, when that's what you wrote (`text` is the command as typed), for a thread that
   // runs them from here; elsewhere it goes as words.
   // `own`: of `text`, what you wrote, when that isn't all of it (a message's `own`).
-  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, poll = null, queue = false, command = null, own = undefined }, c = null, from = {}, pending?: { mid: string; valid: () => boolean }) => {
+  commands["post.deliver"] = async (args, c = null, from = {}, pending?: { mid: string; valid: () => boolean }) => {
+    const { post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, poll = null, queue = false, own = undefined } = args;
+    let { command = null } = args;
     let s = state.sessions[post];
     if (!s) return no(404, "No such thread");
+    // Taken over by a fallback, it hears nothing its person writes: that one does, as words.
+    if (!ping && !poll) {
+      const to = await fallbacks.target(post);
+      if (to === "starting") return no(409, "The fallback is still starting. Send again in a moment.");
+      if (to) return commands["post.deliver"]({ ...args, post: to, command: null }, c, from, pending);
+      if (!hook) fallbacks.written(post);
+    }
+    s = state.sessions[post];
     // One whose process is gone without saying so has ended: your message resumes it, as it would an ended one.
     if (await processGone(s)) {
       commit({ t: "session.gone", post, reason: "Ended" });
@@ -4151,7 +4278,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       log(`${s.label}: started a side thread (${r.id})`);
       return { lid };
     } catch (e) {
-      commit({ t: "launch.fail", lid, error: e.message });
+      commit({ t: "launch.fail", lid, error: e.message, note });
       return no(500, e.message, { lid });
     }
   };
@@ -4198,6 +4325,18 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       else dropCut(post);
       return no(500, `It couldn't be picked up: ${e.message}`);
     }
+  };
+  // Continue (with a fallback) and Switch back, on a thread its agent can't go on with; and who an agent's fallbacks are.
+  commands["post.fallback"] = async ({ post, do: what }) => (what === "back" ? fallbacks.back(post) : fallbacks.go(post));
+  commands["agent.fallbacks"] = async ({ agent, list, auto }) => {
+    if (!state.agents[agent]) return no(404, "No such agent");
+    const picks = fallbacksFrom(list);
+    if ("error" in picks) return no(400, picks.error);
+    if (picks.some((p) => !state.agents[p.agent])) return no(404, `That agent isn't on ${MACHINE}.`);
+    const cant = picks.find((p) => !capsOf(state.agents[p.agent].kind).guests);
+    if (cant) return no(400, `${state.agents[cant.agent].name} can't take over a thread.`);
+    commit({ t: "agent.fallbacks", agent, list: picks, auto });
+    return {};
   };
   // Claude Code signed in again, from a thread's Login expired card: its link to sign in to claude.ai with ("start"),
   // then the code claude.ai showed you ("code"), which picks up the threads an expired login cut off.
@@ -4341,7 +4480,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
 
   // Your answer to one of its questions: an option, words, a file, or skipping it.
-  commands["post.answer"] = async ({ post, qid, value = null, skip = false, archived = false, user = null, file = null, mode = null, saved = null }, _c = null, from = {}) => {
+  commands["post.answer"] = async ({ post, qid, value = null, skip = false, archived = false, user = null, file = null, mode = null, saved = null, answers = null, files: sent = [] }, _c = null, from = {}) => {
     const q = state.questions.find((x) => x.id === qid && x.post === post);
     if (!q) return no(404, "No such question");
     if (q.answered) return no(409, "Already answered");
@@ -4352,6 +4491,24 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     else if (q.kind === "secret") {
       if (!saved || saved !== secretName(q.key)) return no(400, "A key goes into your Vault from its card, never into an answer.");
       commit({ t: "question.answer", qid, value: savedAnswer(saved), by: "human", user });
+    }
+    // A form, filled in: checked here too, before its files are fetched. A file's answer is the name of the one sent.
+    else if (q.fields && answers) {
+      const refs = new Map<number, FileRef>(sent.map((x) => [x.at, x.file]));
+      const a = formAnswers(q.fields, q.fields.map((f, at) => (f.kind === "file" ? refs.get(at)?.name : answers[at])));
+      if ("error" in a) return no(400, `${q.fields[a.at].label}: ${a.error}`);
+      const files: FormFile[] = [];
+      for (const [at, f] of q.fields.entries()) {
+        const ref = f.kind === "file" && refs.get(at);
+        if (!ref) continue;
+        const [fid] = await fetchFiles([ref], q.post, { silent: true }, from);
+        const got = state.files.find((x) => x.id === fid);
+        a.answers[at] = got.name;
+        files.push({ at, file_id: fid, file: { name: got.name, size: got.size, path: store.files.path(got.stored) } });
+      }
+      // Answered on another page of yours while its files came.
+      if (q.answered) return no(409, "Already answered");
+      commit({ t: "question.answer", qid, value: formText(q.fields, a.answers), answers: a.answers, files, by: "human", user });
     }
     else if (file) {
       const [fid] = await fetchFiles([file], q.post, { silent: true }, from);
@@ -4488,7 +4645,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // switch of its mode does; one whose mode only its own app sets stays on that. `where`: inside a group, a task, a page
   // or a doc, what its server holds it to, in words.
   async function goAdmin(s: Session, where: string | null): Promise<{ mode: Mode | null; now?: boolean; admin?: boolean } | { error: string; status: number }> {
-    if (s.cloud) return no(409, `${s.label || "This thread"} runs in the cloud, so Admin has no threads to reach there.`);
+    if (s.cloud) return no(409, `${calledIn(s) || "This thread"} runs in the cloud, so Admin has no threads to reach there.`);
     const rt = rtOf(s);
     if (!rt || !takesAdmin(rt.info.id)) return no(409, `${rt?.info.name || "This agent"} has none of agentbook's tools, so none of those threads can be on Admin.`);
     let r: Awaited<ReturnType<typeof switchMode>> = { mode: null };
@@ -5089,7 +5246,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const bad = wipAsked(root, branch);
     if (bad) return bad;
     const busy = Object.values(state.sessions).find((s) => s.root === root && s.branch === branch && !s.asleep && (s.state === "working" || s.state === "waiting"));
-    if (busy) return no(409, `${busy.label} is working on ${branch}.`);
+    if (busy) return no(409, `${calledIn(busy)} is working on ${branch}.`);
     try {
       const done = await cleanUp(root, branch);
       log(`wip: cleaned up ${branch} in ${root}${done.removed ? `, removing ${done.removed}` : ""}`);
@@ -5106,7 +5263,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const bad = wipAsked(root, branch);
     if (bad) return bad;
     const busy = Object.values(state.sessions).find((s) => s.root === root && s.branch === branch && !s.asleep && (s.state === "working" || s.state === "waiting"));
-    if (busy) return no(409, `${busy.label} is working on ${branch}.`);
+    if (busy) return no(409, `${calledIn(busy)} is working on ${branch}.`);
     try {
       const done = await discard(root, branch, sha);
       log(`wip: discarded ${branch} (at ${done.sha}) in ${root}${done.removed ? `, removing ${done.removed}` : ""}`);
@@ -5310,7 +5467,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     });
   }
   // A start Claude Code refused, made again in `cwd` once what it refused for is put right (`fix`), with what it was
-  // given: the same start, so its card goes back to starting.
+  // given and told (its note: whose guest it is, what the pages it names showed): the same start, so its card goes back
+  // to starting.
   async function fixAndStart(l: Launch, cwd: string, fix: () => Promise<void>) {
     const sideOf = l.side_of ? state.sessions[l.side_of] : null;
     const sideRt = sideOf && !sideOf.cloud ? rtOf(sideOf) : null;
@@ -5321,15 +5479,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (refused) return no(409, refused);
     }
     commit({ t: "launch.retry", lid: l.id }); // first, so a second tap finds it starting
+    const prompt = withFiles([l.prompt, l.note].filter(Boolean).join("\n\n"), l.files);
     try {
       await fix();
       if (l.side_of && sideOf && sideRt?.fork) {
-        const r = await sideRt.fork.side({ id: sideOf.session_id, cwd, prompt: withFiles(l.prompt, l.files), lid: l.id, dirs: extraDirs(sideOf), ...(l.model ? { model: l.model } : {}), ...(l.effort ? { effort: l.effort } : {}), ...(sideOf.mode ? { mode: sideOf.mode } : {}), ...(l.mode && l.mode !== sideOf.mode ? { modePick: l.mode } : {}) });
+        const r = await sideRt.fork.side({ id: sideOf.session_id, cwd, prompt, ...(l.note ? { shown: withFiles(l.prompt, l.files) } : {}), lid: l.id, dirs: extraDirs(sideOf), ...(l.model ? { model: l.model } : {}), ...(l.effort ? { effort: l.effort } : {}), ...(sideOf.mode ? { mode: sideOf.mode } : {}), ...(l.mode && l.mode !== sideOf.mode ? { modePick: l.mode } : {}) });
         commit({ t: "launch.started", lid: l.id, session: r.id });
         log(`${sideOf.label}: started a side thread (${r.id})`);
         return { lid: l.id };
       }
-      commit({ t: "launch.started", lid: l.id, session: (await withAgentConfig(configOfAgent(l.agent), () => claude.start({ cwd, prompt: withFiles(l.prompt, l.files), lid: l.id, model: l.model || undefined, effort: l.effort || undefined, mode: l.mode || undefined, dirs: l.group ? [groupDir(l.group)] : [] }))).id });
+      commit({ t: "launch.started", lid: l.id, session: (await withAgentConfig(configOfAgent(l.agent), () => claude.start({ cwd, prompt, lid: l.id, model: l.model || undefined, effort: l.effort || undefined, mode: l.mode || undefined, dirs: l.group ? [groupDir(l.group)] : [] }))).id });
       return { lid: l.id };
     } catch (e) {
       commit({ t: "launch.fail", lid: l.id, error: e.message });
@@ -5447,14 +5606,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // the pages and widgets its prompt names showed (from the server); `dirs`: folders it can write besides its own
   // (its group's).
   // `routine`: the routine it's a run of, whose name it's called by from the start.
-  async function startSession({ agent, cwd, prompt, note = null, files = [], lid, model, effort, mode, dirs = [], repo, routine = null, gateway = false }) {
+  async function startSession({ agent, cwd, prompt, note = null, files = [], lid, model, effort, mode, locked = false, dirs = [], repo, routine = null, gateway = false }) {
     const said = [prompt, note].filter(Boolean).join("\n\n");
     const rt = threads.runtimeOfAgent(agent) || byId("claude-code");
     const title = String(routine?.name || prompt.split("\n")[0]).trim().slice(0, 120) || undefined;
     // Its thread shows what you wrote (`shown`), not the note it was told with it.
     let on: unknown;
     if (rt.info.caps.attach === "upload") on = await rt.start({ agent, cwd, prompt: said, ...(note ? { shown: prompt } : {}), title, files: filesOf(files), lid, model, effort, mode, dirs, repo });
-    else on = await rt.start({ agent, cwd, prompt: withFiles(said, files), ...(note ? { shown: withFiles(prompt, files) } : {}), title, lid, model, effort, mode, dirs, ...(gateway ? { gateway } : {}) });
+    else on = await rt.start({ agent, cwd, prompt: withFiles(said, files), ...(note ? { shown: withFiles(prompt, files) } : {}), title, lid, model, effort, mode, ...(locked ? { locked } : {}), dirs, ...(gateway ? { gateway } : {}) });
     // What its runtime says it started on, when it says (Codex's does), for whoever asked for the start.
     const ran = (on || {}) as StartedOn;
     return { ...(ran.model ? { model: ran.model } : {}), ...(ran.effort ? { effort: ran.effort } : {}) };
@@ -5608,7 +5767,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const started_from = typeof b.started_from === "string" && state.sessions[b.started_from] ? b.started_from : undefined;
     // The repo a thread that doesn't run here clones where it runs (Claude Agent, Devin): nothing's cloned here.
     const repo = rtOfAgent(agent)?.info.caps.where === "repo" ? str(b.repo, 1000).trim() || undefined : undefined;
-    const start = (cwd) => startSession({ agent, cwd, prompt, note, files, lid, model, effort, mode, dirs, repo, routine, gateway });
+    const start = (cwd) => startSession({ agent, cwd, prompt, note, files, lid, model, effort, mode, locked: b.locked === true, dirs, repo, routine, gateway });
     // A repo this machine has no checkout of: clone it into the clone folder (or use a checkout of it already
     // there, or wait for the clone adding its workspace started), then start in it. A clone can take minutes, so
     // this answers right away and the post shows it cloning, then starting, or why it couldn't.
@@ -5621,7 +5780,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         const dir = await job.promise;
         if (!job.exists) commit({ t: "launch.cloned", lid });
         await start(dir);
-      })().catch((e) => commit({ t: "launch.fail", lid, error: e.message }));
+      })().catch((e) => commit({ t: "launch.fail", lid, error: e.message, note }));
       return { lid, cwd: job.dir, cloning: !job.exists };
     }
     // Another branch, a new one, or a worktree: get the checkout ready first, refusing to switch a folder that
@@ -5646,9 +5805,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       onBranch = branch;
     } else if (worktree || branch || base || b.fresh) {
       const inFolder = (s) => s.cwd && (s.cwd === root || s.cwd.startsWith(root + path.sep)) && !s.cwd.startsWith(path.join(root, ".claude", "worktrees") + path.sep);
-      const busy = Object.values(state.sessions).find((s) => s.state !== "done" && !s.cloud && inFolder(s))?.label;
+      const busy = Object.values(state.sessions).find((s) => s.state !== "done" && !s.cloud && inFolder(s));
       try {
-        ({ cwd, branch: onBranch, make } = await prepare({ root, worktree, branch, fresh: !!b.fresh, base, prompt, busy }));
+        ({ cwd, branch: onBranch, make } = await prepare({ root, worktree, branch, fresh: !!b.fresh, base, prompt, busy: busy && calledIn(busy) }));
       } catch (e) {
         return no(409, e.message);
       } finally {
@@ -5672,15 +5831,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         }
         commit({ t: "launch.step", lid, step: null });
         await start(cwd);
-      })().catch((e) => commit({ t: "launch.fail", lid, error: e.message }));
+      })().catch((e) => commit({ t: "launch.fail", lid, error: e.message, note }));
       return { lid, cwd, branch: onBranch, making: true };
     }
     try {
       const on = await start(cwd);
       return { lid, cwd, branch: onBranch, ...on };
     } catch (e) {
-      commit({ t: "launch.fail", lid, error: e.message });
-      return no(500, e.message);
+      commit({ t: "launch.fail", lid, error: e.message, note });
+      return no(500, e.message, { lid });
     }
   }
 
@@ -5713,7 +5872,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       }
     };
     const by = gone?.taken && Object.values(state.sessions).filter((x) => x.id !== post && x.cwd && real(x.cwd) === real(gone.taken)).sort((a, b) => String(b.updated).localeCompare(String(a.updated)))[0];
-    return { gone: by ? { ...gone, taken_by: by.id, taken_label: by.label || null } : gone };
+    return { gone: by ? { ...gone, taken_by: by.id, taken_label: calledIn(by) || null } : gone };
   };
   commands["folder.restore"] = async ({ post, way }) => {
     const s = state.sessions[post];
@@ -5945,6 +6104,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   commands["post.run"] = async (args, c) => codeRuns.start(args, c?.by || null);
   commands["post.mcp_app"] = async ({ post, step, call }) => {
     const s = state.sessions[post];
+    if (s && !s.cloud && !s.off && connectorStep(step)) {
+      const original = connectorApps.get(post, step);
+      if (!original) return no(404, "The original connector result is unavailable.");
+      if (call !== undefined && (!call || typeof call.name !== "string" || !call.name || !isObject(call.arguments) || size(call) > APP_CALL_BYTES || handedIn(JSON.stringify(call.arguments)).length))
+        return no(403, "Invalid app arguments or Vault data.");
+      // The owner reviewed the exact call in the host. Only this owner command reaches
+      // /mcp/app. An agent's /mcp/call cannot supply a step or claim approval.
+      const r = await ask("POST", "/mcp/app", { ...agentMe(post), id: original.id, ...(call ? { call } : {}) }, 88e3);
+      if (r.error) return no(r.status || 502, r.error);
+      if (call && r.result) return { result: r.result };
+      if (!call && r.view) return { view: { ...r.view, input: original.input, result: original.result } };
+      return no(502, "The connector returned an invalid app response.");
+    }
     const rt = s && !s.cloud && !s.off && rtOf(s);
     if (!rt?.mcpApp) return no(404, "No MCP app for this thread.");
     return rt.mcpApp(s, step, call);
@@ -6172,6 +6344,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (uplink) setTimeout(() => work.backfill(), 3000).unref();
     syncRuntime()
       .then(pickUpAll)
+      .then(() => fallbacks.recover())
       .catch(() => {});
     threads.connect();
     cloud.begin();

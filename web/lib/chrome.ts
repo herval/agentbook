@@ -34,6 +34,7 @@ export interface Chrome {
   gotoOpen: boolean;
   themesOpen: boolean;
   gotoInitial: string;
+  inboxNew: boolean; // The Inbox shows the box to start a thread in (HoldKeys.tsx).
   // ▥'s name and badge: what's on top of the screen's right column, and how many threads it has.
   panel: { title: string; n?: number; needs?: boolean } | null;
   // The top bar's middle, empty unless a screen puts its own bar there (the Workbench's filters: FeedStream.tsx).
@@ -42,7 +43,7 @@ export interface Chrome {
   full: boolean;
   fullEnd: HTMLElement | null;
 }
-export const useChrome = create<Chrome>(() => ({ drawer: null, sided: false, moded: 0, searching: false, q: "", bellOpen: false, needsOpen: false, gotoOpen: false, themesOpen: false, gotoInitial: "", panel: null, topMid: null, full: false, fullEnd: null }));
+export const useChrome = create<Chrome>(() => ({ drawer: null, sided: false, moded: 0, searching: false, q: "", bellOpen: false, needsOpen: false, gotoOpen: false, themesOpen: false, gotoInitial: "", inboxNew: false, panel: null, topMid: null, full: false, fullEnd: null }));
 export const setChrome = (c: Partial<Chrome>) => useChrome.setState(c);
 export const openDrawer = (side: "left" | "right") => setChrome({ drawer: useChrome.getState().drawer === side ? null : side });
 export const closeDrawer = () => setChrome({ drawer: null });

@@ -73,7 +73,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-page-chrome-"))
 // it, more often on a busy machine. A hidden tab's clicks wait 5 s or never land, and WebAuthn refuses it ("the page
 // does not have focus"): the passkey check failed 2 runs in 4 with four of this test running at once, and none in 12
 // with --disable-backgrounding-occluded-windows.
-const chrome: ChildProcess = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+const chrome: ChildProcess = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
 function stopAll(): void {
   for (const p of [chrome, demo]) {
     try {
@@ -676,13 +676,15 @@ await desktop.load(`${BASE}/#/threads/${QUAIL}`);
 await desktop.click(`${CHIPS} [data-pk$=":agent"] button`);
 await desktop.click('.run-menu [data-set="agent"]');
 const agentRows = await desktop.js<string[]>(`[...document.querySelectorAll('.pk-menu .pk-div, .pk-menu [data-pk-value]')].map((x) => x.dataset.pkValue || x.textContent)`);
+const agentTexts = await desktop.js<string[]>(`[...document.querySelectorAll('.pk-menu [data-pk-value^="to:"]')].map((x) => x.textContent)`);
 await desktop.click(".pk-menu [data-pk-back]");
 await shutPanel();
 const newAt = agentRows.indexOf("New subthread");
 const savedAt = agentRows.indexOf("Presets");
 check(agentRows[0] === "In this thread" && agentRows[1] === `to:${QUAIL}` && agentRows.slice(1, savedAt).includes(`to:${IBIS}`) && agentRows.slice(1, savedAt).every((x) => x.startsWith("to:")) && agentRows[savedAt + 1] === "preset:gannet" && agentRows.slice(savedAt + 1, newAt).every((x) => x.startsWith("preset:")) && agentRows.slice(newAt + 1).includes("new:codex") && agentRows.slice(newAt + 1).every((x) => x.startsWith("new:")), `the agent menu lists who's in the thread first, then your presets, then the other agents (${agentRows.join(", ")})`);
+check(agentTexts.length > 1 && agentTexts.some((x) => x.startsWith("Claude quail")) && agentTexts.some((x) => x.startsWith("Claude ibis")), `each by its agent's name and its bird (${agentTexts.join(" | ")})`);
 await pickChip("agent", `to:${IBIS}`);
-check((await buttonSays()) === "Send to ibis" && (await chipSays("agent")) === "ibis", `picking a subthread writes to that subthread (${await buttonSays()})`);
+check((await buttonSays()) === "Send to Claude ibis" && (await chipSays("agent")) === "Claude ibis", `picking a subthread writes to that subthread (${await buttonSays()})`);
 const toIbis = await sendPicked("Only for ibis", `/api/sessions/${IBIS}/messages`);
 check(toIbis?.status === 200 && !JSON.parse(toIbis.body).side, "and what you send goes to its thread");
 await pickChip("agent", `to:${QUAIL}`);
@@ -690,7 +692,7 @@ check((await buttonSays()) === "Enqueue", `picking the thread's own agent goes b
 const wasOn = await chipSays("model");
 await pickChip("model", "sonnet");
 const switchLink = await desktop.js<string>(`document.querySelector('${CHIPS} [data-switch-model]')?.textContent || ''`);
-check((await buttonSays()) === "New subthread" && (await chipSays("model")) === "Sonnet" && switchLink === "Switch quail to Sonnet", `picking another model turns the button into New subthread, with switching the thread a click away (${await buttonSays()}; ${switchLink})`);
+check((await buttonSays()) === "New subthread" && (await chipSays("model")) === "Sonnet" && switchLink === "Switch Claude quail to Sonnet", `picking another model turns the button into New subthread, with switching the thread a click away (${await buttonSays()}; ${switchLink})`);
 await pickChip("model", "opus");
 check((await buttonSays()) === "Enqueue" && (await chipSays("model")) === wasOn, "picking the thread's own model turns it back");
 await pickChip("model", "sonnet");
@@ -813,13 +815,13 @@ const sentReply = async (text: string) => {
   await desktop.type(QBOX, text);
   return submitReply(text);
 };
-check(await chosen() === QUAIL && await desktop.js<boolean>(`!document.querySelector('${RF} .reply-recipient') && !document.querySelector('${RF} select') && !!document.querySelector('${RF} button.btn--dark.send-to-agent[aria-label="Enqueue for Claude"]')`), "the dark send button names its current recipient without a separate Reply to dropdown");
+check(await chosen() === QUAIL && await desktop.js<boolean>(`!document.querySelector('${RF} .reply-recipient') && !document.querySelector('${RF} select') && !!document.querySelector('${RF} button.btn--dark.send-to-agent[aria-label="Enqueue for Claude quail"]')`), "the dark send button names its current recipient without a separate Reply to dropdown");
 await desktop.click(`${RF} [data-send-menu]`);
 await sleep(100);
-check(await desktop.js<boolean>(`!!document.querySelector('.q-menu [data-recipient="${QUAIL}"][aria-checked="true"]') && document.querySelector('.q-menu [data-recipient="${QUAIL}"]')?.textContent.includes('Send to Claude') && document.querySelector('.q-menu [data-recipient="th-live"]')?.textContent.includes('Send to Codex')`), "the dark send button menu lists Send to options for each agent");
+check(await desktop.js<boolean>(`!!document.querySelector('.q-menu [data-recipient="${QUAIL}"][aria-checked="true"]') && document.querySelector('.q-menu [data-recipient="${QUAIL}"]')?.textContent.includes('Send to Claude quail') && document.querySelector('.q-menu [data-recipient="th-live"]')?.textContent.includes('Send to Codex')`), "the dark send button menu lists Send to options for each agent");
 await desktop.click('.q-menu [data-recipient="th-live"]');
 await sleep(150);
-check(await chosen() === "th-live" && await desktop.js<boolean>(`!!document.querySelector('${RF} button.btn--dark[aria-label="Send to Codex"]') && !document.querySelector('${RF}.is-queueing') && !!document.querySelector('${RF} [data-send-menu][data-side]')`), "choosing idle Codex changes the dark send label, keeps Send on the side in the menu, and does not enqueue for busy Claude");
+check(await chosen() === "th-live" && await desktop.js<boolean>(`!!document.querySelector('${RF} button.btn--dark[aria-label^="Send to Codex "]') && !document.querySelector('${RF}.is-queueing') && !!document.querySelector('${RF} [data-send-menu][data-side]')`), "choosing idle Codex changes the dark send label, keeps Send on the side in the menu, and does not enqueue for busy Claude");
 const toGuest = await sentReply("Only Codex should get this");
 check(toGuest?.url === "/api/sessions/th-live/messages" && toGuest.status === 200 && !JSON.parse(toGuest.body).queue, `a plain reply goes only to the selected guest (${toGuest ? `${toGuest.status} ${toGuest.url} ${toGuest.body}` : "nothing sent"})`);
 await desktop.open("#/agents");
@@ -830,7 +832,7 @@ check(await desktop.js<boolean>(`!document.querySelector('[data-reply-to="th-liv
 check(await desktop.click(`[data-reply-to="${QUAIL}"]`) && await chosen() === QUAIL && await desktop.js<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(QBOX)})`), "Reply to Claude selects the message's agent, and puts the cursor in the thread's own box, not its side thread's");
 await choose("th-live");
 await desktop.type(QBOX, "@Claude explicit mention");
-check(await desktop.js<boolean>(`!!document.querySelector('${RF} button.btn--dark[aria-label="Enqueue for Claude"]') && !!document.querySelector('${RF} .to-hint')?.textContent.includes('only')`), "an explicit @mention shows its actual recipient and queue state");
+check(await desktop.js<boolean>(`!!document.querySelector('${RF} button.btn--dark[aria-label="Enqueue for Claude quail"]') && !!document.querySelector('${RF} .to-hint')?.textContent.includes('only')`), "an explicit @mention shows its actual recipient and queue state");
 const toHost = await submitReply("@Claude explicit mention");
 check(toHost?.url === `/api/sessions/${QUAIL}/messages` && toHost.status === 200 && await desktop.js<boolean>(`!window.__posts.some((p) => p.url.endsWith('/guests'))`), "@Claude addresses the host without also bringing in another machine's Claude");
 check(await chosen() === "th-live", "after sending an @mention, the composer restores the selected recipient");
@@ -908,17 +910,21 @@ const resMore = await desktop.js<string>(`document.querySelector('.sess-side [da
 await desktop.click(".sess-side [data-results-all]");
 await sleep(250);
 check(resAt === "side:true" && resCut === 6 && resMore === "Show 2 earlier" && (await resLines()) === 8, `a thread's Results are a card in its side column, with its latest six lines, then all of them (${resAt}; ${resCut}; ${resMore}; ${await resLines()})`);
-// Its pull requests aren't among them, nor in About: they're a section of the main column, open, with no cards once you
-// fold it, and the side column's button opens the form to link one there, unfolding it.
+// Its pull requests aren't among them, nor in About: they're rows over its tabs and what it's about, as over a board's
+// thread, folded to how many until you open them, and the side column's button opens the form to link one there, unfolding it.
 await desktop.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
 for (let i = 0; i < 50 && !(await desktop.js(`!!document.querySelector('[data-sec="prs"]') && !!document.querySelector('[data-sec="results"]')`)); i++) await sleep(200);
 const prsAt = () =>
   desktop.js<string>(`(() => {
-    const cards = [...document.querySelectorAll('.prl, a.pr:not(.pr--link), .pr--two')].filter((c) => !c.closest('.comments'));
-    const sec = document.querySelector('[data-sec="prs"]');
-    return [cards.length ? cards.length + (cards.some((c) => c.matches('.prl--sm')) ? ' short' : ' whole') + (cards.some((c) => c.closest('.sess-side')) ? ' beside' : ' main') : 'no cards', sec?.closest('.sess-side') ? 'heading beside' : sec?.textContent.trim(), sec?.getAttribute('aria-expanded'), document.querySelectorAll('.sess-side .pr-line, .sess-side .kv-prs').length].join(', ');
+    const rows = [...document.querySelectorAll('.thread-page [data-pr-row]')];
+    const sec = document.querySelector('[data-sec="prs"]'), about = document.querySelector('.thread-page [data-key="about"]');
+    const over = !!sec && !!about && !!(sec.compareDocumentPosition(about) & 4) && !!(sec.compareDocumentPosition(document.querySelector('.thread-page [data-key="subs"]')) & 4);
+    return [rows.length, over ? 'over' : 'under', sec?.textContent.trim(), sec?.getAttribute('aria-expanded'), document.querySelectorAll('.sess-side .pr-line, .sess-side [data-pr-row], .thread-page .post > [data-key] > .prl').length].join(', ');
   })()`);
 const prsFirst = await prsAt();
+await desktop.click('[data-sec="prs"]');
+await sleep(250);
+const prsShown = await prsAt();
 await desktop.click('[data-sec="prs"]');
 await sleep(250);
 const prsFolded = await prsAt();
@@ -926,7 +932,7 @@ await desktop.click("[data-pr-link]");
 await sleep(250);
 const prsLink = await desktop.js<boolean>(`(() => { const f = document.querySelector('[data-pr-link-form]'); return !!f && !f.closest('.sess-side') && f.contains(document.activeElement); })()`);
 const prsOpen = await prsAt();
-check(prsFirst === "1 whole main, Pull request #16613, true, 0" && prsFolded === "no cards, Pull request #16613, false, 0" && prsOpen === prsFirst && prsLink, `the main column folds a single pull request to its number and reopens for linking (${prsFirst}; ${prsFolded}; ${prsOpen}; ${prsLink})`);
+check(prsFirst === "0, over, Pull requests1, false, 0" && prsShown === "1, over, Pull requests1, true, 0" && prsFolded === prsFirst && prsOpen === prsShown && prsLink, `a thread's pull requests are rows over its tabs, folded to how many until opened, and opened for linking (${prsFirst}; ${prsShown}; ${prsFolded}; ${prsOpen}; ${prsLink})`);
 // On a phone the button is in the side column's drawer, which gives way to the form.
 await iphone.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
 await iphone.click('[aria-label="Side column"]');
@@ -937,24 +943,59 @@ await sleep(400);
 const linkSeen = await iphone.js<boolean>(`(() => { const i = document.querySelector('[data-pr-link-form] input'); const r = i?.getBoundingClientRect(); return !!r && document.elementFromPoint(r.left + 20, r.top + r.height / 2) === i; })()`);
 check(linkDrawer && linkSeen && !(await iphone.js<boolean>(`document.body.classList.contains('drawer-right')`)), `on a phone, Link a pull request closes the side column and shows its form (open: ${linkDrawer}; form in view: ${linkSeen})`);
 
-// A live theme switch on a narrow thread with a long branch, failed checks and a pinned action.
-// Keep the form open while the other tab changes the theme. Original retains the separate heading.
+// On a phone the Chat has the same rows over the conversation, folded to how many until opened; the Workbench has them
+// in its sidebar, a button away, and not over the conversation too.
+const phoneView = await iphone.js<string | null>(`localStorage.getItem('agentbook.feedView')`);
+const openIn = async (mode: string, there: string) => {
+  await iphone.js(`localStorage.setItem('agentbook.feedView', '${mode}')`);
+  await iphone.load(`${BASE}/#/?open=finch-0000-4000-8000-demo-finch`);
+  for (let i = 0; i < 50 && !(await iphone.js(`!!document.querySelector('${there}')`)); i++) await sleep(100);
+};
+{
+  await openIn("chat", "[data-board-prs]");
+  const strip = () => iphone.js<string>(`(() => { const s = document.querySelector('[data-board-prs]'), c = document.querySelector('.cm-convo'); return [s?.querySelector('.sec-h').textContent.trim(), s?.querySelectorAll('[data-pr-row]').length, !!s && !!c && s.getBoundingClientRect().bottom <= c.getBoundingClientRect().top + 1, document.documentElement.scrollWidth <= innerWidth].join(); })()`);
+  const shut = await strip();
+  await iphone.click('[data-sec="board-prs"]');
+  await sleep(250);
+  const shown = await strip();
+  await iphone.click('[data-sec="board-prs"]'); // the fold is kept, so shut again for what comes next
+  await sleep(250);
+  check(shut === "Pull requests1,0,true,true" && shown === "Pull requests1,1,true,true", `on a phone, the Chat has a thread's pull requests over its conversation, folded until opened (${shut}; ${shown})`);
+  await openIn("workbench", ".wb-chat .cmt");
+  const over = await iphone.js<boolean>(`!!document.querySelector('[data-board-prs]')`);
+  await iphone.click('.wb-acts [aria-label="Sidebar"]');
+  const row = () => iphone.js<boolean>(`(() => { const r = document.querySelector('[data-prs-card] [data-pr-row]'); r?.scrollIntoView({ block: 'center' }); const b = r?.getBoundingClientRect(); return !!b && b.width > 0 && b.left >= 0 && b.right <= innerWidth && r.contains(document.elementFromPoint(b.left + b.width / 2, b.top + 8)); })()`);
+  let beside = false;
+  for (let i = 0; i < 30 && !beside; i++) {
+    await sleep(100);
+    beside = await row();
+  }
+  check(!over && beside, `on a phone, the Workbench has them in its sidebar alone (over: ${over}; in the sidebar: ${beside})`);
+  await iphone.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+}
+await iphone.js(phoneView == null ? `localStorage.removeItem('agentbook.feedView')` : `localStorage.setItem('agentbook.feedView', ${JSON.stringify(phoneView)})`);
+await iphone.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
+await iphone.click('[aria-label="Side column"]');
+await sleep(300);
+await iphone.click("[data-pr-link]"); // the form, open again
+await sleep(400);
+
+// A live theme switch on a narrow thread with failed checks and a pinned action.
+// Keep the form open while the other tab changes the theme.
 await desktop.load(`${BASE}/#/people/demo/settings`);
 for (const theme of ["slip", "longhand", "getaway", "courier", "original", "cutout"]) {
   await desktop.click(`#set-appearance .theme-tiles button[value="${theme}"]`);
   const changed = await editionOn(iphone, theme);
-  const thread = await iphone.js<{ label: string; branch: string; fits: boolean; form: boolean }>(`(() => {
+  const thread = await iphone.js<{ label: string; gh: boolean; fits: boolean; form: boolean }>(`(() => {
     const card = document.querySelector('.thread-page [data-key=prs]');
-    const branch = card?.querySelector('.prl-branch .pr-gh');
     return {
       label: card?.querySelector('[data-sec=prs]')?.textContent,
-      branch: branch?.href?.endsWith('/pull/16613') ? branch.textContent : '',
+      gh: !!card?.querySelector('[data-pr-row] .pr-gh')?.href.endsWith('/pull/16613'),
       fits: document.documentElement.scrollWidth <= innerWidth,
       form: !!card?.querySelector('[data-pr-link-form] input'),
     };
   })()`);
-  const single = theme === "original" ? thread.label === "Pull requests1" && !thread.branch : thread.label === "Pull request #16613" && thread.branch.includes("daring-swan → prod");
-  check(changed && single && thread.fits && thread.form, `${theme} keeps the PR, its actions and the open link form on screen (${JSON.stringify(thread)})`);
+  check(changed && thread.label === "Pull requests1" && thread.gh && thread.fits && thread.form, `${theme} keeps the PR, its actions and the open link form on screen (${JSON.stringify(thread)})`);
 }
 
 // On the Worktrees page, a pull request's #number goes to GitHub and the rest of its row to its page, as a list and as
@@ -1313,7 +1354,7 @@ check(launched === 200 && sessionFile, "Antigravity started the quota-limited se
 if (sessionFile) {
   const id = sessionFile.slice("session-".length, -".json".length);
   await iphone.load(`${BASE}/#/threads/${id}`);
-  const offered = await iphone.js<boolean>(`${box}?.querySelector('b')?.textContent === 'Usage limit' && ${box}?.textContent.includes('Resets in 2h23m20s') && !document.querySelector('#convo .quick-row')`);
+  const offered = await iphone.js<boolean>(`${box}?.querySelector('b')?.textContent === 'Usage limit' && ${box}?.textContent.includes('Resets in 2h23m20s') && !document.querySelector('#convo .sh-next')`);
   check(offered && (await iphone.js<string>(`document.querySelector('${retry}')?.outerHTML`)) === claudeButton && await iphone.click(retry), "Antigravity shows the reset time and Claude's Retry control inside the error box");
   let resumed = false;
   for (let i = 0; offered && i < 40 && !resumed; i++) {
@@ -1358,6 +1399,33 @@ const hostOf = (x: Json): string | undefined => x.guest_of?.id || x.guest_of;
 await codexLimited("its own thread", stopped.find((x) => !hostOf(x))?.id);
 await codexLimited("a guest's tab", QUAIL, stopped.find((x) => hostOf(x) === QUAIL)?.id);
 await codexLimited("a thread of yours", talk.id);
+
+/* ---------- an agent's fallbacks ---------- */
+const fbk = (what: string) => `document.querySelector('.fbk-card')${what}`;
+const kept = async () => (await stateOf((p) => iphone.js<Json>(`fetch(${JSON.stringify(p)}).then((r) => r.json())`))).agents.find((a: Json) => a.id === "claude")?.fallbacks;
+async function keeps(ok: (f: Json) => boolean): Promise<boolean> {
+  for (let i = 0; i < 40; i++) {
+    if (ok((await kept()) || { list: [] })) return true;
+    await sleep(100);
+  }
+  return false;
+}
+await iphone.load(`${BASE}/#/agents/claude/about`);
+check(await iphone.js<boolean>(`${fbk("?.textContent.includes('No fallbacks yet.')")} && !${fbk(".querySelector('[role=\"switch\"]')")}`), "an agent's profile has its Fallbacks card, empty and with no switch");
+for (const [n, id] of ["codex", "claude"].entries()) {
+  await iphone.js(`${fbk(".querySelector('.fbk-add button').click()")}`);
+  await iphone.js(`[...document.querySelectorAll('.fbk-add [data-pk-value="${id}"]')][0]?.click()`);
+  check(await keeps((f) => f.list.length === n + 1 && f.list[n].agent === id && (id !== "claude" || !!f.list[n].model)), id === "claude" ? "the agent itself is one on another model" : "Codex goes on the list, and the machine keeps it");
+}
+check(await iphone.js<boolean>(`${fbk(".querySelector('[role=\"switch\"]')?.checked")} === true && document.documentElement.scrollWidth <= innerWidth`), "Switch automatically is on from the first one, and the card fits a phone");
+await iphone.js(`${fbk(".querySelectorAll('.fbk-grip')[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))")}`);
+check(await keeps((f) => f.list[0]?.agent === "claude" && f.list[1]?.agent === "codex"), "the grip's arrow keys reorder them");
+await iphone.js(`${fbk(".querySelector('[role=\"switch\"]').click()")}`);
+check(await keeps((f) => f.auto === false), "the switch turns switching by itself off");
+for (let left = 1; left >= 0; left--) {
+  await iphone.js(`${fbk(".querySelector('.fbk-row .icon-btn').click()")}`);
+  check(await keeps((f) => f.list.length === left), `Remove leaves ${left}`);
+}
 
 /* ---------- mobile feed composer: corner FAB + bottom sheet ---------- */
 await desktop.load(`${BASE}/`);
@@ -1687,7 +1755,7 @@ for (let i = 0; i < 50; i++) {
   if (board.cards > 1) break;
   await sleep(100);
 }
-check(boardPicked && board.view === "board" && board.lanes.join() === "idle,running,needs,done" && board.cards > 1 && board.needs > 0 && !board.rail, `Board, picked from the Mode row, shows the feed's threads in Idle, Running, Needs you and Done, without the right column (${JSON.stringify(board)})`);
+check(boardPicked && board.view === "board" && board.lanes.join() === "todo,idle,running,needs,done" && board.cards > 1 && board.needs > 0 && !board.rail, `Board, picked from the Mode row, shows To do, then the feed's threads in Idle, Running, Needs you and Done, without the right column (${JSON.stringify(board)})`);
 await desktop.load(`${BASE}/#/?status=working`);
 let boardStatus = { board: true, label: "" };
 for (let i = 0; i < 40; i++) {
@@ -1943,7 +2011,7 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
     await sleep(100);
     seen = await subPr();
   }
-  check(linked === 200 && /from starling/i.test(seen.text) && !seen.x, `a subthread's pull request shows on its parent's About in the Workbench, saying it's a subthread's, without unlinking there (${JSON.stringify({ linked, ...seen })})`);
+  check(linked === 200 && /from Claude starling/i.test(seen.text) && !seen.x, `a subthread's pull request shows on its parent's About in the Workbench, saying it's a subthread's, without unlinking there (${JSON.stringify({ linked, ...seen })})`);
   await link(true);
   // A guest's too, on the Workbench's About and on the thread's own page.
   const DUNLIN = "dunlin-0000-4000-8000-demo-dunlin";
@@ -1961,10 +2029,11 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
   };
   const onAbout = await guestPr('[data-prs-card] [data-pr-row*="16621"]');
   // A thread opens on its own page where the Workbench isn't the view picked.
-  await desktop.js(`localStorage.setItem('agentbook.feedView', 'cards')`);
+  // Its pull requests start folded.
+  await desktop.js(`localStorage.setItem('agentbook.feedView', 'cards'); localStorage.setItem('agentbook.threadSecs', '{"prs":true}')`);
   await desktop.load(`${BASE}/#/threads/${DUNLIN}`);
-  const onPage = await guestPr(".kv-prs span:has(a[href*='16621'])");
-  check(guestJoined === 200 && guestLinked === 200 && / · from /.test(onAbout) && /^#16621.* from /.test(onPage), `a guest's pull request shows on its thread's About in the Workbench and on its page, saying whose (${JSON.stringify({ guestJoined, guestLinked, onAbout, onPage })})`);
+  const onPage = await guestPr('.thread-page [data-key=prs] [data-pr-row*="16621"]');
+  check(guestJoined === 200 && guestLinked === 200 && / · from /.test(onAbout) && /#16621.* · from /.test(onPage), `a guest's pull request shows on its thread's About in the Workbench and on its page, saying whose (${JSON.stringify({ guestJoined, guestLinked, onAbout, onPage })})`);
   await write("/api/sessions/th-live/prs", { url: GUESTPR, off: true });
   await write(`/api/sessions/${DUNLIN}/guests`, { remove: "th-live" });
   await desktop.js(`localStorage.setItem('agentbook.feedView', 'workbench')`);
@@ -2102,17 +2171,23 @@ const HERON = "heron-0000-4000-8000-demo-heron";
 const chatGuest = `fetch('/api/sessions/${DUNLIN}/guests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(%) }).then((r) => r.status)`;
 const chatBrought = await desktop.js<number>(chatGuest.replace("%", JSON.stringify({ thread: "th-live", text: "Is the notice period in there too?" })));
 const talk1 = await chatTalk(DUNLIN);
-check(talk1.you[0]?.startsWith("before i renew ledgerly") && talk1.said.length > 0 && talk1.side && !talk1.folds && talk1.parts.join() === "excerpts", `the open thread has yours on the right and its agent's on the left, with no card or fold, and what else a reply has is a message under it (${JSON.stringify(talk1)})`);
+check(talk1.you[0]?.startsWith("before i renew ledgerly") && talk1.said.length > 0 && talk1.side && !talk1.folds && talk1.parts.join() === "excerpts,next", `the open thread has yours on the right and its agent's on the left, with no card or fold, and what else a reply has is a message under it (${JSON.stringify(talk1)})`);
 check(chatBrought === 200 && talk1.under.includes("th-live") && ![...talk1.you, ...talk1.said].join(" ").includes("notice period"), `an agent you brought in has a line there, its words in its own thread (${JSON.stringify(talk1)})`);
 await desktop.js(chatGuest.replace("%", JSON.stringify({ remove: "th-live" })));
 const talk2 = await chatTalk(SANDPIPER);
 check(!talk2.folds && talk2.said.some((x) => x.includes("What else has the loop")), `a reply is whole there, in two bubbles where its agent would fold it (${JSON.stringify({ ...talk2, said: talk2.said.length })})`);
-check(talk2.row && !talk2.asks && talk2.picks.length > 1, `the replies it suggests are in a row over the box (${talk2.picks.join(" | ")})`);
-await desktop.click(".cm-thread .quick:last-child");
+const nextKeys = () => desktop.js<string[]>(`[...document.querySelectorAll('.cm-keys label')].map((l) => l.textContent.trim())`);
+const keys2 = await nextKeys();
+check(!talk2.picks.length && !talk2.asks && talk2.parts.at(-1) === "next" && keys2.length > 1, `what's next is lines to tick under the reply, with nothing over the box yet (${keys2.join(" | ")})`);
+await desktop.click(".cm-keys label:last-child input");
+await sleep(200);
+const talkPicked = await chatTalk(SANDPIPER);
+check(talkPicked.row && talkPicked.picks.join() === "Send 1 choice" && talkPicked.you.length === talk2.you.length, `a tick only picks a line, and Send is over the box (${talkPicked.picks.join(" | ")})`);
+await desktop.click("[data-chat-send]");
 let talk3 = await chatTalk(SANDPIPER);
 for (let i = 0; i < 30 && talk3.picks.length; i++) talk3 = await chatTalk(SANDPIPER);
-check(!talk3.picks.length && talk3.you.at(-1) === talk2.picks.at(-1), `a click sends one as your message, and the row goes (${JSON.stringify({ picks: talk3.picks, you: talk3.you })})`);
-// What a reply decided and what's next are under it. What you pick of that, and of the replies it suggests, waits for Send
+check(!talk3.picks.length && talk3.you.at(-1) === keys2.at(-1), `Send says that line as your message, and the row goes (${JSON.stringify({ picks: talk3.picks, you: talk3.you })})`);
+// What a reply decided and what's next are under it. What you pick of that waits for Send
 // over the box, which sends all of it as one message; after that there's nothing left to pick.
 const BARBET = "barbet-0000-4000-8000-demo-barbet";
 const chatNext = () => desktop.js<{ ways: string[]; keys: number; on: number; send: string; row: string[]; words: string }>(`(() => {
@@ -2129,22 +2204,22 @@ const chatNext = () => desktop.js<{ ways: string[]; keys: number; on: number; se
 })()`);
 const pickA = await chatTalk(BARBET);
 const pick0 = await chatNext();
-check(pickA.parts.at(-1) === "next" && pick0.ways.includes("Ask me instead") && pick0.keys === 1 && !pick0.on && !pick0.send && pick0.words.includes("Decided"), `a reply says what its agent decided, with the other ways beside each, and what's next (${JSON.stringify(pick0)})`);
+check(pickA.parts.at(-1) === "next" && pick0.ways.includes("Ask me instead") && pick0.keys === 3 && !pick0.on && !pick0.send && pick0.words.includes("Decided"), `a reply says what its agent decided, with the other ways beside each, and what's next (${JSON.stringify(pick0)})`);
 const pickTop = () => desktop.js<number>(`document.querySelector('.cm-convo').scrollTop`);
 const pickWas = await pickTop();
 await desktop.click('[data-chat-part="next"] .cm-way');
-await desktop.click(".cm-keys input");
-await desktop.click(".cm-thread > .quick-row .quick:first-child");
+await desktop.click(".cm-keys label:first-child input");
+await desktop.click(".cm-keys label:last-child input");
 await sleep(200);
 const pick1 = await chatNext();
 const pickB = await chatTalk(BARBET);
-check(pick1.on === 2 && pick1.send === "Send 3 choices" && pickB.you.length === pickA.you.length && Math.abs((await pickTop()) - pickWas) < 2, `a press on another way, a next step or a reply only picks it, and nothing moves (${JSON.stringify({ on: pick1.on, row: pick1.row, you: pickB.you.length })})`);
+check(pick1.on === 3 && pick1.send === "Send 3 choices" && pickB.you.length === pickA.you.length && Math.abs((await pickTop()) - pickWas) < 2, `a press on another way or a next step only picks it, and nothing moves (${JSON.stringify({ on: pick1.on, row: pick1.row, you: pickB.you.length })})`);
 await desktop.click("[data-chat-send]");
 let pickC = await chatTalk(BARBET);
 for (let i = 0; i < 30 && pickC.you.length === pickA.you.length; i++) pickC = await chatTalk(BARBET);
 const pick2 = await chatNext();
 const pickSaid = pickC.you.at(-1) || "";
-check(pickC.you.length === pickA.you.length + 1 && /ask me which one/.test(pickSaid) && /Fix the threads doc/.test(pickSaid) && pickSaid.includes(pick0.row[0]), `Send sends all of them as one message (${JSON.stringify(pickSaid)})`);
+check(pickC.you.length === pickA.you.length + 1 && /ask me which one/.test(pickSaid) && /Fix the threads doc/.test(pickSaid) && pickSaid.includes("Not now"), `Send sends all of them as one message (${JSON.stringify(pickSaid)})`);
 check(!pick2.ways.length && !pick2.keys && !pick2.send && pick2.words.includes("Decided"), `and what it decided stays, with nothing to pick (${JSON.stringify(pick2)})`);
 // A day that's past has its time too: the demo's Telegram chat starts four days ago, whatever the hour is now.
 await desktop.js(`location.hash = '#/?open=' + encodeURIComponent('agent:main:telegram:direct:oscar')`);
@@ -2184,7 +2259,7 @@ const groupBy = await desktop.js<{ who: string[]; faces: number; acts: string[] 
   acts: [...document.querySelectorAll('.cm-acts button')].map((el) => (el.getAttribute('aria-label') || '').split(':')[0]),
 })`);
 check(group0.list && group0.hash.includes(`open=${encodeURIComponent(GROUP)}`) && group0.where === "Claude wren" && group1.you[0]?.startsWith("Why did signups drop Tuesday?") && group1.said.some((x) => x.includes("The 14:02 deploy")) && groupBy.who.join() === "Claude wren" && !groupBy.faces, `a thread with several agents opens in the chat, with what each said by face and name (${JSON.stringify({ ...groupBy, where: group0.where, you: group1.you, said: group1.said.length })})`);
-check(group1.box === "Message wren" && !!group1.asks && group1.picks.includes("Yes, open it"), `its box writes to the one you're answering, and what one asks has its answers over the box (${JSON.stringify({ box: group1.box, picks: group1.picks })})`);
+check(group1.box === "Message Claude wren" && !!group1.asks && group1.picks.includes("Yes, open it"), `its box writes to the one you're answering, and what one asks has its answers over the box (${JSON.stringify({ box: group1.box, picks: group1.picks })})`);
 check(groupBy.acts.join() === "Share,Open page,Archive,More", `and its head shares it, opens its page and archives it (${groupBy.acts.join()})`);
 // From a link too, as from the list: its address opens it in the chat, not on its page.
 const groupLink = await desktop.js<string>(`(async () => {
@@ -2533,11 +2608,11 @@ if (talkInfo.withGuestId) {
   await sleep(250);
   const hostPop = await popSections();
   check(
-    hostPop.headings.includes("In egret") &&
-      hostPop.headings.includes("Bring into egret") &&
-      (hostPop.bySection["In egret"] || []).includes("egret") &&
-      (hostPop.bySection["In egret"] || []).includes("kite") &&
-      (hostPop.bySection["Bring into egret"] || []).includes("raven"),
+    hostPop.headings.includes("In Claude egret") &&
+      hostPop.headings.includes("Bring into Claude egret") &&
+      (hostPop.bySection["In Claude egret"] || []).includes("Claude egret") &&
+      (hostPop.bySection["In Claude egret"] || []).includes("Claude kite") &&
+      (hostPop.bySection["Bring into Claude egret"] || []).includes("raven"),
     `guest of a regular thread shows In egret (egret + kite) and Bring into egret (Codex, by its preset raven) on @ (got: ${JSON.stringify(hostPop.bySection)})`,
   );
 
@@ -2546,7 +2621,7 @@ if (talkInfo.withGuestId) {
   await press("c", { text: "c" });
   await sleep(250);
   const searchPop = await popSections();
-  const joinCount = (searchPop.bySection["Bring a running thread into egret"] || []).length;
+  const joinCount = (searchPop.bySection["Bring a running thread into Claude egret"] || []).length;
   const plainAgents = searchPop.bySection["Agents"] || [];
   check(joinCount <= 6 && plainAgents.includes("Codex") && !(searchPop.bySection["Agents (as context)"] || []).includes("Codex"), `searching @c caps join rows (${joinCount}) and lists Codex to bring in, not as context (got: ${JSON.stringify(searchPop.bySection)})`);
   await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
@@ -2559,8 +2634,8 @@ if (talkInfo.withGuestId) {
   await press("@", { text: "@" });
   await sleep(250);
   const midPop = await popSections();
-  const midIn = midPop.bySection["In egret"] || [];
-  check(!midPop.headings.some((h) => h.startsWith("Bring ")) && midPop.headings[0] === "In egret" && midIn[0] === "egret" && midIn.at(-1) === "kite" && midPop.headings.includes("Agents (as context)"), `an @ mid-sentence lists who's in the thread, then agents as context, none to bring in (got: ${JSON.stringify(midPop.bySection)})`);
+  const midIn = midPop.bySection["In Claude egret"] || [];
+  check(!midPop.headings.some((h) => h.startsWith("Bring ")) && midPop.headings[0] === "In Claude egret" && midIn[0] === "Claude egret" && midIn.at(-1) === "Claude kite" && midPop.headings.includes("Agents (as context)"), `an @ mid-sentence lists who's in the thread, then agents as context, none to bring in (got: ${JSON.stringify(midPop.bySection)})`);
   await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
   await clearEditor();
   await desktop.js(`window.__posts.length = 0`);
@@ -2580,7 +2655,7 @@ if (talkInfo.withGuestId) {
   await desktop.js(`window.__posts.length = 0`);
   await desktop.type(editor, "@Codex check kite's diff");
   const inviteHint = await desktop.js<string>(`document.querySelector('.cmt-form .to-hint')?.textContent || ''`);
-  check(inviteHint.includes("Codex joins egret"), `hint in thread guest names parent thread (${inviteHint})`);
+  check(inviteHint.includes("Codex joins Claude egret"), `hint in thread guest names parent thread (${inviteHint})`);
   await desktop.click('.cmt-form button[type="submit"]:not([data-how="side"])');
   const invitePost = await waitPost((p) => p.url === `/api/sessions/${EGRET}/guests` && !!p.status);
   check(invitePost?.status === 200 && JSON.parse(invitePost.body).agent === "codex", "@Codex from kite's reply box invites Codex into parent egret");
@@ -2589,7 +2664,7 @@ if (talkInfo.withGuestId) {
   await desktop.js(`window.__posts.length = 0`);
   await desktop.type(editor, "@egret what did you find?");
   const peerHint = await desktop.js<string>(`document.querySelector('.cmt-form .to-hint')?.textContent || ''`);
-  check(peerHint.includes("To egret only"), `addressing parent thread shows To egret only (${peerHint})`);
+  check(peerHint.includes("To Claude egret only"), `addressing parent thread shows To egret only (${peerHint})`);
   await desktop.click('.cmt-form button[type="submit"]:not([data-how="side"])');
   const peerPost = await waitPost((p) => p.url === `/api/sessions/${EGRET}/messages` && !!p.status);
   check(peerPost?.status === 200, "@egret from kite's reply box sends directly to parent egret");

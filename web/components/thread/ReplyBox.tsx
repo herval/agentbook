@@ -6,7 +6,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import { drivenBy, machineOf, resumable, runtimeOfRow, tildeOn, waits } from "../../lib/agents.ts";
+import { drivenBy, machineOf, resumable, runtimeOfRow, threadLabelled, threadName, tildeOn, waits } from "../../lib/agents.ts";
 import { post, sendStaged } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
 import { sendingDone, sendingStarted, useMedia } from "../../lib/chrome.ts";
@@ -15,6 +15,7 @@ import { dvQuote, saidShort } from "../../lib/said.ts";
 import { agentOf, getApp, useApp, useThreadRow } from "../../lib/store.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { webUrl } from "../../lib/format.ts";
+import { refusedStart } from "../../lib/start-error.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Held, Message, Thread } from "../../lib/types.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
@@ -24,9 +25,8 @@ import { SendBox, SendButton } from "../SendBox.tsx";
 import { kindWords } from "../machines/words.ts";
 import { NextBar } from "../post/Loops.tsx";
 import { ShareAsk, askToShare } from "../people/ShareAsk.tsx";
-import { sideOk, typedText, untrustedIn } from "./Bubble.tsx";
-import { unaccepted } from "../../../plugin/shared/full-access.ts";
-import { FullAccessBox, startAcceptPath } from "../FullAccess.tsx";
+import { sideOk, typedText } from "./Bubble.tsx";
+import { StartError } from "../StartError.tsx";
 import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
 import { ThemedThread } from "./page-ui.ts";
 import { Cover, FileChip, isPicFile } from "./FileChip.tsx";
@@ -480,43 +480,12 @@ export function ResumeNote({ s }: { s: Thread }) {
   const asleep = s.state !== "done";
   const resting = s.state === "done" || !!s.asleep;
   if (resting && gone) return <GoneNote s={s} g={gone} />;
-  const dir = untrustedIn(l?.error);
-  // Its folder isn't trusted: said once, by your messages that couldn't wake it when they're here, each with Trust and retry.
-  if (dir && (Array.isArray(s.messages) ? s.messages : s.last_messages || []).some((m) => untrustedIn(m.failed?.error))) return null;
-  if (dir)
-    return (
-      <ErrorBox
-        icon="lock"
-        title="Folder isn't trusted in Claude Code"
-        text={
-          <>
-            Claude Code won't {asleep ? "wake" : "resume"} this thread in <span className="path">{dir}</span> until you trust it.
-          </>
-        }
-        actions={
-          s.mine !== false ? (
-            <button
-              className="btn btn--sm btn--dark"
-              type="button"
-              data-trust-launch={l.id}
-              onClick={async (e) => {
-                const b = e.currentTarget;
-                b.disabled = true;
-                const r = await post(`/api/launches/${encodeURIComponent(l.id)}/trust`, {});
-                if (!r.ok) b.disabled = false;
-              }}
-            >
-              <Icon name="check" />
-              Trust and retry
-            </button>
-          ) : undefined
-        }
-      />
-    );
-  // Nor did anyone accept Full access for its agent: the same, by those messages or here.
-  if (unaccepted(l?.error)) return (Array.isArray(s.messages) ? s.messages : s.last_messages || []).some((m) => unaccepted(m.failed?.error)) ? null : <FullAccessBox agent={s.agent} accept={s.mine !== false ? startAcceptPath(l) : undefined} />;
-  if (!resting) return null;
-  if (l?.error) return <ErrorBox title={`Couldn't ${asleep ? "wake" : "resume"} this thread`} text={l.error} />;
+  // A folder Claude Code doesn't trust, or Full access nobody accepted: said once, by your messages that couldn't wake the
+  // thread for it when they're here, each with its button.
+  const refused = refusedStart(l?.error);
+  if (refused && (Array.isArray(s.messages) ? s.messages : s.last_messages || []).some((m) => refusedStart(m.failed?.error))) return null;
+  if (!resting && !refused) return null;
+  if (l?.error) return <StartError launch={l} title={`Couldn't ${asleep ? "wake" : "resume"} the thread`} may={s.mine !== false} />;
   if (l && s.launch !== l.id && !(s.failed && Date.parse(s.failed.at) >= Date.parse(l.at)) && Date.now() - Date.parse(l.at) < 90e3)
     return (
       <div className="live">
@@ -581,7 +550,7 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
       ? await post(`/api/sessions/${encodeURIComponent(receiver.id)}/messages`, { text: all, files, ...(queue ? { queue: true } : {}), command, ...under })
       : named.to.length ? await sendToGuests(id, named, { text: all, files, queue, now: how === "now", under }) : await post(`/api/sessions/${encodeURIComponent(id)}/messages`, { text: all, files, ...(queue ? { queue: true } : {}), ...(picks ? { own: yours } : {}), ...under });
     if (r.ok) picks?.went();
-    if (named.to.length && r.ok && getApp().route.name === "session") reloadThread();
+    if (named.to.length && (r.ok || r.data?.lid) && getApp().route.name === "session") reloadThread();
     else if (r.ok) {
       sentToast(r, receiver.id);
       if (r.data.queued) reloadThread();
@@ -592,7 +561,7 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
     toast(err.message);
   } finally {
     sending(key, false);
-    if (!r.ok) {
+    if (!r.ok && !(named.to.length && r.data?.lid)) {
       putBack(key, text);
       putBackStaged(key, staged);
     }
@@ -644,7 +613,7 @@ async function startFresh(s: Thread, sub: NewSub, key: string, text: string, sta
   try {
     const files = await sendStaged(staged, guestParent(s)?.id || s.id);
     r = await sendToGuests(s.id, { to: [sub.preset ? `preset:${sub.preset}` : `agent:${sub.agent}`], host: false }, { text: saidWith(asMentions(s.id, text), staged), files, how: sub, under });
-    if (r.ok) {
+    if (r.ok || r.data?.lid) {
       setFresh(s.id, null);
       if (getApp().route.name === "session") reloadThread();
       void askToShare(s.id, text);
@@ -653,7 +622,7 @@ async function startFresh(s: Thread, sub: NewSub, key: string, text: string, sta
     toast(err.message);
   } finally {
     sending(key, false);
-    if (!r.ok) {
+    if (!r.ok && !r.data?.lid) {
       putBack(key, text);
       putBackStaged(key, staged);
     }
@@ -725,7 +694,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
   const fresh = named.host || named.to.length ? null : freshOf(s);
   const gone_ = useGoneFolder(receiver);
   const done = receiver.state === "done";
-  const refusedResume = useApp((st) => (st.data?.launches || []).some((x) => x.resume && x.post === receiver.id && !x.archived && (!!untrustedIn(x.error) || unaccepted(x.error))));
+  const refusedResume = useApp((st) => (st.data?.launches || []).some((x) => x.resume && x.post === receiver.id && !x.archived && refusedStart(x.error)));
   const showRecipient = hasReplyPicker(s);
   const hasMentions = named.host || named.to.length > 0;
   // To agents it names and not to this thread, which `receiver` only stands in for then: whether this thread takes
@@ -735,20 +704,17 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
   // Who its button can send to: the agents here, and one of the threads it started while that's who it writes to.
   const people = !showRecipient && !fresh ? [] : [...replyPeople(s), ...(selected && !replyPeople(s).some((p) => p.id === selected.id) ? [selected] : [])];
   const canPickRecipient = (showRecipient && !hasMentions) || !!fresh;
-  const personName = (id: string, fallbackAgent?: string | null) => (people.find((p) => p.id === id) || callPeople(s).find((p) => p.id === id))?.name || threadForReply(id)?.label || agentOf(fallbackAgent).name;
+  const personName = (id: string, fallbackAgent?: string | null) => (people.find((p) => p.id === id) || callPeople(s).find((p) => p.id === id))?.name || threadLabelled(threadForReply(id)) || agentOf(fallbackAgent).name;
   const recipient = targets ? [...(targets.host ? [personName(s.id, s.agent)] : []), ...targets.to.map((t) => t.startsWith("thread:") ? personName(t.slice(7), receivers.find((r) => r.id === t.slice(7))?.agent) : targetName(t))].join(" and ") : "";
   const recipientRows: SendRecipient[] = canPickRecipient
-    ? people.map((p) => {
-        const detail = p.name === p.label ? agentOf(p.agent).name : p.label;
-        return {
-          id: p.id,
-          agent: p.agent,
-          name: p.name,
-          sub: [detail, guestWords(p as Thread)].filter(Boolean).join(" · "),
-          active: !fresh && selected?.id === p.id,
-          working: p.effective === "working" || p.effective === "starting",
-        };
-      })
+    ? people.map((p) => ({
+        id: p.id,
+        agent: p.agent,
+        name: p.name,
+        sub: guestWords(p as Thread),
+        active: !fresh && selected?.id === p.id,
+        working: p.effective === "working" || p.effective === "starting",
+      }))
     : [];
   if (s.mine === false) return null;
   // One you stopped following: nothing written here reaches its session (its machine refuses it) until you follow it again.
@@ -772,7 +738,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
   const gone = !toOthers && (done || receiver.asleep) && !!gone_;
   const between = q && !receivers.some((r) => r.busy); // working on something between turns (s.going)
   const reply = themed && !name ? "Reply…" : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
-  const placeholder = fresh ? `What should ${fresh.preset || agentOf(fresh.agent).name} do?` : starting ? `${agentOf(starting.agent).name} is starting…` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : s.label || agentOf(s.agent).name}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done && !unsure ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : reply;
+  const placeholder = fresh ? `What should ${fresh.preset || agentOf(fresh.agent).name} do?` : starting ? `${agentOf(starting.agent).name} is starting…` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : threadName(s)}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done && !unsure ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : reply;
   const off = busy || (fresh ? !!fresh.from && gone : gone || !targets || !!unavailable);
   const sideTo = !fresh && receivers.length === 1 && sideOk(receiver) && !gone && !unavailable;
   const go = (h: "queue" | "now" | "side", text?: string) => {

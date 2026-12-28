@@ -69,7 +69,7 @@ export interface SideView extends FeedView {
 export type Side = Omit<SideQ, "watching">;
 
 // A thread's row: what lists, links, counts and chips read of it.
-export const ROW = ["id", "agent", "label", "title", "state", "effective", "waking", "finished", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "owner", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "cron", "launch", "rev", "cloud", "open_questions", "asking", "failed", "guest_of", "pickup", "talk", "started_from", "under", "side_at", "unread", "unread_reason", "notable_at", "people", "through"] as const;
+export const ROW = ["id", "agent", "label", "title", "state", "effective", "waking", "finished", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "owner", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "cron", "launch", "rev", "cloud", "open_questions", "asking", "failed", "fallback", "guest_of", "pickup", "talk", "started_from", "under", "side_at", "unread", "unread_reason", "notable_at", "people", "through"] as const;
 type RowFields = Partial<Pick<Thread, Extract<(typeof ROW)[number], keyof Thread>>>;
 export function rowOf(s: RowFields & { id: string }, ws: Workspaces | null): Thread {
   const out: Thread = { workspaces: ws ? ws.of(s) : [], id: s.id };
@@ -265,7 +265,7 @@ export function sideOf(v: SideView): Side {
   const feedThreads = [...v.sessions, ...(v.talks || [])].filter((s) => !shelf(s) && !v.offFeed?.has(s.id) && !hiddenAgents.has(s.agent));
   const failedRoutines =
     (v.routines || []).filter((r) => !r.archived && r.on && !!r.live_v && r.fails >= 2 && !gone(r.id, r.last?.at)).length +
-    (v.agents || []).filter((a) => a.mine !== false).reduce((n, a) => n + (a.routines?.failed || []).filter((r) => !gone(`${a.id}/${r.id}`, r.at)).length, 0);
+    (v.agents || []).filter((a) => a.mine !== false).reduce((n, a) => n + [...(a.routines?.failed || []), ...(a.pipelines || [])].filter((r) => !gone(`${a.id}/${r.id}`, r.at)).length, 0);
   const needsThreads = feedThreads.filter((s) => s.effective === "needs").length;
   const unreadUpdates = feedThreads.filter((s) => s.unread && s.effective !== "needs").length;
   // Someone asking you something, naming you, or putting you in something of theirs (addedFor's `needs`).

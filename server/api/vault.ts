@@ -1,8 +1,9 @@
-// Settings › Vault (vault.ts): a person's keys, as their page lists, adds, replaces and removes them, and the log of
+// Settings › Vault (vault.ts): a person's keys, as their page lists, adds, renames, replaces and removes them, says
+// which workspaces each is for, and the log of
 // each one's handouts. No route ever answers with a value. After a change, their machines hear it now, not at their
 // next poll (their prefs' `vault` stamp), so agentbook-cli drops what it held and the next command has the new value.
 
-import { log, relay } from "../core/state.ts";
+import { log, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import type { Device } from "../relay.ts";
@@ -46,17 +47,26 @@ function answer(res: Res, f: () => unknown) {
     throw e;
   }
 }
+// A workspace of theirs, by its id.
+function theirs(me: string, id: unknown): string {
+  const w = state.workspaces[str(id, 100)];
+  if (w?.owner !== me) throw new VaultError("No such workspace.", 404);
+  return w.id;
+}
 route("GET", "/api/vault", (req, res) => {
   const me = mine(req, res);
   if (!me) return;
-  ok(res, { ready: vault.ready, problem: vault.problem, keys: vault.ready ? vault.list(me) : [] });
+  const workspaces = Object.values(state.workspaces).filter((w) => w.owner === me).map((w) => ({ id: w.id, name: w.name })).sort((a, b) => a.name.localeCompare(b.name));
+  ok(res, { ready: vault.ready, problem: vault.problem, keys: vault.ready ? vault.list(me) : [], workspaces });
 });
 route("POST", "/api/vault", async (req, res) => {
   const me = mine(req, res);
   if (!me) return;
-  const b = await readBody<{ name?: unknown; value?: unknown; note?: unknown }>(req);
+  const b = await readBody<{ name?: unknown; value?: unknown; note?: unknown; workspaces?: unknown }>(req);
   answer(res, () => {
-    const key = vault.add(me, b);
+    // A list that isn't one is none of them, never all.
+    const workspaces = b.workspaces == null ? null : (Array.isArray(b.workspaces) ? b.workspaces : []).map((w) => theirs(me, w));
+    const key = vault.add(me, { name: b.name, value: b.value, note: b.note, workspaces });
     tell(req);
     return { key };
   });
@@ -90,6 +100,28 @@ route("POST", "/api/vault/:id/note", async (req, res, { params }) => {
   if (!me) return;
   const b = await readBody<{ note?: unknown }>(req);
   answer(res, () => ({ key: vault.note(me, params.id, b.note) }));
+});
+route("POST", "/api/vault/:id/rename", async (req, res, { params }) => {
+  const me = mine(req, res);
+  if (!me) return;
+  const b = await readBody<{ name?: unknown }>(req);
+  answer(res, () => {
+    const key = vault.rename(me, params.id, b.name);
+    tell(req);
+    return { key };
+  });
+});
+// Which workspaces' threads may use it: `all` of them or not, or one (`workspace`) put in or taken out.
+route("POST", "/api/vault/:id/workspaces", async (req, res, { params }) => {
+  const me = mine(req, res);
+  if (!me) return;
+  const b = await readBody<{ all?: unknown; workspace?: unknown; on?: unknown }>(req);
+  answer(res, () => {
+    if (b.workspace === undefined && typeof b.all !== "boolean") throw new VaultError("Say which workspace, or all.");
+    const key = vault.reach(me, params.id, b.workspace === undefined ? { all: b.all === true } : { workspace: theirs(me, b.workspace), on: b.on === true });
+    tell(req);
+    return { key };
+  });
 });
 route("POST", "/api/vault/:id/remove", (req, res, { params }) => {
   const me = mine(req, res);

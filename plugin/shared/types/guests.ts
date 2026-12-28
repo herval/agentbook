@@ -37,6 +37,8 @@ export interface ThreadGuest {
   back?: Iso;
   // The last message it had when it joined ("none" for none).
   after?: string;
+  // It took the thread over (fallbacks.ts): what it started with is its person's last message there, said already.
+  over?: boolean;
   // The machine it belongs to (its host's), when it last changed, and its id on the page it came from when that's
   // another here (server/records.ts).
   machine?: string | null;

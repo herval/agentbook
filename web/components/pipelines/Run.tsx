@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
-import { lastVisit, pendingGate, PIPELINE_LIMIT, runStage } from "../../../plugin/shared/pipelines.ts";
+import { firstStage, lastVisit, pendingGate, PIPELINE_LIMIT, runStage, stepWorkers } from "../../../plugin/shared/pipelines.ts";
 import type { Pipeline, PipelineAction, PipelineRun, PipelineSummary } from "../../../plugin/shared/pipelines.ts";
+import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
 import { post } from "../../lib/api.ts";
 import { dayTime, dur, tooLong } from "../../lib/format.ts";
 import { useDraft } from "../../lib/hooks.ts";
@@ -24,50 +25,77 @@ export function State({ run }: { run: PipelineSummary }) {
 }
 
 // Plain HTTP on a local network has getRandomValues but no randomUUID.
-function runId() {
+export function runId() {
   return crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
 }
 
-function useCommand(loc: Location) {
+type Sent = { id?: string; warning?: string; gone?: boolean; revision?: string; branch?: string; path?: string; digest?: string; stale?: string };
+// `send` gives back what the machine answered, or nothing where the command failed.
+export function useCommand(loc: Location) {
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function send(fields: object) {
-    if (lock.current) return;
+  async function send(fields: object): Promise<Sent | null> {
+    if (lock.current) return null;
     lock.current = true;
     setBusy(true);
     setError("");
     try {
-      const r = await post<{ id?: string; warning?: string }>(endpoint(loc.workspace), { ...address(loc), ...fields }, { quiet: true });
+      const r = await post<Sent>(endpoint(loc.workspace), { ...address(loc), ...fields }, { quiet: true });
       if (!r.ok) throw Error(r.data.error || "Couldn't send the pipeline action.");
       if (r.data.warning) setError(r.data.warning);
-      return true;
+      return r.data;
     } catch (e) {
       setError(e.message);
-      return false;
+      return null;
     } finally {
       setBusy(false);
       lock.current = false;
     }
   }
-  return { send, busy, error };
+  return { send, busy, error, setError };
+}
+
+// Each worker with a step, and the agents on the machine that can be that
+// worker. `agents`: which one each is, `agent` the first step's.
+export function useTeam(loc: Location, p: Pipeline) {
+  const [picked, pick] = useState<Record<string, string>>({});
+  const team = stepWorkers(p).map((worker) => {
+    const agents = loc.source.agents.filter((a) => a.harness === worker.harness);
+    return { ...worker, agents, agent: agents.find((a) => a.id === picked[worker.id]) || agents[0] };
+  });
+  const several = team.length > 1;
+  // By the steps a worker has: nobody but the file knows what the worker is called.
+  const called = (id: string) => several ? p.graph.stages.filter((s) => s.worker === id).map((s) => stageTitle(p.graph, s.id)).join(", ") : "Agent";
+  const without = team.find((w) => !w.agent);
+  const first = firstStage(p);
+  const agents = without ? {} : Object.fromEntries(team.map((w) => [w.id, w.agent.id]));
+  return {
+    team, called, first,
+    // Those there's no choice of.
+    names: [...new Set(team.filter((w) => w.agents.length === 1).map((w) => w.agent.name))].join(", "),
+    missing: without && `No active ${runtimeInfo(without.harness).name} agent on ${loc.source.machine}.`,
+    args: { agent: agents[first?.worker], ...(several ? { agents } : {}) },
+    reads: `${[...new Set(team.map((w) => runtimeInfo(w.harness).name))].join(" and ")} can read uncommitted changes and use configured tools.`,
+    picks: team.map((w) => w.agents.length > 1 && <label key={w.id} className="field">{called(w.id)}
+      <select value={w.agent.id} onChange={(e) => pick({ ...picked, [w.id]: e.target.value })}>{w.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+    </label>),
+  };
 }
 
 export function Launch({ loc, pipeline: p }: { loc: Location; pipeline: Pipeline }) {
-  const agents = loc.source.agents.filter((a) => a.harness === p.harness);
-  const [agent, choose] = useState(agents[0]?.id);
+  const { names, first, missing, args, reads, picks } = useTeam(loc, p);
   const [input, setInput] = useState("");
   const [id, setId] = useState("");
   const { send, busy, error } = useCommand(loc);
-  const first = p.graph.stages.find((s) => s.id === p.graph.start[0].stage);
   const close = () => !busy && setId("");
-  if (!agents.length) return <span className="pipe-error">No active Codex agent on {loc.source.machine}.</span>;
+  if (missing) return <span className="pipe-error">{missing}</span>;
   return <>
     <button type="button" className="btn btn--dark" onClick={() => setId(runId())}><Icon name="play" />Run</button>
     <Dialog label="Run workflow" className="pipe-dialog" open={!!id} onClose={close}>
       <form className="pipe-form" onSubmit={async (ev) => {
         ev.preventDefault();
-        if (await send({ action: "run", id, agent, version: 0, input, revision: p.revision, path: p.path })) go(href(loc, { run: id }));
+        if (await send({ action: "run", id, ...args, version: 0, input, revision: p.revision, path: p.path })) go(href(loc, { run: id }));
       }}>
         <div className="pipe-tools">
           <h2>{p.name}</h2>
@@ -77,16 +105,13 @@ export function Launch({ loc, pipeline: p }: { loc: Location; pipeline: Pipeline
           <dt>Workflow</dt><dd><code>{p.path}</code></dd>
           <dt>Commit</dt><dd><code>{p.revision.slice(0, 12)}</code></dd>
           <dt>Checkout</dt><dd>{loc.source.machine} · {loc.source.root}</dd>
-          {agents.length === 1 && <><dt>Agent</dt><dd>{agents[0].name} · Plan mode</dd></>}
-          <dt>Model</dt><dd>{p.model || "Agent default"}</dd>
+          {names ? <><dt>Agents</dt><dd>{names} · Plan mode</dd></> : <><dt>Mode</dt><dd>Plan</dd></>}
         </dl>
-        {agents.length > 1 && <label className="field">Agent · Plan mode
-          <select value={agent} onChange={(e) => choose(e.target.value)}>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
-        </label>}
+        {picks}
         <label className="field">Input
           <textarea rows={5} maxLength={6000} autoFocus placeholder={first?.inputs || "Describe the work or paste the input"} value={input} onChange={(e) => setInput(e.target.value)} />
         </label>
-        <div className="pipe-caution">Run trusted workflows only. Codex can read uncommitted changes and use configured tools.</div>
+        <div className="pipe-caution">Run trusted workflows only. {reads}</div>
         {error && <div role="alert" className="pipe-error">{error}</div>}
         <button type="submit" className="btn btn--dark" disabled={busy}><Icon name="play" />{busy ? "Starting…" : "Start run"}</button>
       </form>
@@ -108,6 +133,8 @@ export function RunPage({ loc, id }: { loc: Location; id: string }) {
   };
   const gate = pendingGate(r);
   const result = lastVisit(r).result;
+  // With several agents, each step on the map says which, and links its thread.
+  const several = stepWorkers(r.definition).length > 1;
   const elapsed = (r.status === "running" || r.status === "waiting" ? Date.now() : Date.parse(r.updated)) - Date.parse(r.started);
   return <>
     <Issue {...remote} />
@@ -117,13 +144,13 @@ export function RunPage({ loc, id }: { loc: Location; id: string }) {
           <div className="pipe-group"><h2>{r.name}</h2><State run={r} /></div>
           <div className="pipe-meta">
             <span>{dayTime(r.started)}</span>
+            {r.automation && <span>Scheduled</span>}
             <code><Icon name="commit" /> {r.revision.slice(0, 8)}</code>
             <span>{dur(Math.max(0, elapsed))}</span>
-            <span>{r.agent}</span>
           </div>
         </div>
         <div className="pipe-group">
-          {r.post && <a href={threadHref(r.post)} className="btn btn--line btn--sm"><Icon name="comment" />Thread</a>}
+          {r.post && !several && <a href={threadHref(r.post)} className="btn btn--line btn--sm"><Icon name="comment" />Thread</a>}
           {r.status === "running" && <button type="button" disabled={busy} className="btn btn--sm" onClick={() => act("stop")}><Icon name="stop" />Stop</button>}
           {r.status === "failed" && r.visits.length < PIPELINE_LIMIT && <button type="button" disabled={busy} className="btn btn--dark btn--sm" onClick={() => act("retry")}><Icon name="repeat" />Retry step</button>}
         </div>
@@ -133,7 +160,7 @@ export function RunPage({ loc, id }: { loc: Location; id: string }) {
       {error && <div className="pipe-issue" role="alert">{error}</div>}
       {gate && <Decision key={version} run={r} busy={busy} act={act} />}
       {r.status === "succeeded" && <details className="pipe-result" open><summary>Result</summary><div className="pipe-text">{result}</div></details>}
-      <WorkflowMap pipeline={r.definition} run={r} />
+      <WorkflowMap loc={loc} pipeline={r.definition} run={r} />
     </section>
   </>;
 }

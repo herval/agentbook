@@ -145,6 +145,7 @@ try {
   const mine = await owner.get("/api/sessions/guest-ibis-1");
   check(mine.messages?.[0]?.text === "@Claude does the migration look safe to run on a big table?", "its own thread shows what you wrote, not what it was told with it");
   check(mine.guest_of?.id === "sess-host" && mine.guest_of.label === "swallow", "and says whose thread it's a guest in");
+  for (const id of ["sess-host", "guest-ibis-1"]) await owner.post(`/api/threads/${id}/read`);
   await guest.post("/messages", { text: "Mostly. Build the index CONCURRENTLY, in a migration of its own." });
   detail = await until(async () => {
     const d = await owner.get("/api/sessions/sess-host");
@@ -164,6 +165,8 @@ try {
   check(withPr.guests[0].prs?.[GUEST_PR]?.number === 41 && !withPr.prs?.[GUEST_PR], "a guest's pull request comes with it on the thread, and isn't the thread's own", JSON.stringify(withPr.guests[0].prs));
   const q = await owner.get("/api/q/thread/sess-host?n=50");
   check(q.messages?.some((k) => q.records[k]?.guest === "guest-ibis-1"), "the thread's page gets the guest's messages too");
+  const guestQ = await owner.get("/api/q/thread/guest-ibis-1?n=50");
+  check(guestQ.records[guestQ.thread].unread === true && q.records[q.thread].unread === false, "what the guest says is unread on the guest's thread, not on the one it's in, which has nothing new of its own", JSON.stringify([guestQ.records[guestQ.thread].unread, q.records[q.thread].unread, q.records[q.thread].unread_reason]));
   const feed = await owner.get("/api/q/feed?filter=all&n=100");
   const card = feed.records?.["thread:sess-host"];
   check(!feed.list?.some((it) => (it.key || it) === "thread:guest-ibis-1") && feed.list?.some((it) => (it.key || it) === "thread:sess-host"), "a guest's own thread has no card of its own on the feed: it's on the card of the thread it was invited into");
@@ -274,6 +277,39 @@ try {
   detail = await owner.get("/api/sessions/sess-host");
   check(back.status === 200 && detail.guests.filter((g) => g.id === "sess-api").length === 1 && !detail.guests.find((g) => g.id === "sess-api").removed, "and brought back, as the guest it was");
   await owner.post("/api/sessions/sess-host/guests", { remove: "sess-api" });
+
+  // ---------- one that couldn't start: there with why, until it starts or is put away ----------
+  const wary = path.join(HOME, "dev", "untrusted-app");
+  fs.mkdirSync(wary, { recursive: true });
+  await req("POST", "/api/hello", { body: { proc: "box-5", label: "crane", agent: "Claude", session_id: "sess-wary", cwd: wary } });
+  await agent("box-5").post("/messages", { text: "The migration is written." });
+  const guestsThere = async () => ((await owner.get("/api/sessions/sess-wary")).guests || []).filter((g) => !g.removed);
+  const startsOf = (what: RegExp) => fs.readFileSync(path.join(FAKE, "calls.jsonl"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)).filter((c) => c.args.some((a) => what.test(a)));
+  const refused = await owner.post("/api/sessions/sess-wary/guests", { agent: "claude", text: "@Claude review the migration" });
+  const failing = await guestsThere();
+  check(refused.status === 500 && /not trusted/.test(refused.error) && refused.lid && failing.length === 1 && failing[0].id === refused.lid && failing[0].effective === "failed" && /Workspace not trusted/.test(failing[0].error), "one Claude Code won't start in a folder it doesn't trust stays in the thread, saying why", JSON.stringify({ refused, failing }));
+  const failedFeed = await owner.get("/api/q/feed?filter=all&n=100");
+  check(!failedFeed.list?.some((it) => (it.key || it) === `launch:${refused.lid}`), "with no card of its own on the feed");
+  // Its note outlives a restart, which an update can bring before you press.
+  await stop();
+  await start();
+  await req("POST", "/api/hello", { body: { proc: "box-5", label: "crane", agent: "Claude", session_id: "sess-wary", cwd: wary } });
+  fs.writeFileSync(path.join(FAKE, "next.txt"), "guest-wary-1");
+  const trusted = await owner.post(`/api/launches/${encodeURIComponent(refused.lid)}/trust`);
+  const again = startsOf(/^@Claude review the migration/).at(-1)?.args.find((a) => /review the migration/.test(a)) || "";
+  check(trusted.status === 200 && /You're a guest there/.test(again) && /The migration is written\./.test(again), "Trust and retry starts it as this thread's guest, told what it was the first time", JSON.stringify(trusted) + again.slice(0, 300));
+  await req("POST", "/api/hello", { body: { proc: "box-6", label: "dipper", agent: "Claude", session_id: "guest-wary-1", cwd: wary } });
+  await agent("box-6").post("/messages", { from: "human", via: "terminal", text: again });
+  const started = await until(async () => (await guestsThere()).find((g) => g.id === "guest-wary-1"));
+  const waryOwn = await owner.get("/api/sessions/guest-wary-1");
+  check(started?.label === "dipper" && waryOwn.guest_of?.id === "sess-wary" && waryOwn.messages?.[0]?.text === "@Claude review the migration", "and it's a guest there, its own thread showing what you wrote", JSON.stringify({ started, m: waryOwn.messages?.[0]?.text }));
+  const lost = path.join(HOME, "dev", "untrusted-lib");
+  fs.mkdirSync(lost, { recursive: true });
+  await req("POST", "/api/hello", { body: { proc: "box-7", label: "avocet", agent: "Claude", session_id: "sess-lost", cwd: lost } });
+  const putOff = await owner.post("/api/sessions/sess-lost/guests", { agent: "claude", text: "@Claude look here" });
+  const lostGuests = async () => ((await owner.get("/api/sessions/sess-lost")).guests || []).filter((g) => !g.removed).length;
+  check((await lostGuests()) === 1 && (await owner.post(`/api/launches/${encodeURIComponent(putOff.lid)}/archive`)).status === 200 && (await lostGuests()) === 0, "Archive takes one that couldn't start out of the thread");
+  check((await owner.post("/api/sessions/sess-lost/guests", { agent: "claude", text: "@Claude look here", model: "not a model" })).status === 400 && (await lostGuests()) === 0, "and one refused before it was a start never joins");
 
   // ---------- after a restart ----------
   await stop();

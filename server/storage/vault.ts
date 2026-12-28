@@ -2,8 +2,9 @@
 // every time one was handed to a command. storage.use(VaultTables).
 //
 // vault: { id, owner, name, note, value (sealed), hint, created, updated (its value set), changed (its value or note,
-//   which your other hubs go by), made (the machine whose page set it last, when that's another hub's: "" for here) },
-//   one name per person.
+//   which your other hubs go by), made (the machine whose page set it last, when that's another hub's: "" for here),
+//   workspaces (whose threads may use it: a JSON list of their ids, "null" for all, "" for all when nobody ever said),
+//   was (its name before it was last renamed, "" for none) }, one name per person.
 // vault_log: one row per handout, kept 90 days: { key (its id), owner, at, data (who, where and what, as JSON) }.
 // vault_gone: a key removed, by its name, and when, kept 30 days: your other hubs remove theirs as they hear it.
 
@@ -21,6 +22,8 @@ export type VaultRow = {
   updated: string;
   changed: string;
   made: string;
+  workspaces: string;
+  was: string;
 };
 export type VaultLogRow = {
   key: string;
@@ -38,6 +41,8 @@ export class VaultTables {
      alter table vault add column made text not null default '';
      update vault set changed = updated;
      create table vault_gone (owner text not null, name text not null, at text not null, primary key (owner, name));`,
+    `alter table vault add column workspaces text not null default '';
+     alter table vault add column was text not null default '';`,
   ];
 
   #db: DatabaseSync;
@@ -63,8 +68,8 @@ export class VaultTables {
   // A key kept as given (its value sealed already): a new one, or one already here written over.
   put(r: VaultRow): void {
     this.#db
-      .prepare("insert into vault (id, owner, name, note, value, hint, created, updated, changed, made) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (id) do update set name = excluded.name, note = excluded.note, value = excluded.value, hint = excluded.hint, updated = excluded.updated, changed = excluded.changed, made = excluded.made")
-      .run(r.id, r.owner, r.name, r.note, r.value, r.hint, r.created, r.updated, r.changed || r.updated, r.made || "");
+      .prepare("insert into vault (id, owner, name, note, value, hint, created, updated, changed, made, workspaces, was) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (id) do update set name = excluded.name, note = excluded.note, value = excluded.value, hint = excluded.hint, updated = excluded.updated, changed = excluded.changed, made = excluded.made, workspaces = excluded.workspaces, was = excluded.was")
+      .run(r.id, r.owner, r.name, r.note, r.value, r.hint, r.created, r.updated, r.changed || r.updated, r.made || "", r.workspaces || "", r.was || "");
     this.#db.prepare("delete from vault_gone where owner = ? and name = ?").run(r.owner, r.name);
   }
   remove(owner: string, id: string): void {

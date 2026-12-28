@@ -26,7 +26,7 @@ import { useWorld, wipHref, wipOfPost } from "../worktrees/wips.ts";
 import { applyCloud, OffButton, teleport } from "./Actions.tsx";
 import { ADMIN } from "../../../plugin/shared/admin.ts";
 import { modeSetIn, modesOf, modeWaits, offersAdmin, ranOn, switchesHere, switchTo } from "./switches.ts";
-import { PR_CHIP, openPrLink, prReady, prsOf, subPrsOf } from "./Results.tsx";
+import { openPrLink } from "./Results.tsx";
 import { loopAct, useLoopBusy } from "../post/Loops.tsx";
 import { SubsCard, useSubs } from "./Subs.tsx";
 import { nestsUnder, parentOf } from "../../lib/subs.ts";
@@ -196,7 +196,7 @@ export function FromRow({ s, brief = false }: { s: Thread; brief?: boolean }) {
     .map((r) => ({ value: r.id, text: r.title || threadName(r), find: `${threadName(r)} ${r.title || ""}`, face: <Avatar agent={r.agent} size="av--xs" />, note: threadName(r), on: r.id === f?.id }));
   if (f && !rows.some((r) => r.on)) rows.unshift({ value: f.id, text: f.title || threadName(f), face: <Avatar agent={f.agent} size="av--xs" />, note: threadName(f), on: true });
   if (!rows.length) return null;
-  const face = f ? <span className="opt-v">{f.label}</span> : <span className="opt-v muted">Pick a thread</span>;
+  const face = f ? <span className="opt-v">{threadName(f)}</span> : <span className="opt-v muted">Pick a thread</span>;
   return (
     <>
       <dt>Started from</dt>
@@ -204,7 +204,7 @@ export function FromRow({ s, brief = false }: { s: Thread; brief?: boolean }) {
         <MenuPick
           id={`from:${s.id}`}
           label="Thread"
-          title={f ? `Started from ${f.label}${f.title ? `: ${f.title}` : ""}` : "The thread this one was started from"}
+          title={f ? `Started from ${threadName(f)}${f.title ? `: ${f.title}` : ""}` : "The thread this one was started from"}
           face={face}
           find
           none={!f}
@@ -216,37 +216,6 @@ export function FromRow({ s, brief = false }: { s: Thread; brief?: boolean }) {
   );
 }
 
-// Its subthreads' pull requests, each saying whose. Its own have a section of the page (PrsSection).
-function PrsRow({ s }: { s: Thread }) {
-  const subs = subPrsOf(s, useSubs(s));
-  const prs = subs.flatMap(({ x, thread, skip }) => prsOf(thread).filter((p) => !skip.has(p.url.toLowerCase())).map((p) => ({ p, via: x.name })));
-  if (!prs.length) return null;
-  return (
-    <>
-      <dt>{prs.length > 1 ? "Pull requests" : "Pull request"}</dt>
-      <dd className="kv-prs">
-        {prs.map(({ p, via }, i) => {
-          const chip = p.gh ? PR_CHIP[p.gh.state] || PR_CHIP.open : null;
-          return (
-            <span key={p.url}>
-              {i ? " " : ""}
-              <a href={p.url} target="_blank" rel="noopener">
-                #{p.number}
-              </a>
-              {chip && (
-                <>
-                  {" "}
-                  <span className={`chip ${chip[1]}`}>{prReady(p.gh) ? "Ready" : chip[0]}</span>
-                </>
-              )}
-              <span className="muted"> from {via}</span>
-            </span>
-          );
-        })}
-      </dd>
-    </>
-  );
-}
 // Where it works, a row each, in the Workbench's About (`ProjectRow`'s split, and a start's): the workspace it's in,
 // as the rail groups it, else the folder it's in; then its branch.
 export function WhereRows({ ws, folder, root, branch }: { ws: { id: string; name: string } | null; folder: string; root?: string | null; branch: ReactNode }) {
@@ -350,8 +319,7 @@ function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
               </a>
             </dd>
             <dt>Posted as</dt>
-            <dd>{s.label}</dd>
-            <PrsRow s={s} />
+            <dd>{threadName(s)}</dd>
           </>
         )}
         <ProjectRow s={s} split={brief} />

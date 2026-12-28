@@ -3,6 +3,7 @@
 // (under its live line), the line under a box saying who what you write goes to, and sending to them. The data of
 // it (who's in it, who @ lists) is guest-rows.ts.
 import { useState } from "react";
+import { threadLabelled, threadName } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
 import { hueVars, isTalkId } from "../../lib/format.ts";
@@ -20,6 +21,8 @@ import { launchMode } from "../bar/compose-state.ts";
 import { fixedAgent, getPresets, presetUsed } from "../bar/presets.tsx";
 import { agentPresetKey } from "../../../plugin/shared/presets.ts";
 import { StopButton, stoppable } from "./Live.tsx";
+import { FailedStart } from "./Subs.tsx";
+import { openInTab } from "./SubTabs.tsx";
 import { boxMentions, guestParent, guestPlace, guestRows, guestsOn, guestWords, msgsOf, parentTitle, presetGuestBody, presetHome, replyMentions, startsOne, talkNamed, talkTarget, talkToNow, targetAgent, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
 import type { Guest } from "./guest-rows.ts";
 import type { UnderPost } from "./types.ts";
@@ -30,15 +33,17 @@ export type { Guest, GuestRow } from "./guest-rows.ts";
 // Who asked a question in a thread's conversation, and its conversation's questions: the core area's (post/Ask.tsx).
 export { askerOf, threadQs } from "../post/Ask.tsx";
 
-// A thread of a person's own: its guests at work, under its live line, what each is doing this moment, with Stop.
-// Null when none is. (An agent's thread has its guests in its Subthreads dock, Subs.tsx.)
+// A thread of a person's own: its guests at work, under its live line, what each is doing this moment, with Stop; and one
+// that couldn't start, why, with what starts it again. Null when none is. (An agent's thread has its guests in its Subthreads dock, Subs.tsx.)
+export const guestLive = (g: Thread) => g.effective === "working" || g.effective === "starting" || g.effective === "failed";
 export function GuestLive({ s }: { s: Thread }) {
   useApp((st) => st.rows);
-  const going = guestsOn(s).filter((g) => g.effective === "working" || g.effective === "starting");
+  const going = guestsOn(s).filter(guestLive);
   if (!going.length) return null;
   return (
     <>
       {going.map((g) => {
+        if (g.effective === "failed") return <FailedStart key={g.id} id={g.id} agent={g.agent} error={(g as { error?: string }).error} title={`Couldn't start ${agentOf(g.agent).name}`} may={s.mine !== false} />;
         const row = threadRow(g.id);
         const st = g.live?.step;
         const text = g.effective === "starting" ? "Starting" : !st ? "Working" : st.kind === "say" ? st.text.split("\n")[0] : st.title;
@@ -49,7 +54,7 @@ export function GuestLive({ s }: { s: Thread }) {
               <i className="pulse" />
               <b>{text}</b>
               <span className="muted live-n">
-                {g.label || agentOf(g.agent).name}
+                {threadName(g)}
                 {s.talk ? "" : " · guest"}
                 {st && g.live.steps ? ` · step ${g.live.steps}` : ""}
               </span>
@@ -79,14 +84,14 @@ function GuestOut({ g, host, name }: { g: Guest; host: string; name: string }) {
       className="with-x"
       type="button"
       disabled={busy}
-      title="Take it out of this thread: what it said stays"
+      title={`Take ${name} out`}
       aria-label={`Take ${name} out of this thread`}
       onClick={async (e) => {
         e.preventDefault();
         setBusy(true);
         const r = await post(`/api/sessions/${encodeURIComponent(host)}/guests`, { remove: g.id });
         if (r.ok) {
-          toast("It left this thread. What it said stays here.");
+          toast(`${name} left this thread. Messages stay.`);
           if (getApp().route.name === "session") reloadThread();
         } else setBusy(false);
       }}
@@ -117,7 +122,7 @@ export function WithRow({ s }: { s: Thread }) {
       <p className="with-row">
         <a className="chip with-of" href={`#/threads/${encodeURIComponent(h.id)}`} style={hueVars(h.agent)}>
           <Avatar agent={h.agent} size="av--xs" />
-          {h.removed ? "Was a guest in" : "A guest in"} {h.label || "a thread"} ↗
+          {h.removed ? "Was a guest in" : "A guest in"} {threadLabelled(h) || "a thread"} ↗
         </a>
         {h.title && <span className="muted">{h.title}</span>}
       </p>
@@ -132,16 +137,15 @@ export function WithRow({ s }: { s: Thread }) {
       <span className="with-chip is-host" style={hueVars(host.agent)}>
         <Avatar agent={host.agent} size="av--xs" />
         <b>{host.name}</b>
-        <small>{host.label}</small>
       </span>
       {gs.map((g) => {
-        const name = named.find((x) => x.id === g.id)?.name || agentOf(g.agent).name;
+        const name = threadName(g);
         return (
           <span className="with-chip" style={hueVars(g.agent)} key={g.id}>
             <a href={`#/threads/${encodeURIComponent(g.id)}`} title="Open its thread">
               <Avatar agent={g.agent} size="av--xs" on={g.effective === "working" ? "active" : false} />
               <b>{name}</b>
-              <small>{g.label ? `${g.label} · ${guestWords(g)}` : guestWords(g)}</small>
+              <small>{guestWords(g)}</small>
             </a>
             {s.mine !== false && <GuestOut g={g} host={s.id} name={name} />}
           </span>
@@ -186,10 +190,7 @@ export function toHintText(threadId: string | null, text: string, { talk = false
     const also = s
       ? named
           .filter((t) => t.startsWith("thread:") && !now.includes(t))
-          .map((t) => {
-            const x = talkTarget(s, t);
-            return x.label || agentOf(x.agent).name;
-          })
+          .map((t) => threadName(talkTarget(s, t)))
       : [];
     const asIs = named.filter((t) => t.startsWith("join:")).map(targetName);
     return [also.length ? `Also to ${also.join(" and ")}` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} ${s ? "this thread" : "it"} as ${asIs.length > 1 ? "they are" : "it is"}` : "", joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} ${s ? "this thread" : "it"}, ${joins.length > 1 ? "each in a thread of its own" : "in a thread of its own"}` : ""].filter(Boolean).join(" · ");
@@ -197,14 +198,14 @@ export function toHintText(threadId: string | null, text: string, { talk = false
   const { to, host } = replyMentions(threadId, text);
   const s = threadForReply(threadId);
   const parent = guestParent(s);
-  const label = (under && s?.label) || null;
+  const label = (under && threadLabelled(s)) || null;
   const target = parent ? parentTitle(parent) : label || "this thread";
   const roster = parent ? together(parent) : guestsOn(s);
   const name = (t: string) => {
     const id = t.slice(t.indexOf(":") + 1);
-    return t.startsWith("agent:") || t.startsWith("preset:") || t.startsWith("join:") ? null : roster.find((g) => g.id === id)?.label || threadForReply(id)?.label || id;
+    return t.startsWith("agent:") || t.startsWith("preset:") || t.startsWith("join:") ? null : threadLabelled(roster.find((g) => g.id === id) || threadForReply(id)) || id;
   };
-  const sent = [...(host ? [s?.label || "this thread"] : []), ...to.map(name).filter(Boolean)];
+  const sent = [...(host ? [threadLabelled(s) || "this thread"] : []), ...to.map(name).filter(Boolean)];
   const bringing = to.filter((t) => targetAgent(t));
   const joins = bringing.map(targetName);
   // Where they work, when it's the same for all of them: a preset in its workspace ("ws:<name>"), the others where the
@@ -219,7 +220,7 @@ export function toHintText(threadId: string | null, text: string, { talk = false
   };
   const hows = [...new Set(bringing.map(placeOf))];
   const where = hows.length !== 1 ? "" : hows[0] === "same" ? `, in ${target}'s folder` : hows[0] === "none" ? ", with no folder" : hows[0].startsWith("ws:") ? `, in ${hows[0].slice(3)}` : "";
-  const asIs = to.filter((t) => t.startsWith("join:")).map((t) => threadRow(t.slice(5))?.label).filter(Boolean);
+  const asIs = to.filter((t) => t.startsWith("join:")).map((t) => threadLabelled(threadRow(t.slice(5)))).filter(Boolean);
   // Agents and threads it names further on: mentioned to whoever gets it, which can bring them in, not brought in.
   const said = [...new Set(boxMentions(threadId, text).map((r) => (r.kind === "join" || r.to.startsWith("preset:") ? r.name : agentOf(r.agent).name)))];
   const mentions = said.length ? `Mentions ${said.join(" and ")} without bringing ${said.length > 1 ? "them" : "it"} in` : "";
@@ -243,7 +244,8 @@ export function ToHint({ threadId, text, talk = false, picked = null, under = fa
 // while it works, unless you send it now), an agent that isn't in the thread joins it with it, and the thread's own
 // agent gets it only when it's named too. A guest thread routes invites and peer mentions into its parent conversation.
 // Files go with the first. `how`: the model, effort and mode picked for an agent or a preset that joins, "" for its
-// agent's default. `under`: the feed post it was written under. -> the last answer, as post() gives it.
+// agent's default. `under`: the feed post it was written under. -> the last answer, as post() gives it: one that failed
+// with a `lid` is kept as a start that can go again, so the box doesn't get its words back.
 export async function sendToGuests(id: string, { to, host }: { to: string[]; host: boolean }, { text, files, queue, now, how, under }: { text: string; files: string[]; queue?: boolean; now?: boolean; how?: { model: string; effort: string; mode: string }; under?: UnderPost }): Promise<Reply> {
   const s = threadForReply(id);
   const parent = guestParent(s);
@@ -273,13 +275,23 @@ export async function sendToGuests(id: string, { to, host }: { to: string[]; hos
     rest = [];
     return r.ok;
   };
+  // An agent that joins. One its machine couldn't start is there anyway (`lid`), in its tab, which says why and starts it
+  // again: null, and the rest go on.
+  const join = async (body: object) => {
+    if (await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, body)) return true;
+    if (!r.data?.lid) return false;
+    openInTab(guestHostId, r.data.lid);
+    return null;
+  };
   // Written under a post, there's no thread on the page it joins: the toast opens the one it's in.
   const joined = (name: string, line: string) => (under ? toast(`Subthread started with ${name}.`, { label: "Open", run: () => go(threadHref(guestHostId)) }) : toast(line, openParent));
   if (host && !(await send(`/api/sessions/${encodeURIComponent(id)}/messages`, { text, ...(queue ? { queue: true } : {}) }))) return r;
   for (const t of to) {
     const [kind, tid] = [t.slice(0, t.indexOf(":")), t.slice(t.indexOf(":") + 1)];
     if (kind === "agent") {
-      if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { agent: tid, text, ...(how ? { model: how.model || undefined, effort: how.effort || undefined } : {}), mode: how?.mode || launchMode(tid, getCompose().modePick)?.pick }))) return r;
+      const on = await join({ agent: tid, text, ...(how ? { model: how.model || undefined, effort: how.effort || undefined } : {}), mode: how?.mode || launchMode(tid, getCompose().modePick)?.pick });
+      if (on === false) return r;
+      if (!on) continue;
       if (fixedAgent(agentOf(tid))) void presetUsed(agentPresetKey(tid));
       joined(agentOf(tid).name, `${agentOf(tid).name} joins ${where}, in a new thread.`);
     } else if (kind === "preset") {
@@ -288,24 +300,26 @@ export async function sendToGuests(id: string, { to, host }: { to: string[]; hos
         toast(`${tid} isn't one of your presets any more.`);
         return { ok: false, data: { error: `${tid} isn't one of your presets any more.` } };
       }
-      if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { ...presetGuestBody(p, how), text }))) return r;
+      const on = await join({ ...presetGuestBody(p, how), text });
+      if (on === false) return r;
+      if (!on) continue;
       void presetUsed(p.bird);
       const home = presetHome(p);
       joined(p.bird, `${p.bird} (${agentOf(p.agent).name}) joins ${where}, in a new thread${home ? ` in ${home.ws.name}` : ""}.`);
     } else if (kind === "join") {
       if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { thread: tid, text }))) return r;
-      if (under) toast(`Sent to ${threadRow(tid)?.label || "the thread"}.`, { label: "Open", run: () => go(threadHref(tid)) });
-      else toast(`${threadRow(tid)?.label || "The thread"} joins ${where}.`, openParent);
+      if (under) toast(`Sent to ${threadLabelled(threadRow(tid)) || "the thread"}.`, { label: "Open", run: () => go(threadHref(tid)) });
+      else toast(`${threadLabelled(threadRow(tid)) || "The thread"} joins ${where}.`, openParent);
     } else {
       const g = (parent ? guestsOn(parent) : guestsOn(s)).find((g) => g.id === tid) || threadForReply(tid);
       const busy = !!(g?.busy ?? (g?.effective === "working")) || !!g?.going?.length;
       if (!(await send(`/api/sessions/${encodeURIComponent(tid)}/messages`, { text, ...(busy && !now ? { queue: true } : {}) }))) return r;
       if (parent && !host && to.length === 1) {
-        const who = tid === parent.id ? `${agentOf(g?.agent).name} (${where})` : `${g?.label || agentOf(g?.agent).name} in ${where}`;
+        const who = tid === parent.id ? where : `${threadLabelled(g) || "the thread"} in ${where}`;
         toast(`Sent to ${who}.`, openParent);
       } else if (!parent && !guestsOn(s).some((x) => x.id === tid)) {
         // One beside the conversation (besideOf): what you wrote shows only there.
-        toast(`Sent to ${g?.label || agentOf(g?.agent).name}.`, { label: "Open", run: () => go(threadHref(tid)) });
+        toast(`Sent to ${threadLabelled(g) || "the thread"}.`, { label: "Open", run: () => go(threadHref(tid)) });
       }
     }
   }

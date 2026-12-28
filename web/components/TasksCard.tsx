@@ -20,7 +20,7 @@ const TASKS_SHOWN = 8;
 // haven't added. On a feed picked to a workspace, the task starts out as that workspace's; picked to a page, it
 // goes on that page, and to a group, in that group, so it stays in view. Esc, or Enter with nothing in it, closes
 // it; a click away from it, empty, does too.
-function TaskAdd({ page, ws, agent, group }: { page: { id: string; title: string } | null; ws: string | null; agent: string | null; group: string | null }) {
+export function TaskAdd({ page, ws, agent, group }: { page: { id: string; title: string } | null; ws: string | null; agent: string | null; group: string | null }) {
   const [text, setText] = useDraft("task-new");
   const [wsD, setWs] = useDraft("task-new-ws");
   const [agentD, setAgent] = useDraft("task-new-agent");

@@ -158,7 +158,7 @@ function Stream({ name, id = "", acts, empty, always = false, compose = {} }: St
     return (
       <>
         {head(true)}
-        {none || <FeedBoard name={name} feed={F} />}
+        <FeedBoard name={name} id={id} feed={F} none={none} />
       </>
     );
   if (view === "pictures")

@@ -1,4 +1,5 @@
-import type { Pipeline, PipelineCard, PipelineEdge, PipelineScope, PipelineStage } from "../../shared/pipelines.ts";
+import { PIPELINE_HARNESSES, nextStart, stepWorkers, type Pipeline, type PipelineAutomation, type PipelineCard, type PipelineEdge, type PipelineScope, type PipelineStage } from "../../shared/pipelines.ts";
+import { MODEL, STEP_MAX } from "../../shared/pipeline-draft.ts";
 import { resource, type Kind } from "./schema.ts";
 
 type Fields = Record<string, any>;
@@ -17,9 +18,21 @@ const extras: [Kind, RegExp][] = [
   ["import", /^imports\/([^/]+)\.ya?ml$/],
 ];
 
-export function cardOf({ graph, team, repositories, resources, ...card }: Pipeline): PipelineCard {
-  return card;
+// What an automation can ask for that a run started here doesn't have.
+const overrides: [string, string][] = [
+  ["model", "Worker overrides"], ["harness", "Worker overrides"], ["runner", "Custom runner"],
+  ["secrets", "Secrets"], ["mcpServers", "MCP servers"], ["requiredRepos", "Repository provisioning"],
+];
+// The longest input a run takes (protocol.ts's post.pipeline).
+const INPUT = 6000;
+
+export function cardOf(p: Pipeline): PipelineCard {
+  const { graph, team, repositories, resources, automations, ...card } = p;
+  const harnesses = [...new Set(stepWorkers(p).map((w) => w.harness))].filter(Boolean);
+  return harnesses.length ? { ...card, harnesses } : card;
 }
+
+const extended = (fields: Fields): boolean => !!fields && typeof fields === "object" && Object.entries(fields).some(([key, value]) => key.startsWith("x-") || extended(value));
 
 // Parse each definition independently. A missing capability is different from a
 // broken reference. Both keep the map inspectable, and both block execution.
@@ -34,18 +47,11 @@ export async function factory(path: string, revision: string, files: FactoryFile
   function needs(s: string) {
     if (!p.needs.includes(s) && p.needs.length < 12) p.needs.push(s);
   }
-  function checkExtensions(fields: Fields) {
-    if (!fields || typeof fields !== "object") return;
-    for (const [key, value] of Object.entries(fields)) {
-      if (key.startsWith("x-")) needs("Factory extensions");
-      checkExtensions(value);
-    }
-  }
   async function load(kind: Kind, file: string) {
     try {
       const parsed = resource(kind, file, await files.read(file));
       if (parsed.data.extends) needs("Shared components");
-      if (kind === "factory" || kind === "worker") checkExtensions(parsed.data);
+      if ((kind === "factory" || kind === "worker") && extended(parsed.data)) needs("Factory extensions");
       return parsed;
     } catch (e) {
       problem(e.message);
@@ -96,8 +102,8 @@ export async function factory(path: string, revision: string, files: FactoryFile
     if (w.requiredRepos?.length) needs("Repository provisioning");
     if (h.auth || (same && base.auth)) needs("Harness credentials");
     if (h.reasoningLevel || (same && base.reasoningLevel)) needs("Reasoning level");
-    if (harness && harness !== "codex") needs(`Harness · ${harness.slice(0, 60)}`);
-    if (model && (/^router:/.test(model) || !/^[\w][\w.:/-]{0,79}$/.test(model))) needs("Model mapping");
+    if (harness && !PIPELINE_HARNESSES.includes(harness)) needs(`Harness · ${harness.slice(0, 60)}`);
+    if (model && (/^router:/.test(model) || !MODEL.test(model))) needs("Model mapping");
     p.team.push({ id, description: w.description, lead: w.workerRole === "foreman", instructions: worker.body, harness, model, runner, secrets, spawnableBy: w.spawnableBy });
   }
   p.workers = p.team.length;
@@ -108,7 +114,6 @@ export async function factory(path: string, revision: string, files: FactoryFile
   p.model = lead?.model;
   if (!f.blueprint) needs("Worker delegation");
   if (f.blueprint?.extends) needs("Shared components");
-  if (p.team.length > 1) needs("Multiple workers");
 
   async function graph(scope: Fields, parents: string[]): Promise<PipelineScope> {
     const worker = scope.worker;
@@ -167,6 +172,27 @@ export async function factory(path: string, revision: string, files: FactoryFile
   }
   if (f.blueprint?.stages) p.graph = await graph(f.blueprint, []);
   p.stages = stages.size;
+
+  // An automation with a schedule. A run starts at the workflow's first step, so
+  // that's the one it names, or the foreman, whom one naming neither is for.
+  function scheduled(id: string, file: string, r: Fields, input: string) {
+    const triggers = (r.triggers || []).filter((t: Fields) => t.schedule);
+    if (!triggers.length) return;
+    const crons = triggers.map((t: Fields) => t.schedule.cron.trim().replace(/\s+/g, " "));
+    const missing = [
+      r.enabled === false && "enabled: true",
+      r.stage && r.stage !== p.graph?.start[0]?.stage && "Start at another step",
+      r.worker && r.worker !== lead?.id && "Worker delegation",
+      ...overrides.map(([key, name]) => r[key] != null && name),
+      triggers.some((t: Fields) => t.filter) && "Trigger filters",
+      extended(r) && "Factory extensions",
+      ...crons.map((cron: string) => !nextStart([cron]) && `Cron · ${cron.slice(0, 60)}`),
+      input.length > INPUT && "Shorter input",
+    ].filter(Boolean) as string[];
+    const automation: PipelineAutomation = { id, file, crons, input, needs: [...new Set(missing)] };
+    if (r.displayName) automation.name = r.displayName;
+    (p.automations ||= []).push(automation);
+  }
   for (const file of files.paths) {
     for (const [kind, pattern] of extras) {
       const slug = pattern.exec(file)?.[1];
@@ -176,6 +202,7 @@ export async function factory(path: string, revision: string, files: FactoryFile
       const r = res.data;
       const name = r.displayName || r.name || r.title || slug;
       p.resources.push({ kind, file, name, enabled: r.enabled });
+      if (kind === "automation") scheduled(slug, file, r, res.body);
       if (kind === "scorer") needs("Scorers");
       if (kind === "import") needs("Shared components");
       if (r.worker) refs.push([file, r.worker, "worker"]);
@@ -192,6 +219,7 @@ export async function factory(path: string, revision: string, files: FactoryFile
     if (!found && id.includes("/")) needs("Shared components");
     else if (!found) problem(`${source} · Unknown ${kind} “${id}”.`);
   }
-  if (p.graph && p.graph.stages.some((s) => JSON.stringify(s).length + (lead?.instructions.length || 0) > 7500)) needs("Long stage instructions");
+  const told = (id: string) => p.team.find((w) => w.id === id)?.instructions.length || 0;
+  if (p.graph?.stages.some((s) => JSON.stringify(s).length + told(s.worker) > STEP_MAX)) needs("Long stage instructions");
   return p;
 }

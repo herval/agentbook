@@ -902,7 +902,9 @@ export function threadSeen(req: Viewer, id: string): ThreadSnapshot | null {
   // The group it's in, when they see that group, as its row in the feed has it (viewForReq): its page's group card.
   const g = state.groups?.[state.group_posts?.[t.p.id]?.group];
   if (g && groupSeen(req, g)) record.group = g.id;
-  const unread = unreadForThread(req, { ...record, last_messages: (messages || []).slice(-6) }, record.questions || []);
+  // By its own messages alone, as its row in a list has it: what a guest says there is news on the guest's thread, whose
+  // tab has a dot of its own.
+  const unread = unreadForThread(req, { ...record, last_messages: (messages || []).filter((m) => !m.guest).slice(-6) }, record.questions || []);
   if (unread) Object.assign(record, unread);
   return { record, messages: messages || [], live: now ?? null, runs: runs || null, work: seesWork(req, t.p) };
 }

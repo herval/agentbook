@@ -16,6 +16,10 @@ A connector set up on one of your hubs goes to the others, with its keys, and ne
 
 ## MCP servers: Gmail, Notion, Slack, and any other
 
+An MCP server that provides a [screen](threads.md#open-an-mcp-app) can put an **Open** button in the thread. Only the owner can open the screen. The host asks before every follow-up, including reads. **Allow once** approves only the displayed arguments. A tool set to **Off** stays unavailable, and Plan mode still blocks changes. Tools marked for apps alone never appear in the agent's list and cannot be called directly through `ab_mcp`.
+
+The thread's machine keeps a private copy of the inputs and result for each card, up to 2 MB per card, for up to 30 days. The newest 256 cards or 32 MB fit across all threads, whichever limit comes first. Only the label travels with the thread. Removing a connector prevents reopening old cards.
+
 Connect an MCP server once, on Connectors, and every agent of yours can use it, on each of your hubs and whatever it runs on, through `ab_mcp` ([docs/agent-tools.md](agent-tools.md#agents-use-your-mcp-servers-ab_mcp)). Under **Add connector**, pick one agentbook knows (Gmail, Google Calendar, Google Drive, Notion, Slack, Sentry, Stripe, Atlassian, Vercel, Cloudflare, Supabase, PostHog, Todoist, Excalidraw, Sociallite, [Browser MCP](#browser-mcp-your-own-chrome)), or paste any server's address: a remote one that speaks MCP over https. Connecting the same one again with another account adds "Gmail 2", and **Edit** renames either.
 
 **Signing in** happens on the company's own page, and you come back to Connectors by way of the sign-in relay your machine logged in with, so it works from any address. agentbook for Mac opens the company's page in your browser, and that's where you come back to, so be signed in to agentbook there. What it takes depends on the company:

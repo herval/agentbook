@@ -1,15 +1,15 @@
 // A verdict that says its agent needs you (ab_verdict's needs_you) is kept off the turn's shape until there's
 // something to answer: a question it left open (ab_ask), a to-do with buttons (ab_todo), or something on the reply
-// itself (toAnswer: replies, steps, cards…). Agents send these in any order, so one that comes first waits here, and
-// goes on as soon as the rest is there. One nothing followed never shows: a yellow Needs you with no way to answer only
-// said that you were needed, not for what (Hermes, 2026-12-24: the approval was on another thread).
+// itself (toAnswer: lines to tick, steps, cards…). Agents send these in any order, so one that comes first waits
+// here, and goes on as soon as the rest is there. One nothing followed never shows: a yellow Needs you with no way to
+// answer only said that you were needed, not for what (Hermes, 2026-12-24: the approval was on another thread).
 import type { Op, OpOf } from "../shared/ops.ts";
 import { toAnswer } from "../shared/shapes.ts";
 import type { State, TurnShape, Verdict } from "../shared/types.ts";
 
 // What its agent hears instead of "It shows on the reply".
 export const HELD_SAYS =
-  "Not on your reply yet: needs_you puts the thread on their Needs you list, and there's nothing there for them to answer. Before you reply, send what they answer with: ab_ask for a decision, an OK, words or a file; ab_suggest for replies to press; ab_move for steps with a Done button. Your verdict then shows, with no need to send it again. If another thread is the one asking them, or you can go on without them, call ab_verdict again with done, found or partly.";
+  "Not on your reply yet: needs_you puts the thread on their Needs you list, and there's nothing there for them to answer. Before you reply, send what they answer with: ab_ask for a decision, an OK, words or a file; ab_move for steps with a Done button. Your verdict then shows, with no need to send it again. For what's next, call ab_verdict again with open: lines of yours (whose: me) for them to tick. If another thread is the one asking them, or you can go on without them, call ab_verdict again with done, found or partly.";
 
 export function createHeldVerdicts({ state, commit }: { state: Pick<State, "sessions" | "questions">; commit(op: OpOf<"session.shape">): unknown }) {
   const held = new Map<string, Verdict>();

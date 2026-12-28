@@ -77,6 +77,8 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   // The topmost thread it's under, for one that a subthread of that one made (server/api/views.ts, topsOf).
   under?: string | null;
   guests?: Thread[];
+  // A guest that took the thread over (fallbacks.ts).
+  over?: boolean;
   talk?: boolean;
   messages?: Message[] | number;
   last_messages?: Message[];
@@ -575,6 +577,8 @@ export type AgentRow = Agent & {
   thread_files?: number;
   // What it does on a schedule, in brief (its machine's routinesOf): how many, the next, and the ones failing.
   routines?: AgentRoutines | null;
+  // The workflows a schedule should have started on it, and couldn't: when, why, and where each is on the page.
+  pipelines?: { id: string; name: string; at: string; error: string; link: string }[];
   // Its own folder, an OpenClaw agent's: when it last did something there.
   workspace?: { at: string | null } | null;
   // Which of its machine's runtimes runs it (shared/runtimes.ts), the machine it runs on (OpenClaw's gateway's), and
@@ -616,7 +620,7 @@ export interface AgentModels {
   effort?: string;
 }
 // The effort levels a model takes, and its default: its own when it lists them (Codex's, none for one that takes
-// none), else the agent's, for a runtime whose level is the session's whatever the model (Antigravity's).
+// none), else the agent's.
 export function effortsOf(m: AgentModels | null | undefined, id: string | null | undefined): { efforts: string[]; effort: string | null } {
   const mod = m?.list?.find((x) => x.id === id);
   const own = Array.isArray(mod?.efforts);

@@ -7,7 +7,7 @@
 // An op names what it changes by id (`post`, `lid`, `tid`…) and says only what changes. A field the store fills in
 // when it's left out (an id, a default) is optional here. `seq` and `at` are the store's own (Logged).
 
-import type { AnswerFile, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, Hook, HookWake, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PollWake, PostPr, Preset, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, SubRef, Task, TaskPage, TaskPost, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, WebPage, Workspace } from "./types.ts";
+import type { AnswerFile, FormField, FormFile, FormValue, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, Hook, HookWake, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PollWake, PostPr, Preset, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, SubRef, Task, TaskPage, TaskPost, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, WebPage, Workspace } from "./types.ts";
 import type { McpAsked } from "./mcp-servers.ts";
 import type { ThemeId } from "./themes.ts";
 import type { AgentSet } from "./agents-on.ts";
@@ -22,6 +22,7 @@ import type { TalkOp } from "./talks.ts";
 import type { MarkOp } from "./marks.ts";
 import type { TaskShipOp } from "./task-ship.ts";
 import type { FeedPostOp } from "./feed-posts.ts";
+import type { Fallback, FallbackPick } from "./fallbacks.ts";
 import type { Spent } from "./tokens.ts";
 
 /* ---------- threads (the code's sessions, or posts) ---------- */
@@ -53,7 +54,7 @@ export type SessionOp =
   // One of its pull requests linked (`how`), unlinked or linked again (`off`), or as GitHub says it stands (`gh`).
   | ({ t: "session.pr"; post: string; url: string } & Partial<Omit<PostPr, "url">>)
   | { t: "session.attach"; post: string; key: string; type?: AttachmentType; title?: string; data?: AttachmentData; remove?: boolean }
-  // How its turn went (ab_verdict, ab_checks, ab_suggest…), for the reply that ends it.
+  // How its turn went (ab_verdict, ab_checks…), for the reply that ends it.
   | { t: "session.shape"; post: string; shape: TurnShape; pins?: Record<string, string> }
   // A code block of message `mid` run: its latest run, as it starts and as it ends.
   | { t: "session.run"; post: string; mid: string; block: number; state: RunState; by?: string | null; started?: Iso; ended?: Iso | null; exit?: number | null; signal?: string | null; out?: string; cut?: boolean; error?: string | null }
@@ -74,6 +75,8 @@ export type SessionOp =
   // `pick`: what's picked for its next turn (null undoes it); `mode`/`effort`: what it's in now.
   | { t: "session.mode"; post: string; pick?: Mode | null; mode?: Mode; admin?: boolean; admin_in?: boolean }
   | { t: "session.effort"; post: string; pick?: string | null; effort?: string }
+  // Who took it over when its agent couldn't go on (fallbacks.ts); null once it's switched back.
+  | { t: "session.fallback"; post: string; fallback: Fallback | null }
   // A copy Claude Code started on a resume (`copy`: its session id, or the start of it) is this thread; with `follow`,
   // the thread goes on in it.
   | { t: "session.fold"; post: string; copy: string; follow?: boolean; session_id?: string }
@@ -101,6 +104,8 @@ export type AgentOp =
   | { t: "agent.hidden"; agent: string; hidden: boolean }
   // Whether the runs of a job of its own scheduler post to the feed (routine-feed.ts).
   | { t: "agent.job_feed"; agent: string; job: string; on: boolean }
+  // Who takes its threads over when it can't go on (fallbacks.ts), and whether its machine switches by itself.
+  | { t: "agent.fallbacks"; agent: string; list: FallbackPick[]; auto: boolean }
   // Its runtime no longer has it, or has it again (Agent's `gone`).
   | { t: "agent.gone"; agent: string; gone: boolean }
   // An agent gone for good, with its threads, their processes and starts, and who follows it: one of a runtime
@@ -119,17 +124,19 @@ export type LaunchOp =
   | { t: "launch.step"; lid: string; step: string | null; done?: number; total?: number }
   // Claude Code started it as `session` (its id, or the start of it).
   | { t: "launch.started"; lid: string; session: string }
-  | { t: "launch.fail"; lid: string; error: string }
+  // `note`: what it was told with its prompt, for the start that Trust or Accept makes again. Its machine's alone: the
+  // protocol doesn't send it.
+  | { t: "launch.fail"; lid: string; error: string; note?: string | null }
   | { t: "launch.retry"; lid: string }
   | { t: "launch.archive"; lid: string };
 
 /* ---------- questions, files and messages ---------- */
 
 export type QuestionOp =
-  | { t: "question.ask"; post: string; qid?: string; kind?: string; title: string; detail?: string; preview?: string; options?: QuestionOption[]; default?: string | null; until?: Iso | null; key?: string | null; request_id?: string | null; tool_name?: string | null; hook?: boolean; blocks?: boolean; other?: boolean; always?: string | null; routine?: QuestionRoutine | null; mcp?: McpAsked | null; sub?: SubRef | null; web?: WebPage | null; pins?: Record<string, string> }
+  | { t: "question.ask"; post: string; qid?: string; kind?: string; title: string; detail?: string; preview?: string; options?: QuestionOption[]; default?: string | null; until?: Iso | null; key?: string | null; request_id?: string | null; tool_name?: string | null; hook?: boolean; blocks?: boolean; other?: boolean; always?: string | null; routine?: QuestionRoutine | null; mcp?: McpAsked | null; sub?: SubRef | null; web?: WebPage | null; fields?: FormField[]; pins?: Record<string, string> }
   // `by`: "human" (with `user`, who), "agent" (one of theirs answered for them: `user` is its thread's name), or what
   // answered it instead ("terminal", "gone", "skipped", "expired"…).
-  | { t: "question.answer"; qid: string; value: string | null; by?: string; user?: string | null; file_id?: string | null; file?: AnswerFile | null; mode?: Mode };
+  | { t: "question.answer"; qid: string; value: string | null; by?: string; user?: string | null; file_id?: string | null; file?: AnswerFile | null; mode?: Mode; answers?: FormValue[]; files?: FormFile[] };
 
 export type FileOp =
   // A file on a thread, or a draft before it's sent (store.ts's apply says what each field is for).

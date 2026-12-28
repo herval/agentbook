@@ -1,83 +1,15 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { pendingGate } from "../../../plugin/shared/pipelines.ts";
+import { useMemo, useState, type ReactNode } from "react";
+import { pendingGate, stepWorkers } from "../../../plugin/shared/pipelines.ts";
 import type { Pipeline, PipelineRun, PipelineScope, PipelineVisit, PipelineWorker } from "../../../plugin/shared/pipelines.ts";
 import { clock, dur } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
+import { threadHref } from "../../lib/route.ts";
+import { RunFace } from "../bar/SettingsChip.tsx";
 import { Icon } from "../Icon.tsx";
-import { labels } from "./data.ts";
-import { attemptStatus, diagram, stageTitle, title, wire, type Box, type Diagram, type Point } from "./diagram.ts";
-
-function Drawing({ map, active, onPick }: { map: Diagram; active: string; onPick: (key: string) => void }) {
-  const board = useRef<HTMLDivElement>(null);
-  const [paths, setPaths] = useState<string[]>([]);
-  const mark = useId();
-  useLayoutEffect(() => {
-    const div = board.current;
-    const buttons = Array.from(div.querySelectorAll<HTMLElement>("[data-point]"));
-    function draw() {
-      const boxes = new Map<string, Box>();
-      for (const el of buttons) boxes.set(el.dataset.point, { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
-      let lane = 0;
-      const width = div.clientWidth;
-      const sequence = map.points.map((p) => p.key);
-      const next = map.edges.map((e) => {
-        const a = boxes.get(e.from), b = boxes.get(e.to);
-        if (!a || !b) return "";
-        const adjacent = sequence.indexOf(e.to) === sequence.indexOf(e.from) + 1;
-        return wire(a, b, adjacent, adjacent ? 0 : lane++, width);
-      });
-      setPaths(next);
-    }
-    const observer = new ResizeObserver(draw);
-    observer.observe(div);
-    for (const el of buttons) observer.observe(el);
-    draw();
-    return () => observer.disconnect();
-  }, [map]);
-  useLayoutEffect(() => {
-    const el = board.current?.querySelector<HTMLElement>("[aria-pressed=true]");
-    const container = board.current?.parentElement;
-    if (!el || !container) return;
-    const pos = el.offsetTop - container.scrollTop;
-    if (pos < 8 || pos + el.offsetHeight > container.clientHeight - 10) container.scrollTop = el.offsetTop - container.clientHeight / 2 + el.offsetHeight / 2;
-  }, [active]);
-  return (
-    <div className="pipe-canvas">
-      <div className="pipe-drawing" role="group" aria-label="Workflow map" ref={board}>
-        <svg aria-hidden="true" className="pipe-wires">
-          <defs>
-            {["muted", "active", "used"].map((c) => (
-              <marker key={c} id={mark + c} orient="auto" markerWidth="8" markerHeight="8" refX="5" refY="3" markerUnits="userSpaceOnUse">
-                <path className={c} fill="currentColor" d="M0 0L6 3 0 6z" />
-              </marker>
-            ))}
-          </defs>
-          {map.edges.map((e, i) => {
-            const color = e.taken ? "used" : e.from === active ? "active" : "muted";
-            return paths[i] && <path key={i} className={color} fill="none" stroke="currentColor" strokeWidth={e.taken ? 2.5 : 1.6} strokeDasharray={e.condition && !e.taken ? "5 4" : undefined} d={paths[i]} markerEnd={`url(#${mark + color})`} />;
-          })}
-        </svg>
-        {map.points.map((point) => {
-          const { key, stage, title, gate, status } = point;
-          if (point.terminal) return <span data-point={key} key={key} className={`pipe-end ${status || ""}`}>{title}</span>;
-          const routes = stage?.to.length || 0;
-          return <button type="button" key={key} data-point={key} aria-pressed={active === key}
-            className={`pipe-node ${gate ? "gate" : ""} is-${status || "pending"}`} onClick={() => onPick(key)}>
-            <span className="pipe-step">
-              {status === "succeeded" ? <Icon name="check" /> : status === "failed" || status === "rejected" ? <Icon name="alert" /> :
-                gate ? <Icon name="hand" /> : !stage ? <Icon name="agents" /> : stage.scope ? <Icon name="grid" /> : String(point.order).padStart(2, "0")}
-            </span>
-            <span className="pipe-row-text">
-              <strong>{title}</strong>
-              <span className="pipe-line">{status ? labels[status] : point.role}{(point.visits || 0) > 1 && ` · ${point.visits} visits`}</span>
-            </span>
-            {routes > 1 && !gate && <span className="chip"><Icon name="branch" />{routes}</span>}
-          </button>;
-        })}
-      </div>
-    </div>
-  );
-}
+import { labels, type Location } from "./data.ts";
+import { attemptStatus, diagram, stageTitle, title, type Point } from "./diagram.ts";
+import { Drawing, stateOf } from "./Drawing.tsx";
+import { WhoLine, whoDid, whoOf, type Who } from "./who.tsx";
 
 function Worker({ worker: w }: { worker: PipelineWorker }) {
   return <details className="pipe-detail">
@@ -106,8 +38,9 @@ function Visit({ visit: v, summarized }: { visit: PipelineVisit; summarized: boo
   </div>;
 }
 
-function Inspector({ pipeline: p, scope, selected, visit, summarized, pick, open }: {
-  pipeline: Pipeline; scope?: PipelineScope; selected: Point; visit?: PipelineVisit; summarized: boolean;
+// `thread`: whether the step says which one had it, where a run has several.
+function Inspector({ pipeline: p, scope, selected, visit, summarized, who, thread, pick, open }: {
+  pipeline: Pipeline; scope?: PipelineScope; selected: Point; visit?: PipelineVisit; summarized: boolean; who: Who | null; thread: boolean;
   pick: (key: string) => void; open: () => void;
 }) {
   if (!selected) return <div className="pipe-info">No reachable step.</div>;
@@ -121,13 +54,15 @@ function Inspector({ pipeline: p, scope, selected, visit, summarized, pick, open
     {deciding && <div className="pipe-routes"><h4>From</h4>
       <button type="button" onClick={() => pick(stage.id)}><strong><Icon name="back" />{stageTitle(scope, stage.id)}</strong></button>
     </div>}
+    {who && <div className="chips launch-opts"><span className="opt opt--static"><RunFace {...who} /></span></div>}
     {!deciding && visit && <Visit visit={visit} summarized={summarized} />}
+    {thread && visit?.post && <a href={threadHref(visit.post)} className="btn btn--line btn--sm pe-thread"><Icon name="comment" />Thread</a>}
     {starts?.length > 0 && <div><h4>Start when</h4>{starts.map((e, i) => <p key={i}>{e.when}</p>)}</div>}
     {stage?.description && !gate && <p>{stage.description}</p>}
-    {stage?.inputs && !gate && <div><h4>Inputs</h4><p>{stage.inputs}</p></div>}
     {gate?.when && <div><h4>When</h4><p>{gate.when}</p></div>}
     {!deciding && prompt && <div><h4>{gate ? "Question" : stage ? "Instructions" : "Role"}</h4><div className="pipe-text">{prompt}</div></div>}
     {stage?.file && !gate && <code>{stage.file}</code>}
+    {stage?.inputs && !gate && <div><h4>Inputs</h4><p>{stage.inputs}</p></div>}
     {!deciding && (gate?.outputs || stage?.outputs) && <div><h4>{gate ? "Decision" : "Output"}</h4><p>{gate?.outputs || stage.outputs}</p></div>}
     {stage?.scope && <button className="btn" type="button" onClick={open}>Open workflow <Icon name="next" /></button>}
     {stage?.extends && <code>{stage.extends}</code>}
@@ -148,11 +83,15 @@ function Inspector({ pipeline: p, scope, selected, visit, summarized, pick, open
   </div>;
 }
 
-export function WorkflowMap({ pipeline: p, run }: { pipeline: Pipeline; run?: PipelineRun }) {
+// `start`: what starts the workflow by itself, in a line on the map, and in full beside the map. `first`: that's what
+// needs looking at, so the map opens on it. `onPick`: hears what's picked on the workflow's own map.
+export function WorkflowMap({ loc, pipeline: p, run, start, onPick }: {
+  loc: Location; pipeline: Pipeline; run?: PipelineRun; start?: { text: string; panel: ReactNode; first: boolean }; onPick?: (key: string) => void;
+}) {
   const [scopes, setScopes] = useState<{ graph: PipelineScope; name: string }[]>([]);
-  const [picked, setPicked] = useState<{ key: string; index?: number }>();
+  const [picked, setPicked] = useState<{ key: string; index?: number }>(start?.first ? { key: "start" } : undefined);
   const [timeline, setTimeline] = useState(false);
-  const [sheet, setSheet] = useState(false);
+  const [sheet, setSheet] = useState(!!start?.first);
   const scope = scopes.at(-1)?.graph || p.graph;
   const map = useMemo(() => diagram(p, scope, run), [p, scope, run]);
   const gate = run && pendingGate(run);
@@ -162,9 +101,18 @@ export function WorkflowMap({ pipeline: p, run }: { pipeline: Pipeline; run?: Pi
   const visit = run?.visits[index];
   const summarized = visit && index === run.visits.length - 1 && ["succeeded", "waiting", "failed"].includes(run.status);
   const inspected = visit && picked?.index != null ? { ...selected, status: attemptStatus(visit, run) } : selected;
+  const several = stepWorkers(p).length > 1;
+  // Who has a step: a run's own agent, or the one a run would get.
+  const whoAt = ({ stage, gate, worker }: Point) => gate || !stage || !worker?.harness ? null : run ? whoDid(loc, run.agents?.[worker.id] || run.agent, worker.model) : whoOf(loc, worker.harness, worker.model);
+  const line = (point: Point) => {
+    const who = whoAt(point);
+    const says = stateOf({ ...point, role: undefined });
+    return who ? <WhoLine who={who} says={says || who.model} /> : stateOf(point);
+  };
   const pick = (key: string, index?: number) => {
     setPicked({ key, index });
     setSheet(true);
+    if (!scopes.length) onPick?.(key);
   };
   const changeScope = (next: typeof scopes) => {
     setScopes(next);
@@ -185,13 +133,14 @@ export function WorkflowMap({ pipeline: p, run }: { pipeline: Pipeline; run?: Pi
       {timeline && run ? <div className="pipe-log">
         {run.visits.map((v, i) => <button key={i} type="button" aria-pressed={index === i} onClick={() => pick(v.stage, i)}>
           <span>{i + 1}</span><strong>{stageTitle(p.graph, v.stage)}</strong>
-          <span>{labels[attemptStatus(v, run)]}</span>
+          <span>{[labels[attemptStatus(v, run)], whoDid(loc, v.agent || run.agent).name].join(" · ")}</span>
         </button>)}
-      </div> : <Drawing map={map} active={active} onPick={pick} />}
+      </div> : <Drawing map={map} start={scopes.length ? "" : start?.text} active={active} line={line} onPick={pick}
+        chip={({ stage, gate }) => !gate && stage?.to.length > 1 && <span className="chip"><Icon name="branch" />{stage.to.length}</span>} />}
     </div>
     <aside className={`pipe-inspect${sheet ? " show" : ""}`} aria-label="Step details">
       <button className="btn btn--sm pipe-back" onClick={() => setSheet(false)}><Icon name="back" />{timeline ? "Timeline" : "Map"}</button>
-      <Inspector key={active} pipeline={p} scope={scope} selected={inspected} visit={visit} summarized={summarized} pick={pick} open={open} />
+      {active === "start" ? start?.panel : <Inspector key={active} pipeline={p} scope={scope} selected={inspected} visit={visit} summarized={summarized} who={selected ? whoAt(selected) : null} thread={several} pick={pick} open={open} />}
     </aside>
   </div>;
 }

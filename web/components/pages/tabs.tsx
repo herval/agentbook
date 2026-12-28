@@ -171,7 +171,7 @@ export function VersionsTab({ p }: { p: PageRec }) {
         </span>
         <span className="ver-m">
           <span>{byName(p, v.by)}</span>
-          {post ? <span className="chip">{threadName(post)}</span> : v.hand ? <span>by hand</span> : null}
+          {!post && v.hand ? <span>by hand</span> : null}
           <span>{agoText(v.at)}</span>
           {v.v === p.version ? <span className="ver-tag ver-tag--latest">Latest</span> : null}
           {v.restored ? <span className="ver-tag ver-tag--restore">Restored v{v.restored}</span> : null}
@@ -348,8 +348,7 @@ function VersionDetail({ p, cur, history, undone }: { p: PageRec; cur: PageVersi
         {post ? (
           <>
             <span>in</span>
-            <a href={threadHref(post.id)}>{post.title}</a>
-            <span className="chip">{threadName(post)}</span>
+            <a href={threadHref(post.id)}>{post.title || threadName(post)}</a>
           </>
         ) : cur.hand ? (
           <span>by hand</span>

@@ -15,6 +15,7 @@
 
 import "../plugin/shared/fetch-stall.ts";
 import "./harness-tmp.ts"; // first, before the test's own code makes its folders in the temp folder
+import { claudeEnv } from "./harness-claude.ts"; // and before it reads its environment: its Claude Code settings are its own
 import "./harness-tos.ts"; // and before its first fetch: Node 24.20's can end the process
 import { type ChildProcess, type StdioOptions, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -106,6 +107,7 @@ export function spawnAgentbook({ env = process.env, stdio = "ignore" }: { env?: 
   // Hermes, DeepSeek Harness, Antigravity and Grok stay off unless the test brings its own (one on this machine's PATH
   // would be an agent in every test, and a person's latest Hermes sessions would be threads in them).
   // Claude Desktop's session records (cli/desktop.ts) are the test's own, or none: never this Mac's.
+  // So are Claude Code's settings (harness-claude.ts).
   // No test's machine goes on iroh through the internet: one that links machines over iroh says local (test/mesh.ts).
   // Nor has a contacts connection (server/contacts-connection.ts) unless it says so (test/people.ts).
   // Nor fetches its checkouts' main branch (cli/main-branch.ts) unless it says how often (test/main-branch.ts).
@@ -116,7 +118,7 @@ export function spawnAgentbook({ env = process.env, stdio = "ignore" }: { env?: 
   const dsh = env.AGENTBOOK_DSH ?? (env.AGENTBOOK_DSH_BIN ? null : "0");
   const agy = env.AGENTBOOK_AGY ?? (env.AGENTBOOK_AGY_BIN ? null : "0");
   const grok = env.AGENTBOOK_GROK ?? (env.AGENTBOOK_GROK_BIN ? null : "0");
-  const child = spawn(process.execPath, ["--import", path.join(HERE, "harness-strip.ts"), path.join(HERE, "harness-front.ts"), JSON.stringify({ root, people: TEST_PEOPLE })], { env: { ...env, AGENTBOOK_HARNESS_SERVER_PORT: String(own.server), AGENTBOOK_HARNESS_CLI_PORT: String(own.cli), AGENTBOOK_SECRET_KEY: env.AGENTBOOK_SECRET_KEY ?? SECRET_KEY, AGENTBOOK_DESKTOP_DIRS: env.AGENTBOOK_DESKTOP_DIRS ?? "", AGENTBOOK_IROH: env.AGENTBOOK_IROH ?? "0", AGENTBOOK_CONTACTS: env.AGENTBOOK_CONTACTS ?? "0", AGENTBOOK_MAIN_MS: env.AGENTBOOK_MAIN_MS ?? "0", AGENTBOOK_APP_PICTURES_MS: env.AGENTBOOK_APP_PICTURES_MS ?? "0", AGENTBOOK_WSL_EXE: env.AGENTBOOK_WSL_EXE ?? "0", AGENTBOOK_TAILSCALE: env.AGENTBOOK_TAILSCALE ?? path.join(HERE, "no-tailscale"), ...(hermes ? { AGENTBOOK_HERMES: hermes } : {}), ...(dsh ? { AGENTBOOK_DSH: dsh } : {}), ...(agy ? { AGENTBOOK_AGY: agy } : {}), ...(grok ? { AGENTBOOK_GROK: grok } : {}) }, stdio: [...io, "ipc"] });
+  const child = spawn(process.execPath, ["--import", path.join(HERE, "harness-strip.ts"), path.join(HERE, "harness-front.ts"), JSON.stringify({ root, people: TEST_PEOPLE })], { env: { ...env, ...claudeEnv(env), AGENTBOOK_HARNESS_SERVER_PORT: String(own.server), AGENTBOOK_HARNESS_CLI_PORT: String(own.cli), AGENTBOOK_SECRET_KEY: env.AGENTBOOK_SECRET_KEY ?? SECRET_KEY, AGENTBOOK_DESKTOP_DIRS: env.AGENTBOOK_DESKTOP_DIRS ?? "", AGENTBOOK_IROH: env.AGENTBOOK_IROH ?? "0", AGENTBOOK_CONTACTS: env.AGENTBOOK_CONTACTS ?? "0", AGENTBOOK_MAIN_MS: env.AGENTBOOK_MAIN_MS ?? "0", AGENTBOOK_APP_PICTURES_MS: env.AGENTBOOK_APP_PICTURES_MS ?? "0", AGENTBOOK_WSL_EXE: env.AGENTBOOK_WSL_EXE ?? "0", AGENTBOOK_TAILSCALE: env.AGENTBOOK_TAILSCALE ?? path.join(HERE, "no-tailscale"), ...(hermes ? { AGENTBOOK_HERMES: hermes } : {}), ...(dsh ? { AGENTBOOK_DSH: dsh } : {}), ...(agy ? { AGENTBOOK_AGY: agy } : {}), ...(grok ? { AGENTBOOK_GROK: grok } : {}) }, stdio: [...io, "ipc"] });
   const kill = child.kill.bind(child);
   // Once harness-front.ts has stopped by itself (a half stopped), its channel is closed: send() would throw the test
   // down asynchronously, as an unhandled "error", instead of letting it say what failed.

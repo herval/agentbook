@@ -11,14 +11,14 @@ import { assertionRefusal } from "../../plugin/shared/signed.ts";
 import type { PasskeySignature } from "../../plugin/shared/types.ts";
 import { PUBLIC_ORIGIN } from "../config.ts";
 import { live, phonePush } from "../core/services.ts";
-import { accounts, blobs, relay, storage } from "../core/state.ts";
+import { accounts, blobs, relay } from "../core/state.ts";
 import { agentRef, ownerOf } from "../core/refs.ts";
 import { askRoute, fail, ok, readBody, route, safeName, send } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import type { SignedBody } from "../core/types.ts";
-import { BrowserTables } from "../storage/browsers.ts";
 import type { BrowserRow } from "../storage/browsers.ts";
-import { panelCall, privateThreadOf, revokeBrowser } from "./browser.ts";
+import { browsers } from "./browser-yes.ts";
+import { browserWork, panelCall, privateThreadOf, revokeBrowser } from "./browser.ts";
 import { chromeStart, knownRoot, namesShared } from "./browser-app.ts";
 import { confirmed } from "./images.ts";
 import { nextPageNeeds, pageNeedsOf } from "./page-needs.ts";
@@ -26,7 +26,6 @@ import { phoneOf, phones } from "./phones.ts";
 import { prefsOf } from "./prefs.ts";
 import { viewForReq } from "./views.ts";
 
-const browsers = storage.use(BrowserTables);
 interface Pending {
   id: string;
   hash: string;
@@ -209,7 +208,8 @@ export async function chromeRequest(req: Req, res: Res, pageOrigin: PageOrigin) 
   const user = accountOf(row);
   if (!user) return fail(res, 401, removed);
   req.user = user;
-  browsers.seen(row);
+  // Said by Chrome on its own, all day long: no sign of a person there.
+  if (b.op !== "work") browsers.seen(row);
   if (DONE.has(b.op)) phonePush.here(user.id);
   if (b.op === "disconnect") {
     drop(user.id, row.id);
@@ -253,6 +253,10 @@ export async function chromeRequest(req: Req, res: Res, pageOrigin: PageOrigin) 
   if (b.op === "needs") {
     const needs = await nextPageNeeds(req, typeof b.known === "string" ? b.known : undefined, (end) => void res.once("close", end));
     return browsers.get(hash, origin, extension) ? ok(res, needs) : fail(res, 401, removed);
+  }
+  if (b.op === "work") {
+    const posts = await browserWork(user.id, row.id, b.idle, (end) => void res.once("close", end));
+    return browsers.get(hash, origin, extension) ? ok(res, { posts: posts.filter(canRead) }) : fail(res, 401, removed);
   }
   if (b.op === "say" && b.need !== undefined) {
     if (typeof b.text !== "string" || !privateThreadOf(user.id, b.post)) return bad();
@@ -298,6 +302,6 @@ export async function chromeRequest(req: Req, res: Res, pageOrigin: PageOrigin) 
   if (b.op === "say" && typeof b.text === "string") return call("POST", "/api/sessions/" + id + "/messages", { text: b.text, files: b.files, browser: true, signed: b.signed });
   if (b.op === "set" && threadSettings.includes(b.what) && typeof b.value === "string") return call("POST", "/api/sessions/" + id + "/" + b.what, { [b.what]: b.value, signed: b.signed });
   if (b.op === "stop") return call("POST", "/api/sessions/" + id + "/stop", { signed: b.signed });
-  if (b.op === "channel") return panelCall(req, res, b.post, { protocol: b.protocol, client: b.client, op: b.action, id: b.id, value: b.value }, row.id);
+  if (b.op === "channel") return panelCall(req, res, b.post, { protocol: b.protocol, client: b.client, op: b.action, id: b.id, value: b.value, back: b.back }, row.id);
   return bad();
 }

@@ -59,7 +59,11 @@ export interface Failing {
   error: string | null;
   times: number;
   agent: string | null;
+  // A pipeline a schedule should have started.
+  pipeline?: boolean;
 }
+
+export const failingWords = (f: Failing) => (f.times > 1 ? `Failed ${f.times}×` : f.pipeline ? "Pipeline didn't start" : "Routine failed");
 
 export const freshKey = (x: BellLine) => `${addedKey(x)}@${x.at}`;
 // A kind this page doesn't know (the server is newer than the page, until it reloads) isn't drawn as another kind's
@@ -107,13 +111,15 @@ export const routineFailing = (r: RoutineRow) => !!r.live_v && r.fails >= 2;
 const askingThreads = (rows: Record<string, Thread>) => (Object.values(rows) as AskingThread[]).filter((s) => s.asking && s.effective === "needs" && s.mine !== false);
 // Your routines that are failing, until a run goes well, you pause one, or you dismiss that failure, which a later one
 // brings back: agentbook's, as Routines counts them (two failures in a row), and your agents' whose last run failed
-// (an OpenClaw cron job, a routine on claude.ai), which their machines say (failedRoutines).
+// (an OpenClaw cron job, a routine on claude.ai), which their machines say (failedRoutines), with the pipelines a
+// schedule couldn't start.
 function failingRoutines(data: PageData | null, dismissed: Record<string, string>): Failing[] {
   const mine = myRoutines(data)
     .filter((r) => r.on && routineFailing(r))
     .map((r) => ({ key: r.id, name: r.name, href: routineHref(r.id), at: r.last?.at || null, error: r.last?.error || null, times: r.fails, agent: r.runs_as || null }));
   const theirs = (data?.agents || []).filter((a) => a.mine !== false).flatMap((a) => (a.routines?.failed || []).map((r) => ({ ...r, key: `${a.id}/${r.id}`, href: `${agentHref(a.id, "routines")}/${encodeURIComponent(r.id)}`, agent: a.id })));
-  return [...mine, ...theirs].filter((r) => !(r.key in dismissed) || dismissed[r.key] < (r.at || ""));
+  const pipelines = (data?.agents || []).filter((a) => a.mine !== false).flatMap((a) => (a.pipelines || []).map(({ link, ...p }) => ({ ...p, key: `${a.id}/${p.id}`, href: link, times: 1, agent: a.id, pipeline: true })));
+  return [...mine, ...theirs, ...pipelines].filter((r) => !(r.key in dismissed) || dismissed[r.key] < (r.at || ""));
 }
 
 // What the bell lists of each kind: what's there, less what you dismissed (and, of what's new, what you cleared).

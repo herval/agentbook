@@ -1,5 +1,8 @@
 import { sha256 } from "../../plugin/shared/hash.ts";
 import { canonical } from "../../plugin/shared/signed.ts";
+import { turnsOn } from "../../plugin/shared/pipeline-draft.ts";
+import type { PipelineAsk } from "../../plugin/shared/pipeline-draft.ts";
+import { PIPELINE_HARNESSES } from "../../plugin/shared/pipelines.ts";
 import type { PipelineCheckout, PipelineRun, PipelineSummary } from "../../plugin/shared/pipelines.ts";
 import type { Workspace } from "../../plugin/shared/types.ts";
 import { readOf, steer } from "../core/commands.ts";
@@ -19,8 +22,8 @@ function checkouts(req: Viewer, w: Workspace) {
   function add(D: Device, root: string) {
     if (!D || !root || choices.some((c) => c.D === D && c.source.root === root)) return;
     const agents = Object.values(D.store.state.agents)
-      .filter((a) => !a.gone && !a.hidden && a.kind === "codex")
-      .map((a) => ({ id: a.id, name: a.name, harness: a.kind }));
+      .filter((a) => !a.gone && !a.hidden && PIPELINE_HARNESSES.includes(a.kind))
+      .map((a) => ({ id: a.id, name: a.name, harness: a.kind, page: relay.idOf(D, a.id) }));
     choices.push({ D, source: { machine: D.name, folder: sha256(root).slice(0, 16), root, online: relay.online(D), agents } });
   }
   for (const { D, f } of wsFolders(w)) if (D === deviceFor(req, D.name)) add(D, f.root);
@@ -38,9 +41,10 @@ route("GET", "/api/workspaces/:id/pipelines", async (req, res, { params, query }
   const { D, source } = chosen;
   const args = { root: source.root, workspace: params.id, view };
   for (const k of ["id", "path", "revision", "before", "filter"]) if (query.get(k)) args[k] = query.get(k);
-  const qualify = <T extends PipelineSummary>(r: T) => r.post ? { ...r, post: relay.idOf(D, r.post) } : r;
-  await readOf<Answer & { run?: PipelineRun; runs?: PipelineSummary[]; next?: string }>(res, D, "read.pipelines", args, {
-    as: (v) => v.run ? { run: qualify(v.run) } : v.runs ? { runs: v.runs.map(qualify), next: v.next } : v,
+  const threadOf = <T extends { post?: string }>(r: T) => r.post ? { ...r, post: relay.idOf(D, r.post) } : r;
+  const qualify = <T extends PipelineSummary & Partial<PipelineRun>>(r: T) => ({ ...threadOf(r), ...(r.visits ? { visits: r.visits.map(threadOf) } : {}) });
+  await readOf<Answer & { run?: PipelineRun; ask?: PipelineAsk; runs?: PipelineSummary[]; next?: string }>(res, D, "read.pipelines", args, {
+    as: (v) => v.run ? { run: qualify(v.run) } : v.ask ? { ask: threadOf(v.ask) } : v.runs ? { runs: v.runs.map(qualify), next: v.next } : v,
   });
 });
 
@@ -52,12 +56,17 @@ route("POST", "/api/workspaces/:id/pipelines", async (req, res, { params }) => {
   if (!chosen) return fail(res, 404, "No matching checkout.");
   const { D, source } = chosen;
   if (!source.online) return fail(res, 409, `${D.name} is offline.`);
-  if (b.action === "run" && !source.agents.some((a) => a.id === b.agent)) return fail(res, 409, "Choose an active agent on the selected machine.");
+  const opens = b.action === "run" || b.action === "schedule" || b.action === "ask" || turnsOn(b.draft);
+  const agents = opens && b.agents && typeof b.agents === "object" ? b.agents : null;
+  if (opens && ![b.agent, ...Object.values(agents || {})].every((id) => source.agents.some((a) => a.id === id))) return fail(res, 409, "Choose an active agent on the selected machine.");
   const args = {
     root: source.root, workspace: params.id,
     action: b.action, id: b.id, version: b.version, agent: b.agent, path: b.path, revision: b.revision,
     ...(b.action === "run" ? { input: b.input || "" } : {}),
+    ...(agents ? { agents } : {}),
     ...(b.action === "approve" || b.action === "reject" ? { answer: b.answer, ...(b.edge != null ? { edge: b.edge } : {}) } : {}),
+    ...(b.action === "save" ? { draft: b.draft, ...(b.digest ? { digest: b.digest } : {}) } : {}),
+    ...(b.action === "ask" ? { draft: b.draft, input: b.input || "", ...(b.after ? { after: b.after } : {}), ...(b.zone ? { zone: b.zone } : {}) } : {}),
   };
   if (b.signed && canonical(b.signed.envelope?.args) !== canonical(args)) return fail(res, 409, "The signed pipeline action changed.");
   await steer(req, res, D, "post.pipeline", args, { wait: 60e3 });

@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { appNetwork } from "../plugin/shared/mcp-apps.ts";
 import { codexApps, mcpToolApproval } from "../plugin/cli/runtimes/codex/mcp-apps.ts";
+import { ConnectorApps } from "../plugin/shared/storage/connector-apps.ts";
+import { DatabaseSync } from "./harness-sql.ts";
 
 const prompt = { mode: "form", serverName: "weather", _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "forecast", tool_params: { city: "Lisbon" } }, requestedSchema: { type: "object", properties: {} } };
 assert.equal(mcpToolApproval(prompt)?.tool_name, "forecast");
@@ -72,3 +74,26 @@ tools.forecast._meta.ui.resourceUri = "ui://weather/changed";
 await assert.rejects(run("weather.forecast"), /different app/);
 assert.equal(history, 2);
 console.log("PASS  history, registration, visibility, connector scope and resource validation");
+
+const db = new DatabaseSync(":memory:");
+db.exec(ConnectorApps.schema.join(";"));
+const cards = new ConnectorApps(db);
+const answer = (id: string) => ({
+  server: "Weather", tool: "forecast", app: { id, result: { content: [], _meta: { private: true } } },
+});
+assert.equal(cards.keep("thread", answer("large"), { query: "a".repeat(2 * 1024 * 1024) }), false);
+for (let i = 0; i <= 256; i++) assert.ok(cards.keep("thread", answer(String(i).padStart(3, "0")), { city: "Porto" }));
+const labels = cards.labels("thread");
+assert.equal(labels.length, 256);
+assert.equal(labels[0].id, "connector-app:001");
+assert.doesNotMatch(JSON.stringify(labels), /Porto|private/);
+assert.equal(cards.get("other", labels[0].id), null);
+assert.equal(cards.get("thread", labels[0].id).input.city, "Porto");
+db.exec("update connector_apps set at = '2000-01-01T00:00:00.000Z' where id = '001'");
+assert.equal(cards.get("thread", labels[0].id), null);
+cards.prune();
+assert.equal(cards.labels("thread").length, 255);
+cards.forget("thread");
+assert.equal(cards.get("thread", labels[1].id), null);
+db.close();
+console.log("PASS  connector snapshot bounds, isolation, expiration and removal");

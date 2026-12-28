@@ -83,8 +83,10 @@ export async function start(name: string, port: number, span = 30, more: (home: 
 // Tests with more than one agentbook can open a tab on a server they already started.
 export async function browserFor(name: string, URL: string, cookie: string, extension?: string, args: string[] = []) {
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `agentbook-${name}-chrome-`)));
-  const load = extension ? ["--use-mock-keychain", "--disable-background-networking", "--disable-sync", `--load-extension=${extension}`, `--disable-extensions-except=${extension}`] : [];
-  const chrome = spawnTied(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), ...load, ...args, "about:blank"], { stdio: "ignore", detached: true });
+  const load = extension ? ["--disable-background-networking", "--disable-sync", `--load-extension=${extension}`, `--disable-extensions-except=${extension}`] : [];
+  // --use-mock-keychain, here and wherever a test starts a browser: without it a browser asks for the Mac's keychain, and
+  // prompts nobody answers pile up until nothing on the Mac can read it, Claude Code's login included.
+  const chrome = spawnTied(CHROME!, [...(process.env.AGENTBOOK_TEST_HEADED ? [] : ["--headless=new"]), "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), ...load, ...args, "about:blank"], { stdio: "ignore", detached: true });
   const endpoint = await until(async () => {
     const [p, ep] = fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n");
     return p && ep ? `ws://127.0.0.1:${p}${ep}` : null;

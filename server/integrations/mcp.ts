@@ -18,6 +18,8 @@
 
 import crypto from "node:crypto";
 import { answerPieces } from "../../plugin/shared/mcp-answer.ts";
+import { APP_CALL_BYTES, type McpAppCall } from "../../plugin/shared/mcp-apps.ts";
+import { AppError, appResource, isObject, MAX_RESULT, size, toolResult, validUri } from "../../plugin/shared/mcp-app-resource.ts";
 import { mcpClient } from "../../plugin/shared/mcp-client.ts";
 import type { McpAnswer, McpClient, McpError } from "../../plugin/shared/mcp-client.ts";
 import { LOCAL_LOST_MS, localMcp } from "../../plugin/shared/mcp-local.ts";
@@ -163,7 +165,7 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
     let had = clients.get(c.id);
     if (!had || had.url !== c.conf.url) {
       const one = { url: c.conf.url, key, client: null as McpClient };
-      one.client = mcpClient({ name: c.name, url: c.conf.url, fetch: mcpFetch, headers: () => (one.key ? { authorization: `Bearer ${one.key}` } : {}) });
+      one.client = mcpClient({ name: c.name, url: c.conf.url, apps: true, fetch: mcpFetch, headers: () => (one.key ? { authorization: `Bearer ${one.key}` } : {}) });
       clients.set(c.id, (had = one));
     }
     had.key = key;
@@ -202,7 +204,7 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
       const names = new Set(list.map((t) => t.name));
       const rows = list.map((t, ord): McpToolRow => {
         const w = was.get(t.name);
-        return { connector: c.id, name: t.name, title: t.title || null, does: t.description, takes: JSON.stringify(t.schema), reads: Number(t.readOnly), first: w ? w.first : Number(t.readOnly), changed: w && w.does !== t.description ? at : w?.changed || null, ord, gone: 0 };
+        return { connector: c.id, name: t.name, title: t.title || null, does: t.description, takes: JSON.stringify(t.schema), reads: Number(t.readOnly), first: w ? w.first : Number(t.readOnly), changed: w && w.does !== t.description ? at : w?.changed || null, ord, gone: 0, ui: t.ui };
       });
       tables.setTools(c.id, at, talk.title, [...rows, ...[...was.values()].filter((r) => !names.has(r.name)).map((r) => ({ ...r, gone: 1 }))]);
       looked.set(c.id, { at: Date.now(), error: null });
@@ -211,14 +213,19 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
       throw e;
     }
   }
-  // The same, one at a time a server, and only when what's kept is over `old`.
-  function look(uid: string, c: McpConn, old = 0): Promise<void> {
-    const at = tables.list(c.id)?.at;
-    if (at && Date.now() - Date.parse(at) < Math.max(old, AGAIN_MS)) return Promise.resolve();
+  // Coalesce simultaneous requests. An app needs a current descriptor before releasing
+  // the original result or executing a helper, even if the last list was seconds ago.
+  function refresh(uid: string, c: McpConn): Promise<void> {
     if (!looking.has(c.id)) looking.set(c.id, listed(uid, c).finally(() => looking.delete(c.id)));
     return looking.get(c.id);
   }
+  function look(uid: string, c: McpConn, old = 0): Promise<void> {
+    const at = tables.list(c.id)?.at;
+    if (at && Date.now() - Date.parse(at) < Math.max(old, AGAIN_MS)) return Promise.resolve();
+    return refresh(uid, c);
+  }
   const toolsOf = (c: McpConn) => tables.tools(c.id).filter((r) => !r.gone);
+  const modelTools = (c: McpConn) => toolsOf(c).filter((r) => r.ui?.model !== false);
   // The one an agent named: as the server has it, or the only one that's the same but for its dashes and capitals.
   function toolNamed(rows: McpToolRow[], name: string): McpToolRow | null {
     const exact = rows.find((r) => r.name === name);
@@ -239,13 +246,13 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
     await look(uid, c, FRESH_MS).catch((e) => {
       if (e.signed_out || !toolsOf(c).length) throw e;
     });
-    let t = toolNamed(toolsOf(c), name);
+    let t = toolNamed(modelTools(c), name);
     if (!t) {
       await look(uid, c);
-      t = toolNamed(toolsOf(c), name);
+      t = toolNamed(modelTools(c), name);
     }
     if (t) return t;
-    const like = near(toolsOf(c), name);
+    const like = near(modelTools(c), name);
     throw err(404, `${c.name} has no tool called "${name.slice(0, 200)}".${like.length ? ` Near: ${like.join(", ")}.` : ""}`);
   }
 
@@ -289,7 +296,7 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
     // Lists not there yet, or old, are asked for first; one that fails leaves what there was.
     await Promise.all(some.filter((c) => !c.why).map((c) => look(uid, c, FRESH_MS).catch(() => {})));
     const now = some.map((c) => connectors.mcp(uid, c.id)).filter(Boolean);
-    const rows = new Map(now.map((c) => [c.id, toolsOf(c).filter((r) => forThread(c, who, r) !== "off")]));
+    const rows = new Map(now.map((c) => [c.id, modelTools(c).filter((r) => forThread(c, who, r) !== "off")]));
     const about = (c: McpConn) => ({ server: c.name, account: c.account, ...(c.why || (!rows.get(c.id).length && looked.get(c.id)?.error) ? { why: c.why || looked.get(c.id).error } : {}) });
     if (tool) {
       const found = now.map((c) => ({ c, r: toolNamed(rows.get(c.id), tool) })).filter((x) => x.r);
@@ -312,19 +319,25 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
   // The key a yes to Ask first carries: the server, the tool and what the call sends, hashed, so it's for that call only.
   const keyFor = (c: McpConn, tool: string, args: Record<string, unknown>) => `mcp:${crypto.createHash("sha256").update(`${c.id}\0${tool}\0${canonical(args)}`).digest("hex").slice(0, 32)}`;
 
-  async function call(uid: string, who: McpAsker, req: McpCallReq): Promise<McpReply> {
-    const c = serverFor(uid, who, req.server);
+  // Bind the call to the view and account originally advertised. A new account or a changed URI
+  // must never receive a previous tool result, even when the connector has kept the same name.
+  const binding = (c: McpConn, t: McpToolRow) => crypto.createHash("sha256").update(JSON.stringify([c.id, c.conf.url, c.account, t.name, t.ui?.uri, t.ui?.provider])).digest("hex");
+
+  // Only app() below supplies reviewed, after an owner command for the exact call. Never read
+  // an approval flag from a model request. Both paths share the same limits, switches and log.
+  async function run(uid: string, who: McpAsker, req: McpCallReq, reviewed?: { connector: McpConn; tool: McpToolRow }): Promise<McpReply> {
+    const c = reviewed?.connector ?? serverFor(uid, who, req.server);
     const args = req.args && typeof req.args === "object" && !Array.isArray(req.args) ? req.args : {};
-    const note = (tool: string, outcome: McpOutcome, ms = 0): string => {
+    const note = (tool: string, outcome: McpOutcome, ms = 0, app: string | null = null): string => {
       const id = uuidv7();
-      tables.addCall({ id, owner: uid, connector: c.id, at: new Date().toISOString(), tool, post: who.post, agent: who.agent, ms, outcome });
+      tables.addCall({ id, owner: uid, connector: c.id, at: new Date().toISOString(), tool, post: who.post, agent: who.agent, ms, outcome }, app);
       return id;
     };
     if (c.why) {
       if (c.signed_out) note(req.tool.slice(0, 200), "signed_out");
       throw err(409, c.why);
     }
-    const t = await toolFor(uid, c, req.tool).catch((e) => {
+    const t = reviewed?.tool ?? await toolFor(uid, c, req.tool).catch((e) => {
       if (e.signed_out) note(req.tool.slice(0, 200), "signed_out");
       throw err(e.status || 502, e.message);
     });
@@ -340,7 +353,7 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
     if (made >= DAY_MAX) throw err(429, `${c.name} has had ${made.toLocaleString("en")} calls from here today, the most agentbook makes to a server in a day. There are more tomorrow.`);
     // The yes this call runs on, by its question's id for it: good for one call.
     let yes: string | null = null;
-    if (sw === "ask") {
+    if (sw === "ask" && !reviewed) {
       const key = keyFor(c, t.name, args);
       if (req.approved !== key) {
         const shown = shownArgs(args);
@@ -370,8 +383,53 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
       throw err(x.status && x.status >= 400 && x.status < 600 ? x.status : 502, `${x.message}${takes}`);
     }
     const ms = Date.now() - started;
-    note(t.name, out.isError ? "failed" : "ok", ms);
-    return { server: c.name, tool: t.name, ...answerPieces(t.name, out), ...(out.isError ? { failed: true } : {}), ms };
+    const opens = !reviewed && !out.isError && !!who.post && validUri(t.ui?.uri);
+    const id = note(t.name, out.isError ? "failed" : "ok", ms, opens ? binding(c, t) : null);
+    const reply: McpReply = { server: c.name, tool: t.name, ms };
+    if (opens || reviewed) {
+      const result = toolResult({ ...out, structuredContent: out.structured });
+      if (size(result) <= MAX_RESULT) reply.app = { id, ...(t.title ? { title: t.title } : {}), result };
+    }
+    if (reviewed) return reply;
+    return { ...reply, ...answerPieces(t.name, out), ...(out.isError ? { failed: true } : {}) };
+  }
+
+  // A shared connector's view, or an action the owner confirmed in the sandbox host. Resolve
+  // everything from the logged call. Missing here can mean the call ran on the primary hub.
+  async function app(uid: string, who: McpAsker, id: string, request?: McpAppCall) {
+    const row = who.post && tables.appCall(uid, who.post, id);
+    if (!row) return null;
+    const original = () => {
+      const c = connectors.mcp(uid, row.connector);
+      if (!c || c.why || localMcp(c.server) || !forWho(c, who)) throw err(403, "The original connector is unavailable.");
+      return c;
+    };
+    const first = original();
+    await refresh(uid, first).catch(() => { throw err(502, "Couldn't check the connector's tools."); });
+    const c = original();
+    const rows = toolsOf(c).filter((r) => forThread(c, who, r) !== "off");
+    const t = rows.find((r) => r.name === row.tool);
+    if (!t?.ui?.model || !validUri(t.ui.uri) || binding(c, t) !== row.app) throw err(403, "The original app is no longer available.");
+    const uri = t.ui.uri;
+    const allowed = rows.filter((r) => r.ui?.app !== false && r.ui?.provider === t.ui.provider);
+    if (request !== undefined) {
+      const tool = allowed.find((r) => r.name === request?.name);
+      if (!tool || !isObject(request.arguments) || size(request) > APP_CALL_BYTES) throw err(403, "The app cannot make the requested call.");
+      const reply = await run(uid, who, { server: c.id, tool: tool.name, args: request.arguments }, { connector: c, tool })
+        .catch((e) => { throw err(e.status || 502, "The connector call failed. Check the result before retrying."); });
+      if (!reply.app) throw err(502, "The tool result exceeds 2 MB. Check before retrying.");
+      return { result: reply.app.result };
+    }
+    try {
+      const contents = await turn(c.id, () => asked(uid, c, (client) => client.appContents(uri)));
+      return { view: {
+        ...appResource(contents, uri),
+        tool: { name: t.name, ...(t.title ? { title: t.title } : {}), inputSchema: JSON.parse(t.takes), _meta: { ui: { resourceUri: uri } } },
+        tools: allowed.map((r) => r.name),
+      } };
+    } catch (e) {
+      throw e instanceof AppError ? e : err(502, "Couldn't load the connector's app.");
+    }
   }
 
   // How a call the thread's machine made ended, as that machine says: once, and only of a call handed to that thread. One
@@ -420,7 +478,8 @@ export function createMcp({ connectors, storage, workspace, answered, log }: Mcp
 
   return {
     list,
-    call,
+    call: (uid: string, who: McpAsker, req: McpCallReq) => run(uid, who, req),
+    app,
     ran,
     // The servers a thread may use now, for what its agent is told as it starts: their names, and the ones agentbook knows
     // by their ids too.

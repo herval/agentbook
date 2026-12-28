@@ -13,6 +13,7 @@
 // The `fetch` it's given makes the requests, so the server's own can refuse addresses that aren't on the public internet.
 
 import type { JsonSchema } from "./apis.ts";
+import { appVisible, isObject, object, validUri } from "./mcp-app-resource.ts";
 
 export const MCP_NOW = "2026-07-28";
 const BEFORE = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -43,6 +44,23 @@ export interface McpTool {
   description: string;
   readOnly: boolean; // the server marks it read-only
   schema: JsonSchema; // what it takes
+  ui?: { uri?: string; model: boolean; app: boolean; provider?: string };
+}
+
+// Retain only the routing fields. A server can give a model-only tool a view,
+// and can expose helpers exclusively to views without giving them to the model.
+function toolUi(value: unknown): Pick<McpTool, "ui"> {
+  const meta = object(value);
+  const ui = object(meta.ui);
+  const uri = ui.resourceUri ?? meta["ui/resourceUri"] ?? meta["openai/outputTemplate"];
+  const provider = meta.connector_id ?? meta.connectorId;
+  if (!validUri(uri) && ui.visibility === undefined && provider == null) return {};
+  return { ui: {
+    ...(validUri(uri) ? { uri } : {}),
+    model: ui.visibility === undefined || (Array.isArray(ui.visibility) && ui.visibility.includes("model")),
+    app: appVisible(ui),
+    ...(typeof provider === "string" && provider ? { provider } : {}),
+  } };
 }
 // A piece of a tool's answer: text, a picture or sound (`data`, base64), a link, or a file (`resource`).
 export interface McpContent {
@@ -60,6 +78,7 @@ export interface McpAnswer {
   content: McpContent[];
   isError: boolean;
   structured: unknown;
+  _meta?: Record<string, unknown>;
 }
 // How a server talks, once it's been asked: the new way (`now`) or the old one, in which version, with which session,
 // and what it calls itself.
@@ -81,7 +100,8 @@ interface RpcResult {
   content?: McpContent[];
   isError?: boolean;
   structuredContent?: unknown;
-  tools?: { name?: unknown; title?: unknown; description?: unknown; inputSchema?: JsonSchema; annotations?: { readOnlyHint?: unknown; title?: unknown } }[];
+  tools?: { name?: unknown; title?: unknown; description?: unknown; inputSchema?: JsonSchema; annotations?: { readOnlyHint?: unknown; title?: unknown }; _meta?: unknown }[];
+  contents?: unknown[];
   nextCursor?: string;
   protocolVersion?: string;
   supportedVersions?: unknown;
@@ -194,18 +214,20 @@ export interface McpClientOptions {
   headers?: () => Record<string, string> | Promise<Record<string, string>>;
   fetch?: McpFetch;
   version?: string; // agentbook's
+  apps?: boolean;
 }
 export type McpClient = ReturnType<typeof mcpClient>;
 
-export function mcpClient({ name, url, headers = () => ({}), fetch: send = fetch as unknown as McpFetch, version = "0.1.0" }: McpClientOptions) {
+export function mcpClient({ name, url, headers = () => ({}), fetch: send = fetch as unknown as McpFetch, version = "0.1.0", apps = false }: McpClientOptions) {
   const me = { name: "agentbook", version };
+  const capabilities = apps ? { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } } : {};
   let talking: Promise<McpTalk> | null = null;
   let n = 0;
 
   async function request(t: McpTalk, method: string, params: Record<string, unknown>, { timeout = MCP_CALL_MS, extra = {}, notify = false }: { timeout?: number; extra?: Record<string, string>; notify?: boolean } = {}): Promise<RpcResult | null> {
     const id = ++n;
     const body: Record<string, unknown> = { ...params };
-    if (t.now) body._meta = { "io.modelcontextprotocol/protocolVersion": t.version, "io.modelcontextprotocol/clientInfo": me, "io.modelcontextprotocol/clientCapabilities": {} };
+    if (t.now) body._meta = { "io.modelcontextprotocol/protocolVersion": t.version, "io.modelcontextprotocol/clientInfo": me, "io.modelcontextprotocol/clientCapabilities": capabilities };
     const head: Record<string, string> = { ...(await headers()), "content-type": "application/json", accept: "application/json, text/event-stream", ...extra };
     // The hello of the old way doesn't say a version in its headers: it's what the hello is for.
     if (method !== "initialize") head["mcp-protocol-version"] = t.version;
@@ -277,7 +299,7 @@ export function mcpClient({ name, url, headers = () => ({}), fetch: send = fetch
     }
     const old: McpTalk = { now: false, version: BEFORE[0], session: null, title: null };
     try {
-      const r = await request(old, "initialize", { protocolVersion: old.version, capabilities: {}, clientInfo: me }, { timeout: HELLO_MS });
+      const r = await request(old, "initialize", { protocolVersion: old.version, capabilities, clientInfo: me }, { timeout: HELLO_MS });
       if (!BEFORE.includes(r?.protocolVersion)) throw mcpError("not_mcp", 502, r?.protocolVersion ? `${name} speaks MCP ${r.protocolVersion}, which agentbook doesn't.` : `${name} didn't answer.`);
       old.version = r.protocolVersion;
       old.title = titleOf(r.serverInfo);
@@ -316,7 +338,7 @@ export function mcpClient({ name, url, headers = () => ({}), fetch: send = fetch
         const id = typeof t?.name === "string" ? t.name : "";
         if (!id || id.length > 200 || headerParams(t.inputSchema) === null) continue;
         const title = String(t.title || t.annotations?.title || "").trim().slice(0, 100);
-        out.set(id, { name: id, ...(title && title !== id ? { title } : {}), description: typeof t.description === "string" ? t.description : "", readOnly: t.annotations?.readOnlyHint === true, schema: t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : { type: "object" } });
+        out.set(id, { name: id, ...(title && title !== id ? { title } : {}), description: typeof t.description === "string" ? t.description : "", readOnly: t.annotations?.readOnlyHint === true, schema: t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : { type: "object" }, ...(apps ? toolUi(t._meta) : {}) });
       }
       if (typeof r?.nextCursor !== "string" || !r.nextCursor || r.nextCursor === cursor) break;
       cursor = r.nextCursor;
@@ -347,8 +369,13 @@ export function mcpClient({ name, url, headers = () => ({}), fetch: send = fetch
       if (e.rpc !== -32020) throw e;
       r = await run((await tools()).find((t) => t.name === tool)?.schema);
     }
-    return { content: Array.isArray(r?.content) ? r.content.filter((c) => c && typeof c === "object") : [], isError: !!r?.isError, structured: r?.structuredContent ?? null };
+    return { content: Array.isArray(r?.content) ? r.content.filter((c) => c && typeof c === "object") : [], isError: !!r?.isError, structured: r?.structuredContent ?? null, ...(apps && isObject(r?._meta) ? { _meta: r._meta } : {}) };
   }
 
-  return { hello: talk, tools, call };
+  async function appContents(uri: string) {
+    if (!apps || !validUri(uri)) throw mcpError("rpc", 400, "Invalid MCP app resource.");
+    return (await ask("resources/read", { uri }))?.contents;
+  }
+
+  return { hello: talk, tools, call, appContents };
 }

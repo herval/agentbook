@@ -28,6 +28,7 @@ Run the plugin straight from your checkout, without installing it:
 - It's TypeScript, run by Node as it is (Node strips the types: only syntax it can erase, so no enums, namespaces or parameter properties, and `import type` for types). `make typecheck` checks the types with `tsc` (TypeScript and Node's types are the only packages, for development: `npm install`). The store's records are in `plugin/shared/types.ts`.
 - The tests run every agentbook as its two halves (`test/harness.ts`), the server under the permission model and reaching only this machine, where the integrations' fakes run.
 - What a test makes in the system's temp folder is removed as it passes, and kept a day when it fails, for a look (`test/harness-tmp.ts`; `AGENTBOOK_TEST_KEEP_TMP=1` keeps it for good).
+- A test's Claude Code settings are in a folder of its own there too, never your `~/.claude.json` (`test/harness-claude.ts`).
 - `make linux` runs CI's steps on your machine, in a Linux container with systemd running (`test/linux/`): `make test`, then the seats tests as root (`test/seats.ts`, `test/seat-helper.ts`), which a Mac skips. It takes docker; on a Mac, `brew install colima docker` and `colima start`. `STEPS="seats seat-helper"` runs only those. There's no Chrome for Linux on arm64, so on a Mac the page tests skip there.
 
 ## Try it without agents
@@ -47,9 +48,12 @@ node test/one-gateway.ts # an OpenClaw thread two of your machines have is one t
 node test/tokens.ts   # the tokens a thread used: from Claude Code's transcripts and Codex's running total, their list prices, kept across a restart
 node test/said.ts     # a comment on diff lines, and marks on a picture, as a message: what the agent reads, read back
 node test/hub.ts      # a server and a laptop's CLI: threads, messages that wait, the gate's log
+node test/forms.ts    # a form an agent asks you to fill in (ab_form): its fields, the answers and the file it gets; forms-ui.ts (on a thread and in Compact, in a real browser)
 node test/rests.ts    # a Codex thread that Codex lets go of: what it asked stays on Needs you, and your answer picks it up
 node test/mcp-apps.ts # Codex MCP Apps, tool visibility and server scope. mcp-apps-ui.ts covers the sandbox, approvals and offline copies in a real browser
 node test/mcp-apps-claude.ts # Claude Code transcript, which calls show an app, folder trust and live calls with a simulated control pipe
+node test/start-error-ui.ts # why a thread or a subthread couldn't start, with Trust and retry, everywhere it shows: tabs, cards, rows, the board, the Workbench and the Chat (in a real browser)
+node test/claude-hangs.ts # Claude Code hanging as a thread wakes: the message says how long agentbook waited, and names a stuck keychain
 node test/full-access.ts # Claude Code's warning about Full access, accepted from a start or a message it refused; full-access-ui.ts (in a real browser)
 node test/gate.ts     # the gate: a fake server sends a real CLI good and bad commands
 node test/offline.ts  # a machine that's off: its threads whole, what you send it waits
@@ -84,9 +88,11 @@ node test/relics.ts   # Open Relics packages: each type in from the standard's e
 node test/onboarding-ui.ts # the setup wizard someone new gets (theme, agents, history, mode), and the card a machine added later gets, in a real browser
 node test/phone-app-ui.ts # the page in agentbook's app, in a real browser with a stand-in for a phone: signing in by itself, signing out for good, removing the phone in your hand, and signing out everywhere else in a browser, which removes it
 node test/mac-tabs-ui.ts # the tabs of agentbook for Mac's window, above the page's top bar, in a real browser with a stand-in for the app
+node test/hold-keys-ui.ts # holding ⌘ in agentbook for Mac: the keys on tabs, threads and New thread in each mode, and what they open, in a real browser with a stand-in for the app
 node test/modes-ui.ts # the app's mode: the row that picks it, a group's and an agent's page in each, threads beside other screens, and a phone's cards, in a real browser
 node test/workbench-ui.ts # the Workbench's tabs: a new thread's, a file's and a subthread's, what's read while each shows, and its panel's edge, in a real browser
 node test/task-links-ui.ts # a task's Links: a thread, a pull request, a worktree, a group and a page added, unlinked and put back, in a real browser
+node test/group-artifacts-ui.ts # a group's Artifacts box: a dashboard and a doc added, made, taken out and shared, in a real browser
 node test/made-ui.ts  # a group and a Sheet you just made open at once, before the stream tells of them, in a real browser
 node test/add-folder-ui.ts # Pick a folder on a new machine that shares nothing yet: Documents opened and a folder in it added with no command, and what it says while macOS asks about one, in a real browser
 node test/plain-folder.ts # a folder that isn't a git repo: agentbook runs no git there, which on a new Mac opens an offer to install Apple's developer tools
@@ -110,6 +116,7 @@ node test/pending-members.ts # someone invited to a group, a page, a doc or a ta
 node test/github.ts    # GitHub as a connector: each person's pull requests read as them, their issues and reviews in Tasks
 node test/connected-apps.ts # Claude and ChatGPT connected over OAuth, with stand-ins: the address, your passkey, tokens, taking one off; app-server.ts (the program they call, alone); connected-apps-ui.ts (Settings and the page a sign-in goes to, in a real browser)
 node test/mcp-connectors.ts # MCP servers on Connectors, with stand-ins for the companies: each way of signing in, ab_mcp's list and calls, Ask first, a sign-in renewed or ended, the log, and that no key is kept as it is; mcp-client.ts (the client, both versions of MCP); mcp-hubs.ts (between your hubs, and on a spoke); mcp-servers-ui.ts (Add, a server's panel, a thread that asks, in a real browser)
+node test/vault.ts    # Vault: `vault run` and masking, keys for some workspaces, renaming, the log; vault-hubs.ts (between your hubs), vault-ui.ts (Settings › Vault, in a real browser)
 node test/mcp-local.ts # Browser MCP, a server on Connectors that's a program: run on the thread's machine, one for each thread, with a stand-in for it
 node test/passkey-list.ts # who can change your list of passkeys: not someone with your sign-in alone; every one of them lost
 node test/phones.ts    # a phone with the app: pairing, its key on a machine, signing in again, sealed notifications and what each opens, removing it, and signing out everywhere else, which removes them all with one signature

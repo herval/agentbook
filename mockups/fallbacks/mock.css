@@ -1,0 +1,48 @@
+/* The Fallbacks card (new). Everything else on the page is the app's own stylesheet. */
+.fbk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0 -8px; padding: 0; list-style: none; }
+.fbk-row { position: relative; display: flex; align-items: center; min-height: 46px; border-radius: 10px; background: var(--card); }
+.fbk-row:hover, .fbk-row.is-open { background: var(--well); }
+.fbk-row.is-drag { z-index: 2; background: var(--card); box-shadow: 0 0 0 1px var(--ink), 0 6px 18px rgba(18, 24, 33, 0.16); }
+.fbk-grip { display: grid; flex: none; place-items: center; align-self: stretch; width: 30px; border: 0; background: none; color: var(--ink-3); cursor: grab; touch-action: none; }
+.fbk-grip svg.i { width: 16px; height: 16px; }
+.fbk-go { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 46px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.fbk-go .av { flex: none; }
+.fbk-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
+.fbk-t b { font-weight: 600; }
+.fbk-t span { margin-left: 6px; color: var(--ink-2); }
+.fbk-out { flex: none; margin-left: 8px; color: var(--red); font-size: 0.8125rem; font-weight: 550; white-space: nowrap; }
+.fbk-row :is(.fbk-grip, .fbk-go):focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 10px; }
+.fbk-row .icon-btn { width: 34px; height: 34px; margin-right: 4px; }
+.fbk-row .icon-btn svg.i { width: 16px; height: 16px; }
+.fbk-none { margin: 0 0 10px; color: var(--ink-2); font-size: 0.875rem; }
+.fbk-add { margin-top: 8px; }
+.fbk-card .switch { justify-content: space-between; align-items: center; }
+.fbk-card .switch .track { margin-top: 0; }
+
+@media (max-width: 560px) {
+  .fbk-row:has(.fbk-out) { min-height: 58px; }
+  .fbk-row:has(.fbk-out) .fbk-go { align-self: stretch; padding-bottom: 18px; }
+  .fbk-out { position: absolute; bottom: 7px; left: 68px; margin: 0; font-size: 0.78125rem; }
+}
+
+.fbk-pop { position: absolute; z-index: 60; }
+.fbk-pop .fbk-acts { display: flex; justify-content: flex-end; padding: 8px 4px 4px; }
+
+/* The thread */
+.mk-thread { max-width: 720px; margin: 20px auto 60px; padding: 0 12px; }
+.mk-thread .post { padding: 18px 0 16px; }
+.mk-cmt { display: flex; gap: 10px; margin-top: 14px; }
+.mk-cmt > .av { flex: none; }
+.mk-cmt p { margin: 2px 0 0; font-size: 0.9375rem; line-height: 1.5; }
+.mk-cmt b { font-size: 0.875rem; font-weight: 650; }
+.fbk-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; padding: 8px 0; border-block: 1px solid var(--line); color: var(--ink-2); font-size: 0.84375rem; }
+.fbk-line > svg.i { flex: none; width: 16px; height: 16px; }
+.fbk-line span { flex: 1; min-width: 200px; }
+.fbk-line b { color: var(--ink); font-weight: 600; }
+
+/* The mock's own bar */
+.mk { position: fixed; bottom: 14px; left: 50%; z-index: 90; display: flex; gap: 2px; padding: 4px; border-radius: 12px; background: #151618; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); transform: translateX(-50%); }
+.mk button { min-height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: #d5d6d9; font: 550 0.8125rem var(--font); white-space: nowrap; cursor: pointer; }
+.mk button.is-on { background: #fff; color: #151618; }
+body { padding-bottom: 70px; }
+[hidden] { display: none !important; }

@@ -97,4 +97,8 @@ export type ChromeCall =
   | { op: "stop"; post: string }
   | { op: "answer"; question: string; value?: string; skip?: boolean }
   | { op: "needs"; known?: string }
-  | { op: "channel"; post: string; client: string; action: string; id?: string; value?: string };
+  // Which threads want this Chrome with no panel open: answered once one does, or in 20 seconds. `idle`: the
+  // milliseconds since the person last had Chrome in front.
+  | { op: "work"; idle?: number }
+  // `back`: from the worker, with no panel open.
+  | { op: "channel"; post: string; client: string; action: string; id?: string; value?: string; back?: boolean };

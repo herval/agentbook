@@ -28,7 +28,7 @@ import { presetNameFrom } from "../../plugin/shared/presets.ts";
 import { pagesSeenBy } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { whoOf } from "./groups.ts";
-import { NOT_A_GUEST, byTime, guestFiles, guestKind, guestPost, guestSaid, guestsSeen, guestsShown, joinAs, joinable, presetPlace, presetPlaceWords, resetPingHops, sinceJoined, threadNewsFor } from "./guests.ts";
+import { NOT_A_GUEST, byTime, guestFailed, guestFiles, guestKind, guestPost, guestRefused, guestSaid, guestsSeen, guestsShown, joinAs, joinable, presetPlace, presetPlaceWords, resetPingHops, sinceJoined, threadNewsFor } from "./guests.ts";
 import { launchId, modeFor } from "./launch.ts";
 import { underPost } from "./feed-posts.ts";
 import type { UnderPost } from "./feed-posts.ts";
@@ -241,7 +241,8 @@ route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
   if (under === false) return;
   const seen = pagesSeenBy(req.user);
   const named = mentionNote(m.text, seen, Date.now(), workspacesNamed(req.user, m.text), { notes: notesNamed(req.user, m.text), threads: threadsNamed(req, m.text), agents: agentsNamed(req, m.text), people: peopleNamed(req.user, m.text) });
-  const on = guestsOf(state, t.id).filter((g) => !g.removed);
+  // Not one that couldn't start: the agent, named again, joins in a new thread.
+  const on = guestsOf(state, t.id).filter((g) => !g.removed && !guestFailed(g));
   const known = b.agent ? agentRef(str(b.agent, 200)) : null;
   if (b.agent && (!known || !isOwner(req, known.D))) return fail(res, 403, "Only an agent's owner can give it work.");
   const bird = presetNameFrom(b.bird) || undefined;
@@ -294,8 +295,7 @@ route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
     commit({ t: "talk.sent", tid: t.id, mid: m.id, to: gid });
   };
   await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: m.text, files: m.files || [], ...(preset ? preset.args : root ? { root } : folders ? { for_talk: t.id } : {}), note, ...(mode ? { mode } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(bird ? { bird } : {}) }, { wait: 60e3, sending, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
-  // Its machine wouldn't start it: it isn't in it.
-  if (gid && res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });
+  if (gid && res.statusCode >= 400) guestRefused(gid);
 });
 // Take a guest out (`remove`, its thread): what it said stays.
 route("POST", "/api/talks/:id/guests", async (req, res, { params }) => {

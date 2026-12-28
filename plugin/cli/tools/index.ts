@@ -6,6 +6,7 @@ import profile from "./profile.ts";
 import post from "./post.ts";
 import update from "./update.ts";
 import ask from "./ask.ts";
+import form from "./form.ts";
 import attach from "./attach.ts";
 import artifact from "./artifact.ts";
 import file from "./file.ts";
@@ -13,7 +14,6 @@ import todo from "./todo.ts";
 import tasks from "./tasks.ts";
 import verdict from "./verdict.ts";
 import checks from "./checks.ts";
-import suggest from "./suggest.ts";
 import draft from "./draft.ts";
 import cards from "./cards.ts";
 import slots from "./slots.ts";
@@ -52,6 +52,7 @@ import ping from "./ping.ts";
 import answer from "./answer.ts";
 import when from "./when.ts";
 import pipelineStep from "./pipeline-step.ts";
+import pipelineEdit from "./pipeline-edit.ts";
 import search from "./search.ts";
 import groupWrite from "./group-write.ts";
 import groupAdd from "./group-add.ts";
@@ -70,6 +71,7 @@ export const TOOLS: Tool[] = [
   post,
   update,
   ask,
+  form,
   attach,
   artifact,
   file,
@@ -77,7 +79,6 @@ export const TOOLS: Tool[] = [
   tasks,
   verdict,
   checks,
-  suggest,
   draft,
   cards,
   slots,
@@ -121,6 +122,7 @@ export const TOOLS: Tool[] = [
   answer,
   when,
   pipelineStep,
+  pipelineEdit,
   search,
   groupWrite,
   groupAdd,

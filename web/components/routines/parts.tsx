@@ -405,15 +405,13 @@ export function WrittenBy({ by }: { by: By | null | undefined }) {
   return (
     <>
       <Avatar agent={by.agent} size="av--xs" />
-      <b>{agentName(by.agent) || "An agent"}</b>
       {s ? (
-        <>
-          {" in "}
-          <a href={`#/threads/${encodeURIComponent(s.id)}`}>
-            <b>{threadName(s)}</b>
-          </a>
-        </>
-      ) : null}
+        <a href={`#/threads/${encodeURIComponent(s.id)}`}>
+          <b>{threadName(s)}</b>
+        </a>
+      ) : (
+        <b>{agentName(by.agent) || "An agent"}</b>
+      )}
     </>
   );
 }

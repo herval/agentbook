@@ -3,7 +3,7 @@
 // (bar/invites.tsx), cycling kept-unread items to the back of the deck.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
-import { agentName } from "../../lib/agents.ts";
+import { agentName, threadLabelled } from "../../lib/agents.ts";
 import { feedMore } from "../../lib/feed.ts";
 import { ago, agoText, hueVars, plural } from "../../lib/format.ts";
 import { markRead, markUnread, useUnreadCounts } from "../../lib/read.ts";
@@ -19,13 +19,12 @@ import { Markdown } from "../../components/Markdown.tsx";
 import { FeedMore } from "../../components/ThreadCard.tsx";
 import { AskBlock, threadQs } from "../../components/post/Ask.tsx";
 import { guestsOn } from "../../components/post/PostHead.tsx";
-import { dismiss, useBellLists } from "../../components/bar/bell.ts";
+import { dismiss, failingWords, useBellLists } from "../../components/bar/bell.ts";
 import type { AskingThread, BellLine, Failing } from "../../components/bar/bell.ts";
 import { YoursLine } from "../../components/people/Sees.tsx";
 import { InviteActs, dismissInvite, inviteHref, inviteNote, inviteWhat, isAsk } from "../../components/bar/invites.tsx";
 import { peekOf } from "../../components/thread/Bubble.tsx";
-import { hasNextCard } from "../../components/thread/reply-choices.ts";
-import { hasShape, QuickRow, ShapedBody } from "../../components/thread/ReplyShape.tsx";
+import { hasShape, ShapedBody } from "../../components/thread/ReplyShape.tsx";
 import { foldLabel, splitReply } from "../../components/thread/reply-split.ts";
 import { toggleMsgOpen, useMsgOpen } from "../../components/thread/reply-state.ts";
 import { Cover } from "../../components/thread/FileChip.tsx";
@@ -74,13 +73,13 @@ function buildInboxItems(F: FeedList | null, failed: Failing[], invites: BellLin
       (lastMsg?.shape?.verdict?.line ? String(lastMsg.shape.verdict.line) : "") ||
       (lastMsg?.text ? saidShort(lastMsg.text) : "") ||
       t.text ||
-      agentName(t.agent);
+      agentName(t.agent, t.label);
     raw.push({
       kind: "thread",
       key: `thread:${t.id}`,
       id: t.id,
       needs: isNeeds,
-      title: t.title || t.label || "Untitled thread",
+      title: t.title || threadLabelled(t) || "Untitled thread",
       sub: String(sub || ""),
       time: ago(t.notable_at || t.updated || t.started),
       thread: t,
@@ -147,17 +146,15 @@ function latestNotableMessage(s: Thread): Message | null {
 
 // Flat, full-width reply body for Inbox cards, and a compact row's box (no duplicate avatar or chat bubble chrome).
 // Shaped turns render their verdict/summary headline first; a long plain reply folds as a shaped one does (reply-split.ts).
-export function InboxReplyBody({ m, s, quick, back }: { m: Message; s: Thread; quick: boolean; back: boolean }) {
+export function InboxReplyBody({ m, s, back }: { m: Message; s: Thread; back: boolean }) {
   const open = useMsgOpen(m.id);
   const text = String(m.text || "").trim();
   const canAct = !back && s.mine !== false;
-  const picks = quick && canAct && m.shape?.replies?.length ? m.shape.replies : null;
 
   if (hasShape(m)) {
     return (
       <div className="inbox-body">
-        <ShapedBody m={m} s={s} text={text} runs={null} act={canAct} replies={picks} />
-        {picks && !hasNextCard(m.shape) ? <QuickRow s={s} m={m} picks={picks} /> : null}
+        <ShapedBody m={m} s={s} text={text} runs={null} act={canAct} />
       </div>
     );
   }
@@ -175,7 +172,6 @@ export function InboxReplyBody({ m, s, quick, back }: { m: Message; s: Thread; q
           <Icon name="down" />
         </button>
       )}
-      {picks ? <QuickRow s={s} m={m} picks={picks} /> : null}
     </div>
   );
 }
@@ -261,12 +257,13 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
 
   if (item.kind === "routine") {
     const f = item.failing;
+    const open = f.pipeline ? "Open pipeline" : "Open routine";
     return (
       <>
         <div className="inbox-card-head">
           <div className="inbox-who">
             <span className="inbox-rt-ico">
-              <Icon name="repeat" />
+              <Icon name={f.pipeline ? "branch" : "repeat"} />
             </span>
             <div className="inbox-who-txt">
               <div className="inbox-who-l1">
@@ -275,12 +272,12 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
                 </a>
               </div>
               <div className="inbox-who-l2">
-                {f.times > 1 ? `Failed ${f.times}×` : "Routine failed"}
+                {failingWords(f)}
                 {f.at ? ` · ${ago(f.at)} ago` : ""}
               </div>
             </div>
           </div>
-          <a className="btn btn--sm" href={f.href} title="Open routine">
+          <a className="btn btn--sm" href={f.href} title={open}>
             Open ↗
           </a>
         </div>
@@ -291,7 +288,7 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
           <div className="inbox-card-dock">
             <div className="inbox-rt-acts">
               <a className="btn btn--dark" href={f.href}>
-                Open routine
+                {open}
               </a>
               <button
                 type="button"
@@ -321,11 +318,11 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
   const gs = isTalk ? guestsOn(s) : [];
   const whoLabel = isTalk
     ? gs.length
-      ? `with ${gs.map((g) => agentName(g.agent)).join(", ")}`
+      ? `with ${gs.map((g) => agentName(g.agent, g.label)).join(", ")}`
       : s.mine === false
         ? `@${s.owner}`
         : "Your thread"
-    : agentName(s.agent);
+    : agentName(s.agent, s.label);
   const ageLabel = item.time === "now" ? "just now" : `${item.time} ago`;
   const headSub = [whoLabel, s.repo || "", ageLabel].filter(Boolean).join(" · ");
   const msgCount = typeof s.messages === "number" ? s.messages : Array.isArray(s.messages) ? s.messages.length : 0;
@@ -342,7 +339,7 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
           <div className="inbox-who-txt">
             <div className="inbox-who-l1">
               <a className="inbox-head-title" href={threadHref(s.id)}>
-                {s.title || s.label || "Untitled thread"}
+                {s.title || threadLabelled(s) || "Untitled thread"}
               </a>
               {laterSet.includes(item.key) ? <span className="chip chip--later">Kept unread</span> : null}
             </div>
@@ -368,7 +365,7 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
           </div>
         )}
         {latestMsg ? (
-          <InboxReplyBody m={latestMsg} s={s} quick={qs.length === 0} back={back} />
+          <InboxReplyBody m={latestMsg} s={s} back={back} />
         ) : (
           <>
             {s.text ? <Markdown text={s.text} peek={peekOf(s)} pics={postPics(s)} from={s.id} className="post-text md" /> : null}
@@ -438,7 +435,7 @@ export function InboxDeck({ feed, status = "all", here = false }: { feed: FeedLi
         },
       },
     });
-    void markRead(id, { label: it.thread.label || it.title });
+    void markRead(id, { label: threadLabelled(it.thread) || it.title });
   };
 
   const handleKeepUnread = (it: InboxItem) => {

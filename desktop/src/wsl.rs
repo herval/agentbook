@@ -58,6 +58,8 @@ pub enum Needs {
     User(String),
     /// WSL 2 for this Linux.
     Two(String),
+    /// A new start: this Linux is locked up, and leaves every call hanging.
+    Start(String),
 }
 
 /// Every Linux there is, wsl.exe's own first. Docker's, Podman's and Rancher's are for their containers.
@@ -108,6 +110,10 @@ pub async fn convert(name: &str) -> Result<bool, String> {
     turn_on().await?;
     let said = say(&["--set-version", name, "2"], 3600).await;
     or_restart(said, all().iter().any(|l| l.name == name && l.two))
+}
+/// Stops a Linux, and all that runs there. The next call into that Linux starts it again.
+pub async fn end(name: &str) -> Result<(), String> {
+    say(&["--terminate", name], 60).await.map(|_| ())
 }
 async fn say(words: &[&str], seconds: u64) -> Result<String, String> {
     let mut c = bare();

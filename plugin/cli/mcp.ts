@@ -91,7 +91,7 @@ function caller(who: Who) {
   };
 }
 
-const listed = TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+const listed = TOOLS.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, ...(annotations ? { annotations } : {}) }));
 const byName = new Map<string, Tool>(TOOLS.map((t) => [t.name, t]));
 
 async function callTool(name: string, args, who: Who) {

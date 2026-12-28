@@ -3,15 +3,14 @@
 // is drawn as a card, whatever Raw output says. A long reply is two bubbles, cut where its agent would have folded it.
 // Anyone else who speaks in it has their face and name over theirs. The one box under it writes to its agent.
 //
-// What its agent asks you is a bubble too, with its answers as buttons over the box, where the replies it suggests go
-// when nothing's asked; one to answer in your own words, you answer in the box. Only a question with more to it than
-// that (several to tick, a file, a key) keeps its card.
+// What its agent asks you is a bubble too, with its answers as buttons over the box; one to answer in your own words,
+// you answer in the box. Only a question with more to it than that (several to tick, a file, a key) keeps its card.
 //
 // A thread with several agents (views/thread/TalkPage.tsx) is one conversation too: each of them in it by name, what you
 // say to one of several says who it went to, and the box writes to the one you're answering.
 //
-// Nothing here is about the work: its steps, changes, branch, pull request and what it ran are in the Workbench, a button
-// away. What a reply has besides its words (a picture, what it decided, what's next) is more messages under it
+// Little here is about the work: its steps, changes, branch and what it ran are in the Workbench, a button away. On a
+// phone its pull requests are a folded line over it (PrsStrip). What a reply has besides its words (a picture, what it decided, what's next) is more messages under it
 // (ChatShape.tsx). The subagents it has at work are named at the end while they are, and open there.
 import type { ReactNode } from "react";
 import { pingFrom, threadName, workspaces } from "../../lib/agents.ts";
@@ -20,9 +19,10 @@ import type { ChatLine } from "../../lib/chat.ts";
 import { openInWorkbench } from "../../lib/feed-view.ts";
 import { clock, hhmm, listText } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
+import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { threadPageHref } from "../../lib/route.ts";
-import { agentOf, threadRow, useApp } from "../../lib/store.ts";
-import { hrefOf, inTabs, runs } from "../../lib/subs.ts";
+import { threadRow, useApp } from "../../lib/store.ts";
+import { failedStart, hrefOf, inTabs, runs } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import { loadOlder } from "../../lib/thread.ts";
 import type { FPostRow, Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
@@ -31,6 +31,7 @@ import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import type { IconName } from "../../components/Icon.tsx";
 import { answerInWords, askerOf, AskBlock, AskPreview, askSpot, choicesOf, threadQs, useAllowAuto, useAnswering, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { FallbackLine, showsFallback } from "../../components/post/Fallback.tsx";
 import { postHref } from "../../components/post/FeedPostCard.tsx";
 import { Poll } from "../../components/post/Poll.tsx";
 import { Bubble, pollShown, pollTold, quickOk, routineOfMsg, Undelivered, writerOf } from "../../components/thread/Bubble.tsx";
@@ -39,11 +40,12 @@ import { closedBy } from "../../components/thread/guest-convo.tsx";
 import { guestsOn } from "../../components/thread/Guests.tsx";
 import { goingNow, showsLive, stoppable, StopButton } from "../../components/thread/Live.tsx";
 import { foldPics, knownFiles } from "../../components/thread/msg-pics.ts";
+import { PrsStrip } from "../../components/thread/Results.tsx";
 import { QueueTray, ReplyBox, WaitTray } from "../../components/thread/ReplyBox.tsx";
 import { splitReply } from "../../components/thread/reply-split.ts";
 import { hasShape, useShape } from "../../components/thread/ReplyShape.tsx";
 import { clearReplyPicks, markActed } from "../../components/thread/reply-state.ts";
-import { KIND_ICON, useSubs } from "../../components/thread/Subs.tsx";
+import { KIND_ICON, SubFailed, useSubs } from "../../components/thread/Subs.tsx";
 import type { SaidMsg, ThreadX } from "../../components/thread/types.ts";
 import { TalkReplyBox, TalkSentTo } from "../thread/TalkPage.tsx";
 import { ChatParts, ChatPicks } from "./ChatShape.tsx";
@@ -52,7 +54,7 @@ import { dayName, DoingNow, Dots, Face, useKeptAtEnd } from "./chat-parts.tsx";
 const NONE: Question[] = [];
 const firstLine = (text: string) => text.split("\n").find((l) => l.trim())?.trim() || "";
 const isNote = (m: Message, t: Thread) => !!m.hook || !!m.poll || !!routineOfMsg(m, t) || (m.from === "human" && !!routineRun(m.text));
-// Nothing to say: a reply that's only the replies it suggests.
+// Nothing to say.
 const isEmpty = (m: Message) => !m.text?.trim() && !m.file_id && !m.files?.length && !m.failed && !m.shape?.verdict?.line && !hasParts(m);
 // How a question is answered here. With several agents the box may write to another than the one asking, so one to
 // answer in your own words keeps its card.
@@ -65,8 +67,7 @@ export function whereIs(t: Thread): string {
   if (t.talk) return listText(guestsOn(t).map((g) => threadName(g))) || "No agents";
   const names = new Map(workspaces().map((w) => [w.id, w.name]));
   const ws = (t.workspaces || []).map((id) => names.get(id)).find(Boolean);
-  const who = t.label ? `${t.label}, ${agentOf(t.agent).name}` : agentOf(t.agent).name;
-  return `${who}${ws ? ` in ${ws}` : ""}${t.offline ? ", offline" : ""}`;
+  return `${threadName(t)}${ws ? ` in ${ws}` : ""}${t.offline ? ", offline" : ""}`;
 }
 
 // `first`: what you started it with, shown until its session has it.
@@ -79,6 +80,7 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
   const t = s as unknown as ThreadX;
   const queue = t.talk ? [] : said.filter((m) => m.queued);
   const subs = useSubs(t);
+  const narrow = useMedia(NARROW);
   // A guest's question, here only while it waits for you: once answered, it's in its own thread with the rest it said.
   // With several agents, what each said is here.
   const qs = threadQs(t, all).filter((q) => t.talk || q.post === s.id || !q.answered);
@@ -102,16 +104,15 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
   const helpers = atWork(subs);
   const said1 = lines.findLast((l) => l.who !== null);
   const { scroller, inner, onScroll } = useKeptAtEnd(s.id, messages[0]?.id || "", !said1 || said1.who.startsWith("you") ? null : said1.key);
-  // What its latest reply suggests you say, even one that's nothing else.
   const latest = shown.at(-1) as SaidMsg | undefined;
   const act = !open && !!latest && quickOk(latest, t);
-  const replies = (act && latest.shape?.replies) || [];
   // What you've picked of it goes with Send over the box, or with what you write in the box.
-  const { cx, plan } = useShape({ m: latest, s: t, act, replies });
+  const { cx, plan } = useShape({ m: latest, s: t, act });
   const picks = plan.batch && plan.picked.length ? { text: plan.text, went: () => (markActed(plan.keys.map((k) => `${latest.id}:${k}`), true), clearReplyPicks(latest.id)) } : null;
   const by = open ? waysTo(open, t) : null;
   return (
     <>
+      {narrow ? <PrsStrip t={t} /> : null}
       <div className="cm-convo" ref={scroller} onScroll={onScroll}>
         <div className="cm-in" ref={inner}>
           {detail.older ? (
@@ -141,10 +142,12 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
               <QueueTray s={t} queue={queue} />
             </div>
           ) : null}
+          <FallbackLine s={t} />
+          {showsFallback(t) && !t.talk ? <AtWork t={{ ...t, guests: (t.guests || []).filter((g) => g.over) }} said={messages} /> : null}
           <Helpers t={t} on={helpers} />
         </div>
       </div>
-      {open && by.picks ? <Answers key={open.id} q={open} /> : act ? <ChatPicks cx={cx} plan={plan} replies={replies} /> : null}
+      {open && by.picks ? <Answers key={open.id} q={open} /> : act ? <ChatPicks cx={cx} plan={plan} /> : null}
       <div className="cm-reply">
         <div className="wb-replycard comments">
           {t.talk ? <TalkReplyBox s={s} msgs={s.messages} plain /> : <ReplyBox s={t} plain onWords={open && by.words ? (text) => answerInWords(open.id, text) : undefined} picks={picks} />}
@@ -427,6 +430,12 @@ function Asked({ l, q, t }: { l: ChatLine; q: Question; t: ThreadX }) {
 // on its page. What you sent on the side, until it has its thread.
 const KIND_SAYS: Partial<Record<Sub["kind"], string>> = { side: "Side thread", task: "New thread" };
 function SubNote({ t, x }: { t: ThreadX; x: Sub }) {
+  if (failedStart(x))
+    return (
+      <div className="cm-say cm-card">
+        <SubFailed parent={t} x={x} />
+      </div>
+    );
   if (x.thread) {
     const last = (x.said || []).filter((m) => m.from !== "human" && m.text).at(-1);
     const says = last ? saysOf(last) : null;
@@ -449,5 +458,5 @@ function SubNote({ t, x }: { t: ThreadX; x: Sub }) {
         </a>
       </Note>
     );
-  return <Note icon={KIND_ICON.side}>{x.launch?.error ? `Side thread couldn't start: ${x.launch.error}` : "Side thread starting"}</Note>;
+  return <Note icon={KIND_ICON.side}>Side thread starting</Note>;
 }

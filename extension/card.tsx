@@ -4,19 +4,20 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SyntheticEvent } from "react";
 import { createRoot } from "react-dom/client";
 import type { PageNeed } from "../plugin/shared/chrome.ts";
+import { wholeName } from "../plugin/shared/ids.ts";
 import { sameWebPage } from "../plugin/shared/web-page.ts";
 import { Avatar } from "../web/components/Avatar.tsx";
 import { Icon, IconSprite } from "../web/components/Icon.tsx";
 import { AskBlock } from "../web/components/post/Ask.tsx";
 import { quickOk } from "../web/components/thread/Bubble.tsx";
+import { hasNextCard } from "../web/components/thread/reply-choices.ts";
 import { MoveBlock } from "../web/components/thread/reply-shapes.tsx";
-import { QuickRow, useShape, VERDICT_WORD } from "../web/components/thread/ReplyShape.tsx";
+import { useShape, VERDICT_WORD } from "../web/components/thread/ReplyShape.tsx";
 import { sayToThread } from "../web/components/thread/send.ts";
 import { WordsBox } from "../web/components/WordsBox.tsx";
 import { ago } from "../web/lib/format.ts";
 import { setDraft, useDraft } from "../web/lib/hooks.ts";
 import { plainMentions } from "../web/lib/mentions.tsx";
-import { rowReply } from "../web/lib/row-ask.ts";
 import { useToast } from "../web/lib/toast.ts";
 import type { Message, Thread } from "../web/lib/types.ts";
 import { InboxReplyBody } from "../web/views/feed/InboxDeck.tsx";
@@ -114,22 +115,19 @@ function useKeptDraft(need: PageNeed) {
   }, [key, draft]);
 }
 
-function Reply({ thread, m, row }: { thread: PageNeed["thread"]; m: Message; row: Thread }) {
+function Reply({ thread, name, m, row }: { thread: PageNeed["thread"]; name: string; m: Message; row: Thread }) {
   const act = quickOk(m, row);
   const { cx } = useShape({ m, s: row, act });
-  const { verdict: v, move, replies = [] } = m.shape!;
-  // With something to press in the reply already, what it suggests saying is a press away.
-  const picks = act && !rowReply(m.shape).inside ? replies.slice(0, 3) : [];
+  const { verdict: v, move } = m.shape!;
   const [open, setOpen] = useState(!v?.line);
-  const words = <WordsBox draft={"c:" + thread.id} placeholder={"Message " + thread.label} label={"Message " + thread.label} send={(text) => sayToThread(thread.id, text)} />;
-  if (open) return <><InboxReplyBody m={m} s={row} quick={act} back={false} />{words}</>;
+  const words = <WordsBox draft={"c:" + thread.id} placeholder={"Message " + name} label={"Message " + name} send={(text) => sayToThread(thread.id, text)} />;
+  if (open) return <><InboxReplyBody m={m} s={row} back={false} />{words}</>;
   return <div className="ask">
     <p className="ask-flag"><Icon name="hand" />{VERDICT_WORD[v!.kind]}<span className="muted">{ago(m.at)}</span></p>
     <p className="ask-q">{plainMentions(v!.line)}</p>
     {move && <MoveBlock cx={cx} mv={move} />}
     <div className="ask-row-acts">
-      {picks.length > 0 && <QuickRow s={row} m={m} picks={picks} />}
-      {m.text && <button className="btn btn--sm" type="button" onClick={() => setOpen(true)}>Full reply</button>}
+      {(m.text || hasNextCard(m.shape)) && <button className="btn btn--sm" type="button" onClick={() => setOpen(true)}>Full reply</button>}
     </div>
     {words}
   </div>;
@@ -157,7 +155,7 @@ function Card({ need, book, row, folded, say }: { need: PageNeed; book: Book; ro
     e.preventDefault();
     e.stopPropagation();
   };
-  const title = thread.title || thread.label;
+  const title = thread.title || wholeName(thread.label, agent.name);
   return <Kit className={"pc" + (folded ? " is-folded" : "")}>
     <div ref={box}>
       {folded ? <button className="pc-tab" type="button" aria-label={title + " needs you"} title={title} onClick={() => fold(false)}><Avatar agent={agent.id} on="needs" /></button> : <>
@@ -171,7 +169,7 @@ function Card({ need, book, row, folded, say }: { need: PageNeed; book: Book; ro
           e.preventDefault();
           void book.follow(link);
         }}>
-          {question ? <AskBlock q={question} onPage /> : <Reply thread={thread} m={reply!} row={row} />}
+          {question ? <AskBlock q={question} onPage /> : <Reply thread={thread} name={wholeName(thread.label, agent.name)} m={reply!} row={row} />}
           {toast && <p className="pc-said" role="status">{toast.message}</p>}
         </div>
       </>}

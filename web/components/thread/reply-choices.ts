@@ -2,9 +2,8 @@
 // pick, a time slot, picture options, another way for something it decided, what's next, or to-dos with answers),
 // clicking a button only picks it and one confirmation bar sends every pick together in one message, instead of the
 // first click sending immediately and dropping the rest. What it decided and what's next are one card (NextCard,
-// reply-shapes.tsx), last on the reply, with its suggested replies among what's next and that bar at its foot: there
-// even a lone line is ticked, then sent. Two or more picked in it can go "in parallel": the same message, with a line
-// asking its agent to do them at once.
+// reply-shapes.tsx), last on the reply, with that bar at its foot: there even a lone line is ticked, then sent. Two
+// or more picked in it can go "in parallel": the same message, with a line asking its agent to do them at once.
 import type { Card, Compare, Draft, DraftKind, OpenItem, ShapeAct, Slots, TurnCall, TurnShape } from "../../../plugin/shared/types.ts";
 
 export interface ChoiceTodo {
@@ -29,8 +28,6 @@ export interface ReplyPicks {
   // Another way picked for something it decided, and a way for something that's next, by index: which of its ways.
   calls?: Record<number, number>;
   open?: Record<number, number>;
-  // Its suggested replies ticked in its card, by index.
-  replies?: Record<number, boolean>;
 }
 
 export const EMPTY_PICKS: ReplyPicks = { drafts: {}, cards: {}, todos: {} };
@@ -79,14 +76,18 @@ export const todoSays = (t: Pick<ChoiceTodo, "text">, a: { label: string; says?:
 
 /* ---------- what it decided, and what's next ---------- */
 
-// Whether a reply has that card: its suggested replies are lines in it then, and not buttons under the reply.
-export const hasNextCard = (sh: TurnShape | null | undefined): boolean => !!(sh?.verdict?.calls?.length || sh?.verdict?.open?.length);
+// What's next, a line each: what its verdict says, then the replies it suggests. Claude Desktop's next-step box and older
+// plugins send those (`replies`), each something its agent does once you say.
+export const nextOf = (sh: TurnShape | null | undefined): OpenItem[] => [...(sh?.verdict?.open || []), ...(sh?.replies || []).map((text): OpenItem => ({ text, whose: "me" }))];
+// Whether a reply has that card.
+export const hasNextCard = (sh: TurnShape | null | undefined): boolean => !!(sh?.verdict?.calls?.length || nextOf(sh).length);
 
 // Whether a button's label says only what the line it's on does: "Push and update the laptop" beside "Push main to
 // GitHub (4 commits), then update the laptop". Small words don't count.
 const SMALL = new Set(["a", "an", "and", "at", "by", "for", "from", "in", "it", "now", "of", "on", "or", "the", "them", "then", "this", "to", "too", "with"]);
 const wordsOf = (s: string): string[] => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter((w) => !SMALL.has(w));
 export function repeats(label: string, line: string): boolean {
+  if (label === line) return true;
   const has = new Set(wordsOf(line));
   const said = wordsOf(label);
   return said.length > 0 && said.every((w) => has.has(w));
@@ -210,8 +211,8 @@ export function planReplyChoices(
     if (k != null && x.answers[k]) picked.push({ keys: [key], line: todoSays(x, x.answers[k]) });
   }
 
-  // Its card, last: what it decided with another way to go, what's next for it, and its suggested replies. Each line is
-  // one decision, any number picked.
+  // Its card, last: what it decided with another way to go, and what's next for it. Each line is one decision, any number
+  // picked.
   let nextUnits = 0;
   let nextRem = 0;
   const line = (key: string, says: string | null | undefined) => {
@@ -222,11 +223,8 @@ export function planReplyChoices(
     if (says) picked.push({ keys: [key], line: says, work: true });
   };
   const way = (about: string, ways: ShapeAct[], k: number | undefined) => (k != null && ways[k] ? waySays(about, ways[k]) : null);
-  if (hasNextCard(sh)) {
-    (sh.verdict.calls || []).forEach((c, i) => callWays(c).length && line(`call:${i}`, way(c.what, callWays(c), picks.calls?.[i])));
-    (sh.verdict.open || []).forEach((o, i) => openWays(o).length && line(`open:${i}`, way(o.text, openWays(o), picks.open?.[i])));
-    (sh.replies || []).forEach((r, i) => line(`reply:${i}`, picks.replies?.[i] ? r : null));
-  }
+  (sh.verdict?.calls || []).forEach((c, i) => callWays(c).length && line(`call:${i}`, way(c.what, callWays(c), picks.calls?.[i])));
+  nextOf(sh).forEach((o, i) => openWays(o).length && line(`open:${i}`, way(o.text, openWays(o), picks.open?.[i])));
 
   const elsewhere = draftUnits + cardUnits + slotUnits + compareUnits + todoUnits;
   const total = elsewhere + nextUnits;

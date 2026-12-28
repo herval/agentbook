@@ -722,15 +722,15 @@ try {
   const asked = await until(async () => (await req("GET", "/api/browser", { cookie })).threads?.find((t) => t.agent === "hermes" && t.state === "working"), 20000);
   assert(asked, "Hermes started a thread: " + await screen());
   assert(await threadIn(20000), await screen());
-  const hermesTabs = await until(() => result({ action: "tabs" }, "hermes:" + asked.id).catch(() => null), 8000);
+  const hermesTabs = await until(async () => { const r = await result({ action: "tabs" }, "hermes:" + asked.id); return r.tabs.length && r; }, 8000);
   assert(hermesTabs?.tabs.some((t) => t.tab === tab.id && t.url === site + "/notes"), "Hermes sees the window's tabs: " + await tool({ action: "tabs" }, "hermes:" + asked.id));
   assert.match((await result({ action: "read", tab: tab.id }, "hermes:" + asked.id)).text, /December release/);
-  assert.match(await tool({ action: "tabs" }), /no chrome panel/i, "and the thread that had the panel before doesn't");
+  assert.match(await tool({ action: "tabs" }), /no chrome connected|no side panel (is )?open/i, "and the thread that had the panel before doesn't");
   await shot("hermes");
   await type("ab-box", "Go on");
   await click(".compose-send:not(.cp-stop)");
   assert(await sees(".answer", 12000), await screen());
-  assert(await until(async () => /no chrome panel/i.test(await tool({ action: "tabs" }, "hermes:" + asked.id)), 8000), "the turn's end is the browser's");
+  assert(await until(async () => /no chrome connected|no side panel (is )?open/i.test(await tool({ action: "tabs" }, "hermes:" + asked.id)), 8000), "the turn's end is the browser's");
   console.log("PASS  Hermes's threads are in the panel, without its scheduled jobs' runs, and one started there reads the window's tabs until its turn ends");
   await choose("Threads", "December release");
   assert(await sees(".answer"));
@@ -923,7 +923,7 @@ try {
   const codexRead = await allowed({ action: "read", tab: pinned.id }, proc);
   assert(codexRead.text.includes("Three fixes for search"));
   assert(codexRead.controls.some((c) => c.link === site + "/report"));
-  assert.match(await tool({ action: "read", tab: pinned.id }), /no chrome panel/i);
+  assert.match(await tool({ action: "read", tab: pinned.id }), /no chrome connected|no side panel (is )?open/i);
   assert(fs.readFileSync(codexLog, "utf8").includes("ab_browser"));
   console.log("PASS  The Codex driver opened a separate thread with every tab, a pinned one too, and the previous thread lost the browser");
   const declineOldLink = async () => {
@@ -1043,7 +1043,7 @@ try {
   assert(await until(() => js('!document.querySelector(".run-bar")'), 7000), await screen());
   assert(await sees(".answer"));
   assert.equal(await js('chrome.action.getBadgeText({})'), "");
-  assert.match(await tool(fillFilter,away), /no chrome panel/i);
+  assert.match(await tool(fillFilter,away), /no chrome connected|no side panel (is )?open/i);
   assert.equal(await browserNow(), "Browser: Auto");
   console.log("PASS  The reopened panel rejoined the task and the grant ended with the turn");
   const runAgain = async (message: string) => {
@@ -1063,8 +1063,8 @@ try {
     assert.equal(await js('chrome.action.getBadgeText({})'), "");
     const lateRead = { action: "read", tab: pinned.id };
     // The first request can meet the close in flight. Neither gets any data.
-    assert.match(await tool(lateRead, away), /no chrome panel|disconnected/i);
-    assert.match(await tool(lateRead, away), /no chrome panel/i);
+    assert.match(await tool(lateRead, away), /no chrome connected|no side panel (is )?open|disconnected/i);
+    assert.match(await tool(lateRead, away), /no chrome connected|no side panel (is )?open/i);
     assert.equal(await js('document.querySelector("ab-box")?.value'), "");
   };
   const nextRun = await runAgain("Check the slow filter.");
@@ -1161,7 +1161,7 @@ try {
     assert((await remote()).text.includes("Three fixes"));
     await sleep(Math.max(0, deadline - Date.now() + 1000));
     assert(await until(() => opener.js('chrome.action.getBadgeText({}).then(b=>!b)'), 6000));
-    assert.match(await tool({action:"read",tab:pinned.id},away), /no chrome panel/i);
+    assert.match(await tool({action:"read",tab:pinned.id},away), /no chrome connected|no side panel (is )?open/i);
     console.log("PASS  The background session survived nine minutes and expired after ten with the sidebar closed");
     await page.cdp("Page.bringToFront");
     assert.equal(await opener.js(`chrome.sidePanel.open({tabId: ${tab.id}}).then(() => "opened", e => e.message)`), "opened");
@@ -1210,7 +1210,7 @@ try {
   assert(await sees("#origin"));
   assert(await until(() => js('chrome.storage.local.get(["origin","appearance"]).then(x => !x.origin && !x.appearance)')));
   assert(await until(() => edition("slip")));
-  assert.match(await tool({ ...edit, text: "After disconnect" }), /no chrome panel/i);
+  assert.match(await tool({ ...edit, text: "After disconnect" }), /no chrome connected|no side panel (is )?open/i);
   assert.notEqual(await page.js('document.querySelector("textarea").value'), "After disconnect");
   console.log("PASS  Disconnect forgets the address and keeps a late edit out");
   // Opening from a signed-in tab discovers the account without enrolling.

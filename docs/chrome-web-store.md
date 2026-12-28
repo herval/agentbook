@@ -80,7 +80,7 @@ fly apps destroy agentbook-chrome-review   # once the listing is approved
   • Organize tab groups: Group, rename and color tabs by task or topic. Closing a tab always asks first.
   • Point to a page or an embedded frame: Pick a heading, button, field or frame control, so your agent works on exactly that element.
   • Review changes before they happen: Filling a field, clicking a control, opening an unknown address or closing a tab shows you the site, the control and the new text, and waits for your approval.
-  • Share masked screenshots: Form fields, editable regions and embedded frames that the extension detects are masked in Chrome before you see the preview. The image leaves Chrome only when you choose Attach or Share once. Masking can’t detect everything, so check the preview.
+  • Share masked screenshots: Form fields, editable regions and embedded frames that the extension detects are masked in Chrome before you see the preview. An image of your tabs leaves Chrome only when you choose Attach or Share once. In tabs an agent opened itself, once you allowed that, masked images go to the agent without a preview. Masking can’t detect everything, so check the preview.
   • Answer on the page: When an agent is stuck on a web page or asks about one, the question shows on that page, with its buttons and a box for your own words. The page can’t read it or click it.
   • Unattended runs, with limits: Confirm one turn of up to 10 minutes or 40 browser actions on the tabs listed. During the run, your agent can follow links on those sites, use navigation controls and fill empty text fields without asking. Submitting forms, overwriting text and closing tabs are blocked. Stop ends the run at any time.
 
@@ -127,9 +127,17 @@ fly apps destroy agentbook-chrome-review   # once the listing is approved
     ```text
     Grants temporary visible-tab capture when the user presses the screenshot shortcut (Alt+Shift+V) or the toolbar button, so the user can preview and approve a locally masked JPEG screenshot.
     ```
+  - **`debugger`**:
+    ```text
+    Carries out an agent's clicks, keys, drags and screenshots, and reads the console and the addresses a page requests, only in tabs the agent opened itself after the user allowed that thread to browse. Sites ignore scripted clicks, and background tabs can't be captured any other way. Never attached to the user's own tabs. Detached a minute after the last command, and at once when the user presses Stop or Chrome's Cancel.
+    ```
+  - **`alarms`**:
+    ```text
+    Reconnects to the user's paired Agentbook hub every 30 seconds if Chrome has stopped the extension's service worker, so that an agent the user allowed can go on in its own tabs when no side panel is open.
+    ```
   - **`storage`**:
     ```text
-    Stores the paired Agentbook hub's address, the random 256-bit pairing credential (restricted to trusted extension contexts) and the light, dark or system appearance in chrome.storage.local. Remembers which thread each tab's panel had, the questions waiting on web pages and an answer being written in chrome.storage.session, until the tab or Chrome closes.
+    Stores the paired Agentbook hub's address, the random 256-bit pairing credential (restricted to trusted extension contexts) and the light, dark or system appearance in chrome.storage.local. Remembers which thread each tab's panel had, which tabs an agent opened, the questions waiting on web pages and an answer being written in chrome.storage.session, until the tab or Chrome closes.
     ```
   - **`host_permissions` (`https://*/*`, `http://*/*`)**:
     ```text
@@ -140,7 +148,7 @@ fly apps destroy agentbook-chrome-review   # once the listing is approved
 
 - **Data usage checkboxes:**
   - Check **Personal communications** *(the messages and files the user sends their agents from the side panel, transmitted solely to the user's paired Agentbook hub)*.
-  - Check **Website content** *(rendered visible text, control labels, and user-approved masked screenshots transmitted solely to the user's paired Agentbook hub and coding agent)*.
+  - Check **Website content** *(rendered visible text, control labels, and masked screenshots, approved by the user or of tabs the agent opened with the user's permission, transmitted solely to the user's paired Agentbook hub and coding agent)*.
   - Check **Web history** *(titles and query/fragment-stripped URLs of open tabs in the active window during an active browser thread, transmitted solely to the user's paired Agentbook hub)*.
   - Check **Authentication information** *(the extension's random 256-bit pairing credential used solely to authenticate Chrome with the user's paired Agentbook hub)*.
   - Check all three **Limited Use** certification boxes.

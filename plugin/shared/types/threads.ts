@@ -3,6 +3,7 @@
 import type { Mode } from "../runtimes.ts";
 import type { Avatar } from "./agents.ts";
 import type { Iso, Visibility } from "./common.ts";
+import type { Fallback } from "../fallbacks.ts";
 import type { Hook } from "./hooks.ts";
 import type { TurnShape } from "./shapes.ts";
 import type { WidgetData } from "./widgets.ts";
@@ -39,8 +40,13 @@ export interface Session {
   doing?: string | null;
   turn_started?: Iso;
   turn_ended?: Iso;
+  // When the last turn that ended by itself had started. Claude Code's sessions say an end as they start, resume and sit
+  // idle too (turn_ended), so this is what says a turn ran and is over. Not one an error cut off: that one may go on.
+  turn_over?: Iso;
   // The API error that ended its turn, until the next turn starts.
   failed?: SessionFailure | null;
+  // Who took it over when its agent couldn't go on, until it's switched back (fallbacks.ts).
+  fallback?: Fallback;
   ended: Iso | null;
   end_reason: string | null;
   // Ended, but only let go of by its runtime (a Codex thread quiet for an hour, or one its daemon unloaded as it

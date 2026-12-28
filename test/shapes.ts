@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// How a turn went: what an agent sends with ab_verdict, ab_checks and ab_suggest, checked
+// How a turn went: what an agent sends with ab_verdict, ab_checks and the rest, checked
 // (plugin/shared/shapes.ts), and kept on the reply that ends its turn (the store's session.shape and message.add).
 // Run: node test/shapes.ts
 
@@ -13,7 +13,7 @@ import { contextText } from "../plugin/cli/context.ts";
 import { createHeldVerdicts } from "../plugin/cli/held-verdicts.ts";
 import { QUIET_MS, SHOWN_MAX, renderText } from "../server/show.ts";
 import { EMPTY_PICKS, PARALLEL_SAYS, hasNextCard, planReplyChoices, repeats } from "../web/components/thread/reply-choices.ts";
-import { clearReplyPicks, pickCard, pickCompare, pickSlot, pickTodo, pickWay, toggleDraftPick, toggleReplyPick, useReply } from "../web/components/thread/reply-state.ts";
+import { clearReplyPicks, pickCard, pickCompare, pickSlot, pickTodo, pickWay, toggleDraftPick, useReply } from "../web/components/thread/reply-state.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string): void => {
@@ -276,7 +276,7 @@ store.commit({ t: "session.hello", proc: "box-1", agent: "claude", agent_name: "
   sends({ replies: ["Swap"] });
   check(last().text.startsWith("I'd swap") && ends().effective === "idle" && !last().shape.verdict, "nor does the next turn's reply take it");
   starts();
-  check(sends(ask) && !sends({ replies: ["Swap it in", "Not yet"] }) && ends().asking?.line === ask.line && last().shape.replies.length === 2, "held first, it's on the reply once ab_suggest gives it answers");
+  check(sends(ask) && !sends({ replies: ["Swap it in", "Not yet"] }) && ends().asking?.line === ask.line && last().shape.replies.length === 2, "held first, it's on the reply once something gives it answers");
   starts();
   sends({ replies: ["Swap it in"] });
   check(!sends(ask) && ends().asking?.line === ask.line, "sent after them, it isn't held");
@@ -328,7 +328,7 @@ check(how().effective === "done" && how().finished === true, "an ended thread th
 // ---------- Visual mode, in what a session is told ----------
 const on = contextText({ kind: "claude-code", agent: "Claude", person: "oscar" });
 const off = contextText({ kind: "claude-code", agent: "Claude", person: "oscar", visual: false });
-check(/Visual mode is on: oscar reads your reply/.test(on) && /answer in the first sentence/.test(on) && /Under 120 words/.test(on) && /under a line with only --- on it, which agentbook folds/.test(on) && /ab_verdict/.test(on) && /ab_suggest/.test(on) && /only when text can't do the job/.test(on) && /ab_compare/.test(on), "Visual mode: the session is told how to write the reply that ends a turn (the answer first, dense, under 120 words, details under a `---` that folds), the two tools that go with it, and that the rest are by exception");
+check(/Visual mode is on: oscar reads your reply/.test(on) && /answer in the first sentence/.test(on) && /Under 120 words/.test(on) && /under a line with only --- on it, which agentbook folds/.test(on) && /ab_verdict/.test(on) && /would likely ask you for next \(whose: me/.test(on) && !/ab_suggest/.test(on) && /only when text can't do the job/.test(on) && /ab_compare/.test(on), "Visual mode: the session is told how to write the reply that ends a turn (the answer first, dense, under 120 words, details under a `---` that folds), the tool that goes with it, and that the rest are by exception");
 check(/Before a turn's first tool call, write one line of plain text saying what you're about to do/.test(on), "and to say in a line what it's about to do before a turn's first tool, which shows while it works");
 check(/Visual mode is on/.test(off), "for every agent: there's no turning it off");
 store.commit({ t: "agent.hello", agent: "claude", agent_name: "Claude", kind: "claude-code" });
@@ -397,7 +397,7 @@ const mixedTodo = planOf({ drafts: [ytDraft] }, [twoTodos[0]], { ...EMPTY_PICKS,
 check(mixedTodo.batch && mixedTodo.kind === "mixed" && mixedTodo.anchor === "todos" && mixedTodo.picked.length === 2, "a single draft plus a single to-do batch together under the to-dos");
 
 // What it decided and what's next (NextCard): a line each, one way picked a line, any number of lines, sent together from
-// the card's foot, even a lone one; its suggested replies are lines there too.
+// the card's foot, even a lone one; the replies Claude Desktop or an older plugin suggests are lines there too.
 const verdictOf = (calls: TurnShape["verdict"]["calls"], open: TurnShape["verdict"]["open"] = [], replies?: string[]): TurnShape => ({ verdict: { kind: "done", line: "Done", calls, open }, ...(replies ? { replies } : {}) });
 const threeCalls = [
   { what: "Upsert", chose: "replaces fields", other: { label: "Merge keys instead", says: "Merge keys instead of replacing" }, more: [{ label: "Refuse it", says: "Refuse it" }] },
@@ -419,8 +419,11 @@ check(twoWork.keys.join() === "call:1,open:2" && twoWork.text === "- Use datalay
 check(planOf(verdictOf(threeCalls, workOpen), [], { ...EMPTY_PICKS, calls: { 0: 1 }, open: { 1: 0 } }).text === "- Upsert: Refuse it\n- Wire the extension: Start the extension PR", "a way that's only its label goes after what it's about");
 check(repeats("Push and update hervalm5", "Push main to GitHub (4 commits), then update hervalm5") && !repeats("Do it", "A second channel on reconnect") && !repeats("Fix the doc", "The threads doc is old"), "a label that says only what its line does is told from one that says what to do");
 const suggested = verdictOf([threeCalls[2]], [], ["Open the PR", "Not now"]);
-check(hasNextCard(suggested) && planOf(suggested, [], { ...EMPTY_PICKS, replies: { 0: true } }).text === "Open the PR" && planOf(suggested).total === 2, "its suggested replies are lines of the card, sent as they are");
-check(!hasNextCard({ replies: ["Open the PR"] }) && planOf({ replies: ["Open the PR"] }).total === 0 && !planOf({ drafts: [ytDraft], replies: ["Open the PR"] }).batch, "without a card they stay buttons, and no decision of the reply's");
+check(hasNextCard(suggested) && planOf(suggested, [], { ...EMPTY_PICKS, open: { 0: 0 } }).text === "Open the PR" && planOf(suggested).total === 2, "its suggested replies are lines of the card, sent as they are");
+const alone = planOf({ replies: ["Open the PR", "👍"] }, [], { ...EMPTY_PICKS, open: { 1: 0 } });
+check(hasNextCard({ replies: ["Open the PR"] }) && alone.batch && alone.anchor === "next" && alone.total === 2 && alone.text === "👍", "with nothing else to pick they're the card: ticked, then sent, each as it is");
+const both = planOf(verdictOf([], [workOpen[2]], ["Open the PR"]), [], { ...EMPTY_PICKS, open: { 0: 0, 1: 0 } });
+check(both.keys.join() === "open:0,open:1" && both.text === "- Push main to GitHub (4 commits)\n- Open the PR", "after what its verdict says is next, in the same list");
 const oneWork = planOf({ drafts: [ytDraft], ...verdictOf(threeCalls) }, [twoTodos[0]], { ...EMPTY_PICKS, drafts: { 0: true }, calls: { 0: 0 } });
 check(oneWork.picked.length === 2 && oneWork.parallel === null && oneWork.anchor === "next" && !oneWork.nextOnly, "one piece of work beside a draft has nothing to run in parallel; the card, last, sends the to-dos and drafts over it too");
 check(planOf(verdictOf(threeCalls, workOpen), [], { ...EMPTY_PICKS, calls: { 0: 0 } }, { gone: (k) => k === "call:0" }).keys.join() === "", "a call that went already isn't sent again");
@@ -429,11 +432,8 @@ pickWay("m2", "calls", 1, 0);
 pickWay("m2", "open", 1, 0);
 pickWay("m2", "calls", 1, 1);
 pickWay("m2", "calls", 0, null);
-toggleReplyPick("m2", 0);
-toggleReplyPick("m2", 1);
-toggleReplyPick("m2", 0);
 const st2 = useReply.getState().picks.m2;
-check(!(0 in st2.calls) && st2.calls[1] === 1 && st2.open[1] === 0 && !st2.replies[0] && st2.replies[1], "one way a line, changed or let go, any number of lines at once");
+check(!(0 in st2.calls) && st2.calls[1] === 1 && st2.open[1] === 0, "one way a line, changed or let go, any number of lines at once");
 clearReplyPicks("m2");
 
 // reply-state.ts toggle / mutually-exclusive / clear behavior

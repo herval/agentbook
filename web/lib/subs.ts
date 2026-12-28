@@ -9,6 +9,7 @@
 // page offer: open it, stop it, write to it, bring its reply back. And someone on another agentbook who wrote on it (a
 // person, server/api/people-comments.ts): their messages, held for you until you send one on to its agent, reject or take
 // it down, your replies, and once you send one on, that message and its agent's answer, all in their tab.
+import { wholeName } from "../../plugin/shared/ids.ts";
 import { TALK_ID } from "../../plugin/shared/talks.ts";
 import { passedWho } from "../../plugin/shared/people-said.ts";
 import type { Going, LaunchRow, Left, Message, PersonSaid, Step, Thread, Worker } from "./types.ts";
@@ -63,6 +64,8 @@ export interface Sub {
 
 export const SUB_KINDS: Record<SubKind, string> = { side: "Side thread", task: "Task", guest: "Guest", subagent: "Subagent", command: "Command", monitor: "Monitor", process: "Process", person: "Person" };
 export const runs = (x: Sub) => x.state === "starting" || x.state === "running" || x.state === "needs";
+// A side thread or a guest that couldn't start: it's only its start, which can go again (FailedStart).
+export const failedStart = (x: Sub) => x.state === "failed" && !!x.result && !x.person && !inBackground(x);
 // A background task of its agent's: a subagent, a command, a monitor or a process, not a thread to write to.
 export const inBackground = (x: Sub) => x.kind === "subagent" || x.kind === "command" || x.kind === "monitor" || x.kind === "process";
 // Those that run, as rows at the end of its conversation (BgTasks.tsx): the oldest first, so a new one goes under them.
@@ -119,13 +122,14 @@ export function subsOf(t: Thread, { started, launches, messages, guests, agentNa
     const reply = r.reply;
     const state = threadState(r);
     if (r.launch) named.add(r.launch);
-    const title = r.title || r.label || "A thread";
+    const name = r.label ? wholeName(r.label, agentName?.(r.agent)) : "";
+    const title = r.title || name || "A thread";
     const started = r.side_at || r.started || "";
     out.push({
       id: r.id,
       kind: side ? "side" : r.started_from ? "task" : "guest",
       ...above(r),
-      name: r.label || title,
+      name: name || title,
       title,
       state,
       started,
@@ -143,9 +147,11 @@ export function subsOf(t: Thread, { started, launches, messages, guests, agentNa
   // it; they show in its tab. One still starting has no thread to open yet.
   for (const g of guests || []) {
     if (g.id === t.id || out.some((x) => x.thread?.id === g.id)) continue;
+    // One that took this thread over (plugin/shared/fallbacks.ts) goes on with its conversation, among its own messages.
+    if (g.over || (t.fallback && [t.fallback.post, t.fallback.lid].includes(g.id))) continue;
     const state: SubState = g.effective === "starting" ? "starting" : g.effective === "failed" ? "failed" : threadState(g);
     const st = g.live?.step;
-    const name = g.label || agentName?.(g.agent) || "A guest";
+    const name = wholeName(g.label, agentName?.(g.agent)) || "A guest";
     const said = (messages || []).filter((m) => m.guest === g.id && !m.queued);
     const started = (g as { at?: string }).at || g.started || "";
     const reply = said.findLast((m) => m.from === "agent" && m.text);
@@ -385,6 +391,7 @@ export function subLine(x: Sub): string {
   if (x.state === "starting") return x.now || "Starting";
   if (x.state === "needs") return "Needs you";
   if (runs(x)) return x.now || SUB_KINDS[x.kind];
+  if (failedStart(x)) return "Couldn't start";
   return x.result || SUB_KINDS[x.kind];
 }
 export const STATE_WORDS: Record<SubState, string> = { starting: "Starting", running: "Running", needs: "Needs you", idle: "Idle", done: "Done", failed: "Failed", stopped: "Stopped" };
@@ -440,10 +447,10 @@ export function statusSub(s: Thread, under: Map<string, Thread[]>, launches: Lau
 const isThread = (x: Thread | LaunchRow): x is Thread => "effective" in x && !!x.effective;
 // It needs you, so its parent shows Needs you (statusSub); else it's working or starting, so its parent shows Live.
 export const needsYouIn = (x: Thread | LaunchRow) => isThread(x) && (x.effective === "needs" || !!x.open_questions);
-// Why its parent shows that: the chip's words, and its head's ("Claude dunlin needs you in starling", "has starling
-// working").
-export const statusSubWords = (x: Thread | LaunchRow) => (!isThread(x) ? "A subthread of it is starting" : needsYouIn(x) ? `${x.label || "A subthread of it"} needs you` : `${x.label || "A subthread"} is working in it`);
-export const statusSubVerb = (x: Thread | LaunchRow) => (!isThread(x) ? "has a subthread starting" : needsYouIn(x) ? `needs you in ${x.label || "a subthread"}` : `has ${x.label || "a subthread"} working`);
+// Why its parent shows that: the chip's words, and its head's ("Claude dunlin needs you in Codex starling", "has Codex
+// starling working"). `name`: its thread's whole name (threadLabelled in agents.ts).
+export const statusSubWords = (x: Thread | LaunchRow, name: string) => (!isThread(x) ? "A subthread is starting" : needsYouIn(x) ? `${name || "A subthread"} needs you` : `${name || "A subthread"} is working`);
+export const statusSubVerb = (x: Thread | LaunchRow, name: string) => (!isThread(x) ? "has a subthread starting" : needsYouIn(x) ? `needs you in ${name || "a subthread"}` : `has ${name || "a subthread"} working`);
 
 // A subthread that's a thread of its own (a side thread, a thread another started, a guest) has no row of its own in the
 // sidebar or a thread's other threads where its parent is listed too, unless it needs you. (The feed's cards: the

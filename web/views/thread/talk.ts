@@ -31,9 +31,10 @@ const sending = (key: string, on: boolean) =>
 
 // What you wrote, to each it goes to: an agent in it gets it in its thread; one that isn't, or a preset, joins with it.
 // `how`: the model, effort and mode picked for a preset, else its own. `under`: the feed post it was written under.
-// -> the last answer, as post() gives it.
+// -> the last answer, as post() gives it, or that of one that couldn't start.
 export async function sendTalk(id: string, mid: string, to: string[], how?: { model: string; effort: string; mode: string }, under?: UnderPost): Promise<Reply> {
   let r: Reply = { ok: true, data: {} };
+  let failed: Reply | null = null;
   for (const t of to) {
     const x = t.slice(t.indexOf(":") + 1);
     const preset = t.startsWith("preset:") ? getPresets().list.find((p) => p.bird === x) : null;
@@ -43,10 +44,15 @@ export async function sendTalk(id: string, mid: string, to: string[], how?: { mo
       return { ok: false, data: { error } };
     }
     r = await post(`/api/talks/${encodeURIComponent(id)}/send`, { mid, ...under, ...(preset ? presetGuestBody(preset, how) : t.startsWith("agent:") ? { agent: x, mode: launchMode(x, getCompose().modePick)?.pick } : t.startsWith("join:") ? { join: x } : { thread: x }) });
+    // One its machine couldn't start is in the thread anyway, with what starts it again: the rest go on.
+    if (!r.ok && r.data?.lid) {
+      failed = r;
+      continue;
+    }
     if (!r.ok) break;
     if (preset) void presetUsed(preset.bird);
   }
-  return r;
+  return failed || r;
 }
 
 // The composer, with You picked: a thread of yours, and the agents its text names join it. `files`: what's attached
@@ -114,9 +120,9 @@ export async function replyTalk(id: string, text: string): Promise<boolean> {
 }
 
 // A guest taken out of a thread of yours: what it said stays in it.
-export async function talkOut(id: string, guest: string) {
+export async function talkOut(id: string, guest: string, name: string) {
   const r = await post(`/api/talks/${encodeURIComponent(id)}/guests`, { remove: guest });
-  if (r.ok) toast("It left this thread. What it said stays here.");
+  if (r.ok) toast(`${name} left this thread. Messages stay.`);
   reloadThread();
 }
 // Archived, or back on your feed.

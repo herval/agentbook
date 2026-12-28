@@ -55,7 +55,7 @@ const ready = new Promise<boolean>((resolve) => {
 });
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-subthreads-chrome-"));
-const chrome: ChildProcess = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+const chrome: ChildProcess = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
 process.on("exit", () => {
   for (const p of [chrome, demo])
     try {
@@ -319,7 +319,7 @@ check(await until(`[...document.querySelectorAll('${pane(PIPER)} [data-msg]')].s
 check((await tasks()) === "", "egret's subagent isn't: it's at the end of egret's own");
 check((await until(`!document.querySelector('[data-sub-tab="${PIPER}"] .is-new')`)) && (await until(`fetch('/api/q/thread/${PIPER}?n=1').then((r) => r.json()).then((q) => !q.records[q.thread].unread)`)), "which reads it");
 const gbox = `form[data-comment="${PIPER}"] ab-box`;
-check(await until(`(document.querySelector(${JSON.stringify(gbox)})?.dataset.ph || "").startsWith("Reply to piper")`), "its box says it writes to piper");
+check(await until(`(document.querySelector(${JSON.stringify(gbox)})?.dataset.ph || "").startsWith("Reply to Claude piper")`), "its box says it writes to piper");
 await click(gbox);
 await cdp("Input.insertText", { text: "Split it into its own migration" });
 await enter();

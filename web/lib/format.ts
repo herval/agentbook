@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { plural } from "../../plugin/shared/text.ts";
 export { plural, reEsc } from "../../plugin/shared/text.ts";
 
@@ -57,7 +58,7 @@ export function hue(agentId: string | null | undefined): [string, string] {
   for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return CYCLE[h % CYCLE.length];
 }
-export const hueVars = (agentId: string | null | undefined) => ({ "--hue": hue(agentId)[0], "--tint": hue(agentId)[1] }) as React.CSSProperties;
+export const hueVars = (agentId: string | null | undefined) => ({ "--hue": hue(agentId)[0], "--tint": hue(agentId)[1] }) as CSSProperties;
 export const hueCss = (agentId: string | null | undefined) => `--hue:${hue(agentId)[0]};--tint:${hue(agentId)[1]}`;
 // A page's colour: the one picked for it, else its agent's, else ink.
 export const PAGE_COLORS: Record<string, [string, string]> = { purple: ["#6a4fd1", "#eeeafb"], teal: CYCLE[0], red: CYCLE[1], amber: CYCLE[2], blue: CYCLE[3], pink: CYCLE[4], green: ["#23845a", "#e4f2ea"], gray: ["#4a5462", "#eef0f3"] };
@@ -72,7 +73,7 @@ export function groupHue(g: { id: string }): [string, string] {
   return CYCLE[h % CYCLE.length];
 }
 // Their colours as a style prop, and as a style attribute (for what's drawn as HTML: the box's chips, a note's words).
-const vars = ([h, t]: [string, string]) => ({ "--hue": h, "--tint": t }) as React.CSSProperties;
+const vars = ([h, t]: [string, string]) => ({ "--hue": h, "--tint": t }) as CSSProperties;
 const css = ([h, t]: [string, string]) => `--hue:${h};--tint:${t}`;
 export const pageStyle = (p: Parameters<typeof pageHue>[0]) => vars(pageHue(p));
 export const groupStyle = (g: { id: string }) => vars(groupHue(g));

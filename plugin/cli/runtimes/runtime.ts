@@ -188,6 +188,8 @@ export interface StartRequest {
   repo?: string;
   // Start in its app's gateway, over agentbook's channel there (`channel`), with no folder and no mode of agentbook's.
   gateway?: boolean;
+  // Its agent gets no tool to leave the mode it starts in (a pipeline's steps, in Plan). Its person still can.
+  locked?: boolean;
 }
 
 // What a start answers, for a runtime that knows as it starts what the thread runs on, asked for or its own default.

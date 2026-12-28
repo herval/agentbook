@@ -1,7 +1,8 @@
 // #/ : the Feed (app.ts renderFeed). The composer, and the feed as the server lists it (q/feed), as every page with a
 // feed shows one (FeedStream.tsx); on the right, what's coming up and your tasks.
+import { useEffect } from "react";
 import { agentName } from "../../lib/agents.ts";
-import { useChrome } from "../../lib/chrome.ts";
+import { setChrome, useChrome } from "../../lib/chrome.ts";
 import { MODE_KEY } from "../../lib/app-mode.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { SCOPE_KEYS } from "../../lib/route.ts";
@@ -111,6 +112,9 @@ export function Feed() {
   const [viewKept] = usePref(MODE_KEY, "cards");
   const { status } = useBarSet("feed");
   const view = feedViewOf(viewKept, "feed", status);
+  // The Inbox has no box to start a thread in until you ask for one (⌘N in agentbook for Mac: HoldKeys.tsx).
+  const writing = useChrome((c) => c.inboxNew);
+  useEffect(() => () => setChrome({ inboxNew: false }), []);
   // The Workbench is the window's whole width: the menu goes behind ☰, as on a thread's page, and the right column
   // leaves (what needs you is first in its rail). So is the chat, which has its own columns.
   if (view === "workbench" || view === "chat")
@@ -138,7 +142,7 @@ export function Feed() {
     >
       {view !== "inbox" && <NeedsPill />}
       {view !== "inbox" && <WelcomeCards />}
-      {view !== "inbox" && (
+      {(view !== "inbox" || writing) && (
         <div>
           <Composer sheet />
         </div>

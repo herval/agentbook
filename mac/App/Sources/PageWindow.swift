@@ -3,7 +3,7 @@ import AppKit
 import WebKit
 
 /// A window of the app: the hub's page, in as many tabs as you open (PageTab.swift). The tab in front is what shows, and
-/// the page draws them all, above its top bar. ⌘N opens another window, with tabs of its own. Before this Mac is signed
+/// the page draws them all, above its top bar. ⇧⌘N opens another window, with tabs of its own. Before this Mac is signed
 /// in anywhere there's one, with the servers to pick from, or the page this Mac serves (Instead.signedOut).
 @MainActor
 final class PageWindow: NSObject, NSWindowDelegate {
@@ -16,6 +16,7 @@ final class PageWindow: NSObject, NSWindowDelegate {
     private var closed: [Closed] = []
     private struct Closed {
         let id, title, at: String
+        let prefs: String?
         let i: Int
     }
 
@@ -52,6 +53,7 @@ final class PageWindow: NSObject, NSWindowDelegate {
     static func add() {
         guard let hub = Model.shared.hub, let last = all.first, last.window.isVisible || last.window.isMiniaturized else { return last.open() }
         let w = PageWindow(beside: last)
+        w.add().prefs = last.front?.prefs
         all.insert(w, at: 0)
         w.show(hub, at: nil)
     }
@@ -92,7 +94,11 @@ final class PageWindow: NSObject, NSWindowDelegate {
 
     /// The windows on a hub, in the order of `all`: where each is, and its tabs.
     private struct Kept: Codable {
-        struct Tab: Codable { var at, title: String }
+        struct Tab: Codable {
+            var at, title: String
+            /// None from an app before tabs had any.
+            var prefs: String?
+        }
         struct Window: Codable {
             var frame: String
             var tabs: [Tab]
@@ -121,7 +127,7 @@ final class PageWindow: NSObject, NSWindowDelegate {
 
     private func asKept(on hub: Hub) -> Kept.Window? {
         guard !tabs.isEmpty, tabs.allSatisfy({ $0.hub?.id == hub.id }) else { return nil }
-        return .init(frame: beforeFull ?? window.frameDescriptor, tabs: tabs.map { .init(at: $0.showing, title: $0.title) }, front: tabs.firstIndex { $0 === front } ?? 0)
+        return .init(frame: beforeFull ?? window.frameDescriptor, tabs: tabs.map { .init(at: $0.showing, title: $0.title, prefs: $0.prefs) }, front: tabs.firstIndex { $0 === front } ?? 0)
     }
 
     /// The windows from before, all on screen but the one used last: `last` is for showing that one, over the others.
@@ -137,7 +143,11 @@ final class PageWindow: NSObject, NSWindowDelegate {
     private convenience init(_ kept: Kept.Window, on hub: Hub) {
         self.init()
         window.setFrame(from: kept.frame)
-        for t in kept.tabs { add().wait(hub, at: t.at, title: t.title) }
+        for t in kept.tabs {
+            let tab = add()
+            tab.prefs = t.prefs
+            tab.wait(hub, at: t.at, title: t.title)
+        }
         let tab = tabs[min(max(kept.front, 0), tabs.count - 1)]
         front = tab
         put(up: tab)
@@ -204,13 +214,21 @@ final class PageWindow: NSObject, NSWindowDelegate {
     }
 
     /// Another tab at `hash` or the feed: after the one in front, or `i`th in the row. `behind`: the one in front stays
-    /// there.
-    func newTab(at hash: String? = nil, to i: Int? = nil, behind: Bool = false) {
+    /// there. `prefs`: the new one's mode, filters and sort, else those of the one in front.
+    func newTab(at hash: String? = nil, to i: Int? = nil, behind: Bool = false, prefs: String? = nil) {
         guard let hub = Model.shared.hub else { return open() }
         guard window.isVisible, let front, front.hub?.id == hub.id, !front.empty else { return show(hub, at: hash) }
         let tab = add(at: i ?? tabs.firstIndex { $0 === front }.map { $0 + 1 })
+        tab.prefs = prefs ?? front.prefs
         tab.show(hub, at: hash)
         if behind { told() } else { bring(tab) }
+    }
+
+    /// A new thread, in the tab in front. A hub's page from before that has another window instead, as ⌘N was.
+    func newThread() {
+        guard window.isVisible, let front, !front.empty else { return open() }
+        open()
+        Task { if await !front.newThread() { Self.add() } }
     }
 
     func pick(_ id: String) { if let tab = tabs.first(where: { $0.id == id }) { bring(tab) } }
@@ -239,7 +257,7 @@ final class PageWindow: NSObject, NSWindowDelegate {
     func close(_ id: String? = nil) {
         guard hasTabs, let i = tabs.firstIndex(where: { id == nil ? $0 === front : $0.id == id }) else { return }
         let tab = tabs.remove(at: i)
-        closed.insert(.init(id: tab.id, title: tab.title, at: tab.showing, i: i), at: 0)
+        closed.insert(.init(id: tab.id, title: tab.title, at: tab.showing, prefs: tab.prefs, i: i), at: 0)
         if closed.count > 20 { closed.removeLast() }
         if tab === front { bring(tabs[min(i, tabs.count - 1)]) } else { told() }
         if tab === up, let front { put(up: front) }
@@ -251,6 +269,7 @@ final class PageWindow: NSObject, NSWindowDelegate {
         guard let hub = Model.shared.hub, let i = id == nil ? closed.indices.first : closed.firstIndex(where: { $0.id == id }) else { return }
         let was = closed.remove(at: i)
         let tab = add(at: was.i)
+        tab.prefs = was.prefs
         tab.wait(hub, at: was.at, title: was.title)
         bring(tab)
     }
@@ -292,7 +311,7 @@ final class PageWindow: NSObject, NSWindowDelegate {
         Self.keep()
     }
 
-    var list: JSON { .array(tabs.map { .object(["id": .string($0.id), "title": .string($0.title), "at": .string($0.showing), "on": .bool($0 === front)]) }) }
+    var list: JSON { .array(tabs.map { .object(["id": .string($0.id), "title": .string($0.title), "at": .string($0.showing), "prefs": $0.prefs.map(JSON.string) ?? .null, "on": .bool($0 === front)]) }) }
     var closedList: JSON { .array(closed.map { .object(["id": .string($0.id), "title": .string($0.title), "at": .string($0.at)]) }) }
 
     /// `tab` in front. A page takes a moment to load, and is blank until then: the tab before it stays on screen, with
@@ -342,6 +361,8 @@ final class PageWindow: NSObject, NSWindowDelegate {
 
     /// `tab`, with the others closed: for another hub, where what was closed here isn't.
     private func only(_ tab: PageTab) -> PageTab {
+        // Its filters name what's on the hub it leaves.
+        if tab.hub != nil { tab.prefs = nil }
         let others = tabs.filter { $0 !== tab }
         tabs = [tab]
         closed = []

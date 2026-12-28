@@ -16,6 +16,9 @@ export default tool({
     },
     required: ["run", "stage", "version", "status", "result"],
   },
+  // Every step runs in Plan mode, where Claude Code turns away a tool without this. It changes nothing the agent works
+  // on: only Agentbook's record of the run its own thread was started for.
+  annotations: { readOnlyHint: true },
   async run(args, { call, who }) {
     if (who.sub) return err("Only the assigned thread can report a pipeline step.");
     const r = await call("POST", "/pipeline-step", args);
