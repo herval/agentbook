@@ -82,7 +82,7 @@ await until(() => tab.js(`document.querySelector(".list-head .mp-now b")?.textCo
 const longer = await bar(1280);
 check(longer.fits && longer.picked.length === 3 && /^Pictures/.test(longer.says), "and still do as you pick a mode with a longer name", JSON.stringify(longer));
 await pick("cards", tab, ".list-head ");
-await tab.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+await bar(1440); // Let the filter buttons settle before clicking. A missed × leaves the phone's feed filtered too.
 await tab.click('[data-fb="agent"] .fb-x');
 await tab.click('[data-fb="status"] .fb-x');
 await tab.click('[data-fb="page"] .fb-x');
@@ -233,8 +233,9 @@ const few = await phone.js(`(() => {
 check(few.adds === 1 && few.left.filter(Boolean).length > 0 && few.says === `+${few.left.filter(Boolean).length}` && few.lines === 1, "its chips are on one line, and +N is how many it leaves out", JSON.stringify(few));
 await phone.shot("phone-card");
 
-// Compact on a phone: a row's thread opens in a sheet over the list, which stays where it was; shut, Back doesn't open it
+// Compact on a phone: a row's thread fills the screen over the list, which stays where it was; shut, Back doesn't open it
 // again. On a computer it's the thread's page, as any other link to a thread is on both.
+await t.req("POST", "/api/pins", { cookie: t.cookie, body: { post: "heron-0001", pinned: false } });
 for (let i = 0; i < 14; i++) await thread(`finch${i}`, `Sort the receipts, part ${i + 1}`, `Part ${i + 1} is sorted.`);
 await phone.js(`localStorage.setItem("agentbook.feedView", "compact")`);
 await phone.go("#/tasks");
@@ -252,22 +253,33 @@ await on(`${at("#/?open=heron-0001")} && ${SHEET} && /queue change is merged/.te
 await sleep(300);
 await phone.shot("phone-compact-sheet");
 const over = await phone.js(`(() => {
-  const r = document.querySelector(".tsheet").getBoundingClientRect(), box = document.querySelector(".tsheet .wb-reply :is(textarea, ab-box)").getBoundingClientRect();
-  return { top: r.top / innerHeight, bottom: Math.round(innerHeight - r.bottom), wide: r.width === innerWidth, box: box.top > r.top && box.bottom < innerHeight, list: window.listed.isConnected, y: Math.round(scrollY), typing: document.activeElement?.matches("textarea, ab-box") };
+  const sheet = document.querySelector(".tsheet"), r = sheet.getBoundingClientRect(), box = sheet.querySelector(".wb-reply :is(textarea, ab-box)").getBoundingClientRect();
+  return { top: r.top, bottom: innerHeight - r.bottom, wide: r.left === 0 && r.right === innerWidth, radius: getComputedStyle(sheet).borderRadius, box: box.top > r.top && box.bottom < innerHeight, list: window.listed.isConnected, y: Math.round(scrollY), typing: document.activeElement?.matches("textarea, ab-box") };
 })()`);
-check(over.top > 0.12 && over.top < 0.2 && over.bottom === 0 && over.wide && over.box && !over.typing, "from the bottom edge, with the list above it and the box to write to it in view", JSON.stringify(over));
+check(over.top === 0 && over.bottom === 0 && over.wide && over.radius === "0px" && over.box && !over.typing, "the thread fills the screen edge to edge, with the reply box in view and unfocused", JSON.stringify(over));
+const keyboard = await phone.js(`(() => {
+  const sheet = document.querySelector(".tsheet"), vv = visualViewport;
+  Object.defineProperty(vv, "height", { value: innerHeight - 350, configurable: true });
+  vv.dispatchEvent(new Event("resize"));
+  const r = sheet.getBoundingClientRect(), box = sheet.querySelector(".wb-reply :is(textarea, ab-box)").getBoundingClientRect();
+  const fits = r.top === 0 && r.bottom === vv.height && box.top > r.top && box.bottom <= r.bottom;
+  delete vv.height;
+  vv.dispatchEvent(new Event("resize"));
+  return fits && sheet.getBoundingClientRect().height === innerHeight;
+})()`);
+check(keyboard, "the thread fills the space above the keyboard and grows back when the keyboard closes");
 const names = await phone.js(`({ row: document.querySelector('[data-key="thread:heron-0001"] small').textContent, sheet: document.querySelector(".tsheet .bmodal-sub .where")?.textContent || "" })`);
 check(names.sheet && names.row.includes(names.sheet.split(" · ")[0]), "its head says the machine, as the row does", JSON.stringify(names));
-check(over.list && over.y === place, "and the list isn't drawn again or moved", JSON.stringify({ ...over, place }));
+check(place > 0 && over.list && over.y === place, "the scrolled list stays in place behind the thread", JSON.stringify({ ...over, place }));
 await phone.click(`.tsheet [aria-label="Close"]`);
 await on(`!document.querySelector(".tsheet, .compose-sheet-scrim") && ["", "#/"].includes(location.hash)`, "✕ shuts it", phone);
 check((await phone.js("Math.round(scrollY)")) === place && (await phone.js("window.listed.isConnected && !document.querySelector('[data-view]').inert && !document.body.classList.contains('sheet-open')")), "with the list as it was", String(await phone.js("scrollY")));
 await phone.click(ROW);
 await on(SHEET, "it opens again", phone);
 check((await phone.js("history.length")) === steps + 1, "in the same step of the history: Back from the list doesn't open it", String(await phone.js("history.length")));
-// Beside it, twice, as fast as a finger does.
-await phone.js(`(() => { const s = document.querySelector(".compose-sheet-scrim"); s.click(); s.click(); })()`);
-await on(`!document.querySelector(".tsheet") && ["", "#/"].includes(location.hash) && document.querySelector(${JSON.stringify(ROW)})`, "a tap beside it, or two, shuts it and stays on the list", phone);
+// Close twice, as fast as a finger does.
+await phone.js(`(() => { const x = document.querySelector('.tsheet [aria-label="Close"]'); x.click(); x.click(); })()`);
+await on(`!document.querySelector(".tsheet") && ["", "#/"].includes(location.hash) && document.querySelector(${JSON.stringify(ROW)})`, "a double tap on Close stays on the list", phone);
 await phone.click(ROW);
 await on(SHEET, "and again", phone);
 await phone.js("history.back()");

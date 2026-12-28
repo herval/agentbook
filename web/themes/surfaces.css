@@ -79,7 +79,7 @@
   /* Popovers can live outside #root. The phone's bottom sheet contains flat lists. */
   :is(.viewer, .edition-dialog, .av-menu, .share-pop, .mark-pop, .nb-pop, .bmodal,
       .fb-menu:not(.sheet *), .mp-list, .compose--sheet) { border-radius: var(--surface); box-shadow: var(--floating); }
-  .sheet, .tsheet, .compose.card.compose--sheet { border-radius: var(--ab-corner) var(--ab-corner) 0 0; }
+  .sheet, .compose.card.compose--sheet { border-radius: var(--ab-corner) var(--ab-corner) 0 0; }
   .sheet .fb-menu { border-radius: 0; box-shadow: none; }
 
   /* Keep actions reachable when larger type takes the rest of a row. The board's and a compact row's chips stay on a line, cut to fit. */

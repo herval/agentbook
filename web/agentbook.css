@@ -1195,12 +1195,12 @@ button.run-row:hover { background: var(--well); }
 body.compose-sheet-open .needs-pill { visibility: hidden; }
 /* a sheet from the bottom edge (Sheet.tsx), under the composer's scrim and apron (below) */
 body.sheet-open { overflow: hidden; }
-.sheet, .tsheet { position: fixed; right: 0; bottom: var(--vv-bottom, 0px); left: 0; z-index: 36; display: flex; flex-direction: column; max-width: 560px; max-height: min(var(--vv-max-h, 100dvh), calc(100dvh - 96px)); margin: 0 auto; padding: 0 0 env(safe-area-inset-bottom, 0px); border-radius: 22px 22px 0 0; outline: none; background: var(--card); box-shadow: 0 -10px 36px rgba(18, 24, 33, 0.18); animation: compose-rise 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
+.sheet, .tsheet { position: fixed; right: 0; bottom: var(--vv-bottom, 0px); left: 0; z-index: 36; display: flex; flex-direction: column; margin: 0 auto; outline: none; background: var(--card); box-shadow: 0 -10px 36px rgba(18, 24, 33, 0.18); animation: compose-rise 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
+.sheet { max-width: 560px; max-height: min(var(--vv-max-h, 100dvh), calc(100dvh - 96px)); padding-bottom: env(safe-area-inset-bottom, 0px); border-radius: 22px 22px 0 0; }
 .sheet-top { flex: none; padding: 8px 12px 0; touch-action: none; }
 .sheet-body { flex: 1 1 auto; min-height: 0; padding: 4px 14px 16px; overflow-y: auto; overscroll-behavior: contain; }
-/* a thread in it (BoardThread.tsx): as tall as a page's threads bar on a phone, or as fits over the keyboard, its
-   conversation scrolling between its head and its box */
-.tsheet { max-width: none; height: 84dvh; max-height: var(--vv-max-h, 84dvh); padding-bottom: max(0px, env(safe-area-inset-bottom, 0px) - var(--vv-bottom, 0px)); }
+/* A Compact thread fills the visible screen, including when the keyboard is up. */
+.tsheet { height: var(--vv-max-h, 100dvh); padding-bottom: max(0px, env(safe-area-inset-bottom, 0px) - var(--vv-bottom, 0px)); }
 .tsheet > .sheet-top { padding: 8px 0 0; }
 .tsheet > .sheet-body { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .tsheet .bmodal-h { padding-top: 2px; }

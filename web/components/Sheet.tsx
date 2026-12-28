@@ -1,7 +1,6 @@
-// A sheet from a phone's bottom edge, over the page: what needs you (NeedsSheet.tsx), the list's filters (FilterSheet in
-// ScopeBar.tsx) and a thread (`thread`: BoardThread.tsx), which is as tall as a page's threads are there, scrolls inside
-// and has an Esc of its own. It closes by its scrim, Esc, or dragging its head down. The composer's own sheet
-// (Composer.tsx) looks the same, and shares its scrim, its apron and its grab bar.
+// A phone's bottom sheet for Needs you, filters, sharing and Compact threads. Drag the header down, press Esc or tap
+// outside to close. A thread fills the screen and scrolls inside. BoardThread.tsx handles Esc for threads.
+// The composer's own sheet (Composer.tsx) shares the scrim, apron and grab bar.
 // It's drawn on <body>: a list's head is a container (container-type), which a fixed box inside would be held to.
 import { useEffect, useRef } from "react";
 import type { ReactNode, TouchEvent as ReactTouchEvent } from "react";
@@ -24,7 +23,8 @@ export function Sheet({ label, onClose, head, thread = false, children }: { labe
       const vv = window.visualViewport;
       if (vv && (!vv.scale || vv.scale === 1)) {
         el.style.setProperty("--vv-bottom", `${Math.max(0, window.innerHeight - vv.height - vv.offsetTop)}px`);
-        el.style.setProperty("--vv-max-h", `${Math.max(180, Math.round(vv.height - 56))}px`);
+        const height = thread ? vv.height : Math.max(180, Math.round(vv.height - 56));
+        el.style.setProperty("--vv-max-h", `${height}px`);
       }
       if (apron.current) apron.current.style.top = `${Math.max(0, Math.round(window.scrollY + el.getBoundingClientRect().top + 24))}px`;
     };
