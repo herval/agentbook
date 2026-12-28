@@ -322,7 +322,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
                   phone as on a computer, its actions before the messages. No life strip or steps-and-files line over
                   them, as its card on the feed has: its Changes, and its Steps and Time beside it, say the same. */}
               <Keyed k="acts">
-                <Actions thread={t} watch={false} opts={<ConvoOpts s={s} steps={allSteps} />} />
+                <Actions thread={t} watch={false} sub={!!parent} opts={<ConvoOpts s={s} steps={allSteps} />} />
               </Keyed>
               <Keyed k="convo">
                 <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} opts={false} />

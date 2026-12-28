@@ -248,7 +248,7 @@ await js(`document.execCommand("selectAll"), document.execCommand("delete")`);
 check(await has(`${pane(IBIS)} [data-msg]`, "Check whether marked is safe"), "what you sent on the side starts them");
 check(await js(`!!document.querySelector('${pane(IBIS)} [data-side-back]')`), "Bring back is in it");
 check(await js(`document.querySelector('[data-sub-acts="${IBIS}"] a')?.getAttribute('href') === '#/threads/${IBIS}'`), "and Watch, which goes to its own page");
-check((await acts(".post--full")) === "Watch,Archive", `with Archive, as it's a thread of its own, but no Pin or Hide (${await acts(".post--full")})`);
+check((await acts(".post--full")) === "Watch,Archive subthread", `with Archive, as it's a thread of its own, but no Pin or Hide (${await acts(".post--full")})`);
 // Its box is the one on its own page, which writes to ibis, with what it runs on under it.
 check((await until(`!!document.querySelector(${JSON.stringify(box)})`)) && (await js(`document.querySelectorAll('form[data-comment]').length === 1`)), "the one box on the page is a reply box that writes to ibis");
 await shot(process.env.SHOT_SIDE);
@@ -442,7 +442,7 @@ check(await js(`[...document.querySelectorAll('${ecard} .comments [data-msg]')].
 await pick(PIPER, ecard);
 check((await until(`[...document.querySelectorAll('${ecard} ${pane(PIPER)} [data-msg]')].some((m) => m.innerText.includes('Split it into its own migration'))`)) && (await until(`!!document.querySelector('${ecard} ${gbox}')`)) && (await js(`document.querySelectorAll('${ecard} form[data-comment]').length === 1`)), "a click shows piper's messages and box in the card, in place of egret's");
 check((await js<string>(`location.hash`)).replace("#", "") === "/", "and stays on the feed");
-check((await acts(ecard)) === "Watch,Archive" && !(await has(`${ecard} .post-text`, ABOUT)), `the card's buttons are piper's now (${await acts(ecard)})`);
+check((await acts(ecard)) === "Watch,Archive subthread" && !(await has(`${ecard} .post-text`, ABOUT)), `the card's buttons are piper's now (${await acts(ecard)})`);
 await pick("", ecard);
 check((await acts(ecard)) === "Pin,Watch,Hide,Archive" && (await below(".post-text", ecard)) && (await below(".post-acts", ecard)) && !(await below(".post-title", ecard)), `and egret's, with what it's about, under its own tab (${await acts(ecard)})`);
 await pick(PIPER, ecard);
@@ -582,7 +582,7 @@ check((await click(`[data-sub-acts="${IBIS}"] [data-flag="archived"]`)) && (awai
 check(await until(`fetch('/api/q/thread/${IBIS}?n=1').then((r) => r.json()).then((q) => !!q.records[q.thread].archived)`), "ibis is archived");
 check((await until(`!!document.querySelector('[data-sub-tab="${IBIS}"].is-archived') && !!document.querySelector('#convo [data-sub-line="${IBIS}"]')`)) && (await tabs()) === `own,${IBIS}`, `its tab stays, greyed, with no other subthread there, and it's a line in the conversation (${await tabs()})`);
 await pick(IBIS);
-check((await on()) === IBIS && (await until(`!!document.querySelector('${pane(IBIS)} [data-msg]')`)) && (await acts(".post--full")) === "Watch,Unarchive", `a click on it opens ibis, with Unarchive (${await acts(".post--full")})`);
+check((await on()) === IBIS && (await until(`!!document.querySelector('${pane(IBIS)} [data-msg]')`)) && (await acts(".post--full")) === "Watch,Unarchive subthread", `a click on it opens ibis, with Unarchive subthread (${await acts(".post--full")})`);
 await pick("");
 check((await text(`#convo [data-sub-line="${IBIS}"]`)).startsWith("Side thread archived: ") && (await text(`[data-subs-card] [data-sub="${IBIS}"] .sr-m`)).startsWith("Archived ·"), `which says so, as its row in the side column does (${await text(`#convo [data-sub-line="${IBIS}"]`)})`);
 await sleep(1100);
@@ -608,11 +608,11 @@ check((await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-s
 const look = (id: string) => js<string>(`(() => { const t = document.querySelector('[data-sub-tab="${id}"]'); return getComputedStyle(t).color + " " + getComputedStyle(t.querySelector('.av')).opacity; })()`);
 await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
 const [greyed, plain] = [await look(IBIS), await look("")];
-check((await js(`!!document.querySelector('[data-sub-tab="${IBIS}"].is-archived [title="Archived"]') && !document.querySelector('[data-sub-tab=""].is-archived')`)) && greyed !== plain && greyed.endsWith(" 0.6"), `greyed, as it's archived, with the archive icon; quail's own isn't (${greyed}; ${plain})`);
+check((await js(`!!document.querySelector('[data-sub-tab="${IBIS}"].is-archived[title$="· Archived"]') && !document.querySelector('[data-sub-tab="${IBIS}"] svg.i') && !document.querySelector('[data-sub-tab=""].is-archived')`)) && greyed !== plain && greyed.endsWith(" 0.6"), `greyed, as it's archived, with no icon; quail's own isn't (${greyed}; ${plain})`);
 await shot(process.env.SHOT_ARCHIVED);
 await shot(process.env.SHOT_ARCHIVED_PHONE, true);
 check(await flag(IBIS, false), "ibis is brought back");
-check(await until(`!!document.querySelector('[data-sub-tab="${IBIS}"]:not(.is-archived)') && !document.querySelector('[data-sub-tab="${IBIS}"] [title="Archived"]') && !document.querySelector('#convo [data-sub-line="${IBIS}"]')`), "and has its tab as it was, and no line");
+check(await until(`!!document.querySelector('[data-sub-tab="${IBIS}"]:not(.is-archived)') && !document.querySelector('[data-sub-tab="${IBIS}"][title$="· Archived"]') && !document.querySelector('#convo [data-sub-line="${IBIS}"]')`), "and has its tab as it was, and no line");
 
 /* ---------- a reply box: Enter sends on a computer, and is a new line on a phone ---------- */
 
@@ -708,11 +708,14 @@ const WHINCHAT = "whinchat-0000-4000-8000-demo-whinchat";
 const QT = `[data-sub-tabs="${QUAIL}"]`;
 check(await load(`/threads/${IBIS}`, `!!document.querySelector('${QT}')`), "ibis's own page has quail's tabs");
 check((await tabs(QT)) === `own,${DUNNOCK},${IBIS}` && (await on(QT)) === IBIS, `quail's own, then dunnock and ibis, with ibis's open (${await tabs(QT)}; ${await on(QT)})`);
-check((await text(`${QT} [data-sub-tab=""]`)).includes("quail") && (await js(`!!document.querySelector('#convo') && !document.querySelector('[data-sub-pane]')`)) && (await acts(".post--full")) === "Pin,Hide,Archive", "over ibis's own conversation, whole, with its page's buttons");
+check((await text(`${QT} [data-sub-tab=""]`)).includes("quail") && (await js(`!!document.querySelector('#convo') && !document.querySelector('[data-sub-pane]')`)) && (await acts(".post--full")) === "Pin,Hide,Archive subthread", "over ibis's own conversation, whole, with its page's buttons");
 check((await until(`!!document.querySelector(${JSON.stringify(box)})`)) && (await js(`document.querySelectorAll('form[data-comment]').length === 1`)), "and its box");
 check(await js(`(async () => { window.scrollTo(0, 99999); await new Promise((r) => setTimeout(r, 300)); const top = document.querySelector('${QT}').getBoundingClientRect().top; return scrollY > 0 ? top >= 59 : true; })()`), "they stay under the top bar as the page scrolls");
 await shot(process.env.SHOT_OWN);
 await shot(process.env.SHOT_OWN_PHONE, true);
+await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+check(await until(`(() => { const mid = [...document.querySelectorAll('.post--full .post-acts--opts button')].map((b) => b.getBoundingClientRect()).map((r) => r.top + r.height / 2); return mid.length > 3 && Math.max(...mid) - Math.min(...mid) < 8; })()`), "on a phone, Archive subthread and the conversation's switches are on one line");
+await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
 await click(`${QT} [data-sub-tab="${DUNNOCK}"]`);
 check((await until(`location.hash.startsWith('#/threads/${DUNNOCK}?') && !!document.querySelector('form[data-comment="${DUNNOCK}"]')`)) && (await until(`document.querySelector('${QT} [aria-selected="true"]')?.dataset.subTab === '${DUNNOCK}'`)), "a click on dunnock's goes to dunnock's page, with its tab open there");
 await click(`${QT} [data-sub-tab=""]`);
