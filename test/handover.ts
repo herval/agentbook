@@ -66,7 +66,7 @@ let chrome: ChildProcess | null = null;
 let ws: WebSocket | null = null;
 async function openPage(url: string, cookie: string) {
   fs.mkdirSync(profile, { recursive: true });
-  chrome = spawnTied(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+  chrome = spawnTied(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
   const endpoint = await until(() => {
     try {
       const [p, ep] = fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n");

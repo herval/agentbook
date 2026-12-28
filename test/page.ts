@@ -73,7 +73,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-page-chrome-"))
 // it, more often on a busy machine. A hidden tab's clicks wait 5 s or never land, and WebAuthn refuses it ("the page
 // does not have focus"): the passkey check failed 2 runs in 4 with four of this test running at once, and none in 12
 // with --disable-backgrounding-occluded-windows.
-const chrome: ChildProcess = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+const chrome: ChildProcess = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
 function stopAll(): void {
   for (const p of [chrome, demo]) {
     try {

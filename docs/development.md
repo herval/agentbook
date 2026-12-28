@@ -53,6 +53,7 @@ node test/rests.ts    # a Codex thread that Codex lets go of: what it asked stay
 node test/mcp-apps.ts # Codex MCP Apps, tool visibility and server scope. mcp-apps-ui.ts covers the sandbox, approvals and offline copies in a real browser
 node test/mcp-apps-claude.ts # Claude Code transcript, which calls show an app, folder trust and live calls with a simulated control pipe
 node test/start-error-ui.ts # why a thread or a subthread couldn't start, with Trust and retry, everywhere it shows: tabs, cards, rows, the board, the Workbench and the Chat (in a real browser)
+node test/claude-hangs.ts # Claude Code hanging as a thread wakes: the message says how long agentbook waited, and names a stuck keychain
 node test/full-access.ts # Claude Code's warning about Full access, accepted from a start or a message it refused; full-access-ui.ts (in a real browser)
 node test/gate.ts     # the gate: a fake server sends a real CLI good and bad commands
 node test/offline.ts  # a machine that's off: its threads whole, what you send it waits
