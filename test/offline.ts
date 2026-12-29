@@ -169,7 +169,10 @@ try {
   const ws = await post(HUB, "/api/workspaces", { name: "Sample", folder: { machine: "laptop", path: sample } });
   const pipelines = `/api/workspaces/${ws.id}/pipelines`;
   const here = await until(async () => (await get(HUB, pipelines)).checkouts?.find((c) => c.agents.some((a) => a.harness === "fake-acp")));
-  const { revision, pipelines: [{ path: file }] } = await get(HUB, `${pipelines}?view=catalog&machine=${here.machine}&folder=${here.folder}`);
+  let list: Json = {};
+  await until(async () => (list = await get(HUB, `${pipelines}?view=catalog&machine=${here.machine}&folder=${here.folder}`)).pipelines?.length);
+  const { revision, pipelines: [{ path: file }] = [{}] } = list;
+  check(file, `its pipelines are read from it (${list.error || list.status})`);
   const rid = crypto.randomUUID();
   await post(HUB, pipelines, { action: "run", version: 0, id: rid, machine: here.machine, folder: here.folder, revision, path: file, agent: here.agents.find((a) => a.harness === "fake-acp").id, input: "What's new?" });
   const run = async () => (await get(HUB, `/api/sessions/${rid}`)).pipeline?.status;

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { fault, readDraft } from "../plugin/shared/pipeline-draft.ts";
 import type { Draft, DraftStep } from "../plugin/shared/pipeline-draft.ts";
 import { placed } from "../web/components/pipelines/row.ts";
-import { addGate, addRoute, addStep, adopt, arrowOf, copyStep, done, lineOf, marks, picked, removeGate, removeRoute, removeStep, rowKey, same, selOf, setGate, setRoute, setStep, takesGate } from "../web/components/pipelines/steps.ts";
+import { addGate, addRoute, addStep, adopt, alike, arrowOf, copyStep, done, lineOf, marks, picked, removeGate, removeRoute, removeStep, rowKey, same, selOf, setGate, setRoute, setStep, takesGate } from "../web/components/pipelines/steps.ts";
 import type { Arrow } from "../web/components/pipelines/steps.ts";
 import { cronsOf, formOf, startText, whenText } from "../web/components/pipelines/when.ts";
 
@@ -28,7 +28,7 @@ const LINE: Draft = { name: "Line", start: "a", schedules: [], steps: [step("a",
 const said = (d: Draft) => `${d.start}: ` + d.steps.map((s) => [s.id, s.gates.length && `[${s.gates.map((g) => g.name).join(", ")}]`, "→", s.to.map((e) => e.stage + (e.when && ` (${e.when})`)).join(" | ")].filter(Boolean).join(" ")).join(", ");
 const rowOf = (d: Draft) => placed(lineOf(d, () => null));
 // The way from one face to another, by their keys on the row: "" is Start's, "b/0" b's first approval.
-const at = (d: Draft, from: string, to: string): Arrow => (to === "end" ? { step: from.split("/")[0], to: d.steps.find((s) => s.id === from.split("/")[0]).to.findIndex((e) => e.stage === "end") } : arrowOf(d, rowOf(d), `${from}>${to}`));
+const at = (d: Draft, from: string, to: string): Arrow => (to === "end" ? { step: from.split("/")[0], to: d.steps.find((s) => s.id === from.split("/")[0]).to.findIndex((e) => e.stage === "end"), all: true } : arrowOf(d, rowOf(d), `${from}>${to}`));
 // Every place with a +: after Start, between two faces, and after a step that goes to the end.
 const ways = (d: Draft): Arrow[] => [{}, ...rowOf(d).joins.map((j) => arrowOf(d, rowOf(d), j.key)), ...d.steps.filter((s) => s.to.some((e) => e.stage === "end")).map((s) => at(d, s.id, "end"))];
 const fine = (d: Draft) => (assert.deepEqual(readDraft(d), d), assert.equal(fault(d, { soon: true }), null), d);
@@ -37,7 +37,7 @@ test("Every way on the row is one of the pipeline's, and only one that's taken e
   const { stops, joins } = rowOf(REVIEW);
   assert.deepEqual(stops.map((s) => `${s.key} ${s.name}`), ["inspect INSPECT", "verify VERIFY", "verify/0 Review", "report REPORT"]);
   assert.deepEqual(joins.map((j) => j.key), ["inspect>verify", "inspect>report", "verify>verify/0", "verify/0>report"]);
-  assert.deepEqual(ways(REVIEW), [{}, { step: "inspect", to: 0 }, { step: "inspect", to: 1 }, { step: "verify", gate: 0 }, { step: "verify", to: 0 }, { step: "report", to: 0 }]);
+  assert.deepEqual(ways(REVIEW), [{}, { step: "inspect", to: 0, all: true }, { step: "inspect", to: 1, all: true }, { step: "verify", gate: 0 }, { step: "verify", to: 0, all: true }, { step: "report", to: 0, all: true }]);
   assert.deepEqual(ways(REVIEW).map((a) => takesGate(REVIEW, a)), [false, false, false, true, true, true]);
 });
 
@@ -63,6 +63,15 @@ test("A step goes on any arrow, and what came after still does", () => {
   assert.equal(said(fine(addStep(REVIEW, at(REVIEW, "inspect", "report"), REVIEW).draft)), "inspect: inspect → verify (found one) | step-1 (found none), verify [Review] → report, step-1 → report, report → end");
   const { harness, model, worker, name } = addStep({ ...LINE, steps: LINE.steps.map((s) => ({ ...s, harness: "claude-code", model: "opus" })) }, { step: "a", to: 0 }, LINE).draft.steps[1];
   assert.deepEqual({ harness, model, worker, name }, { harness: "claude-code", model: "opus", worker: "reviewer", name: "New step" });
+});
+
+test("A way that several routes take is one on the row, so a step on that way is on all of them", () => {
+  const sized: Draft = { ...LINE, steps: [step("a", [["b", "small"], ["b", "big"], ["end", "none"]]), step("b", "end")] };
+  assert.equal(said(fine(addStep(sized, at(sized, "a", "b"), sized).draft)), "a: a → step-1 (small) | step-1 (big) | end (none), step-1 → b, b → end");
+  const both: Draft = { ...LINE, steps: [step("a", [["end", "small"], ["end", "big"]])] };
+  assert.equal(said(fine(addStep(both, at(both, "a", "end"), both).draft)), "a: a → step-1 (small) | step-1 (big), step-1 → end");
+  // The form's picker is of one route.
+  assert.equal(said(fine(addStep(sized, { step: "a", to: 1 }, sized).draft)), "a: a → b (small) | step-1 (big) | end (none), step-1 → b, b → end");
 });
 
 test("What a run is asked for stays with the first step, whichever that is", () => {
@@ -144,6 +153,20 @@ test("What's different is said where it is", () => {
   assert.deepEqual(now(addRoute(LINE, "a")), { a: "Changed" });
   assert.deepEqual(now({ ...LINE, name: "Row", schedules: [{ id: "schedule-1", crons: ["0 9 * * *"], input: "", on: true }] }), { start: "Changed" });
   for (const d of [removeStep(LINE, "b").draft, removeGate(LINE, "b", "b/check").draft, { ...LINE, steps: LINE.steps.toReversed() }]) assert.ok(!same(d, LINE));
+});
+
+test("A draft is the one that was saved from it, but for what a Save gives", () => {
+  const typed = addGate(setStep(addStep(LINE, at(LINE, "a", "b"), LINE).draft, "step-1", { name: "Tests", prompt: "Run them. " }), at(LINE, "a", "b"));
+  const now: Draft = { ...typed.draft, schedules: [{ id: "schedule-1", crons: ["0 9 * * 1"], input: "", on: true }] };
+  const saved: Draft = {
+    ...now, schedules: [{ id: "schedule-1", crons: ["0 9 * * 1"], input: "" }],
+    steps: now.steps.map((s) => ({ ...s, prompt: s.prompt.trim(), worker: s.id === "step-1" ? "worker-1" : s.worker, gates: s.gates.map((g) => ({ ...g, id: `${s.id}/${g.name.toLowerCase()}` })) })),
+  };
+  assert.ok(alike(now, saved) && !same(now, saved));
+  for (const [what, other] of Object.entries({
+    name: { ...saved, name: "Row" }, prompt: setStep(saved, "b", { prompt: "Do more." }), agent: setStep(saved, "b", { agent: "codex-2" }), access: setStep(saved, "b", { mode: "full" as const }),
+    route: setRoute(saved, "b", 0, { stage: "end" }), "one step less": removeStep(saved, "step-1").draft, "one approval less": removeGate(saved, "b", "b/check").draft, time: { ...saved, schedules: [] },
+  })) assert.ok(!alike(now, other), what);
 });
 
 // The picker is on the reader's clock and the file on UTC. `TZ` is read as each date is made.

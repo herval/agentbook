@@ -20,10 +20,11 @@ To try one, open [Review a change](../.agents/pipelines/review-change/factory.ya
 - **Stop** interrupts the agent at work and keeps the run's place. A command Codex has already started goes on to its end, as on any Codex thread. **Go on** starts that step again, or asks for the same approval again.
 - A step that failed says why. **Retry** tries again, with a note if you have an answer to what the agent asks there, and with the same agent or with another agent, model, effort or access that you pick.
 - A step that hasn't started can take another agent, model, effort or access as well: press its face, then the chip under its instructions. The pick holds for this run alone.
-- What you write on the run goes to the step at work.
+- What you write on the run goes to the step at work. What you haven't sent yet is still in the box as the next step starts, and is your note when the run asks for an approval or a step fails.
 - **Run again**, on a run that's over, starts the pipeline as it is now, with the same input filled in.
 - A run has room for 24 steps, with loops, retries and what you send back included.
-- Archiving a run stops it. With the machine off, the run stops once the machine is back.
+- Archiving a run stops it. With the machine off, the run stops once the machine is back. **Go on** or **Retry** on an archived run brings it back to your feed.
+- A run's steps go where the run goes: hide the run and they're hidden too. A workspace and a machine count the run as one thread.
 
 Sharing a run shows people the row and the results. The steps' threads and their instructions stay private: people see that a step is at work, and not what the step is doing. When a step fails they read what its agent said of that, or "Ended without a result." where your machine ended the step, for a reason only you see. Only you can steer the run.
 
@@ -33,12 +34,12 @@ A run counts as one start toward [`starts_per_hour`](machines.md#the-gate), howe
 
 Press **New pipeline** on the list, or the name of one that's there. The machine must be online, with a branch checked out. A new pipeline also needs a GitHub origin. One that is **Preview only** can't be changed here.
 
-- The row is at the top. A **+** on an arrow adds a step or an approval. An approval belongs to the step before it and holds for all of that step's routes, so an arrow that is one of several routes takes only a step. An open lock marks a step with Full access.
+- The row is at the top. A **+** on an arrow adds a step or an approval. An approval belongs to the step before it and holds for all of that step's routes, so an arrow that is one of several routes takes only a step. When several routes go to the same step they share an arrow, and a step added there is on all of them. An open lock marks a step with Full access.
 - Under the row is the step you picked: its instructions on the left, and on the right who does it, with the agent, model, effort and access, and where it goes next. A step with several routes needs a condition on each.
 - **Start**, the first face, takes a schedule in your own time with the input of each scheduled run, and what **Run** asks for. Saving a schedule you add here also turns it on. One that's saved has a switch that works at once, for the version that's saved.
 - **Ask for a change** has an agent change the steps, Claude Code where the machine has it, otherwise Codex. The agent works in a private thread in Plan mode and hands back a pipeline, never a file. The result goes on the row with what changed, and one **Undo** takes it back. The next request goes to the same thread. The threads are archived once you save, or leave with nothing changed.
 - **Undo** takes back up to 200 changes. An edit you leave is kept in that browser, and is there when you open the pipeline again.
-- **Save** makes one commit of the pipeline's own files on the checked-out branch and pushes nothing. Other staged and unstaged changes stay as they are. The machine reads the commit back first, and one that can't run never reaches the branch. Uncommitted changes in one of those files stop the save. When another commit changed the pipeline since you began, **Overwrite** replaces that version with yours.
+- **Save** makes one commit of the pipeline's own files on the checked-out branch and pushes nothing. Other staged and unstaged changes stay as they are. The machine reads the commit back first, and one that can't run never reaches the branch. Uncommitted changes in one of those files stop the save. When another commit changed the pipeline since you began, **Overwrite** replaces that version with yours, and undoing your changes shows you that version.
 - **Run** with changes that aren't saved says **Save and start**, and makes that commit first.
 
 Saving is signed like a run. The files stay ordinary Open Factory Spec files, so you can go on editing them by hand.
@@ -163,7 +164,7 @@ A run is a thread of a runtime of agentbook's own (`plugin/cli/runtimes/pipeline
 ## Test locally
 
 - `node test/pipelines.ts` runs one from start to end with a temporary repository, a test passkey, the server, the CLI, the actual MCP endpoint and stand-ins for Codex and Claude Code. It also goes through every list the runs' own agent must not be on.
-- `node test/pipeline-threads.ts` has a run's thread and its steps' threads, `node test/pipeline-row.ts` how the row is laid out, and `node test/pipeline-kinds.ts` a step for each type of agent, played by its stand-in.
+- `node test/pipeline-threads.ts` has a run's thread and its steps' threads, `node test/pipeline-row.ts` how the row is laid out, `node test/pipeline-lists.ts` where a run stands for its steps on the feed and in the sidebar, and `node test/pipeline-kinds.ts` a step for each type of agent, played by its stand-in.
 - `node test/pipeline-agents.ts` runs pipelines with several agents, and `node test/pipeline-recovery.ts` interrupts deliveries and restarts the runner.
 - `node test/pipeline-factories.ts` has discovery, validation, transitions and history, and `node test/pipeline-schedules.ts` schedules on a clock of its own.
 - `node test/pipeline-editor.ts` changes pipelines without a page, `node test/pipeline-save.ts` commits them, and `node test/pipeline-asks.ts` asks an agent for a change.

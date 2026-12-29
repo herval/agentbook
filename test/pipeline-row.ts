@@ -98,19 +98,27 @@ const stands = (c: PipelineCourse) => Object.fromEntries([...standing(c, placed(
 const yes = { gate: "Ok", by: "oscar", at: T(9) };
 const first = [{ stage: "repro", started: T(0), finished: T(2), edge: 0, post: "p1" }, { stage: "fix", started: T(2), finished: T(5), edge: 0, post: "p2" }];
 const checked = { stage: "check", started: T(5), reported: T(6), post: "p3" };
+const fixing = [first[0], { stage: "fix", started: T(2), post: "p2" }];
 
-assert.deepEqual(stands(run("running", first)), { repro: "done", fix: "now", check: "next", "check/0": "next", pr: "next" });
+assert.deepEqual(stands(run("running", fixing)), { repro: "done", fix: "now", check: "next", "check/0": "next", pr: "next" });
 assert.deepEqual(stands(run("waiting", [...first, checked])), { repro: "done", fix: "done", check: "done", "check/0": "needs", pr: "next" });
 const again = [...first, { ...checked, finished: T(9), edge: 1, decisions: [yes] }, { stage: "fix", started: T(9), post: "p2" }];
 assert.deepEqual(stands(run("running", again)), { repro: "done", fix: "now 2", check: "again", "check/0": "again", pr: "next" });
 assert.deepEqual(stands(run("failed", again.map((v, i) => (i === 3 ? { ...v, finished: T(11), error: "Out of usage" } : v)))), { repro: "done", fix: "bad 2", check: "again", "check/0": "again", pr: "next" });
-assert.deepEqual(stands(run("stopped", first)), { repro: "done", fix: "off", check: "next", "check/0": "next", pr: "next" });
+assert.deepEqual(stands(run("stopped", fixing)), { repro: "done", fix: "off", check: "next", "check/0": "next", pr: "next" });
 assert.deepEqual(stands(run("stopped", [...first, { ...checked, finished: T(8) }])), { repro: "done", fix: "done", check: "done", "check/0": "off", pr: "next" });
 assert.deepEqual(stands(run("rejected", [...first, { ...checked, finished: T(9), decisions: [{ ...yes, rejected: true as const }] }])), { repro: "done", fix: "done", check: "done", "check/0": "bad", pr: "next" });
 const over2 = [...first, { ...checked, finished: T(9), edge: 0, decisions: [yes] }, { stage: "pr", started: T(9), finished: T(12), edge: 0, post: "p4" }];
 assert.deepEqual(stands(run("succeeded", over2)), { repro: "done", fix: "done", check: "done", "check/0": "done", pr: "done" });
 assert.deepEqual(stands(run("succeeded", [{ stage: "triage", started: T(0), finished: T(1), edge: 0 }, { stage: "answer", started: T(1), finished: T(2), edge: 0 }], split)), { triage: "done", answer: "done", repro: "next", fix: "next" });
 pass("each face says how it stands: to come, at work, waiting, failed, stopped, done, or coming up again, and how often");
+
+// Out of a loop by another way than the one that came back, and stopped at the most steps a run has: none comes up again.
+const went = (...stages: [string, number][]) => stages.map(([stage, edge], n) => ({ stage, started: T(n), finished: T(n + 1), edge }));
+const twice = line("draft > check, send; check > draft; send > end");
+assert.deepEqual(stands(run("succeeded", went(["draft", 0], ["check", 0], ["draft", 1], ["send", 0]), twice)), { draft: "done 2", check: "done", send: "done" });
+assert.deepEqual(stands(run("stopped", went(["draft", 0], ["check", 0], ["draft", 0], ["check", 0]), twice)), { draft: "done 2", check: "done 2", send: "next" });
+pass("a step that ran is done once the run is over, whichever way that went on");
 
 assert.deepEqual([...ways(run("running", again)).taken].sort(), [">repro", "check/0>fix", "check>check/0", "fix>check", "repro>fix"]);
 assert.equal(ways(run("running", again)).live, "check/0>fix");

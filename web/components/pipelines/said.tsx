@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { runPart } from "../../../plugin/shared/pipelines.ts";
 import type { CourseVisit, PipelineCourse } from "../../../plugin/shared/pipelines.ts";
+import { ordinal } from "../../lib/agents.ts";
 import { threadPageHref } from "../../lib/route.ts";
 import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
@@ -11,8 +12,7 @@ import { openInTab } from "../thread/SubTabs.tsx";
 import { doer, isRun } from "./RunRow.tsx";
 import { placed } from "./row.ts";
 
-const TIMES = ["", "", "2nd time", "3rd time"];
-export const nth = (n: number) => TIMES[n] ?? `${n}th time`;
+export const nth = (n: number) => (n > 1 ? `${ordinal(n)} time` : "");
 export const stepOf = (c: PipelineCourse, stage: string) => c.stages.find((s) => s.stage === stage);
 // Where a visit sent the run back to: a step before it, or itself.
 export function backTo(c: PipelineCourse, v: CourseVisit) {

@@ -1,6 +1,6 @@
 // Your pipelines, on the profile's Pipelines tab: each by its row of faces, with how the last run went. And the page one
 // has of its own, where it's changed (Editor.tsx).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { canEdit, draftOf } from "../../../plugin/shared/pipeline-draft.ts";
 import { PIPELINE_AGENT, type PipelineCard, type PipelineCatalog, type PipelineCheckout, type PipelineLast, type PipelineSummary } from "../../../plugin/shared/pipelines.ts";
@@ -265,9 +265,14 @@ function untilStart({ schedules = {} }: Defined) {
 
 function Definition({ loc, path }: { loc: Location; path: string }) {
   const state = useRead<Defined>(request(loc, "definition", { path }), untilStart);
-  // What a Save read, until the next look.
-  const [own, setOwn] = useState<{ seen?: Defined; read: Defined }>();
-  const read = own && own.seen === state.data ? own.read : state.data;
+  // What a Save read, until the next look: one that's under way began before that Save, so another is taken.
+  const [own, setOwn] = useState<Defined | null>(null);
+  useEffect(() => setOwn(null), [state.data]);
+  const saved = (_: string, read: Defined | null) => {
+    if (read) setOwn(read);
+    state.refresh();
+  };
+  const read = own || state.data;
   const { definition: p, revision, branch, schedules = {} } = read || {};
   if (!p && state.error) return <Issue {...state} />;
   if (!p && revision) return <section className="card pipe-info">
@@ -276,8 +281,7 @@ function Definition({ loc, path }: { loc: Location; path: string }) {
     <Gone loc={loc} source={{ path, revision }} schedules={schedules} refresh={state.refresh} />
   </section>;
   if (!p) return <Loading />;
-  if (branch && canEdit(p)) return <Editor loc={loc} read={read} revision={p.revision} branch={branch} refresh={state.refresh}
-    saved={(_, read) => (read ? setOwn({ seen: state.data, read }) : state.refresh())} />;
+  if (branch && canEdit(p)) return <Editor loc={loc} read={read} revision={p.revision} branch={branch} refresh={state.refresh} saved={saved} />;
   const preview = p.problems.length || p.needs.length || !p.graph;
   const ready = preview ? null : readyDraft(loc, draftOf(p, read.picks), p, read.agents);
   const start = (p.automations || Object.keys(schedules).length > 0) && {

@@ -14,7 +14,7 @@ import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { StopButton } from "../thread/Live.tsx";
 import { Since } from "../Time.tsx";
-import { GoOn, roomy } from "./control.tsx";
+import { GoOn, roomy, whyFailed } from "./control.tsx";
 import { labels } from "./data.ts";
 import { Row } from "./Row.tsx";
 import type { Face } from "./Row.tsx";
@@ -107,7 +107,7 @@ export const going = (c: PipelineCourse) => c.status === "running" || c.status =
 // Whether a run of yours that you stopped can go on. One that stopped at its limit can't.
 export const goesOn = (s: Run) => s.mine !== false && s.pipeline.status === "stopped" && (roomy(s.pipeline) || !s.pipeline.visits.at(-1).finished);
 // On a step's own page the run's conversation isn't there to say why the run failed, nor to try the step again.
-const failedAt = ({ status, visits, error }: PipelineCourse, href: unknown) => (href && status === "failed" ? visits.at(-1).error || error : null);
+const failedAt = (c: PipelineCourse, href: unknown) => (href && c.status === "failed" ? whyFailed(c) : null);
 
 // The row over a run's conversation. `stick`: with the strip that takes its place once it's scrolled away.
 export function RunBand({ s, stick = false, ...open }: Open & { s: Run; stick?: boolean }) {

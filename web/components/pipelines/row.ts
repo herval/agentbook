@@ -110,8 +110,9 @@ export function standing(c: PipelineCourse, { stops }: Pick<Plan, "stops">): Map
     const last = c.visits.findLastIndex((v) => v.stage === stage);
     const v = c.visits[last];
     const here = last === at && c.status !== "succeeded";
-    let k: Stands["k"] = n ? "again" : "next";
-    if (here && gate === undefined && !v.reported) k = c.status === "running" ? "now" : c.status === "failed" ? "bad" : "off";
+    // Nothing comes up again once the run is through.
+    let k: Stands["k"] = !n ? "next" : c.status === "succeeded" ? "done" : "again";
+    if (here && gate === undefined && !v.reported && v.edge == null) k = c.status === "running" ? "now" : c.status === "failed" ? "bad" : "off";
     else if (here && gate === now.decisions.length && now.reported) k = c.status === "waiting" ? "needs" : "off";
     else if (v && mine(v) && gate != null && v.decisions[gate].rejected) k = "bad";
     else if (v && mine(v) && !c.visits.slice(last + 1).some((x) => col.get(x.stage) <= col.get(stage))) k = "done";

@@ -13,6 +13,7 @@ import { agentRef, deviceFor } from "../core/refs.ts";
 import { commit, relay, state } from "../core/state.ts";
 import type { Answer } from "../core/types.ts";
 import type { Device } from "../relay.ts";
+import { unarchiveThread } from "./archive.ts";
 import { wsFolders } from "./workspaces.ts";
 
 // Only the person who owns the workspace can inspect prompts or send work.
@@ -116,5 +117,6 @@ route("POST", "/api/sessions/:id/pipeline", async (req, res, { params }) => {
   };
   if (b.signed && canonical(b.signed.envelope?.args) !== canonical(args)) return fail(res, 409, "The run changed since you decided. Look again.");
   commit({ t: "thread.read", user: req.user.id, post: p.id });
-  await steer(req, res, p.D, "post.pipeline", args, { wait: 60e3, done: () => ({}) });
+  // Going on with an archived run brings it back, as writing on an archived thread does.
+  await steer(req, res, p.D, "post.pipeline", args, { wait: 60e3, done: () => ({}), after: () => b.action === "retry" && p.s.archived && unarchiveThread(p) });
 });

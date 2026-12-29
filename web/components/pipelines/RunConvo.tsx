@@ -1,11 +1,11 @@
 // What's under a run's row (RunRow.tsx), wherever that is: all of the run in the order it went, or one face's part of it: a
 // step's own thread, or an approval. At the end, where the run is now (RunNow): its step at work, what it asks, why it
 // stopped. And the box to write to it.
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { runPart } from "../../../plugin/shared/pipelines.ts";
 import type { PipelineCourse } from "../../../plugin/shared/pipelines.ts";
 import { clock, dur, firstLine } from "../../lib/format.ts";
-import { useNow } from "../../lib/hooks.ts";
+import { useDraft, useNow } from "../../lib/hooks.ts";
 import { threadPageHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { subAt } from "../../lib/subs.ts";
@@ -69,7 +69,7 @@ export function RunNow({ s, qs, said, pick, href }: { s: Run; qs: Question[]; sa
     const m = said?.find((x) => why(s.pipeline, x));
     return (
       <InConvo thread={s}>
-        <RunFailed s={s} error={lastOf(s).error || error} card={!!href}>
+        <RunFailed s={s} card={!!href}>
           {m && (m.text.length > SHORT || !!m.files?.length) && <Bubble m={m} s={s} chat />}
         </RunFailed>
       </InConvo>
@@ -158,14 +158,22 @@ export function RunBody({ detail, on }: Under) {
   );
 }
 // The box under that: to the step that's open, or on all of the run to the one at work, whose part opens as that's sent.
+// What you were writing there as the run ended can still go to its last step: the box stays until that's sent.
 export function RunFoot({ detail, on }: Under) {
   const s = detail as unknown as Run;
   const c = s.pipeline;
   const subs = useSubs(s);
+  const [draft] = useDraft(`c:${s.id}`);
+  const left = useRef("");
+  if (c.status === "succeeded" && draft.trim()) left.current = s.id;
   const at = keyAt(c, on.picked?.id);
   if (at) return on.x && !(c.status === "failed" && c.stage === at) ? <SubFoot parent={s} x={on.x} /> : null;
-  const doing = c.status === "running" && lastOf(s).post ? subAt(subs, lastOf(s).post) : null;
-  return doing ? <SideBox r={doing.thread} name={nowStep(s).name} onSent={() => on.pick(doing.id)} /> : null;
+  const doing = lastOf(s).post && (c.status === "running" || left.current === s.id) ? subAt(subs, lastOf(s).post) : null;
+  const sent = () => {
+    left.current = "";
+    on.pick(doing.id);
+  };
+  return doing ? <SideBox r={doing.thread} of={s.id} name={nowStep(s).name} onSent={sent} /> : null;
 }
 const NONE: never[] = [];
 

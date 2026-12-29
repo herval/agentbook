@@ -68,6 +68,14 @@ try {
     await press(tab, step, ".pk-menu");
   };
   const issue = (tab: Tab) => text(tab, ".pw-editor > .pipe-issue");
+  const value = (tab: Tab, box: string) => tab.js(`document.querySelector('[data-f="${box}"]')?.value`) as Promise<string | undefined>;
+  // The tab is looked at again, which reads its pipeline once more: how many reads there were.
+  const reads = (tab: Tab) => tab.js(`performance.getEntriesByType("resource").filter((r) => r.name.includes("view=definition")).length`) as Promise<number>;
+  const back = async (tab: Tab) => {
+    const had = await reads(tab);
+    await tab.js(`Object.defineProperty(document, "hidden", { value: false, configurable: true }); document.dispatchEvent(new Event("visibilitychange"))`);
+    return had;
+  };
   const focus = (tab: Tab) => tab.js("document.activeElement?.dataset.f || null") as Promise<string | null>;
   const toast = (tab: Tab) => tab.js(`document.querySelector(".toast")?.innerText.trim() || ""`) as Promise<string>;
   const card = (name: string) => `document.querySelector('.pw-item:has([data-card="${name}"])')`;
@@ -197,14 +205,20 @@ try {
   check((await row(desktop)) === four && (await act(desktop, "Save")) === "off", "and comes back", await row(desktop));
 
   /* ---------- somebody else's commit ---------- */
-  await write(desktop, "flow", "A second opinion");
-  commitFactory(project, "second-opinion", { "factory.yaml": yaml("second-opinion").replace("Write the answer.", "Write a short answer.") });
-  const theirs = said("rev-parse", "HEAD").slice(0, 8);
-  await press(desktop, "Save");
-  check(await until(async () => (await issue(desktop)) === `Commit ${theirs} changed Second opinion. Overwrite`), "a commit made meanwhile isn't written over unasked", String(await issue(desktop)));
+  const conflict = async (from: string, to: string) => {
+    await write(desktop, "flow", "A second opinion");
+    commitFactory(project, "second-opinion", { "factory.yaml": yaml("second-opinion").replace(from, to) });
+    await press(desktop, "Save");
+    return until(async () => (await issue(desktop)) === `Commit ${said("rev-parse", "HEAD").slice(0, 8)} changed Second opinion. Overwrite`);
+  };
+  check(await conflict("Write the answer.", "Write a short answer."), "a commit made meanwhile isn't written over unasked", String(await issue(desktop)));
   await desktop.shot("editor-stale");
+  await press(desktop, "Undo");
+  await pick(desktop, "draft");
+  check(await until(async () => (await value(desktop, "prompt")) === "Write a short answer.") && !(await issue(desktop)) && (await act(desktop, "Save")) === "off", "with this edit undone, that one shows", `${await value(desktop, "prompt")} ${await issue(desktop)}`);
+  assert.ok(await conflict("Write a short answer.", "Write a long answer."), String(await issue(desktop)));
   await press(desktop, "Overwrite");
-  check(await until(async () => yaml("second-opinion").includes("name: A second opinion") && yaml("second-opinion").includes("prompt: Write the answer.")), "Overwrite does", yaml("second-opinion").slice(0, 700));
+  check(await until(async () => yaml("second-opinion").includes("name: A second opinion") && yaml("second-opinion").includes("prompt: Write a short answer.")), "Overwrite does", yaml("second-opinion").slice(0, 700));
 
   /* ---------- a new one, run as it's saved ---------- */
   await desktop.go(base);
@@ -248,6 +262,12 @@ try {
   check(await until(() => desktop.js(`!!document.querySelector('.pw-did a[href*="#/threads/"]')`)), "Working opens the agent's thread");
   const post = String(await desktop.js(`decodeURIComponent(document.querySelector(".pw-did a").hash.split("/").pop())`));
   await desktop.shot("editor-asked");
+  // Somebody commits another version of the pipeline meanwhile, and a look back at the tab reads that one.
+  commitFactory(project, "digest", { "factory.yaml": yaml("digest").replace("Gather the news.", "Gather today's news.") });
+  const meanwhile = said("rev-parse", "HEAD").slice(0, 8);
+  const had = await back(desktop);
+  assert.ok(await until(async () => (await reads(desktop)) > had), "The pipeline is read again");
+  await sleep(100);
   const handed = await req("POST", "/api/procs/box-edit/pipeline-edit", { body: { ask, workflow: { steps: [
     { id: "gather", gates: [], to: "facts" },
     { id: "facts", name: "Check the facts", harness: "claude-code", prompt: "Look each claim up.", gates: [{ id: "gather/publish" }], to: "end" },
@@ -256,8 +276,11 @@ try {
   check(await until(async () => (await row(desktop)) === "Start > Gather > Check the facts > Publish"), "what came back is on the row", await row(desktop));
   check((await did()) === "Added Check the facts after Gather Undo" && (await act(desktop, "Save")) === "on", "with what was done, to be saved or not", String(await did()));
   await desktop.shot("editor-answered");
+  await press(desktop, "Save");
+  check(await until(async () => (await issue(desktop)) === `Commit ${meanwhile} changed Daily digest. Overwrite`) && yaml("digest").includes("Gather today's news."), "which doesn't undo what somebody committed meanwhile", String(await issue(desktop)));
   await press(desktop, "Undo", ".pw-did");
   check((await row(desktop)) === whole && !(await did()), "one Undo takes all of that back", `${await row(desktop)} ${await did()}`);
+  check(await until(async () => (await value(desktop, "prompt")) === "Gather today's news.") && !(await issue(desktop)) && (await act(desktop, "Save")) === "off", "and shows what was committed", `${await value(desktop, "prompt")} ${await issue(desktop)}`);
   await req("POST", "/api/procs/box-edit/status", { body: { state: "idle", turn: "end" } });
   await asked("Only on Mondays");
   await until(async () => (await did()) === "Working Stop");
@@ -330,6 +353,103 @@ try {
   await sleep(300);
   check(await fits(phone), "New fits a phone");
   await phone.shot("phone-new");
+
+  /* ---------- a machine that takes its time, with two Claudes ---------- */
+  fs.mkdirSync(path.join(app.HOME, "claude-work"));
+  assert.equal((await req("POST", "/api/agents", { cookie, body: { machine: "work", kind: "claude-code", name: "Claude Work", config_dir: path.join(app.HOME, "claude-work") } })).status, 200);
+  assert.ok(await until(async () => (await req("GET", endpoint, { cookie })).checkouts?.find((s) => s.agents.some((a) => a.name === "Claude Work"))), "Another Claude");
+  const far = await openTab();
+  // How late the page hears each answer, and how many it waits for.
+  await far.cdp("Page.enable");
+  await far.cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    const real = window.fetch;
+    window.late = { read: 0, save: 0, open: 0 };
+    window.fetch = async (url, opts) => {
+      const mine = String(url).includes("/pipelines");
+      const ms = !mine ? 0 : opts?.method !== "POST" ? window.late.read : JSON.parse(opts.body).action === "save" ? window.late.save : 0;
+      window.late.open += Number(mine);
+      try {
+        const r = await real(url, opts);
+        if (ms) await new Promise((done) => setTimeout(done, ms));
+        return r;
+      } finally {
+        window.late.open -= Number(mine);
+      }
+    };
+  })()` });
+  const late = (more: object) => far.js(`Object.assign(window.late, ${JSON.stringify(more)})`);
+  const heard = () => until(() => far.js("window.late.open === 0"), 8000);
+  const saved = async (tab: Tab, words: string) => until(async () => yaml("second-opinion").includes(words) && (await toast(tab)) === `Committed ${said("rev-parse", "HEAD").slice(0, 8)} to ${branch}.`, 8000);
+  await far.go(at("second-opinion"));
+  await until(async () => (await row(far)) === four);
+  // A look back at the tab reads the pipeline once more. That's heard before what a Save then reads, or long after.
+  for (const [words, before, after] of [["Answer in two lines.", 700, 700], ["Answer in three lines.", 1500, 0]] as const) {
+    await write(far, "prompt", words);
+    // All that its box shows from here on.
+    await far.js(`window.shown = new Set(); window.look = setInterval(() => window.shown.add(document.querySelector('[data-f="prompt"]')?.value), 10)`);
+    await late({ read: before });
+    await back(far);
+    await sleep(200);
+    await late({ read: after });
+    await press(far, "Save");
+    assert.ok(await saved(far, words), await toast(far));
+    await heard();
+    await sleep(100);
+    const shown = await far.js("clearInterval(window.look), [...window.shown].join(' | ')");
+    check(shown === words && (await act(far, "Save")) === "off" && (await act(far, "Undo")) === null, "a read from before a Save doesn't bring back what was there", String(shown));
+  }
+
+  await late({ read: 0, save: 900 });
+  await write(far, "flow", "Two opinions");
+  await press(far, "Save");
+  await press(far, "Review · work", ".crumbs");
+  assert.ok(await until(() => far.js(`document.querySelectorAll(".pw-item").length === 4`)), "The list");
+  check(await saved(far, "name: Two opinions"), "a Save goes on once its page is left", await toast(far));
+  const listed = () => far.js(`[...document.querySelectorAll(".pw-item")].map((x) => x.querySelector("h2").innerText + ": " + x.querySelector(".pw-acts a").innerText.trim()).filter((x) => /opinion/.test(x)).join()`) as Promise<string>;
+  check(await until(async () => (await listed()) === "Two opinions: Edit"), "and the list has what was saved, with nothing left to go on with", await listed());
+  await press(far, "Two opinions");
+  await until(async () => (await row(far)) === four);
+  await late({ save: 0 });
+  await write(far, "flow", "Three opinions");
+  await press(far, "Save");
+  check(await saved(far, "name: Three opinions") && !(await issue(far)), "nor is the next one in the way of that", String(await issue(far)));
+
+  await far.go(base + "&view=new");
+  await until(() => far.js(`document.querySelectorAll(".pe-tpls button").length === 6`));
+  assert.ok(await far.js(`(() => { const b = [...document.querySelectorAll(".pe-tpls button")].find((b) => b.innerText.includes("Plan a feature")); b?.setAttribute("data-tpl", ""); return !!b; })()`) && await far.click("[data-tpl]"), "Plan a feature");
+  assert.ok(await until(async () => (await focus(far)) === "flow"), "Its name");
+  await far.js("document.activeElement.select()");
+  await far.type("Plan ahead");
+  await late({ save: 900 });
+  await press(far, "Save");
+  await press(far, "Review · work", ".crumbs");
+  await until(async () => /^Committed/.test(await toast(far)) && fs.existsSync(path.join(project, file("plan-ahead"))), 8000);
+  await heard();
+  await sleep(200);
+  check(await far.js(`document.querySelectorAll(".pw-item").length === 5 && !location.hash.includes("path=")`), "a new one that's saved doesn't take you back to its page", String(await far.js("location.hash")));
+
+  // A schedule starts the version that's saved, on the agents that one has.
+  await far.go(at("digest"));
+  await until(async () => (await row(far)) === whole);
+  await pick(far, "gather");
+  await press(far, "Claude", ".pw-agents");
+  await pick(far, "");
+  assert.ok(await far.click(".pw-starts .switch"), "Its switch");
+  check(await until(async () => (await schedules("digest")).morning?.agents?.gather === "codex"), "a schedule turns on with an edit that isn't saved", JSON.stringify(await schedules("digest")));
+
+  // Which Claude does a step isn't in the file, so there's nothing to commit, whatever was committed last.
+  await far.go(at("second-opinion"));
+  await until(async () => (await row(far)) === four);
+  await pick(far, "check");
+  fs.writeFileSync(path.join(project, "notes.txt"), "Notes\n");
+  said("add", "notes.txt");
+  said("commit", "-qm", "Notes");
+  const last = said("rev-parse", "HEAD");
+  await press(far, "Claude Work", ".pw-agents");
+  await press(far, "Save");
+  check(await until(async () => (await toast(far)) === "Saved.") && said("rev-parse", "HEAD") === last, "another Claude for a step is saved without a commit", await toast(far));
+  const { picks } = await read("definition", `&path=${encodeURIComponent(file("second-opinion"))}`);
+  check(/^claude-code-/.test(picks?.check || ""), "and kept on the machine", JSON.stringify(picks));
   check(!errors.length, "no page errors", JSON.stringify(errors).slice(0, 900));
 } catch (e) {
   check(false, "Editing pipelines in the browser", e.stack || e.message);

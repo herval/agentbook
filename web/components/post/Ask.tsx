@@ -118,6 +118,11 @@ export const choicesOf = (q: Question): { label: string; value: string; detail?:
 // title ("Allow Bash?") is what its Allow and Deny say already.
 export const usesOf = (q: Pick<Question, "kind" | "tool_name" | "mcp">): string => (q.mcp ? q.mcp.name : q.kind === "permission" ? q.tool_name || "a tool" : "");
 
+// An approval of a pipeline's run, which waits for a yes or a no.
+const isApproval = (q: Question): boolean => !!q.key?.startsWith(RUN_ASKS);
+// Whether you can leave one unanswered: not one with a Deny (a permission prompt, an MCP call), nor a run's approval.
+export const skippable = (q: Question): boolean => !usesOf(q) && !isApproval(q);
+
 // Whether a permission can be allowed with Auto: on a thread in Ask that can be switched to Auto, so the prompts it would
 // ask next, it doesn't.
 export function useAllowAuto(q: Question | null): boolean {
@@ -300,8 +305,7 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
     );
   }
   const uses = usesOf(q);
-  // A pipeline's run waits for a yes or a no.
-  const approval = !!q.key?.startsWith(RUN_ASKS);
+  const approval = isApproval(q);
   const flag = approval ? "Approval" : uses ? `${by ? `${by} wants` : "Wants"} to use ${uses}` : `${by ? `${by} asks` : "Asks"} you${q.kind === "secret" ? " for a key" : ""}`;
   return (
     <div className={`ask${sending ? " is-sending" : ""}`} data-ask={q.id}>
@@ -309,8 +313,7 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
         <Icon name="hand" />
         {flag}
         <span className="muted">{ago(q.asked)}</span>
-        {/* Any question but one with a Deny (a permission prompt, an MCP call) can be skipped. */}
-        {!uses && !approval && (
+        {skippable(q) && (
           <button className="ask-skip" type="button" onClick={() => send({ skip: true })}>
             Skip
           </button>

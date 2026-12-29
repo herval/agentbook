@@ -16,7 +16,7 @@ import { typeOfPage } from "../lib/artifacts.ts";
 import { sharedAsks } from "../lib/shared.ts";
 import { NewCount } from "./people/SharedAsk.tsx";
 import { agentHref, groupHref, machineHref, NO_SCOPE, noteHref, pageHref, personHref, scopeHref, setupHref, threadHref, useRoute } from "../lib/route.ts";
-import { sidebarAgents, sidebarMachines, sidebarPlaces } from "../lib/sidebar.ts";
+import { runOf, sidebarAgents, sidebarMachines, sidebarPlaces } from "../lib/sidebar.ts";
 import type { MachineThreads, Place, PlaceKind } from "../lib/sidebar.ts";
 import { threadRow, useApp } from "../lib/store.ts";
 import type { AgentRow, PageData, Route, Scope, Thread } from "../lib/types.ts";
@@ -472,8 +472,8 @@ const agentOpenThreads = (a: AgentRow, rows: Record<string, Thread>) =>
   Object.values(rows)
     .filter((s) => s.agent === a.id && !s.archived && !s.hidden && s.effective !== "done" && !s.finished)
     .filter((s, _, all) => !nestsUnder(s, (id) => all.some((p) => p.id === id)))
-    // The run says what came of a pipeline's step.
-    .filter((s) => !rows[s.started_from]?.pipeline || agentFirst(s) < 2)
+    // The run says what came of a pipeline's step, and one you hid has its steps hidden with it.
+    .filter((s) => !runOf(s, rows) || (!runOf(s, rows).hidden && agentFirst(s) < 2))
     .sort((x, y) => agentFirst(x) - agentFirst(y) || String(y.updated || y.started).localeCompare(String(x.updated || x.started)));
 // Under an agent or a place in the sidebar, its threads, 5 at most, each opening its thread, and Show all with how
 // many (`all`: its profile, or the place's page) when there are more. With `keep`, the thread you're on shows too, and

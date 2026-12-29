@@ -204,7 +204,7 @@ export async function applyCloud(e: React.MouseEvent<HTMLButtonElement>, id: str
 // `sub`: a subthread, on its own page under its parent's tabs, so Archive says that's all that goes.
 export function Actions({ thread: s, watch = true, sub = false, opts }: { thread: Thread; watch?: boolean; sub?: boolean; opts?: ReactNode }) {
   const row = `post-acts${opts ? " post-acts--opts" : ""}${sub ? " post-acts--sub" : ""}`;
-  const stop = !s.talk && stoppable(s) && (s.pipeline || !showsLive(s)) ? <StopButton s={s} className="" /> : isRun(s) && !s.archived && goesOn(s) ? <GoOn s={s} className="" /> : null;
+  const stop = !s.talk && stoppable(s) && (s.pipeline || !showsLive(s)) ? <StopButton s={s} className="" /> : isRun(s) && goesOn(s) ? <GoOn s={s} className="" /> : null;
   // An archived thread isn't pinned (archiving unpins it), so it has no Pin, as it has no Hide.
   const pin = !pinnable(s) ? null : <Flag s={s} k="pinned" on={!!s.pinned} label={s.pinned ? "Pinned" : "Pin"} icon="pin" />;
   // One you stopped following comes back by following it again, not by Unarchive.

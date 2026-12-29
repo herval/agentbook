@@ -116,13 +116,20 @@ try {
   await pressed(".pw-band button", "Go on");
   check(await until(async () => (await all(".pw-band button")).includes("Stop") && !(await text(".pw-note")), 8000), "Go on starts the step again");
   check((await visits()) === "inspect,inspect", "as another try of the same step", await visits());
+  // The run's box writes to the step at work, whichever that is by the time you're done.
+  const box = ".cmt-form ab-box, .reply ab-box";
+  const written = () => tab.js(`document.querySelector(${JSON.stringify(box)})?.value ?? null`) as Promise<string | null>;
+  assert.ok(await until(() => tab.click(box)), "The run's box");
+  await tab.type("Try Firefox");
   await report("Lost focus in Search.", { edge: 1, reason: "Check that" });
+  check(await until(async () => String(await text(".pw-live")).startsWith("Verify findings")) && (await written()) === "Try Firefox", "what you're writing is still there as the next step starts", `${await text(".pw-live")} · ${await written()}`);
   await report("Verified: the focus is lost after Escape.");
 
   // An approval: a note is up to its person, and only a button decides.
   check(await is(() => text(".pw-ask .ask-q"), "Review the evidence before the final report."), "an approval asks on the run's thread", String(await text(".pw-ask")));
+  check((await written()) === "Try Firefox", "and then in the approval's note", String(await written()));
   assert.ok(await tab.click(".pw-ask ab-box"), "The note");
-  await tab.type("Try Firefox too");
+  await tab.type(" too");
   await tab.key("Enter");
   await sleep(500);
   check((await run()).status === "waiting" && /^Try Firefox too\n/.test(String(await tab.js(`document.querySelector(".pw-ask ab-box")?.value`))), "Enter starts a line and decides nothing");
@@ -137,7 +144,18 @@ try {
   await report("Firefox keeps the focus.", { edge: 1, reason: "Check that" });
   await report("Only Chrome loses the focus.");
 
-  // The same approval from the feed's card, where Approve needs no more than a press.
+  // The same approval in the compact feed, where another question could be skipped, and from the feed's card, where
+  // Approve needs no more than a press.
+  const compact = async (sel: string) => {
+    await tab.go("#/?status=needs");
+    await tab.js(`localStorage.setItem("agentbook.feedView", "compact")`);
+    await tab.go("#/");
+    await until(() => tab.js(`!!document.querySelector(${JSON.stringify(sel)})`), 8000);
+    await tab.js(`localStorage.removeItem("agentbook.feedView")`);
+  };
+  await compact(".row-box button");
+  check((await all(".row-box button, .row-box a")).join() === "Approve,Send back to Verify findings", "an approval can't be skipped", JSON.stringify(await all(".row-box button, .row-box a")));
+  await tab.shot("run-compact-ask");
   await tab.go("#/?status=needs");
   assert.ok(await until(() => tab.js("!!document.querySelector('.pw-card .pw-ask')")), "The run's card");
   const back = await tab.js(`document.querySelector(".pw-card .pw-ways a")?.getAttribute("href")`);
@@ -155,8 +173,15 @@ try {
   await until(async () => (await run()).visits.at(-1).post);
   assert.equal((await req("POST", "/api/procs/box-report/pipeline-step", { body: { run: id, stage: "report", version: (await run()).version, result: "Claude is out of usage until 21:00.", status: "failed" } })).status, 200);
   await tab.go(page);
-  check(await until(async () => /^Write the report failed Claude is out of usage until 21:00\. Retry Claude Opus$/.test(String(await text(".pw-bad"))), 8000), "a failure says what happened, with Retry and the step's chip", String(await text(".pw-bad")));
+  check(await until(async () => /^Write the report failed Claude is out of usage until 21:00\. Retry Claude Opus Dismiss$/.test(String(await text(".pw-bad"))), 8000), "a failure says what happened, with Retry and the step's chip", String(await text(".pw-bad")));
   await tab.shot("run-failed");
+  await compact(".row-box .pw-bad");
+  check((await text(".row-box")) === "Write the report failed Claude is out of usage until 21:00. Retry Dismiss", "and so does the compact feed", String(await text(".row-box")));
+  await tab.shot("run-compact-failed");
+  await pressed(".row-box button", "Dismiss");
+  check(await until(async () => !(await text(".row-box"))) && (await run()).status === "failed", "until you dismiss that", String(await text(".row-box")));
+  await tab.go(page);
+  check(await is(() => text(".pw-bad"), "Write the report failed Claude is out of usage until 21:00. Retry Claude Opus"), "the run's own page still has Retry", String(await text(".pw-bad")));
   await pick("agent", "Codex");
   await tab.key("Escape");
   check(await until(async () => (await run()).stages[2].agent.endsWith("codex"), 8000) && (await run()).status === "failed", "another agent waits for Retry");
@@ -170,8 +195,17 @@ try {
   await pressed(".pw-bad button", "Retry");
   check(await until(async () => (await said()).includes("You retried Write the report Firefox"), 8000), "an answer goes with Retry, and is in the conversation", await said());
   check(fs.readFileSync(log, "utf8").includes("Retry Write the report\\n\\nFirefox"), "and with the step");
+  assert.ok(await until(() => tab.click(box)), "The run's box");
+  await tab.type("And in Edge?");
   await report("One finding: Escape loses the focus in Chrome.");
   check(await until(async () => (await run()).status === "succeeded" && (await text(".pw-band .pw-state")) === "Completed", 8000), "which finishes the run", String(await text(".pw-band .pw-state")));
+  check(await until(async () => (await written()) === "And in Edge?"), "what you were writing as the run ended can still go to the last step", String(await written()));
+  await tab.click(box);
+  await tab.key("Enter");
+  check(await until(async () => /^Open thread .* You And in Edge\? .*Done: And in Edge\?/.test(String(await text(".pw-convo"))), 8000), "whose part opens then", String(await text(".pw-convo")));
+  await tab.go(page);
+  await until(async () => (await text(".pw-band .pw-state")) === "Completed");
+  check((await written()) === null, "and then the run has no box", String(await written()));
   check(!(await all(".pw-band button, .pw-convo button")).some((x) => /Stop|Go on|Retry|Approve|Send back/.test(x)), "a run that's over has nothing more to decide", JSON.stringify(await all(".pw-band button, .pw-convo button")));
   await pressed(".pw-band button", "Run again");
   check(await until(async () => (await tab.js(`document.querySelector(".pipe-dialog textarea")?.value`)) === "Is the focus kept?") && /^Review a change Review · work \S+ Start$/.test(String(await text(".pipe-dialog"))), "Run again asks with what it was given", String(await text(".pipe-dialog")));
@@ -179,6 +213,20 @@ try {
   await pressed(".pipe-dialog button", "Start");
   check(await until(async () => { const now = String(await tab.js("location.hash")); return now.startsWith("#/threads/") && !now.includes(encodeURIComponent(mine)) && (await text(".pw-band .pw-state")) === "Running"; }, 8000), "and that's a run of its own", String(await tab.js("location.hash")));
   await pressed(".pw-band button", "Stop");
+  // Archived, that one and its step come back as it goes on.
+  const second = decodeURIComponent(String(await tab.js("location.hash")).slice("#/threads/".length).split("?")[0]);
+  const thread2 = async (post: string) => req("GET", `/api/sessions/${encodeURIComponent(post)}`, { cookie });
+  await until(async () => (await thread2(second)).pipeline.status === "stopped");
+  await req("POST", `/api/sessions/${encodeURIComponent(second)}/flag`, { cookie, body: { archived: true } });
+  const step2 = (await thread2(second)).pipeline.visits[0].post;
+  const away = async () => (await Promise.all([second, step2].map(thread2))).map((s) => !!s.archived).join();
+  assert.equal(await away(), "true,true");
+  await tab.go("#/?status=archived");
+  await pressed(".post-acts button", "Go on");
+  check(await until(async () => (await away()) === "false,false" && (await thread2(second)).pipeline.status === "running", 8000), "an archived run comes back with its step as you go on with that", await away());
+  await tab.go(`#/threads/${encodeURIComponent(second)}?page=1`);
+  await pressed(".pw-band button", "Stop");
+  assert.ok(await until(async () => (await thread2(second)).pipeline.status === "stopped", 8000), "Stopped again");
   await tab.go(stepAt("report"));
   await tab.shot("run-done");
 
@@ -218,6 +266,14 @@ try {
   check(JSON.stringify([await inbox("unread"), (await inbox("needs")).length]) === "[[],1]", "and reading the run is reading that", JSON.stringify([await inbox("unread"), await inbox("needs")]));
   check(await until(async () => /Review a change needs you in Inspect the diff/.test(String(await at(".pw-card .post-head, .pw-card"))) && phone.js(`!!document.querySelector(".pw-card .ask .ask-acts")`), 8000), "and its card, with the question", String(await at(".pw-card")));
   await phone.shot("run-step-asks-card");
+  // The sidebar has the step under its agent too, unless you hid the run.
+  const sidebar = async () => String(await text(".nav--top"));
+  await tab.go("#/");
+  check(await until(async () => /Codex .*Run Review a change · Inspect the diff needs you/.test(await sidebar()), 8000), "the step is under its agent in the sidebar", await sidebar());
+  const hide = (hidden: boolean) => req("POST", `/api/sessions/${encodeURIComponent(thread)}/flag`, { cookie, body: { hidden } });
+  await hide(true);
+  check(await until(async () => !/Does the menu open|Inspect the diff/.test(await sidebar()), 8000) && /Codex/.test(await sidebar()), "with the run hidden, neither is there", await sidebar());
+  await hide(false);
   await phone.go(`#/threads/${encodeURIComponent(thread)}?page=1`);
   await until(() => phone.js(`!!document.querySelector(".pw-convo .ask-acts")`), 8000);
   await phone.js(`[...document.querySelectorAll(".pw-convo .ask-acts button")].find((b) => b.innerText.trim() === "Allow").click()`);
@@ -232,7 +288,7 @@ try {
   fs.writeFileSync(path.join(fake, "next.txt"), "sess-full");
   const starts = () => fs.readFileSync(path.join(fake, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((c) => c.args.includes("--bg"));
   const tap = (says: string) => until(() => phone.js(`(() => { const b = [...document.querySelectorAll(".pw-bad button")].find((n) => n.innerText.trim() === ${JSON.stringify(says)} && !n.disabled); b?.click(); return !!b; })()`), 8000);
-  await until(async () => /Claude$/.test(String(await at(".pw-bad"))), 8000);
+  assert.ok(await until(async () => /Claude Dismiss$/.test(String(await at(".pw-bad"))), 8000), String(await at(".pw-bad")));
   assert.ok(await tap("Retry"), String(await at(".pw-bad")));
   check(await until(async () => /^Inspect the diff failed Full access isn't accepted yet Claude Code runs commands without asking you.* Covers every Claude thread in Full access on work\. Accept and retry/.test(String(await at(".pw-bad"))), 8000), "a step that Claude Code won't start in Full access shows its warning", String(await at(".pw-bad")));
   await phone.shot("run-full");

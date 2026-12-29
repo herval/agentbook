@@ -78,6 +78,10 @@ export function useCommand(loc: Location) {
 
 type Answer<T> = { data?: T; error?: string };
 
+// A Save whose page was left before that was done: what's open now may have been read before the commit.
+const SAVED = "pipelines:saved";
+export const savedAway = () => window.dispatchEvent(new Event(SAVED));
+
 // Limit simultaneous reads across checkouts. The order of the results follows
 // the URLs, never the order machines answer in. Only live runs need another read.
 export function useReads<T>(urls: string[], interval?: (v: T) => number) {
@@ -136,11 +140,13 @@ export function useReads<T>(urls: string[], interval?: (v: T) => number) {
       }
     }
     if (interval) document.addEventListener("visibilitychange", reload);
+    window.addEventListener(SAVED, refresh);
     pump();
     return () => {
       controller.abort();
       timers.forEach((t) => window.clearTimeout(t));
       document.removeEventListener("visibilitychange", reload);
+      window.removeEventListener(SAVED, refresh);
     };
   }, [key, rev]);
   const answers = urls.map((_, i) => batch?.key === key ? batch.answers[i] : undefined);

@@ -250,13 +250,14 @@ const busy = (e: string | undefined) => e === "working" || e === "waiting";
 const latest = (xs: (string | null | undefined)[]): string | undefined => xs.reduce<string>((a, x) => (x && x > a ? x : a), "") || undefined;
 // Subthreads under their parents, among `pool`: each one's topmost parent there on the same shelf (`root`), and how
 // each parent with some stands for them (`as`): the newest start of them its place (but oldest first, its own), the
-// latest change its activity, Needs you or Running when one of them is, unread when one is, with what's new there.
+// latest change its activity, Needs you or Running when one of them is, unread when one is, with what's new there. The
+// steps of a pipeline's run go with that on any shelf.
 // `holds`: which ones have any under them.
 function nestOf<T extends FeedThread>(pool: T[], holds: (s: T) => boolean = () => true) {
   const byId = new Map(pool.filter(holds).map((s) => [s.id, s]));
   const up = (s: T) => {
     const p = byId.get(parentId(s));
-    return p && p !== s && shelf(p) === shelf(s) ? p : null;
+    return p && p !== s && (p.pipeline || shelf(p) === shelf(s)) ? p : null;
   };
   const root = new Map<string, T>();
   const kin = new Map<string, T[]>();
@@ -285,7 +286,7 @@ function nestOf<T extends FeedThread>(pool: T[], holds: (s: T) => boolean = () =
     shown.set(s.id, x);
     return x;
   };
-  return { nested: (s: { id: string }) => root.has(s.id), as, has: (id: string | null) => byId.has(id) && !shelf(byId.get(id)) };
+  return { nested: (s: { id: string }) => root.has(s.id), as, has: (id: string | null) => byId.has(id) && (!!byId.get(id).pipeline || !shelf(byId.get(id))) };
 }
 
 // The address's narrowing: `?filter=working&sort=activity&agent=a,b&workspace=w&page=p&group=g&q=words`. `feed=1`: it's your feed,

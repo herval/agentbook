@@ -12,13 +12,13 @@ import { EffortMeter, runWords } from "../bar/SettingsChip.tsx";
 import { Icon } from "../Icon.tsx";
 import { MenuPick, type MenuRow } from "../MenuPick.tsx";
 import { useAsk, type Asked } from "./AskBox.tsx";
-import { request, runId, sent, useCommand, whole, type Defined, type Location } from "./data.ts";
+import { request, runId, savedAway, sent, useCommand, whole, type Defined, type Location } from "./data.ts";
 import { GateForm, NameBox, StartForm, stepName, StepForm, type Change } from "./EditForm.tsx";
 import { howSays } from "./how.tsx";
 import { Row, type Face } from "./Row.tsx";
 import { placed, type Drawing, type Stop } from "./row.ts";
 import { readyDraft, RunButton, type Ready } from "./RunDialog.tsx";
-import { addGate, addStep, arrowOf, keyOf, lineOf, picked, rowKey, same, selOf, takesGate, type Arrow, type Edited } from "./steps.ts";
+import { addGate, addStep, alike, arrowOf, keyOf, lineOf, picked, rowKey, same, selOf, takesGate, type Arrow, type Edited } from "./steps.ts";
 import { startText } from "./when.ts";
 import { doerOf } from "./who.tsx";
 
@@ -98,13 +98,16 @@ export function Editor({ loc, read = {}, template, revision, branch, saved, refr
   const wrong = stuck || (tried ? fault(draft, { told }) : null);
 
   useEffect(() => keep(loc, page, differs || asked.now ? { ...base, draft, asked } : null), [draft, base, asked]);
-  // Somebody committed another, and there's nothing here to lose.
+  // Somebody committed another, and there's nothing here to lose: no edit, or one that's in that commit, as when another
+  // tab saved this. Not while an agent changes this one: what comes back is made from what was sent.
   useEffect(() => {
-    if (!p || differs || p.digest === base.digest) return;
+    if (!p || asked.now || p.digest === base.digest) return;
     const next = draftOf(p, picks);
+    if (differs && !alike(draft, next)) return;
     setBase({ was: next, digest: p.digest });
     setNow({ draft: next, sel: next.start, past: [] });
-  }, [p?.digest, differs]);
+    setStale("");
+  }, [p?.digest, differs, asked.now]);
 
   // A new one's first question is what it's called.
   useEffect(() => {
@@ -144,7 +147,11 @@ export function Editor({ loc, read = {}, template, revision, branch, saved, refr
   // Left with nothing changed, the edit is over, and so are the threads it asked in.
   const over = useRef(() => {});
   over.current = () => !differs && !asked.now && asked.threads.length > 0 && asks.end();
-  useEffect(() => () => over.current(), []);
+  const here = useRef(true);
+  useEffect(() => () => {
+    here.current = false;
+    over.current();
+  }, []);
 
   // To the box that's missing something.
   const show = ({ step: id, gate: g, field }: Fault) => {
@@ -158,6 +165,8 @@ export function Editor({ loc, read = {}, template, revision, branch, saved, refr
 
   const readyAt = (d: Draft, { definition, agents }: Defined) => readyDraft(loc, d, { path: definition?.path || "", revision: definition?.revision || revision }, agents);
   const ready = readyAt(draft, read);
+  // The version that's saved, which a schedule that's turned on here starts.
+  const live = p ? readyAt(draftOf(p, picks), read) : null;
   // Gives back what a run starts with then, or nothing where it couldn't be saved.
   async function save(digest = base.digest): Promise<Ready | null> {
     const missing = fault(draft, { told });
@@ -168,27 +177,31 @@ export function Editor({ loc, read = {}, template, revision, branch, saved, refr
     // Who a schedule starts, by the step, or on an older agentbook-cli by their kind.
     const who = { agent: ready.who.agent, ...(loc.source.older ? { agents: Object.fromEntries(draft.steps.map((s) => [s.harness, doerOf(loc, s, given)?.id])) } : { picks: ready.who.picks }) };
     const r = await send({ action: "save", id: runId(), version: 0, path: p?.path || "", revision, agent: "", ...(on ? who : {}), draft: sent(loc, draft), digest });
-    if (r?.stale) return setStale(r.stale), null;
+    // With that one read, undoing all of this edit shows it.
+    if (r?.stale) return setStale(r.stale), refresh?.(), null;
     if (!r) return null;
+    // Nothing is left to save, whether or not this page is still open to hear of that. The ids that a Save gives come
+    // with the read after it.
+    keep(loc, page, null);
+    setBase({ was: draft, digest });
+    setNow({ draft, sel, past: [] });
     asks.end();
+    setAsked({ threads: [] });
     // Who does the steps isn't in the file, so there's nothing to commit where only that changed.
-    toast(r.revision === revision ? "Saved." : `Committed ${r.revision.slice(0, 8)} to ${r.branch}.`);
+    toast(r.digest === digest ? "Saved." : `Committed ${r.revision.slice(0, 8)} to ${r.branch}.`);
+    if (!here.current) savedAway();
     setReading(true);
     const then = await getJSON<Defined>(request(loc, "definition", { path: r.path })).catch(() => null);
     setReading(false);
-    setAsked({ threads: [] });
     if (!then?.definition) {
-      // It's saved all the same.
-      keep(loc, page, null);
-      saved(r.path, null);
+      if (here.current) saved(r.path, null);
       return null;
     }
     const next = draftOf(then.definition, then.picks);
     const at = rowKey(draft, sel);
     setBase({ was: next, digest: then.definition.digest });
     setNow({ draft: next, sel: selOf(next, placed(lineOf(next, () => null)), at), past: [] });
-    if (!p) keep(loc, page, null);
-    saved(r.path, then);
+    if (here.current) saved(r.path, then);
     return then.definition.digest === r.digest ? readyAt(next, then) : null;
   }
   // Over what the newest commit has: this edit goes on as if it had begun there.
@@ -275,7 +288,7 @@ export function Editor({ loc, read = {}, template, revision, branch, saved, refr
         const to = s.to.findIndex((e) => e.stage === "end");
         const last = plan.stops.findLast((x) => x.stage === s.id);
         const goes = plan.joins.some((j) => j.from === last.key && !j.over && plan.stops.find((x) => x.key === j.to).l === last.l);
-        return to >= 0 && !goes && plus(`${s.id}>`, { x: d.x(last.c) + d.av / 2 + 26, y: d.y(last.l) }, { step: s.id, to });
+        return to >= 0 && !goes && plus(`${s.id}>`, { x: d.x(last.c) + d.av / 2 + 26, y: d.y(last.l) }, { step: s.id, to, all: true });
       })}
     </>
   );
@@ -308,7 +321,7 @@ export function Editor({ loc, read = {}, template, revision, branch, saved, refr
         <section className="pw-band pw-band--edit" aria-label="Steps">
           <Row plan={plan} size="edit" first={first} of={of} at={rowKey(draft, sel)} tip pick={(key) => setNow({ ...now, sel: selOf(draft, plan, key) })} over={onWays} />
         </section>
-        {sel === "start" ? <StartForm {...props} automations={automations} fixed={fixed} on={schedules} source={p ? { path: p.path, revision: p.revision } : null} ready={ready} refresh={refresh} />
+        {sel === "start" ? <StartForm {...props} automations={automations} fixed={fixed} on={schedules} source={p ? { path: p.path, revision: p.revision } : null} ready={ready} live={live} refresh={refresh} />
           : gate ? <GateForm key={sel} {...props} step={step} gate={gate} />
             : <StepForm key={sel} {...props} step={step} />}
       </div>

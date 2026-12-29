@@ -180,9 +180,9 @@ export function GateForm({ draft, change, step, gate: g }: Props & { step: Draft
 /* ---------- Start ---------- */
 
 // `automations`: the file's, by name, of which some ask for more than starting the pipeline and stay as the file has them
-// (`fixed`). `on`: those that start it on the machine, as saved, and `source` what that is.
-type Starts = { automations: PipelineAutomation[]; fixed: PipelineAutomation[]; on: Record<string, PipelineSchedule>; source: { path: string; revision: string } | null; ready: Ready; refresh: () => void };
-export function StartForm({ loc, draft, was, change, automations, fixed, on, source, ready, refresh }: Props & Starts) {
+// (`fixed`). `on`: those that start it on the machine, as saved, `source` what that is, and `live` who does its steps.
+type Starts = { automations: PipelineAutomation[]; fixed: PipelineAutomation[]; on: Record<string, PipelineSchedule>; source: { path: string; revision: string } | null; ready: Ready; live: Ready | null; refresh: () => void };
+export function StartForm({ loc, draft, was, change, automations, fixed, on, source, ready, live, refresh }: Props & Starts) {
   const { schedules } = draft;
   const first = draft.steps.find((s) => s.id === draft.start);
   const put = (id: string, more: Partial<DraftSchedule> | null, typed = false) => {
@@ -196,7 +196,7 @@ export function StartForm({ loc, draft, was, change, automations, fixed, on, sou
   const named = schedules.length + fixed.length > 1;
   const nameOf = (id: string) => automations.find((a) => a.id === id)?.name || title(id);
   const gone = Object.fromEntries(Object.entries(on).filter(([id]) => !automations.some((a) => a.id === id)));
-  const turn = { loc, source, who: ready.missing ? null : ready.who, refresh };
+  const turn = { loc, source, who: !live || live.missing ? null : live.who, refresh };
   return (
     <div className="pw-form pw-form--one">
       <div>
@@ -228,7 +228,7 @@ export function StartForm({ loc, draft, was, change, automations, fixed, on, sou
           </section>
         ))}
         {source && <Gone loc={loc} source={source} schedules={gone} refresh={refresh} />}
-        {schedules.length > 0 && <FullAccess steps={ready.full} />}
+        {schedules.length > 0 && <FullAccess steps={[...new Set([...ready.full, ...(live?.full || [])])]} />}
         <Words label="Asks for" f="inputs" value={first.inputs} placeholder="What to type at Run" set={(inputs) => change(setStep(draft, first.id, { inputs }), { typed: true })} />
       </div>
     </div>

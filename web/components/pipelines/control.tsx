@@ -9,7 +9,7 @@ import type { PipelineCourse } from "../../../plugin/shared/pipelines.ts";
 import { machineOf } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, tooLong } from "../../lib/format.ts";
-import { setDraft, useDraft } from "../../lib/hooks.ts";
+import { getDraft, putBack, setDraft } from "../../lib/hooks.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Question } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
@@ -19,6 +19,7 @@ import { Markdown } from "../Markdown.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import { MsgBox } from "../MsgBox.tsx";
 import { Detail } from "../post/Ask.tsx";
+import { DismissAsk, dismissable } from "../thread/DismissAsk.tsx";
 import { FullWarning } from "../StartError.tsx";
 import { doersOn, howSays, howSettings } from "./how.tsx";
 import type { How } from "./how.tsx";
@@ -55,24 +56,26 @@ export function GoOn({ s, className = "btn btn--dark btn--sm" }: { s: Run; class
   );
 }
 
-// The same, with what you write beside that: the draft of it, kept until the run has moved on.
+// The same, with your note where there's a box for one (`boxed`). That has the draft of the run's own box, which goes to
+// the step at work (RunConvo.tsx's RunFoot): what you were writing as the step ended is in the next one there is.
 const NOTE_MAX = 1600;
-function useNoted(s: Run): [string, boolean, (body: object) => Promise<void>] {
-  const draft = `pipeline:${s.id}:${s.pipeline.version}`;
-  const [note] = useDraft(draft);
+const draftOf = (s: Run) => `c:${s.id}`;
+function useNoted(s: Run, boxed: boolean): [boolean, (body: object) => Promise<void>] {
   const [busy, move] = useMove(s);
   const decide = async (body: object) => {
-    const over = tooLong("Notes", note.trim(), NOTE_MAX);
-    if (over) toast(over);
-    else if (await move({ answer: note.trim(), ...body })) setDraft(draft, "");
+    const note = boxed ? getDraft(draftOf(s)).trim() : "";
+    const over = tooLong("Notes", note, NOTE_MAX);
+    if (over) return void toast(over);
+    if (note) setDraft(draftOf(s), "");
+    if (!(await move({ answer: note, ...body })) && note) putBack(draftOf(s), note);
   };
-  return [draft, busy, decide];
+  return [busy, decide];
 }
-const NoteBox = ({ draft }: { draft: string }) => (
+const NoteBox = ({ s }: { s: Run }) => (
   <div className="cmt-form">
     <div className="cmt-in">
       <div className="text-box">
-        <MsgBox draft={draft} stageKey={null} placeholder="Add a note" label="Note" />
+        <MsgBox draft={draftOf(s)} stageKey={null} placeholder="Add a note" label="Note" />
       </div>
     </div>
   </div>
@@ -81,7 +84,7 @@ const NoteBox = ({ draft }: { draft: string }) => (
 // An approval. On a card (`href`), where there's no room for a note, Send back goes to the run's own page.
 export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
   const c = s.pipeline;
-  const [draft, busy, decide] = useNoted(s);
+  const [busy, decide] = useNoted(s, !href);
   const step = stepOf(c, c.stage);
   // Where the step goes on is yours to pick at its last approval, when it can go more than one way.
   const picks = step.to[0]?.when && c.visits.at(-1).decisions.length + 1 === step.gates.length ? step.to : [];
@@ -95,7 +98,7 @@ export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
       </p>
       <p className="ask-q">{q.title}</p>
       <Detail q={q} />
-      {!href && <NoteBox draft={draft} />}
+      {!href && <NoteBox s={s} />}
       {picks.length > 0 && (
         <div className="poll">
           {picks.map((e, i) => (
@@ -134,14 +137,18 @@ export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
 
 // The longest reason that reads as a heading.
 export const SHORT = 160;
+export const whyFailed = ({ visits, error }: PipelineCourse) => visits.at(-1).error || error;
 // A step that failed: again, on what it ran on or on something else, with an answer to what its agent said. On a card, only
 // again. `children`: the reason, where that's more than a line.
-export function RunFailed({ s, error, card = false, children }: { s: Run; error: string; card?: boolean; children?: ReactNode }) {
+export function RunFailed({ s, card = false, children }: { s: Run; card?: boolean; children?: ReactNode }) {
   const c = s.pipeline;
-  const [draft, busy, decide] = useNoted(s);
+  const error = whyFailed(c);
+  const full = s.mine !== false && unaccepted(error);
+  const again = s.mine !== false && roomy(c);
+  const boxed = again && !card && !full && !!c.visits.at(-1).post;
+  const [busy, decide] = useNoted(s, boxed);
   const [picking, setPicking] = useState(false);
   const step = stepOf(c, c.stage);
-  const full = s.mine !== false && unaccepted(error);
   return (
     <div className="ask pw-bad">
       <p className="ask-flag">
@@ -150,14 +157,17 @@ export function RunFailed({ s, error, card = false, children }: { s: Run; error:
       </p>
       {(!full && children) || <p className={!full && error.length > SHORT ? "ask-text" : "ask-q"}>{full ? "Full access isn't accepted yet" : error}</p>}
       {full && <p className="ask-text"><FullWarning agent={step.agent} /></p>}
-      {s.mine !== false && roomy(c) && !card && !full && c.visits.at(-1).post && <NoteBox draft={draft} />}
-      {s.mine !== false && roomy(c) && (
+      {boxed && <NoteBox s={s} />}
+      {(again || dismissable(s)) && (
         <div className="pw-ways">
-          <button className="btn btn--dark" type="button" disabled={busy || picking} onClick={() => void decide({ action: "retry", ...(full ? { accept: true } : {}) })}>
-            <Icon name={full ? "check" : "repeat"} />
-            {full ? "Accept and retry" : "Retry"}
-          </button>
-          {!card && <StepChip s={s} stage={c.stage} onPicking={setPicking} />}
+          {again && (
+            <button className="btn btn--dark" type="button" disabled={busy || picking} onClick={() => void decide({ action: "retry", ...(full ? { accept: true } : {}) })}>
+              <Icon name={full ? "check" : "repeat"} />
+              {full ? "Accept and retry" : "Retry"}
+            </button>
+          )}
+          {again && !card && <StepChip s={s} stage={c.stage} onPicking={setPicking} />}
+          <DismissAsk s={s} className="btn btn--line" />
         </div>
       )}
     </div>
@@ -202,7 +212,7 @@ interface Told {
 const useTold = create<Record<string, Told>>(() => ({}));
 async function readTold(s: Run) {
   if (useTold.getState()[s.id]?.told) return;
-  const r = await fetch(at(s)).then(async (x): Promise<Told> => ({ error: x.ok ? undefined : `HTTP ${x.status}`, ...(await x.json().catch(() => ({}))) }), (): Told => ({ error: "Couldn't reach agentbook." }));
+  const r = await fetch(at(s)).then(async (x): Promise<Told> => ({ error: x.ok ? undefined : `${machineOf(s)} didn't answer.`, ...(await x.json().catch(() => ({}))) }), (): Told => ({ error: "Couldn't reach agentbook." }));
   useTold.setState({ [s.id]: r });
 }
 // A step's instructions, or what an approval asks (`gate`), folded away under a step that has more to show.

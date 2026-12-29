@@ -1,6 +1,9 @@
 import { nestsUnder } from "./subs.ts";
 import type { AgentRow, GroupRow, LaunchRow, MachineRow, NoteRow, PageRow, Thread } from "./types.ts";
 
+// The pipeline's run a thread has a step of, which has the row and is what's counted in the sidebar's places.
+export const runOf = <T extends Pick<Thread, "pipeline" | "started_from">>(s: T, rows: Record<string, T>): T | null => (rows[s.started_from || ""]?.pipeline ? rows[s.started_from!] : null);
+
 // Agents to list under Agents in the sidebar: active ones that have at least one non-archived, non-hidden thread
 // (or a thread currently launching), plus whichever agent's profile or thread is currently open. While picking which
 // agents are active (`editing`), all of your own agents show as switches regardless of threads.
@@ -76,7 +79,7 @@ export function sidebarMachines<T extends MachineThread>(
   for (const m of mine) group(m.name);
   const placeOf = (a: AgentRow, s?: T) => (a.mine === false ? { name: s?.machine || a.machine || "", owner: a.owner || "" } : { name: a.host && names.has(a.host) ? a.host : s?.machine || a.machine || machine || "", owner: "" });
   for (const a of agents) if (a.syncing && a.mine !== false && names.has(placeOf(a).name)) group(placeOf(a).name).syncing = true;
-  const going = Object.values(rows).filter((s) => !s.archived && !s.hidden && !s.finished && (live(s) || needs(s)));
+  const going = Object.values(rows).filter((s) => !s.archived && !s.hidden && !s.finished && !runOf(s, rows) && (live(s) || needs(s)));
   if (here && !going.some((s) => s.id === here.id)) going.push(here);
   for (const s of going) {
     const a = s.agent ? byId.get(s.agent) : null;
@@ -88,8 +91,9 @@ export function sidebarMachines<T extends MachineThread>(
   const nameOf = (s: T) => byId.get(s.agent!)?.name || "";
   for (const g of groups.values()) {
     const ids = new Set(g.all.map((s) => s.id));
-    g.live = g.all.filter((s) => live(s)).length;
-    g.needs = g.all.filter((s) => needs(s)).length;
+    const counted = g.all.filter((s) => !runOf(s, rows));
+    g.live = counted.filter((s) => live(s)).length;
+    g.needs = counted.filter((s) => needs(s)).length;
     g.threads = g.all
       .filter((s) => s.id === here?.id || !nestsUnder(s as unknown as Thread, (p) => ids.has(p)))
       .sort((x, y) => nameOf(x).localeCompare(nameOf(y)) || String(x.agent).localeCompare(String(y.agent)) || Number(needs(y)) - Number(needs(x)) || String(y.started || "").localeCompare(String(x.started || "")));
@@ -115,13 +119,13 @@ export interface Place<T> {
 }
 // A place as sidebarPlaces reads it: its id, whether it's archived, and what else of it `K` names.
 type PlaceRow<R extends { id: string }, K extends keyof R = never> = Pick<R, "id"> & Partial<Pick<R, K | ("archived" & keyof R)>>;
-type PlaceThread = Pick<Thread, "id" | "page" | "group" | "archived" | "hidden" | "updated" | "started" | "effective" | "finished" | "open_questions" | "started_from" | "guest_of">;
+type PlaceThread = Pick<Thread, "pipeline" | "id" | "page" | "group" | "archived" | "hidden" | "updated" | "started" | "effective" | "finished" | "open_questions" | "started_from" | "guest_of">;
 export function sidebarPlaces<T extends PlaceThread>(
   rows: Record<string, T>,
   { pages = [], groups = [], notes = [] }: { pages?: PlaceRow<PageRow, "kind">[]; groups?: PlaceRow<GroupRow>[]; notes?: PlaceRow<NoteRow, "linked">[] },
   { live, needs }: { live: (s: T) => boolean; needs: (s: T) => boolean },
 ): { group: Place<T>[]; artifact: Place<T>[] } {
-  const going = Object.values(rows).filter((s) => !s.archived && !s.hidden && !s.finished && (live(s) || needs(s)));
+  const going = Object.values(rows).filter((s) => !s.archived && !s.hidden && !s.finished && !runOf(s, rows) && (live(s) || needs(s)));
   const byPage = new Map<string, T[]>();
   const byGroup = new Map<string, T[]>();
   const byId = new Map<string, T>();
