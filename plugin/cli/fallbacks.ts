@@ -1,6 +1,7 @@
-// Fallbacks: a thread whose agent can't go on (out of usage, signed out, its API down after its pickups, or stuck) taken
-// over by the first agent on that one's list that can (shared/fallbacks.ts). This machine does it by itself, so it works
-// with no page open; the page's Continue button asks for the same, and Switch back undoes it.
+// Fallbacks: a thread whose agent can't go on (out of usage, its API down after its pickups, or stuck) taken over by the
+// first agent on that one's list that can (shared/fallbacks.ts). This machine does it by itself, so it works with no page
+// open; the page's Continue button asks for the same, and Switch back undoes it. One that's signed out waits for its
+// person to sign it in again: only Continue hands its thread on.
 //
 // What a thread keeps (session.fallback) goes in before each step: being picked (no `agent`), taken over (`agent`, and
 // `lid` when that's a thread of its own), or none could (`out`). So a restart in between goes on from there (recover).
@@ -80,6 +81,8 @@ export function createFallbacks(h: FallbackHost) {
     const s = state.sessions[post];
     const host = hostOf(post) || s;
     if (!able(host) || (host === s && elsewhere(host.fallback)) || !listOf(host)?.auto) return;
+    // Its own agent signed out: its person signs in again, and it goes on. (A fallback that is: on to the next.)
+    if (host === s && why === "login") return;
     begin(host, why, host === s ? null : post);
   }
   // Another is picked for `host`. What's kept of why is what stopped its own agent, whoever stopped after that.

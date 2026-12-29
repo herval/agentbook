@@ -573,6 +573,7 @@ export function LoginExpired({ thread: s }: { thread: Thread }) {
           <Icon name="key" />
           <span>{si?.starting ? "Getting a link…" : "Sign in"}</span>
         </button>
+        <ContinueWith s={s} className="btn--line" />
         <DismissAsk s={s} className="btn btn--line btn--sm" />
       </div>
     </AskNote>
