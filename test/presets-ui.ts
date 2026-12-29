@@ -190,6 +190,9 @@ try {
   const phone = await t.openTab(t.cookie, 390, 844);
   await phone.go("#/threads/sess-host");
   await until(() => phone.js(`!!document.querySelector('${box}')`), 5000);
+  // A tap first, as anyone's: until then the page keeps a thread just opened at its end (web/lib/scroll.ts), and would undo
+  // the scroll below.
+  await phone.click(box);
   await phone.js(`(() => {
     const shown = { width: innerWidth, height: 420, pageLeft: 0, get pageTop() { return scrollY; }, scale: 1, addEventListener() {}, removeEventListener() {} };
     Object.defineProperty(window, "visualViewport", { value: shown, configurable: true });
