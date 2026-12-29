@@ -153,9 +153,12 @@ export interface FeedLaunch {
   post?: string | null;
   // When it was archived.
   archived?: Iso | null;
+  // Why it couldn't start.
+  error?: string | null;
   guest_of?: string | null;
-  // The thread it's a side thread of.
+  // The thread it's a side thread of, or whose agent asked for it.
   side_of?: string | null;
+  started_from?: string | null;
   under?: string | null;
   page?: string | null;
   group?: string | null;
@@ -554,8 +557,9 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const cards = items.filter((s) => !nest?.nested(s) && inScope(of, s)).map((s) => ({ s, as: nest ? nest.as(s) : s }));
   const threadsIn = (f: string) => (f === "pages" || KINDS.includes(f) ? [] : cards.filter((c) => isThread(c.as, f === "threads" ? "all" : f)).map((c) => c.s));
   const threads = threadsIn(filter);
-  // A side thread or a guest still starting is on its parent's card too.
-  const launches: LaunchIn<V>[] = !people && ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !(feed && v.offFeed?.has(l.id)) && !l.post && !l.archived && inScope(launchOf, l) && !nest?.has(parentId(l))) : [];
+  // A subthread still starting is on its parent's card too. One that couldn't start never has a card, wherever its parent
+  // is: its thread says why, or the agent that asked for it heard (ab_threads), and its person never made that one.
+  const launches: LaunchIn<V>[] = !people && ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !(feed && v.offFeed?.has(l.id)) && !l.post && !l.archived && inScope(launchOf, l) && !(l.error && parentId(l)) && !nest?.has(parentId(l))) : [];
   type Item = FeedItem<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>>;
   const listed: Exclude<Item, { kind: "launch" }>[] = [...threads.map((s) => ({ key: `thread:${s.id}`, kind: "thread" as const, x: inbox && nest ? nest.as(s) : s })), ...shownPages.map((p) => ({ key: `page:${p.id}`, kind: "page" as const, x: p })), ...shownTasks.map((t) => ({ key: `task:${t.id}`, kind: "task" as const, x: t })), ...shownPosts.map((p) => ({ key: `fpost:${p.id}`, kind: "fpost" as const, x: p })), ...theirList.map((r) => ({ key: `their:${r.id}`, kind: "their" as const, x: r }))];
   for (const it of listed) it.sort = inbox ? inboxSortKey(it as Exclude<FeedItem, { kind: "launch" }>) : sortKey((it.kind === "thread" && nest && sort !== "oldest" ? { ...it, x: nest.as(it.x) } : it) as Exclude<FeedItem, { kind: "launch" }>, sort);

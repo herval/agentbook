@@ -311,6 +311,15 @@ try {
   check((await lostGuests()) === 1 && (await owner.post(`/api/launches/${encodeURIComponent(putOff.lid)}/archive`)).status === 200 && (await lostGuests()) === 0, "Archive takes one that couldn't start out of the thread");
   check((await owner.post("/api/sessions/sess-lost/guests", { agent: "claude", text: "@Claude look here", model: "not a model" })).status === 400 && (await lostGuests()) === 0, "and one refused before it was a start never joins");
 
+  // Nor is one its machine's gate refuses (its folder kept out since): whoever brought it in heard so, its person in the
+  // box, an agent from its ping. Off the feed too: a Retry there would start it as nobody's guest.
+  fs.writeFileSync(path.join(HOME, "cli", "gate.json"), JSON.stringify({ folders: [HOME], never: [lost], starts_per_hour: 1000 }));
+  const shut = await owner.post("/api/sessions/sess-lost/guests", { agent: "claude", text: "@Claude look once more" });
+  await owner.post("/api/sessions/sess-lost/messages", { text: "Find out why the library is slow" });
+  const pinged = await agent("box-7").post("/thread/ping", { to: "Claude", text: "look with me", model: "sonnet" });
+  const startsOnFeed = ((await owner.get("/api/q/feed?feed=1&n=100")).list || []).filter((k: string) => k.startsWith("launch:"));
+  check([shut, pinged].every((r) => r.status === 403 && /keeps out/.test(r.error)) && (await lostGuests()) === 0 && !startsOnFeed.length, "one its machine refuses never joins, and has no card on the feed either", JSON.stringify([shut, pinged, startsOnFeed]));
+
   // ---------- after a restart ----------
   await stop();
   await start();

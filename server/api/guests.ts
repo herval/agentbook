@@ -124,10 +124,14 @@ const startOf = (g: ThreadGuest) => {
 // Whether a guest is only a start that couldn't start: nobody to write to.
 export const guestFailed = (g: ThreadGuest) => !!startOf(g)?.error;
 // A guest whose machine answered its start with an error: it isn't one, unless its machine has that start, which its tab
-// can start again (its folder trusted, Full access accepted, Retry), as this thread's guest.
+// can start again (its folder trusted, Full access accepted, Retry), as this thread's guest. Nor is it a card on the
+// feed, whose Retry would start it as nobody's guest: whoever brought it in heard why, and has what they wrote.
 export function guestRefused(gid: string) {
   const g = state.thread_guests?.[gid];
-  if (g && !startOf(g)) commit({ t: "thread.guest", gid, remove: true });
+  if (!g || startOf(g)) return;
+  const r = relay.resolve(gid);
+  if (r) relay.archiveStart(r.D, r.local);
+  commit({ t: "thread.guest", gid, remove: true });
 }
 // A start put away (Archive, Take it back), by the page's id: the guest it would have been goes with it.
 export function guestPutAway(gid: string, by: string | null) {

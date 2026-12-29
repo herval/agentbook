@@ -5,6 +5,7 @@
 // messages and stops those it started, and no others.
 // Run: node test/agent-subthreads.ts
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -75,6 +76,7 @@ const FAKE = path.join(HOME, "fake-claude");
 fs.mkdirSync(FAKE);
 const env = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.ts"), FAKE_CLAUDE_DIR: FAKE, CLAUDE_CONFIG_DIR: path.join(HOME, "claude"), AGENTBOOK_CLONE_DIR: path.join(HOME, "clones"), AGENTBOOK_CHECKPOINT_MS: "200" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "CLAUDE_JOB_DIR"]) delete env[k];
+const OUTSIDE = `${HOME}-outside`; // no folder its machine shares
 const project = path.join(HOME, "dev", "app");
 const videos = path.join(HOME, "dev", "videos");
 for (const d of [project, videos]) fs.mkdirSync(d, { recursive: true });
@@ -225,11 +227,50 @@ try {
   const loose = await startIn(boss, "made-three", "", { prompt: "Tidy the folder", preset: "loose", folder: videos });
   check(loose.status === 200 && /mode auto/.test(loose.text) && !/bypassPermissions/.test(loose.words), "a preset on Full access starts on this thread's mode, when its person didn't name it there", JSON.stringify(loose));
 
+  // One its machine won't start: its agent hears why, and that's all there is of it. Its person never made it, so their
+  // feed has no card of it, whose Retry would only be refused again.
+  const feed = async (): Promise<Json> => owner.get("/api/q/feed?feed=1&n=100");
+  // What each start with a card of its own was asked, but the one its person made that's still starting.
+  const cards = async (): Promise<string[]> => {
+    const { list, records } = await feed();
+    return list.filter((k: string) => k.startsWith("launch:")).map((k: string) => records[k].prompt).filter((x: string) => x !== "One of mine");
+  };
+  fs.mkdirSync(OUTSIDE);
+  fs.symlinkSync(OUTSIDE, path.join(HOME, "dev", "orders-page"));
+  const kept = await boss.post("/threads", { do: "start", prompt: "Plan the export button", folder: path.join(HOME, "dev", "orders-page") });
+  check(kept.status === 403 && /^Nothing was started: .*outside the folders/.test(kept.error) && kept.error.includes(`it leads to ${fs.realpathSync(OUTSIDE)}`), "a folder that leads out of those its machine shares starts nothing, and it hears so", JSON.stringify(kept));
+  check(!(await cards()).length, "with no card of it on its person's feed", JSON.stringify(await cards()));
+  const untrusted = path.join(HOME, "dev", "untrusted-app");
+  fs.mkdirSync(untrusted);
+  const wary = await asker.post("/threads", { do: "start", prompt: "Read the app", folder: untrusted });
+  check(wary.status !== 200 && /^Nothing was started: Workspace not trusted/.test(wary.error) && !(await cards()).length, "nor of one its agent wouldn't start in that folder", JSON.stringify([wary, await cards()]));
+  // One that fails once its agent heard it was on its way (its worktree is made first): the list of those it started says so.
+  const shop = path.join(HOME, "dev", "shop");
+  fs.mkdirSync(shop);
+  for (const x of [["init", "-q", "-b", "main"], ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "first"]]) execFileSync("git", ["-C", shop, ...x]);
+  fs.writeFileSync(path.join(shop, ".git", "hooks", "post-checkout"), "#!/bin/sh\necho 'the checkout hook said no' >&2\nexit 1\n", { mode: 0o755 });
+  const sour = await boss.post("/threads", { do: "start", prompt: "Sour grapes", folder: shop, worktree: true });
+  const listed = await until(async () => ((x) => /Sour grapes/.test(x) && x)((await boss.post("/threads", { show: "started" })).text || ""));
+  check(sour.status === 200 && /while its worktree is checked out/.test(sour.text) && /- "Sour grapes" couldn't start: the checkout hook said no/.test(listed || ""), "one that fails later is in the list of those it started, with why", JSON.stringify([sour, listed]));
+  check(/"Plan the export button" couldn't start: .*outside the folders/.test(listed || "") && !/Read the app/.test(listed || "") && !(await cards()).length, "with those refused, and no other thread's", JSON.stringify([listed, await cards()]));
+  await owner.post("/api/sessions/sess-ask/flag", { archived: true });
+  check(!(await feed()).list.includes("thread:sess-ask") && !(await cards()).length, "nor once the thread that asked for it is archived", JSON.stringify([(await feed()).list, await cards()]));
+
   // The limit, and that it isn't its person's.
   let last: Json = {};
   for (let i = 0; i < LIMIT && last.status !== 502 && last.status !== 403 && last.status !== 429; i++) last = await startIn(boss, `made-more-${i}`, "", { prompt: `One more ${i}`, folder: videos });
   check(last.status !== 200 && /threads here started 8 others/.test(last.error || ""), "past the machine's hourly limit, it's told so", JSON.stringify(last));
+  check(!(await cards()).length, "with no card of that one either", JSON.stringify(await cards()));
   check((await owner.post("/api/launch", { agent: "claude", root: project, prompt: "One of mine" })).status === 200, "and its person still starts theirs");
+  const mine = await owner.post("/api/launch", { agent: "claude", root: OUTSIDE, prompt: "One of mine, elsewhere" });
+  const theirs = "One of mine, elsewhere";
+  check(mine.status === 403 && (await cards()).join() === theirs, "whose own, refused, is on their feed to try again", JSON.stringify([mine, await cards()]));
+
+  // One on its way, its machine asking first (gate.json's ask_here): under the thread that asked for it from the start.
+  fs.writeFileSync(path.join(HOME, "cli", "gate.json"), JSON.stringify({ folders: [HOME], starts_per_hour: 100, ask_here: ["post.start"] }));
+  void boss.post("/threads", { do: "start", prompt: "Write the captions", folder: videos }).catch(() => {});
+  const coming = await until(async () => (await stateOf(owner.get)).launches.some((l: Json) => l.prompt === "Write the captions"));
+  check(coming && (await cards()).join() === theirs, "one still on its way has no card of its own", JSON.stringify([coming, await cards()]));
 } catch (e) {
   check(false, "ran to its end", (e as Error).stack);
 } finally {
@@ -239,6 +280,7 @@ try {
     await gone;
   }
   fs.rmSync(HOME, { recursive: true, force: true, maxRetries: 5 });
+  fs.rmSync(OUTSIDE, { recursive: true, force: true });
 }
 
 console.log(failures ? `\n${failures} failed` : "\nAll passed");
