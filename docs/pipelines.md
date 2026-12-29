@@ -112,7 +112,7 @@ A step's new thread is told what you typed, the results so far with the files ha
 - Anyone who can commit to the repository can ask for Full access in the file. Two checks stand in between: **Run** names the steps with Full access before you start, and a schedule runs only the version you turned on or saved in the editor.
 - Claude Code starts nothing in Full access until you have accepted its warning. A step it refused for that shows the warning, with **Accept and retry**.
 - Changes stay in the checkout as they are: a step commits, pushes or publishes only where the instructions say so.
-- A step can hand over up to 12 files with the result, `files` in `ab_pipeline_step`. Pictures and videos show beside the result on the run's thread, above the question where you approve them. The next steps are told where the files are.
+- A step can hand over up to 12 files with the result: those its agent names in `files` in `ab_pipeline_step`, and those it sends with `ab_file` while it works. Pictures and videos show beside the result on the run's thread, above the question where you approve them. The next steps are told where the files are.
 
 ## Start on a schedule
 

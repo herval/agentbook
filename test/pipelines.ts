@@ -201,10 +201,12 @@ try {
   assert.ok(!JSON.stringify(await threadAt(halted.post)).includes("Retry Inspect"), "the queued pipeline message was withdrawn");
   console.log("PASS  stop revokes a queued continuation and fences late results");
 
-  async function pauseAtGate(input: string, files: string[] = []) {
+  // `files`: those the second step names in its report. `sends`: those the first one sends on its thread (ab_file).
+  async function pauseAtGate(input: string, files: string[] = [], sends: string[] = []) {
     const spec = { ...start, id: randomUUID(), input };
     await signed(spec);
     const record = async (version, stage, extra = {}) => request(`/api/procs/${encodeURIComponent(await doing(spec.id))}/pipeline-step`, { run: spec.id, version, stage, result: "Saved evidence", status: "done", ...extra });
+    for (const p of sends) await request(`/api/procs/${encodeURIComponent(await doing(spec.id))}/files`, { name: path.basename(p), path: p });
     await record(1, "inspect", { edge: 1, reason: "Confirm the evidence" });
     await record(2, "verify", { files });
     const waiting = await detail(spec.id);
@@ -212,12 +214,12 @@ try {
     return { spec, waiting };
   }
   const { spec: paused, waiting } = await pauseAtGate("linger on a new change");
-  // Two files agents made: one a step hands over, and one another thread shows its person.
-  const finding = path.join(project, "finding.md"), chart = path.join(project, "chart.md");
-  for (const f of [finding, chart]) fs.writeFileSync(f, "Line 17 loses focus.");
-  const { spec: asked, waiting: asking } = await pauseAtGate("linger on another change", [finding]);
+  // Three files agents made: two that steps hand over, and one another thread shows its person.
+  const [finding, lines, chart] = ["finding.md", "lines.md", "chart.md"].map((f) => path.join(project, f));
+  for (const f of [finding, lines, chart]) fs.writeFileSync(f, "Line 17 loses focus.");
+  const { spec: asked, waiting: asking } = await pauseAtGate("linger on another change", [finding], [lines]);
   await request("/api/procs/codex:th-live/files", { name: "chart.md", path: chart });
-  for (const f of [finding, chart]) fs.writeFileSync(f, "Something else since.");
+  for (const f of [finding, lines, chart]) fs.writeFileSync(f, "Something else since.");
   const copies = (name: string) => fs.readdirSync(path.join(home, "cli", "files")).filter((f) => f.endsWith(`-${name}`));
   assert.ok(copies("chart.md").length && copies("finding.md").length, "the machine keeps copies as they were");
   const held = { ...start, id: randomUUID(), input: "hold across reconnect, idle before completion" };
@@ -261,7 +263,7 @@ try {
   const own = () => request(at);
   const before = await own();
   assert.deepEqual([before.title, before.effective, before.pipeline.name, before.pipeline.status], ["linger on another change", "needs", "Review a change", "waiting"]);
-  assert.deepEqual(before.messages.map((m) => [m.from, m.text]), [["human", asked.input], ["agent", "Saved evidence"], ["agent", "Saved evidence"]]);
+  assert.deepEqual(before.messages.map((m) => [m.from, m.text, ...(m.files || []).map((f) => f.name)]), [["human", asked.input], ["agent", "Saved evidence", "lines.md"], ["agent", "Saved evidence", "finding.md"]]);
   assert.deepEqual(before.pipeline.visits.map((v) => v.post).sort(), before.started.map((s) => s.id).sort(), "the steps' threads are under it");
   const [ask] = before.questions;
   assert.deepEqual([ask.kind, ask.title, before.questions.length], ["approve", "Review the evidence before the final report.", 1]);
@@ -271,9 +273,11 @@ try {
   await until(async () => (await detail(asked.id)).stage === "report", "The answer never reached the run");
   const last = await doing(asked.id);
   const heard = JSON.stringify(calls("turn/start").find((c) => c.params.threadId === last.slice(6)).params);
-  const itsCopy = copies("finding.md").find((f) => heard.includes(f));
-  assert.ok(itsCopy && !heard.includes(finding), "the next step isn't told where the copy of the file is");
-  assert.equal(fs.readFileSync(path.join(home, "cli", "files", itsCopy), "utf8"), "Line 17 loses focus.");
+  for (const f of [finding, lines]) {
+    const itsCopy = copies(path.basename(f)).find((c) => heard.includes(c));
+    assert.ok(itsCopy && !heard.includes(f), "the next step isn't told where the copy of the file is");
+    assert.equal(fs.readFileSync(path.join(home, "cli", "files", itsCopy), "utf8"), "Line 17 loses focus.");
+  }
   console.log("PASS  a file a step handed over is there for the next one as it was, however long its approval waits");
   assert.deepEqual([(await detail(asked.id)).visits[1].decisions.map((d) => [d.gate, d.by, d.answer]), (await own()).effective], [[["review", "tester", ""]], "working"]);
   await sent(at + "/messages", { text: "Start with the worst one" });

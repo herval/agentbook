@@ -183,6 +183,42 @@ m.restart();
 assert.equal(m.state.questions.length, 1, "it asks once");
 console.log("PASS  each step has a thread of its own, and an approval is a question on the run's");
 
+// What a step's agent sends on its own thread (ab_file) goes with its result, as what the report names does.
+const f = scenario();
+const sends = (post: string, fid: string, name: string, more = {}) => f.say({ t: "file.add", fid, post, from: "agent", name, stored: fid, ...more } as Op);
+const over = (n: number) => f.run().visits[n].files?.map((x) => x.id);
+await f.api().command(f.args, "owner");
+f.up("codex-1", f.started[0].lid);
+sends("codex-1", "first", "draft.md");
+sends("codex-1", "second", "draft.md");
+sends("codex-1", "both", "outline.md");
+sends("codex-1", "chart", "chart.png", { embedded: true });
+sends("codex-1", "theirs", "brief.pdf", { from: "human" });
+f.step("codex-1", "Five hundred words.", { files: [{ id: "named", name: "outline.md" }] });
+assert.deepEqual(over(0), ["named", "second"], "the newest of a name, none twice, and none that's part of a card or someone else's");
+assert.deepEqual(conversationOf(f.state, f.args.id).at(-1).files.map((x) => x.id), ["named-shown", "second-shown"]);
+assert.ok(f.started[1].note.includes('"files":["outline.md","draft.md"]'), "the next step hears of both");
+// One sent before a Stop is still there to hand over, and one sent once a step was over isn't the next result's.
+f.up("codex-2", f.started[1].lid);
+sends("codex-2", "oven", "oven.png");
+await f.act("stop");
+f.done("codex-2");
+await f.act("retry");
+f.up("codex-2");
+f.step("codex-2", "An oven.");
+assert.deepEqual([f.run().visits.map((v) => v.post), over(1), over(2)], [["codex-1", "codex-2", "codex-2"], undefined, ["oven"]]);
+sends("codex-1", "aside", "aside.md");
+await f.act("back", { to: "draft", answer: "Shorter" });
+f.up("codex-1");
+sends("codex-1", "third", "draft.md");
+f.step("codex-1", "Four hundred words.");
+assert.deepEqual(over(3), ["third"]);
+f.up("codex-2");
+for (let n = 1; n <= 14; n++) sends("codex-2", `p${n}`, `page-${n}.png`);
+f.step("codex-2", "Fourteen pages.");
+assert.deepEqual(over(4), Array.from({ length: 12 }, (_, n) => `p${n + 3}`), "the newest twelve, in the order they were sent");
+console.log("PASS  a file a step's agent sends on its thread goes with the result, once");
+
 // Back to the draft, in the thread that had it.
 await m.answer("The text has to change");
 assert.deepEqual([m.sent[0].post, m.sent[0].text, m.started.length], ["codex-1", "Back to Draft from Pictures: The text has to change", 2]);

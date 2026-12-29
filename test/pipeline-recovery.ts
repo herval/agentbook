@@ -41,7 +41,7 @@ function scenario(timeout = false) {
   storage.use(PipelineHistory).save(r);
   const thread = { id: post, agent: "codex", mode: "plan", state: "working", busy: true, turn_started: r.started };
   const state = {
-    launches: {}, agents: { codex: { id: "codex", kind: "codex" } }, sessions: { [post]: thread }, messages: [], outbox: [],
+    launches: {}, agents: { codex: { id: "codex", kind: "codex" } }, sessions: { [post]: thread }, messages: [], outbox: [], files: [],
   } as unknown as State;
   let seq = 0;
   const commit = (op: MessageOp, now = stamp()) => applyMessage(state, op, {

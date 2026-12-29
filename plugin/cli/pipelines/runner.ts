@@ -3,12 +3,12 @@ import type { State } from "../../shared/types.ts";
 import type { Pipeline, PipelineFile, PipelineHow, PipelineRecord as Run, PipelineRun } from "../../shared/pipelines.ts";
 import { readDraft } from "../../shared/pipeline-draft.ts";
 import type { Draft } from "../../shared/pipeline-draft.ts";
-import { PIPELINE_KINDS, harnessName, lastVisit, modeOf, pendingGate, rowOf, runAsks, runChoices, runPost, runStage, stepAgent, stepName, stepWorkers, title, workerOf } from "../../shared/pipelines.ts";
+import { PIPELINE_FILES, PIPELINE_KINDS, harnessName, lastVisit, modeOf, pendingGate, rowOf, runAsks, runChoices, runPost, runStage, stepAgent, stepName, stepWorkers, title, workerOf } from "../../shared/pipelines.ts";
 import { unaccepted } from "../../shared/full-access.ts";
 import { MODE_NAMES, capsOf, isMode } from "../../shared/runtimes.ts";
 import type { Mode } from "../../shared/runtimes.ts";
 import { PipelineHistory } from "../../shared/storage/pipelines.ts";
-import { PASSING_ERRORS, conversationOf } from "../../shared/store.ts";
+import { PASSING_ERRORS, conversationOf, warm } from "../../shared/store.ts";
 import type { Storage } from "../../shared/storage.ts";
 import { plural } from "../../shared/text.ts";
 import { createAsks, type Work } from "./asks.ts";
@@ -620,9 +620,23 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     return { r, s };
   }
 
+  // What a step hands over: the files its report names, and those its agent sent on its own thread since its last result
+  // (ab_file, as agents hand over a file anywhere else). The run's person and its next steps look at the result, not there.
+  // Of a file sent twice, the newest.
+  function handed(r: Run, post: string, named: PipelineFile[]): PipelineFile[] {
+    const reported = r.visits.findLastIndex((v) => v.post === post && v.result);
+    const since = r.visits.slice(reported + 1).find((v) => v.post === post)?.started || "";
+    const ids = new Set([...named, ...r.visits.flatMap((v) => v.files || [])].map((f) => f.id));
+    const names = new Set(named.map((f) => f.name));
+    warm(state, post);
+    const sent = state.files.filter((f) => f.post === post && f.from === "agent" && !f.embedded && !f.pending && f.at > since && !ids.has(f.id));
+    const more = sent.filter((f) => !names.has(f.name) && names.add(f.name)).slice(0, PIPELINE_FILES - named.length);
+    return [...named, ...more.reverse().map(({ id, name }) => ({ id, name }))];
+  }
+
   function step(post: string, b: Step) {
     const { r, s } = claimed(post, b);
-    report(r, b);
+    report(r, { ...b, files: handed(r, post, b.files || []) });
     idle.delete(r.id);
     // Later stages can share the same turn. Keep its start as the
     // boundary, since the request may have waited through an earlier turn.
