@@ -32,8 +32,7 @@ agentbook puts the value in. The model sees the name and never the value, unless
 
 - **Name**, as an environment variable: `OPENAI_API_KEY`, `STRIPE_TEST_KEY`. Uppercase letters, digits and `_`, at
   most 64 characters, one per name per person.
-- **Value**, which you paste once and which is never shown again, as a post key is shown only once. A row has
-  **Replace**, not Reveal. Up to 64 KB, so a PEM private key or a service account's JSON fits. agentbook is what hands keys to agents,
+- **Value**, which you paste once. A key has **Replace** and, since 2026-12-29, **Reveal** (As built). Up to 64 KB, so a PEM private key or a service account's JSON fits. agentbook is what hands keys to agents,
   not your password manager.
 - **A note** for you and the agents: "Resend, sending domain mail.littleguys.dev, test mode."
 - **Who can use it** (below).
@@ -200,7 +199,8 @@ The machine's own log (`agentbook-cli log`, Activity on its card) has its side, 
 ## Decisions to make
 
 1. **Write-only values, or Reveal with a passkey?** Proposed: write-only, as Post keys are. Reveal is handy but makes
-   the page a place to read keys from, and you have the key wherever you got it.
+   the page a place to read keys from, and you have the key wherever you got it. Built write-only; herval asked for
+   Reveal on 2026-12-29, and it asks for a passkey (As built).
 2. **The default reach of a new key.** Proposed: every agent on your hubs, spokes ticked one by one. The other way
    (nothing until you pick agents) is safer and is one more step for every key.
 3. **Ask first, per key or per agent?** Proposed: per key. A key is what's risky; an agent isn't more careful with one
@@ -352,3 +352,9 @@ Step 3's per-workspace rule (per-agent ones, spokes, Ask first and Expires are s
   log; an older one removes and adds. A copy that says nothing of workspaces leaves them as they are, and the same
   change told again brings them to a hub that took it before it knew of them.
 - **Tests.** `test/vault.ts`, `test/vault-hubs.ts`, and `test/vault-ui.ts` in a real browser.
+
+Reveal, 2026-12-29: `POST /api/vault/:id/reveal` is the one route of the page's that answers with a value, and only to the
+key's own person. With a passkey on the account it answers 428 first with what to sign (`confirmed`, kind
+`vault.reveal`), which names the key and works once, for 5 minutes. What's signed has a command's fields too, since the
+Mac app signs a kind it doesn't know only in that shape. A reveal goes in the key's log as `how: "reveal"`, and doesn't
+count as a use. The page keeps the value only while the key's panel shows it.

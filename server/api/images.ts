@@ -18,13 +18,13 @@ import { connectorsMine } from "./connectors.ts";
 // (428, as a machine's signed commands are: the page signs it and sends it again): { v: 1, kind, user, ...about, at }.
 // It holds on this page, within five minutes, once. -> true when it's confirmed; else it has answered.
 // `kept`: the passkeys that count, and the page and site they sign on, when that isn't this page's own list and
-// whichever page the request says it's from (./connected-apps.ts).
+// whichever page the request says it's from (./connected-apps.ts). `more`: what else is signed, which this doesn't look at.
 const confirmedOnce = new Set();
-export function confirmed(req: Req, res: Res, b: SignedBody, kind: string, about: Record<string, unknown> = {}, kept: KeptPasskeys | null = null) {
+export function confirmed(req: Req, res: Res, b: SignedBody, kind: string, about: Record<string, unknown> = {}, kept: KeptPasskeys | null = null, more: Record<string, unknown> = {}) {
   const keys = kept?.keys || accounts.passkeys(req.user.id);
   if (!keys.length) return true;
   const e = b.signed?.envelope;
-  if (!e || typeof e !== "object" || !b.signed.sig) return void send(res, 428, { error: "Confirm with your passkey.", sign: { v: 1, kind, user: req.user.username, ...about, at: new Date().toISOString() }, keys: keys.map((k) => k.id) });
+  if (!e || typeof e !== "object" || !b.signed.sig) return void send(res, 428, { error: "Confirm with your passkey.", sign: { v: 1, kind, user: req.user.username, ...more, ...about, at: new Date().toISOString() }, keys: keys.map((k) => k.id) });
   if (e.kind !== kind || e.user !== req.user.username || Object.entries(about).some(([k, v]) => e[k] !== v)) return void fail(res, 403, "What your passkey signed isn't this.");
   const why = unconfirmed(req, b.signed, keys, kept);
   if (why) return void fail(res, 403, why);

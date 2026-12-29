@@ -1,10 +1,12 @@
 # Vault
 
-**Settings › Vault** keeps the keys your agents use by name: API keys, tokens, a database URL. You type a value once and it's never shown again, on the page or to an agent. An agent runs a command with the key in that command's environment, and what the command prints has the key masked. The design, with what's still to come (narrowing a key to some agents, spokes, Ask first), is [design/vault.md](../design/vault.md).
+**Settings › Vault** keeps the keys your agents use by name: API keys, tokens, a database URL. You type a value once, and only you can see it again, with **Reveal**: it's never shown to an agent. An agent runs a command with the key in that command's environment, and what the command prints has the key masked. The design, with what's still to come (narrowing a key to some agents, spokes, Ask first), is [design/vault.md](../design/vault.md).
 
 ## Adding keys
 
-**Add** takes a name (as an environment variable: `OPENAI_API_KEY`), the value, and a note for you and the agents. **Paste .env** reads a file's `NAME=value` lines (with `export`, quotes and comments) and adds a key for each; a name you have already is left as it is unless you tick **Replace**. Each key's row shows its note, a hint of its value (`sk_live_••••a9F2`: what it starts with and its last four characters, kept in plain beside the sealed value), and when it was last used. Opening a key gives **Rename**, **Replace** (a new value), its note, its workspaces (below), **Remove**, and its log: every command it was handed to, which thread and agent, on which machine, kept 90 days.
+**Add** takes a name (as an environment variable: `OPENAI_API_KEY`), the value, and a note for you and the agents. **Paste .env** reads a file's `NAME=value` lines (with `export`, quotes and comments) and adds a key for each; a name you have already is left as it is unless you tick **Replace**. Each key's row shows its note, a hint of its value (`sk_live_••••a9F2`: what it starts with and its last four characters, kept in plain beside the sealed value), and when it was last used. Opening a key gives **Rename**, **Reveal**, **Replace** (a new value), its note, its workspaces (below), **Remove**, and its log: every command it was handed to, which thread and agent, on which machine, and each time you revealed it, kept 90 days.
+
+**Reveal** shows the value, with a button that copies it, until you press **Hide** or close the key. With a passkey on your account, your fingerprint or face confirms each reveal; with none, being signed in is enough. A reveal isn't a use: the row goes on saying when a command last had the key.
 
 **Rename** changes only the name: the value, note, workspaces and log stay. Commands and scripts that use the old name stop getting the key, and there's no alias.
 

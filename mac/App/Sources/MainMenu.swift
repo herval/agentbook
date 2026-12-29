@@ -57,6 +57,10 @@ final class MainMenu: NSObject, NSMenuItemValidation {
             item("Paste", #selector(NSText.paste(_:)), "v"),
             item("Paste and Match Style", #selector(NSTextView.pasteAsPlainText(_:)), "v", [.command, .option, .shift]),
             item("Select All", #selector(NSText.selectAll(_:)), "a"),
+            .separator(),
+            item("Find…", #selector(find), "f", to: self),
+            item("Find Next", #selector(findNext), "g", to: self),
+            item("Find Previous", #selector(findPrevious), "g", [.command, .shift], to: self),
         ])
         _ = menu("View", [
             item("Back", Selector(("goBack:")), "["),
@@ -84,6 +88,9 @@ final class MainMenu: NSObject, NSMenuItemValidation {
     @objc private func newWindow() { PageWindow.add() }
     @objc private func newTab() { PageWindow.last.newTab() }
     @objc private func reopenTab() { PageWindow.key?.reopen() }
+    @objc private func find() { PageWindow.key?.find(0) }
+    @objc private func findNext() { PageWindow.key?.find(1) }
+    @objc private func findPrevious() { PageWindow.key?.find(-1) }
     @objc private func nextTab() { PageWindow.key?.step(1) }
     @objc private func showTab(_ i: NSMenuItem) { PageWindow.key?.pick(i.tag) }
     @objc private func previousTab() { PageWindow.key?.step(-1) }
@@ -96,6 +103,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         switch i.action {
         case #selector(newThread), #selector(newWindow), #selector(newTab): PageWindow.canAdd
         case #selector(reopenTab): PageWindow.key?.canReopen ?? false
+        case #selector(find), #selector(findNext), #selector(findPrevious): PageWindow.key?.hasPage ?? false
         case #selector(nextTab), #selector(previousTab), #selector(showTab): PageWindow.key?.hasTabs ?? false
         default: true
         }

@@ -93,6 +93,7 @@ node test/onboarding-ui.ts # the setup wizard someone new gets (theme, agents, h
 node test/phone-app-ui.ts # the page in agentbook's app, in a real browser with a stand-in for a phone: signing in by itself, signing out for good, removing the phone in your hand, and signing out everywhere else in a browser, which removes it
 node test/mac-tabs-ui.ts # the tabs of agentbook for Mac's window, above the page's top bar, in a real browser with a stand-in for the app
 node test/hold-keys-ui.ts # holding ⌘ in agentbook for Mac: the keys on tabs, threads and New thread in each mode, and what they open, in a real browser with a stand-in for the app
+node test/find-ui.ts # ⌘F in agentbook for Mac: the bar over a page and over a dialog, what it finds and goes to, and the app's Edit menu, in a real browser with a stand-in for the app
 node test/modes-ui.ts # the app's mode: the row that picks it, a group's and an agent's page in each, threads beside other screens, and a phone's cards, in a real browser
 node test/workbench-ui.ts # the Workbench's tabs: a new thread's, a file's and a subthread's, what's read while each shows, and its panel's edge, in a real browser
 node test/task-links-ui.ts # a task's Links: a thread, a pull request, a worktree, a group and a page added, unlinked and put back, in a real browser
@@ -121,7 +122,7 @@ node test/pending-members.ts # someone invited to a group, a page, a doc or a ta
 node test/github.ts    # GitHub as a connector: each person's pull requests read as them, their issues and reviews in Tasks
 node test/connected-apps.ts # Claude and ChatGPT connected over OAuth, with stand-ins: the address, your passkey, tokens, taking one off; app-server.ts (the program they call, alone); connected-apps-ui.ts (Settings and the page a sign-in goes to, in a real browser)
 node test/mcp-connectors.ts # MCP servers on Connectors, with stand-ins for the companies: each way of signing in, ab_mcp's list and calls, Ask first, a sign-in renewed or ended, the log, and that no key is kept as it is; mcp-client.ts (the client, both versions of MCP); mcp-hubs.ts (between your hubs, and on a spoke); mcp-servers-ui.ts (Add, a server's panel, a thread that asks, in a real browser)
-node test/vault.ts    # Vault: `vault run` and masking, keys for some workspaces, renaming, the log; vault-hubs.ts (between your hubs), vault-ui.ts (Settings › Vault, in a real browser)
+node test/vault.ts    # Vault: `vault run` and masking, keys for some workspaces, renaming, Reveal, the log; vault-hubs.ts (between your hubs), vault-ui.ts (Settings › Vault, in a real browser)
 node test/mcp-local.ts # Browser MCP, a server on Connectors that's a program: run on the thread's machine, one for each thread, with a stand-in for it
 node test/passkey-list.ts # who can change your list of passkeys: not someone with your sign-in alone; every one of them lost
 node test/phones.ts    # a phone with the app: pairing, its key on a machine, signing in again, sealed notifications and what each opens, removing it, and signing out everywhere else, which removes them all with one signature
