@@ -306,6 +306,90 @@ await phone.click(ROW);
 await on(`${at(`${G}?open=heron-0001`)} && ${SHEET}`, "a group's rows open the same way", phone);
 await to("#/threads/heron-0001", phone);
 await on(`${at("#/threads/heron-0001")} && document.querySelector(".thread-page")`, "any other link to a thread is its page", phone);
+// With the keyboard up there's half a screen (409px of an iPhone 17), which the reply box and the conversation get: the
+// thread's pull requests, though opened, and what's under its title make way, and a long message scrolls in its box. With
+// the keyboard down all of it is back, and the conversation is where it was.
+await thread("plover", "Tidy the importer", "Part 1 is tidy.");
+for (let n = 2; n <= 20; n++) {
+  await t.req("POST", "/api/procs/p-plover/messages", { body: { from: "you", text: `And part ${n}?` } });
+  await t.req("POST", "/api/procs/p-plover/messages", { body: { from: "agent", text: `Part ${n} is tidy.` } });
+}
+for (let n = 1; n <= 6; n++) await t.req("POST", "/api/sessions/plover-0001/prs", { cookie: t.cookie, body: { url: `https://github.com/acme/importer/pull/${n}` } });
+await phone.go("#/?open=plover-0001");
+await phone.click('.tsheet [data-sec="board-prs"]');
+await on(`document.querySelectorAll('.tsheet [data-board-open="plover-0001"] [data-pr-row]').length === 6`, "a thread's pull requests open over its conversation", phone);
+// As in Safari: asking for a height lays the page out, a list whose room changes isn't scrolled back by the browser, and
+// the list says it scrolled once its room has changed already.
+await phone.js(`document.head.appendChild(document.createElement("style")).textContent = ".wb-chat { overflow-anchor: none; }"`);
+const keys = async (up: boolean) => {
+  await phone.js(`(() => {
+    Object.defineProperty(visualViewport, "height", { get: () => (document.body.offsetHeight, ${up ? 409 : "innerHeight"}), configurable: true });
+    visualViewport.dispatchEvent(new Event("resize"));
+    document.querySelector(".tsheet .wb-chat").dispatchEvent(new Event("scroll"));
+  })()`);
+  await sleep(150);
+};
+const room = () =>
+  phone.js(`(() => {
+    const sheet = document.querySelector(".tsheet"), q = (s) => sheet.querySelector(s), r = (e) => e.getBoundingClientRect();
+    const chat = q(".wb-chat"), card = r(q(".wb-replycard")), send = r(q(".wb-replycard [type=submit]"));
+    return {
+      sheet: r(sheet).height,
+      box: card.top >= r(chat).bottom && card.bottom <= r(sheet).bottom && send.bottom <= card.bottom,
+      chat: chat.clientHeight,
+      top: Math.round(chat.scrollTop),
+      end: Math.round(chat.scrollHeight - chat.scrollTop - chat.clientHeight),
+      prs: q(".prs-strip").offsetHeight > 0,
+      under: q(".bmodal-sub").offsetHeight > 0,
+    };
+  })()`);
+const open = await room();
+check(open.prs && open.under && open.box && open.end < 2 && open.top > 600, "they're over it with the thread's own line under its title, and it's at its end", JSON.stringify(open));
+await keys(true);
+const short = await room();
+check(short.sheet === 409 && short.box && short.chat > 120 && short.end < 2 && !short.prs && !short.under, "with the keyboard up the whole reply box is in view, under the end of the conversation", JSON.stringify(short));
+await phone.click(".tsheet .wb-reply ab-box");
+await phone.js(`document.execCommand("insertText", false, ${JSON.stringify(Array.from({ length: 14 }, (_, i) => `Line ${i + 1}`).join("\n"))})`);
+await sleep(150);
+const long = await room();
+await phone.shot("phone-compact-keyboard");
+check(long.box && long.chat > 60 && /Line 14/.test(await phone.js(`document.querySelector(".tsheet .wb-reply ab-box").innerText`)), "and with a long message too, with Send", JSON.stringify(long));
+await keys(false);
+const back = await room();
+check(back.sheet === 844 && back.prs && back.under && back.box && back.end < 2, "with the keyboard down they're back, and the conversation is still at its end", JSON.stringify(back));
+await phone.js(`document.querySelector(".tsheet .wb-chat").scrollTop = 200`);
+await sleep(100);
+await keys(true);
+const upper = await room();
+await keys(false);
+const same = await room();
+check(upper.top === 200 && same.top === 200, "one you'd scrolled up stays where you were", JSON.stringify({ upper, same }));
+// A question's own box at the foot of the conversation, with more said under it: the reply box doesn't come up over it.
+await t.req("POST", "/api/procs/p-plover/questions", { body: { title: "What should the importer be called?" } });
+for (let n = 1; n <= 9; n++) await t.req("POST", "/api/procs/p-plover/messages", { body: { from: "agent", text: `Check ${n} passed.` } });
+const OWN = `document.querySelector(".tsheet .wb-chat [data-ask] ab-box")`;
+await on(`${OWN} && /Check 9 passed/.test(document.querySelector(".tsheet .wb-chat").innerText)`, "a question asked further up the conversation has a box", phone);
+const own = (put = "") =>
+  phone.js(`(() => {
+    const chat = document.querySelector(".tsheet .wb-chat"), box = ${OWN}, r = (e) => e.getBoundingClientRect();
+    ${put}
+    return { above: Math.round(r(box).top - r(chat).top), under: Math.round(r(chat).bottom - r(box).bottom), typing: document.activeElement === box };
+  })()`);
+const foot = await own("chat.scrollTop += r(box).bottom - r(chat).bottom + 10; box.focus({ preventScroll: true });");
+await sleep(100);
+await keys(true);
+const shown = await own();
+check(foot.under === 10 && shown.typing && shown.above >= 0 && shown.under >= 0, "which stays in view as the keyboard comes up for it", JSON.stringify({ foot, shown }));
+await keys(false);
+// The + menu under the title has a find box, which brings the keyboard up too: the menu stays where it opened.
+await phone.click(".tsheet .bmodal-on .put-add");
+await on(`document.querySelector(".tsheet .bmodal-on [data-pk-q]") === document.activeElement`, "the + under its title opens a menu to type in", phone);
+await keys(true);
+const find = await phone.js(`(() => { const r = document.querySelector(".tsheet .bmodal-on [data-pk-q]").getBoundingClientRect(); return { h: r.height, top: r.top, bottom: r.bottom }; })()`);
+check(find.h > 0 && find.top >= 0 && find.bottom <= 409 && (await room()).under, "which stays there with the keyboard up", JSON.stringify(find));
+await phone.shot("phone-compact-keyboard-menu");
+await keys(false);
+
 await tab.js(`localStorage.setItem("agentbook.feedView", "compact")`);
 await tab.go("#/");
 await tab.click(ROW);

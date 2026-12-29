@@ -247,7 +247,7 @@ export async function chromeRequest(req: Req, res: Res, pageOrigin: PageOrigin) 
   if (b.op === "answer") {
     const r = typeof b.question === "string" && relay.resolve(b.question);
     const q = r && r.D.store.state.questions.find(x => x.id === r.local);
-    if (!q?.post || q.routine || (q.kind === "secret" && !b.skip) || !privateThreadOf(user.id, relay.idOf(r.D, q.post)) || (!b.skip && typeof b.value !== "string")) return bad();
+    if (!q?.post || q.routine || ((q.kind === "secret" || q.vault) && !b.skip) || !privateThreadOf(user.id, relay.idOf(r.D, q.post)) || (!b.skip && typeof b.value !== "string")) return bad();
     return call("POST", "/api/questions/" + encodeURIComponent(b.question) + "/answer", { ...(b.skip ? { skip: true } : { value: b.value }), signed: b.signed });
   }
   if (b.op === "needs") {

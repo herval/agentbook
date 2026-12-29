@@ -25,10 +25,11 @@ const SHOWN = 300;
 // A call to an MCP server (ab_mcp) as a notification says it: what it would send, by name.
 const callOf = (q: Pick<Question, "mcp">) => argLines(q.mcp?.args).map((a) => `${a.name}: ${a.says}`).join("\n");
 // What a question's notification offers: what its card does (choicesOf, web/components/post/Ask.tsx), when it's a tap.
-// Not a routine's OK, which Face ID signs each time: that's for the app. A call to an MCP server is allowed from here
+// Not a routine's OK, which Face ID signs each time, nor a change to your Vault, whose card says which key it is: those
+// are for the app. A call to an MCP server is allowed from here
 // only when all it would send is shown; Always allow, which is for every call after it, is on its card.
-export function optionsOf(q: Pick<Question, "kind" | "options" | "routine"> & Partial<Pick<Question, "mcp">>): { value: string; label: string; bad?: boolean }[] {
-  if (q.routine) return [];
+export function optionsOf(q: Pick<Question, "kind" | "options" | "routine"> & Partial<Pick<Question, "mcp" | "vault">>): { value: string; label: string; bad?: boolean }[] {
+  if (q.routine || q.vault) return [];
   if (q.mcp) return callOf(q).length <= SHOWN && !q.mcp.more ? [{ value: MCP_ALLOW, label: MCP_ALLOW }, { value: MCP_DENY, label: MCP_DENY, bad: true }] : [];
   if (q.kind === "permission") return [{ value: "allow", label: "Allow" }, { value: "deny", label: "Deny", bad: true }];
   if (q.kind === "approve") return [q.options?.[0]?.label || "Approve", q.options?.[1]?.label || "Reject"].map((x, i) => ({ value: x, label: x, ...(i ? { bad: true } : {}) }));

@@ -216,8 +216,9 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
     case "session.sleep": {
       // A background session whose process stopped (agentbook put it to sleep, Claude Code retired it, you
       // archived it) isn't over: its post stays, and writing to it wakes it. Only the prompts its process was
-      // holding go; questions it asked get their answers when it wakes.
-      if (!post || post.state === "done" || post.asleep) break;
+      // holding go; questions it asked get their answers when it wakes. One asleep already was stopped as agentbook
+      // was waking it: it sleeps from now, which ends that wake (wakes, launches.ts).
+      if (!post || post.state === "done") break;
       Object.assign(post, { asleep: true, slept: now, sleep_reason: op.reason || null, state: "idle", ...(post.busy ? { turn_over: post.turn_started } : {}), busy: false });
       for (const [proc, key] of Object.entries(state.procs)) if (key === op.post) delete state.procs[proc];
       for (const q of state.questions) if (q.post === op.post && !q.answered && (q.kind === "permission" || q.hook)) Object.assign(q, { answered: now, value: null, by: "gone" });

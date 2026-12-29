@@ -25,6 +25,9 @@ assert.deepEqual(rowAsk(q("text"), []), { how: "text", open: "" });
 assert.deepEqual(rowAsk(q("text", { detail: long }), []), { how: "", open: "Answer" });
 assert.deepEqual(rowAsk(q("file"), []), { how: "file", open: "" });
 assert.deepEqual(rowAsk(q("secret"), []), { how: "", open: "Add the key" });
+const change = (kind: string, what: "remove" | "replace") => ({ ...q(kind), vault: { do: what, names: ["A_KEY"] } });
+assert.deepEqual(rowAsk(change("approve", "remove"), opts("Remove", "Keep")), { how: "", open: "Show all" }, "folded, a change to your Vault has no Remove");
+assert.deepEqual(rowAsk(change("secret", "replace"), []), { how: "", open: "Replace the key" });
 const field = (label: string) => ({ label, kind: "text" as const });
 assert.deepEqual(rowAsk({ ...q("form"), fields: [field("a"), field("b")] }, []), { how: "", open: "Fill in 2 fields" }, "a form is in the box whole, and folded says how many fields");
 

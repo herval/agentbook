@@ -19,6 +19,14 @@ export function onScreen(): Box {
   return { left, top, right: left + vv.width, bottom: top + vv.height };
 }
 
+// Whether there's room taken for a phone's keyboard, by how much less is on screen than the window has. What's under the
+// part on screen doesn't say: iOS pans down to the window's foot, and then nothing is. innerHeight can be only what's
+// left over the keyboard, too. Not while the page is zoomed in, which leaves less of it on screen as well.
+export function keyboardRoom(): boolean {
+  const vv = window.visualViewport;
+  return !!vv && Math.abs(vv.scale - 1) < 0.01 && Math.max(innerHeight, document.documentElement.clientHeight) - vv.height > 100;
+}
+
 // Calls `place` as a phone's keyboard comes up or goes, and as the page is panned for it, which can end after the last
 // scroll it says (the timer). Not while the page is zoomed in: then it's you who moves it. -> stops it.
 export function onKeyboard(place: () => void): () => void {

@@ -1,6 +1,7 @@
 // What the composer has picked (app.ts S.agentPick, S.wsPick, S.pagePick, S.modelPick, S.effortPick, S.branchPick,
 // S.taskPicks), shared by the composer and the filter bar that narrows it.
 import { create } from "zustand";
+import type { Preset } from "../../../plugin/shared/types.ts";
 
 // The composer starts with what you last posted with, in this browser: the agent, the workspace, each agent's
 // model, effort and mode, each folder's branch, and the design system (Artifacts' New). A pick that no
@@ -14,6 +15,9 @@ const COMPOSE_PICKS = { agentPick: "string", wsPick: "string", gatewayPick: "obj
 // The workspace picker's row for an agent whose app has agentbook as a channel (Hermes's): the app's own gateway.
 export const GATEWAY_WS = "~gateway";
 
+// What's picked in a box that keeps its picks for it alone, as a preset keeps a thread's settings: only what's picked there.
+export type BoxPicks = Partial<Omit<Preset, "bird" | "made" | "ws">> & { ws?: string | null };
+
 export interface ComposePicks {
   // The workspace picked in the composer, or "" for none; null: not picked yet.
   wsPick: string | null;
@@ -23,8 +27,9 @@ export interface ComposePicks {
   // The agent picked in the feed's composer ("~you": a thread of yours).
   agentPick: string | null;
   // A task's, a worktree's or a routine's own composer, on its page: its key ("<task>", "wip:<id>", "routine:<key>")
-  // -> { agent, ws } picked there.
-  taskPicks: Record<string, { agent?: string; ws?: string | null }>;
+  // -> { agent, ws } picked there, and for a task that says how it starts, the rest too. A box a task is written in
+  // (../tasks/picks.tsx): its key ("task-new") -> everything picked there.
+  taskPicks: Record<string, BoxPicks>;
   // An explicit choice per draft while the app is open. The same settings can belong to presets for different pages.
   presetPick: Record<string, string>;
   // Where the composer's thread goes: "" your feed, a page's id, or a group's as "group:<id>".
@@ -77,6 +82,12 @@ export const getCompose = useCompose.getState;
 export function setCompose(p: Partial<ComposePicks> | ((s: ComposePicks) => Partial<ComposePicks>)) {
   useCompose.setState(p);
   saveCompose(useCompose.getState());
+}
+// A box's own picks: some more of them, or none any more.
+export const setBoxPicks = (box: string, p: BoxPicks) => setCompose((s) => ({ taskPicks: { ...s.taskPicks, [box]: { ...s.taskPicks[box], ...p } } }));
+export function dropBoxPicks(box: string) {
+  const { [box]: had, ...taskPicks } = getCompose().taskPicks;
+  if (had) setCompose({ taskPicks });
 }
 export function setComposeMode(agent: string, mode: string) {
   try {

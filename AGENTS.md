@@ -2,6 +2,10 @@
 
 How agentbook is put together, how to run a checkout and what the tests cover: [docs/development.md](docs/development.md).
 
+## Pull requests
+
+**Don't open a pull request unless the person you work for asks for one**, and don't offer one as the next step either. When your work is finished, say which branch it's on, or which patch has it, and ask how it should land.
+
 ## Text in the UI
 
 These rules cover everything a person reads in the app: labels, headings, buttons, placeholders, tooltips, toasts, errors, empty states, and messages the server sends to the page. Mocks follow them too. Code comments, docs, `agentbook-cli`'s output and text only agents read are outside them.

@@ -186,6 +186,29 @@ try {
   const work = await session("bg-work");
   check(archived.status === 200 && archived.slept && stopped("bg-work") && work.asleep && work.archived && work.sleep_reason === "Archived", "archiving a session puts it to sleep, background work and all");
 
+  // ---------- archived as agentbook wakes it: that wake is over ----------
+  // Its session has started and hasn't said hello. It read as asleep already, so nothing said it was put to sleep again:
+  // it showed as working for a minute, and what you wrote to it next waited up to 90 seconds.
+  const running = (id) => !!JSON.parse(fs.readFileSync(path.join(FAKE, "agents.json"), "utf8")).find((a) => a.sessionId === id)?.pid;
+  const wakes = async (text) => {
+    mark = calls().length;
+    await post("/api/sessions/bg-work/messages", { text });
+    return until(() => calls().slice(mark).some((c) => c.args[0] === text && c.args.includes("--resume") && c.args.includes("bg-work")), 8000);
+  };
+  const up = (await wakes("And the changelog")) && (await until(() => running("bg-work")));
+  const woken = await session("bg-work");
+  check(up && !woken.archived && woken.asleep && woken.waking && woken.effective === "working", "writing to one you archived brings it back, and it shows as working as it wakes");
+  const again = await post("/api/sessions/bg-work/flag", { archived: true });
+  const over = await session("bg-work");
+  check(again.slept && !running("bg-work") && over.archived && !over.waking && over.effective === "done", "archived again before it says hello, it's stopped, and no longer shows as working");
+  // Claude Code takes a second and a half to start this one, and lists it as stopped until then.
+  fs.writeFileSync(path.join(FAKE, "slow-resume.txt"), "1500");
+  check(await wakes("And the notes"), "what you write to it next wakes it at once");
+  const early = await post("/api/sessions/bg-work/flag", { archived: true });
+  await sleep(500);
+  const cut = await session("bg-work");
+  check(early.slept && calls().slice(mark).some((c) => c.args[0] === "stop" && c.args[1] === "bg-work") && !running("bg-work") && cut.archived && !cut.waking && cut.effective === "done", "archived while Claude Code is still starting it, it's stopped once it's up");
+
   // ---------- one archiving couldn't stop goes to sleep later ----------
   fs.writeFileSync(path.join(FAKE, "stop-fails"), "");
   const unstopped = await post("/api/sessions/bg-busy/flag", { archived: true });

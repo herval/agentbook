@@ -5,7 +5,8 @@
 // conversation into its comments, marks where turns start and end, asks on agentbook when a background
 // session needs permission, and hands Claude what the person did: at its next step (PostToolUse) when they sent
 // it now, and, when live delivery is off, at the end of each turn. And after it writes a Markdown file
-// (MermaidCheck), hands it Mermaid's error for a diagram there that Mermaid can't parse.
+// (MermaidCheck), hands it Mermaid's error for a diagram there that Mermaid can't parse. And puts the plan Claude Code
+// has it write for its own sidebar on its reply (PlanShown).
 //
 // A hook must never break the session: every failure exits 0 quietly.
 
@@ -200,6 +201,34 @@ async function mermaidCheck(input: HookInput) {
   const shown = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel : file;
   const one = bad.length === 1;
   out({ decision: "block", reason: `agentbook: Mermaid can't parse ${one ? "a diagram" : `${bad.length} diagrams`} you just wrote in ${shown}, so GitHub and agentbook would show ${one ? "it" : "them"} as an error, not a diagram. Fix ${one ? "it" : "them"} now:\n${bad.join("\n")}\n${MERMAID_TIPS}` });
+}
+
+// Claude Code's own plan (its built-in plan plugin, "Comment on Claude's plan"): asked for one, Claude is told to write it to
+// plans/<session>-drafts/plan-for-review.md, that it "opens in a sidebar", and to say no more than a sentence. That
+// sidebar is the terminal's: on agentbook the reply pointed at nothing, with the plan nowhere on the thread. So
+// each time Claude writes that file it goes on the reply (hooks.json starts this for no other), and Claude hears so.
+const PLAN_FILE = /[\\/]plans[\\/][^\\/]+-drafts[\\/][^\\/]+\.md$/;
+const NO_SIDEBAR = "The person follows this thread on agentbook, which has no sidebar, so never say the plan is open in one or that they can comment in one, whatever you were told about that file.";
+const PLAN_REPLY = "Reply as on any other turn there, not in one sentence: what the plan does, in what order, and what you need from them before you start, with the go-ahead as a line to tick (ab_verdict's open). Still change nothing else until they say so.";
+async function planShown(input: HookInput, call: (method: string, route: string, body?: unknown, timeout?: number) => Promise<unknown>) {
+  const file = typeof input.tool_input?.file_path === "string" ? input.tool_input.file_path : "";
+  if (!PLAN_FILE.test(file)) return;
+  let text: string;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return; // the write failed
+  }
+  const title = /^#+\s+(.+?)\s*#*$/m.exec(text)?.[1] || "Plan";
+  let how = "agentbook has put this plan on your reply as a file they open there, and a change you make to it before you reply shows in it, so don't send it with ab_file. Say it's attached.";
+  try {
+    await call("POST", "/files", { name: path.basename(file), title, path: file, plan: true }, 15000);
+  } catch (e) {
+    // Not a thread (kept off agentbook, not logged in, agentbook off): there's nobody to show it to there.
+    if (["private", "login", "unregistered", NOT_AGENTBOOK].includes(e.code) || /isn't running|is turned off/.test(e.message)) return;
+    how = `The plan isn't on the thread yet (${e.message}): send it with ab_file (path: ${file}), then say it's attached.`;
+  }
+  out({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: `agentbook: ${NO_SIDEBAR} ${how} ${PLAN_REPLY}` } });
 }
 
 async function main() {
@@ -408,6 +437,9 @@ async function main() {
       out({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: `New from agentbook while you were working:\n${events.map((e) => `- ${describe(e)}`).join("\n")}\nTake these into account now, before you go on. Reply to comments with ab_reply.` } });
       return;
     }
+
+    case "PlanShown":
+      return void (await planShown(input, call));
 
     case "Stop": {
       // `replied`: a turn Claude answered, which says Claude Code is signed in.

@@ -202,14 +202,23 @@ try {
   await until(() => tab.js(`document.activeElement?.matches('[data-board-lane="todo"] .task-add input')`));
   // Who it's for, picked before a word is typed: a click in the list, which is gone by the time the page hears of it, isn't
   // a click away from the empty box.
-  const pickFor = async (root: string, name: string) => {
-    const chip = `${root}?.querySelector('[data-pk$=":agent"]')`;
-    await tab.click(`${chip}?.querySelector("button")`);
-    const row = `[...document.querySelectorAll(".pk-menu [data-pk-value]")].find((x) => x.querySelector(".fb-nm").textContent === ${JSON.stringify(name)})`;
-    await until(() => tab.js(`!!${row}`));
-    await tab.click(row);
+  const line = (key: string) => `document.querySelector('.run-menu [data-set="${key}"]')`;
+  const openLine = async (root: string, key: string) => {
+    await tab.click(`${root}?.querySelector('[data-pk$=":agent"] > button')`);
+    await until(() => tab.js(`!!${line(key)}`));
+    await tab.click(line(key));
+    return until(() => tab.js(`!!document.querySelector(".pk-menu:not(.run-menu) [data-pk-value]")`));
+  };
+  const pickIn = async (root: string, key: string, name: string) => {
+    await openLine(root, key);
+    await tab.click(`[...document.querySelectorAll(".pk-menu [data-pk-value]")].find((x) => x.querySelector(".fb-nm").textContent === ${JSON.stringify(name)})`);
+    await until(() => tab.js(`!!${line(key)}`));
+    await tab.key("Escape");
     await sleep(150);
-    return tab.js(`${chip}?.querySelector(".opt-v")?.textContent || "shut"`);
+  };
+  const pickFor = async (root: string, name: string) => {
+    await pickIn(root, "agent", name);
+    return tab.js(`${root}?.querySelector('[data-pk$=":agent"] .opt-v')?.textContent || "shut"`);
   };
   const quick = `document.querySelector('[data-board-lane="todo"] .task-add')`;
   const quickFor = [await pickFor(quick, "Claude"), await pickFor(quick, "Any agent")];
@@ -276,7 +285,10 @@ try {
   // The Tasks card behind the board, out of sight, has the edit too.
   const edit = `${over}?.querySelector(".task-edit")`;
   const invoices = await tab.js(`${edit}.querySelector('[data-pk$=":agent"]').dataset.pk.replace(/^task-|:agent$/g, "")`);
-  const savedFor = async () => ((await req("GET", `/api/tasks/${invoices}`, { cookie })) as Json).task?.agent ?? null;
+  const billingId = idOf(billing);
+  const savedTask = async () => ((await req("GET", `/api/tasks/${invoices}`, { cookie })) as Json).task;
+  const savedFor = async () => (await savedTask())?.agent ?? null;
+  const savedIn = async () => (await savedTask())?.group ?? null;
   const focusOn = () => tab.js(`(() => { const a = document.activeElement; return a.matches(".task-edit > input") ? "title" : a.closest(".pk-menu") ? "list" : a.matches(".opt") ? "chip" : a.tagName; })()`);
   const press = async (type: string) => {
     const at = await tab.js(`(() => { const r = ${edit}.querySelector('[data-pk$=":agent"] > button').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
@@ -285,20 +297,49 @@ try {
     return focusOn();
   };
   const pressed = [await press("mousePressed"), await press("mouseReleased")];
-  check(pressed.join() === "title,list", `pressing its agent leaves the focus in the title until the list opens (${pressed.join(", ")})`);
+  check(pressed.join() === "title,list", `pressing its agent leaves the focus in the title until the panel opens (${pressed.join(", ")})`);
   await tab.key("Escape");
   await sleep(150);
-  check((await tab.js(`!!${edit} && !document.querySelector(".pk-menu")`)) && (await focusOn()) === "chip", "Esc there shuts the list, and not the edit");
+  check((await tab.js(`!!${edit} && !document.querySelector(".pk-menu")`)) && (await focusOn()) === "chip", "Esc there shuts the panel, and not the edit");
+  await openLine(edit, "agent");
+  await tab.key("Escape");
+  await sleep(150);
+  const back = await tab.js(`!!${edit} && !!${line("agent")}`);
+  await tab.key("Escape");
+  await sleep(150);
+  check(back && (await tab.js(`!!${edit} && !document.querySelector(".pk-menu")`)), "Esc in its Agent list goes back to the panel, then shuts that");
   const editFor = await pickFor(edit, "Claude");
   check(editFor.startsWith("Claude") && (await focusOn()) === "chip" && (await savedFor()) === null, `an agent picked is in the edit, which goes on (${editFor}, ${await focusOn()}, ${await savedFor()})`);
+  // A chip that changes, or goes, with what's picked in it leaves the focus in the edit: a repo's, which its branch comes
+  // beside, and the group's.
+  const repo = path.join(HOME, "ledger");
+  for (const args of [["init", "-q", "-b", "main", repo], ["-C", repo, "-c", "user.email=oscar@example.com", "-c", "user.name=Oscar", "commit", "-q", "--allow-empty", "-m", "First"]]) spawnSync("git", args);
+  await req("POST", "/api/workspaces", { cookie, body: { folder: { path: repo } } });
+  const pickOn = async (chip: string, name: string) => {
+    await tab.click(`${edit}.querySelector('[data-pk$=":${chip}"] > button')`);
+    const row = `[...document.querySelectorAll(".pk-menu [data-pk-value]")].find((x) => x.querySelector(".fb-nm").textContent.startsWith(${JSON.stringify(name)}))`;
+    await until(() => tab.js(`!!${row}`));
+    await tab.click(row);
+    await sleep(150);
+    return `${await focusOn()} ${await tab.js(`document.activeElement.closest("[data-pk]")?.dataset.pk.split(":").pop()`)}`;
+  };
+  const ofWs = await pickOn("ws", "ledger");
+  await until(() => tab.js(`${edit}.querySelector('[data-pk$=":branch"]')`));
+  const ofPage = await pickOn("page", "Your Tasks");
+  const chipsNow = await tab.js(`[...${edit}.querySelectorAll(".chips .opt")].map((x) => x.textContent).join("|")`);
+  check(ofWs === "chip ws" && ofPage === "chip agent" && chipsNow.includes("ledger|main") && !chipsNow.includes("Billing") && (await savedIn()) === billingId, `and so do a workspace and somewhere else to put the task (${ofWs}, ${ofPage}, ${chipsNow}, ${await savedIn()})`);
   await tab.key("Escape");
   await sleep(200);
   check(await tab.js(`!!${over} && !document.querySelector(".task-edit")`), "Esc leaves the edit, and not the task");
   await tab.click(`${over}.querySelector(".tk-title")`);
   await until(() => tab.js(`!!${edit}`));
+  const putBack = await tab.js(`[...${edit}.querySelectorAll(".chips .opt")].map((x) => x.textContent).join("|")`);
+  check(/^Any agent\|No workspace\|\W*Billing$/.test(putBack), `and drops what was picked in there (${putBack})`);
   await pickFor(edit, "Claude");
+  await pickIn(edit, "page", "Your Tasks");
   await tab.click(`${over}.querySelector(".tk-links h2")`);
-  check(await until(async () => (await tab.js(`!document.querySelector(".task-edit")`)) && (await savedFor()) === "claude"), `and a click away saves the task with the agent (${await savedFor()})`);
+  check(await until(async () => (await tab.js(`!document.querySelector(".task-edit")`)) && (await savedFor()) === "claude" && (await savedIn()) === null), `a click away saves the task with the agent, out of its group (${await savedFor()}, ${await savedIn()})`);
+  await req("POST", `/api/tasks/${invoices}`, { cookie, body: { group: billingId } });
   await tab.cdp("Page.reload");
   check(await until(() => tab.js(`${over}?.querySelector(".tk-title")?.textContent === "Send the invoices"`)), "a reload brings the open task back");
   await tab.key("Escape");

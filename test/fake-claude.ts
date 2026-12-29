@@ -2,9 +2,9 @@
 // A stand-in for the `claude` command in tests. It records how agentbook called it (FAKE_CLAUDE_DIR/calls.jsonl)
 // and keeps the background sessions in FAKE_CLAUDE_DIR/agents.json, the way `claude agents --json --all`
 // reports them. The next new session's id can be set in FAKE_CLAUDE_DIR/next.txt, and how long it takes to start in
-// FAKE_CLAUDE_DIR/slow.txt. Like Claude Code, a background session keeps its prompt and the options it started with
-// ($CLAUDE_CONFIG_DIR/jobs/<id>/state.json), and resuming one with options of its own starts a copy (so does the next
-// resume, whatever it's passed, while FAKE_CLAUDE_DIR/copy.txt is there). `attach` takes
+// FAKE_CLAUDE_DIR/slow.txt (one it resumes: slow-resume.txt). Like Claude Code, a background session keeps its prompt
+// and the options it started with ($CLAUDE_CONFIG_DIR/jobs/<id>/state.json), and resuming one with options of its own
+// starts a copy (so does the next resume, whatever it's passed, while FAKE_CLAUDE_DIR/copy.txt is there). `attach` takes
 // Esc, which interrupts a busy session's turn (logged as an "esc" call), or closes a panel it waits on. Like Claude Code,
 // an interrupt goes in the session's transcript (`transcript` in its row), and one with a shell running (`shell`) is
 // still listed as busy after it. FAKE_CLAUDE_DIR/esc-silent: the screen doesn't show it. FAKE_CLAUDE_DIR/esc-ignored:
@@ -289,6 +289,14 @@ if (args[0] === "attach") {
   if (fs.existsSync(fails)) {
     console.error(fs.readFileSync(fails, "utf8").trim());
     process.exit(1);
+  }
+  // FAKE_CLAUDE_DIR/slow-resume.txt: how long it takes to start a session it resumes (ms), once. It's listed as stopped
+  // until then.
+  const lag = path.join(dir, "slow-resume.txt");
+  if (args.includes("--resume") && fs.existsSync(lag)) {
+    const ms = Number(fs.readFileSync(lag, "utf8"));
+    fs.rmSync(lag, { force: true });
+    await new Promise((r) => setTimeout(r, ms));
   }
   const list = load();
   const r = args.indexOf("--resume");
