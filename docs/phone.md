@@ -8,7 +8,7 @@ This works in versions after 0.8.1. On 0.8.1 or earlier, [set the address by han
 
 **2. Open the address.** On the computer, in agentbook's page, go to **Settings → Phones** and press **Add**. agentbook opens an address for phones on your tailnet and shows a QR code of the address. The first time takes up to a minute, while Tailscale gets the certificate. If your tailnet doesn't allow this yet, the dialog says why and has a button to the page in Tailscale where you do; the dialog goes on when you come back.
 
-**3. Scan the code** with the phone's camera, with Tailscale on, and sign in with the Google account you use on the computer. With one computer, that's all.
+**3. Scan the code** with the phone's camera, with Tailscale on, and sign in with the account you use on the computer. With one computer, that's all.
 
 **4. With more than one computer, make a passkey on the phone**, in **Settings → Passkeys**. Your other machines take only what you sign with a passkey, and a passkey works only at the address it was made at: one for `localhost` doesn't work here. The new one says **Needs approval** until a passkey your machines take signs it in. Approve it on the computer, in **Settings → Passkeys** in agentbook for Mac or in the browser you use there. With neither, run the **Recover access** command shown there, on the machine it names.
 
@@ -53,7 +53,7 @@ Once running agent work has finished, restart to load them:
 
 With agentbook for Mac, add `export AGENTBOOK_SERVER_URL=…` to `~/.zshrc` instead, then quit the app, open it again, and choose **This Mac → Restart** in its menu.
 
-**3. Open that same URL on the computer and the phone**, with Tailscale on, and sign in with the same Google account on both. Then go on from step 4 above.
+**3. Open that same URL on the computer and the phone**, with Tailscale on, and sign in with the same account on both. Then go on from step 4 above.
 
 ## Appearance
 
