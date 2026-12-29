@@ -4,7 +4,7 @@
 import path from "node:path";
 import { detailFor, pageFor, viewFor } from "../policy.ts";
 import { feedOf, feedParams } from "../feed.ts";
-import { rowOf, sideOf, type Side } from "../side.ts";
+import { rowOf, sideOf, type KeptRows, type Side } from "../side.ts";
 import { namesNear, namesUsed } from "../names.ts";
 import { workspacesOf } from "../feed.ts";
 import { bellLine } from "../news.ts";
@@ -497,11 +497,13 @@ export function viewForReq(req: Viewer): View {
   v.talks = req.user ? Object.values(state.talks || {}).filter((t) => talkSeen(req, t)).map((t) => ({ ...talkRecord(req, t), pinned: pins.has(t.id), pinned_at: pins.get(t.id) || null, ...(t.owner === req.user.id && through?.has(t.id) ? { through: through.get(t.id) } : {}) })) : [];
   for (const fn of viewSources) fn(req, v);
   // A thread that's a guest in another (guests.ts): link its card back to its host when the viewer may see that host.
-  const seenHosts = new Set([...v.sessions.map((x) => x.id), ...v.talks.map((t) => t.id)]);
+  const byId = new Map<string, View["sessions"][number]>();
+  for (const s of v.sessions) if (!byId.has(s.id)) byId.set(s.id, s);
+  const seenHosts = new Set([...byId.keys(), ...v.talks.map((t) => t.id)]);
   for (const g of Object.values(state.thread_guests || {})) {
     if (g.removed) continue;
     const id = guestPost(g);
-    const s = id ? v.sessions.find((x) => x.id === id) : v.launches.find((l) => l.id === g.launch);
+    const s = id ? byId.get(id) : v.launches.find((l) => l.id === g.launch);
     if (s && (!id || (s as ThreadRow).mine !== false || seenHosts.has(g.host))) s.guest_of = g.host;
   }
   topsOf(v);
@@ -595,7 +597,16 @@ export function viewForReq(req: Viewer): View {
   if (PREVIEW_URL) v.preview = PREVIEW_URL;
   return v;
 }
-const pageSummaryOf = (p: Page) => ({ ...p, agents: undefined as Page["agents"], comments: undefined as Page["comments"], talk: pageTalk(p), versions: state.page_versions.reduce((n, v) => n + (v.page === p.id ? 1 : 0), 0), routines: routinesOfPage(routineState(), p.id, routines?.running) });
+// How many versions each page has, counted once for all of them until something changes.
+let versionCounts = { seq: -1, of: new Map<string, number>() };
+function versionsOf(pid: string): number {
+  if (versionCounts.seq !== state.seq) {
+    versionCounts = { seq: state.seq, of: new Map() };
+    for (const v of state.page_versions) versionCounts.of.set(v.page, (versionCounts.of.get(v.page) || 0) + 1);
+  }
+  return versionCounts.of.get(pid) || 0;
+}
+const pageSummaryOf = (p: Page) => ({ ...p, agents: undefined as Page["agents"], comments: undefined as Page["comments"], talk: pageTalk(p), versions: versionsOf(p.id), routines: routinesOfPage(routineState(), p.id, routines?.running) });
 // A page's row as a request's person sees it, or null when they may not. (Whether it's on their feed, and a dashboard's
 // card, the view adds.)
 export const pageRowFor = (req: Viewer, p: Page) =>
@@ -709,9 +720,11 @@ export function viewOnce(req: Viewer, ctx: PushMemo = {}): View {
   return views.get(req.user.id);
 }
 // A person's sidebar (side.ts), made once per push from their view, however many of their pages show it.
+// Its threads' rows are kept from one push to the next, with the page it was made for.
+const sideRows = new WeakMap<Viewer, KeptRows>();
 export function sideOnce(req: Viewer, ctx: PushMemo = {}): Side {
   const sides = (ctx.sides ||= new Map<string, Side>());
-  if (!sides.has(req.user.id)) sides.set(req.user.id, sideOf(viewOnce(req, ctx)));
+  if (!sides.has(req.user.id)) sides.set(req.user.id, sideOf(viewOnce(req, ctx), sideRows.get(req) || sideRows.set(req, new Map()).get(req)));
   return sides.get(req.user.id);
 }
 // Contacts' things from other agentbooks that reach a person's feed (./people-things.ts): kept out of the view, which

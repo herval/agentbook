@@ -17,6 +17,7 @@ import { THREAD_MENTION } from "../plugin/shared/mentions.ts";
 import type { PipelineCourse } from "../plugin/shared/pipelines.ts";
 import type { Iso, Question } from "../plugin/shared/types.ts";
 import { addedKey } from "../plugin/shared/api.ts";
+import { CHECK_ROWS, checkKept } from "../plugin/shared/touched.ts";
 import { thumbData, thumbWidgets } from "../plugin/shared/thumbs.ts";
 import type { AgentRow, ConnectorRow, FolderRow, GroupRow, LaunchRow, MachineRow, NoteRow, PageData, PageRow, RoutineRow, SideQ, SideRecord, TaskRow, Thread, WorkspaceRow } from "../plugin/shared/api.ts";
 
@@ -81,6 +82,35 @@ export function rowOf(s: RowFields & { id: string }, ws: Workspaces | null): Thr
   return out;
 }
 
+// A page's rows, kept from one push to the next (`kept`, one per page open): the same object while a thread's row says the
+// same, so it's compared field by field and not made again, nor said as JSON again (live.ts, isKept). `objs`: its fields that
+// aren't plain values, as JSON, as what they hold may change in place.
+export type KeptRows = Map<string, { row: Thread; objs: Record<string, string> | null }>;
+const keptRows = new WeakSet<object>();
+export const isKept = (r: object): boolean => keptRows.has(r);
+const ofSame = (a: string[], b: string[]) => a === b || (a.length === b.length && a.every((x, i) => x === b[i]));
+function keptRowOf(s: RowFields & { id: string }, ws: Workspaces, kept: KeptRows): Thread {
+  const had = kept.get(s.id);
+  if (had && sameAs(s, ws, had)) {
+    if (CHECK_ROWS) checkKept(`thread ${s.id}'s row`, had.row, rowOf(s, ws));
+    return had.row;
+  }
+  const row = rowOf(s, ws);
+  let objs: Record<string, string> | null = null;
+  for (const k of ROW) if (typeof row[k as keyof Thread] === "object" && row[k as keyof Thread] !== null) (objs ||= {})[k] = JSON.stringify(row[k as keyof Thread]);
+  keptRows.add(CHECK_ROWS ? Object.freeze(row) : row);
+  kept.set(s.id, { row, objs });
+  return row;
+}
+function sameAs(s: RowFields, ws: Workspaces, { row, objs }: { row: Thread; objs: Record<string, string> | null }): boolean {
+  const was = row as unknown as Record<string, unknown>;
+  for (const k of ROW) {
+    const now = (s as Record<string, unknown>)[k];
+    if (typeof now === "object" && now !== null ? objs?.[k] !== JSON.stringify(now) : now !== was[k]) return false;
+  }
+  return s.pipeline?.name === row.pipeline?.name && s.pipeline?.status === row.pipeline?.status && ofSame(ws.of(s as { id: string }), row.workspaces);
+}
+
 const shelf = (s: SideThread) => !!(s.archived || s.hidden);
 // Pinned first, the latest pin on top; then by when they started, newest first (the feed's order).
 const feedOrder = (a: SideThread, b: SideThread) => Number(!!b.pinned) - Number(!!a.pinned) || (b.pinned_at || "").localeCompare(a.pinned_at || "") || (b.started || "").localeCompare(a.started || "");
@@ -88,7 +118,7 @@ const newest = (a: SideThread, b: SideThread) => (b.started || "").localeCompare
 const latest = (list: SideThread[], key: "updated"): string => list.reduce((m, x) => ((x[key] || "") > m ? x[key] : m), "");
 const distinct = <T>(xs: T[]): T[] => [...new Set(xs.filter(Boolean))];
 
-export function sideOf(v: SideView): Side {
+export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
   const ws = workspacesOf(v);
   const machineOf = (x: { machine?: string }) => x.machine || v.machine;
   const records: Side["records"] = {};
@@ -103,16 +133,23 @@ export function sideOf(v: SideView): Side {
   // Threads by what the records below look them up by, in the view's order: their agent, the workspaces they ran in,
   // the pull requests they linked, the branch they ran on, and the folder and branch they ran in (each once over every
   // thread, which a person with many has thousands of, and not once for each record).
-  const index = <K>(keys: (s: SideThread) => Iterable<K>) => {
-    const m = new Map<K, SideThread[]>();
-    for (const s of v.sessions) for (const k of new Set(keys(s))) m.has(k) ? m.get(k).push(s) : m.set(k, [s]);
-    return m;
+  const add = <K>(m: Map<K, SideThread[]>, k: K, s: SideThread) => {
+    const list = m.get(k);
+    if (!list) m.set(k, [s]);
+    else if (list.at(-1) !== s) list.push(s);
   };
-  const byAgent = index((s) => [s.agent]);
-  const byWs = index((s) => ws.of(s));
-  const byPr = index((s) => Object.keys(s.prs || {}).map((u) => u.toLowerCase()));
-  const byBranch = index((s) => [s.branch]);
-  const byPlace = index((s) => [`${machineOf(s)}\n${s.root}\n${s.branch}`]);
+  const byAgent = new Map<string, SideThread[]>();
+  const byWs = new Map<string, SideThread[]>();
+  const byPr = new Map<string, SideThread[]>();
+  const byBranch = new Map<string, SideThread[]>();
+  const byPlace = new Map<string, SideThread[]>();
+  for (const s of v.sessions) {
+    add(byAgent, s.agent, s);
+    for (const id of ws.of(s)) add(byWs, id, s);
+    for (const url in s.prs) add(byPr, url.toLowerCase(), s);
+    add(byBranch, s.branch, s);
+    add(byPlace, `${machineOf(s)}\n${s.root}\n${s.branch}`, s);
+  }
   // Where threads are counted, a pipeline's run is one: it stands for its steps' own (`runs`: how), as on its card
   // (feed.ts's nestOf).
   const runs = new Map(v.sessions.filter((s) => s.pipeline).map((s) => [s.id, s.effective]));
@@ -265,7 +302,12 @@ export function sideOf(v: SideView): Side {
     if (parent && (s.archived_at || "") >= (parent.last_messages?.[0]?.at || "")) name(s.id);
   }
   // Rows: every thread not archived, and the archived ones something here names.
-  for (const s of [...v.sessions].sort(feedOrder)) if (!s.archived || named.has(s.id)) put("thread", s.id, rowOf(s, ws));
+  const shown = v.sessions.filter((s) => !s.archived || named.has(s.id)).sort(feedOrder);
+  for (const s of shown) put("thread", s.id, kept ? keptRowOf(s, ws, kept) : rowOf(s, ws));
+  if (kept && kept.size > shown.length) {
+    const ids = new Set(shown.map((s) => s.id));
+    for (const id of kept.keys()) if (!ids.has(id)) kept.delete(id);
+  }
   // And the threads people started themselves (talks): every active one (so @ can reference them) and any archived one named here.
   for (const t of v.talks || []) if (!t.archived || named.has(t.id)) put("thread", t.id, rowOf(t, ws));
 

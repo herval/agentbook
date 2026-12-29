@@ -439,10 +439,10 @@ export function newsFor(state: Pick<State, "sessions" | "groups" | "group_events
 }
 
 // A group for the page's state: what the sidebar and the feed need. The rest loads with the group.
-export function groupSummary(state: Pick<State, "sessions" | "group_files">, g: Group) {
-  const posts = postsIn(state, g.id);
+// `posts`: how many threads are in it, when that's known.
+export function groupSummary(state: Pick<State, "sessions" | "group_files">, g: Group, posts = postsIn(state, g.id).length) {
   const files = filesOf(state, g.id);
-  return { ...g, posts: posts.length, files: files.length, last_file: files[0] || null };
+  return { ...g, posts, files: files.length, last_file: files[0] || null };
 }
 
 /* ---------- what agents read ---------- */

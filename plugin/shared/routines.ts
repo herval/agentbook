@@ -741,9 +741,10 @@ export function routineSummary(state: RoutineState, r: Routine, running?: Runnin
 // A page's routines and everyone's leave out the archived ones; `archived: true` keeps them in (Routines lists them
 // under Archived, to restore).
 type RoutineState = Pick<State, "routines" | "routine_code"> & Partial<Pick<State, "sessions" | "launches">>;
+// (A page is linked by `page` or `links` alone: linkedTo looks up each one's code too, for the agent it runs as.)
 export const routinesOfPage = (state: RoutineState, pid: string, running?: Running) =>
   Object.values(state.routines)
-    .filter((r) => !r.archived && (r.page === pid || linkedTo(state, r, "page", pid)))
+    .filter((r) => !r.archived && (r.page === pid || (r.links || []).some((l) => l.kind === "page" && l.id === pid)))
     .sort((a, b) => a.created.localeCompare(b.created))
     .map((r) => routineSummary(state, r, running));
 export const allRoutines = (state: RoutineState, running?: Running, { archived = false }: { archived?: boolean } = {}) =>
