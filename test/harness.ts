@@ -104,8 +104,9 @@ export function spawnAgentbook({ env = process.env, stdio = "ignore" }: { env?: 
   if (!kept.has(key)) kept.set(key, { server: poolPort(), cli: poolPort() });
   const own = kept.get(key);
   byPort.set(port, machineOnly(env) ? { server: null, cli: port } : own);
-  // Hermes, DeepSeek Harness, Antigravity and Grok stay off unless the test brings its own (one on this machine's PATH
-  // would be an agent in every test, and a person's latest Hermes sessions would be threads in them).
+  // Codex, OpenClaw, Hermes, DeepSeek Harness, Antigravity and Grok stay off unless the test brings its own (one on this
+  // machine's PATH would be an agent in every test, and a person's latest Codex or Hermes sessions would be threads in
+  // them).
   // Claude Desktop's session records (cli/desktop.ts) are the test's own, or none: never this Mac's.
   // So are Claude Code's settings (harness-claude.ts).
   // No test's machine goes on iroh through the internet: one that links machines over iroh says local (test/mesh.ts).
@@ -114,11 +115,13 @@ export function spawnAgentbook({ env = process.env, stdio = "ignore" }: { env?: 
   // Nor takes pictures of its apps in Chrome (server/api/app-pictures.ts) unless it says how soon (test/app-pictures.ts).
   // Nor asks Windows to keep Linux up, in WSL2 (cli/wsl.ts), unless it brings its own wsl.exe (test/wsl.ts).
   // Nor has Tailscale, where agentbook turns routes on (cli/tailscale.ts), unless it brings its own (test/fake-tailscale.ts).
+  const codex = env.AGENTBOOK_CODEX ?? (env.AGENTBOOK_CODEX_BIN ? null : "0");
+  const openclaw = env.AGENTBOOK_OPENCLAW ?? (env.AGENTBOOK_OPENCLAW_BIN ? null : "0");
   const hermes = env.AGENTBOOK_HERMES ?? (env.AGENTBOOK_HERMES_BIN ? null : "0");
   const dsh = env.AGENTBOOK_DSH ?? (env.AGENTBOOK_DSH_BIN ? null : "0");
   const agy = env.AGENTBOOK_AGY ?? (env.AGENTBOOK_AGY_BIN ? null : "0");
   const grok = env.AGENTBOOK_GROK ?? (env.AGENTBOOK_GROK_BIN ? null : "0");
-  const child = spawn(process.execPath, ["--import", path.join(HERE, "harness-strip.ts"), path.join(HERE, "harness-front.ts"), JSON.stringify({ root, people: TEST_PEOPLE })], { env: { ...env, ...claudeEnv(env), AGENTBOOK_HARNESS_SERVER_PORT: String(own.server), AGENTBOOK_HARNESS_CLI_PORT: String(own.cli), AGENTBOOK_SECRET_KEY: env.AGENTBOOK_SECRET_KEY ?? SECRET_KEY, AGENTBOOK_DESKTOP_DIRS: env.AGENTBOOK_DESKTOP_DIRS ?? "", AGENTBOOK_IROH: env.AGENTBOOK_IROH ?? "0", AGENTBOOK_CONTACTS: env.AGENTBOOK_CONTACTS ?? "0", AGENTBOOK_MAIN_MS: env.AGENTBOOK_MAIN_MS ?? "0", AGENTBOOK_APP_PICTURES_MS: env.AGENTBOOK_APP_PICTURES_MS ?? "0", AGENTBOOK_WSL_EXE: env.AGENTBOOK_WSL_EXE ?? "0", AGENTBOOK_TAILSCALE: env.AGENTBOOK_TAILSCALE ?? path.join(HERE, "no-tailscale"), ...(hermes ? { AGENTBOOK_HERMES: hermes } : {}), ...(dsh ? { AGENTBOOK_DSH: dsh } : {}), ...(agy ? { AGENTBOOK_AGY: agy } : {}), ...(grok ? { AGENTBOOK_GROK: grok } : {}) }, stdio: [...io, "ipc"] });
+  const child = spawn(process.execPath, ["--import", path.join(HERE, "harness-strip.ts"), path.join(HERE, "harness-front.ts"), JSON.stringify({ root, people: TEST_PEOPLE })], { env: { ...env, ...claudeEnv(env), AGENTBOOK_HARNESS_SERVER_PORT: String(own.server), AGENTBOOK_HARNESS_CLI_PORT: String(own.cli), AGENTBOOK_SECRET_KEY: env.AGENTBOOK_SECRET_KEY ?? SECRET_KEY, AGENTBOOK_DESKTOP_DIRS: env.AGENTBOOK_DESKTOP_DIRS ?? "", AGENTBOOK_IROH: env.AGENTBOOK_IROH ?? "0", AGENTBOOK_CONTACTS: env.AGENTBOOK_CONTACTS ?? "0", AGENTBOOK_MAIN_MS: env.AGENTBOOK_MAIN_MS ?? "0", AGENTBOOK_APP_PICTURES_MS: env.AGENTBOOK_APP_PICTURES_MS ?? "0", AGENTBOOK_WSL_EXE: env.AGENTBOOK_WSL_EXE ?? "0", AGENTBOOK_TAILSCALE: env.AGENTBOOK_TAILSCALE ?? path.join(HERE, "no-tailscale"), ...(codex ? { AGENTBOOK_CODEX: codex } : {}), ...(openclaw ? { AGENTBOOK_OPENCLAW: openclaw } : {}), ...(hermes ? { AGENTBOOK_HERMES: hermes } : {}), ...(dsh ? { AGENTBOOK_DSH: dsh } : {}), ...(agy ? { AGENTBOOK_AGY: agy } : {}), ...(grok ? { AGENTBOOK_GROK: grok } : {}) }, stdio: [...io, "ipc"] });
   const kill = child.kill.bind(child);
   // Once harness-front.ts has stopped by itself (a half stopped), its channel is closed: send() would throw the test
   // down asynchronously, as an unhandled "error", instead of letting it say what failed.

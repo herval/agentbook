@@ -29,7 +29,7 @@ Run the plugin straight from your checkout, without installing it:
 - The tests run every agentbook as its two halves (`test/harness.ts`), the server under the permission model and reaching only this machine, where the integrations' fakes run.
 - What a test makes in the system's temp folder is removed as it passes, and kept a day when it fails, for a look (`test/harness-tmp.ts`; `AGENTBOOK_TEST_KEEP_TMP=1` keeps it for good).
 - Chrome profiles for artifact previews and `browserFor` are disposable. The launcher waits for Chrome to exit and removes the profile even on startup failure. At most once an hour per process, the next launch checks for marked profiles left behind for two days with no live owner or browser. `AGENTBOOK_TEST_KEEP_TMP=1` also keeps these profiles.
-- A test's Claude Code settings are in a folder of its own there too, never your `~/.claude.json` (`test/harness-claude.ts`).
+- A test's Claude Code settings are in a folder of its own there too, never your `~/.claude.json` (`test/harness-claude.ts`). Your Codex, OpenClaw, Hermes, DeepSeek Harness, Antigravity and Grok are off in a test, unless it brings a stand-in (`test/harness.ts`).
 - `make linux` runs CI's steps on your machine, in a Linux container with systemd running (`test/linux/`): `make test`, then the seats tests as root (`test/seats.ts`, `test/seat-helper.ts`), which a Mac skips. It takes docker; on a Mac, `brew install colima docker` and `colima start`. `STEPS="seats seat-helper"` runs only those. There's no Chrome for Linux on arm64, so on a Mac the page tests skip there.
 
 ## Try it without agents
