@@ -27,7 +27,7 @@ export function record(state: State, op: Op, now = new Date().toISOString()) {
 }
 // The runs' own threads on it, and what its agents are, for createPipelines.
 export const runsOn = (state: State, commit: (op: Op) => void = (op) => record(state, op)) => ({
-  harness: (id: string) => harnessOf(state.agents[id]),
+  harness: (id: string) => (state.agents[id] ? harnessOf(state.agents[id]) : ""),
   modes: (id: string) => capsOf(state.agents[id].kind).modes,
   accept: () => {},
   threads: createRunThreads({

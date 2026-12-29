@@ -6,7 +6,7 @@
 import { folderId } from "../../shared/hash.ts";
 import type { Op } from "../../shared/ops.ts";
 import type { PipelineFile, PipelineRecord as Run } from "../../shared/pipelines.ts";
-import { PIPELINE_AGENT, courseOf, cut, pendingGate, RUN_ASKS, runAsks, runChoices, runMessage, runStage, sendBack, stepName, title } from "../../shared/pipelines.ts";
+import { NO_RESULT, PIPELINE_AGENT, courseOf, cut, pendingGate, RUN_ASKS, runAsks, runChoices, runMessage, runStage, sendBack, stepName, title } from "../../shared/pipelines.ts";
 import { RUNTIMES } from "../../shared/runtimes.ts";
 import { conversationOf } from "../../shared/store.ts";
 import type { State } from "../../shared/types.ts";
@@ -50,7 +50,8 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
       if (v.said) say("human", v.said, runMessage(r.id, "again", i));
       if (v.result) say("agent", v.result, runMessage(r.id, "step", i), v.files);
       v.decisions.forEach((d, n) => say("human", d.answer, runMessage(r.id, "answer", i, n)));
-      if (v.error) say("agent", v.error, runMessage(r.id, "failed", i), v.result ? undefined : v.files);
+      // Whoever sees the thread reads this. Why this machine ended a step goes with the run instead (courseOf), to its owner.
+      if (v.error) say("agent", v.told ? v.error : NO_RESULT, runMessage(r.id, "failed", i), v.result ? undefined : v.files);
     });
   }
 
@@ -70,7 +71,7 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
       const value = decided(r, q.asked);
       commit({ t: "question.answer", qid: q.id, value, by: value ? "human" : "gone" });
     }
-    if (!key || state.sessions[r.thread].archived || open.some((q) => q.key === key)) return;
+    if (!key || open.some((q) => q.key === key)) return;
     const { name, prompt } = pendingGate(r);
     const asks = prompt.trim();
     const short = asks.length <= 200 && !asks.includes("\n");
@@ -81,19 +82,21 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
     });
   }
 
+  // Whether its thread stands as a run's status has it.
+  function stands(id: string, status: Run["status"]) {
+    const { busy, state: now, failed } = state.sessions[id];
+    if (status === "running") return busy;
+    return !busy && (status === "failed" ? !!failed : status === "waiting" ? now === "waiting" : !failed && now === "idle");
+  }
   function stand(r: Run) {
     const post = r.thread;
-    const s = state.sessions[post];
     const be = (op: Partial<Extract<Op, { t: "session.status" }>>) => commit({ t: "session.status", post, ...op });
-    if (r.status === "running") {
-      const text = stepName(r);
-      if (!s.busy) be({ state: "working", turn: "start", text });
-      else if (s.doing !== text) be({ text });
-    } else if (r.status === "waiting") {
-      if (s.busy || s.state !== "waiting") be({ state: "waiting", turn: "end" });
-    } else if (r.status === "failed") {
-      if (s.busy || !s.failed) be({ state: "idle", turn: "end", failed: "pipeline", text: cut(`${stepName(r)}: ${r.error}`, 400) });
-    } else if (s.busy || s.failed || s.state !== "idle") be({ state: "idle", turn: "end", failed: null, text: r.status === "succeeded" ? "Completed" : r.status === "rejected" ? "Rejected" : "Stopped" });
+    if (!stands(post, r.status)) {
+      if (r.status === "running") be({ state: "working", turn: "start", text: stepName(r) });
+      else if (r.status === "waiting") be({ state: "waiting", turn: "end" });
+      else if (r.status === "failed") be({ state: "idle", turn: "end", failed: "pipeline", text: cut(`${stepName(r)}: ${r.error}`, 400) });
+      else be({ state: "idle", turn: "end", failed: null, text: r.status === "succeeded" ? "Completed" : r.status === "rejected" ? "Rejected" : "Stopped" });
+    } else if (r.status === "running" && state.sessions[post].doing !== stepName(r)) be({ text: stepName(r) });
   }
 
   return {
@@ -108,13 +111,13 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
       ask(r);
       stand(r);
     },
-    // Whether its thread lacks something of a run, as when this machine stopped between the two. One that's over, and whose
-    // thread has gone from here since, has nothing more to say.
+    // Whether its thread can lack something of a run, as when this machine stopped in the middle of `show`: how it stands
+    // comes last there. One that's over, and whose thread has gone from here since, has nothing more to say.
     behind({ id, version, status }: Pick<Run, "id" | "version" | "status">) {
+      if (status === "running" || status === "waiting") return true;
       const s = state.sessions[id];
-      return s ? s.pipeline?.version !== version : status === "running" || status === "waiting";
+      return !!s && (s.pipeline?.version !== version || !stands(id, status));
     },
-    archived: (r: Pick<Run, "thread">) => !!r.thread && !!state.sessions[r.thread]?.archived,
     // The thread a run's step is in now, for what its person writes on the run: none while it starts, or with none at work.
     at(post: string): { step?: string; to?: string } | null {
       const c = state.sessions[post]?.pipeline;

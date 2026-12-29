@@ -23,7 +23,7 @@ export function createPipelineRuntime(runs: Runs): Runtime {
     owns: (id) => ctx?.state.agents[id]?.kind === "pipeline",
     connect: (c) => void (ctx = c),
     health: () => ({ enabled: true }),
-    start: () => Promise.reject(new Error("A run starts from its pipeline.")),
+    start: () => Promise.reject(new Error("Start a run from Pipelines.")),
     // What its person writes goes to the step at work before it gets here (post.deliver).
     send: () => Promise.reject(new Error("No step is at work.")),
     // Every answer is the run's to take: none goes on as words.

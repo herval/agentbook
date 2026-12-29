@@ -84,9 +84,10 @@ function changed(r: Run) {
   r.version++;
 }
 
-export function failed(r: Run, message: string) {
+// `told`: in its agent's own words.
+export function failed(r: Run, message: string, told = false) {
   r.error = message.slice(0, 600);
-  Object.assign(lastVisit(r), { finished: now(), error: message });
+  Object.assign(lastVisit(r), { finished: now(), error: message, ...(told ? { told } : {}) });
   r.status = "failed";
   changed(r);
 }
@@ -127,7 +128,7 @@ export function report(r: Run, b: Step) {
   const result = answer(b.result, 6000);
   const visit = lastVisit(r);
   if (b.files?.length) visit.files = b.files;
-  if (b.status === "failed") return failed(r, result);
+  if (b.status === "failed") return failed(r, result, true);
   if (b.status !== "done") throw Error("Report done or failed.");
   const stage = runStage(r);
   if (stage.gates.length) {

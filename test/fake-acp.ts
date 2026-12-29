@@ -3,6 +3,7 @@
 // session/set_config_option, session/set_mode, session/set_model, session/prompt, session/cancel,
 // session/request_permission, and client fs/* + terminal/* calls.
 
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,7 +13,6 @@ import { STEP_TOOL, callBook, stepIn } from "./fake-step.ts";
 let nextId = 1;
 const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
 const sessions = new Map<string, { cwd: string; mode: string; model: string; effort?: string; servers?: { name: string; url?: string }[] }>();
-let sessionSeq = 0;
 
 function send(msg: Record<string, unknown>) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
@@ -89,7 +89,7 @@ async function handle(msg: any) {
     return;
   }
   if (method === "session/new") {
-    const sid = `sess_${++sessionSeq}`;
+    const sid = `sess_${randomUUID()}`;
     const s = { cwd: params.cwd || process.cwd(), mode: USE_LEGACY_MODES ? "auto" : "code", model: "fake-fast", servers: params.mcpServers };
     sessions.set(sid, s);
     send({ id, result: { sessionId: sid, ...sessionShape(s) } });
@@ -131,6 +131,7 @@ async function handle(msg: any) {
     try {
       const step = stepIn(text);
       if (step) {
+        if (text.includes("WRITE_FILE")) await call("fs/write_text_file", { sessionId: sid, path: "notes.txt", content: "Written\n" });
         const ans = await call("session/request_permission", {
           sessionId: sid,
           toolCall: { toolCallId: "tc-step", name: `mcp_agentbook_${STEP_TOOL}`, title: `Run mcp_agentbook_${STEP_TOOL}`, kind: "other" },

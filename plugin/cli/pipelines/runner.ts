@@ -36,8 +36,8 @@ type Services = {
   stop: (post: string) => Promise<Reply>;
   // Whether the thread has work going between its turns: a subagent, a command.
   going: (post: string) => boolean;
-  // What a pipeline's file calls an agent (harnessOf), and the modes its threads can start in: none for one that has no say
-  // in that.
+  // What a pipeline's file calls an agent (harnessOf), or "" for one this machine no longer has. And the modes its threads
+  // can start in: none for one that has no say in that.
   harness: (agent: string) => string;
   modes: (agent: string) => readonly Mode[];
   // Accept Claude Code's warning about Full access for one of its agents (full-access.ts).
@@ -152,12 +152,15 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   function lost(w: Work, s: State["sessions"][string] | null) {
     const since = Date.parse(w.turnRequested);
     const l = state.launches[w.lid];
-    if (l?.error) return l.error;
+    // A thread can be there though its start failed. What it was asked since is another matter.
+    if (l?.error && l.at >= w.turnRequested) return l.error;
     if (!s && !w.post) return Date.now() - since > STARTS ? `${whose(w)} didn't start within ${STARTS / 60e3} minutes.` : "";
     const gone = away(w, s);
     if (gone) return gone;
     if (s.state === "done" && (!s.ended || Date.parse(s.ended) >= since)) return `${whose(w)}'s thread ended without a result.`;
-    return delivery(w)?.failed ? `${whose(w)} didn't get the message.` : "";
+    if (!delivery(w)?.failed) return "";
+    const why = conversationOf(state, w.post).findLast((m) => m.id === w.message)?.failed?.error;
+    return why ? why[0].toUpperCase() + why.slice(1) : `${whose(w)} didn't get the message.`;
   }
 
   // outbox.ack prunes delivered entries after an hour. At the same
@@ -213,11 +216,9 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     const r = db().get(id);
     if (!r || r.root !== root || r.workspace !== workspace) throw Error("No matching run.");
     const s = assigned(r);
-    // Archived with its thread: what its person put away doesn't go on, nor does that make a step fail.
-    if (["running", "waiting"].includes(r.status) && threads.archived(r)) void halt(r).catch(() => {});
-    if (r.status !== "running") return r;
     // Its step's thread is there since the last look, or this machine stopped before saying so.
-    if (r.thread) threads.show(r);
+    if (r.thread && (r.status === "running" || (r.status !== "waiting" && state.sessions[r.thread]))) threads.show(r);
+    if (r.status !== "running") return r;
     keepReceipt(r);
     const message = delivery(r);
     const why = lost(r, s);
@@ -272,7 +273,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     // One the newest commit hasn't got still shows what's on for it, to turn off.
     if (!repo.has(path) && Object.keys(on).length) return { revision: repo.revision, schedules: on };
     const definition = await repo.definition(path);
-    return { definition, schedules: on, branch, ...(definition.graph ? { ...staff(definition, root), picks: db().picks(root, path) } : {}) };
+    return { definition, schedules: on, branch, ...(definition.graph ? { ...staff(definition, root), picks: picked(definition, root) } : {}) };
   }
 
   // Only a machine that has pipelines loads the YAML and schema libraries.
@@ -280,7 +281,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     return (await import("./discover.ts")).checkout(root, revision);
   }
 
-  const active = (a?: State["agents"][string]) => !!a && !a.gone && !a.hidden && PIPELINE_KINDS.includes(a.kind);
+  const active = (a?: State["agents"][string]) => !!a && !a.gone && !a.hidden && PIPELINE_KINDS.includes(a.kind) && !!harness(a.id);
   // One that has no modes asks where it asks, and nothing keeps it from changing files.
   const offers = (id: string): readonly Mode[] => (modes(id).length ? modes(id) : ["ask"]);
   function agent(r: Run, stage = r.stage) {
@@ -341,7 +342,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       const several = r.thread ? r.definition.stages > 1 : stepWorkers(r.definition).length > 1;
       // A retry after lost delivery still needs the owner's answers.
       const decisions = r.visits.findLast(led)?.decisions || [];
-      // Nor what they wrote since, each time they had the step tried again.
+      // And what they wrote since, each time they had the step tried again.
       const since = r.visits.slice(r.visits.findLastIndex(led) + 1).flatMap((v) => v.said || []);
       const approved = decisions.length && `${decisions.at(-1).to ? "Sent back" : "Approved"} · ${decisions.map((d) => [title(d.gate), d.answer].filter(Boolean).join(" — ")).join("\n")}`;
       // Its input stands bare in the thread, for people. A short one passes for a stray word to the agent.
@@ -358,7 +359,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       if (note.length > NOTE) throw Error(`The instructions of ${stepName(r)} are too long to send.`);
       let outcome: Reply;
       if (fresh) {
-        outcome = await start({ agent: r.agent, root: r.root, lid: r.lid, ...(r.thread ? { started_from: r.thread } : {}), worktree: false, ...(modes(r.agent).length ? { mode } : {}), locked: true, visibility: "private", prompt, note, model: model || undefined, effort });
+        outcome = await start({ agent: r.agent, root: r.root, lid: r.lid, ...(r.thread ? { started_from: r.thread } : {}), worktree: false, mode, locked: true, visibility: "private", prompt, note, model: model || undefined, effort });
       } else {
         sending.add(r.message);
         try {
@@ -390,20 +391,37 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     return r;
   }
 
-  // Who does each step: the agent its person picked for that in the editor, while the file still says one like it, else the
-  // first here that is. `before`: whom a schedule has, by the step (or its worker, on one from before picks were kept), who
-  // goes on with that. One that isn't active any more is said, not passed over: another of its kind can be another account.
+  // What a file calls an agent, also one that was removed after it had a step.
+  const kindOf = (id?: string) => (id && (harness(id) || db().agent(id)?.harness)) || "";
+  function know(id: string) {
+    const kind = harness(id);
+    if (!kind) return;
+    const { name } = state.agents[id];
+    const was = db().agent(id);
+    if (was?.harness !== kind || was.name !== name) db().know(id, kind, name);
+  }
+  // The agents their person picked for a definition's steps, while the file still says one like that.
+  function picked({ path, graph, team }: Pipeline, root: string) {
+    return Object.fromEntries(Object.entries(db().picks(root, path)).filter(([id, a]) => {
+      const { worker } = graph.stages.find((s) => s.id === id) || {};
+      return kindOf(a) === team.find((w) => w.id === worker)?.harness;
+    }));
+  }
+  // Who does each step: the agent its person picked for that in the editor, else the first here that's like it. `before`:
+  // whom a schedule has, by the step (or its worker, on one from before picks were kept), who goes on with that. One that
+  // isn't active any more is said, not passed over: another of its kind can be another account.
   function staff(definition: Pipeline, root: string, before: Record<string, string> = {}) {
     const agents: Record<string, string> = {};
-    const picks = db().picks(root, definition.path);
+    const picks = picked(definition, root);
     let missing = "";
     for (const { id, worker } of definition.graph.stages) {
-      const kind = definition.team.find((w) => w.id === worker)?.harness || "";
-      const like = (x: string) => !!state.agents[x] && harness(x) === kind;
-      const was = [before[id], before[worker], picks[id], ...Object.values(before)].find(like);
-      const a = was ? state.agents[was] : Object.values(state.agents).find((x) => active(x) && like(x.id));
-      if (active(a)) agents[id] = a.id;
-      else missing ||= a ? `${a.name} isn't active on this machine.` : `No active ${harnessName(kind)} agent on this machine.`;
+      const kind = definition.team.find((w) => w.id === worker)?.harness;
+      const was = [before[id], before[worker], picks[id], ...Object.values(before)].find((x) => kindOf(x) === kind);
+      const a = was ? state.agents[was] : Object.values(state.agents).find((x) => active(x) && harness(x.id) === kind);
+      if (active(a)) {
+        agents[id] = a.id;
+        know(a.id);
+      } else missing ||= was ? `${a?.name || db().agent(was).name} isn't active on this machine.` : `No active ${harnessName(kind || "")} agent on this machine.`;
     }
     return { agents, missing };
   }
@@ -418,8 +436,10 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   function pick(root: string, path: string, { steps }: Draft) {
     const had = db().picks(root, path);
     db().pick(root, path, Object.fromEntries(steps.flatMap((s) => {
-      const one = [s.agent, had[s.id]].find((x) => state.agents[x] && harness(x) === s.harness);
-      return one ? [[s.id, one]] : [];
+      const one = [s.agent, had[s.id]].find((x) => kindOf(x) === s.harness);
+      if (!one) return [];
+      know(one);
+      return [[s.id, one]];
     })));
   }
 
@@ -513,12 +533,10 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       if (a.action === "retry") {
         anew = `${r.status === "stopped" ? "Go on with" : "Retry"} ${stepName(r)}`;
         settled(r);
-        if (a.accept) {
-          if (!unaccepted(r.error)) throw Error(`Full access isn't what stopped ${stepName(r)}.`);
-          accept(stepAgent(r));
-        }
       }
+      if (a.accept && !unaccepted(r.error)) throw Error(`Full access isn't what stopped ${stepName(r)}.`);
       action(r, a, by);
+      if (a.accept) accept(stepAgent(r));
     }
     if (r.status !== "running") {
       db().save(r);
@@ -576,7 +594,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     if (r?.status !== "waiting" || key !== runAsks(r)) return;
     const choice = runChoices(r).find((c) => c.label === value);
     if (choice) await command({ ...reference(r), action: choice.action, ...(choice.edge ? { edge: choice.edge } : {}), ...(choice.to ? { to: choice.to } : {}) }, by);
-    // Closed with nothing picked (its thread was archived): it's still to be answered.
+    // Closed with nothing picked: it's still to be answered.
     else threads.show(r);
   }
   // A run as it stands, by its thread: with what its step's agent did since the last look.

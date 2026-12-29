@@ -163,6 +163,8 @@ try {
   // ---------- where ----------
   const start = (root: string, prompt = `hello ${n}`) => send("post.start", { lid: `l${n}x${Math.random().toString(36).slice(2, 6)}`, agent: "claude", prompt, root });
   const pipeline = { id: "first-pipeline-run", workspace: "w1", path: "factory.yaml", root: project, revision: "a".repeat(40), version: 0, agent: "codex", action: "run", input: "Compare the last two changes" };
+  // Accept and retry on a pipeline's step accepts Claude Code's warning about Full access, as claude.full does.
+  const acceptAndRetry = { ...pipeline, action: "retry", version: 3, accept: true };
   check(refused(await send("read.pipelines", { view: "catalog", root: outside, workspace: "w1" }), /outside the folders/), "discovery cannot read an unshared folder");
   check(refused(await send("post.pipeline", { ...pipeline, root: outside }), /outside the folders/), "a pipeline cannot start outside the shared folders");
   check(refused(await send("post.pipeline", pipeline, "mallory"), /isn't this machine's owner/), "a contact cannot run a pipeline");
@@ -278,6 +280,7 @@ try {
   check(refused(await send("wip.clean", { root: project, branch: "main" }), /turned off wip\.clean/), "a kind the machine turned off is refused");
   check(refused(await send("folder.trust", { path: project }), /turned off folder\.trust/), "trusting folders in Claude Code too");
   check(refused(await send("claude.full", { lid: "l-any" }), /turned off claude\.full/), "and accepting Claude Code's warning about Full access");
+  check(refused(await send("post.pipeline", acceptAndRetry), /turned off claude\.full/) && !refused(await send("post.pipeline", { ...acceptAndRetry, accept: false })), "on a pipeline's step too, which can still be tried again");
   check(refused(await send("runtime.install", { kind: "hermes" }), /turned off runtime\.install/), "a machine can turn off runtime installation in its gate");
   check(refused(await send("runtime.configure", { kind: "hermes", provider: "openrouter", model: "vendor/model", key: "fixture-key" }), /turned off runtime\.configure/), "a machine can turn off provider configuration in its gate");
   check(refused(await send("runtime.login", { kind: "antigravity", step: "start" }), /turned off runtime\.login/), "a machine can turn off provider sign-in in its gate");
@@ -337,6 +340,14 @@ try {
   await until(() => cliCmd("approve").stdout.includes(cid2));
   cliCmd("approve", cid2, "--no");
   check(refused(await asking2, /wasn't OK'd/), "agentbook-cli approve <id> --no refuses it");
+  const { commands, ...rest } = JSON.parse(fs.readFileSync(gateFile, "utf8"));
+  writeGate({ ...rest, commands: { ...commands, "claude.full": true }, ask_here: ["claude.full"] });
+  const cid3 = `g${n + 1}`;
+  const asking3 = send("post.pipeline", acceptAndRetry, owner, 20000);
+  await until(() => cliCmd("approve").stdout.includes(cid3));
+  cliCmd("approve", cid3, "--no");
+  check(refused(await asking3, /wasn't OK'd/), "accepting Claude Code's warning on a pipeline's step waits for an OK where claude.full does");
+  writeGate({ ...rest, commands });
 
   // ---------- signed by its owner's passkey ----------
   // Until the machine keeps its owner's keys, nothing needs a signature (everything above ran unsigned). Once it

@@ -37,7 +37,7 @@ export function RunLive({ s, pick }: { s: Run; pick?: (stage: string) => void })
   const now = useNow(1000);
   const step = nowStep(s);
   if (!step || s.pipeline.status !== "running") return null;
-  const doing = live?.step ? (live.step.kind === "say" ? firstLine(live.step.text) : <StepWords thread={v.post || s.id} st={live.step} plain />) : v.post ? "Working" : "Starting";
+  const doing = live?.step ? (live.step.kind === "say" ? firstLine(live.step.text) : <StepWords thread={v.post || s.id} st={live.step} plain />) : v.post || s.mine === false ? "Working" : "Starting";
   const line = (
     <>
       <Avatar agent={v.agent ?? step.agent} size="av--xs" />
@@ -121,7 +121,9 @@ function told(s: Run, messages: Message[], only: (visit: number | undefined, gat
     const p = runPart(m.id);
     if (p?.what === "answer") said.add(`${p.visit}-${p.gate}`);
     if (why(c, m)) return [];
-    return only(p?.visit, p?.gate) ? [{ at: m.at, key: m.id, el: <Bubble m={p?.what === "input" ? typed(s, m) : m} s={s} tab /> }] : [];
+    // Why its machine ended a step is with the run, not in the message.
+    const ended = p?.what === "failed" && !c.visits[p.visit]?.told && c.visits[p.visit]?.error;
+    return only(p?.visit, p?.gate) ? [{ at: m.at, key: m.id, el: <Bubble m={p?.what === "input" ? typed(s, m) : ended ? { ...m, text: ended } : m} s={s} tab /> }] : [];
   });
   c.visits.forEach((v, visit) =>
     v.decisions.forEach((d, n) => {

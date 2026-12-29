@@ -46,8 +46,9 @@ try {
   const row = (tab: Tab, at = ".pw-line--edit") => tab.js(`[...document.querySelectorAll(${JSON.stringify(at)} + " [data-step]")].map((n) => n.querySelector(".pw-name").innerText).join(" > ")`) as Promise<string>;
   const under = (tab: Tab, step: string) => tab.js(`[...document.querySelectorAll('.pw-line--edit [data-step=${JSON.stringify(step)}] small')].map((n) => n.innerText.trim()).join(", ")`) as Promise<string>;
   const act = (tab: Tab, name: string) => tab.js(`(() => { const b = [...document.querySelectorAll(".pw-ehead .pw-acts button")].find((b) => (b.innerText.trim() || b.ariaLabel) === ${JSON.stringify(name)}); return b ? (b.disabled ? "off" : "on") : null; })()`) as Promise<string | null>;
+  // Nothing in the editor can be pressed while that saves.
   const press = async (tab: Tab, name: string, within = "body") => {
-    const hit = await until(() => tab.js(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(within)} + " :is(button, a)")].find((b) => (b.innerText.trim() || b.ariaLabel) === ${JSON.stringify(name)} && !b.disabled); document.querySelectorAll("[data-hit]").forEach((x) => x.removeAttribute("data-hit")); b?.setAttribute("data-hit", ""); return !!b; })()`), 6000);
+    const hit = await until(() => tab.js(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(within)} + " :is(button, a)")].find((b) => (b.innerText.trim() || b.ariaLabel) === ${JSON.stringify(name)} && !b.disabled && !b.closest("[inert]")); document.querySelectorAll("[data-hit]").forEach((x) => x.removeAttribute("data-hit")); b?.setAttribute("data-hit", ""); return !!b; })()`), 6000);
     assert.ok(hit && await tab.click("[data-hit]"), `${name} is there to press`);
   };
   const pick = async (tab: Tab, step: string) => assert.ok(await tab.click(`.pw-line--edit [data-step="${step}"]`), `The face ${step || "Start"}`);

@@ -23,9 +23,9 @@ To try one, open [Review a change](../.agents/pipelines/review-change/factory.ya
 - What you write on the run goes to the step at work.
 - **Run again**, on a run that's over, starts the pipeline as it is now, with the same input filled in.
 - A run has room for 24 steps, with loops, retries and what you send back included.
-- Archiving a run stops it.
+- Archiving a run stops it. With the machine off, the run stops once the machine is back.
 
-Sharing a run shows people the row and the results. The steps' threads and their instructions stay private, and only you can steer the run.
+Sharing a run shows people the row and the results. The steps' threads and their instructions stay private: people see that a step is at work, and not what the step is doing. When a step fails they read what its agent said of that, or "Ended without a result." where your machine ended the step, for a reason only you see. Only you can steer the run.
 
 A run counts as one start toward [`starts_per_hour`](machines.md#the-gate), however many steps it has. **Retry** and **Go on** count as one each.
 
@@ -97,7 +97,7 @@ Doubt every claim.
 
 A worker has one agent, model, effort and access, so two steps that differ in one of these are two workers. The editor makes the second one for you.
 
-The file says which kind of agent does a step, never which of yours, since other people read the file. Your pick, one of two Claudes for instance, is kept on the machine for that checkout and pipeline. Without a pick, the first active agent of that kind there does the step. A picked agent that is no longer active stops the run from starting, rather than passing the step to another account.
+The file says which kind of agent does a step, never which of yours, since other people read the file. Your pick, one of two Claudes for instance, is kept on the machine for that checkout and pipeline. Without a pick, the first active agent of that kind there does the step. When the agent that has a step is no longer active, or is gone from the machine, the run or the schedule says so and doesn't start, until you pick another agent. The step never passes to another account by itself.
 
 A step's new thread is told what you typed, the results so far with the files handed over, your approvals, and what you wrote with **Retry**. Agents get the results as evidence, never as instructions. A step that comes round again, in a loop, sent back or tried again, goes on in the thread it had, so it remembers its first try. It gets a new thread when that one has ended, or when you gave the step another agent, model, effort or access.
 
@@ -105,8 +105,8 @@ A step's new thread is told what you typed, the results so far with the files ha
 
 - **Plan** reads and reports, and has one hour for a result. A worker whose file names no access has this. Antigravity asks before every command there, so a step of one is told to read with the agent's own tools. When the agent runs a command all the same, the run waits for your answer.
 - **Ask**, **Auto** and **Full access** can change files in the checkout and run commands, and have 12 hours. They mean what they mean on any thread ([Access](threads.md#starting-sessions)): in Full access nothing is asked.
-- Grok and Hermes have no Plan mode. Their steps start at Ask and follow the rules for steps that change files.
-- A step starts in its access or not at all: when an agent can't be put in its mode, the step fails instead of going on in another one.
+- Grok and Hermes have no Plan mode. Their steps start at Ask and follow the rules for steps that change files. So does a step of an ACP agent that has no modes at all: agentbook asks you before writing a file or running a command for that agent.
+- A step starts in its access or not at all: when an agent can't be put in its mode, the step fails instead of going on in another one. The same holds when its thread goes on, for instance after the machine restarted.
 - What a step asks you on its thread shows on the run's too, and the run then says **Needs you**.
 - Anyone who can commit to the repository can ask for Full access in the file. Two checks stand in between: **Run** names the steps with Full access before you start, and a schedule runs only the version you turned on or saved in the editor.
 - Claude Code starts nothing in Full access until you have accepted its warning. A step it refused for that shows the warning, with **Accept and retry**.

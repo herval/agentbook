@@ -243,6 +243,9 @@ try {
   assert.ok(await tap("Accept and retry"), String(await at(".pw-bad")));
   check(await until(async () => (await other()).status === "running" && starts().length > had, 8000), "Accept and retry accepts that, and starts the step", JSON.stringify((await other()).visits.at(-1)));
 
+  const earlier = (page: typeof tab) => page.js(`[...document.querySelectorAll(".pw-said")].map((n) => n.innerText.replace(/\\s+/g, " ")).filter((x) => /2nd time · failed/.test(x)).join() || null`);
+  check(await until(async () => /requires accepting the disclaimer first/.test(String(await earlier(phone))), 8000), "and says why the try before didn't start", String(await earlier(phone)));
+
   // Someone who sees the run steers nothing on it.
   const guest = (await req("POST", "/api/auth/test-person", { body: { username: "alice", display_name: "Alice" } })).cookie as string;
   await req("POST", "/api/people/oscar/contact", { cookie: guest, body: { act: "ask" } });
@@ -252,7 +255,14 @@ try {
   await theirs.go(`#/threads/${encodeURIComponent(thread)}?page=1`);
   assert.ok(await until(() => theirs.js(`!!document.querySelector(".pw-band .pw-node")`)), "The run, for someone else");
   check(await theirs.js(`!document.querySelector(".pw-band button:is(.btn, .pw-stop), .pw-ways, .pw-how, .pw-chip")`), "someone else's view of a run has no controls and no instructions");
+  const atWork = String(await theirs.js(`document.querySelector(".pw-live")?.innerText.replace(/\\s+/g, " ").trim() ?? null`));
+  check(/^Inspect the diff Working \d/.test(atWork), "nor what its step at work is doing, only that it's at work", atWork);
+  const sent = JSON.stringify(await req("GET", `/api/sessions/${encodeURIComponent(thread)}`, { cookie: guest }));
+  check(/Ended without a result\./.test(String(await earlier(theirs))) && sent.includes("No access to the network.") && !/disclaimer|claude --/.test(sent), "nor why its machine ended one, only what the step's agent said", String(await earlier(theirs)));
   await theirs.shot("run-theirs");
+  const [ours, seen] = await Promise.all([cookie, guest].map(async (who) => JSON.stringify((await req("GET", `/api/sessions/${encodeURIComponent(thread)}`, { cookie: who })).pipeline)));
+  const kept = ["run", "workspace", "path", "revision", "when", "post", "mode"].map((k) => `"${k}":`);
+  check(kept.every((k) => ours.includes(k) && !seen.includes(k)) && seen.includes('"name":"Inspect the diff"'), "nor the pipeline's file, its steps' threads and what sends a step on to another", seen);
   for (const [method, body] of [["GET", undefined], ["POST", { action: "retry", version: 1 }]] as const)
     check((await req(method, `/api/sessions/${encodeURIComponent(thread)}/pipeline`, { cookie: guest, body })).status === 403, `and ${method} on the run's route is refused`);
   check(!errors.length, "no errors on the page", errors.join("\n"));

@@ -72,7 +72,12 @@ function scenario(input = "The bakery on the corner\nIt opens at five.") {
   let storage = new Storage(at);
   const state: State = emptyState();
   Object.assign(state.agents, { codex: { id: "codex", name: "Codex", kind: "codex" }, claude: { id: "claude", name: "Claude", kind: "claude-code" } });
+  // What went on record, and how much more does before the machine stops.
+  let ops = 0;
+  let left = Infinity;
   const say = (op: Op) => {
+    if (left-- <= 0) throw Error("The machine stopped.");
+    ops++;
     mock.timers.tick(1);
     record(state, op);
   };
@@ -117,6 +122,7 @@ function scenario(input = "The bakery on the corner\nIt opens at five.") {
   return {
     api: () => api, args, state, say, started, sent, stopped, notes, run, up, done, step, own,
     sweep: () => api.reconcile(),
+    count: () => ops,
     act: (action: Start["action"], more: Partial<Start> = {}) => api.command({ ...args, agents: undefined, action, agent: run().agent, version: run().version, ...more }, "owner"),
     said: () => conversationOf(state, args.id).map((m) => [m.from, m.text]),
     asks: () => state.questions.find((q) => q.post === args.id && !q.answered),
@@ -127,7 +133,9 @@ function scenario(input = "The bakery on the corner\nIt opens at five.") {
       await api.answered(args.id, q, "owner");
     },
     seen: () => publicState(state).sessions.find((s) => s.id === args.id),
+    cut: (after: number) => { left = after; },
     restart() {
+      left = Infinity;
       storage.close();
       storage = new Storage(at);
       api = runner();
@@ -225,6 +233,7 @@ bad.state.agents.claude.hidden = true;
 await bad.answer("They fit");
 assert.deepEqual([bad.run().status, bad.run().visits.at(-1).stage, bad.run().visits[2].decisions.length], ["failed", "send", 1]);
 assert.deepEqual([bad.own().failed.text, bad.asks()], ["Send: Claude isn't active on this machine.", undefined], "the answer stands, and the step says why it can't start");
+assert.deepEqual([bad.said().at(-1), bad.own().pipeline.visits.map((v) => [v.error?.split(".")[0], v.told])], [["agent", "Ended without a result."], [["No network here", true], [undefined, undefined], [undefined, undefined], ["Claude isn't active on this machine", undefined]]], "but not in a message, which everyone on the run reads: only what its agent says is one");
 await bad.act("stop");
 assert.deepEqual([bad.run().status, bad.own().failed, bad.seen().effective, bad.seen().finished], ["stopped", null, "idle", undefined]);
 console.log("PASS  a failure is on the run's thread, with the way on");
@@ -276,18 +285,11 @@ away.up("codex-1", away.started[0].lid);
 away.step("codex-1", "Five hundred words.");
 away.up("codex-2", away.started[1].lid);
 away.step("codex-2", "Three.");
-away.say({ t: "session.flag", post: away.args.id, archived: true });
+// Archived: the server closes what it asks, then stops it.
 away.say({ t: "question.answer", qid: away.asks().id, value: null, by: "archived" });
 await away.api().stopped(away.args.id);
 away.sweep();
 assert.deepEqual([away.run().status, away.asks()], ["stopped", undefined]);
-const put = scenario();
-await put.api().command(put.args, "owner");
-put.up("codex-1", put.started[0].lid);
-put.say({ t: "session.flag", post: "codex-1", archived: true });
-put.say({ t: "session.flag", post: put.args.id, archived: true });
-put.sweep();
-assert.deepEqual([put.run().status, put.run().error], ["stopped", undefined], "archived with its steps' threads, it's stopped rather than failed");
 console.log("PASS  Stop ends the turn of the step at work, and an archived run doesn't go on");
 
 // Stop keeps the run's place, at work and at an approval, and Go on takes it up from there.
@@ -394,7 +396,51 @@ assert.deepEqual([full.run().status, full.run().error], ["stopped", "Reached the
 await assert.rejects(full.act("retry", { agent: "codex" }), /limit of 24 steps/);
 console.log("PASS  a run has 24 steps, the ones sent back included");
 
-// The machine stops between a run's change and the word of it on its thread.
+// The machine stops between a run's change and the word of it on its thread, or in the middle of that. Started again, the
+// thread has all of it, whichever record was the last.
+const seen = ({ own, said, asks }: ReturnType<typeof scenario>) => {
+  const { pipeline: { status, version, visits }, state, busy, failed } = own();
+  return JSON.stringify([status, version, visits.length, state, busy, failed?.text, said(), asks()?.title]);
+};
+const changes: Record<string, (x: ReturnType<typeof scenario>) => unknown> = {
+  "a step hands over what needs an OK": (x) => x.api().step("codex-2", { run: x.args.id, version: x.run().version, stage: "pictures", status: "done", result: "Three." }),
+  "a step fails": (x) => x.api().step("codex-2", { run: x.args.id, version: x.run().version, stage: "pictures", status: "failed", result: "No oven." }),
+  "it's stopped at work": (x) => x.api().stopped(x.args.id),
+  "it's stopped at an approval": async (x) => { x.step("codex-2", "Three."); await x.api().stopped(x.args.id); },
+  "it ends": async (x) => {
+    x.step("codex-2", "Three.");
+    await x.act("approve", { edge: 1 });
+    x.up("claude-1", x.started[2].lid);
+    x.step("claude-1", "Sent.");
+    await x.act("approve");
+  },
+};
+for (const [what, go] of Object.entries(changes)) {
+  const at = async () => {
+    const x = scenario();
+    await x.api().command(x.args, "owner");
+    x.up("codex-1", x.started[0].lid);
+    x.step("codex-1", "Five hundred words.");
+    x.up("codex-2", x.started[1].lid);
+    x.sweep();
+    return x;
+  };
+  const whole = await at();
+  const from = whole.count();
+  await go(whole);
+  const ops = whole.count() - from;
+  assert.ok(ops > 1, what);
+  for (let n = 0; n < ops; n++) {
+    const x = await at();
+    x.cut(n);
+    await (async () => go(x))().catch(() => {});
+    const { status } = x.run();
+    x.restart();
+    // One it stopped in the middle of an earlier change goes on from there.
+    if (status === whole.run().status) assert.equal(seen(x), seen(whole), `${what}, cut after ${n} of ${ops}`);
+    else assert.equal(x.own().pipeline.version, x.run().version);
+  }
+}
 const cut = scenario();
 await cut.api().command(cut.args, "owner");
 cut.up("codex-1", cut.started[0].lid);

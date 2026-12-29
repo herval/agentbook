@@ -134,7 +134,9 @@ export type PipelineVisit = {
   finished?: string;
   result?: string;
   files?: PipelineFile[];
+  // Why it failed, and whether its agent said so itself, rather than this machine.
   error?: string;
+  told?: boolean;
   decisions: PipelineDecision[];
   edge?: number;
   reason?: string;
@@ -211,6 +213,7 @@ export type CourseVisit = {
   finished?: string;
   edge?: number;
   error?: string;
+  told?: boolean;
   // Its approvals' answers. What a person wrote with one is a message of the thread's (runMessage).
   decisions: { gate: string; by: string; at: string; to?: string; rejected?: true }[];
 };
@@ -263,9 +266,9 @@ export function courseOf(r: PipelineRun & { workspace: string }, folder?: string
     name: r.name, ...(r.automation ? { automation: r.automation } : {}), status: r.status, version: r.version,
     stage: r.stage, start: firstStage(r.definition)!.id, ...(r.error ? { error: cut(r.error, 400) } : {}),
     stages: r.definition.graph!.stages.map((s) => courseStep(r.definition.graph!, s, stepAgent(r, s.id), workerOf(r, s.id))),
-    visits: r.visits.map(({ stage, agent, post, started, reported, finished, edge, error, decisions }) => ({
+    visits: r.visits.map(({ stage, agent, post, started, reported, finished, edge, error, told, decisions }) => ({
       stage, ...(agent ? { agent } : {}), ...(post ? { post } : {}), started, ...(reported ? { reported } : {}), ...(finished ? { finished } : {}),
-      ...(edge != null ? { edge } : {}), ...(error ? { error: cut(error, 200) } : {}),
+      ...(edge != null ? { edge } : {}), ...(error ? { error: cut(error, 400) } : {}), ...(told ? { told } : {}),
       decisions: decisions.map(({ gate, by, at, to, rejected }) => ({ gate: title(gate).slice(0, 80), by, at, ...(to ? { to } : {}), ...(rejected ? { rejected } : {}) })),
     })),
   };
@@ -273,6 +276,8 @@ export function courseOf(r: PipelineRun & { workspace: string }, folder?: string
   if (JSON.stringify(c).length > COURSE_BYTES - 4096) for (const s of c.stages) s.to = s.to.map(({ stage }) => ({ stage }));
   return c;
 }
+// What anyone but its owner reads of a step this machine ended: why can name a folder, an agent or an address of theirs.
+export const NO_RESULT = "Ended without a result.";
 // What of a run a message on its thread is, by the message's id: what it started with, what a step handed over or failed
 // on (`visit`: which of the run's), what a person wrote as they had that one tried again, or with an approval (`gate`:
 // which of the step's).
@@ -386,6 +391,8 @@ export function nextStart(crons: string[], from = Date.now()): string | null {
   return times.filter(Boolean).sort()[0] || null;
 }
 
+// Whether a thread has a step of a run, which has a thread of its own. `sessions`: its machine's threads.
+export const inRun = ({ sessions }: { sessions: Record<string, { pipeline?: PipelineCourse | null }> }, s?: { started_from?: string | null }): boolean => !!sessions[s?.started_from || ""]?.pipeline;
 // Whether a thread's latest turn was a step of a run, whose own thread says what came of that. What you ask the step's
 // agent once the step is over is a turn like any other. `sessions`: its machine's threads.
 export function stepTurn({ sessions }: { sessions: Record<string, { pipeline?: PipelineCourse | null }> }, s: { id: string; started_from?: string | null; turn_started?: string | null }): boolean {

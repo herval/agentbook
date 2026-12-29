@@ -249,10 +249,13 @@ m.state.agents.claude.gone = true;
 at("2027-01-07T09:00:00.000Z");
 await m.tick();
 assert.deepEqual([ran(), stuck()], [7, [{ name: "Daily digest", agent: "codex", at: "2027-01-07T09:00:00.000Z", error: "Claude isn't active on this machine." }]]);
+// Nor does another Claude take that one's step, once the machine has forgotten the one that had it.
 delete m.state.agents.claude;
+Object.assign(m.state.agents, { work: { id: "work", name: "Claude Work", kind: "claude-code" } });
 at("2027-01-08T09:00:00.000Z");
 await m.tick();
-assert.equal(stuck()[0].error, "No active Claude Code agent on this machine.");
+assert.deepEqual([ran(), stuck()[0].error], [7, "Claude isn't active on this machine."]);
+delete m.state.agents.work;
 m.git("rm", "-rq", ".agents/pipelines/digest/workers/checker");
 m.commit();
 m.commit(digest("0 9 * * *", "example", "sample", { "factory.yaml": digest()["factory.yaml"].replace("to: gather", "to: gone") }));

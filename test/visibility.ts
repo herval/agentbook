@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
-import { groupFor, type MachineView, pageFor, viewFor } from "../server/policy.ts";
+import { detailFor, groupFor, type MachineView, pageFor, viewFor } from "../server/policy.ts";
 import { isLevel, levelOf, storedLevel } from "../plugin/shared/visibility.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -73,6 +73,15 @@ const shows = async (who: Person, p: string) => (await who.get(p)).status === 20
   check(on.sessions.map((x) => x.id).join() === "p1" && on.sessions[0].agent === null && !on.agents.length, "someone on one thread sees that one, and not which agent writes it");
   const named = viewFor(view, false, "oscar", "alice", (id) => (id === "p1" ? true : undefined), (id) => id === "claude");
   check(named.sessions[0].agent === "claude" && named.agents.map((a) => a.id).join() === "claude", "on the agent too, they see which: it, and no other of his");
+  // A pipeline's run says what the step at work does, which has a thread of its own that isn't theirs.
+  const doing = { steps: 2, step: { id: "s1", title: "Read notes/salaries.md", path: "/home/oscar/notes/salaries.md" } };
+  const visit = { stage: "pay", started: at, decisions: [] }, error = "Claude Payroll isn't active on this machine.";
+  const pipeline = { name: "Payday", status: "failed", stages: [], visits: [{ ...visit, error: "The bank is closed.", told: true }, { ...visit, error }], error };
+  const sessions = view.sessions.map((x) => (x.id === "p1" ? { ...x, pipeline } : x));
+  const { live } = viewFor({ ...view, sessions, live: { p1: doing, p2: doing } } as unknown as MachineView, false, "oscar", "alice", () => true);
+  const [ofRun, ofThread] = sessions.map((x) => detailFor({ ...x, live: doing } as never, false, "oscar"));
+  check(JSON.stringify([ofRun.pipeline.visits.map((v) => v.error), ofRun.pipeline.error]) === '[["The bank is closed.","Ended without a result."],"Ended without a result."]', "nor why its machine ended a step, only what the step's agent said of that");
+  check(!live.p1 && !ofRun.live && !!live.p2 && !!ofThread.live, "someone on a pipeline's run isn't told what the step at work is doing, as they are on another thread");
   const g = { id: "g1", name: "Platform", owner: "u1", visibility: "public" as const, emoji: "", brief: "", brief_by: null, brief_at: null, by: null, members: [], created: at, updated: at, archived: null, agents: [], posts: 0 };
   const someone = { owner: false, ownerName: "oscar" };
   check(!groupFor(g, someone) && groupFor(g, { ...someone, person: true, role: "view" })?.name === "Platform", "a group shows to the people in it alone, whatever its level was");

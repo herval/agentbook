@@ -17,10 +17,12 @@ export class PipelineHistory {
       primary key (root, path, automation)
     );`,
     // Which agent does a step, where its person picked one of several of its kind. The files don't say: others read those.
+    // And what a file calls each agent that ever had a step: a machine forgets one that's removed.
     `create table pipeline_picks (
       root text not null, path text not null, stage text not null, agent text not null,
       primary key (root, path, stage)
-    );`,
+    );
+    create table pipeline_agents (id text primary key, harness text not null, name text not null);`,
   ];
   #db: DatabaseSync;
   constructor(db: DatabaseSync) {
@@ -97,6 +99,14 @@ export class PipelineHistory {
     this.#db.prepare("delete from pipeline_picks where root = ? and path = ?").run(root, path);
     const add = this.#db.prepare("insert into pipeline_picks(root,path,stage,agent) values(?,?,?,?)");
     for (const [stage, agent] of Object.entries(picks)) add.run(root, path, stage, agent);
+  }
+
+  agent(id: string) {
+    return this.#db.prepare("select harness, name from pipeline_agents where id = ?").get(id) as { harness: string; name: string } | undefined;
+  }
+
+  know(id: string, harness: string, name: string) {
+    this.#db.prepare("insert into pipeline_agents(id,harness,name) values(?,?,?) on conflict(id) do update set harness=excluded.harness, name=excluded.name").run(id, harness, name);
   }
 
   schedules(): Schedule[] {

@@ -9,6 +9,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { inRun } from "../../../shared/pipelines.ts";
 import { MODE_NAMES, RUNTIMES } from "../../../shared/runtimes.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
@@ -733,9 +734,12 @@ export function createAcpRuntime(
     c.segment = null;
     try {
       const r = await a.rpc.call<AcpSessionResult>(method, { sessionId: c.acpId, cwd, mcpServers: acp.equip(ctx!, a, `acp:${id}`, cwd) });
+      // The mode it's in now is only known where the agent says.
+      if (c.modeMap) c.modeMap = { ...c.modeMap, current: null };
       noteSessionMeta(id, r);
+      // A pipeline's step goes on in its own mode or not at all.
+      await applyMode(a, id, post(id)?.mode, inRun(ctx!.state, post(id)));
       a.open.add(c.acpId);
-      await applyMode(a, id, post(id)?.mode);
       const wanted = post(id)?.model_pick || beforeModel || post(id)?.model;
       if (wanted && wanted !== c.digest.model) await applyModel(a, id, wanted);
     } finally {

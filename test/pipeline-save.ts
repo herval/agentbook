@@ -215,7 +215,7 @@ blueprint:
 
 {
   // Which of two Claudes has a step: this machine knows, and the repository doesn't.
-  const { edit, said, open, state, root } = machine(reviewCheckout);
+  const { edit, git, said, open, file, write, state } = machine(reviewCheckout);
   Object.assign(state.agents, { work: { id: "work", name: "Claude Work", kind: "claude-code" } });
   const agents = async () => {
     const { agents, missing } = await open(REVIEW);
@@ -235,14 +235,29 @@ blueprint:
   // One that's put away is said, not passed over: another Claude can be another account.
   state.agents.work.hidden = true;
   assert.equal(await agents(), "codex,claude · Claude Work isn't active on this machine.");
-  state.agents.work.hidden = false;
+  // Nor one the machine has forgotten since, whoever saves next, until its person picks another.
+  const { work } = state.agents;
+  delete state.agents.work;
+  assert.equal(await agents(), "codex,claude · Claude Work isn't active on this machine.");
+  await edit(REVIEW, (d) => { d.steps[1].name = "Doubt again"; delete d.steps[1].agent; });
+  assert.deepEqual([await agents(), (await open(REVIEW)).picks], ["codex,claude · Claude Work isn't active on this machine.", { verify: "work" }]);
+  await edit(REVIEW, (d) => { d.steps[1].agent = "claude"; });
+  assert.equal(await agents(), "codex,claude,claude");
+  Object.assign(state.agents, { work: { ...work, hidden: false } });
+  await edit(REVIEW, (d) => { d.steps[1].agent = "work"; });
+  assert.equal(await agents(), "codex,work,claude");
   // The step goes to another kind of agent, and back: whoever is first.
   await edit(REVIEW, (d) => { d.steps[1].harness = "codex"; });
   await edit(REVIEW, (d) => { d.steps[1].harness = "claude-code"; });
   assert.equal(await agents(), "codex,claude,claude");
   await edit(REVIEW, (d) => { d.steps[1].agent = "codex"; });
   assert.deepEqual((await open(REVIEW)).picks, {}, "not one of another kind");
-  assert.ok(root);
+  // Someone else's commit gives the step to another kind: the pick has nothing to say of that one.
+  await edit(REVIEW, (d) => { d.steps[1].agent = "work"; });
+  const inFile = said("grep", "-l", "claude-code", "--", ".agents").split("\n").filter((f) => f.endsWith("worker.md") || f.endsWith("factory.yaml"));
+  for (const f of inFile) write(f, fs.readFileSync(file(f), "utf8").replaceAll("claude-code", "codex"));
+  git("commit", "-qam", "All Codex");
+  assert.deepEqual([await agents(), (await open(REVIEW)).picks], ["codex,codex,codex", {}]);
   console.log("PASS  which of your agents has a step stays on the machine");
 }
 

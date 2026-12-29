@@ -42,16 +42,23 @@ function scenario(sample: { root: string; revision: string; file: string } = { r
   const sent: Record<string, any>[] = [];
   const stopped: string[] = [];
   const notes: string[] = [];
-  const wrong = { start: "" };
+  // Why a start fails, and the thread that's there all the same.
+  const wrong = { start: "", there: "" };
   const working = new Set<string>();
+  const accepted: string[] = [];
   // The agents that have no say in how much their threads may do.
   const bare = new Set<string>();
   const runner = () => createPipelines({
     state, storage, ...runsOn(state, say),
     modes: (id) => (bare.has(id) ? [] : capsOf(state.agents[id].kind).modes),
+    accept: (id) => { accepted.push(id); },
     start: async (args) => {
       started.push(args);
       say({ t: "launch.add", lid: String(args.lid), agent: String(args.agent), root, prompt: String(args.prompt), noted: true, mode: String(args.mode) } as LaunchOp);
+      if (wrong.there) {
+        hello(wrong.there, String(args.lid));
+        say({ t: "launch.fail", lid: String(args.lid), error: wrong.start } as LaunchOp);
+      }
       return wrong.start ? { error: wrong.start } : {};
     },
     deliver: async (args, ticket) => {
@@ -111,7 +118,7 @@ function scenario(sample: { root: string; revision: string; file: string } = { r
     return api.step(post, { run: id, version, stage, status, result, edge, reason: edge && `Because ${result}`, files }).instruction;
   };
   return {
-    api: () => api, state, say, started, sent, stopped, notes, wrong, working, bare, args, read, now, sweep, turn, hello, up, step,
+    api: () => api, state, say, started, sent, stopped, notes, wrong, working, accepted, bare, args, read, now, sweep, turn, hello, up, step,
     run: () => state.sessions[args.id],
     ack: () => say({ t: "outbox.ack", oids: state.outbox.map((o) => o.oid) } as MessageOp),
     act: (action: Start["action"], more: Partial<Start> = {}) => api.command({ ...args, action, agent: read().agent, version: read().version, ...more }, "owner"),
@@ -250,6 +257,26 @@ assert.notEqual(gone.started[1].lid, gone.started[2].lid);
 assert.ok(gone.started[2].note.includes("Rayleigh"));
 gone.step("claude-1", "Nothing", 2);
 assert.match(gone.now(), /succeeded/);
+// Claude Code's warning about Full access is accepted for the try on the page, not for one that's over.
+const warned = scenario();
+warned.wrong.start = "Claude Code: --bg with bypassPermissions requires accepting the disclaimer first. Run `claude` once.";
+await warned.api().command(warned.args, "owner");
+await assert.rejects(warned.act("retry", { accept: true, version: warned.read().version - 1 }), /The run is at Write now\./);
+assert.deepEqual(warned.accepted, []);
+warned.wrong.start = "";
+await warned.act("retry", { accept: true });
+assert.deepEqual([warned.accepted, warned.read().status], [["codex"], "running"]);
+// Its thread was there before the start failed, so that's where Retry goes.
+const halfway = scenario();
+Object.assign(halfway.wrong, { start: "turn/start: connection lost", there: "codex-1" });
+await halfway.api().command(halfway.args, "owner");
+assert.match(halfway.now(), /failed · turn\/start: connection lost/);
+await halfway.act("retry");
+assert.deepEqual([halfway.sent[0].post, halfway.started.length], ["codex-1", 1]);
+assert.match(halfway.sweep(), /running/, "that start's error isn't this try's");
+halfway.ack();
+halfway.turn("codex-1");
+assert.match(halfway.step("codex-1", "Rayleigh"), /The next step, Doubt/);
 console.log("PASS  an agent that can't start fails its own step, and Retry starts it with the earlier results");
 
 // What Claude Code lists as ended takes a message only as a launch of its own.
@@ -484,7 +511,7 @@ assert.deepEqual(mixed.started.map((s) => [s.agent, s.mode, s.effort, s.model, s
   ["codex", "full", "high", undefined, true], ["spare", "full", "high", undefined, true], ["open", "ask", undefined, "anthropic/claude-sonnet-5-6", true],
 ]);
 assert.match(mixed.now(), /succeeded/);
-// One that can't be told how much it may do asks where it asks. In any other mode its step can't start.
+// One that can't be told how much it may do has its step in Ask, or none.
 const unsaid = await several("unsaid");
 unsaid.bare.add("open");
 await assert.rejects(unsaid.go(), /OpenCode has no Plan mode for Three\./);
@@ -495,6 +522,6 @@ for (const [i, post] of ["codex-1", "codex-2"].entries()) {
   plain.up(post, String(plain.started[i].lid));
   plain.step(post, "Done");
 }
-assert.deepEqual([plain.started[2].agent, "mode" in plain.started[2]], ["open", false]);
+assert.deepEqual([plain.started[2].agent, plain.started[2].mode], ["open", "ask"]);
 console.log("PASS  each step runs on an agent, a model, an effort and a mode of its own");
 mock.timers.reset();

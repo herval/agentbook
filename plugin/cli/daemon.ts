@@ -3507,7 +3507,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     },
     stop: (post) => commands["post.stop"]({ post }),
     going: (post) => goingNow(state.sessions[post]),
-    harness: (id) => harnessOf({ ...state.agents[id], acp: rtOfAgent(id)?.acpInfo?.() }),
+    // One over ACP goes by the registry's id for it, which is gone from here once that's removed.
+    harness: (id) => (!state.agents[id] || (state.agents[id].kind === "acp" && !rtOfAgent(id)) ? "" : harnessOf({ ...state.agents[id], acp: rtOfAgent(id)?.acpInfo?.() })),
     modes: startModesOf,
     accept: (id) => acceptFull(id),
     notice: (r, text) => {
@@ -4756,8 +4757,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (!s) return no(404, "No such thread");
     const rt = s.cloud ? null : rtOf(s);
     const slept = rt?.sleep ? await rt.sleep(s, reason || "Archived") : false;
-    // Nor does agentbook pick it up after an API error, though it was asleep already.
-    if (s.failed) commit({ t: "session.status", post, failed: null });
+    // Nor does agentbook pick it up after an API error, though it was asleep already. A pipeline's run that failed stays
+    // that: only its person has it go on.
+    if (s.failed && !s.pipeline) commit({ t: "session.status", post, failed: null });
     return { slept };
   };
   // Apply a Codex Cloud task's change in a local checkout of its repository.
@@ -5813,7 +5815,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (effort && !/^[a-z]+$/.test(effort)) return no(400, "That isn't an effort level.");
     // How much it may do without asking: one of the modes its runtime offers, or none for its agent's own default.
     // On Admin (shared/admin.ts), Full access, where agentbook starts it in a mode at all; `where`, as post.mode's.
-    const startModes = startModesOf(agent);
+    const has = startModesOf(agent);
+    // A step of a pipeline (`locked`) on an agent with no modes is in Ask: agentbook asks before what it does for one.
+    const startModes: readonly Mode[] = has.length || !b.locked ? has : ["ask"];
     const admin = b.admin === true;
     if (admin && !(runtime && takesAdmin(runtime.id))) return no(409, `${runtime?.info.name || "This agent"} has none of agentbook's tools, so none of those threads can be on Admin.`);
     const where = admin ? str(b.where, 1000).trim() || null : null;

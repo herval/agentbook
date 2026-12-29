@@ -2,7 +2,8 @@
 // A pipeline with a step for every type of agent, each played by its stand-in (fake-*.ts): the thread a step gets has
 // the agent, model, effort and access the pipeline's file gives the step, the agent reports with the tool agentbook
 // gave its session, and the run goes on to the next. Once in the least access each has, and once in Full. A step whose
-// agent can't be put in its mode fails, and the agent isn't told a thing.
+// agent can't be put in its mode fails, and the agent isn't told a thing, in a new thread or one that goes on. In Ask,
+// agentbook asks for an agent that has no modes.
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -65,7 +66,7 @@ const STEPS = [
   { id: "hermes", harness: "hermes", model: "gpt-6.3-astra", effort: "", least: "ask" },
   { id: "other", harness: "fake-acp", model: "fake-pro", effort: "high", least: "plan" },
 ];
-const factory = (name: string, mode?: string, steps = STEPS) => ({
+const factory = (name: string, mode?: string, steps = STEPS, told = "prompt: Do your part.") => ({
   "factory.yaml": `schemaVersion: "0.2.0"
 name: ${name}
 repositories: [{ owner: example, name: sample }]
@@ -77,7 +78,7 @@ blueprint:
 ${steps.map((s, i) => `    ${s.id}:
       displayName: ${s.id}
       worker: ${s.id}
-      prompt: Do your part.
+      ${told}
       to: ${steps[i + 1]?.id || "end"}
 `).join("")}`,
   ...Object.fromEntries(steps.map((s, i) => [`workers/${s.id}/worker.md`, `---
@@ -115,6 +116,11 @@ const LOST: Record<string, RegExp> = {
   other: /^Fake ACP has no Plan mode\.$/,
 };
 for (const id of Object.keys(LOST)) commitFactory(project, `only-${id}`, factory(`Only ${id}`, id === "hermes" ? "full" : undefined, STEPS.filter((s) => s.id === id)));
+// One step, and its person's OK of what came of it.
+const other = STEPS.filter((s) => s.id === "other");
+const gate = "\n      gates: { fine: { prompt: Is this fine?, outputs: Your OK } }";
+commitFactory(project, "planned", factory("Planned", undefined, other, "prompt: Do your part." + gate));
+commitFactory(project, "asking", factory("Asking", "ask", other, "prompt: WRITE_FILE Do your part." + gate));
 const begin = async (more: object = {}) => {
   const child = spawnAgentbook({ env: { ...env, ...more }, stdio: process.env.DEBUG ? "inherit" : "ignore" });
   await until(async () => (await fetch(url + "/api/health").catch(() => null))?.ok, "Server unavailable");
@@ -135,7 +141,8 @@ try {
   const { machine, folder } = checkout;
   const query = `${endpoint}?machine=${machine}&folder=${folder}&view=`;
   const catalog = await request(query + "catalog");
-  assert.deepEqual(catalog.pipelines.map((p) => [p.name, p.problems, p.needs]), ["Careful", "Free", ...Object.keys(LOST).map((id) => `Only ${id}`)].map((name) => [name, [], []]));
+  assert.deepEqual(catalog.pipelines.map((p) => [p.name, p.problems, p.needs]), ["Asking", "Careful", "Free", ...Object.keys(LOST).map((id) => `Only ${id}`), "Planned"].map((name) => [name, [], []]));
+  const called = (name: string) => catalog.pipelines.find((p) => p.name === name);
 
   // Claude Code's session does as its hooks say, which the test runs in its place.
   const claudeCalls = path.join(fakes.claude, "calls.jsonl");
@@ -169,7 +176,7 @@ try {
     return r.status !== "running" && r;
   }, async () => `Still going: ${JSON.stringify(await run(id)).slice(-1500)}`);
 
-  for (const [nth, p] of catalog.pipelines.slice(0, 2).entries()) {
+  for (const [nth, p] of ["Careful", "Free"].map(called).entries()) {
     const id = await start(p);
     const claude = await claudeStep(nth);
     const r = await ended(id);
@@ -186,6 +193,10 @@ try {
     console.log(`PASS  ${STEPS.length} types of agent each do a step ${nth ? "in Full access" : "in the least access they have"}, on the model and effort in the file`);
   }
 
+  // This one's in Plan, and has an agent that still knows how.
+  const planned = await ended(await start(called("Planned")));
+  assert.deepEqual([planned.status, planned.visits[0].result], ["waiting", "Did other"], planned.error);
+
   // The same agents, once none can be put in a mode.
   server.kill();
   await until(async () => !(await fetch(url + "/api/health").catch(() => null)), "The server never stopped");
@@ -193,18 +204,42 @@ try {
   await until(async () => (await request(endpoint)).checkouts[0]?.online, "The machine never came back");
   const prompts = () => [fakes.agy, fakes.dsh, fakes.hermes].map((d) => fs.readFileSync(path.join(d, "calls.jsonl"), "utf8").split("\n").filter((l) => l.includes('"session/prompt"')).length);
   const before = prompts();
-  await Promise.all(catalog.pipelines.slice(2).map(async (p) => {
-    const step = p.name.replace("Only ", "");
-    const r = await ended(await start(p));
+  // A step that goes on in its thread has its session loaded again, in whatever mode its agent has by then: Auto, for
+  // this one. The step stops there, and at the next try.
+  const act = (r: Json, action: string, more: object = {}) => request(`/api/sessions/${encodeURIComponent(r.thread)}/pipeline`, { action, version: r.version, ...more });
+  await act(planned, "back", { to: "other" });
+  const refused = await ended(planned.id);
+  await act(refused, "retry");
+  for (const r of [refused, await ended(planned.id)]) assert.deepEqual([r.status, r.error, r.visits.at(-1).result], ["failed", "Couldn't reach Fake ACP: Fake ACP has no Plan mode.", undefined]);
+  // Archived, it's still one that failed. Without that, it failed anew each time its machine started.
+  await request(`/api/sessions/${encodeURIComponent(planned.thread)}/flag`, { archived: true });
+  const { archived, failed } = await request("/api/sessions/" + encodeURIComponent(planned.thread));
+  assert.deepEqual([archived, failed?.error], [true, "pipeline"]);
+  await Promise.all(Object.keys(LOST).map(async (step) => {
+    const r = await ended(await start(called(`Only ${step}`)));
     assert.equal(r.status, "failed", step);
     assert.match(r.error, LOST[step]);
     assert.equal(r.visits[0].post, undefined, step);
   }));
   assert.deepEqual(prompts(), before);
   // Now that agentbook knows this one has none, the run isn't started at all.
-  const only = catalog.pipelines.find((p) => p.name === "Only other");
-  await assert.rejects(start(only, "Once more"), /Fake ACP has no Plan mode for Other\./);
+  await assert.rejects(start(called("Only other"), "Once more"), /Fake ACP has no Plan mode for Other\./);
   console.log("PASS  a step whose agent can't be put in its mode fails, and its agent is never prompted");
+
+  // In Ask it starts: what it does through agentbook waits for its person.
+  const asking = await start(called("Asking"));
+  const asks = await until(async () => {
+    const { visits: [{ post }] } = await run(asking);
+    const { questions = [], mode } = post ? await request("/api/sessions/" + encodeURIComponent(post)) : {};
+    const open = questions.find((q) => !q.answered);
+    return open && { ...open, mode };
+  }, async () => `Nothing asked: ${JSON.stringify(await run(asking)).slice(-1500)}`);
+  const notes = path.join(project, "notes.txt");
+  assert.deepEqual([asks.mode, asks.detail, fs.existsSync(notes)], ["ask", "Write notes.txt", false]);
+  await request(`/api/questions/${encodeURIComponent(asks.id)}/answer`, { value: "allow" });
+  const wrote = await ended(asking);
+  assert.deepEqual([wrote.status, wrote.visits[0].result, fs.readFileSync(notes, "utf8")], ["waiting", "Did other", "Written\n"], wrote.error);
+  console.log("PASS  an agent with no modes has its step in Ask, and writes once its person allows that");
 } finally {
   server.kill();
   codex.kill();
