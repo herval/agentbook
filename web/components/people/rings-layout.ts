@@ -267,10 +267,13 @@ export function layoutRings(q: Pick<RingsQ, "threads" | "projects">, width: numb
   const { boxes, half } = plans.reduce((best, p) => (p.good > best.good + 0.02 ? p : best));
   const size: (Size & { x: number; y: number })[] = islands.map((list, i) => {
     settle(list, half[i].a, half[i].b, gap);
-    const all: Circle[] = [];
-    const take = (list: Family[]) => list.forEach((f) => (all.push(f), take(f.around)));
+    let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+    const take = (all: Family[]): void =>
+      all.forEach(({ x, y, r, around }) => {
+        [x0, x1, y0, y1] = [Math.min(x0, x - r), Math.max(x1, x + r), Math.min(y0, y - r), Math.max(y1, y + r)];
+        take(around);
+      });
     take(list);
-    const [x0, x1, y0, y1] = [Math.min(...all.map((c) => c.x - c.r)), Math.max(...all.map((c) => c.x + c.r)), Math.min(...all.map((c) => c.y - c.r)), Math.max(...all.map((c) => c.y + c.r))];
     return { w: x1 - x0, h: y1 - y0, x: x0, y: y0 };
   });
 

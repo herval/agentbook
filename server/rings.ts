@@ -23,7 +23,7 @@ const ranked = (n: Map<string, number>): string[] => [...n].sort((a, b) => b[1] 
 const agentOf = (t: StatThread): string => t.agent?.id || "";
 // A checkout named by all of its repo's address, as `github.com-Acme-ledger` or `github.com/acme/ledger`, is in the
 // project of that repo's name, when there is one.
-const ADDRESS = /^[a-z0-9-]+(\.[a-z0-9-]+)+[-/]/i;
+const ADDRESS = /^(git[a-z]*|bitbucket|codeberg)\.[a-z0-9.-]+[-/]/i;
 function projectsIn(threads: StatThread[]): (t: StatThread) => string {
   const nameOf = (t: StatThread): string => t.workspaces[0] || t.repo || "";
   const names = [...new Set(threads.map(nameOf))].filter((x) => x && !ADDRESS.test(x)).sort((a, b) => b.length - a.length);

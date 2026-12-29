@@ -74,10 +74,11 @@ const spots = await read([
   ...several(3, "claude", () => ago(2), { workspaces: [], repo: "" }),
   thread("claude", ago(2), { id: "small", workspaces: ["tiny"] }),
   thread("claude", ago(2), { id: "smaller", workspaces: ["tinier"] }),
+  thread("claude", ago(2), { id: "dotted", workspaces: [], repo: "next.js-site" }), // no address, so not the site
 ]);
-assert.deepEqual(places(rings(spots)), [["app", 60], ["site", 20], ["ledger", 16], ["", 3], ["+3", 4]]);
+assert.deepEqual(places(rings(spots)), [["app", 60], ["site", 20], ["ledger", 16], ["", 3], ["+4", 5]]);
 pass("a thread is in its first workspace, or its folder, a clone named by its address in its repo's, and few of many threads are the rest");
-assert.deepEqual([one(rings(spots), "small").where, one(rings(spots), "smaller").where, rings(spots).threads.filter((t) => t.where).length], ["tiny", "tinier", 4]);
+assert.deepEqual([...["small", "smaller", "dotted"].map((id) => one(rings(spots), id).where), rings(spots).threads.filter((t) => t.where).length], ["tiny", "tinier", "next.js-site", 5]);
 const lots = rings(await read(Array.from({ length: 10 }, (_, i) => several(12 - i, "claude", () => ago(2), { workspaces: [`p${i}`] })).flat()));
 assert.deepEqual(places(lots).slice(6), [["p6", 6], ["+3", 12]]);
 assert.deepEqual(places(rings(await read([thread("claude", ago(1), { workspaces: ["a"] }), thread("claude", ago(1), { workspaces: ["b"] })]))), [["a", 1], ["b", 1]]);
