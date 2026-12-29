@@ -966,7 +966,15 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     // A routine's run: the routine it started from ({ id, name }).
     const routine = (s0.launch && D.store.state.launches[s0.launch]?.routine) || null;
     const had = nows.get(s0);
-    if (had && had.p === p && had.on === on && had.routine === routine) return had.row;
+    if (had && had.p === p && had.on === on && had.routine === routine) {
+      if (CHECK_ROWS) checkKept(`thread ${s0.id}'s row on ${D.name}`, had.row, withNow(s0, p, on, routine));
+      return had.row;
+    }
+    const row = withNow(s0, p, on, routine);
+    nows.set(s0, { p, on, routine, row: CHECK_ROWS ? Object.freeze(row) : row });
+    return row;
+  }
+  function withNow(s0: StoreRow, p: PostInfo | null, on: boolean, routine: (StoreRow & ThreadNow)["routine"] | null): StoreRow & ThreadNow {
     const s: StoreRow & ThreadNow = { ...s0 };
     s.rt = p?.rt || null;
     // Its loops as its machine says they stand; the store's are the transcript's records, which the page can't read.
@@ -976,7 +984,6 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     // When its machine next tries to pick up a turn an API error cut off.
     if (p?.pickup && on) s.pickup = p.pickup;
     if (routine) s.routine = routine;
-    nows.set(s0, { p, on, routine, row: CHECK_ROWS ? Object.freeze(s) : s });
     return s;
   }
   function makeView(D: Device) {

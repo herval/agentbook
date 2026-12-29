@@ -5,9 +5,10 @@
 // changes no other: only the kinds listed here count as one thread's, each read through in its reducer. Any other kind
 // counts as every thread's, so one added later is safe before anyone looks here.
 //
-// AGENTBOOK_CHECK_ROWS=1 (the tests set it) makes each kept row again and compares the two, so an op that changes a thread
-// without saying so fails there, with the field.
+// AGENTBOOK_CHECK_ROWS=1 (every test's: test/all.ts, test/harness.ts) makes each kept row again and compares the two, so an
+// op that changes a thread without saying so stops the process there, with the field.
 
+import fs from "node:fs";
 import type { Logged } from "./ops.ts";
 
 export class Touched {
@@ -37,7 +38,7 @@ export class Touched {
 
 // What changes its own thread's row and no other's: its record, and its own messages and questions. Not session.hello,
 // session.fold and the starts (launch.*), which move things from one thread to another.
-const ONE = new Set<string>([
+export const ONE = new Set<string>([
   "session.status", "session.gone", "session.sleep", "session.post", "session.update", "session.pr", "session.attach",
   "session.shape", "session.run", "session.flag", "session.off", "session.group", "session.wip", "session.paged",
   "session.when", "session.visibility", "session.where", "session.landed", "session.skills", "session.mcps",
@@ -50,10 +51,12 @@ const ONE = new Set<string>([
 const NONE = new Set<string>(["post.steps", "post.images", "post.picture", "post.changes", "post.spent", "machine.audit", "outbox.ack"]);
 
 export const CHECK_ROWS = process.env.AGENTBOOK_CHECK_ROWS === "1";
-// Fails when what was kept isn't what would be made now, with the first field that differs.
+// Stops when what was kept isn't what would be made now, with the first field that differs. (Not thrown: a server logs what
+// a push throws and goes on, and a test would pass.)
 export function checkKept(what: string, kept: unknown, made: unknown): void {
   if (JSON.stringify(kept) === JSON.stringify(made)) return;
   const [a, b] = [kept, made] as Record<string, unknown>[];
   const k = a && b && typeof a === "object" ? [...new Set([...Object.keys(a), ...Object.keys(b)])].find((x) => JSON.stringify(a[x]) !== JSON.stringify(b[x])) : null;
-  throw new Error(`${what} was kept but changed${k ? `: ${k} ${JSON.stringify(a[k])?.slice(0, 300)} is now ${JSON.stringify(b[k])?.slice(0, 300)}` : " (its fields' order)"}`);
+  fs.writeSync(2, `agentbook: ${what} was kept but changed${k ? `: ${k} ${JSON.stringify(a[k])?.slice(0, 300)} is now ${JSON.stringify(b[k])?.slice(0, 300)}` : ""}\n${new Error().stack}\n`);
+  process.exit(1);
 }

@@ -377,6 +377,7 @@ export function viewForReq(req: Viewer): View {
   const v: View = { seq: 0, agents: [], sessions: [], questions: [], launches: [], folders: [], cloning: [], live: {}, pages: [], machines: [] };
   const yours: Device[] = [];
   const goneNames = new Set<string>();
+  const pins = req.user ? accounts.pins(req.user.id) : new Map();
   for (const D of relay.devices.values()) {
     const { mine, seen, q } = machineSeen(D, req);
     const online = relay.online(D);
@@ -388,7 +389,7 @@ export function viewForReq(req: Viewer): View {
     for (const c of held) if (typeof c.args.post === "string" && c.args.post) heldOn.set(relay.idOf(D, c.args.post), [...(heldOn.get(relay.idOf(D, c.args.post)) || []), heldRow(c)]);
     for (const s of q.sessions) {
       const w = heldOn.get(s.id);
-      v.sessions.push({ ...s, machine: D.name, offline: !online, ...(w ? { waiting: w } : {}) });
+      v.sessions.push({ ...s, machine: D.name, offline: !online, ...(w ? { waiting: w } : {}), pinned: pins.has(s.id), pinned_at: pins.get(s.id) || null });
     }
     v.questions.push(...q.questions);
     v.launches.push(...q.launches.map((l) => ({ ...l, machine: D.name })));
@@ -476,8 +477,6 @@ export function viewForReq(req: Viewer): View {
     .sort((a, b) => b.updated.localeCompare(a.updated));
   // A dashboard's card and tile draw its own view's last answers, small, without asking its sources (dashboards.ts).
   for (const p of v.pages) if (p.kind === "dashboard") p.face = dashboards.face(state.pages[p.id]);
-  const pins = req.user ? accounts.pins(req.user.id) : new Map();
-  for (const s of v.sessions) Object.assign(s, { pinned: pins.has(s.id), pinned_at: pins.get(s.id) || null });
   for (const s of v.sessions) if (s.mine !== false && (s.routine || s.cron)) Object.assign(s, runOf(postRef(s.id)));
   // The people you put on a thread of yours, on its row too: its card's + menu ticks them. And on an agent of yours.
   for (const s of v.sessions) if (state.thread_people?.[s.id]) s.mine !== false ? (s.people = threadPeopleRows(s.id)) : Object.assign(s, rolesOn(req, s.id));

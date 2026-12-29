@@ -1064,15 +1064,31 @@ export function publicState(state: State, { going = () => null, kept = null }: {
 }
 
 // How a thread is going (stateOf's `effective`), as sessionDetail says it when it's told of nothing going between turns,
-// without the rest of a thread in full: a list of many threads' guests asks for each.
+// without the rest of a thread in full: a list of many threads' guests asks for each, each time a page is told of a
+// change, so it's kept while nothing touched the thread (but for one being woken: that shows for a while).
+const waysKept = new WeakMap<State, Map<string, { at: number; step: boolean; effective: ReturnType<typeof effective> }>>();
 export function effectiveOf(state: State, key: string): ReturnType<typeof effective> | null {
   const s = state.sessions[key];
   if (!s) return null;
+  const kept = waysKept.get(state) || waysKept.set(state, new Map()).get(state);
+  const step = stepTurn(state, s);
+  const had = kept.get(key);
+  if (had && had.at === state.touched?.at(key) && had.step === step) {
+    if (CHECK_ROWS) checkKept(`how thread ${key} is going`, had.effective, wayOf(state, s, step).effective);
+    return had.effective;
+  }
   warm(state, key);
+  const way = wayOf(state, s, step);
+  if (state.touched && !way.waking) kept.set(key, { at: state.touched.at(key), step, effective: way.effective });
+  else kept.delete(key);
+  return way.effective;
+}
+function wayOf(state: State, s: Session, step: boolean) {
+  const key = s.id;
   const open = state.questions.reduce((n, q) => n + (q.post === key && !q.answered ? 1 : 0), 0);
   // Only what was started for it can be waking it, and nothing is while its turn runs.
   const launches = s.busy ? [] : Object.values(state.launches).filter((l) => l.post === key);
-  return stateOf(s, open, 0, state.messages.filter((m) => m.post === key && !m.queued), launches, stepTurn(state, s)).effective;
+  return stateOf(s, open, 0, state.messages.filter((m) => m.post === key && !m.queued), launches, step);
 }
 // One post, in full.
 // `going`: what it has going between its turns, as publicState's.

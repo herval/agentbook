@@ -32,6 +32,8 @@ import type { CliStatus } from "./harness-types.ts";
 const clean = cleanEnv();
 for (const k of Object.keys(process.env)) if (!(k in clean)) delete process.env[k];
 Object.assign(process.env, clean);
+// What pages' rows are kept from is checked each time (plugin/shared/touched.ts), as in all.ts's runs.
+process.env.AGENTBOOK_CHECK_ROWS ??= "1";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..");
