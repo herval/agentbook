@@ -200,6 +200,21 @@ try {
   check(/done/i.test(sent.says), `one whose thread is done says so (${JSON.stringify(sent)})`);
   await tab.click(`document.querySelector('[data-board-lane="todo"] [data-task-new]')`);
   await until(() => tab.js(`document.activeElement?.matches('[data-board-lane="todo"] .task-add input')`));
+  // Who it's for, picked before a word is typed: a click in the list, which is gone by the time the page hears of it, isn't
+  // a click away from the empty box.
+  const pickFor = async (root: string, name: string) => {
+    const chip = `${root}?.querySelector('[data-pk$=":agent"]')`;
+    await tab.click(`${chip}?.querySelector("button")`);
+    const row = `[...document.querySelectorAll(".pk-menu [data-pk-value]")].find((x) => x.querySelector(".fb-nm").textContent === ${JSON.stringify(name)})`;
+    await until(() => tab.js(`!!${row}`));
+    await tab.click(row);
+    await sleep(150);
+    return tab.js(`${chip}?.querySelector(".opt-v")?.textContent || "shut"`);
+  };
+  const quick = `document.querySelector('[data-board-lane="todo"] .task-add')`;
+  const quickFor = [await pickFor(quick, "Claude"), await pickFor(quick, "Any agent")];
+  check(quickFor[0].startsWith("Claude") && quickFor[1] === "Any agent", `the empty box stays open while you pick who the task is for (${quickFor.join(", ")})`);
+  await tab.js(`${quick}.querySelector("input").focus()`);
   await tab.type("Book the dentist");
   await tab.shot("board-todo-new");
   await tab.js(`document.activeElement.form.requestSubmit()`);
@@ -256,9 +271,34 @@ try {
   await tab.click(`${over}.querySelector(".tk-title")`);
   const edits = await until(() => tab.js(`(() => { const n = [...document.querySelectorAll(".task-edit")].filter((f) => f.offsetWidth).length; return n && { n, on: ${over}.contains(document.activeElement) }; })()`));
   check(edits?.n === 1 && edits.on, `the title is edited there, and only there (${JSON.stringify(edits)})`);
+  // Who it's for, in the same edit. A press alone moves no focus: in Safari a button you press takes none, so the box
+  // would lose it to nothing, and leaving the edit is what saves it.
+  // The Tasks card behind the board, out of sight, has the edit too.
+  const edit = `${over}?.querySelector(".task-edit")`;
+  const invoices = await tab.js(`${edit}.querySelector('[data-pk$=":agent"]').dataset.pk.replace(/^task-|:agent$/g, "")`);
+  const savedFor = async () => ((await req("GET", `/api/tasks/${invoices}`, { cookie })) as Json).task?.agent ?? null;
+  const focusOn = () => tab.js(`(() => { const a = document.activeElement; return a.matches(".task-edit > input") ? "title" : a.closest(".pk-menu") ? "list" : a.matches(".opt") ? "chip" : a.tagName; })()`);
+  const press = async (type: string) => {
+    const at = await tab.js(`(() => { const r = ${edit}.querySelector('[data-pk$=":agent"] > button').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await tab.cdp("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+    await sleep(150);
+    return focusOn();
+  };
+  const pressed = [await press("mousePressed"), await press("mouseReleased")];
+  check(pressed.join() === "title,list", `pressing its agent leaves the focus in the title until the list opens (${pressed.join(", ")})`);
+  await tab.key("Escape");
+  await sleep(150);
+  check((await tab.js(`!!${edit} && !document.querySelector(".pk-menu")`)) && (await focusOn()) === "chip", "Esc there shuts the list, and not the edit");
+  const editFor = await pickFor(edit, "Claude");
+  check(editFor.startsWith("Claude") && (await focusOn()) === "chip" && (await savedFor()) === null, `an agent picked is in the edit, which goes on (${editFor}, ${await focusOn()}, ${await savedFor()})`);
   await tab.key("Escape");
   await sleep(200);
   check(await tab.js(`!!${over} && !document.querySelector(".task-edit")`), "Esc leaves the edit, and not the task");
+  await tab.click(`${over}.querySelector(".tk-title")`);
+  await until(() => tab.js(`!!${edit}`));
+  await pickFor(edit, "Claude");
+  await tab.click(`${over}.querySelector(".tk-links h2")`);
+  check(await until(async () => (await tab.js(`!document.querySelector(".task-edit")`)) && (await savedFor()) === "claude"), `and a click away saves the task with the agent (${await savedFor()})`);
   await tab.cdp("Page.reload");
   check(await until(() => tab.js(`${over}?.querySelector(".tk-title")?.textContent === "Send the invoices"`)), "a reload brings the open task back");
   await tab.key("Escape");

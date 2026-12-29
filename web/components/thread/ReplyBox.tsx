@@ -32,7 +32,7 @@ import { ThemedThread } from "./page-ui.ts";
 import { Cover, FileChip, isPicFile } from "./FileChip.tsx";
 import { ToHint, guestParent, sendToGuests } from "./Guests.tsx";
 import { NewPoll, PollButton } from "../post/Poll.tsx";
-import { asMentions, atRows, callPeople, freshOf, guestStarting, guestWords, guestsOn, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setFresh, setReplyTo, targetName, threadForReply, threadToSend, useReplyTo } from "./guest-rows.ts";
+import { asMentions, atRows, callPeople, freshOf, guestStarting, guestWords, guestsOn, hasReplyPicker, presetOf, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setFresh, setReplyTo, subName, targetName, threadForReply, threadToSend, useReplyTo } from "./guest-rows.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView } from "./Quotes.tsx";
 import { sayToThread, sentToast } from "./send.ts";
@@ -612,7 +612,8 @@ async function startFresh(s: Thread, sub: NewSub, key: string, text: string, sta
   let r: Reply = { ok: false };
   try {
     const files = await sendStaged(staged, guestParent(s)?.id || s.id);
-    r = await sendToGuests(s.id, { to: [sub.preset ? `preset:${sub.preset}` : `agent:${sub.agent}`], host: false }, { text: saidWith(asMentions(s.id, text), staged), files, how: sub, under });
+    const preset = presetOf(sub);
+    r = await sendToGuests(s.id, { to: [preset ? `preset:${preset.bird}` : `agent:${sub.agent}`], host: false }, { text: saidWith(asMentions(s.id, text), staged), files, how: sub, under });
     if (r.ok || r.data?.lid) {
       setFresh(s.id, null);
       if (getApp().route.name === "session") reloadThread();
@@ -740,7 +741,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
   const gone = !toOthers && (done || receiver.asleep) && !!gone_;
   const between = q && !receivers.some((r) => r.busy); // working on something between turns (s.going)
   const reply = themed && !name ? "Reply…" : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
-  const placeholder = fresh ? `What should ${fresh.preset || agentOf(fresh.agent).name} do?` : starting ? `${agentOf(starting.agent).name} is starting…` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : threadName(s)}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done && !unsure ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : reply;
+  const placeholder = fresh ? `What should ${subName(fresh)} do?` : starting ? `${agentOf(starting.agent).name} is starting…` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : threadName(s)}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done && !unsure ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : reply;
   const off = busy || (fresh ? !!fresh.from && gone : gone || !targets || !!unavailable);
   const sideTo = !fresh && receivers.length === 1 && sideOk(receiver) && !gone && !unavailable;
   const go = (h: "queue" | "now" | "side", text?: string) => {

@@ -14,7 +14,7 @@ import { parentOf } from "../../lib/subs.ts";
 import { addressedIn, agentById, mentionedIn, mentionsAsTokens, namesIn } from "../../../plugin/shared/mentions.ts";
 import { getPresets, presetAsPicked, presetItems, repoWords, settingsWords } from "../bar/presets.tsx";
 import type { PresetItem } from "../bar/presets.tsx";
-import { placeRequest, presetHomeIn } from "../../../plugin/shared/presets.ts";
+import { placeRequest, presetHomeIn, presetId, samePreset } from "../../../plugin/shared/presets.ts";
 import { composeAgents } from "../bar/compose-state.ts";
 import { useSides } from "./side-read.ts";
 
@@ -215,13 +215,22 @@ function savedRow(x: PresetItem, host: Thread | null, where: string | null): Gue
   const p = presetAsPicked(x.preset);
   const [who, ...how] = settingsWords(p);
   const home = presetHome(x.preset);
-  const place = home ? repoWords(x.preset) : host ? placeWords(host, a, where) : "";
-  return { kind: "bring", to: `preset:${x.key}`, agent: a.id, name: x.name, sub: [who, place, ...how].filter(Boolean).join(" · "), hay: `${x.name} ${a.name} ${machineOf(a) || ""} ${home?.ws.name || ""} preset`, machine: null, preset: true, used: x.used, full: p.mode === "full", ...(where ? { parent: where } : {}) };
+  return { kind: "bring", to: `preset:${x.key}`, agent: a.id, name: x.name, sub: [who, presetPlace(x.preset, host, where), ...how].filter(Boolean).join(" · "), hay: `${x.name} ${a.name} ${machineOf(a) || ""} ${home?.ws.name || ""} preset`, machine: null, preset: true, used: x.used, full: p.mode === "full", ...(where ? { parent: where } : {}) };
 }
-// The presets a thread's agent menu can start a subthread from, last used first: in its conversation, as @ brings them in.
-export function presetPicks(s: Thread): GuestRow[] {
+// Where a preset brought into a thread works, as its row says it: its workspace, on its branch where there's one to be on
+// (presetHome), else the place `host` has for it (null for a thread of yours, which has none).
+const presetPlace = (p: Preset, host: Thread | null, where: string | null) => {
+  const home = presetHome(p);
+  return home ? repoWords({ ...p, branch: home.branch }) : host ? placeWords(host, agentOf(p.agent), where) : "";
+};
+// The presets a thread's box can start a subthread from, last used first, and where each works: in its conversation, as
+// @ brings them in.
+export function presetPicks(s: Thread): { list: Preset[]; there: (p: Preset) => string } {
   const host = guestParent(s) || s;
-  return presetItems(getPresets(), talkAgents(), false).filter((x) => x.preset).map((x) => savedRow(x, host.talk ? null : host, host === s ? null : parentTitle(host)));
+  return {
+    list: presetItems(getPresets(), talkAgents(), false).flatMap((x) => (x.preset ? [x.preset] : [])),
+    there: (p) => presetPlace(p, host.talk ? null : host, host === s ? null : parentTitle(host)),
+  };
 }
 // What the @ list can bring in, with presets (bar/presets.tsx): your presets, last used first, each a thread of its own
 // with its settings (an agent that starts the same way every time by its own name), then the agents (`bring`) none of
@@ -355,25 +364,33 @@ function without<T>(all: Record<string, T>, id: string): Record<string, T> {
 }
 // A subthread to start from a thread's box. `from`: the thread whose conversation it goes on from (a side thread), on
 // the same agent; null for another agent, which joins the conversation in a thread of its own (a guest). `preset`: the
-// name of your preset it's from, whose workspace it works in. `model`, `effort`, `mode`: what it runs on; "" for what
-// `from` runs on, or the agent's default. `by`: the menu it was picked in; one picked as another model is dropped once
-// the thread's own model is picked again.
+// one of your presets it's from, as it was when picked (presetOf: as it is now), whose workspace it works in. `model`,
+// `effort`, `mode`: what it runs on; "" for what `from` runs on, or the agent's default. `by`: the menu it was picked in;
+// one picked as another model is dropped once the thread's own model is picked again.
 export interface NewSub {
   agent: string;
-  preset?: string;
+  preset?: Preset;
   from: string | null;
   by: "agent" | "model";
   model: string;
   effort: string;
   mode: string;
 }
-// A subthread from one of your presets, as it has it: null for one that's gone.
-export function presetSub(name: string): NewSub | null {
-  const p = getPresets().list.find((x) => x.bird === name);
-  if (!p) return null;
+// A subthread from one of your presets, as it has it.
+export function presetSub(p: Preset): NewSub {
   const { model = "", effort = "", mode = "" } = presetAsPicked(p);
-  return { agent: p.agent, preset: p.bird, from: null, by: "agent", model, effort, mode };
+  return { agent: p.agent, preset: p, from: null, by: "agent", model, effort, mode };
 }
+// The preset it's from as you have it now, whatever its name since. One taken out and put back (Undo) has another id, and
+// the same settings. Null for none, or one that's gone: what it set stays picked.
+export function presetOf(sub: NewSub | null): Preset | null {
+  const was = sub?.preset;
+  if (!was) return null;
+  const { list } = getPresets();
+  return list.find((p) => presetId(p) === presetId(was)) || list.find((p) => samePreset(p, was)) || null;
+}
+// What it goes by until it has a thread: its preset's name, else its agent's.
+export const subName = (sub: NewSub) => presetOf(sub)?.bird || agentOf(sub.agent).name;
 // The thread that took this one over (plugin/shared/fallbacks.ts): what you write goes there until you switch back.
 const tookIt = (s: Thread): string | null => (elsewhere(s.fallback) && guestsOn(s).some((g) => g.id === s.fallback.post && g.label) ? s.fallback.post : null);
 export const replyPeople = (s: Thread) => together(s).filter((x) => (x.id === s.id ? !tookIt(s) && (takesWords(s) || s.mine === false) : s.mine !== false));
@@ -472,6 +489,8 @@ export function replyReads(s: Thread, text: string, st: AppState = getApp()): un
   // The one picked that isn't a guest (a side thread), and what was read of it.
   const to = useReplyTo.getState().to[s.id];
   if (to && to !== s.id) out.push(threadForReply(to, st), useSides.getState().side[to]?.rec);
+  // The preset picked, for the name it has now.
+  if (useReplyTo.getState().fresh[s.id]?.preset) out.push(st.auth.presets);
   for (const id of agents) {
     const a = agentOf(id, st.data);
     out.push(a.name, a.kind, a.inactive, a.hidden, a.offline);

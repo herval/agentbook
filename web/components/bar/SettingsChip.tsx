@@ -1,11 +1,15 @@
 // How a thread runs, in one chip: its agent, model, effort and access, each said there with what's picked, and set in
 // the one panel the chip opens. The composer's row (launch-opts.tsx), a reply box's (../thread/ThreadChips.tsx) and
 // the box in Chrome's side panel all start with it. A setting with a few values is a switch in the panel, one with a
-// list opens over it and comes back; the presets are on top.
+// list opens over it and comes back; the presets are on top. A task has its Agent list alone (../tasks/TaskRow.tsx).
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ADMIN } from "../../../plugin/shared/admin.ts";
+import { agentMachine, groupAgents } from "../../lib/agent-groups.ts";
+import { agentName } from "../../lib/agents.ts";
+import { agentOf } from "../../lib/store.ts";
+import type { AgentRow } from "../../lib/types.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
@@ -74,9 +78,10 @@ export interface RunSays {
   effort?: { id: string; levels: number; at: number } | null;
   mode?: string | null;
 }
+const Face = ({ agent }: Pick<RunSays, "agent">) => (agent === null ? <YouAvatar size="av--xs" /> : agent ? <Avatar agent={agent} size="av--xs" /> : null);
 export const RunFace = ({ agent, name, model, effort, mode }: RunSays) => (
   <>
-    {agent === null ? <YouAvatar size="av--xs" /> : agent && <Avatar agent={agent} size="av--xs" />}
+    <Face agent={agent} />
     <span className="opt-v opt-v--strong">{name}</span>
     {model && <span className="opt-v opt-model">{model}</span>}
     {effort && effort.at >= 0 && <EffortMeter levels={effort.levels} at={effort.at} />}
@@ -92,6 +97,36 @@ export const runWords = ({ name, model, effort, mode }: RunSays, full = name) =>
 
 /* ---------- the settings every thread has ---------- */
 
+// Who a box starts a thread with, or writes to, or a task is for. The list is the same in each: `first` (You, who's in
+// the thread, Any agent), then `agents` under their machines' names, those on `here` first. `over`: what's over a
+// machine's agents instead of its name. `value`: what picking one of them is heard as. `says`: who's picked, as the chip
+// has them, with `note` beside the name.
+export function agentSetting({ says, note, first = [], agents, here, over, value = (id) => id, on, find, onPick }: { says: Pick<RunSays, "agent" | "name">; note?: string; first?: MenuRow[]; agents: AgentRow[]; here?: string | null; over?: (machine: string | null) => string; value?: (id: string) => string; on: (id: string) => boolean; find?: boolean; onPick: (value: string) => void }): Setting {
+  const groups = groupAgents(agents, here);
+  const machine = says.agent ? agentMachine(agentOf(says.agent)) : null;
+  const beside = [machine && `@ ${machine}`, note].filter(Boolean).join(" · ");
+  return {
+    key: "agent",
+    label: "Agent",
+    menuClass: "who-list",
+    find,
+    rows: [
+      ...first,
+      ...groups.flatMap((g): MenuRow[] => [
+        ...(over || first.length || groups.length > 1 ? [{ divider: over ? over(g.machine) : g.machine || "Cloud" }] : []),
+        ...g.agents.map((a) => ({ value: value(a.id), text: a.name, face: <Avatar agent={a.id} size="av--xs" />, note: a.offline ? "offline" : a.host && a.host !== a.machine ? a.host : "", title: agentName(a.id), on: on(a.id) })),
+      ]),
+    ],
+    onPick,
+    face: (
+      <>
+        <Face agent={says.agent} />
+        <span className="opt-v">{says.name}</span>
+        {beside && <small>{beside}</small>}
+      </>
+    ),
+  };
+}
 const rowsOnly = (rows: MenuRow[]) => rows.filter((r) => "value" in r);
 export const effortSetting = (rows: MenuRow[], onPick: (v: string) => void): Setting => ({
   key: "effort", label: "Effort", seg: true, rows: rowsOnly(rows), onPick, short: { Minimal: "Min", Medium: "Med", "Extra high": "X-high" },
@@ -115,14 +150,15 @@ export const Seg = ({ of: s }: { of: Setting }) => (
 
 /* ---------- the chip and its panel ---------- */
 
-export function SettingsChip({ id, says, title = says, face, settings, presets, keepFocus = false }: { id: string; says: string; title?: string; face: ReactNode; settings: Setting[]; presets?: PresetList; keepFocus?: boolean }) {
+// `set` (something's picked where nothing has to be), `keepFocus` and `holdsFocus` are MenuPick's.
+export function SettingsChip({ id, says, title = says, face, settings, presets, set, keepFocus = false, holdsFocus }: { id: string; says: string; title?: string; face: ReactNode; settings: Setting[]; presets?: PresetList; set?: boolean; keepFocus?: boolean; holdsFocus?: boolean }) {
   // Nothing to set: only what it runs on. One list alone opens at once.
   if (!settings.length && !presets) return <span className="opt opt--static" title={title}>{face}</span>;
   const [one] = settings;
   // What Admin runs is in its tooltip too: on the chip it's only a key.
   const note = settings.find((x) => x.note)?.note;
   if (settings.length === 1 && !presets && !one.seg)
-    return <MenuPick id={id} label={one.label} says={says} title={title} face={face} rows={one.rows} find={one.find} what={one.what} menuClass={one.menuClass} keepFocus={keepFocus} back onPick={one.onPick} />;
+    return <MenuPick id={id} label={one.label} says={says} title={title} face={face} rows={one.rows} set={set} find={one.find} what={one.what} menuClass={one.menuClass} keepFocus={keepFocus} holdsFocus={holdsFocus} back onPick={one.onPick} />;
   return (
     <MenuPick
       id={id}
@@ -131,7 +167,9 @@ export function SettingsChip({ id, says, title = says, face, settings, presets, 
       title={note ? `${title}. ${note}` : title}
       face={face}
       rows={[]}
+      set={set}
       keepFocus={keepFocus}
+      holdsFocus={holdsFocus}
       onPick={() => {}}
       panel={(close, refocus) => <SettingsPanel settings={settings} presets={presets} keepFocus={keepFocus} close={close} refocus={refocus} />}
     />
