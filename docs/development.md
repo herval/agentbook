@@ -76,6 +76,7 @@ node test/one-storage.ts # storage.db: the databases from before folded in once,
 node test/storage-boundary.ts # only the storage layer (plugin/shared/storage*, server/storage/) writes SQL
 node test/lookups.ts  # a machine or a person looked up over and over: read once in each run of the code, and never old after it
 node test/shared-status.ts # what a machine says of itself: made once for every page it sends to, and never old
+node test/kept-rows.ts # a push makes again only the threads a change touched, and what's kept of the others is what would be made from nothing
 node test/accounts.ts # accounts: the page's person and others, signing in and out, what's gone (passwords, invites)
 node test/full-ui.ts  # an artifact in full screen, in a real browser
 node test/canvas-ui.ts # large canvases on phones, preview limits, screen links and rotation
