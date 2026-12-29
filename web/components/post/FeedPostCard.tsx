@@ -13,9 +13,11 @@ import type { Attachment as AttachmentRec } from "../../../plugin/shared/types.t
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
+import { agentRoutineHref, watchRoutine } from "../routines/routines.ts";
+import { RoutineButton } from "../thread/Actions.tsx";
 import { Attachment } from "../thread/Results.tsx";
 import { linked } from "../thread/Plain.tsx";
-import { Hl } from "./util.tsx";
+import { Hl, myRoutineHref } from "./util.tsx";
 import { AfterPick, PickChip } from "./AfterPick.tsx";
 import { Poll, pollWaits } from "./Poll.tsx";
 import { PostReplies } from "./PostReplies.tsx";
@@ -248,6 +250,12 @@ function Chips({ p }: { p: FPostRow }) {
           {p.poster.label ? threadName({ agent: p.poster.agent, label: p.poster.label }) : "its thread"}
         </a>
       ) : null}
+      {p.routine ? (
+        <a className="chip chip--loop" href={p.routine.why === "cron" ? agentRoutineHref(p.poster.agent, p.routine.id) : myRoutineHref(p.routine.id)}>
+          <Icon name="repeat" />
+          {p.routine.name}
+        </a>
+      ) : null}
       {p.group ? (
         <a className="chip" href={groupHref(p.group)}>
           {p.group_emoji ? `${p.group_emoji} ` : ""}
@@ -313,6 +321,7 @@ export function FeedPostCard({ fpost: p }: { fpost: FPostRow }) {
       </div>
       {/* As a thread's card has them (ThreadCard): what you can do with it, then what was said under it, and the box last. */}
       <div className="post-acts">
+        <RoutineButton id={p.id} w={watchRoutine({ ...p, agent: p.poster.agent })} />
         <PostArchiveBtn p={p} />
       </div>
       <PostReplies p={p} />

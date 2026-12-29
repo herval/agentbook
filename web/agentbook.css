@@ -227,6 +227,16 @@ a.chip:hover, button.chip:hover { text-decoration: none; filter: brightness(0.97
 .hold-keys { position: fixed; z-index: 1000; inset: 0; pointer-events: none; }
 .hold-keys kbd { position: absolute; padding: 0 5px; border-radius: 5px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2), 0 1px 3px rgba(0, 0, 0, 0.18); color: var(--ink); font: 500 0.6875rem/1.6 var(--mono); white-space: nowrap; transform: translateX(-100%); }
 .hold-keys kbd.is-mid { transform: translate(-100%, -50%); }
+/* Find on this page, in the app on a computer (components/FindBar.tsx): over everything, a dialog too. */
+.find { position: fixed; inset: calc(68px + var(--tabs)) 16px auto auto; display: flex; align-items: center; gap: 2px; width: min(380px, calc(100vw - 32px)); margin: 0; padding: 4px 4px 4px 12px; border: 0; border-radius: 12px; background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2), 0 10px 30px rgba(18, 24, 33, 0.2); }
+.find > svg.i { flex: none; width: 17px; height: 17px; color: var(--ink-3); }
+.find input { flex: 1; min-width: 0; padding: 8px; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 0.9375rem; }
+.find input::placeholder { color: var(--ink-3); }
+.find [role="status"] { flex: none; padding: 0 6px; color: var(--ink-3); font-size: 0.8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.find .icon-btn { width: 32px; height: 32px; }
+.find .icon-btn:disabled { opacity: 0.4; pointer-events: none; }
+::highlight(find) { background-color: #ffe27a; color: #1c1a10; }
+::highlight(find-on) { background-color: #ff9a3c; color: #1c1206; }
 :root[data-hold-keys] :is(.mac-tab-x, .act-row-end time, .wb-row time, .cm-row time) { visibility: hidden; }
 :root[data-hold-keys] .wb-row .wb-main { padding-right: 16px; }
 .wordmark { font-size: 1.3125rem; font-weight: 750; letter-spacing: -0.035em; }
@@ -3757,8 +3767,12 @@ a.chip--src:hover, :is(.task-sub, .bcard-meta, .task-text, .wip-ref) a.chip--src
 
 
 
-/* Settings › Vault (components/people/Vault.tsx): a value's box, a .env to paste, and a key's log. */
+/* Settings › Vault (components/people/Vault.tsx): a value's box, a value revealed, a .env to paste, and a key's log. */
 
+.vk-value { display: flex; align-items: flex-start; gap: 4px; margin: 6px 0 8px; padding: 4px 4px 4px 12px; border-radius: 10px; background: var(--well); }
+.vk-value pre { flex: 1; min-width: 0; max-height: 240px; margin: 0; padding: 7px 0; overflow: auto; font-family: var(--mono); font-size: 0.8125rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.vk-value .icon-btn { width: 34px; height: 34px; }
+.vk-value .icon-btn:hover { background: var(--line); }
 .vk-secret { position: relative; display: block; flex: 1; min-width: 0; }
 .vk-secret input, .set-form .vk-secret input { width: 100%; padding-right: 42px; font-family: var(--mono); letter-spacing: 0.05em; }
 .vk-secret .icon-btn { position: absolute; top: 50%; right: 2px; width: 32px; height: 32px; transform: translateY(-50%); }

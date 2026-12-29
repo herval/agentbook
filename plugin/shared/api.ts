@@ -1,6 +1,6 @@
 // JSON contracts and query URLs shared by agentbook-server and its browser. No server or DOM imports.
 // Browser state belongs in web/lib/types.ts; stored records belong in shared/types.ts.
-import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Prefs, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace, WorkPage } from "./types.ts";
+import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Prefs, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineRef, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace, WorkPage } from "./types.ts";
 import type { RunsOn } from "./clouds.ts";
 import type { AdminPlace } from "./admin.ts";
 import type { Mode, RuntimeId } from "./runtimes.ts";
@@ -249,10 +249,19 @@ export interface FPostRow {
   link: string | null;
   tone: "good" | "bad" | null;
   buttons: { label: string; value: string; primary?: boolean }[];
-  picked: { value: string; label: string; at: string; who: string } | null;
+  // `moved`: another thread has the post since you picked, or the work of the one behind it, so what came of the pick is
+  // with what was said (`answers`, `on`).
+  picked: { value: string; label: string; at: string; who: string; moved?: true } | null;
   replies: boolean;
   // `away`: a file sent on another agentbook of the person's, which has the bytes: here there's only its name.
-  said: { id: string; at: string; text: string; files: { id: string; name: string; size: number; away?: true }[]; who: string; user: string | null; you: boolean; poster: boolean }[];
+  // `agent`: of one that had the post before, when that's another agent's.
+  // Of yours (server/api/post-answers.ts): `queued`, it waits for its thread's turn to end; `failed`, it didn't get there.
+  said: { id: string; at: string; text: string; files: { id: string; name: string; size: number; away?: true }[]; who: string; user: string | null; you: boolean; poster: boolean; agent?: string; queued?: true; failed?: { id: string; thread: string; agent: string; error: string; at: string } }[];
+  // What the threads you wrote to there said back (server/api/post-answers.ts), each `after` something said under it (null:
+  // over all of that), with the files in them; and who has the last thing you said.
+  answers?: (Message & { after: string | null })[];
+  answer_files?: FileView[];
+  on?: PostOn[];
   notify: "bell" | "feed" | "quiet";
   group: string | null;
   group_name: string | null;
@@ -268,8 +277,26 @@ export interface FPostRow {
   updated: string;
   moved: string;
   edits: number;
+  // The routine whose run posted it, and whether that one's runs post to the feed (yours only). `quiet`: they don't, so
+  // it's off the feed, as nothing in it waits for you and you did nothing with it.
+  routine?: RoutineRef | null;
+  runs_post?: boolean;
+  quiet?: boolean;
   feed_archived?: boolean;
   folded?: { id: string; title?: string; text?: string; moved: string; tone?: string | null; link?: string | null }[];
+}
+// A thread that has what you said under a post, or the start of one (`effective` "starting", or "failed" with its
+// `error`), as a thread's guests are listed. `live`: not on the thread behind the post, which has its own. `answered`: it
+// said something back.
+export interface PostOn {
+  id: string;
+  agent: string | null;
+  label: string | null;
+  title: string | null;
+  effective: string | null;
+  live: LiveLine | null;
+  error?: string;
+  answered?: true;
 }
 // A poll as one person's page draws it (server/api/polls.ts's pollRow): who picked each option, how many are yet to
 // vote, your own vote (an option's id, or "pass"), whether you may vote, and how many threads of yours the Wake button

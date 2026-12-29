@@ -55,6 +55,8 @@ node test/rests.ts    # a Codex thread that Codex lets go of: what it asked stay
 node test/mcp-apps.ts # Codex MCP Apps, tool visibility and server scope. mcp-apps-ui.ts covers the sandbox, approvals and offline copies in a real browser
 node test/mcp-apps-claude.ts # Claude Code transcript, which calls show an app, folder trust and live calls with a simulated control pipe
 node test/start-error-ui.ts # why a thread or a subthread couldn't start, with Trust and retry, everywhere it shows: tabs, cards, rows, the board, the Workbench and the Chat (in a real browser)
+node test/lost-replies.ts # a reply its Stop hook couldn't get to agentbook: agentbook-cli too busy, off, its answer late, or the hook killed
+node test/backup-run-ui.ts # a routine's run whose agent is signed out and whose fallbacks can't start: both stay in its thread, Trust and retry has one take over, and the run makes one post; the same for a stuck thread and a guest (in a real browser)
 node test/claude-hangs.ts # Claude Code hanging as a thread wakes: the message says how long agentbook waited, and names a stuck keychain
 node test/full-access.ts # Claude Code's warning about Full access, accepted from a start or a message it refused; full-access-ui.ts (in a real browser)
 node test/gate.ts     # the gate: a fake server sends a real CLI good and bad commands
@@ -63,6 +65,7 @@ node test/main-branch.ts # a workspace's main branch kept up to date: only forwa
 node test/wip-standing.ts # where each branch stands against main: 5 checks at a time, kept over a restart, a cut-off one never landed
 node test/hermes-channel.ts # agentbook as a channel of Hermes's gateway: the plugin installed, talked over and removed, with a stand-in gateway that loads it (it takes python3); hermes-channel-ui.ts (Install and the composer, in a real browser)
 node test/job-reply-ui.ts # writing on a thread that takes no messages (a Hermes job's run): the box starts a subthread, then writes to that; and under a post Hermes put on the feed, the box of the thread that posted it, in a real browser
+node test/post-answers-ui.ts # what comes of writing under a post an agent of yours made: who's on it, what they ask, what stops them, who takes over, and the answer, on the feed, a phone and the post's page (in a real browser)
 node test/web-pages.ts # which web page an agent is on when it asks, and which tab of Chrome shows that; needs-on-page.ts (the card there, with the extension in a real browser: docs/chrome.md)
 node test/protocol.ts # the protocol: schemas, ops sent again, each machine only its own
 node test/relay.ts    # what the server keeps of what it reads from a machine
@@ -75,6 +78,9 @@ node test/server-isolation.ts # the line between server and CLI: nothing crosses
 node test/storage.ts  # the database: importing an old log, surviving a kill, the files folder
 node test/one-storage.ts # storage.db: the databases from before folded in once, each store's own rows, an update's copy
 node test/storage-boundary.ts # only the storage layer (plugin/shared/storage*, server/storage/) writes SQL
+node test/lookups.ts  # a machine or a person looked up over and over: read once in each run of the code, and never old after it
+node test/shared-status.ts # what a machine says of itself: made once for every page it sends to, and never old
+node test/kept-rows.ts # a push makes again only the threads a change touched, and what's kept of the others is what would be made from nothing
 node test/accounts.ts # accounts: the page's person and others, signing in and out, what's gone (passwords, invites)
 node test/full-ui.ts  # an artifact in full screen, in a real browser
 node test/canvas-ui.ts # large canvases on phones, preview limits, screen links and rotation
@@ -91,6 +97,7 @@ node test/onboarding-ui.ts # the setup wizard someone new gets (theme, agents, h
 node test/phone-app-ui.ts # the page in agentbook's app, in a real browser with a stand-in for a phone: signing in by itself, signing out for good, removing the phone in your hand, and signing out everywhere else in a browser, which removes it
 node test/mac-tabs-ui.ts # the tabs of agentbook for Mac's window, above the page's top bar, in a real browser with a stand-in for the app
 node test/hold-keys-ui.ts # holding ⌘ in agentbook for Mac: the keys on tabs, threads and New thread in each mode, and what they open, in a real browser with a stand-in for the app
+node test/find-ui.ts # ⌘F in agentbook for Mac: the bar over a page and over a dialog, what it finds and goes to, and the app's Edit menu, in a real browser with a stand-in for the app
 node test/modes-ui.ts # the app's mode: the row that picks it, a group's and an agent's page in each, threads beside other screens, and a phone's cards, in a real browser
 node test/workbench-ui.ts # the Workbench's tabs: a new thread's, a file's and a subthread's, what's read while each shows, and its panel's edge, in a real browser
 node test/task-links-ui.ts # a task's Links: a thread, a pull request, a worktree, a group and a page added, unlinked and put back, in a real browser
@@ -107,7 +114,7 @@ node test/app-pictures.ts # the picture on an artifact's card: taken by a machin
 node test/chrome-profiles.ts # preview and test browser cleanup, including startup failures and abandoned profiles
 node test/live-block.ts # sharing and reading state in a dashboard widget or a Doc figure
 node test/frame-store.ts # localStorage in an app's frame: kept for each person and app, in their browser
-node test/routine-feed-ui.ts # whether a routine's runs post to the feed, for agentbook's, Hermes's and OpenClaw's, in a real browser
+node test/routine-feed-ui.ts # whether a routine's runs post to the feed, for agentbook's, Hermes's and OpenClaw's, in a real browser; routine-thread-ui.ts (one that goes on in a thread: Unwatch routine on that thread and on what its runs post)
 node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automations
 node test/multiuser.ts # several people on one server: everything each can read and change of the others', machines with one name
 node test/purge.ts    # what goes from the database when an account is deleted, and when a machine becomes a spoke
@@ -119,7 +126,7 @@ node test/pending-members.ts # someone invited to a group, a page, a doc or a ta
 node test/github.ts    # GitHub as a connector: each person's pull requests read as them, their issues and reviews in Tasks
 node test/connected-apps.ts # Claude and ChatGPT connected over OAuth, with stand-ins: the address, your passkey, tokens, taking one off; app-server.ts (the program they call, alone); connected-apps-ui.ts (Settings and the page a sign-in goes to, in a real browser)
 node test/mcp-connectors.ts # MCP servers on Connectors, with stand-ins for the companies: each way of signing in, ab_mcp's list and calls, Ask first, a sign-in renewed or ended, the log, and that no key is kept as it is; mcp-client.ts (the client, both versions of MCP); mcp-hubs.ts (between your hubs, and on a spoke); mcp-servers-ui.ts (Add, a server's panel, a thread that asks, in a real browser)
-node test/vault.ts    # Vault: `vault run` and masking, keys for some workspaces, renaming, the log; vault-hubs.ts (between your hubs), vault-ui.ts (Settings › Vault, in a real browser)
+node test/vault.ts    # Vault: `vault run` and masking, keys for some workspaces, renaming, Reveal, the log; vault-hubs.ts (between your hubs), vault-ui.ts (Settings › Vault, in a real browser)
 node test/mcp-local.ts # Browser MCP, a server on Connectors that's a program: run on the thread's machine, one for each thread, with a stand-in for it
 node test/passkey-list.ts # who can change your list of passkeys: not someone with your sign-in alone; every one of them lost
 node test/phones.ts    # a phone with the app: pairing, its key on a machine, signing in again, sealed notifications and what each opens, removing it, and signing out everywhere else, which removes them all with one signature

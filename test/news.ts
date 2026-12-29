@@ -52,6 +52,9 @@ check(brief("x".repeat(120)) === "" && bellLine({ kind: "turn", text: "x".repeat
   check(turnNews({}, reply(null), turn)?.text === "All green." && turnNews({}, reply(null), turn).verdict === null, "without a verdict, its reply's first line");
   check(turnNews({}, reply({ verdict: { kind: "needs_you", line: "Pick one" } }), turn) === null && turnNews({}, reply({ verdict: { kind: "blocked", line: "No access" } }), turn) === null, "one that ended needing you or blocked is Needs you's");
   check(turnNews({}, reply(null), { ...turn, ended: at(300) }) === null, "a 5-minute turn isn't");
+  // agentbook-cli was off as it ended, and hears so hours later: its reply, from its transcript, says when that was.
+  const late = (mins: number) => turnNews({}, [{ from: "agent", at: at(mins * 60), ext: "said:1", text: "All green." }], { started: at(0), ended: at(3 * 3600), min: 600e3 });
+  check(late(20)?.mins === 20 && late(5) === null, "one whose end was heard hours later took as long as its reply says");
   check(turnNews({ archived: true }, reply(null), turn) === null && turnNews({ failed: { error: "rate_limit" } }, reply(null), turn) === null && turnNews({}, reply(null), { ...turn, open: true }) === null, "nor an archived thread's, one an error stopped, or one with a question open");
   check(turnNews({}, [{ from: "agent", at: at(-5), text: "Earlier." }], turn)?.text === "", "what it said before the turn isn't its reply");
 }

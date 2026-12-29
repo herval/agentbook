@@ -6,14 +6,14 @@ import { agentName, inactiveAgent, kindCaps, pingFrom, postOwner, resumable, run
 import { ThemedThread } from "./page-ui.ts";
 import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
-import { HOOK_HEADER } from "../../../plugin/shared/hooks.ts";
+import { HOOK_HEADER, HOOK_MISSED } from "../../../plugin/shared/hooks.ts";
 import { postHref } from "../post/FeedPostCard.tsx";
 import { post } from "../../lib/api.ts";
 import { waits } from "../../lib/agents.ts";
 import { clock, hueVars } from "../../lib/format.ts";
 import { isImage, postPics } from "../../lib/markdown.ts";
 import { agentNamesOf, plainMentions } from "../../lib/mentions.tsx";
-import { routineHref } from "../../lib/route.ts";
+import { routineHref, threadHref } from "../../lib/route.ts";
 import { MARKS_HEAD, codexLimit, codexSignedOut, dvQuote, marksQuote } from "../../lib/said.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -78,7 +78,7 @@ const folds = (m: Message, last: boolean) => (m.via === "terminal" || (m.from !=
 
 // A message of yours that couldn't be delivered: it says so, and why, and its owner can send it again or delete it.
 // `boxed`: the box alone, which says so too (the chat's: views/feed/ChatConvo.tsx).
-export function Undelivered({ m, s, boxed = false }: { m: Message; s: Thread; boxed?: boolean }) {
+export function Undelivered({ m, s, boxed = false }: { m: Pick<Message, "id" | "failed">; s: Pick<Thread, "id" | "agent" | "mine">; boxed?: boolean }) {
   if (!m.failed) return null;
   const mark = boxed ? null : (
     <span className="cmt-failed">
@@ -127,6 +127,8 @@ export const runsOf = (s: Thread, m: Message): MdRun | null => (Array.isArray(s.
 // the same conversation.
 export const pollTold = (m: Pick<Message, "poll">) => (m.poll.what === "result" ? "Poll closed" : `${m.poll.what === "remind" ? "Reminded" : "Asked"} to vote${m.poll.from ? ` by ${m.poll.from}` : ""}`);
 export const pollShown = (m: Message, s: Pick<ThreadDetail, "polls">) => !!m.poll && !m.failed && !!s.polls?.some((p) => p.id === m.poll.id);
+// How a thread's own wait ended (ab_when): with what it waited for, without (a pull request closed, not merged), or too late.
+export const waitTold = (m: Pick<Message, "hook" | "text">) => (m.hook.expired ? "Timed out waiting" : HOOK_MISSED.test(m.text) ? "Stopped waiting" : "Done waiting");
 export const asksYou = (s: Thread) => (getApp().data?.questions || []).some((q) => q.post === s.id && !q.answered && q.kind !== "permission" && !q.hook && !q.routine);
 // Whether a reply takes an answer (its buttons, what's next to tick): its thread's latest message, from its own agent
 // (not a guest's or a routine's), on a thread of yours that takes one now, with nothing asked of you that they'd talk
@@ -160,9 +162,10 @@ function codexError(m: SaidMsg, s: Thread) {
 // Whether Retry has a turn to pick up: that error is the last thing said in its thread, which isn't at work. A Codex
 // thread its limit stopped has ended, and goes on with what you send.
 const ownRetry = (m: SaidMsg, s: Thread) => !held(s.fallback) && !startedFrom(s)?.pipeline && (s.state === "idle" || s.state === "done") && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
+// (A guest's that error stopped needs you.)
 function guestRetry(m: SaidMsg, s: Thread, g: Guest) {
   const row = threadRow(g.id);
-  if (s.mine === false || g.removed || row?.offline || row?.archived || row?.off || (g.effective !== "idle" && g.effective !== "done")) return false;
+  if (s.mine === false || g.removed || row?.offline || row?.archived || row?.off || !["idle", "done", "needs"].includes(g.effective)) return false;
   return (msgsOf(s) as SaidMsg[]).findLast((x) => x.guest === g.id)?.id === m.id;
 }
 // Sending on the side: what you write goes to a side thread, a fork of this thread that goes on
@@ -281,8 +284,9 @@ export function writerOf(m: SaidMsg, s: Thread | ThreadDetail, me: string | null
 // cards): Raw output, over a thread's conversation. `frames`: a claude.ai artifact's copy shows as its
 // page (a thread's own page), not a chip. `chat`: what it says alone, raw and never folded, with the line of its verdict
 // over it as words: the chat's open thread (views/feed/ChatConvo.tsx) draws who said it, and when. `tab`: in a
-// subthread's tab (SubPane.tsx), which says whose it is and has its box and a way to its page.
-export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten = false, frames = false, card = false, chat = false, tab = false }: { m: Message; s: Thread | ThreadDetail; last?: boolean; quick?: boolean; raw?: boolean; frames?: boolean; card?: boolean; chat?: boolean; tab?: boolean }) {
+// subthread's tab (SubPane.tsx), which says whose it is and has its box and a way to its page. `under`: a reply to what
+// was said under a feed post (its id), which `s` or another thread wrote: its name opens that thread.
+export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten = false, frames = false, card = false, chat = false, tab = false, under }: { m: Message; s: Thread | ThreadDetail; last?: boolean; quick?: boolean; raw?: boolean; frames?: boolean; card?: boolean; chat?: boolean; tab?: boolean; under?: string }) {
   const raw = asWritten || chat;
   const m = msg as SaidMsg;
   const t = s as Thread;
@@ -333,7 +337,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
         <div className="cmt-wide">
           <div className="cmt-bub">
             <b>
-              {m.hook.expired ? "What it waited for didn't happen in time" : "What it waited for happened"} <span className="via">ab_when</span>
+              {waitTold(m)} <span className="via">ab_when</span>
             </b>
             <p className="plain">{plainParts(text, { from: s.id })}</p>
           </div>
@@ -433,6 +437,8 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     </a>
   ) : run?.who ? (
     run.who
+  ) : under ? (
+    <a href={threadHref(g ? g.id : s.id)}>{agentName(aid, g ? g.label : s.label)}</a>
   ) : themed && onPage && !g && !agentOf(aid).host ? (
     threadName(s)
   ) : (
@@ -445,7 +451,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     <span className="via">started this thread</span>
   ) : m.via === "side" ? (
     <span className="via">new subthread</span>
-  ) : g && !you && !tab ? (
+  ) : g && !you && !tab && !under ? (
     <span className="via">
       {s.talk ? "" : "guest · "}
       {toG}
@@ -577,12 +583,12 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
           {m.waited && <span>was queued</span>}
           {!you && !tab && !s.talk && !m.command && s.mine !== false && hasReplyPicker(t) && replyPeople(t).some((p) => p.id === (g?.id || s.id)) && (
             <button type="button" data-reply-to={g?.id || s.id} onClick={(e) => {
-              const named = replyMentions(s.id, getDraft(`c:${s.id}`));
+              const named = replyMentions(s.id, getDraft(under ? `fp:${under}` : `c:${s.id}`));
               if (named.to.length || named.host) toast("This draft chooses its recipients with @mentions. Change those to address someone else.");
               else setReplyTo(s.id, g?.id || s.id);
               const post = e.currentTarget.closest(".post");
-              // The thread's own box.
-              const own = `form[data-comment="${CSS.escape(s.id)}"] .text-box`;
+              // The thread's own box, or the post's.
+              const own = `form[${under ? `data-fpost="${CSS.escape(under)}"` : `data-comment="${CSS.escape(s.id)}"`}] .text-box`;
               requestAnimationFrame(() => post?.querySelector<HTMLElement>(`${own} [contenteditable], ${own} textarea`)?.focus());
             }}>Reply to {threadName(g || s)}</button>
           )}

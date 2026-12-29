@@ -131,12 +131,14 @@ const IDS: Partial<Record<RecordKind, (r: Obj, f: (id: string) => string) => voi
     each(t.sent, "launch", f);
     each(t.agents, "agent", f);
   },
-  // A post on the feed: who posted it, who picked, who replied (an agent's thread; a person or a key names none), and
-  // its poll's thread, voters and votes.
+  // A post on the feed: who posted it, who picked, who replied (an agent's thread; a person or a key names none), the
+  // threads that heard those, and its poll's thread, voters and votes.
   feed_posts: (p, f) => {
     by(p.by, f);
+    for (const x of Array.isArray(p.before) ? p.before : []) by(x, f);
     by((p.picked as Obj | null)?.by, f);
     byEach(p.said, f);
+    for (const x of [p.picked, ...(Array.isArray(p.said) ? p.said : [])] as (Obj | null)[]) if (Array.isArray(x?.to)) x.to = x.to.map((id) => f(String(id)));
     const poll = p.poll as Obj | null;
     if (!poll) return;
     if (!isTalkId(poll.thread as string)) at(poll, "thread", f);

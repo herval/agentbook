@@ -22,6 +22,7 @@ interface Said {
   queued?: boolean;
   command?: string;
   via?: string | null;
+  ext?: string | null;
   shape?: { verdict?: Pick<Verdict, "kind" | "line"> | null } | null;
 }
 // A turn's news, before it's a thread's.
@@ -100,11 +101,15 @@ export function firstLine(text: unknown): string {
 // What a turn that ended is worth saying of, or null. `s`: its post; `said`: its conversation; `started`, `ended`:
 // the turn's; `open`: whether it has a question waiting for you.
 export function turnNews(s: { archived?: boolean; failed?: unknown }, said: Said[], { started, ended, open = false, min }: { started: Iso; ended: Iso; open?: boolean; min: number }): TurnNews | null {
-  const took = Date.parse(ended) - Date.parse(started);
-  if (!(took >= min) || s.archived || s.failed || open) return null;
+  if (s.archived || s.failed || open) return null;
   // Its reply: the last thing its agent said in the turn, or just after it (the hook that ends a turn posts it).
   const upto = new Date(Date.parse(ended) + 30e3).toISOString();
   const m = said.filter((x) => x.from === "agent" && !x.queued && !x.command && x.via !== "side" && x.at >= started && x.at <= upto).at(-1);
+  // One its hook couldn't get to agentbook (`said:`, cli/runtimes/claude-code/replies.ts) says when the turn ended: its
+  // machine may have heard so hours later, once agentbook-cli was back.
+  const over = m?.ext?.startsWith("said:") && m.at < ended ? m.at : ended;
+  const took = Date.parse(over) - Date.parse(started);
+  if (!(took >= min)) return null;
   const v = m?.shape?.verdict || null;
   if (v && ASKING.has(v.kind)) return null;
   return { kind: "turn", text: brief(v?.line ? String(v.line).slice(0, LINE_MAX) : firstLine(m?.text)), verdict: v?.kind || null, mins: Math.round(took / 60e3) };

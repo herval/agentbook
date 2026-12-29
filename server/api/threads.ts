@@ -162,7 +162,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
     const shared = mode === "full" ? noFullAccess({ post: p.id }) : null;
     if (shared) return fail(res, 403, shared);
     const note = [about, mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), { tasks: {}, groups: {}, notes: notesNamed(req.user, said), threads: threadsNamed(req, said), agents: agentsNamed(req, said, p.id, { ping: true }), presets: presetsNamed(req.user, said), people: peopleNamed(req.user, said) })].filter(Boolean).join("\n\n");
-    return steer(req, res, p.D, "post.side", { post: p.local, text, files, ...(note ? { note } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(mode ? { mode } : {}), ...own }, { wait: 60e3, after: () => { under?.keep(); backFor(p); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
+    return steer(req, res, p.D, "post.side", { post: p.local, text, files, ...(note ? { note } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(mode ? { mode } : {}), ...own }, { wait: 60e3, after: () => { under?.keep(p.id); backFor(p); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
   }
   // `command`: a slash command's name, when the text is one its agent runs.
   const command = typeof b.command === "string" && /^[\w:.-]{1,100}$/.test(b.command) ? b.command : null;
@@ -182,7 +182,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   const note = [command ? null : about, b.browser === true && browserNote, mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), links), command ? null : threadNewsFor(p.id), command ? null : pollNewsFor(p.id)].filter(Boolean).join("\n\n");
   if (req.user) commit({ t: "thread.read", user: req.user.id, post: p.id });
   // `queue`: while its turn runs, it waits for the turn to end.
-  await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}), ...own }, { after: () => { under?.keep(); if (!command) resetPingHops(p.id); if (b.browser === true && p.s.archived) back(p); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
+  await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}), ...own }, { after: () => { under?.keep(p.id); if (!command) resetPingHops(p.id); if (b.browser === true && p.s.archived) back(p); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
 });
 // The slash commands its agent can run from here, from its machine: what the / list in its reply box shows.
 route("GET", "/api/sessions/:id/commands", async (req, res, { params }) => {
@@ -545,6 +545,7 @@ route("POST", "/api/launches/:id/trust", async (req, res, { params }) => {
   if (!l) return fail(res, 404, "No such start.");
   if (!isOwner(req, r.D)) return fail(res, 403, "Only an agent's owner can do that.");
   if (!UNTRUSTED.test(l.error || "") || l.archived || (l.resume ? !l.post : !l.named || l.teleport)) return fail(res, 409, "It didn't fail for want of trust.");
+  if (!l.resume && !canStart(res, r.D, l.agent)) return;
   await steer(req, res, r.D, "folder.trust", trustArgs(l), { done: archiveWake(r.D, l) });
 });
 // A message of yours that couldn't wake its session for the same reason: through the last start that failed so.
@@ -566,6 +567,7 @@ route("POST", "/api/launches/:id/accept", async (req, res, { params }) => {
   if (!l) return fail(res, 404, "No such start.");
   if (!isOwner(req, r.D)) return fail(res, 403, "Only an agent's owner can do that.");
   if (!unaccepted(l.error) || l.archived || (l.resume ? !l.post : !l.named || l.teleport)) return fail(res, 409, "Full access isn't what stopped that start.");
+  if (!l.resume && !canStart(res, r.D, l.agent)) return;
   await steer(req, res, r.D, "claude.full", { lid: l.id }, { done: archiveWake(r.D, l) });
 });
 route("POST", "/api/sessions/:id/messages/:mid/accept", async (req, res, { params }) => {
@@ -592,6 +594,8 @@ route("POST", "/api/launches/:id/retry", async (req, res, { params }) => {
   const l = D.store.state.launches[lid];
   const c = relay.lastStart(D, lid);
   if (l ? !l.error || l.archived || l.resume || l.teleport || l.side_of : !c?.result?.error) return fail(res, 409, "Only a start that couldn't start goes again.");
+  // One its machine started, to take a thread over (fallbacks.ts): nothing was sent for it, so its machine makes it again.
+  if (l?.over) return canStart(res, D, l.agent) && steer(req, res, D, "post.fallback", { post: l.over, do: "go", lid }, { wait: 60e3 });
   if (!c) return fail(res, 410, "It's too long ago to start again as it went: start a new thread with what it said.");
   if (relay.waiting(D).some((x) => x.kind === "post.start" && x.args.lid === lid)) return fail(res, 409, `It's on its way to ${D.name} again.`);
   if (!canStart(res, D, String(c.args.agent))) return;

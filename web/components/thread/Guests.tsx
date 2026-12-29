@@ -23,11 +23,11 @@ import { agentPresetKey } from "../../../plugin/shared/presets.ts";
 import { StopButton, stoppable } from "./Live.tsx";
 import { FailedStart } from "./Subs.tsx";
 import { openInTab } from "./SubTabs.tsx";
-import { boxMentions, guestParent, guestPlace, guestRows, guestsOn, guestWords, msgsOf, parentTitle, presetGuestBody, presetHome, replyMentions, startsOne, talkNamed, talkTarget, talkToNow, targetAgent, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
+import { boxMentions, guestHref, guestParent, guestPlace, guestRows, guestsOn, guestWords, msgsOf, parentTitle, presetGuestBody, presetHome, replyMentions, startsOne, talkNamed, talkTarget, talkToNow, targetAgent, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
 import type { Guest } from "./guest-rows.ts";
 import type { UnderPost } from "./types.ts";
 
-export { addressing, asMentions, boxMentions, boxTargets, guestParent, guestPlace, guestPlaceWords, guestRows, guestsOn, guestWords, joinRows, parentTitle, talkRows, talkNamed, targetName, together, guestKind } from "./guest-rows.ts";
+export { addressing, asMentions, boxMentions, boxTargets, guestHref, guestParent, guestPlace, guestPlaceWords, guestRows, guestsOn, guestWords, joinRows, parentTitle, talkRows, talkNamed, targetName, together, guestKind } from "./guest-rows.ts";
 export type { Guest, GuestRow } from "./guest-rows.ts";
 
 // Who asked a question in a thread's conversation, and its conversation's questions: the core area's (post/Ask.tsx).
@@ -35,44 +35,48 @@ export { askerOf, threadQs } from "../post/Ask.tsx";
 
 // A thread of a person's own: its guests at work, under its live line, what each is doing this moment, with Stop; and one
 // that couldn't start, why, with what starts it again. Null when none is. (An agent's thread has its guests in its Subthreads dock, Subs.tsx.)
-export const guestLive = (g: Thread) => g.effective === "working" || g.effective === "starting" || g.effective === "failed";
+export const guestLive = (g: Pick<Thread, "effective">) => g.effective === "working" || g.effective === "starting" || g.effective === "failed";
 export function GuestLive({ s }: { s: Thread }) {
   useApp((st) => st.rows);
   const going = guestsOn(s).filter(guestLive);
   if (!going.length) return null;
   return (
     <>
-      {going.map((g) => {
-        if (g.effective === "failed") return <FailedStart key={g.id} id={g.id} agent={g.agent} error={(g as { error?: string }).error} title={`Couldn't start ${agentOf(g.agent).name}`} may={s.mine !== false} />;
-        const row = threadRow(g.id);
-        const st = g.live?.step;
-        const text = g.effective === "starting" ? "Starting" : !st ? "Working" : st.kind === "say" ? st.text.split("\n")[0] : st.title;
-        return (
-          <div className="cmt cmt-now" style={hueVars(g.agent)} key={g.id}>
-            <Avatar agent={g.agent} size="av--sm" />
-            <div className="live">
-              <i className="pulse" />
-              <b>{text}</b>
-              <span className="muted live-n">
-                {threadName(g)}
-                {s.talk ? "" : " · guest"}
-                {st && g.live.steps ? ` · step ${g.live.steps}` : ""}
-              </span>
-              {st && !st.done && st.at && (
-                <time dateTime={st.at}>
-                  <Since since={st.at} />
-                </time>
-              )}
-              {row && stoppable(row) && (
-                <span className="live-acts">
-                  <StopButton s={row} />
-                </span>
-              )}
-            </div>
-          </div>
-        );
-      })}
+      {going.map((g) => (
+        <GuestNow key={g.id} g={g} note={s.talk ? "" : " · guest"} may={s.mine !== false} />
+      ))}
     </>
+  );
+}
+// One of them. `note`: what goes after its name.
+export function GuestNow({ g, note = "", may = true }: { g: Pick<Thread, "id" | "agent" | "label" | "effective" | "live"> & { error?: string }; note?: string; may?: boolean }) {
+  const row = useApp((x) => threadRow(g.id, x));
+  if (g.effective === "failed") return <FailedStart id={g.id} agent={g.agent} error={g.error} title={`Couldn't start ${agentOf(g.agent).name}`} may={may} />;
+  const st = g.live?.step;
+  const text = g.effective === "starting" ? "Starting" : !st ? "Working" : st.kind === "say" ? st.text.split("\n")[0] : st.title;
+  return (
+    <div className="cmt cmt-now" style={hueVars(g.agent)}>
+      <Avatar agent={g.agent} size="av--sm" />
+      <div className="live">
+        <i className="pulse" />
+        <b>{text}</b>
+        <span className="muted live-n">
+          {threadName(g)}
+          {note}
+          {st && g.live.steps ? ` · step ${g.live.steps}` : ""}
+        </span>
+        {st && !st.done && st.at && (
+          <time dateTime={st.at}>
+            <Since since={st.at} />
+          </time>
+        )}
+        {row && stoppable(row) && (
+          <span className="live-acts">
+            <StopButton s={row} />
+          </span>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -142,7 +146,7 @@ export function WithRow({ s }: { s: Thread }) {
         const name = threadName(g);
         return (
           <span className="with-chip" style={hueVars(g.agent)} key={g.id}>
-            <a href={`#/threads/${encodeURIComponent(g.id)}`} title="Open its thread">
+            <a href={guestHref(g)} title={g.label ? "Open thread" : undefined}>
               <Avatar agent={g.agent} size="av--xs" on={g.effective === "working" ? "active" : false} />
               <b>{name}</b>
               <small>{guestWords(g)}</small>

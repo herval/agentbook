@@ -24,6 +24,31 @@ export const scoped = (name: string, cols: string, key = "id"): string => `creat
 export const index = (name: string, table: string, cols: string): string => `create index ${name} on ${table} (scope, ${cols});`;
 export const tablesOf = (schema: string[]): string[] => [...schema.join("\n").matchAll(/create table (?:if not exists )?(\w+)/gi)].map((m) => m[1]);
 
+// Rows asked for over and over in one go: a page's view asks for the same machine and the same person thousands of
+// times, and each ask was a query. Kept only until the code that's running is done (the next microtask), so nothing that
+// runs later reads an old row, whichever process wrote the new one. What writes those rows here forgets them at once
+// (`forget`), and so does a transaction that rolls back.
+class Reads {
+  #kept = new Map<string, unknown>();
+  read<T>(key: string, query: () => T): T {
+    if (this.#kept.has(key)) return this.#kept.get(key) as T;
+    const row = query();
+    if (!this.#kept.size) queueMicrotask(() => this.#kept.clear());
+    this.#kept.set(key, row);
+    return row;
+  }
+  forget(): void {
+    this.#kept.clear();
+  }
+}
+// One for each connection, whichever table module asks: two of the same one share what they read.
+const reads = new WeakMap<DatabaseSync, Reads>();
+export function readsOf(db: DatabaseSync): Reads {
+  let r = reads.get(db);
+  if (!r) reads.set(db, (r = new Reads()));
+  return r;
+}
+
 export function transaction<T>(db: DatabaseSync, fn: () => T): T {
   db.exec("begin immediate");
   try {
@@ -32,6 +57,7 @@ export function transaction<T>(db: DatabaseSync, fn: () => T): T {
     return out;
   } catch (e) {
     db.exec("rollback");
+    reads.get(db)?.forget();
     throw e;
   }
 }

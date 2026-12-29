@@ -270,7 +270,9 @@ async function main() {
     await call("POST", "/status", end, timeout);
     owe(null);
   };
-  const mirror = (from: "human" | "agent", text: string | null | undefined) => text && call("POST", "/messages", { from, via: "terminal", text: String(text).slice(0, 12000) }).catch(() => {});
+  // `at`: when, as agentbook-cli can hear it after this gave up. A reply it never hears it adds from the session's
+  // transcript (cli/runtimes/claude-code/replies.ts).
+  const mirror = (from: "human" | "agent", text: string | null | undefined) => text && call("POST", "/messages", { from, via: "terminal", at: new Date().toISOString(), text: String(text).slice(0, 12000) }).catch(() => {});
   // Events from agentbook, consumed now.
   // `news`: with what changed in its group since it last heard, even when nothing else waits (a prompt).
   const takeEvents = async (news = false, timeout?: number): Promise<OutboxEvent[]> => {

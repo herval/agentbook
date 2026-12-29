@@ -77,6 +77,11 @@ try {
   const whole = stateFrom({ seq: 7, sessions: { p1: stopped } });
   check(stopped.failed?.error === "rate_limit" && !whole.error, `a machine's whole state with a thread that stopped on an error is taken (${whole.error || "taken"})`);
   check(/failed/.test(stateFrom({ seq: 7, sessions: { p1: { ...stopped, failed: 42 } } }).error || ""), "and one whose failed is neither that nor nothing is refused");
+  // Which routine a thread is a run of isn't in it: its start says so, whatever woke the thread since.
+  const C = relay.device("dC", { name: "tower", user_id: "u1" });
+  const start = { agent: "claude", root: "/x", prompt: "Look at the build.", at, post: "p5" };
+  const took = relay.ingest(C, { state: { seq: 3, sessions: { p5: { ...stopped, id: "p5", launch: "l2" } }, launches: { l1: { ...start, id: "l1", routine: { id: "r1", name: "Check", why: "schedule" } }, l2: { ...start, id: "l2", prompt: "Go on", resume: true } } }, epoch: "e1" });
+  check(!took.error && C.store.state.sessions.p5?.run?.id === "r1", `and a routine's run in it is still that routine's (${took.error || JSON.stringify(C.store.state.sessions.p5?.run)})`);
 } catch (e) {
   check(false, `test crashed: ${e.stack}`);
 } finally {

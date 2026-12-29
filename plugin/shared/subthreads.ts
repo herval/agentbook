@@ -5,7 +5,7 @@
 // person from starting one. Nor does one do more without asking than the thread that started it (modeUnder).
 
 import { wholeName } from "./ids.ts";
-import { capsOf } from "./runtimes.ts";
+import { capsOf, MODE_NAMES } from "./runtimes.ts";
 import type { Mode } from "./runtimes.ts";
 import type { Session, State } from "./types.ts";
 
@@ -44,6 +44,14 @@ export function modeUnder(kind: string | null | undefined, want: Mode | null, mo
   if (!offered.length || (!want && rank(most) >= rank("auto"))) return undefined;
   const upTo = want && rank(want) < rank(most) ? want : most;
   return [...offered].filter((m) => rank(m) <= rank(upTo)).sort((a, b) => rank(b) - rank(a))[0] || null;
+}
+// The mode of one that takes thread `s` over (cli/fallbacks.ts), which does no more without asking than that thread's own
+// agent could. Undefined for one with no modes of its own, which does what it does; `error` when that's more than this.
+export function modeOver(s: Pick<Session, "mode" | "mode_pick">, to: { name: string; kind: string }): { mode?: Mode; error?: string } {
+  const most = mostUnder(s);
+  const mode = modeUnder(to.kind, most, most);
+  const none = mode === null || (!capsOf(to.kind).modes.length && rank(most) < rank("auto"));
+  return none ? { error: `This thread is in ${MODE_NAMES[most]}, which ${to.name} doesn't have.` } : { mode };
 }
 
 /* ---------- in words, for agents ---------- */

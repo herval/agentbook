@@ -127,6 +127,8 @@ export interface FeedFPost {
   fold: string;
   poster?: { name?: string; agent?: string | null } | null;
   feed_archived?: boolean;
+  // From a run of a routine that doesn't post (routine-feed.ts).
+  quiet?: boolean;
   folded?: { id: string; title?: string; text?: string; moved: Iso; tone?: string | null; link?: string | null }[];
 }
 // A thread or page a contact on another agentbook published to you (server/api/people-things.ts's theirFeed): on
@@ -365,7 +367,18 @@ export function workspacesOf(v: FeedView): Workspaces {
     for (const f of w.folders || []) if (!checkouts.some((c) => c.machine === f.machine && c.root === f.path)) checkouts.push({ machine: f.machine, root: f.path });
     return { id: w.id, checkouts };
   });
-  const under = (x: { root?: string | null; machine?: string }) => list.filter((w) => !!x.root && w.checkouts.some((c) => c.machine === machineOf(x) && (x.root === c.root || x.root.startsWith(`${c.root}/`)))).map((w) => w.id);
+  // By machine and folder: thousands of threads ran in a few.
+  const places = new Map<string | undefined, Map<string, string[]>>();
+  const under = (x: { root?: string | null; machine?: string }): string[] => {
+    if (!x.root) return [];
+    const machine = machineOf(x);
+    const roots = places.get(machine) || places.set(machine, new Map()).get(machine);
+    const had = roots.get(x.root);
+    if (had) return had;
+    const ids = list.filter((w) => w.checkouts.some((c) => c.machine === machine && (x.root === c.root || x.root.startsWith(`${c.root}/`)))).map((w) => w.id);
+    roots.set(x.root, ids);
+    return ids;
+  };
   const of = new Map<string, string[]>();
   for (const s of v.sessions) if (s.root) of.set(s.id, under(s));
   // A thread of a person's own is in the workspace it names.
@@ -517,9 +530,10 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const feedTasks = taskPool.filter((t) => inScope(taskOf, t));
   const shownTasks = feedTasks.filter(taskShows);
   // Posts: on your feed, and on a group's page (narrowed to it); by their poster's agent, and their group. Not where
-  // a workspace or a page narrows it, nor People's, nor the Inbox's order.
+  // a workspace or a page narrows it, nor People's, nor the Inbox's order. On your feed, not a quiet run's, unless you
+  // search.
   const postOf: Record<ScopeKey, (p: FeedFPost) => string[]> = { agent: (p) => [p.poster?.agent], workspace: () => [], page: () => [], group: (p) => [p.group] };
-  const postPool: FeedFPost[] = !people && order !== "inbox" && (feed || scope.group.length) && !scope.workspace.length && !scope.page.length ? (v.fposts || []).filter((p) => (feed || scope.group.includes(p.group)) && inScope(postOf, p) && (!search || search.terms.every((w) => found(fpostHay(p), w)))) : [];
+  const postPool: FeedFPost[] = !people && order !== "inbox" && (feed || scope.group.length) && !scope.workspace.length && !scope.page.length ? (v.fposts || []).filter((p) => (feed ? !!search || !p.quiet : scope.group.includes(p.group)) && inScope(postOf, p) && (!search || search.terms.every((w) => found(fpostHay(p), w)))) : [];
   const postShows = (p: FeedFPost) => (p.feed_archived ? filter === "archived" : ["all", "posts"].includes(filter) || (filter === "needs" && !!p.asks));
   const shownPosts = foldPosts(postPool.filter(postShows));
 
@@ -537,7 +551,8 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   // steps of a pipeline's run do, and what one asks is on the run's card.
   const inbox = order === "inbox";
   const nest = !search && !subs ? nestOf(items.filter((s) => inScope(of, s)), inbox ? (s) => !!s.pipeline : undefined) : null;
-  const threadsIn = (f: string) => (f === "pages" || KINDS.includes(f) ? [] : items.filter((s) => !nest?.nested(s) && isThread(nest ? nest.as(s) : s, f === "threads" ? "all" : f) && inScope(of, s)));
+  const cards = items.filter((s) => !nest?.nested(s) && inScope(of, s)).map((s) => ({ s, as: nest ? nest.as(s) : s }));
+  const threadsIn = (f: string) => (f === "pages" || KINDS.includes(f) ? [] : cards.filter((c) => isThread(c.as, f === "threads" ? "all" : f)).map((c) => c.s));
   const threads = threadsIn(filter);
   // A side thread or a guest still starting is on its parent's card too.
   const launches: LaunchIn<V>[] = !people && ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !(feed && v.offFeed?.has(l.id)) && !l.post && !l.archived && inScope(launchOf, l) && !nest?.has(parentId(l))) : [];

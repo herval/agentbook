@@ -628,6 +628,9 @@ export const shownPath = (abs: string, s: Where, was: string): string => inside(
 const SCRATCH = /^(\/private)?\/tmp\/|^\/var\/folders\/|\/\.claude\/jobs\/[^/]+\/tmp\//;
 const scratch = (abs: string, s: Where): boolean => SCRATCH.test(abs) && !ownFile(abs, s);
 
+// Which of a post's edits a scope is of: a turn's, a step's, all of them.
+type Match = (e: KeptEdit) => boolean;
+
 // Works out a post's changes from its edits. `load(edit)` gives an edit's op when the edit only says where to
 // find it; `disk(abs)` the file as it is now (none for files on another machine).
 // `load`: an edit's op, read back from where it says; `disk`: a file as it is now (null: not there).
@@ -646,66 +649,87 @@ export function createChanges({ load, disk = null }: { load: (e: KeptEdit) => Ed
     return op;
   };
 
-  // The files changed by the edits `match` picks, each with its kind, size, hunks and how they were found.
-  // Files elsewhere than the session's folder come last, marked `elsewhere`; scratch files are left out.
-  function compute(edits: KeptEdit[] | null | undefined, s: Where, match: (e: KeptEdit) => boolean = () => true, useDisk = true): ChangedFile[] {
+  // For each of `picks`, the files changed by the edits it matches, each with its kind, size, hunks and how they were
+  // found. Files elsewhere than the session's folder come last, marked `elsewhere`; scratch files are left out.
+  // A file's texts around its edits are worked out once for every pick: a thread with a hundred edits to a file has a
+  // hundred steps, and going through all hundred again for each was most of what its changes took.
+  function compute(edits: KeptEdit[] | null | undefined, s: Where, picks: Match[], useDisk = true): ChangedFile[][] {
     const byFile = new Map<string, KeptEdit[]>();
     for (const e of edits || []) {
       if (scratch(e.abs, s)) continue;
       if (!byFile.has(e.abs)) byFile.set(e.abs, []);
       byFile.get(e.abs).push(e);
     }
-    const files: ChangedFile[] = [];
+    const found: ChangedFile[][] = picks.map(() => []);
     for (const [abs, all] of byFile) {
       const list = [...all].sort((a, b) => String(a.at).localeCompare(String(b.at)));
-      const from = list.findIndex(match);
-      if (from < 0) continue;
-      const to = list.length - [...list].reverse().findIndex(match);
-      const mine = list.slice(from, to);
-      const fileOps = list.map(opOf);
-      const K = statesOf(fileOps, disk && useDisk ? () => disk(abs) : null);
-      const ch = fileChange(fileOps, K, from, to);
-      if (ch.kind === "gone") continue;
-      const cmd = mine.filter((e) => e.kind === "command").length;
-      const nodiff = !ch.hunks.length && fileOps.slice(from, to).some((o) => o.unknown);
-      if (!ch.hunks.length && !nodiff) continue;
-      files.push({
-        path: shownPath(abs, s, mine.at(-1).path),
-        abs,
-        kind: ch.kind,
-        ...sizeOf(ch.hunks),
-        edits: mine.length,
-        exact: ch.exact,
-        outside: ch.outside,
-        by: cmd === mine.length ? "command" : cmd ? "both" : "edit",
-        ...(nodiff ? { nodiff: true } : {}),
-        ...(ownFile(abs, s) ? {} : { elsewhere: true }),
-        at: mine.at(-1).at,
-        hunks: ch.hunks,
+      let known: { fileOps: EditOp[]; K: Known[] } | null = null;
+      picks.forEach((match, n) => {
+        const from = list.findIndex(match);
+        if (from < 0) return;
+        const to = list.findLastIndex(match) + 1;
+        const mine = list.slice(from, to);
+        if (!known) {
+          const fileOps = list.map(opOf);
+          known = { fileOps, K: statesOf(fileOps, disk && useDisk ? () => disk(abs) : null) };
+        }
+        const { fileOps, K } = known;
+        const ch = fileChange(fileOps, K, from, to);
+        if (ch.kind === "gone") return;
+        const cmd = mine.filter((e) => e.kind === "command").length;
+        const nodiff = !ch.hunks.length && fileOps.slice(from, to).some((o) => o.unknown);
+        if (!ch.hunks.length && !nodiff) return;
+        found[n].push({
+          path: shownPath(abs, s, mine.at(-1).path),
+          abs,
+          kind: ch.kind,
+          ...sizeOf(ch.hunks),
+          edits: mine.length,
+          exact: ch.exact,
+          outside: ch.outside,
+          by: cmd === mine.length ? "command" : cmd ? "both" : "edit",
+          ...(nodiff ? { nodiff: true } : {}),
+          ...(ownFile(abs, s) ? {} : { elsewhere: true }),
+          at: mine.at(-1).at,
+          hunks: ch.hunks,
+        });
       });
     }
-    // Two files that would show the same (one in the session's worktree, one in its repo's own folder) show as their
-    // edits said, so each is its own.
-    const seen = new Map<string, number>();
-    for (const f of files) seen.set(f.path, (seen.get(f.path) || 0) + 1);
-    for (const f of files) if (seen.get(f.path) > 1) f.path = relPath(f.abs);
-    files.sort((a, b) => Number(!!a.elsewhere) - Number(!!b.elsewhere) || a.path.localeCompare(b.path));
-    return files;
+    for (const files of found) {
+      // Two files that would show the same (one in the session's worktree, one in its repo's own folder) show as their
+      // edits said, so each is its own.
+      const seen = new Map<string, number>();
+      for (const f of files) seen.set(f.path, (seen.get(f.path) || 0) + 1);
+      for (const f of files) if (seen.get(f.path) > 1) f.path = relPath(f.abs);
+      files.sort((a, b) => Number(!!a.elsewhere) - Number(!!b.elsewhere) || a.path.localeCompare(b.path));
+    }
+    return found;
   }
 
-  // The same, remembered for a few seconds per post and scope, as long as the post has no new edits.
-  function changes(post: string, edits: KeptEdit[] | null | undefined, s: Where, scope: string, match?: (e: KeptEdit) => boolean, useDisk = true): ChangedFile[] {
+  // The same for several scopes of a post at once (`scopes`: each one's name and what it matches), each remembered for
+  // a few seconds, as long as the post has no new edits. -> each scope's files, by its name
+  function changesIn(post: string, edits: KeptEdit[] | null | undefined, s: Where, scopes: Map<string, Match>, useDisk = true): Map<string, ChangedFile[]> {
     const key = `${edits?.length || 0}:${edits?.at(-1)?.at || ""}`;
-    const id = `${post}\u0000${scope}`;
-    const m = memo.get(id);
-    if (m && m.key === key && Date.now() - m.at < 15e3) return m.value;
-    const value = compute(edits, s, match, useDisk);
-    memo.set(id, { key, at: Date.now(), value });
-    if (memo.size > 200) memo.delete(memo.keys().next().value);
-    return value;
+    const idOf = (scope: string) => `${post}\u0000${scope}`;
+    const out = new Map<string, ChangedFile[]>();
+    const missing: string[] = [];
+    for (const scope of scopes.keys()) {
+      const m = memo.get(idOf(scope));
+      if (m && m.key === key && Date.now() - m.at < 15e3) out.set(scope, m.value);
+      else missing.push(scope);
+    }
+    if (!missing.length) return out;
+    const found = compute(edits, s, missing.map((scope) => scopes.get(scope)), useDisk);
+    missing.forEach((scope, n) => {
+      out.set(scope, found[n]);
+      memo.set(idOf(scope), { key, at: Date.now(), value: found[n] });
+      if (memo.size > 200) memo.delete(memo.keys().next().value);
+    });
+    return out;
   }
+  const changes = (post: string, edits: KeptEdit[] | null | undefined, s: Where, scope: string, match: Match = () => true, useDisk = true): ChangedFile[] => changesIn(post, edits, s, new Map([[scope, match]]), useDisk).get(scope);
 
-  return { changes, opOf };
+  return { changes, changesIn, opOf };
 }
 
 export const sizeText = ({ add, del }: { add?: number; del?: number }): string => (add || del ? `, ${[add ? `+${add}` : "", del ? `−${del}` : ""].filter(Boolean).join(" ")}` : "");

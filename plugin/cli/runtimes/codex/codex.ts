@@ -105,6 +105,8 @@ interface ThreadState {
   subscribed: boolean;
   turn: string | null;
   endedByPoll?: string;
+  // Codex said the thread hit an error, and its turn's end, which says what error, is still to come.
+  broke?: boolean;
   turnsHeard: number;
   starting: number;
   sent: Set<string>;
@@ -603,6 +605,12 @@ export function createCodex(): Runtime {
         // the queue here can steer a message into the finishing turn.
         // After reconnect, an active turn may have no known ID yet.
         if (p.status?.type === "idle" && post(id).busy) return;
+        // An error too is announced before the turn/completed that says what it was. Ending the thread here would lose
+        // why it stopped, which its fallbacks and Needs you go by. (If that never comes, the next sync ends it.)
+        if (p.status?.type === "systemError" && post(id).busy) {
+          th.broke = true;
+          return;
+        }
         return setStatus(id, p.status);
       case "thread/name/updated":
         d.ai_title = p.threadName ? short(p.threadName, 120) : d.ai_title;
@@ -612,6 +620,7 @@ export function createCodex(): Runtime {
         return setStatus(id, { type: "notLoaded" });
       case "turn/started":
         th.turn = p.turn?.id || null;
+        th.broke = false;
         th.turnsHeard++;
         th.lastSay = th.saying = null;
         ctx.emit({ e: "turn.start", thread: id });
@@ -629,6 +638,8 @@ export function createCodex(): Runtime {
         else sayLast(id, th);
         th.lastSay = th.saying = null;
         if (post(id).busy) ctx.emit({ e: "turn.end", thread: id, text: failed ? short(codexWhy(error, ctx.machine), 200) : p.turn?.status === "interrupted" ? "Stopped" : "Finished, waiting for your next message", ...(failed ? { failed } : {}) });
+        if (th.broke) setStatus(id, { type: "systemError" });
+        th.broke = false;
         return snapshot(id);
       }
       case "turn/plan/updated":

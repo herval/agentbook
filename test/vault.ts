@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Vault (design/vault.md, step 1): a person's keys, which their agents use by name through `agentbook-cli vault run`
-// and never see. A value is sealed on its own and never shown again; a command gets the keys in its environment, and
+// and never see. A value is sealed on its own, and shown to its person alone, once their passkey says so when they have
+// one; a command gets the keys in its environment, and
 // what it prints has each one masked (as it is, split across writes, in base64 and URL-encoded), its exit code kept;
 // only a caller with the machine's key gets one; every handout is logged; a replaced key reaches the machine at once;
 // and a value handed out is masked in what goes up, shape or none. The brief and ab_vault name the keys, never a value.
@@ -11,6 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { makePasskey, signPayload } from "./fake-passkey.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 import { createSecrets, newKey } from "../server/secrets.ts";
@@ -290,6 +292,35 @@ try {
   check(renamed.key?.name === "RESEND_LIVE_KEY" && renamed.key.note === resend.note && uses > 0 && (await me.get(`/api/vault/${resend.id}/log`)).log.length === uses, "a key renamed keeps its note and its log");
   check(await until(() => vault(["run", "RESEND_LIVE_KEY", ...node(`process.exit(process.env.RESEND_LIVE_KEY === ${JSON.stringify(V3)} ? 0 : 3)`)]).code === 0, 10000), "a command has its value by the new name");
   check(await until(() => /no key named RESEND_API_KEY/.test(runs().err), 10000), "and none by the old one");
+
+  // ---------- revealed to its person ----------
+  {
+    const reveal = (id: string, body: unknown = {}, headers = {}) => req("POST", `/api/vault/${id}/reveal`, { cookie, body, headers });
+    const usedBefore = (await me.get("/api/vault")).keys.find((k: Json) => k.id === key.id);
+    const shown = await reveal(key.id);
+    check(shown.status === 200 && shown.value === V1, "with no passkey, the page gets a key's value when its person asks");
+    check((await req("POST", `/api/vault/${key.id}/reveal`, { body: {} })).status >= 401 && (await reveal("nope")).status === 404, "nobody signed out does, and there's none for a key that isn't there");
+    const other = (await req("POST", "/api/auth/test-person", { body: { username: "wren" } })).cookie;
+    const theirs = await req("POST", `/api/vault/${key.id}/reveal`, { cookie: other, body: {} });
+    check(theirs.status >= 400 && !theirs.raw.includes(V1), `nor does someone else (${theirs.status})`);
+    const line = (await me.get(`/api/vault/${key.id}/log`)).log[0];
+    const usedAfter = (await me.get("/api/vault")).keys.find((k: Json) => k.id === key.id);
+    check(line.how === "reveal" && !line.agent && usedAfter.uses === usedBefore.uses && usedAfter.last.at === usedBefore.last.at, `it's in the key's log, and isn't a use (${JSON.stringify(line)})`);
+    const phone = makePasskey(-7, "phone");
+    const o = await me.post("/api/passkeys/options");
+    await me.post("/api/passkeys", { id: phone.record.id, alg: phone.record.alg, spki: phone.record.spki, name: "phone", clientDataJSON: Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: o.challenge, origin: `http://localhost:${PORT}` })).toString("base64url") });
+    const toSign = await reveal(key.id, {}, { origin: URL });
+    check(toSign.status === 428 && !toSign.raw.includes(V1) && toSign.sign?.kind === "vault.reveal" && toSign.sign.key === key.id && toSign.keys?.[0] === phone.record.id, "with a passkey, it answers with what to sign, and no value");
+    check(["machine", "cid", "expires"].every((k) => typeof toSign.sign[k] === "string") && !!toSign.sign.args, "in a command's shape, which an app that doesn't know this kind signs once it has asked");
+    const sign = (e: Json) => ({ signed: { envelope: e, sig: signPayload(phone, e, { origin: URL, rpId: "127.0.0.1" }) } });
+    const stripe = (await me.get("/api/vault")).keys.find((k: Json) => k.name === "STRIPE_TEST_KEY");
+    const yes = sign(toSign.sign);
+    const elsewhere = await reveal(stripe.id, yes, { origin: URL });
+    check(elsewhere.status === 403 && !elsewhere.value, "a yes for one key shows no other");
+    check((await reveal(key.id, yes, { origin: URL })).value === V1, "signed, it's the value");
+    const twice = await reveal(key.id, yes, { origin: URL });
+    check(twice.status === 403 && !twice.raw.includes(V1), "once: the same yes doesn't show it again");
+  }
 
   // ---------- replaced, removed ----------
   check((await me.post(`/api/vault/${key.id}/replace`, { value: V2 })).status === 200, "the key is replaced");
