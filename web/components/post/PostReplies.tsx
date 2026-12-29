@@ -18,7 +18,7 @@ import { MarksQuoteView } from "../thread/Quotes.tsx";
 import { ReplyBox } from "../thread/ReplyBox.tsx";
 
 // The thread behind it, whole: the server sends it with the post, on the feed (q/feed) and on the post's own page.
-function behind(p: FPostRow, st: AppState): Thread | null {
+export function behind(p: FPostRow, st: AppState): Thread | null {
   const id = p.mine && p.replies ? p.poster.thread : null;
   return !id ? null : st.behind?.id === id ? st.behind : (st.feed?.records[`thread:${id}`] as Thread) || null;
 }

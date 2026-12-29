@@ -193,6 +193,15 @@ test("on a server: a key per source posts over MCP and JSON, picks and replies c
   assert.ok(bad.error, bad.text);
   assert.ok((await call(key, "ab_feed_post", { title: "x", to: "no-such-group" })).error, "not a group you're in");
 
+  // A button's value is what its poster is sent, so it's kept whole, and one too long is refused, never cut.
+  const whole = `Fix both. ${"Look at each check first. ".repeat(20)}Don't merge.`;
+  const long = await req("POST", "/api/source/posts", { key, body: { id: "long", title: "Two are red", notify: "quiet", buttons: [{ label: "Fix both", value: whole }] } });
+  assert.equal(long.status, 200, JSON.stringify(long));
+  assert.equal((await oscar.post(`/api/posts/${long.post}/pick`, { value: whole })).status, 200);
+  assert.equal(JSON.parse((await call(key, "ab_feed_read", { id: "long" })).text).picked.value, whole);
+  const over = await call(key, "ab_feed_post", { title: "x", buttons: [{ label: "Go", value: "x".repeat(2001) }] });
+  assert.ok(over.error && /The value of "Go" is 2001 characters: up to 2000/.test(over.text), over.text);
+
   // Archiving one: off the feed, under Archived.
   assert.equal((await oscar.post("/api/feed/archive", { fpost: card.id, archived: true })).status, 200);
   await sleep(300);

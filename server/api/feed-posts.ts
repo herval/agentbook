@@ -5,7 +5,7 @@
 
 import crypto from "node:crypto";
 import { ATTACHABLE, cleanData } from "../../plugin/shared/widgets.ts";
-import { asks, pinnedAt, FEED_POST_DESCRIPTION, FEED_POST_SCHEMA, FEED_READ_DESCRIPTION, FEED_READ_SCHEMA, foldOf, MAX_BLOCKS, MAX_BUTTONS, MAX_FACTS, MAX_IMAGES, MAX_STEPS, NOTIFY, POST_STATES, POSTS_AN_HOUR, REPLY_MAX, takesReplies, TEXT_MAX, TITLE_MAX } from "../../plugin/shared/feed-posts.ts";
+import { asks, BUTTON_VALUE_MAX, pinnedAt, FEED_POST_DESCRIPTION, FEED_POST_SCHEMA, FEED_READ_DESCRIPTION, FEED_READ_SCHEMA, foldOf, MAX_BLOCKS, MAX_BUTTONS, MAX_FACTS, MAX_IMAGES, MAX_STEPS, NOTIFY, POST_STATES, POSTS_AN_HOUR, REPLY_MAX, takesReplies, TEXT_MAX, TITLE_MAX } from "../../plugin/shared/feed-posts.ts";
 import type { FeedPost, FeedSource, PostBy, PostFields, PostSaidBy, PostStep } from "../../plugin/shared/feed-posts.ts";
 import type { User } from "../accounts.ts";
 import type { FileRef } from "../blobs.ts";
@@ -144,8 +144,13 @@ export function postFields(b: Record<string, unknown>, { create = false } = {}):
     for (const x of list.slice(0, MAX_BUTTONS)) {
       const said = (x as { label?: unknown })?.label;
       const label = str(said, labelMax(said, 40)).trim();
-      const value = str((x as { value?: unknown })?.value ?? label, labelMax(label, 100)).trim();
+      const value = String((x as { value?: unknown })?.value ?? label).trim() || label;
       if (!label) continue;
+      // Its value is what the poster hears when it's picked, often a whole instruction: kept whole, or refused.
+      if (value.length > BUTTON_VALUE_MAX) {
+        errors.push(`The value of "${label}" is ${value.length} characters: up to ${BUTTON_VALUE_MAX}.`);
+        continue;
+      }
       if (seen.has(value)) {
         errors.push(`Two buttons say "${value}": each needs a value of its own.`);
         continue;
@@ -347,7 +352,7 @@ route("POST", "/api/posts/:id/pick", async (req, res, { params }) => {
   const p = postOr404(req, res, params.id);
   if (!p) return;
   const b = await readBody<{ value?: string }>(req);
-  const btn = p.buttons.find((x) => x.value === str(b.value, labelMax(b.value, 100)));
+  const btn = p.buttons.find((x) => x.value === str(b.value, BUTTON_VALUE_MAX));
   if (!btn) return fail(res, 400, "It has no such button.");
   if (p.picked) return fail(res, 409, `${saidName(p.picked.by, {})} picked "${p.picked.label}" already.`);
   const text = `Picked "${btn.label}"${btn.value !== btn.label ? ` (${btn.value})` : ""}`;

@@ -16,6 +16,7 @@ import { Markdown } from "../Markdown.tsx";
 import { Attachment } from "../thread/Results.tsx";
 import { linked } from "../thread/Plain.tsx";
 import { Hl } from "./util.tsx";
+import { AfterPick, PickChip } from "./AfterPick.tsx";
 import { Poll, pollWaits } from "./Poll.tsx";
 import { PostReplies } from "./PostReplies.tsx";
 import { threadName } from "../../lib/agents.ts";
@@ -128,18 +129,22 @@ function Pictures({ p }: { p: FPostRow }) {
   );
 }
 
-// Its buttons, while nobody has picked one; then who picked what. A pick goes back to whoever posted it.
+// Its buttons, while nobody has picked one; then who picked what, and what came of it. A pick goes back to whoever
+// posted it.
 function Buttons({ p }: { p: FPostRow }) {
   const [busy, setBusy] = useState<string | null>(null);
   if (p.picked)
     return (
-      <p className="fp-picked">
-        <Icon name="check" />
-        <b>
-          {p.picked.who} picked {p.picked.label}
-        </b>
-        <span className="muted">· {ago(p.picked.at)}</span>
-      </p>
+      <>
+        <p className="fp-picked">
+          <Icon name="check" />
+          <b>
+            {p.picked.who} picked {p.picked.label}
+          </b>
+          <span className="muted">· {ago(p.picked.at)}</span>
+        </p>
+        <AfterPick p={p} />
+      </>
     );
   if (!p.buttons.length) return null;
   return (
@@ -338,6 +343,7 @@ export function PostRowLine({ fpost: p }: { fpost: FPostRow }): ReactNode {
         </small>
       </a>
       {pollWaits(p) ? <span className="chip chip--sun">Your vote</span> : null}
+      <PickChip p={p} />
       <StateChip p={p} />
       <time>{ago(p.moved)}</time>
     </div>

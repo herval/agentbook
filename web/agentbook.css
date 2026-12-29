@@ -8252,6 +8252,11 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .fp-btns svg.i { width: 14px; height: 14px; }
 .fp-picked { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; padding: 8px 12px; border-radius: 12px; background: #e4f2ea; color: var(--green-ink); font-size: 0.875rem; }
 .fp-picked svg.i { width: 15px; height: 15px; }
+.fp-picked + .cmt-now { margin-top: 8px; }
+.fp-went { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; padding: 0 12px; color: var(--ink-2); font-size: 0.875rem; }
+.fp-went .chip { flex: none; }
+.fp-went > span:last-child:not(.chip) { overflow-wrap: anywhere; }
+.fp-went:hover > span:last-child:not(.chip) { text-decoration: underline; }
 .fp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 4px; }
 .fp-tiles .att { margin: 0; padding: 12px 14px 8px; border-radius: 12px; background: var(--well); }
 .fp-shots { grid-template-columns: repeat(3, minmax(0, 1fr)); }

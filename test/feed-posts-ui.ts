@@ -2,7 +2,8 @@
 // Replying under a post a key made on your feed, in a real browser (web/components/post/PostReplies.tsx), in the box
 // every message is written in: what you say shows as soon as it's sent, on the feed and on the post's own page
 // (web/views/feed/PostPage.tsx), and so does what its poster says back while you look. And what a post says is drawn as
-// markdown. The box of a post from a thread of yours, its thread's own: test/job-reply-ui.ts.
+// markdown. And a button picked on a post from a thread of yours: the post says what that thread does with the pick
+// (web/components/post/AfterPick.tsx). The box of such a post, its thread's own: test/job-reply-ui.ts.
 // Run: node test/feed-posts-ui.ts   (needs Chrome: CHROME=<path>)
 
 import { check, sleep, start, until } from "./harness-chrome.ts";
@@ -68,6 +69,43 @@ for (const [where, hash] of [
   const drawn = await tab.js(`(() => { const e = ${card}; const all = (q) => [...e.querySelectorAll(q)]; return JSON.stringify({ bold: all("strong").map((x) => x.textContent), items: all("li").map((x) => x.textContent), paragraphs: all("p").length, breaks: all("br").length, links: all("a").map((x) => x.getAttribute("href")), raw: /\\*\\*|\\]\\(/.test(e.textContent) }); })()`);
   const want = JSON.stringify({ bold: ["Clio:"], items: ["Video on Dec 27", "Next slot"], paragraphs: 2, breaks: 1, links: ["https://example.com/slot", "https://example.com/all"], raw: false });
   check(drawn === want, `on ${where}, a post's markdown is drawn: bold, a list, paragraphs and links`, `${drawn}\n      not ${want}`);
+}
+// A button picked on a post from a thread: the card shows that thread at work on it, then the line of its reply, until
+// the thread is told something else.
+const proc = (p: string, body: object) => req("POST", `/api/procs/box-1/${p}`, { body });
+for (const [where, width, own] of [
+  ["the post's own page", 1280, true],
+  ["the feed", 1280, false],
+  ["the feed on a phone", 390, false],
+] as const) {
+  const name = `Two are red, on ${where}`;
+  const asked = (await proc("fposts", { id: `red-${where}`, title: name, buttons: [{ label: "Fix both", value: `Fix both. ${"Look at each check first. ".repeat(20)}Don't merge.`, primary: true }, { label: "Leave them" }] })) as { post: string };
+  const tab = await t.openTab(cookie, width);
+  await tab.go(own ? `#/feed/posts/${asked.post}` : "#/");
+  const card = `[...document.querySelectorAll(".fp-post")].find((c) => c.querySelector(".post-title")?.textContent === ${JSON.stringify(name)})?.querySelector(".fp-in")`;
+  await until(() => tab.js(`!!${card}?.querySelector(".fp-btns .btn")`));
+  await sleep(1500);
+  const text = async () => String(await tab.js(`${card}?.innerText`));
+  await tab.js(`${card}.querySelector(".fp-btns .btn").click()`);
+  check(await until(() => tab.js(`!!${card}?.querySelector(".fp-picked") && !${card}.querySelector(".fp-btns")`), 5000), `on ${where}, a pick takes the buttons' place`, await text());
+  const heard = await until(async () => ((await req("GET", "/api/procs/box-1/events?ack=1")).events || []).map((e: { event?: { text?: string } }) => String(e.event?.text || "")).find((x: string) => x.includes('Picked "Fix both"')), 6000);
+  check(heard?.includes("Don't merge."), `on ${where}, its thread hears the whole of the button's value`, String(heard));
+  await proc("status", { state: "working", turn: "start" });
+  check(await until(() => tab.js(`!!${card}?.querySelector(".fp-picked ~ .cmt-now .live .pulse")`), 5000), `on ${where}, the card shows its thread at work`, await text());
+  await tab.js(`${card}.scrollIntoView({ block: "center" })`);
+  await tab.shot(`feed-pick-working-${where.replace(/\W+/g, "-")}`);
+  await proc("messages", { from: "agent", text: "Both are **green**, and wait for a review.\n\nThe rest." });
+  await proc("status", { state: "idle", turn: "end" });
+  const went = `${card}?.querySelector("a.fp-went")`;
+  check(await until(() => tab.js(`${went}?.textContent.includes("Both are green, and wait for a review.") && !${card}.querySelector(".cmt-now")`), 5000), `on ${where}, then the line of its reply`, await text());
+  check((await tab.js(`${went}.getAttribute("href")`)) === "#/threads/sess-a", `on ${where}, which opens the thread`, String(await tab.js(`${went}?.getAttribute("href")`)));
+  check(await tab.js("document.documentElement.scrollWidth <= innerWidth"), `on ${where}, and the page isn't wider than the screen`);
+  await tab.shot(`feed-pick-replied-${where.replace(/\W+/g, "-")}`);
+  await req("POST", "/api/sessions/sess-a/messages", { cookie, body: { text: `Something else, after ${where}` } });
+  await req("GET", "/api/procs/box-1/events?ack=1");
+  await proc("status", { state: "working", turn: "start" });
+  check(await until(() => tab.js(`!!${card}?.querySelector(".fp-picked") && !${went} && !${card}.querySelector(".cmt-now")`), 5000), `on ${where}, and nothing of what it's told after that`, await text());
+  await proc("status", { state: "idle", turn: "end" });
 }
 check(!t.errors.length, "no errors on the page", t.errors.join("\n"));
 await t.end();

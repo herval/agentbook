@@ -160,6 +160,8 @@ export type FeedPostOp =
 export const POSTS_AN_HOUR = 20; // a source's posts an hour, unless its person says otherwise
 export const POSTS_KEPT = 500; // a person's, the newest; older ones go
 export const MAX_BUTTONS = 4;
+// A button's value: what its poster is sent when it's picked, which may be a whole instruction.
+export const BUTTON_VALUE_MAX = 2000;
 export const MAX_IMAGES = 10;
 export const MAX_STEPS = 50;
 export const MAX_FACTS = 20;
@@ -276,7 +278,7 @@ export const FEED_POST_SCHEMA = {
     images: { type: "array", items: { anyOf: [{ type: "string" }, { type: "object", properties: { path: { type: "string" }, url: { type: "string" }, caption: { type: "string" } } }] }, description: `Pictures, up to ${MAX_IMAGES}: a local image file's path (from a thread), or an https URL.` },
     link: { type: "string", description: "A URL its headline opens." },
     tone: { type: "string", enum: ["good", "bad"], description: "Marks it as good or bad news." },
-    buttons: { type: "array", items: { type: "object", properties: { label: { type: "string" }, value: { type: "string" }, primary: { type: "boolean" } }, required: ["label"] }, description: `Up to ${MAX_BUTTONS}. The person's pick comes back to you; until then it's Needs you.` },
+    buttons: { type: "array", items: { type: "object", properties: { label: { type: "string" }, value: { type: "string", description: `What you're sent when it's picked, up to ${BUTTON_VALUE_MAX} characters: its label when left out.` }, primary: { type: "boolean" } }, required: ["label"] }, description: `Up to ${MAX_BUTTONS}. The person's pick comes back to you; until then it's Needs you.` },
     reply: { type: "string", description: "Say something under your post (with id): an answer to a reply or a pick." },
     notify: { type: "string", enum: NOTIFY, description: "bell: on their bell too. feed (default): on the feed. quiet: folded with your other quiet posts, off the bell." },
     pin: { type: "string", description: "Keep it on top of the feed for a while: '2h', '1d' (up to 7d), or 'off'." },
