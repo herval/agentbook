@@ -280,6 +280,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const transcripts = createTranscripts({ configDir: s => state.agents[s.agent]?.config_dir || null });
   const changes = createChanges({ load: transcripts.load });
   let uplink = null; // set once the server is known (setUplink)
+  let infoMade: { at: number; out: Info } | null = null; // what this machine knows, as last made (info)
+  const infoStale = () => void (infoMade = null);
   // Your other machines' pages it sends its threads to as well (main.ts keepPeers): what changes goes to them too.
   type PeerUplink = { infoChanged(o?: { live?: boolean }): void; flush(ms?: number): Promise<void>; blobPut?(buf: Bytes, type?: string): Promise<string>; blob?(ref: { id: string; name: string }): Promise<Buffer>; status?(): { peer?: string; bytes_whole?: boolean } };
   let peerUplinks: () => PeerUplink[] = () => [];
@@ -597,8 +599,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // Something the page shows changed: what the machine knows goes up again.
   // `live`: only what a thread is doing this moment.
   function pageChanged(o: { live?: boolean } = {}) {
+    infoStale();
     uplink?.infoChanged(o);
     for (const u of peerUplinks()) u.infoChanged(o);
+  }
+  // The same, for its own server only: what a linked machine's page doesn't show.
+  function serverChanged() {
+    infoStale();
+    uplink?.infoChanged();
   }
 
   /* ---------- helpers ---------- */
@@ -922,12 +930,21 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     return infoKept.v;
   }
   // On a Fly.io Sprite, this machine holds itself awake while it's busy, and a while after (hold.ts).
-  const hold = onSprite() ? createHold({ busy: () => machineBusy() || cloudSetup()?.state === "running", idle: () => prefs.hold || IDLE_MIN, log: (line) => log(`hold: ${line}`), changed: () => uplink?.infoChanged() }) : null;
+  const hold = onSprite() ? createHold({ busy: () => machineBusy() || cloudSetup()?.state === "running", idle: () => prefs.hold || IDLE_MIN, log: (line) => log(`hold: ${line}`), changed: () => serverChanged() }) : null;
   const WHERE = whereHere();
-  function info(sending?: { peer: string; upTo: number }) {
+  // What this machine knows, as each page it sends to gets it: made once for all of them, and again once something says
+  // it changed (`infoStale`) or it's INFO_MS old. Each page asks every 2 s, on a timer of its own, so with two of them one
+  // always asks within a second of the other. Only what each page has taken of this machine (`sent`) is its own.
+  const INFO_MS = 1000;
+  function info(sending?: { peer: string; upTo: number }): Info {
+    if (!infoMade || Date.now() - infoMade.at >= INFO_MS) infoMade = { at: Date.now(), out: makeInfo() };
+    const { out } = infoMade;
+    return { ...out, machine: { ...out.machine, sent: sentNow(sending) } };
+  }
+  function makeInfo(): Info {
     const out: Info = {};
     const clones = cloneDir();
-    out.machine = { name: MACHINE, os: `${os.platform()} ${os.release()}`, home: os.homedir(), clone_dir: clones, drivers: driverHealth(), cli: VERSION || "unknown", update: updateInfo({ latest, install: INSTALL }), gate: gate.summary(), sent: sentNow(sending), history: history.standing(), ...(WHERE && !SEAT ? { runs_on: WHERE } : {}), ...(SEAT ? { seat: SEAT.name, shares: sharesHere(SEAT.name), secrets: Object.keys(seatSecrets()).sort(), ...(sharesHere(SEAT.name) ? { seats: Object.keys(seatsIn()?.seats || {}).sort() } : {}) } : {}) };
+    out.machine = { name: MACHINE, os: `${os.platform()} ${os.release()}`, home: os.homedir(), clone_dir: clones, drivers: driverHealth(), cli: VERSION || "unknown", update: updateInfo({ latest, install: INSTALL }), gate: gate.summary(), history: history.standing(), ...(WHERE && !SEAT ? { runs_on: WHERE } : {}), ...(SEAT ? { seat: SEAT.name, shares: sharesHere(SEAT.name), secrets: Object.keys(seatSecrets()).sort(), ...(sharesHere(SEAT.name) ? { seats: Object.keys(seatsIn()?.seats || {}).sort() } : {}) } : {}) };
     // In a cloud sandbox (its server says so): whether stopping it now would cut something off.
     // And how its image's script went, when it ran one here (an Update).
     if (prefs.cloud) {
@@ -3991,10 +4008,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const why = secretFile(f.abs || f.path);
     return why ? { ...f, hunks: [], nodiff: true, secret: why } : f;
   };
+  const matchOf = (scope: string) => (scope === "all" ? () => true : scope.startsWith("s:") ? (e) => e.step === scope.slice(2) : (e) => e.turn === Number(scope));
   function scoped(s: Session, ed, scope) {
     if (ed.cloud) return ed.cloud.map((f) => ({ path: f.path, kind: f.kind === "rename" ? "edit" : f.kind, ...sizeOf(f.hunks), edits: 1, exact: true, by: "edit", ...(f.binary ? { nodiff: true } : {}), hunks: f.hunks })).map(keptSecret);
-    const match = scope === "all" ? () => true : scope.startsWith("s:") ? (e) => e.step === scope.slice(2) : (e) => e.turn === Number(scope);
-    return changes.changes(s.id, ed.edits, s, scope, match, ed.disk).map(keptSecret);
+    return changes.changes(s.id, ed.edits, s, scope, matchOf(scope), ed.disk).map(keptSecret);
   }
   const scopeOf = (q, fallback = "all") => {
     const v = String(q.get("turn") || q.get("scope") || fallback);
@@ -4189,13 +4206,18 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     const scopes = {};
     const turnsWith = [...new Set(ed.edits.map((e) => e.turn))];
-    for (const scope of ["all", ...turnsWith.map(String)]) {
-      const files = scoped(s, ed, scope);
+    const whole = ["all", ...turnsWith.map(String)];
+    const steps = [...new Set(ed.edits.map((e) => e.step).filter(Boolean))].map((id) => `s:${id}`);
+    const latest = ed.turn;
+    // All of them at once, so each file is gone through once.
+    const found = changes.changesIn(s.id, ed.edits, s, new Map([...whole, ...steps, String(latest)].map((scope) => [scope, matchOf(scope)])), ed.disk);
+    const filesOf = (scope: string) => found.get(scope).map(keptSecret);
+    for (const scope of whole) {
+      const files = filesOf(scope);
       scopes[scope] = { files: files.map(withHunks), totals: totals(files), commits: await commitsOf(s, ed, scope).catch(() => []) };
     }
-    for (const id of new Set(ed.edits.map((e) => e.step).filter(Boolean))) scopes[`s:${id}`] = { files: scoped(s, ed, `s:${id}`).map(withHunks) };
-    const latest = ed.turn;
-    return { scopes, meta: { latest, latest_has: totals(scoped(s, ed, String(latest))).files > 0, turns: turnsWith.length } };
+    for (const scope of steps) scopes[scope] = { files: filesOf(scope).map(withHunks) };
+    return { scopes, meta: { latest, latest_has: totals(filesOf(String(latest))).files > 0, turns: turnsWith.length } };
   }
   const work = createWork({
     store,
@@ -5427,7 +5449,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const ahead = main ? mainAhead(INSTALL, COMMIT) : null;
     if (main ? !ahead || commit === COMMIT : !VERSION || !olderVersion(VERSION, to)) return { started: false, current: VERSION, ...(COMMIT ? { commit: COMMIT } : {}) };
     const why = main ? maybeUpdate({ latest: ahead.version, commit: ahead.commit, asked: true, log }) : maybeUpdate({ latest: to, asked: true, log });
-    uplink?.infoChanged();
+    serverChanged();
     if (why === "updating") return no(409, "It's updating already.");
     if (why === "bad") return no(409, `${to} was tried on ${MACHINE} and didn't work, so it isn't tried again from here. At the machine: agentbook-cli update ${to}.`);
     if (why) return no(409, `${MACHINE} can't update now: ${why}.`);
@@ -5445,7 +5467,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         fs.writeFileSync(SETUP_MARK, JSON.stringify({ v: Number(v) || 0, started: Date.now() }));
       } catch {}
       log(`cloud setup: the machine's helper is running its image's script, to v${v}`);
-      uplink?.infoChanged();
+      serverChanged();
       return { started: true, v };
     }
     if (!fake && process.platform !== "linux") return no(409, "An image's script runs on a Linux machine in a cloud sandbox.");
@@ -5457,14 +5479,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       fs.writeFileSync(SETUP_MARK, JSON.stringify({ v: Number(v) || 0, started: Date.now() }));
       const child = spawn(fake || "bash", [file], { detached: true, stdio: "ignore", env: cleanEnv() });
       child.on("error", (e) => log(`cloud setup: couldn't run its script: ${e.message}`));
-      child.on("exit", () => uplink?.infoChanged());
+      child.on("exit", () => serverChanged());
       child.unref();
     } catch (e) {
       fs.rmSync(SETUP_MARK, { force: true });
       return no(500, `Couldn't start its script: ${e.message}`);
     }
     log(`cloud setup: running its image's script, to v${v}`);
-    uplink?.infoChanged();
+    serverChanged();
     return { started: true, v };
   };
   // A shared machine (seats.ts): its owner adds someone to it or takes them off from agentbook's page, and a member's
@@ -6603,7 +6625,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         if (off.length) pageChanged();
         setTimeout(syncMains, 0).unref();
       }
-      if (paced) uplink?.infoChanged();
+      if (paced) serverChanged();
       if (terminals) {
         log(`private terminals: ${next.private_terminals ? "on: only threads started in agentbook are on it" : "off"}`);
         // Turned off: what was kept off gets its thread at its next hook.
