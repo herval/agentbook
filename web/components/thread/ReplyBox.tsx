@@ -33,6 +33,7 @@ import { Cover, FileChip, isPicFile } from "./FileChip.tsx";
 import { ToHint, guestParent, sendToGuests } from "./Guests.tsx";
 import { NewPoll, PollButton } from "../post/Poll.tsx";
 import { asMentions, atRows, callPeople, freshOf, guestStarting, guestWords, guestsOn, hasReplyPicker, presetOf, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setFresh, setReplyTo, subName, targetName, threadForReply, threadToSend, useReplyTo } from "./guest-rows.ts";
+import { asSent, setParallel, unpickBox, useParallel } from "./option-lines.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView } from "./Quotes.tsx";
 import { sayToThread, sentToast } from "./send.ts";
@@ -498,23 +499,19 @@ export function ResumeNote({ s }: { s: Thread }) {
 
 /* ---------- sending ---------- */
 // What the box says, sent: to its agent (held for after the turn while one runs, unless now), to the agents it names,
-// as a slash command its agent runs, or on the side.
-// `picks`: what's picked of its latest reply (the chat's), which goes over what you wrote, in the same message. Those are
-// its agent's words, so only yours are said to be yours (`own`): what they name is what its agent gets to see.
-export interface BoxPicks {
-  text: string;
-  went: () => void;
-}
+// as a slash command its agent runs, or on the side. The lines picked of a reply are in it (option-lines.ts), and are its
+// agent's words unless you changed them, so only yours are said to be yours (`own`): what they name is what its agent
+// gets to see.
 // A box's draft key: a thread's own, or the one under a feed post (`under`, the post's id).
 const boxKey = (id: string, under?: string) => (under ? `fp:${under}` : `c:${id}`);
 // `fpost`: the feed post whose box it's written in, which it shows under too.
-async function sendFrom(s: Thread, key: string, how: "queue" | "now" | "side", typed?: string, picks: BoxPicks | null = null, fpost?: string, onSent?: () => void) {
+async function sendFrom(s: Thread, key: string, how: "queue" | "now" | "side", typed?: string, fpost?: string, onSent?: () => void) {
   const id = s.id;
   const under = fpost ? { fpost, rid: uuidv7() } : undefined;
   if (useSending.getState()[key]) return;
   const text = (typed ?? getDraft(key)).trim();
   const staged = stagedOf(key);
-  if (!text && !staged.length && !picks) return;
+  if (!text && !staged.length) return;
   // Resolve against today's thread, including a guest that may have left since this box rendered.
   const current = threadToSend(id) || s;
   // An agent or a model picked that nobody here has starts a subthread, unless the box names who it's to.
@@ -535,33 +532,40 @@ async function sendFrom(s: Thread, key: string, how: "queue" | "now" | "side", t
   const command = text.startsWith("/") && !staged.length ? await cmdToSend(receiver.id, text, key) : null;
   if (command === false) return;
   const queue = queues(command ? receiver : current) && (how !== "now" || !!command);
+  const { said, own, going } = asSent(key, text);
+  // What's picked says it was told as this goes, where this goes to that reply's own agent.
+  const told = named.host || !named.to.length;
   sending(key, true);
   setDraft(key, "");
   takeStaged(key);
+  if (told) going(true);
   let r: Reply = { ok: false };
   try {
     const parent = named.to.length ? guestParent(current) : null;
     const files = await sendStaged(staged, parent ? (parent.talk ? null : parent.id) : id);
     // An agent it mentions further on, rather than being to it, goes as @agent:<id>: whoever gets it is told who that is.
-    const yours = saidWith(command ? text : asMentions(id, text), staged);
-    const all = picks ? [picks.text, yours].filter(Boolean).join("\n\n") : yours;
+    const whole = (t: string) => saidWith(command ? t : asMentions(id, t), staged);
+    const all = whole(said);
+    const mine = own === undefined ? undefined : whole(own);
+    const byMe = mine === undefined ? {} : { own: mine };
     r = command
-      ? await post(`/api/sessions/${encodeURIComponent(receiver.id)}/messages`, { text: all, files, ...(queue ? { queue: true } : {}), command, ...under })
-      : named.to.length ? await sendToGuests(id, named, { text: all, files, queue, now: how === "now", under }) : await post(`/api/sessions/${encodeURIComponent(id)}/messages`, { text: all, files, ...(queue ? { queue: true } : {}), ...(picks ? { own: yours } : {}), ...under });
-    if (r.ok) picks?.went();
+      ? await post(`/api/sessions/${encodeURIComponent(receiver.id)}/messages`, { text: all, files, ...(queue ? { queue: true } : {}), command, ...byMe, ...under })
+      : named.to.length ? await sendToGuests(id, named, { text: all, own: mine, files, queue, now: how === "now", under }) : await post(`/api/sessions/${encodeURIComponent(id)}/messages`, { text: all, files, ...(queue ? { queue: true } : {}), ...byMe, ...under });
     if (named.to.length && (r.ok || r.data?.lid) && getApp().route.name === "session") reloadThread();
     else if (r.ok) {
       sentToast(r, receiver.id);
       if (r.data.queued) reloadThread();
     }
     // Contacts it names who can't see the thread: the bar over the box offers to share it with them.
-    if (r.ok && !command) void askToShare(id, text);
+    if (r.ok && !command) void askToShare(id, own ?? text);
     if (r.ok) onSent?.();
   } catch (err) {
     toast(err.message);
   } finally {
     sending(key, false);
-    if (!r.ok && !(named.to.length && r.data?.lid)) {
+    if (r.ok || (named.to.length && r.data?.lid)) unpickBox(key, told);
+    else {
+      if (told) going(false);
       putBack(key, text);
       putBackStaged(key, staged);
     }
@@ -606,6 +610,7 @@ async function startFresh(s: Thread, sub: NewSub, key: string, text: string, sta
   }
   if (!text) return toast("Say what the subthread should do.");
   if (text.startsWith("/")) return toast("A subthread starts from words, not a slash command.");
+  const { said, own } = asSent(key, text);
   sending(key, true);
   setDraft(key, "");
   takeStaged(key);
@@ -613,17 +618,18 @@ async function startFresh(s: Thread, sub: NewSub, key: string, text: string, sta
   try {
     const files = await sendStaged(staged, guestParent(s)?.id || s.id);
     const preset = presetOf(sub);
-    r = await sendToGuests(s.id, { to: [preset ? `preset:${preset.bird}` : `agent:${sub.agent}`], host: false }, { text: saidWith(asMentions(s.id, text), staged), files, how: sub, under });
+    r = await sendToGuests(s.id, { to: [preset ? `preset:${preset.bird}` : `agent:${sub.agent}`], host: false }, { text: saidWith(asMentions(s.id, said), staged), own: own === undefined ? undefined : saidWith(asMentions(s.id, own), staged), files, how: sub, under });
     if (r.ok || r.data?.lid) {
       setFresh(s.id, null);
       if (getApp().route.name === "session") reloadThread();
-      void askToShare(s.id, text);
+      void askToShare(s.id, own ?? text);
     }
   } catch (err) {
     toast(err.message);
   } finally {
     sending(key, false);
-    if (!r.ok && !r.data?.lid) {
+    if (r.ok || r.data?.lid) unpickBox(key);
+    else {
       putBack(key, text);
       putBackStaged(key, staged);
     }
@@ -635,13 +641,14 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[], ho
   const no = (why: string) => (toast(why), false);
   if (!text) return no("Say what the subthread should do.");
   if (text.startsWith("/")) return no("A subthread starts from words, not a slash command.");
+  const { said, own } = asSent(key, text);
   sending(key, true);
   setDraft(key, "");
   takeStaged(key);
   let r: Reply = { ok: false };
   try {
     const files = await sendStaged(staged, s.id);
-    r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: saidWith(text, staged), files, side: true, ...how, ...under });
+    r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: saidWith(said, staged), ...(own === undefined ? {} : { own: saidWith(own, staged) }), files, side: true, ...how, ...under });
     if (r.ok) {
       toast(r.data.queued ? waits(r.data, "the subthread starts") : "Subthread started.");
       reloadThread();
@@ -652,7 +659,8 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[], ho
     toast(err.message);
   } finally {
     sending(key, false);
-    if (!r.ok && !r.data?.lid) {
+    if (r.ok || r.data?.lid) unpickBox(key);
+    else {
       putBack(key, text);
       putBackStaged(key, staged);
     }
@@ -665,14 +673,13 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[], ho
 // `wide`: one with room to say which key does what (a thread's own page, on a wide screen). `plain`: a chat's
 // (views/feed/ChatConvo.tsx), which says who it writes to and has nothing about the thread over it. `name`: who it
 // writes to, where a thread's tabs make that more than one (SubTabs.tsx). `onWords`: what's written to its agent
-// answers the question that's open, and goes there. `picks`: what goes with what's written to its agent (BoxPicks); a
-// slash command, or one to someone else or on the side, goes without. `under`: a feed post of the thread's (its id), whose
+// answers the question that's open, and goes there. `under`: a feed post of the thread's (its id), whose
 // box this is (post/PostReplies.tsx): what's written goes where the thread's own box sends it, and shows under the post too.
 // `reading`: `s` is only its row so far, its record still being read (SubPane.tsx SideBox): the box is there to write in and
 // send from, and says nothing yet that a row doesn't know (how it runs, whether it can be resumed).
 // `onSent`: heard as what's written went. `of`: the thread whose box it is, when that isn't the one it writes to: a
 // pipeline's run (pipelines/RunConvo.tsx), whose box stays as one step after another takes what's written there.
-export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks = null, under, reading = false, onSent, of = s.id }: { onSent?: () => void; of?: string; s: Thread; wide?: boolean; plain?: boolean; name?: string; onWords?: (text: string) => Promise<{ ok: boolean }>; picks?: BoxPicks | null; under?: string; reading?: boolean }) {
+export function ReplyBox({ s, wide = false, plain = false, name, onWords, under, reading = false, onSent, of = s.id }: { onSent?: () => void; of?: string; s: Thread; wide?: boolean; plain?: boolean; name?: string; onWords?: (text: string) => Promise<{ ok: boolean }>; under?: string; reading?: boolean }) {
   const themed = useContext(ThemedThread);
   const key = boxKey(of, under);
   const form = useRef<HTMLFormElement>(null);
@@ -684,6 +691,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
   const pickedRow = useThreadRow(picked && picked !== s.id ? picked : null);
   useSideRead(pickedRow || null);
   const how = useRef<"queue" | "now" | "side">("queue");
+  const parallel = useParallel(key);
   const [polling, setPolling] = useState(false);
   // What's in the box now: the hint under it follows it.
   const [draft] = useDraft(key);
@@ -748,8 +756,8 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
     how.current = "queue";
     const words = (text ?? getDraft(key)).trim();
     const toIts = !fresh && h !== "side" && (!picked || picked === s.id);
-    if (onWords && words && toIts && !stagedOf(key).length) return void sendWords(key, onWords, words);
-    sendFrom(s, key, h, text, toIts && !words.startsWith("/") && !replyMentions(s.id, words).to.length ? picks : null, under, onSent);
+    if (onWords && words && toIts && !stagedOf(key).length) return void sendWords(key, (t) => onWords(t).then((r) => (r.ok && unpickBox(key), r)), words);
+    sendFrom(s, key, h, text, under, onSent);
   };
   // A poll asks the agents in the conversation, so a lone one has no button for it.
   const canPoll = !under && !s.archived && guestsOn(s).length > 0;
@@ -786,7 +794,17 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
       >
         {/* Under a post, a box that starts a subthread says so on its button alone: the thread that takes no messages isn't there. */}
         {under && fresh ? null : unavailable}
-        <SendBox draft={key} placeholder={placeholder} label={fresh ? "New subthread" : showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={fresh ? off && !busy : ((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => atRows(s.id, words, before)} presets onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} noFiles={gone} extra={canPoll ? <PollButton onClick={() => setPolling(true)} /> : null}>
+        <SendBox draft={key} placeholder={placeholder} label={fresh ? "New subthread" : showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={fresh ? off && !busy : ((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => atRows(s.id, words, before)} presets onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} noFiles={gone} onInput={(text) => !text.trim() && unpickBox(key)} extra={
+          <>
+            {parallel !== null && !!draft.trim() && (
+              <label className="box-check">
+                <input type="checkbox" data-parallel checked={parallel} onChange={(e) => setParallel(key, e.target.checked)} />
+                In parallel
+              </label>
+            )}
+            {canPoll && <PollButton onClick={() => setPolling(true)} />}
+          </>
+        }>
           {q || sideTo || canPickRecipient ? (
             <SendSplit
               off={off}

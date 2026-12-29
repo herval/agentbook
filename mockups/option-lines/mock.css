@@ -1,0 +1,20 @@
+/* The mock's own: its bar, and the two screens without the page around them. */
+body { overflow-x: clip; }
+.mk { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 52px; padding: 8px 16px; border-bottom: 1px solid var(--line-2); background: var(--card); }
+.mk-seg { display: flex; border: 1px solid var(--ink); }
+.mk button { min-height: 34px; padding: 0 12px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+.mk-seg button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
+.mk .mk-reset { margin-left: auto; color: var(--ink-2); }
+.mk button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.mk-thread { max-width: 722px; margin: 0 auto; padding: 16px 12px 40px; }
+.mk-chat .cm { height: calc(100dvh - 53px); }
+.mk-chat .cm-pane { max-width: 100%; }
+/* The box in the app is a contenteditable; here a textarea, as tall as its words up to the same 240px. */
+.text-box textarea { max-height: 240px; overflow-y: auto; scrollbar-width: none; }
+
+/* New: In parallel, by Send. */
+.box-check { display: inline-flex; align-items: center; gap: 7px; align-self: center; min-height: 1.875rem; margin-right: auto; padding: 0 8px; color: var(--ink); font-size: 0.8125rem; font-weight: 550; white-space: nowrap; cursor: pointer; }
+.box-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); cursor: inherit; }
+.box-check[hidden] { display: none; }
+/* Chat keeps the room its buttons had, and the box grows into that first, so a tick doesn't move the next one. */
+.mk-room { flex: none; height: 50px; }

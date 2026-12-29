@@ -1,9 +1,9 @@
-// Batched choices on one reply: when a reply puts more than one decision in front of you (drafts to approve, cards to
-// pick, a time slot, picture options, another way for something it decided, what's next, or to-dos with answers),
-// clicking a button only picks it and one confirmation bar sends every pick together in one message, instead of the
-// first click sending immediately and dropping the rest. What it decided and what's next are one card (NextCard,
-// reply-shapes.tsx), last on the reply, with that bar at its foot: there even a lone line is ticked, then sent. Two
-// or more picked in it can go "in parallel": the same message, with a line asking its agent to do them at once.
+// Choices on one reply: when a reply puts more than one decision in front of you (drafts to approve, cards to pick, a
+// time slot, picture options, another way for something it decided, what's next, or to-dos with answers), picking one
+// puts what it says in the thread's box, a line each, to change before you send (option-lines.ts), instead of the first
+// click sending at once and dropping the rest. What it decided and what's next are one card (NextCard,
+// reply-shapes.tsx), last on the reply: there even a lone line is ticked, then sent. Two or more picked in it can go in
+// parallel: a checkbox by Send, and a line under the message asking its agent to do them at once.
 import type { Card, Compare, Draft, DraftKind, OpenItem, ShapeAct, Slots, TurnCall, TurnShape } from "../../../plugin/shared/types.ts";
 
 export interface ChoiceTodo {
@@ -13,7 +13,7 @@ export interface ChoiceTodo {
   answers?: { label: string; says?: string }[];
 }
 
-// What you've picked so far on one reply, before confirming.
+// What you've picked so far on one reply, before you send it.
 export interface ReplyPicks {
   // Draft indices toggled on.
   drafts: Record<number, boolean>;
@@ -32,7 +32,7 @@ export interface ReplyPicks {
 
 export const EMPTY_PICKS: ReplyPicks = { drafts: {}, cards: {}, todos: {} };
 
-// What goes under picks sent in parallel: each its own worker, so they don't wait on each other or trip over each
+// What goes under a message whose picks go in parallel: each its own worker, so they don't wait on each other or trip over each
 // other's files, and one answer once they're all done.
 export const PARALLEL_SAYS = "Do these in parallel: each in a subagent of its own (in a worktree of its own when it changes files), then bring what they did together.";
 
@@ -100,33 +100,16 @@ export const openWays = (o: OpenItem): ShapeAct[] => (o.whose === "you" ? [] : o
 // What a way picked sends: what it says; one that's only its label ("Agents first"), after what it's about.
 const waySays = (about: string, a: ShapeAct): string => (a.says !== a.label || repeats(a.label, about) ? a.says : todoSays({ text: about }, a));
 
-// Which choice block sits last on the reply, so the confirmation bar renders right beneath it.
-export type ChoiceAnchor = "drafts" | "cards" | "slots" | "compare" | "todos" | "next";
-export type ChoiceKind = "cards" | "todos" | "mixed";
-
 export interface ReplyChoicePlan {
   // Decision units on this reply (independent of `gone`, so sending never flickers remaining buttons into instant-send).
   total: number;
   // Decision units not yet acted on.
   remaining: number;
-  // True when buttons select locally and one confirmation bar sends everything together.
+  // Whether its buttons pick, into the box; else a lone one sends at once.
   batch: boolean;
-  // Where the confirmation bar anchors, or null when not in batch mode.
-  anchor: ChoiceAnchor | null;
-  // Drives copy: pure cards ("Continue with N"), pure to-dos ("Send N answers"), or mixed ("Send N choices").
-  kind: ChoiceKind;
-  // Every decision is in its card: its bar waits for a pick to show, as nothing elsewhere on the reply needs it.
-  nextOnly: boolean;
-  // Selected items in display order; `work`, one picked in its card: something for its agent to do.
+  // What's picked, in display order: what each says, the keys it's done under once it went (relative to the message's
+  // id), and `work`, one picked in its card: something for its agent to do.
   picked: { keys: string[]; line: string; hasSlot?: boolean; work?: boolean }[];
-  // Acted keys to mark on send (relative to message id).
-  keys: string[];
-  // Formatted message sent when confirmed.
-  text: string;
-  // Whether a slot pick is included in the send.
-  pickedSlot: boolean;
-  // The same message asking for the work in it to go in parallel, when two or more of its picks are work; else null.
-  parallel: string | null;
 }
 
 export function planReplyChoices(
@@ -136,13 +119,11 @@ export function planReplyChoices(
   { act, gone, fmtTime }: { act: boolean; gone: (key: string) => boolean; fmtTime: (at: string) => string },
 ): ReplyChoicePlan {
   const picked: ReplyChoicePlan["picked"] = [];
-  let anchor: ChoiceAnchor | null = null;
 
   // A handover isn't one: its button starts another agent, and sends this one nothing (reply-made.tsx).
   const drafts = sh.drafts || [];
   const draftUnits = drafts.filter((d) => d.kind !== "handover").length;
   let draftRem = 0;
-  if (draftUnits > 0) anchor = "drafts";
   drafts.forEach((d, i) => {
     if (d.kind === "handover" || gone(`d${i}`)) return;
     draftRem++;
@@ -155,7 +136,6 @@ export function planReplyChoices(
   let cardUnits = 0;
   let cardRem = 0;
   if (actCards.length > 0) {
-    anchor = "cards";
     if (cardsOne) {
       cardUnits = 1;
       const cardsGone = gone("cards") || actCards.some((i) => gone(`c${i}`));
@@ -179,7 +159,6 @@ export function planReplyChoices(
   const slotUnits = slots?.times?.length ? 1 : 0;
   let slotRem = 0;
   if (slotUnits > 0) {
-    anchor = "slots";
     if (!gone("slots")) {
       slotRem = 1;
       if (picks.slot && slots.times.some((t) => t.at === picks.slot)) picked.push({ keys: ["slots"], line: slotSays(slots, picks.slot, fmtTime), hasSlot: true });
@@ -191,7 +170,6 @@ export function planReplyChoices(
   const compareUnits = cmpPics ? 1 : 0;
   let compareRem = 0;
   if (cmpPics) {
-    anchor = "compare";
     const cmpGone = gone("cmp") || cmpPics.some((_, i) => gone(`o${i}`));
     if (!cmpGone) {
       compareRem = 1;
@@ -202,7 +180,6 @@ export function planReplyChoices(
   const openTodos = todos.filter((x) => !x.done && !!x.answers?.length);
   const todoUnits = openTodos.length;
   let todoRem = 0;
-  if (todoUnits > 0) anchor = "todos";
   for (const x of openTodos) {
     const key = `todo:${x.id}`;
     if (gone(key)) continue;
@@ -217,7 +194,6 @@ export function planReplyChoices(
   let nextRem = 0;
   const line = (key: string, says: string | null | undefined) => {
     nextUnits++;
-    anchor = "next";
     if (gone(key)) return;
     nextRem++;
     if (says) picked.push({ keys: [key], line: says, work: true });
@@ -226,13 +202,65 @@ export function planReplyChoices(
   (sh.verdict?.calls || []).forEach((c, i) => callWays(c).length && line(`call:${i}`, way(c.what, callWays(c), picks.calls?.[i])));
   nextOf(sh).forEach((o, i) => openWays(o).length && line(`open:${i}`, way(o.text, openWays(o), picks.open?.[i])));
 
-  const elsewhere = draftUnits + cardUnits + slotUnits + compareUnits + todoUnits;
-  const total = elsewhere + nextUnits;
+  const total = draftUnits + cardUnits + slotUnits + compareUnits + todoUnits + nextUnits;
   const remaining = draftRem + cardRem + slotRem + compareRem + todoRem + nextRem;
-  const batch = act && (total > 1 || nextUnits > 0) && remaining > 0;
-  const kind: ChoiceKind = cardUnits === total && cardUnits > 0 && !cardsOne ? "cards" : todoUnits === total && todoUnits > 0 ? "todos" : "mixed";
-  const keys = picked.flatMap((p) => p.keys);
-  const text = picked.length > 1 ? picked.map((p) => `- ${p.line}`).join("\n") : picked[0]?.line || "";
-  const parallel = picked.filter((p) => p.work).length > 1 ? `${text}\n\n${PARALLEL_SAYS}` : null;
-  return { total, remaining, batch, anchor: batch ? anchor : null, kind, nextOnly: elsewhere === 0, picked, keys, text, pickedSlot: picked.some((p) => p.hasSlot), parallel };
+  return { total, remaining, batch: act && (total > 1 || nextUnits > 0) && remaining > 0, picked };
+}
+
+/* ---------- the lines in the box ---------- */
+
+// What's picked goes in the box as a line of a list, so one that starts with @ or / is never who a message is to, or a
+// command. A pick may say several lines: they go in, and come out, together.
+const asLine = (says: string): string => `- ${says.trim()}`;
+// Where that line is in a box's text, as it was put there; -1 once you've changed it.
+function lineAt(text: string, says: string): number {
+  const line = asLine(says);
+  for (let i = text.indexOf(line); i >= 0; i = text.indexOf(line, i + 1)) {
+    const end = i + line.length;
+    if ((!i || text[i - 1] === "\n") && (end === text.length || text[end] === "\n")) return i;
+  }
+  return -1;
+}
+export const hasLine = (text: string, says: string): boolean => lineAt(text, says) >= 0;
+export function addLine(text: string, says: string): string {
+  const had = text.trimEnd();
+  return `${had}${had ? "\n" : ""}${asLine(says)}`;
+}
+export function dropLine(text: string, says: string): string {
+  const i = lineAt(text, says);
+  if (i < 0) return text;
+  const end = i + asLine(says).length;
+  return end < text.length ? text.slice(0, i) + text.slice(end + 1) : text.slice(0, i).replace(/\n$/, "");
+}
+const without = (list: string[], others: string[]): string[] => {
+  const left = [...others];
+  return list.filter((x) => {
+    const i = left.indexOf(x);
+    if (i >= 0) left.splice(i, 1);
+    return i < 0;
+  });
+};
+// A box's text once what's picked went from `was` to `now`: a new pick's line goes under what's there, and one let go
+// comes out, unless you've changed it. One way for another takes its place.
+export function relined(text: string, was: string[], now: string[]): string {
+  const gone = without(was, now);
+  const put = without(now, was);
+  const at = gone.length === 1 && put.length === 1 ? lineAt(text, gone[0]) : -1;
+  if (at >= 0) return text.slice(0, at) + asLine(put[0]) + text.slice(at + asLine(gone[0]).length);
+  return put.reduce(addLine, gone.reduce(dropLine, text));
+}
+// A box's text as it's sent, `put` being the lines picks put in it. One alone goes as what it says, with no bullet.
+export const saidOf = (text: string, put: string[]): string => (put.length === 1 && text.trim() === asLine(put[0]) ? put[0].trim() : text);
+// What you wrote of it. A line you left as it was is your agent's words: what those name isn't something you put it on.
+// Nor is what a line you changed named before you did.
+const NAMED = /@[\w:./-]+|https?:\/\/\S+/g;
+export function yoursOf(text: string, put: string[]): string {
+  let out = text;
+  const changed: string[] = [];
+  for (const says of put) {
+    if (hasLine(out, says)) out = dropLine(out, says);
+    else changed.push(says);
+  }
+  for (const says of changed) for (const [name] of says.matchAll(NAMED)) out = out.replace(name, () => "");
+  return out.trim();
 }
