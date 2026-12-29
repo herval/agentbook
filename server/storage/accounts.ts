@@ -3,7 +3,7 @@
 // invites table are from before Google sign-in only; nothing reads them.
 
 import path from "node:path";
-import { quote, transaction } from "../../plugin/shared/storage/sqlite.ts";
+import { quote, readsOf, transaction } from "../../plugin/shared/storage/sqlite.ts";
 import type { DatabaseSync, SQLInputValue } from "../../plugin/shared/storage/sqlite.ts";
 import type { Iso } from "../../plugin/shared/types.ts";
 
@@ -126,8 +126,15 @@ export class AccountTables {
   #all<T>(sql: string, ...args: SQLInputValue[]): T[] {
     return this.#prepare(sql).all(...args) as T[];
   }
+  // Any write forgets what `#again` keeps: a person's row, or a machine's, may be another now.
   #run(sql: string, ...args: SQLInputValue[]) {
+    readsOf(this.#db).forget();
     return this.#prepare(sql).run(...args);
+  }
+  // The same as #one, for the rows a page's view asks for again and again (Reads).
+  #again<T extends object>(sql: string, arg: string): T | null {
+    const row = readsOf(this.#db).read(`${sql} ${arg}`, () => this.#one<T>(sql, arg));
+    return row && { ...row };
   }
 
   /* ---------- people ---------- */
@@ -137,10 +144,10 @@ export class AccountTables {
   }
   // A person's row, every column (their password's hash too), or null.
   userById(uid: string): UserRow | null {
-    return this.#one<UserRow>("select * from users where id = ?", uid);
+    return this.#again<UserRow>("select * from users where id = ?", uid);
   }
   userByUsername(username: string): UserRow | null {
-    return this.#one<UserRow>("select * from users where username = ?", username);
+    return this.#again<UserRow>("select * from users where username = ?", username);
   }
   usernameTaken(username: string): boolean {
     return !!this.#one("select 1 from users where username = ?", username);
@@ -316,7 +323,7 @@ export class AccountTables {
   }
   // A machine by its id, revoked or not: { id, name, user_id, revoked, created, last_seen, username }, or null.
   deviceById(did: string): DeviceById | null {
-    return this.#one<DeviceById>("select d.id, d.name, d.user_id, d.revoked, d.created, d.last_seen, u.username from devices d join users u on u.id = d.user_id where d.id = ?", did);
+    return this.#again<DeviceById>("select d.id, d.name, d.user_id, d.revoked, d.created, d.last_seen, u.username from devices d join users u on u.id = d.user_id where d.id = ?", did);
   }
   touchDevice(did: string, at: Iso): void {
     this.#run("update devices set last_seen = ? where id = ?", at, did);

@@ -278,9 +278,11 @@ function groupDetailFor(req: Viewer, g: Group) {
 // The groups a person sees on their page, in brief: theirs, and the ones they're in.
 export const groupsOf = (req: Viewer) => {
   if (!req.user) return [];
-  const gs = groupState();
+  // How many threads each has: groupState's, without a copy of each.
+  const posts = new Map<string, number>();
+  for (const [post, m] of Object.entries(state.group_posts || {})) if (postRef(post)) posts.set(m.group, (posts.get(m.group) || 0) + 1);
   return Object.values(state.groups)
-    .map((g) => groupSeen(req, g, groupSummary(gs, g)))
+    .map((g) => groupSeen(req, g, groupSummary(state, g, posts.get(g.id) || 0)))
     .filter(Boolean)
     .sort((a, b) => b.updated.localeCompare(a.updated));
 };

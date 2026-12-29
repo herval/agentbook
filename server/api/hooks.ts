@@ -9,10 +9,10 @@
 import crypto from "node:crypto";
 import { namesThread } from "../../plugin/shared/ids.ts";
 import { PING_MAX_HOPS } from "../../plugin/shared/guests.ts";
-import { eventsOf, prNow, prWhat, settles, subjectOf, taskNow, threadLabel, threadNow, wakeText, whenInput } from "../../plugin/shared/hooks.ts";
+import { eventsOf, metBy, prNow, prWhat, settles, subjectOf, taskNow, threadLabel, threadNow, wakeText, whenInput } from "../../plugin/shared/hooks.ts";
 import { carry, prChanges, prOfUrl, prUrl } from "../integrations/pulls.ts";
 import type { PrCardRead } from "../integrations/pulls.ts";
-import type { HookLook } from "../../plugin/shared/hooks.ts";
+import type { HookLook, Settled } from "../../plugin/shared/hooks.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { Hook, HookEvent, HookSubject, HookWhat, PostPr, PrCard, Session, Task, Verdict } from "../../plugin/shared/types.ts";
@@ -113,6 +113,8 @@ function nowOf(hook: Pick<Hook, "on" | "until">, key: string, prs: () => Map<str
 }
 const NOW_TEXT: Partial<Record<HookWhat, string>> = { merged: "is merged", closed: "is closed", checks_failed: "has failing checks", checks_pass: "has its checks passing", approved: "is approved", changes_requested: "has changes asked for", conflicts: "conflicts with its base", idle: "isn't working: its turn ended", done: "says its work is done", needs_you: "is waiting on a question to its person", archived: "is archived", gone: "has ended", sent: "was sent to an agent", removed: "is gone" };
 const nowText = (s: HookSubject, what: HookWhat) => `${s.label} ${NOW_TEXT[what] || what}`;
+// What nowOf found, as a wake says it.
+const standing = (s: HookSubject, what: HookWhat | null): Settled | null => what && { label: s.label, text: nowText(s, what), what };
 
 /* ---------- ab_when ---------- */
 
@@ -186,19 +188,25 @@ export async function whenFor(D: Device, o: User | null, me: Asker, b: Record<st
   let fresh: Map<string, PostPr> | null = null;
   const now = subjects.map((s) => ({ s, what: nowOf(hook, s.key, () => (fresh ||= prsOf(o.id))) }));
   const so = now.filter((n) => n.what);
-  if (so.length && (!x.all || so.length === now.length)) return { now: `It's so already, so there's nothing to wait for: ${so.map((n) => nowText(n.s, n.what)).join("; ")}.` };
+  if (so.length && (!x.all || so.length === now.length)) {
+    const is = so.map((n) => nowText(n.s, n.what)).join("; ");
+    if (metBy(x, so.map((n) => n.what))) return { now: `It's so already, so there's nothing to wait for: ${is}.` };
+    // A dead end: the approval of one that's merged. The others it names, if any, can still be waited for.
+    const others = so.length < now.length;
+    return { now: `${is}, so what you'd wait for can't happen${others ? " there" : ""} any more.${others ? " Name only the others." : ""}` };
+  }
   return { hook: { id: `wh-${crypto.randomBytes(6).toString("hex")}`, on: x.on, until: x.until, subjects, all: x.all, say: x.say, by: x.by, at: new Date().toISOString() } };
 }
 
 /* ---------- firing ---------- */
 
-// For an `all` hook: what has happened to which of its subjects so far (by key), until it fires. Kept here only: after
-// a restart the sweep counts what's so now instead.
-const seen = new Map<string, Map<string, string>>();
+// For an `all` hook: what has settled which of its subjects so far (by key), until it fires. Kept here only: after a
+// restart the sweep counts what's so now instead.
+const seen = new Map<string, Map<string, Settled>>();
 // Wakes sent and not yet taken (the machine's session.when ends the hook), so one isn't sent twice; and wakes held past
 // the hop budget until its person writes, by hook id.
 const sending = new Set<string>();
-const held = new Map<string, { post: string; happened: { label: string; text: string }[]; expired: boolean }>();
+const held = new Map<string, { post: string; happened: Settled[]; expired: boolean }>();
 // A wake its machine refused (the hook gone there already, its own budget): not sent again for a while.
 const refused = new Map<string, number>();
 const REFUSED_MS = 10 * 60e3;
@@ -208,7 +216,7 @@ function* liveHooks(): Generator<{ p: PostRef; hook: Hook }> {
   for (const p of allPosts()) for (const hook of Object.values(p.s.when || {})) if (!p.s.archived) yield { p, hook };
 }
 
-async function wake(p: PostRef, hook: Hook, happened: { label: string; text: string }[], expired = false): Promise<void> {
+async function wake(p: PostRef, hook: Hook, happened: Settled[], expired = false): Promise<void> {
   if (sending.has(hook.id) || (refused.get(hook.id) || 0) > Date.now()) return;
   const host = together(p.id)[0] || p.id;
   // One on Admin hears from the threads it runs as often as its machine lets it (ADMIN_WAKES).
@@ -249,16 +257,16 @@ function heard(events: HookEvent[]): void {
     if (!mine.length) continue;
     const label = (key: string) => hook.subjects.find((s) => s.key === key)?.label || key;
     if (!hook.all) {
-      wake(p, hook, mine.map((ev) => ({ label: label(ev.key), text: ev.text }))).catch(() => {});
+      wake(p, hook, mine.map((ev) => ({ label: label(ev.key), text: ev.text, what: ev.what }))).catch(() => {});
       continue;
     }
-    const got = seen.get(hook.id) || new Map<string, string>();
-    for (const ev of mine) got.set(ev.key, ev.text);
+    const got = seen.get(hook.id) || new Map<string, Settled>();
+    // One that got there stays so, whatever becomes of it after (a thread that finished its turn, then was archived).
+    for (const ev of mine) if (ev.what === hook.until || got.get(ev.key)?.what !== hook.until) got.set(ev.key, { label: label(ev.key), text: ev.text, what: ev.what });
     seen.set(hook.id, got);
     const uid = ownerOf(p.D)?.id || null;
-    const rest = hook.subjects.filter((s) => !got.has(s.key));
-    const stand = rest.map((s) => ({ s, what: nowOf(hook, s.key, () => (prs ||= prsOf(uid))) }));
-    if (stand.every((x) => x.what)) wake(p, hook, [...hook.subjects.filter((s) => got.has(s.key)).map((s) => ({ label: s.label, text: got.get(s.key) })), ...stand.map((x) => ({ label: x.s.label, text: nowText(x.s, x.what) }))]).catch(() => {});
+    const all = hook.subjects.map((s) => got.get(s.key) || standing(s, nowOf(hook, s.key, () => (prs ||= prsOf(uid)))));
+    if (all.every(Boolean)) wake(p, hook, all).catch(() => {});
   }
 }
 
@@ -301,10 +309,9 @@ export function sweepHooks(now = Date.now()): void {
     if (sending.has(hook.id) || held.has(hook.id)) continue;
     const uid = ownerOf(p.D)?.id || null;
     const prs = () => prsBy.get(uid) || prsBy.set(uid, prsOf(uid)).get(uid);
-    const got = seen.get(hook.id) || new Map<string, string>();
-    const stand = hook.subjects.map((s) => ({ s, what: got.has(s.key) ? ("seen" as const) : nowOf(hook, s.key, prs) }));
-    const happened = stand.filter((x) => x.what).map((x) => ({ label: x.s.label, text: x.what === "seen" ? got.get(x.s.key) : nowText(x.s, x.what as HookWhat) }));
-    if (hook.all ? stand.every((x) => x.what) : happened.length) wake(p, hook, happened).catch(() => {});
+    const got = seen.get(hook.id);
+    const happened = hook.subjects.map((s) => got?.get(s.key) || standing(s, nowOf(hook, s.key, prs))).filter(Boolean);
+    if (hook.all ? happened.length === hook.subjects.length : happened.length) wake(p, hook, happened).catch(() => {});
     else if (Date.parse(hook.by) <= now) wake(p, hook, happened, true).catch(() => {});
   }
   const ids = new Set([...liveHooks()].map((x) => x.hook.id));

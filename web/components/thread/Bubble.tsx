@@ -6,7 +6,7 @@ import { agentName, inactiveAgent, kindCaps, pingFrom, postOwner, resumable, run
 import { ThemedThread } from "./page-ui.ts";
 import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
-import { HOOK_HEADER } from "../../../plugin/shared/hooks.ts";
+import { HOOK_HEADER, HOOK_MISSED } from "../../../plugin/shared/hooks.ts";
 import { postHref } from "../post/FeedPostCard.tsx";
 import { post } from "../../lib/api.ts";
 import { waits } from "../../lib/agents.ts";
@@ -127,6 +127,8 @@ export const runsOf = (s: Thread, m: Message): MdRun | null => (Array.isArray(s.
 // the same conversation.
 export const pollTold = (m: Pick<Message, "poll">) => (m.poll.what === "result" ? "Poll closed" : `${m.poll.what === "remind" ? "Reminded" : "Asked"} to vote${m.poll.from ? ` by ${m.poll.from}` : ""}`);
 export const pollShown = (m: Message, s: Pick<ThreadDetail, "polls">) => !!m.poll && !m.failed && !!s.polls?.some((p) => p.id === m.poll.id);
+// How a thread's own wait ended (ab_when): with what it waited for, without (a pull request closed, not merged), or too late.
+export const waitTold = (m: Pick<Message, "hook" | "text">) => (m.hook.expired ? "Timed out waiting" : HOOK_MISSED.test(m.text) ? "Stopped waiting" : "Done waiting");
 export const asksYou = (s: Thread) => (getApp().data?.questions || []).some((q) => q.post === s.id && !q.answered && q.kind !== "permission" && !q.hook && !q.routine);
 // Whether a reply takes an answer (its buttons, what's next to tick): its thread's latest message, from its own agent
 // (not a guest's or a routine's), on a thread of yours that takes one now, with nothing asked of you that they'd talk
@@ -334,7 +336,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
         <div className="cmt-wide">
           <div className="cmt-bub">
             <b>
-              {m.hook.expired ? "What it waited for didn't happen in time" : "What it waited for happened"} <span className="via">ab_when</span>
+              {waitTold(m)} <span className="via">ab_when</span>
             </b>
             <p className="plain">{plainParts(text, { from: s.id })}</p>
           </div>

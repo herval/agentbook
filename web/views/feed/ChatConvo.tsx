@@ -34,7 +34,7 @@ import { answerInWords, askerOf, AskBlock, AskPreview, askSpot, choicesOf, threa
 import { FallbackLine, showsFallback } from "../../components/post/Fallback.tsx";
 import { postHref } from "../../components/post/FeedPostCard.tsx";
 import { Poll } from "../../components/post/Poll.tsx";
-import { Bubble, pollShown, pollTold, quickOk, routineOfMsg, Undelivered, writerOf } from "../../components/thread/Bubble.tsx";
+import { Bubble, pollShown, pollTold, quickOk, routineOfMsg, Undelivered, waitTold, writerOf } from "../../components/thread/Bubble.tsx";
 import { openBg, useFew } from "../../components/thread/BgTasks.tsx";
 import { closedBy } from "../../components/thread/guest-convo.tsx";
 import { guestsOn } from "../../components/thread/Guests.tsx";
@@ -339,7 +339,7 @@ function MessageSaid({ l, m, s, last, act }: { l: ChatLine; m: SaidMsg; s: Threa
   if (m.hook)
     return (
       <Note icon={m.hook.expired ? "clock" : "bell"}>
-        {m.hook.expired ? "Timed out waiting" : "Done waiting"}: {plainMentions(firstLine(m.text.replace(HOOK_HEADER, "")))}
+        {waitTold(m)}: {plainMentions(firstLine(m.text.replace(HOOK_HEADER, "")))}
       </Note>
     );
   const { by: from, you, g, sender } = writerOf(m, s, me);
