@@ -12,7 +12,8 @@ import { createStore, publicState, sessionDetail } from "../plugin/shared/store.
 import { contextText } from "../plugin/cli/context.ts";
 import { createHeldVerdicts } from "../plugin/cli/held-verdicts.ts";
 import { QUIET_MS, SHOWN_MAX, renderText } from "../server/show.ts";
-import { EMPTY_PICKS, PARALLEL_SAYS, hasNextCard, planReplyChoices, repeats } from "../web/components/thread/reply-choices.ts";
+import { EMPTY_PICKS, addLine, dropLine, hasNextCard, planReplyChoices, relined, repeats, saidOf, yoursOf } from "../web/components/thread/reply-choices.ts";
+import type { ReplyChoicePlan } from "../web/components/thread/reply-choices.ts";
 import { clearReplyPicks, pickCard, pickCompare, pickSlot, pickTodo, pickWay, toggleDraftPick, useReply } from "../web/components/thread/reply-state.ts";
 
 let failures = 0;
@@ -349,55 +350,58 @@ const coverCmp: TurnShape["compare"] = {
     { picture: "/tmp/a.jpg", label: "A. Wing", says: "Go with cover A, wing under wing" },
   ],
 };
+const keysOf = (plan: ReplyChoicePlan) => plan.picked.flatMap((p) => p.keys).join();
+const saysOf = (plan: ReplyChoicePlan) => plan.picked.map((p) => p.line).join("\n");
+const workOf = (plan: ReplyChoicePlan) => plan.picked.filter((p) => p.work).length;
 const planOf = (sh: TurnShape, todos = [], picks = EMPTY_PICKS, opts: { act?: boolean; gone?: (k: string) => boolean } = {}) =>
   planReplyChoices(sh, todos, picks, { act: opts.act ?? true, gone: opts.gone ?? noGone, fmtTime });
 
-check(!planOf({ drafts: [ytDraft] }).batch && !planOf({ compare: coverCmp }).batch && !planOf({ cards: [{ title: "A", actions: [{ label: "Pick" }] }, { title: "B", actions: [{ label: "Pick" }] }], cardsPick: "one" }).batch && !planOf({ cards: [{ title: "A", actions: [{ label: "Do" }] }, { title: "B" }], cardsPick: "several" }).batch && !planOf({ slots: { title: "Sync", minutes: 30, with: null, action: null, times: [{ at: "2026-10-30T15:00" }] } }).batch, "a reply with a single decision stays one-click (no confirmation bar)");
+check(!planOf({ drafts: [ytDraft] }).batch && !planOf({ compare: coverCmp }).batch && !planOf({ cards: [{ title: "A", actions: [{ label: "Pick" }] }, { title: "B", actions: [{ label: "Pick" }] }], cardsPick: "one" }).batch && !planOf({ cards: [{ title: "A", actions: [{ label: "Do" }] }, { title: "B" }], cardsPick: "several" }).batch && !planOf({ slots: { title: "Sync", minutes: 30, with: null, action: null, times: [{ at: "2026-10-30T15:00" }] } }).batch, "a reply with a single decision stays one-click (nothing goes in the box)");
 check(!planOf({ compare: coverCmp, checks: [{ status: "not_checked", label: "iOS", do: "Check iOS" }] }).batch && !planOf({ drafts: [ytDraft], compare: { kind: "before_after", pictures: [{ picture: "/tmp/1.jpg" }, { picture: "/tmp/2.jpg" }] } }).batch, "unchecked rows and non-option compares don't turn a single choice into a batch");
 
 const handDraft: Draft = { kind: "handover", action: null, to: "claude-2", body: "Rerun it" };
 check(!planOf({ drafts: [handDraft, ytDraft] }).batch && planOf({ drafts: [handDraft, ytDraft] }).total === 1 && !planOf({ drafts: [handDraft], compare: coverCmp }).batch && planOf({ drafts: [handDraft, ytDraft], compare: coverCmp }).total === 2, "a handover isn't a choice that batches: its button starts another agent, and sends this one nothing");
 
-// The real multi-choice reply: two drafts + one picture-options compare = 3 decisions, anchored under compare.
+// The real multi-choice reply: two drafts + one picture-options compare = 3 decisions.
 const three: TurnShape = { drafts: [ytDraft, igDraft], compare: coverCmp };
 const emptyThree = planOf(three);
-check(emptyThree.batch && emptyThree.total === 3 && emptyThree.remaining === 3 && emptyThree.anchor === "compare" && emptyThree.kind === "mixed" && emptyThree.text === "", "two drafts and a picture choice batch into 3 decisions anchored under the compare block");
+check(emptyThree.batch && emptyThree.total === 3 && emptyThree.remaining === 3 && !emptyThree.picked.length, "two drafts and a picture choice batch into 3 decisions");
 const oneOfThree = planOf(three, [], { ...EMPTY_PICKS, compare: 1 });
-check(oneOfThree.picked.length === 1 && oneOfThree.text === "Go with cover A, wing under wing" && oneOfThree.keys.join() === "cmp,o1", "picking only one choice in a batch sends it as a single line without a bullet");
+check(oneOfThree.picked.length === 1 && saysOf(oneOfThree) === "Go with cover A, wing under wing" && keysOf(oneOfThree) === "cmp,o1", "picking only one choice in a batch is one line");
 const allThree = planOf(three, [], { ...EMPTY_PICKS, drafts: { 0: true, 1: true }, compare: 1 });
 check(
   allThree.picked.length === 3 &&
-    allThree.keys.join() === "d0,d1,cmp,o1" &&
-    allThree.text ===
-      "- Approve the YouTube copy: the message to YouTube Short, @ExampleHistory, as drafted.\n- Approve the Instagram caption: the message to Instagram Reel, @example.history, as drafted.\n- Go with cover A, wing under wing",
-  "picking all three sends every choice together as one bulleted message in display order",
+    keysOf(allThree) === "d0,d1,cmp,o1" &&
+    saysOf(allThree) ===
+      "Approve the YouTube copy: the message to YouTube Short, @ExampleHistory, as drafted.\nApprove the Instagram caption: the message to Instagram Reel, @example.history, as drafted.\nGo with cover A, wing under wing",
+  "picking all three is a line each, in display order",
 );
-check(!planOf(three, [], EMPTY_PICKS, { act: false }).batch, "an older reply (act: false) never shows the confirmation bar");
+check(!planOf(three, [], EMPTY_PICKS, { act: false }).batch, "an older reply (act: false) has nothing to pick");
 const partialGone = planOf(three, [], { ...EMPTY_PICKS, drafts: { 0: true, 1: true } }, { gone: (k) => k === "d0" || k === "cmp" });
-check(partialGone.batch && partialGone.remaining === 1 && partialGone.keys.join() === "d1", "acting on part of a batch keeps batch mode steady until reload without double-counting acted items");
-check(!planOf(three, [], EMPTY_PICKS, { gone: (k) => k === "d0" || k === "d1" || k === "cmp" }).batch, "once every decision in the batch is acted, the confirmation bar hides");
+check(partialGone.batch && partialGone.remaining === 1 && keysOf(partialGone) === "d1", "acting on part of a batch keeps batch mode steady until reload without double-counting acted items");
+check(!planOf(three, [], EMPTY_PICKS, { gone: (k) => k === "d0" || k === "d1" || k === "cmp" }).batch, "once every decision in the batch is acted, there's nothing left to pick");
 
 // Pure cards (several) vs pick-one cards alongside a draft, slots alongside compare, and todos alone vs mixed.
 const sevCards: TurnShape = { cards: [{ title: "Set up A", actions: [{ label: "Enable" }] }, { title: "Set up B", actions: [{ label: "Enable" }] }], cardsPick: "several" };
-check(planOf(sevCards).batch && planOf(sevCards).kind === "cards" && planOf(sevCards).anchor === "cards", "multiple several-pick cards keep the cards confirmation copy");
+check(planOf(sevCards).batch && planOf(sevCards).total === 2, "cards to pick several of are a decision each");
 const oneCardPlusDraft: TurnShape = { drafts: [ytDraft], cards: [{ title: "Plan A", actions: [{ label: "Pick" }] }, { title: "Plan B", actions: [{ label: "Pick" }] }], cardsPick: "one" };
 const pickedOneCard = planOf(oneCardPlusDraft, [], { ...EMPTY_PICKS, drafts: { 0: true }, cards: { 1: 0 } });
-check(pickedOneCard.batch && pickedOneCard.total === 2 && pickedOneCard.kind === "mixed" && pickedOneCard.keys.join() === "d0,cards,c1" && pickedOneCard.picked[1].line === "Pick: Plan B", "pick-one cards alongside a draft batch together and mark both cards and the chosen card");
+check(pickedOneCard.batch && pickedOneCard.total === 2 && keysOf(pickedOneCard) === "d0,cards,c1" && pickedOneCard.picked[1].line === "Pick: Plan B", "pick-one cards alongside a draft batch together and mark both cards and the chosen card");
 const slotPlusCmp: TurnShape = { slots: { title: "Publish", minutes: null, with: null, action: "Schedule", times: [{ at: "2026-12-01T14:00" }] }, compare: coverCmp };
 const pickedSlot = planOf(slotPlusCmp, [], { ...EMPTY_PICKS, slot: "2026-12-01T14:00", compare: 0 });
-check(pickedSlot.batch && pickedSlot.pickedSlot && pickedSlot.anchor === "compare" && pickedSlot.text === "- Schedule for 2026-12-01T14:00 (Publish).\n- Go with cover B, the bomb tipped over", "slots and picture options confirm together in one message");
+check(pickedSlot.batch && pickedSlot.picked[0].hasSlot && saysOf(pickedSlot) === "Schedule for 2026-12-01T14:00 (Publish).\nGo with cover B, the bomb tipped over", "slots and picture options are picked together");
 const twoTodos = [
   { id: "t1", text: "Keep the old URL?", answers: [{ label: "Keep" }, { label: "Redirect" }] },
   { id: "t2", text: "Notify customers", answers: [{ label: "Yes", says: "Send the email" }, { label: "No" }] },
 ];
 const todosOnly = planOf({}, twoTodos, { ...EMPTY_PICKS, todos: { t1: 1, t2: 0 } });
-check(todosOnly.batch && todosOnly.kind === "todos" && todosOnly.anchor === "todos" && todosOnly.text === "- Keep the old URL? Redirect\n- Notify customers: Send the email", "multiple to-dos keep the answers confirmation copy and format each line");
+check(todosOnly.batch && saysOf(todosOnly) === "Keep the old URL? Redirect\nNotify customers: Send the email", "each to-do's answer says what it answers");
 check(!planOf({}, [{ ...twoTodos[0], done: true }, twoTodos[1]]).batch, "ticking one of two to-dos done leaves a single one-click to-do");
 const mixedTodo = planOf({ drafts: [ytDraft] }, [twoTodos[0]], { ...EMPTY_PICKS, drafts: { 0: true }, todos: { t1: 0 } });
-check(mixedTodo.batch && mixedTodo.kind === "mixed" && mixedTodo.anchor === "todos" && mixedTodo.picked.length === 2, "a single draft plus a single to-do batch together under the to-dos");
+check(mixedTodo.batch && mixedTodo.picked.length === 2, "a single draft plus a single to-do batch together");
 
-// What it decided and what's next (NextCard): a line each, one way picked a line, any number of lines, sent together from
-// the card's foot, even a lone one; the replies Claude Desktop or an older plugin suggests are lines there too.
+// What it decided and what's next (NextCard): a line each, one way picked a line, any number of lines, picked into the
+// box, even a lone one; the replies Claude Desktop or an older plugin suggests are lines there too.
 const verdictOf = (calls: TurnShape["verdict"]["calls"], open: TurnShape["verdict"]["open"] = [], replies?: string[]): TurnShape => ({ verdict: { kind: "done", line: "Done", calls, open }, ...(replies ? { replies } : {}) });
 const threeCalls = [
   { what: "Upsert", chose: "replaces fields", other: { label: "Merge keys instead", says: "Merge keys instead of replacing" }, more: [{ label: "Refuse it", says: "Refuse it" }] },
@@ -410,23 +414,36 @@ const workOpen = [
   { text: "Push main to GitHub (4 commits)", whose: "me" as const },
 ];
 const lone = planOf(verdictOf([threeCalls[1], threeCalls[2]]));
-check(lone.batch && lone.total === 1 && lone.anchor === "next" && lone.nextOnly, "a lone call with another way is picked, then sent; a call without one isn't a decision");
-check(!planOf(verdictOf([threeCalls[2]], [workOpen[0]])).batch, "with nothing to pick in it, the card has no Send");
+check(lone.batch && lone.total === 1, "a lone call with another way is picked, then sent; a call without one isn't a decision");
+check(!planOf(verdictOf([threeCalls[2]], [workOpen[0]])).batch, "with nothing to pick in it, the card picks nothing");
 const work = planOf(verdictOf(threeCalls, workOpen));
-check(work.batch && work.total === 4 && work.anchor === "next" && work.kind === "mixed" && work.parallel === null, "two calls and two things next for its agent are 4 decisions (yours isn't one), sent from the card's foot");
+check(work.batch && work.total === 4 && !workOf(work), "two calls and two things next for its agent are 4 decisions (yours isn't one)");
 const twoWork = planOf(verdictOf(threeCalls, workOpen), [], { ...EMPTY_PICKS, calls: { 1: 0 }, open: { 2: 0 } });
-check(twoWork.keys.join() === "call:1,open:2" && twoWork.text === "- Use datalayer refs for the ids\n- Push main to GitHub (4 commits)" && twoWork.parallel === `${twoWork.text}\n\n${PARALLEL_SAYS}`, "picking another way and something next sends both, one without a button by its words, and offers them in parallel");
-check(planOf(verdictOf(threeCalls, workOpen), [], { ...EMPTY_PICKS, calls: { 0: 1 }, open: { 1: 0 } }).text === "- Upsert: Refuse it\n- Wire the extension: Start the extension PR", "a way that's only its label goes after what it's about");
+check(keysOf(twoWork) === "call:1,open:2" && saysOf(twoWork) === "Use datalayer refs for the ids\nPush main to GitHub (4 commits)" && workOf(twoWork) === 2, "picking another way and something next is a line each, one without a button by its words, and two pieces of work");
+check(saysOf(planOf(verdictOf(threeCalls, workOpen), [], { ...EMPTY_PICKS, calls: { 0: 1 }, open: { 1: 0 } })) === "Upsert: Refuse it\nWire the extension: Start the extension PR", "a way that's only its label goes after what it's about");
 check(repeats("Push and update hervalm5", "Push main to GitHub (4 commits), then update hervalm5") && !repeats("Do it", "A second channel on reconnect") && !repeats("Fix the doc", "The threads doc is old"), "a label that says only what its line does is told from one that says what to do");
 const suggested = verdictOf([threeCalls[2]], [], ["Open the PR", "Not now"]);
-check(hasNextCard(suggested) && planOf(suggested, [], { ...EMPTY_PICKS, open: { 0: 0 } }).text === "Open the PR" && planOf(suggested).total === 2, "its suggested replies are lines of the card, sent as they are");
+check(hasNextCard(suggested) && saysOf(planOf(suggested, [], { ...EMPTY_PICKS, open: { 0: 0 } })) === "Open the PR" && planOf(suggested).total === 2, "its suggested replies are lines of the card, sent as they are");
 const alone = planOf({ replies: ["Open the PR", "👍"] }, [], { ...EMPTY_PICKS, open: { 1: 0 } });
-check(hasNextCard({ replies: ["Open the PR"] }) && alone.batch && alone.anchor === "next" && alone.total === 2 && alone.text === "👍", "with nothing else to pick they're the card: ticked, then sent, each as it is");
+check(hasNextCard({ replies: ["Open the PR"] }) && alone.batch && alone.total === 2 && saysOf(alone) === "👍", "with nothing else to pick they're the card: ticked, then sent, each as it is");
 const both = planOf(verdictOf([], [workOpen[2]], ["Open the PR"]), [], { ...EMPTY_PICKS, open: { 0: 0, 1: 0 } });
-check(both.keys.join() === "open:0,open:1" && both.text === "- Push main to GitHub (4 commits)\n- Open the PR", "after what its verdict says is next, in the same list");
+check(keysOf(both) === "open:0,open:1" && saysOf(both) === "Push main to GitHub (4 commits)\nOpen the PR", "after what its verdict says is next, in the same list");
 const oneWork = planOf({ drafts: [ytDraft], ...verdictOf(threeCalls) }, [twoTodos[0]], { ...EMPTY_PICKS, drafts: { 0: true }, calls: { 0: 0 } });
-check(oneWork.picked.length === 2 && oneWork.parallel === null && oneWork.anchor === "next" && !oneWork.nextOnly, "one piece of work beside a draft has nothing to run in parallel; the card, last, sends the to-dos and drafts over it too");
-check(planOf(verdictOf(threeCalls, workOpen), [], { ...EMPTY_PICKS, calls: { 0: 0 } }, { gone: (k) => k === "call:0" }).keys.join() === "", "a call that went already isn't sent again");
+check(oneWork.picked.length === 2 && workOf(oneWork) === 1, "one piece of work beside a draft has nothing to run in parallel");
+check(planOf(verdictOf(threeCalls, workOpen), [], { ...EMPTY_PICKS, calls: { 0: 0 } }, { gone: (k) => k === "call:0" }).picked.length === 0, "a call that went already isn't sent again");
+
+// The lines in the box: put under what's there, taken out while they still say what was put there, one way in another's
+// place; and what of it you wrote.
+check(addLine("", "Push main") === "- Push main" && addLine("also fix the doc\n\n", "Push main") === "also fix the doc\n- Push main", "a pick is a line under what's in the box");
+const two = addLine(addLine("also fix the doc", "Push main"), "Push main to GitHub");
+check(dropLine(two, "Push main") === "also fix the doc\n- Push main to GitHub" && dropLine(two, "Push main to GitHub") === "also fix the doc\n- Push main", "unpicked, its own line goes, not one that starts the same");
+check(dropLine("- Push main tomorrow", "Push main") === "- Push main tomorrow" && dropLine("say - Push main", "Push main") === "say - Push main" && dropLine("- Push main", "Push main") === "", "a line you changed stays, and the last one out leaves the box empty");
+check(relined("- Ids: refs\n- Push main", ["Ids: refs", "Push main"], ["Ids: words", "Push main"]) === "- Ids: words\n- Push main", "another way takes the line's place");
+check(relined("- Ids: refs, but short\n- Push main", ["Ids: refs", "Push main"], ["Ids: words", "Push main"]) === "- Ids: refs, but short\n- Push main\n- Ids: words", "or goes last, when you changed that line");
+check(relined(addLine("hi", "One\nand more"), ["One\nand more"], []) === "hi", "a pick that says several lines comes out whole");
+check(saidOf("- Push main", ["Push main"]) === "Push main" && saidOf("- Push main today", ["Push main"]) === "- Push main today" && saidOf("- A\n- B", ["A", "B"]) === "- A\n- B", "one pick alone goes as what it says, with no bullet");
+check(yoursOf("- A\nand @thread:t1\n- B", ["A", "B"]) === "and @thread:t1" && yoursOf("- A", ["A"]) === "", "what you wrote is the rest: a line you left alone is its agent's");
+check(yoursOf("- Read @note:secret and @note:mine today", ["Read @note:secret"]) === "- Read  and @note:mine today", "nor is what a line you changed named before you did");
 pickWay("m2", "calls", 0, 0);
 pickWay("m2", "calls", 1, 0);
 pickWay("m2", "open", 1, 0);

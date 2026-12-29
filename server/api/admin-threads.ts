@@ -64,6 +64,12 @@ export async function threadsFor(D: Device, o: User, me: Asker, b: Record<string
 
 /* ---------- list ---------- */
 
+// The starts this thread's agent asked for that couldn't start: it may have heard only that one was on its way (its
+// worktree is made first, its repo cloned), and its person's feed has no card of them (../feed.ts).
+const failedFrom = (here: PostRef): { prompt?: string; error?: string | null }[] => [
+  ...Object.values(here.D.store.state.launches).filter((l) => l.started_from === here.local && l.error && !l.post && !l.archived),
+  ...relay.failedStarts(here.D).filter((c) => c.args.started_from === here.local).map((c) => ({ prompt: c.args.prompt, error: c.result?.error })),
+];
 const GOING: Record<string, string> = { needs: "needs them", working: "working", idle: "idle", done: "ended" };
 function listed(D: Device, o: User, here: PostRef, b: Record<string, unknown>): Reply {
   const person = nameOf(o);
@@ -92,8 +98,10 @@ function listed(D: Device, o: User, here: PostRef, b: Record<string, unknown>): 
   const held = admin ? reachOf(here) : null;
   const standing = `${count("needs")} waiting on ${person}, ${count("working")} working.`;
   const out = [admin ? `${person}'s threads${held ? ` ${placeWords(held.places)},` : ""} on ${D.name}: ${open.length} open besides this one, ${standing}${held ? ` ${person} put you on Admin for those: the rest of their threads are out of your reach.` : ""}` : `Threads this one started: ${open.length} open, ${standing}`];
-  if (!found.length) out.push(show === "open" ? "None to list." : `None to list for show: "${show}"${wanted ? ` in ${places[0].name}` : ""}.`);
+  const failed = show === "started" ? failedFrom(here) : [];
+  if (!found.length && !failed.length) out.push(show === "open" ? "None to list." : `None to list for show: "${show}"${wanted ? ` in ${places[0].name}` : ""}.`);
   for (const x of found.slice(0, n)) out.push(row(x.p, going(x), ws.of(x.s as never).map((id) => state.workspaces[id]?.name).filter(Boolean)[0], here, person));
+  for (const l of failed.slice(-n)) out.push(`- "${line(l.prompt, 90)}" couldn't start: ${l.error}`);
   if (found.length > n) out.push(`And ${found.length - n} more: say n, a workspace, or show.`);
   const away = new Map<string, number>();
   for (const x of rows) if (x.p.D !== D && !x.p.s.archived) away.set(x.p.D.name, (away.get(x.p.D.name) || 0) + 1);
@@ -242,7 +250,7 @@ async function started(D: Device, o: User, here: PostRef, b: Record<string, unkn
   if (p) return { text: `Started ${threadNameOf(p)} (${p.id}), a subthread of this one: ${on}. ab_ping({ to: "${p.id}", text }) tells it more, and ab_when({ threads: ["${p.id}"], until: "idle" }) wakes you when its turn ends.`, thread: p.id };
   const why = D.store.state.launches[lid]?.error;
   if (why) return { error: `Nothing was started: ${why}`, status: 502 };
-  return { text: `Starting a subthread of this one: ${on}. It has no name yet${wait ? `, while its ${r.cloning ? "repo is cloned" : "worktree is checked out"}` : ""}: ab_threads({ show: "started" }) lists it once it does.` };
+  return { text: `Starting a subthread of this one: ${on}. It has no name yet${wait ? `, while its ${r.cloning ? "repo is cloned" : "worktree is checked out"}` : ""}: ab_threads({ show: "started" }) lists it once it does, or says why it couldn't start.` };
 }
 // What one it starts goes in: what it's held to itself, where that thread's agent is on it already. Only its person puts
 // an agent on something, so another's stays outside, a subthread of this one, and it's told.

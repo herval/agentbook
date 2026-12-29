@@ -38,7 +38,7 @@ const PAGE = (relayHost: string) => `<!doctype html>
 <main>
   <h1>agentbook</h1>
   <p id="say">This machine isn't on your agentbook yet. Sign in to add it: its page opens here once you have.</p>
-  <button id="go" type="button">Sign in with Google</button>
+  <button id="go" type="button">Sign in</button>
   <p class="muted"><small>Through ${relayHost}, which keeps your account and your machines, and nothing else.</small></p>
 </main>
 <script>
@@ -48,7 +48,7 @@ async function look() {
   const s = await fetch("/api/first-run/status").then((r) => r.json()).catch(() => null);
   if (!s) { say.textContent = "Starting your agentbook…"; go.disabled = true; return setTimeout(() => location.reload(), 1000); }
   if (s.state === "done") { say.textContent = "Connected! Opening your agentbook…"; go.disabled = true; return setTimeout(() => location.reload(), 700); }
-  if (s.state === "failed") { say.textContent = s.error; say.className = "err"; go.textContent = "Sign in with Google"; go.disabled = false; return; }
+  if (s.state === "failed") { say.textContent = s.error; say.className = "err"; go.textContent = "Sign in"; go.disabled = false; return; }
   if (s.state === "waiting") {
     // The tab may be closed by now: the button opens the same sign-in again.
     go.textContent = "Reopen sign-in page";

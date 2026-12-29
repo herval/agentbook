@@ -3,9 +3,8 @@
 // thread's latest reply and the thread takes a message). A button that goes ahead sends what it says as your message.
 import { useEffect, useRef } from "react";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
-import { plural } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
-import { setDraft } from "../../lib/hooks.ts";
+import { getDraft, setDraft } from "../../lib/hooks.ts";
 import { threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { Message, Thread } from "../../lib/types.ts";
@@ -19,8 +18,8 @@ import { guestParent, guestPlaceWords, guestsOn, sendToGuests } from "./Guests.t
 import { handoverAgent } from "./guest-rows.ts";
 import { linked } from "./Plain.tsx";
 import { DRAFT_GO, cardSays, compareSays, draftName, draftSays, listOf, slotSays } from "./reply-choices.ts";
-import type { ReplyChoicePlan } from "./reply-choices.ts";
-import { actedNow, clearReplyPicks, markActed, pickCard, pickCompare, pickSlot, setBaAt, toggleDraftPick, toggleOpenKey, useBaAt, useReplyPicks } from "./reply-state.ts";
+import { boxOf } from "./option-lines.ts";
+import { actedNow, markActed, pickCard, pickCompare, pickSlot, setBaAt, toggleDraftPick, toggleOpenKey, useBaAt, useReplyPicks } from "./reply-state.ts";
 import { sayToThread } from "./send.ts";
 import { threadLabelled } from "../../lib/agents.ts";
 
@@ -29,25 +28,26 @@ import { threadLabelled } from "../../lib/agents.ts";
 // address went through before, so a card's `/tmp/mock.png` loaded from the page's own address, and broke.
 export const shapePic = (u: string, pics: string | null) => (pics ? `${pics}?url=${encodeURIComponent(u)}` : u);
 
-// What each part of a reply's card reads: its thread, its message, whether its buttons show, whether choices batch into
-// one confirmation bar (when the reply has more than one decision), and whether a button went ahead already.
+// What each part of a reply's card reads: its thread, its message, whether its buttons show, whether they pick (`batch`:
+// the reply has more than one decision) and how (`pick`, which puts what's picked in the box: option-lines.ts), and
+// whether a button went ahead already.
 export interface ReplyCx {
   s: Thread;
   m: Message;
   act: boolean;
   batch: boolean;
+  pick: (change: () => void) => void;
   gone: (key: string) => boolean;
   open: (key: string) => boolean;
 }
 
-// Going ahead with a draft, a card, a time, or a batch of choices: what was picked goes as your message (held while a
-// turn runs). `clear` forgets the unsent picks once it went; buttons stay gone ahead unless it didn't go.
-export async function goAhead(id: string, keys: string[], text: string, clear?: () => void) {
+// Going ahead with a lone draft, card, time or picture: what it says goes as your message (held while a turn runs). The
+// button stays gone ahead unless it didn't go.
+export async function goAhead(id: string, keys: string[], text: string) {
   if (actedNow(keys)) return;
   markActed(keys, true);
   const r = await sayToThread(id, text, { toastIt: false, own: "" });
   if (!r.ok) markActed(keys, false);
-  else clear?.();
 }
 export function GoBtn({ cx, k, label, says, dark = true, off = false }: { cx: ReplyCx; k: string | string[]; label: string; says: string; dark?: boolean; off?: boolean }) {
   const keys = (Array.isArray(k) ? k : [k]).map((x) => `${cx.m.id}:${x}`);
@@ -64,58 +64,12 @@ export const AheadLine = ({ what }: { what: string }) => (
   </span>
 );
 
-// What the button that sends what's picked says, and sending that as one message (`text`: the plan's, or the one that asks
-// for the work in parallel).
-export const sendLabel = ({ picked: { length: n }, kind }: ReplyChoicePlan) => (kind === "cards" ? (n ? `Continue with ${n}` : "Continue") : kind === "todos" ? (n ? `Send ${plural(n, "answer")}` : "Send") : n ? `Send ${plural(n, "choice")}` : "Send choices");
-export const sendPicks = ({ s, m }: ReplyCx, plan: ReplyChoicePlan, text = plan.text) =>
-  goAhead(
-    s.id,
-    plan.keys.map((k) => `${m.id}:${k}`),
-    text,
-    () => clearReplyPicks(m.id, { keepSlot: plan.pickedSlot }),
-  );
-
-// One confirmation bar for a reply with multiple decisions: sends every pick in one message instead of the first click
-// ending the turn before the rest can be picked. With two or more picked in its card, "In parallel" sends the same with
-// a line asking its agent to do them at once (PARALLEL_SAYS). `inside`: at the foot of its to-dos, or of its card, where
-// it waits for a pick when there's nothing to pick elsewhere.
-export function ChoicesBar({ cx, plan, inside = null }: { cx: ReplyCx; plan: ReplyChoicePlan; inside?: "todos" | "next" | null }) {
-  if (!plan.batch) return null;
-  const { m } = cx;
-  const n = plan.picked.length;
-  const quiet = inside === "next" && plan.nextOnly;
-  if (quiet && !n) return null;
-  const hint = n
-    ? `${n} of ${plan.remaining} picked`
-    : plan.kind === "cards"
-      ? "Pick any that go together."
-      : plan.kind === "todos"
-        ? "Pick one for each, then send."
-        : "Pick what you want, then send.";
-  return (
-    <div className={inside === "todos" ? "rc-ans-go" : inside === "next" ? "sh-next-go" : `rs-confirm${n > 0 ? " is-ready" : ""}`} data-choices-bar={m.id}>
-      <button className="btn btn--dark btn--sm" type="button" disabled={!n} onClick={() => sendPicks(cx, plan)}>
-        {sendLabel(plan)}
-      </button>
-      {plan.parallel && (
-        <button className="btn btn--line btn--sm" type="button" title="A subagent for each" onClick={() => sendPicks(cx, plan, plan.parallel)}>
-          In parallel
-        </button>
-      )}
-      {!quiet && <span className="muted">{hint}</span>}
-      {n > 0 && (
-        <button className="rs-ghost" type="button" onClick={() => clearReplyPicks(m.id)}>
-          Clear
-        </button>
-      )}
-    </div>
-  );
-}
-
-// Edit on a draft: the thread's box, saying what it's about, for you to say what to change, with the caret at its end.
+// Edit on a draft: the thread's box, saying what it's about under what's there already, for you to say what to change,
+// with the caret at its end.
 function editDraft(id: string, text: string) {
-  const key = `c:${id}`;
-  setDraft(key, text);
+  const key = boxOf(id);
+  const had = getDraft(key).trimEnd();
+  setDraft(key, had ? `${had}\n${text}` : text);
   requestAnimationFrame(() => {
     const box = document.querySelector<HTMLElement>(`[data-draft="${CSS.escape(key)}"]`);
     if (!box) return;
@@ -140,7 +94,7 @@ function openPic(e: MouseEvent<HTMLElement>) {
 /* ---------- drafts ---------- */
 
 // What it drafted for you (ab_draft): an email, a pull request, an invite, a message, as the thing itself. Its button
-// tells the agent to go ahead (or toggles it for the reply's confirmation bar when the reply has several decisions);
+// tells the agent to go ahead (or picks it, into the box, when the reply has several decisions);
 // Edit puts what to change in the box.
 export const whenText = (at: string, opts: Intl.DateTimeFormatOptions = {}) => new Date(at).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", ...opts });
 
@@ -157,7 +111,7 @@ function TextCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
     <AheadLine what={`Told ${threadLabelled(s) || "it"} to go ahead`} />
   ) : cx.batch ? (
     <>
-      <button className={`btn ${picked ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={picked} onClick={() => toggleDraftPick(m.id, i)}>
+      <button className={`btn ${picked ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={picked} onClick={() => cx.pick(() => toggleDraftPick(m.id, i))}>
         {picked && <Icon name="check" />}
         {go}
       </button>
@@ -358,8 +312,8 @@ export const DraftCard = ({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) =>
 /* ---------- cards ---------- */
 
 // Options as cards (ab_cards): a picture, a few facts, a badge, a price against a limit, its buttons. Cards that can
-// go together (its pick "several", the default): a button picks its card (one of its buttons), and Continue under them
-// sends what you picked as one message. Alternatives (its pick "one"), or only one card to act on: a button sends at once.
+// go together (its pick "several", the default): a button picks its card (one of its buttons), into
+// the box with the others you pick. Alternatives (its pick "one"), or only one card to act on: a button sends at once.
 // A price reads with its currency in front and the rest of its unit after: "$/mo" is $18,000/mo, "€/night" €95/night,
 // "USD" 18,000 USD, "$k" $18k. Every unit went in front before, so "$/mo" read $/mo18,000.
 export function priceText(unit: string | null | undefined, n: number | string) {
@@ -415,7 +369,7 @@ export function CardsBlock({ cx, cards, pick }: { cx: ReplyCx; cards: Card[]; pi
       <AheadLine what={`Told ${threadLabelled(s) || "it"}`} />
     ) : cardsGone ? null : batch ? (
       c.actions.map((a, k) => (
-        <button className={`btn ${picks[i] === k ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={picks[i] === k} key={k} onClick={() => pickCard(m.id, i, k, isOne)}>
+        <button className={`btn ${picks[i] === k ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={picks[i] === k} key={k} onClick={() => cx.pick(() => pickCard(m.id, i, k, isOne))}>
           {picks[i] === k && <Icon name="check" />}
           {a.label}
         </button>
@@ -480,7 +434,7 @@ export function SlotsBlock({ cx, sl }: { cx: ReplyCx; sl: Slots }) {
     const t = times.find((x) => dayOf(x) === d && hourOf(x) === h);
     if (!t) return <span className="rs-slot is-none" key={`${d}${h}`} />;
     return (
-      <button className={`rs-slot${t.best ? " is-best" : ""}${picked === t.at ? " is-on" : ""}`} type="button" key={`${d}${h}`} disabled={!act || cx.gone("slots")} onClick={act && !cx.gone("slots") ? () => pickSlot(m.id, t.at) : undefined} title={`${whenText(t.at)}${t.best ? ", its pick" : ""}`} aria-label={whenText(t.at)} />
+      <button className={`rs-slot${t.best ? " is-best" : ""}${picked === t.at ? " is-on" : ""}`} type="button" key={`${d}${h}`} disabled={!act || cx.gone("slots")} onClick={act && !cx.gone("slots") ? () => cx.pick(() => pickSlot(m.id, t.at)) : undefined} title={`${whenText(t.at)}${t.best ? ", recommended" : ""}`} aria-label={whenText(t.at)} />
     );
   };
   const go = sl.action || "Send the invite";
@@ -526,7 +480,7 @@ export function SlotsBlock({ cx, sl }: { cx: ReplyCx; sl: Slots }) {
         {times.some((t) => t.best) && (
           <span className="muted">
             <i className="rs-key" />
-            its picks
+            Recommended
           </span>
         )}
       </div>
@@ -683,7 +637,7 @@ export function CompareBlock({ cx, c }: { cx: ReplyCx; c: Compare }) {
     if (cx.batch) {
       const on = chosen === i;
       return (
-        <button className={`btn ${on ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={on} onClick={() => pickCompare(m.id, i)}>
+        <button className={`btn ${on ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={on} onClick={() => cx.pick(() => pickCompare(m.id, i))}>
           {on && <Icon name="check" />}
           {c.action || "Pick"}
         </button>

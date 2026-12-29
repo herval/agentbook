@@ -136,6 +136,8 @@ interface HeldStart {
   named?: boolean;
   // The routine it's a run of.
   routine?: RoutineRef | null;
+  // The thread whose agent asked for it (askedBy).
+  started_from?: string;
 }
 // A page's row (policy.ts's pageFor), with a dashboard's card, which picture an artifact's card has (app-pictures.ts),
 // and whether it's on their feed.
@@ -215,6 +217,8 @@ export interface PushMemo {
   read?: Map<string, StoredMessage[]>;
   searches?: Map<string, ReturnType<typeof searchMessages>>;
 }
+// The thread whose agent asked for a start (ab_threads), as its row says it: a subthread of that one from then on.
+const askedBy = (D: Device, args: StartArgs) => (typeof args.started_from === "string" ? { started_from: relay.idOf(D, args.started_from) } : {});
 const isStart = <C extends { kind: string; args: Record<string, unknown> }>(c: C): c is C & { args: StartArgs } => c.kind === "post.start";
 
 /* ---------- what the page shows ---------- */
@@ -405,9 +409,9 @@ export function viewForReq(req: Viewer): View {
     v.launches.push(...q.launches.map((l) => ({ ...l, machine: D.name })));
     // Starts its machine hasn't taken yet: waiting for it while it's off, starting while it's on. One it took is its
     // launch there (above while it's new, then its thread), even while its answer hasn't come back.
-    for (const c of held) if (isStart(c) && !D.store.state.launches[c.args.lid] && !q.launches.some((l) => l.id === c.args.lid)) v.launches.push({ id: c.args.lid, agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: null, machine: D.name, waiting: online ? null : D.name, cid: c.cid, ...(c.args.routine ? { routine: c.args.routine as RoutineRef } : {}) });
+    for (const c of held) if (isStart(c) && !D.store.state.launches[c.args.lid] && !q.launches.some((l) => l.id === c.args.lid)) v.launches.push({ id: c.args.lid, agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: null, machine: D.name, waiting: online ? null : D.name, cid: c.cid, ...(c.args.routine ? { routine: c.args.routine as RoutineRef } : {}), ...askedBy(D, c.args) });
     // Starts it refused once it took them (its gate, a folder it couldn't use): said, until archived.
-    if (mine) for (const c of relay.failedStarts(D)) if (!q.launches.some((l) => l.id === relay.idOf(D, c.args.lid))) v.launches.push({ id: relay.idOf(D, c.args.lid), agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: c.result.error, machine: D.name, named: false });
+    if (mine) for (const c of relay.failedStarts(D)) if (!q.launches.some((l) => l.id === relay.idOf(D, c.args.lid))) v.launches.push({ id: relay.idOf(D, c.args.lid), agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: c.result.error, machine: D.name, named: false, ...askedBy(D, c.args) });
     for (const [k, l] of Object.entries(seen.live || {})) v.live[relay.idOf(D, k)] = l;
     // A machine logged out (Disconnect, Unlink) keeps its threads, but its agents take nothing more: nothing would ever
     // deliver it. It's no machine of anyone's any more, so it's off the machines, and what it was cloning goes; its

@@ -1,4 +1,4 @@
-//! Signing in to a server, which adds this PC there. Google's sign-in and your passkeys work in the browser, not in the
+//! Signing in to a server, which adds this PC there. The relay's sign-in and your passkeys work in the browser, not in the
 //! app's window, so the browser does that part (web/views/auth/AddMac.tsx in agentbook), and the app says what to
 //! compare with it:
 //!

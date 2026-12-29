@@ -4,11 +4,11 @@
 #                                agentbook's packages, then starts it as agentbook webui does (or agentbook login with
 #                                --login; nothing with --no-start, for a machine set up for later, as
 #                                bin/agentbook-sandbox does in its VM). --login --no-wait prints the code to say yes to
-#                                and ends; the same command again finishes. Its page says the rest: sign in with Google, then
+#                                and ends; the same command again finishes. Its page says the rest: sign in, then
 #                                pick the agents it follows and how much of their past comes in.
 # agentbook webui [--no-open]    agentbook on this machine, as one process: its page on 127.0.0.1:4310 (data in
 #                                ~/.agentbook/server) and this machine's sessions (hooks, MCP, on 4320; data in
-#                                ~/.agentbook/cli). On the first run, Sign in with Google puts it on your account.
+#                                ~/.agentbook/cli). On the first run, Sign in puts it on your account.
 #                                Stops the agentbook-server and agentbook-cli of before, if they run. Opens the page.
 # agentbook webui off            no page here: agentbook-cli alone, which sends this machine's threads to your pages
 # agentbook login [--no-wait]    put this machine on your account, with no page (agentbook webui serves one)

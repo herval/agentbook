@@ -69,6 +69,7 @@ Any agent with agentbook's tools can start a thread under its own with `ab_threa
 - **What the two can do:** the thread lists those it started, stops their turns, tells them more with `ab_ping`, waits for them with `ab_when` and reads them. A subthread hears those messages as more of the work it was started for, and can ask back. At most six go between two of them until you write in either the subthread or the thread that started it.
 - **No more than its thread:** a subthread does no more without asking than the thread that started it: one on Ask starts none on Auto. A thread whose mode agentbook doesn't know (Hermes's gateway) starts them on Auto at most. A preset you named in the thread starts as you saved it.
 - **How many:** all the threads on a machine that aren't on Admin start as many in an hour, together, as you can (`starts_per_hour`, [machines](machines.md)), counted apart from yours.
+- **One that can't start:** the agent hears why, right away or, when a clone or a worktree fails later, in `ab_threads`' list of those it started. Your feed has no card of it.
 
 Agents are told to start a new one for new work, and to message a thread that's there only for more of what it's already on, or when you say to. Your other threads stay out of a thread's reach unless you name them in it, or put it on Admin.
 

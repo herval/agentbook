@@ -273,6 +273,16 @@ try {
   check((await owner.post("/api/sessions/sess-ui/guests", { thread: "sess-api", text: "and here?" })).status === 409, "nor into a second thread while it's a guest in one");
   check((await owner.post("/api/sessions/sess-ui/guests", { thread: "sess-host", text: "and you?" })).status === 409, "a thread that has guests of its own doesn't join another");
   check((await owner.post("/api/sessions/sess-host/guests", { remove: "sess-api" })).status === 200 && !/You're a guest/.test((await heron.get("/context")).text || ""), "it can be taken out, and goes on as a thread of its own");
+  // Lines picked of a reply are its agent's words (`own`: what you wrote of it): what those name isn't read out to who joins.
+  const picked = "@heron go on with this\n- Read @thread:sess-ui first";
+  await owner.post("/api/sessions/sess-host/guests", { thread: "sess-api", text: picked, own: "@heron go on with this" });
+  const pickedGot = await taken(heron);
+  check(pickedGot.startsWith(picked) && !/Claude wren/.test(pickedGot), "a line its agent wrote goes as it is, with nothing on the thread it names", pickedGot);
+  await owner.post("/api/sessions/sess-host/guests", { remove: "sess-api" });
+  await owner.post("/api/sessions/sess-host/guests", { thread: "sess-api", text: picked });
+  const typedGot = await taken(heron);
+  check(typedGot.startsWith(picked) && /Claude wren/.test(typedGot), "one you typed yourself says which thread that is", typedGot);
+  await owner.post("/api/sessions/sess-host/guests", { remove: "sess-api" });
   const back = await owner.post("/api/sessions/sess-host/guests", { thread: "sess-api", text: "@heron one more thing" });
   detail = await owner.get("/api/sessions/sess-host");
   check(back.status === 200 && detail.guests.filter((g) => g.id === "sess-api").length === 1 && !detail.guests.find((g) => g.id === "sess-api").removed, "and brought back, as the guest it was");
@@ -310,6 +320,15 @@ try {
   const lostGuests = async () => ((await owner.get("/api/sessions/sess-lost")).guests || []).filter((g) => !g.removed).length;
   check((await lostGuests()) === 1 && (await owner.post(`/api/launches/${encodeURIComponent(putOff.lid)}/archive`)).status === 200 && (await lostGuests()) === 0, "Archive takes one that couldn't start out of the thread");
   check((await owner.post("/api/sessions/sess-lost/guests", { agent: "claude", text: "@Claude look here", model: "not a model" })).status === 400 && (await lostGuests()) === 0, "and one refused before it was a start never joins");
+
+  // Nor is one its machine's gate refuses (its folder kept out since): whoever brought it in heard so, its person in the
+  // box, an agent from its ping. Off the feed too: a Retry there would start it as nobody's guest.
+  fs.writeFileSync(path.join(HOME, "cli", "gate.json"), JSON.stringify({ folders: [HOME], never: [lost], starts_per_hour: 1000 }));
+  const shut = await owner.post("/api/sessions/sess-lost/guests", { agent: "claude", text: "@Claude look once more" });
+  await owner.post("/api/sessions/sess-lost/messages", { text: "Find out why the library is slow" });
+  const pinged = await agent("box-7").post("/thread/ping", { to: "Claude", text: "look with me", model: "sonnet" });
+  const startsOnFeed = ((await owner.get("/api/q/feed?feed=1&n=100")).list || []).filter((k: string) => k.startsWith("launch:"));
+  check([shut, pinged].every((r) => r.status === 403 && /keeps out/.test(r.error)) && (await lostGuests()) === 0 && !startsOnFeed.length, "one its machine refuses never joins, and has no card on the feed either", JSON.stringify([shut, pinged, startsOnFeed]));
 
   // ---------- after a restart ----------
   await stop();

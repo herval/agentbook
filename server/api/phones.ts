@@ -3,7 +3,7 @@
 // you say yes to that phone on the page. Its key is then a passkey of yours like any other (./passkeys.ts): your
 // machines take it once a passkey they trust signs it in, and check what it signs as they check a browser's.
 //
-// The app shows this page in a web view, where a browser's passkeys don't work and Google doesn't sign anyone in. So the
+// The app shows this page in a web view, where a browser's passkeys don't work and nobody signs in through the relay. So the
 // phone's key does both: it signs commands, and signs the phone in again when its sign-in runs out.
 //
 // A phone's browser needs no pairing, only an address: this page's on its person's tailnet, which agentbook opens

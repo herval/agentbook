@@ -269,8 +269,9 @@ try {
   const lines = await until(() => tab.js(`[...${boxOf("dunlin")}.querySelectorAll(".sh-next label")].map((l) => l.textContent.trim()).join("|")`));
   check(lines === "Renew it|Not now", `what a reply says is next is lines to tick in the row's box, as in the thread (${lines})`);
   await tab.js(`${boxOf("dunlin")}.querySelector(".sh-next input").click()`);
-  await until(() => tab.js(`!!${boxOf("dunlin")}.querySelector("[data-choices-bar]")`));
-  await press(tab, "dunlin", "Send 1 choice");
+  const picked = await until(() => tab.js(`${boxOf("dunlin")}.querySelector("form ab-box")?.value`));
+  check(picked === "- Renew it", `one ticked is a line in the reply box under them (${JSON.stringify(picked)})`);
+  await tab.js(`${boxOf("dunlin")}.querySelector("form button[type=submit]").click()`);
   const sent = await until(async () => (await req("GET", `/api/sessions/dunlin-0001`, { cookie })).messages?.find((m: Json) => m.from === "human"));
   check(sent?.text === "Renew it", "what you ticked goes as your message");
 
