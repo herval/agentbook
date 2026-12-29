@@ -63,7 +63,53 @@ const WORK = new Set(Object.keys(OPS).filter((k) => OPS[k].work || OPS[k].audit)
 // threads' work too (steps, pictures, changes) and files' bytes, as a hub does (design/hubs-and-spokes.md); without it,
 // only the threads, and the page asks this machine for their work, as for any thread whose work wasn't sent.
 const STATE_RETRY_MS = 5 * 60e3;
+const SOON_MS = 20; // a change goes up this long after it's made, with those made meanwhile
+const INFO_MS = 2000; // what the machine knows, looked at again
 const LIVE_MS = 1000; // what threads are doing this moment, when nothing else changed
+
+// Every page this machine sends to looks at the same moment, on one timer for all of them, so what they all ask for is
+// made once (madeOnce). -> to stop one of them.
+const ticks = new Map<number, { each: Set<() => void>; timer: NodeJS.Timeout }>();
+function every(ms: number, fn: () => void): () => void {
+  let t = ticks.get(ms);
+  if (!t) {
+    const each = new Set<() => void>();
+    const timer = setInterval(() => {
+      for (const f of [...each]) f();
+    }, ms);
+    timer.unref?.();
+    ticks.set(ms, (t = { each, timer }));
+  }
+  t.each.add(fn);
+  return () => {
+    if (!t.each.delete(fn) || t.each.size) return;
+    clearInterval(t.timer);
+    ticks.delete(ms);
+  };
+}
+// The same for what goes up as it happens: whoever has something to send does a moment later, all together.
+const waitingToGo = new Set<() => void>();
+function shortly(fn: () => void): void {
+  if (!waitingToGo.size)
+    setTimeout(() => {
+      const all = [...waitingToGo];
+      waitingToGo.clear();
+      for (const f of all) f();
+    }, SOON_MS);
+  waitingToGo.add(fn);
+}
+// What `make` gives, made once for everyone who asks before the code that's running is done, and made again for whoever
+// asks after: nobody gets one from before something changed.
+export function madeOnce<T>(make: () => T): () => T {
+  let made: { v: T } | null = null;
+  return () => {
+    if (!made) {
+      made = { v: make() };
+      queueMicrotask(() => (made = null));
+    }
+    return made.v;
+  };
+}
 
 // A command or a read from the server, to do here: `cid`, its id; `args`, what it was asked with (`post`: the thread
 // it's for, which a thread's commands are done in order of).
@@ -678,30 +724,28 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
 
   let started = false;
   let stopped = false;
-  const timers: NodeJS.Timeout[] = [];
+  const stops: (() => void)[] = [];
   return {
     start() {
       if (started) return;
       started = true;
-      timers.push(setInterval(() => push(), BATCH_MS));
-      timers.at(-1).unref?.();
+      stops.push(every(BATCH_MS, () => void push()));
       // What changed goes up right away, a moment later, so the page shows it as it happens.
-      let soon: NodeJS.Timeout | null = null;
-      store.onChange(() => {
-        soon ||= setTimeout(() => {
-          soon = null;
-          push();
-        }, 20);
-      });
+      const go = () => void push();
+      store.onChange(() => shortly(go));
       // What the machine knows changes on its own too (a post's runtime, what it's doing): looked at now and then.
-      timers.push(setInterval(() => (infoDirty = true), 2000));
-      timers.at(-1).unref?.();
+      stops.push(
+        every(INFO_MS, () => {
+          infoDirty = true;
+          push();
+        }),
+      );
       commandsLoop();
     },
     // For good: a peer unlinked, or linked again with a new token (a new uplink takes its place).
     stop() {
       stopped = true;
-      for (const t of timers) clearInterval(t);
+      for (const f of stops) f();
     },
     push,
     flush,

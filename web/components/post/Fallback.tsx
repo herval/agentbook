@@ -2,7 +2,7 @@
 // line in its conversation that says who and why, with Switch back; and, where nothing switched by itself, Continue in
 // the box that says what stopped it.
 import { useState } from "react";
-import { elsewhere, held, tookOver, whyStopped } from "../../../plugin/shared/fallbacks.ts";
+import { elsewhere, held, refusedWords, tookOver, whyStopped } from "../../../plugin/shared/fallbacks.ts";
 import type { Fallback } from "../../../plugin/shared/fallbacks.ts";
 import { modelName } from "../bar/compose-state.ts";
 import { post } from "../../lib/api.ts";
@@ -10,7 +10,9 @@ import { clock, hhmm } from "../../lib/format.ts";
 import { agentOf, useApp } from "../../lib/store.ts";
 import type { Thread } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
+import type { Guest } from "../thread/guest-rows.ts";
 import { LiveLine, showsLive } from "../thread/Live.tsx";
+import { FailedStart } from "../thread/Subs.tsx";
 
 // When a limit resets: "15:53" today, else with its day.
 export const whenBack = (iso: string): string => {
@@ -83,11 +85,41 @@ export function FallbackLive({ s }: { s: Thread }) {
 }
 
 // In the box that says what stopped it: its agent's fallbacks take it on. By name, where there's one.
-export function ContinueWith({ s }: { s: Thread }) {
+export function ContinueWith({ s, className = "btn--dark" }: { s: Thread; className?: string }) {
   const list = agentOf(s.agent).fallbacks?.list || [];
   if (s.mine === false || !list.length || held(s.fallback) || !whyStopped(s.failed?.error)) return null;
   const [one] = list;
-  return <Act s={s} what="go" label={list.length > 1 ? "Continue with a fallback" : `Continue with ${named(one.agent, one.agent === s.agent ? one.model : null)}`} className="btn--dark" />;
+  return <Act s={s} what="go" label={list.length > 1 ? "Continue with a fallback" : `Continue with ${named(one.agent, one.agent === s.agent ? one.model : null)}`} className={className} />;
 }
-// None of them could take it, and when the first can.
-export const noneLeft = (s: Thread): string => (s.fallback?.out ? ` Every fallback is out${s.fallback.resets ? ` until ${whenBack(s.fallback.resets)}` : ""}.` : "");
+// The ones that couldn't start, while nobody has the thread: under what stopped it, why each couldn't, with what starts
+// that one again. Also where that isn't the thread's person's to put right, so it doesn't need them: an API that's down,
+// or a stuck turn that was stopped, which left no error to say so.
+type Refused = Guest & { error?: string };
+const idle = (s: Thread) => s.effective !== "working" && s.effective !== "starting";
+const waits = (s: Thread) => s.effective === "needs" || (!!s.fallback?.out && idle(s) && (!s.failed || whyStopped(s.failed.error) === "down"));
+export const fallbacksRefused = (s: Thread): Refused[] => (s.mine === false || held(s.fallback) || !waits(s) ? [] : ((s.guests || []) as Refused[]).filter((g) => g.over && !g.removed && g.effective === "failed"));
+export function FallbacksRefused({ s }: { s: Thread }) {
+  return (
+    <>
+      {fallbacksRefused(s).map((g) => (
+        <FailedStart key={g.id} id={g.id} agent={g.agent} error={g.error || ""} title={`Couldn't start ${agentOf(g.agent).name}`} may />
+      ))}
+    </>
+  );
+}
+// None of them could take it: which couldn't start, and why, unless that one's box says so; and when the first of the
+// others can.
+export const noneLeft = (s: Thread): string => {
+  const f = s.fallback;
+  if (!f?.out) return "";
+  const refused = f.refused || [];
+  const boxed = fallbacksRefused(s).map((g) => g.agent);
+  const others = !refused.length || (agentOf(s.agent).fallbacks?.list || []).some((p) => !refused.some((x) => x.agent === p.agent));
+  return [
+    refusedWords({ ...f, refused: refused.filter((x) => x.error || !boxed.includes(x.agent)) }, (id) => agentOf(id).name),
+    others && `Every ${refused.length ? "other " : ""}fallback is out${f.resets ? ` until ${whenBack(f.resets)}` : ""}.`,
+  ]
+    .filter(Boolean)
+    .map((x) => ` ${x}`)
+    .join("");
+};

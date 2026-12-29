@@ -53,7 +53,7 @@ function home() {
 const args = process.argv.slice(2);
 if (args[0] === "--where") {
   const cli = path.join(home(), "cli");
-  console.log(JSON.stringify({ log: path.join(cli, "cli.log"), off: fs.existsSync(path.join(cli, "off")) }));
+  console.log(JSON.stringify({ log: path.join(cli, "cli.log"), off: !!fs.statSync(path.join(cli, "off"), { throwIfNoEntry: false })?.isFile() }));
   process.exit(0);
 }
 const at = args[0] === "--at" ? args.splice(0, 2)[1] : null;

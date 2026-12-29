@@ -37,7 +37,7 @@ import { PING_MAX_HOPS, PING_MAX_HOPS_LIMIT, pingHeader } from "../shared/guests
 import { ADMIN_WAKES, adminHeader } from "../shared/admin.ts";
 import { starterHeader } from "../shared/subthreads.ts";
 import { pollHeader } from "../shared/polls.ts";
-import { hookHeader } from "../shared/hooks.ts";
+import { hookHeader, saysMissed } from "../shared/hooks.ts";
 import { turnsOn } from "../shared/pipeline-draft.ts";
 import type { Hook } from "../shared/types.ts";
 import { keepsDocs, unwatched } from "../shared/routines.ts";
@@ -523,7 +523,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     hookTaken(post, id, expired);
     a.queue = true;
     a.hook = { id, ...(expired ? { expired: true } : {}) };
-    a.text = `${hookHeader(hook, { expired, hop, max: budget.max })}\n\n${body.slice(0, 8000)}`;
+    a.text = `${hookHeader(hook, { expired, missed: !expired && saysMissed(body), hop, max: budget.max })}\n\n${body.slice(0, 8000)}`;
     return null;
   }
 

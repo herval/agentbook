@@ -45,6 +45,7 @@ import { capsOf, isDrivenProc, isMode, RETIRED, RUNTIMES } from "../shared/runti
 import { ADMIN, adminFacts, takesAdmin } from "../shared/admin.ts";
 import { startedBy } from "../shared/subthreads.ts";
 import type { Mode } from "../shared/runtimes.ts";
+import type { Replies } from "./runtimes/claude-code/replies.ts";
 import { createClaudeCode, createClaudeMachinery, createCloudRuntime } from "./runtimes/claude-code/claude-code.ts";
 import { mine as claudeThread } from "./runtimes/claude-code/host.ts";
 import type { ClaudeHost } from "./runtimes/claude-code/host.ts";
@@ -74,7 +75,7 @@ import { runtimeProviders } from "./runtime-providers.ts";
 import { createGoogleSignin } from "./google-signin.ts";
 import { createGrokSignin } from "./grok-signin.ts";
 import { isProviderRuntime } from "../shared/runtime-providers.ts";
-import { acceptFullAccess, trustFolder } from "./claude-trust.ts";
+import { acceptFullAccess, isTrusted, trustFolder } from "./claude-trust.ts";
 import { unaccepted } from "../shared/full-access.ts";
 import { branches, clone, cloneTarget, cloneUrl, commitsSince, currentBranch, goneFolder, placeOf, prepare, remoteIn, remoteOf, repoKey, restoreFolder, scanCheckouts, showCommit } from "./git.ts";
 import { createGate, real, retiredThread } from "./gate.ts";
@@ -142,7 +143,7 @@ import { cloneWhy } from "../shared/whynot.ts";
 import { markedOff, markOff, unmarkOff } from "../shared/off.ts";
 import { accept as acceptWs, refuse as refuseWs } from "../shared/ws.ts";
 import { AUTH_HEADER, AUTH_WINDOW_MS, PROOF_HEADER, checkRequest, proofOf } from "../shared/local-auth.ts";
-import type { Bytes } from "./uplink.ts";
+import { madeOnce, type Bytes } from "./uplink.ts";
 import { BLOB_MAX, mbOf } from "../shared/blob-size.ts";
 import { handedIn, learnHanded, maskHandedDeep, redact, redactDeep, secretFile, secretFileRefusal } from "./redact.ts";
 import { nameError, savedAnswer, secretKey, secretName } from "../shared/vault.ts";
@@ -250,6 +251,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
   // Every new thread goes through here: a driver's session (an OpenClaw chat, a Codex thread) agentbook didn't start
   // isn't one, and nothing else of it (its messages, its status) goes up either.
+  let replies: Replies | null = null; // Claude Code's, once its machinery is made
   const commit = <T extends OpKind>(op: OpOf<T>): Logged<OpOf<T>> | undefined => {
     const o: Op = op;
     // A runtime can still announce an agent from a saved database after uninstall.
@@ -258,8 +260,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = o && "post" in o ? o.post : null;
     if (post && keptOff.has(post) && !state.sessions[post]) return;
     if (isOff(post) && o.t !== "session.off") return;
+    // A reply that never got here goes in before what comes after it (runtimes/claude-code/replies.ts).
+    replies?.before(o);
+    const fresh = !!replies?.isNew(o);
     const logged = store.commit(webPages.on(op as Op) as OpOf<T>);
     heldVerdicts.after(o);
+    replies?.after(o, fresh);
     return logged;
   };
   const heldVerdicts = createHeldVerdicts({ state, commit });
@@ -345,6 +351,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     queueOf: (post) => queueOf(post),
     turnStopped: (post) => turnStopped(post),
     settlePermissions: (post, by) => settlePermissions(post, by),
+    closingWords: (post, text, late) => closingWords(post, text, late),
     undelivered: (post, events, why) => undelivered(post, events, why),
     promptFor: (events) => promptFor(events),
     holdMs: (post) => holdMs(post),
@@ -376,6 +383,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     updateNote: (o) => updateNote(o),
   };
   const claudeCode = createClaudeMachinery(claudeHost);
+  replies = claudeCode.replies;
   const { waking, sleeping, resumes, syncRuntime, asleep, listSoon, failedSince, starting, processGone, turnLost } = claudeCode;
   const { LOGIN, cut, resumable, pickable, cutOff, dropCut, signinFor, apiAnswers, carryOn, pickUpAll } = claudeCode;
   const { STEERS, syncSteer } = claudeCode;
@@ -927,10 +935,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // On a Fly.io Sprite, this machine holds itself awake while it's busy, and a while after (hold.ts).
   const hold = onSprite() ? createHold({ busy: () => machineBusy() || cloudSetup()?.state === "running", idle: () => prefs.hold || IDLE_MIN, log: (line) => log(`hold: ${line}`), changed: () => uplink?.infoChanged() }) : null;
   const WHERE = whereHere();
-  function info(sending?: { peer: string; upTo: number }) {
+  // What this machine knows, for one page it sends to. They all ask at once (uplink.ts), and it's made once for all of
+  // them: only what each has taken of this machine (`sent`) is its own.
+  const infoNow = madeOnce(makeInfo);
+  function info(sending?: { peer: string; upTo: number }): Info {
+    const out = infoNow();
+    return { ...out, machine: { ...out.machine, sent: sentNow(sending) } };
+  }
+  function makeInfo(): Info {
     const out: Info = {};
     const clones = cloneDir();
-    out.machine = { name: MACHINE, os: `${os.platform()} ${os.release()}`, home: os.homedir(), clone_dir: clones, drivers: driverHealth(), cli: VERSION || "unknown", update: updateInfo({ latest, install: INSTALL }), gate: gate.summary(), sent: sentNow(sending), history: history.standing(), ...(WHERE && !SEAT ? { runs_on: WHERE } : {}), ...(SEAT ? { seat: SEAT.name, shares: sharesHere(SEAT.name), secrets: Object.keys(seatSecrets()).sort(), ...(sharesHere(SEAT.name) ? { seats: Object.keys(seatsIn()?.seats || {}).sort() } : {}) } : {}) };
+    out.machine = { name: MACHINE, os: `${os.platform()} ${os.release()}`, home: os.homedir(), clone_dir: clones, drivers: driverHealth(), cli: VERSION || "unknown", update: updateInfo({ latest, install: INSTALL }), gate: gate.summary(), history: history.standing(), ...(WHERE && !SEAT ? { runs_on: WHERE } : {}), ...(SEAT ? { seat: SEAT.name, shares: sharesHere(SEAT.name), secrets: Object.keys(seatSecrets()).sort(), ...(sharesHere(SEAT.name) ? { seats: Object.keys(seatsIn()?.seats || {}).sort() } : {}) } : {}) };
     // In a cloud sandbox (its server says so): whether stopping it now would cut something off.
     // And how its image's script went, when it ran one here (an Update).
     if (prefs.cloud) {
@@ -2384,14 +2399,42 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // Whether the session answered on agentbook since the person last spoke, and did nothing after it. If it did,
   // Claude's closing words in the terminal only narrate that answer, so the mirror leaves them out. One that
   // worked on after it (a reply to a comment mid-turn) has more to say: its closing words are the turn's answer.
-  function answeredOnDash(post: string) {
+  // `late`: closing words from earlier, which only what came before them in their own turn answers for.
+  function answeredOnDash(post: string, late?: { at: string; since?: string | null }) {
     const said = conversationOf(state, post);
     for (let i = said.length - 1; i >= 0; i--) {
       const m = said[i];
+      if (late && m.at > late.at) continue;
+      if (late?.since && m.at < late.since) return false;
       if (m.from === "human") return false;
-      if (m.via === "dash" && m.text) return !(transcripts.digest(state.sessions[post])?.steps || []).some((st) => st.kind === "tool" && st.at > m.at);
+      if (m.via === "dash" && m.text) return !(transcripts.digest(state.sessions[post])?.steps || []).some((st) => st.kind === "tool" && st.at > m.at && !(late && st.at > late.at));
     }
     return false;
+  }
+
+  // The closing words of a turn, from its Stop hook or, when they never got here, from its transcript (`late`,
+  // replies.ts). Why they were left out, or null.
+  // They stay out when it already answered on agentbook, unless they're what its turn's shape (ab_verdict, ab_checks)
+  // goes on.
+  // The next-step box a Claude Desktop session ended its turn on (transcripts.wrapUp), when it said nothing itself of
+  // what's next for it (ab_verdict's open): its buttons are what's next under these closing words, and its question,
+  // which Desktop has it leave out of them, ends them. Not a later turn's box.
+  function closingWords(post: string, words: string, late?: { at: string; ext?: string; since?: string | null }): string | null {
+    let text = str(words, 12000);
+    const s = state.sessions[post];
+    const older = !!late?.since && transcripts.promptedBetween(s, late.since, new Date().toISOString());
+    const box = s && !older && !s.shape?.verdict?.open?.some((o) => o.whose === "me") ? rtOf(s)?.wrapUp?.(s) || null : null;
+    if (box) {
+      // One too long for a line is left out: nobody is there to send it again shorter.
+      const buttons = box.replies.filter((x) => x.trim().length <= SHAPE_LIMITS.reply);
+      const r = buttons.length ? shapeOf({ replies: buttons }) : null;
+      if (r?.shape) commit({ t: "session.shape", post, shape: r.shape });
+      if (box.ask && !text.includes(box.ask)) text = str(`${text}\n\n${box.ask}`, 12000);
+    }
+    if (answeredOnDash(post, late) && !state.sessions[post]?.shape) return "answered on agentbook";
+    commit({ t: "message.add", post, from: "agent", via: "terminal", text, ...(late ? { when: late.at, ...(late.ext ? { ext: late.ext } : {}) } : {}) });
+    keepPictures(post, words);
+    return null;
   }
 
   route("POST", "/api/procs/:proc/messages", async (req, res, { params }) => {
@@ -2401,22 +2444,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (!b.text) return fail(res, 400, "text is required");
     const from = b.from === "human" ? "human" : "agent";
     const via = b.via === "terminal" ? "terminal" : "dash";
-    // Its closing words stay out when it already answered on agentbook, unless they're what its turn's shape
-    // (ab_verdict, ab_checks) goes on.
-    // The next-step box a Claude Desktop session ended its turn on (transcripts.wrapUp), when it said nothing itself of
-    // what's next for it (ab_verdict's open): its buttons are what's next under these closing words, and its question,
-    // which Desktop has it leave out of them, ends them.
-    let text = str(b.text, 12000);
-    const s = state.sessions[post];
-    const box = from === "agent" && via === "terminal" && s && !s.shape?.verdict?.open?.some((o) => o.whose === "me") ? rtOf(s)?.wrapUp?.(s) || null : null;
-    if (box) {
-      // One too long for a line is left out: nobody is there to send it again shorter.
-      const replies = box.replies.filter((x) => x.trim().length <= SHAPE_LIMITS.reply);
-      const r = replies.length ? shapeOf({ replies }) : null;
-      if (r?.shape) commit({ t: "session.shape", post, shape: r.shape });
-      if (box.ask && !text.includes(box.ask)) text = str(`${text}\n\n${box.ask}`, 12000);
+    if (from === "agent" && via === "terminal") {
+      const at = typeof b.at === "string" && Date.parse(b.at) <= Date.now() ? new Date(b.at).toISOString() : undefined;
+      const left = claudeCode.replies.fromHook(post, str(b.text, 12000), at);
+      return ok(res, left ? { skipped: left } : undefined);
     }
-    if (from === "agent" && via === "terminal" && answeredOnDash(post) && !state.sessions[post]?.shape) return ok(res, { skipped: "answered on agentbook" });
+    const text = str(b.text, 12000);
     // Pictures pasted into the prompt in the terminal ("[Image #1]" where each went) aren't in what the hook sends.
     const pasted = from === "human" && via === "terminal" && /\[Image #\d+\]/.test(text) ? `pasted:${crypto.randomUUID()}` : null;
     commit({ t: "message.add", post, from, via, text, ...(pasted ? { ext: pasted } : {}) });
@@ -3488,6 +3521,24 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       return !!rt?.info.caps.models && !rt.models?.refuse?.(s);
     },
     start: (args) => commands["post.start"](args),
+    came: async (lid) => {
+      const l = state.launches[lid];
+      const rt = l && !l.cloning && !l.step ? rtOfAgent(l.agent) : null;
+      const session = rt?.startedAgain ? await rt.startedAgain(l, givenTo(l, l.note)) : null;
+      if (!session || state.launches[lid]?.error) return false;
+      if (state.launches[lid].session !== session) commit({ t: "launch.started", lid, session });
+      return claude.running(claude.info(session));
+    },
+    trust: async (s, agent) => {
+      const dir = s.cwd || s.root;
+      if (!dir || !claudeAgent(s.agent) || !claudeAgent(agent)) return;
+      const trusts = (a: string) => withAgentConfig(configOfAgent(a), () => isTrusted(dir));
+      try {
+        if (trusts(s.agent) && !trusts(agent)) await trustHere(dir, agent);
+      } catch (e) {
+        log(`couldn't tell whether ${dir} is trusted: ${e.message}`);
+      }
+    },
     stop: (post, force = false) => commands["post.stop"]({ post, force }),
     live: (s) => liveOf(s),
     helpers: (s) => workersOf(s).some((w) => w.state === "running"),
@@ -3994,10 +4045,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const why = secretFile(f.abs || f.path);
     return why ? { ...f, hunks: [], nodiff: true, secret: why } : f;
   };
+  const matchOf = (scope: string) => (scope === "all" ? () => true : scope.startsWith("s:") ? (e) => e.step === scope.slice(2) : (e) => e.turn === Number(scope));
   function scoped(s: Session, ed, scope) {
     if (ed.cloud) return ed.cloud.map((f) => ({ path: f.path, kind: f.kind === "rename" ? "edit" : f.kind, ...sizeOf(f.hunks), edits: 1, exact: true, by: "edit", ...(f.binary ? { nodiff: true } : {}), hunks: f.hunks })).map(keptSecret);
-    const match = scope === "all" ? () => true : scope.startsWith("s:") ? (e) => e.step === scope.slice(2) : (e) => e.turn === Number(scope);
-    return changes.changes(s.id, ed.edits, s, scope, match, ed.disk).map(keptSecret);
+    return changes.changes(s.id, ed.edits, s, scope, matchOf(scope), ed.disk).map(keptSecret);
   }
   const scopeOf = (q, fallback = "all") => {
     const v = String(q.get("turn") || q.get("scope") || fallback);
@@ -4192,13 +4243,18 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     const scopes = {};
     const turnsWith = [...new Set(ed.edits.map((e) => e.turn))];
-    for (const scope of ["all", ...turnsWith.map(String)]) {
-      const files = scoped(s, ed, scope);
+    const whole = ["all", ...turnsWith.map(String)];
+    const steps = [...new Set(ed.edits.map((e) => e.step).filter(Boolean))].map((id) => `s:${id}`);
+    const latest = ed.turn;
+    // All of them at once, so each file is gone through once.
+    const found = changes.changesIn(s.id, ed.edits, s, new Map([...whole, ...steps, String(latest)].map((scope) => [scope, matchOf(scope)])), ed.disk);
+    const filesOf = (scope: string) => found.get(scope).map(keptSecret);
+    for (const scope of whole) {
+      const files = filesOf(scope);
       scopes[scope] = { files: files.map(withHunks), totals: totals(files), commits: await commitsOf(s, ed, scope).catch(() => []) };
     }
-    for (const id of new Set(ed.edits.map((e) => e.step).filter(Boolean))) scopes[`s:${id}`] = { files: scoped(s, ed, `s:${id}`).map(withHunks) };
-    const latest = ed.turn;
-    return { scopes, meta: { latest, latest_has: totals(scoped(s, ed, String(latest))).files > 0, turns: turnsWith.length } };
+    for (const scope of steps) scopes[scope] = { files: filesOf(scope).map(withHunks) };
+    return { scopes, meta: { latest, latest_has: totals(filesOf(String(latest))).files > 0, turns: turnsWith.length } };
   }
   const work = createWork({
     store,
@@ -4406,7 +4462,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
   };
   // Continue (with a fallback) and Switch back, on a thread its agent can't go on with; and who an agent's fallbacks are.
-  commands["post.fallback"] = async ({ post, do: what }) => (what === "back" ? fallbacks.back(post) : fallbacks.go(post));
+  commands["post.fallback"] = async ({ post, do: what, lid }) => (what === "back" ? fallbacks.back(post) : fallbacks.go(post, lid));
   commands["agent.fallbacks"] = async ({ agent, list, auto }) => {
     if (!state.agents[agent]) return no(404, "No such agent");
     const picks = fallbacksFrom(list);
@@ -5548,8 +5604,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
   // A start Claude Code refused, made again in `cwd` once what it refused for is put right (`fix`), with what it was
   // given and told (its note: whose guest it is, what the pages it names showed): the same start, so its card goes back
-  // to starting.
+  // to starting. One that was to take a thread over does that now, in the mode that thread leaves it, unless someone has
+  // the thread by then (fallbacks.ts): what was put right stays so, for the next time.
   async function fixAndStart(l: Launch, cwd: string, fix: () => Promise<void>) {
+    const taken = fallbacks.taken(l);
+    if (!taken) return fallbacks.again(l, (mode) => startFixed(l, cwd, fix, mode));
+    try {
+      await fix();
+    } catch (e) {
+      return no(500, e.message);
+    }
+    return no(409, taken);
+  }
+  async function startFixed(l: Launch, cwd: string, fix: () => Promise<void>, mode = l.mode) {
     const sideOf = l.side_of ? state.sessions[l.side_of] : null;
     const sideRt = sideOf && !sideOf.cloud ? rtOf(sideOf) : null;
     if (l.side_of) {
@@ -5558,8 +5625,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const refused = sideRt.fork.refuse?.(sideOf);
       if (refused) return no(409, refused);
     }
-    commit({ t: "launch.retry", lid: l.id }); // first, so a second tap finds it starting
-    const prompt = withFiles([l.prompt, l.note].filter(Boolean).join("\n\n"), l.files);
+    commit({ t: "launch.retry", lid: l.id, ...(mode !== l.mode ? { mode: mode || null } : {}) }); // first, so a second tap finds it starting
+    const prompt = givenTo(l, l.note);
     try {
       await fix();
       if (l.side_of && sideOf && sideRt?.fork) {
@@ -5568,7 +5635,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         log(`${sideOf.label}: started a side thread (${r.id})`);
         return { lid: l.id };
       }
-      commit({ t: "launch.started", lid: l.id, session: (await withAgentConfig(configOfAgent(l.agent), () => claude.start({ cwd, prompt, lid: l.id, model: l.model || undefined, effort: l.effort || undefined, mode: l.mode || undefined, dirs: l.group ? [groupDir(l.group)] : [] }))).id });
+      commit({ t: "launch.started", lid: l.id, session: (await withAgentConfig(configOfAgent(l.agent), () => claude.start({ cwd, prompt, lid: l.id, model: l.model || undefined, effort: l.effort || undefined, mode: mode || undefined, dirs: l.group ? [groupDir(l.group)] : [] }))).id });
       return { lid: l.id };
     } catch (e) {
       commit({ t: "launch.fail", lid: l.id, error: e.message });
@@ -5681,6 +5748,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const attached = files.map((fid) => state.files.find((f) => f.id === fid)).map((f) => `- ${f.name}: ${store.files.path(f.stored)}`);
     return [prompt, attached.length ? `${ATTACHED}\n${attached.join("\n")}` : ""].filter(Boolean).join("\n\n");
   }
+  // What a start's session is given: its prompt, what agentbook tells it with that, and its files.
+  const givenTo = (l: Launch, note?: string | null): string => withFiles([l.prompt, note].filter(Boolean).join("\n\n"), l.files || []);
   const filesOf = (ids) => ids.map((fid) => state.files.find((f) => f.id === fid)).filter(Boolean).map((f) => ({ id: f.id, name: f.name, size: f.size, path: store.files.path(f.stored) }));
   const launchId = () => `l${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   // A launch's session, started in `cwd`: by its agent's driver, or by Claude Code in the background. `note`: what
@@ -5708,8 +5777,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const rt = threads.runtimeOfAgent(l.agent);
     if (!rt?.startedAgain || l.cloning || l.step) return null;
     if (l.post || l.session) return said;
-    const prompt = withFiles([l.prompt, note].filter(Boolean).join("\n\n"), l.files || []);
-    const session = await rt.startedAgain(l, prompt);
+    const session = await rt.startedAgain(l, givenTo(l, note));
     if (!session) return null;
     commit({ t: "launch.started", lid: l.id, session });
     return said;
@@ -5844,6 +5912,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const task = str(b.task, 500).trim() || undefined;
     const page = b.page || undefined;
     const routine = b.routine || undefined;
+    // The thread it takes over (fallbacks.ts): never the server's to say.
+    const over = b.over || undefined;
     // Started from a preset: its name, which the thread's name takes with a number (store.ts's stamp).
     const bird = presetNameFrom(b.bird) || undefined;
     // The thread that started it (its gate checked).
@@ -5858,7 +5928,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const url = cloneUrl(str(b.clone, 1000));
       if (!url) return no(400, "That isn't a repo agentbook can clone.");
       const job = cloneHere(url);
-      commit({ t: "launch.add", lid, agent, root: job.dir, prompt, files, named: claudeAgent(agent), cloning: job.exists ? null : job.repo, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, ...(admin ? { admin, ...(where ? { admin_in: true } : {}) } : {}) });
+      commit({ t: "launch.add", lid, agent, root: job.dir, prompt, files, named: claudeAgent(agent), cloning: job.exists ? null : job.repo, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, over, ...(admin ? { admin, ...(where ? { admin_in: true } : {}) } : {}) });
       (async () => {
         const dir = await job.promise;
         if (!job.exists) commit({ t: "launch.cloned", lid });
@@ -5900,7 +5970,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // Who can see it, when it differs from its agent: kept on the post once its session registers.
     const visibility = isLevel(b.visibility) ? b.visibility : undefined;
     if (make) m = makeWorktree(root, cwd, onBranch, make);
-    commit({ t: "launch.add", lid, agent, root, cwd: cwd !== root ? cwd : undefined, branch: onBranch, prompt, files, named: claudeAgent(agent), visibility, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, ...(admin ? { admin, ...(where ? { admin_in: true } : {}) } : {}), ...(m ? { step: WORKTREE_STEP } : {}) });
+    commit({ t: "launch.add", lid, agent, root, cwd: cwd !== root ? cwd : undefined, branch: onBranch, prompt, files, named: claudeAgent(agent), visibility, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, note: over ? note : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, over, ...(admin ? { admin, ...(where ? { admin_in: true } : {}) } : {}), ...(m ? { step: WORKTREE_STEP } : {}) });
     // A new worktree is checked out first, which can take minutes (in a 62k-file monorepo), so this answers right
     // away and the post shows how far the checkout got (every second or so), then starting, or why it couldn't.
     if (m) {

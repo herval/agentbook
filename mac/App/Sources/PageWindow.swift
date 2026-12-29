@@ -26,6 +26,8 @@ final class PageWindow: NSObject, NSWindowDelegate {
     var shown: String { (hasTabs ? "[\(tabs.map { $0 === front ? "*\($0.title)" : $0.title }.joined(separator: ", "))] " : "") + (front?.shown ?? "closed") }
     #endif
     var hasTabs: Bool { tabs.count > 1 }
+    /// The tab in front shows a page, not what's said in place of one.
+    var hasPage: Bool { !(front?.empty ?? true) }
     var canReopen: Bool { !closed.isEmpty }
     /// The page's own top bar is the window's: the close, minimize and zoom buttons are on it, and it moves the window.
     var barOnPage: Bool { !window.styleMask.contains(.fullScreen) }
@@ -230,6 +232,9 @@ final class PageWindow: NSObject, NSWindowDelegate {
         open()
         Task { if await !front.newThread() { Self.add() } }
     }
+
+    /// Find on the page in front: 0 opens its bar, 1 and -1 go to the next place and the one before.
+    func find(_ by: Int) { front?.find(by) }
 
     func pick(_ id: String) { if let tab = tabs.first(where: { $0.id == id }) { bring(tab) } }
 

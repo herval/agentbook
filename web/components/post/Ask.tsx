@@ -20,7 +20,7 @@ import { WordsBox } from "../WordsBox.tsx";
 import { modesOf, switchesHere } from "../thread/switches.ts";
 import { held } from "../../../plugin/shared/fallbacks.ts";
 import { DismissAsk } from "../thread/DismissAsk.tsx";
-import { ContinueWith, noneLeft } from "./Fallback.tsx";
+import { ContinueWith, FallbacksRefused, fallbacksRefused, noneLeft } from "./Fallback.tsx";
 import { RetryButton, TurnRetryBox } from "../thread/TurnRetryBox.tsx";
 import { SubFrom } from "../thread/SubFrom.tsx";
 import { AskForm } from "./AskForm.tsx";
@@ -401,7 +401,13 @@ export function threadQs(s: Thread, qs: Question[]): Question[] {
 // says what in that reply, with replies to pick.
 export function WaitingElsewhere({ thread: s }: { thread: Thread }) {
   if (s.mine === false) return null;
-  if (s.effective !== "needs" || s.failed) return <CutOffLine thread={s} />;
+  if (s.effective !== "needs" || s.failed)
+    return (
+      <>
+        <CutOffLine thread={s} />
+        <FallbacksRefused s={s} />
+      </>
+    );
   if (seen(s).asking) return null;
   const bg = s.rt?.kind === "background";
   const where = bg ? "It's waiting in Claude Code's own prompt, which only a terminal reaches." : drivenBy(s) ? `It's waiting in ${drivenBy(s).name}.` : "It's waiting in its terminal.";
@@ -416,7 +422,7 @@ export function WaitingElsewhere({ thread: s }: { thread: Thread }) {
   );
 }
 // Whether WaitingElsewhere draws anything, so the card leaves out its place in the conversation when it doesn't.
-export const waitsElsewhere = (s: Thread) => s.mine !== false && (s.effective !== "needs" || s.failed ? cutsOff(s) : !seen(s).asking);
+export const waitsElsewhere = (s: Thread) => s.mine !== false && (s.effective !== "needs" || s.failed ? cutsOff(s) || fallbacksRefused(s).length > 0 : !seen(s).asking);
 
 // A turn an API error cut off (the network dropped, the computer slept mid-reply): its machine picks it up again once
 // Claude's API answers (`pickup`: when it next tries), and writing to it picks it up now. One that time won't fix
@@ -444,7 +450,8 @@ export function CutOffLine({ thread: s }: { thread: Thread }) {
     const how = picking ? "Going on now." : `${retry ? "Press Retry or write" : "Write"} to the thread to go on${limit ? ", once the limit has reset" : ""}.`;
     return <TurnRetryBox key={s.failed.at} title={limit ? "Usage limit" : `${agentOf(s.agent).kind === "codex" ? "Codex" : "Claude"} stopped this turn`} text={`${said}. ${how}${noneLeft(s)}`} onRetry={retry ? pickup : undefined} first={<ContinueWith s={s} />} more={<DismissAsk s={s} className="btn btn--line btn--sm" />} />;
   }
-  const next = !s.pickup ? "write to the thread to go on" : picking ? "going on now" : `goes on at ${clock(s.pickup)}`;
+  const none = s.pickup ? "" : noneLeft(s);
+  const next = !s.pickup ? `write to the thread to go on${none && `.${none}`}` : picking ? "going on now" : `goes on at ${clock(s.pickup)}`;
   return (
     <div className="live live--cut" title={why}>
       <Icon name="alert" />
@@ -497,7 +504,7 @@ export function LoginExpired({ thread: s }: { thread: Thread }) {
   // Signed in, its machine picks it up a moment later (`pickup` turns from "login" to when); one in a terminal waits.
   if (can && si?.done && si.done > Date.parse(s.failed?.at || "0"))
     return (
-      <AskNote flag="Signed in" icon="check" text={`Claude Code${on} is signed in again. ${s.pickup ? "It picks up by itself in a moment." : "Write to it to pick it up."}`} />
+      <AskNote flag="Signed in" icon="check" text={`Claude Code${on} is signed in again. ${s.pickup ? "The thread goes on now." : "Write to the thread to go on."}`} />
     );
   if (can && si?.url && Date.now() - si.at < SIGNIN_LINK_MS) {
     // The code claude.ai showed: its machine's Claude Code finishes signing in with it, and the threads that login cut
@@ -544,7 +551,8 @@ export function LoginExpired({ thread: s }: { thread: Thread }) {
         icon="alert"
         text={
           <>
-            Claude Code's login expired, so it couldn't reply. Sign in again{on}: <code>/login</code> in any Claude Code session, or <code>claude auth login</code> in a terminal. {auto ? "It picks up by itself once you have." : "Then write to it to pick it up."}
+            Claude Code's login expired. Sign in again{on}: <code>/login</code> in any Claude Code session, or <code>claude auth login</code> in a terminal. {auto ? "The thread goes on once you have." : "Then write to the thread to go on."}
+            {noneLeft(s)}
           </>
         }
       >
@@ -564,7 +572,7 @@ export function LoginExpired({ thread: s }: { thread: Thread }) {
       icon="alert"
       text={
         <>
-          Claude Code's login{on} expired, so it couldn't reply. Sign in again here{auto ? " and it picks up by itself" : ", then write to it to pick it up"}, or with <code>/login</code> in any Claude Code session there.
+          Claude Code's login{on} expired. Sign in here, or with <code>/login</code> in any Claude Code session there{auto ? ", and the thread goes on" : ", then write to the thread to go on"}.{noneLeft(s)}
         </>
       }
     >
@@ -573,6 +581,7 @@ export function LoginExpired({ thread: s }: { thread: Thread }) {
           <Icon name="key" />
           <span>{si?.starting ? "Getting a link…" : "Sign in"}</span>
         </button>
+        <ContinueWith s={s} className="btn--line" />
         <DismissAsk s={s} className="btn btn--line btn--sm" />
       </div>
     </AskNote>

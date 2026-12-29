@@ -3,8 +3,9 @@ import { oneOfEach } from "../shapes.ts";
 import { typedPart } from "../text.ts";
 import type { MessageOp } from "../ops.ts";
 import type { State } from "../types.ts";
-import { openedBy, opensRun } from "../routine-feed.ts";
+import { openedBy, startedWith } from "../routine-feed.ts";
 import { deliver, opId, touch, unarchive, unpause } from "./common.ts";
+import { openingOf } from "./launches.ts";
 import type { ApplyContext } from "./common.ts";
 
 export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): void {
@@ -29,17 +30,16 @@ export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): vo
         if (resumed.some((l) => text.startsWith(l.prompt.trim()))) break;
       }
       // A session started from agentbook: its first prompt is what you posted there, not something typed in a terminal.
-      // What agentbook told it with your words (`noted`: a note's comment, a thread it's a guest in) isn't yours.
       let via = op.via || "dash";
-      // A routine's prompt isn't its person's message, and nor is one sent as theirs that an agent wrote (`own`).
       let own = op.own;
       const launched = via === "terminal" && op.from === "human" && state.launches[post.launch];
       if (launched && !launched.resume && !launched.mirrored) {
         launched.mirrored = true;
-        if (text.startsWith(launched.prompt.trim())) {
+        const opening = openingOf(launched, text);
+        if (opening) {
           via = "dash";
-          if (launched.noted) text = launched.prompt.trim();
-          own ??= launched.own ?? (launched.routine ? "" : undefined);
+          text = opening.text;
+          own ??= opening.own;
         }
       }
       // Files attached to the message stop being drafts and join the post.
@@ -73,10 +73,15 @@ export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): vo
       if (job) post.cron = job;
       if (cron) post.moved = op.when || now;
       // A hook of its own that woke it (ab_when) or a poll isn't its person writing: it neither counts as that nor brings it back.
-      // Nor does the prompt a routine's run starts with count as that.
+      // Nor does the prompt a routine's run or an agent's subthread starts with count as that, or another thread's ping,
+      // which brings it back all the same.
       if (op.from === "human" && !op.routine && !op.hook && !op.poll && (text || files.length || op.file_id)) {
         const at = op.when || now;
-        if (post && !(post.wrote >= at) && !opensRun(state.launches[post.launch], text)) post.wrote = at;
+        const l = state.launches[post.launch];
+        // (Only the first: "ok, ship it" to one started with "ok" is its person's.)
+        const opens = () => startedWith(l, text) && !state.messages.some((m) => m.id !== mid && m.post === op.post && m.from === "human" && !m.ping && startedWith(l, m.text));
+        if (op.ping) post.pinged = post.pinged >= at ? post.pinged : at;
+        else if (!(post.wrote >= at) && !opens()) post.wrote = at;
         unarchive(post, at);
       }
       // Only what you write on agentbook goes to the session. What reached it another way (typed in its

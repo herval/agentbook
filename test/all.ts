@@ -35,7 +35,7 @@ function run(test, slot = 0) {
   // does (cleanEnv): its variables would make every session a test starts one of its own kind (a background job's, an
   // agent profile's), not the one the test means.
   const made = path.join(tmp, `${test}.${runs++}.tmp-list`); // a run of its own, so a retry that passes leaves the failed one kept
-  const child = spawn(process.execPath, ["--import", path.join(here, "harness-strip.ts"), "--import", path.join(here, "harness-tmp.ts"), "--import", path.join(here, "harness-claude.ts"), `test/${test}`], { cwd: path.dirname(here), stdio: ["ignore", out, out], env: cleanEnv({ AGENTBOOK_TEST_SLOT: String(slot), AGENTBOOK_TEST_TMP_LIST: made, AGENTBOOK_TEST_RUNNER: String(process.pid), AGENTBOOK_NPM_REGISTRY: process.env.AGENTBOOK_NPM_REGISTRY || "http://127.0.0.1:9" }) });
+  const child = spawn(process.execPath, ["--import", path.join(here, "harness-strip.ts"), "--import", path.join(here, "harness-tmp.ts"), "--import", path.join(here, "harness-claude.ts"), `test/${test}`], { cwd: path.dirname(here), stdio: ["ignore", out, out], env: cleanEnv({ AGENTBOOK_CHECK_ROWS: "1", AGENTBOOK_TEST_SLOT: String(slot), AGENTBOOK_TEST_TMP_LIST: made, AGENTBOOK_TEST_RUNNER: String(process.pid), AGENTBOOK_NPM_REGISTRY: process.env.AGENTBOOK_NPM_REGISTRY || "http://127.0.0.1:9" }) });
   const limit = setTimeout(() => {
     fs.writeSync(out, `\nStopped after ${limitMs(test) / 1000}s.\n`);
     child.kill("SIGKILL");

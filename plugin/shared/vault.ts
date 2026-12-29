@@ -1,5 +1,5 @@
 // What Vault's keys are (design/vault.md), as the server, agentbook-cli and the page each need it: what a name may be,
-// how big a value and a note may be, a `.env` read as keys, and what's shown of a value that's never shown again.
+// how big a value and a note may be, a `.env` read as keys, and what's shown of a value in place of the value.
 
 // A key's name, as an environment variable: capitals, digits and _, not starting with a digit.
 export const NAME_RE = /^[A-Z_][A-Z0-9_]*$/;

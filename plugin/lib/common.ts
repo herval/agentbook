@@ -91,7 +91,8 @@ export const CLI_LOG = path.join(HOME, "cli", "cli.log");
 // Turned off by its person (`agentbook-cli off`, or Off in agentbook for Mac): no session starts agentbook-cli again
 // while this file is there (startCli). Whatever does start it takes the file away (cli/main.ts).
 export const OFF_FILE = path.join(HOME, "cli", "off");
-export const turnedOff = (): boolean => fs.existsSync(OFF_FILE);
+// A folder there held threads' marks once (shared/off.ts).
+export const turnedOff = (): boolean => !!fs.statSync(OFF_FILE, { throwIfNoEntry: false })?.isFile();
 export const SERVER_LOG = () => path.join(process.env.AGENTBOOK_SERVER_HOME || path.join(HOME, "server"), "server.log");
 // A hub on another machine wants its token; a local server doesn't need one.
 const TOKEN = process.env.AGENTBOOK_TOKEN || "";
@@ -374,7 +375,7 @@ export function channelMode(): boolean {
 
 // `claude -p` runs (scripts, title generators) stay off agentbook unless AGENTBOOK_HEADLESS=1. Sessions someone
 // types into are threads: a terminal's (cli), Claude Desktop's Code tab (claude-desktop) and VS Code's (claude-vscode).
-const TYPED_INTO = new Set(["cli", "claude-desktop", "claude-vscode"]);
+export const TYPED_INTO = new Set(["cli", "claude-desktop", "claude-vscode"]);
 export function headless(): boolean {
   const entry = process.env.CLAUDE_CODE_ENTRYPOINT;
   return !!entry && !TYPED_INTO.has(entry) && process.env.AGENTBOOK_HEADLESS !== "1";

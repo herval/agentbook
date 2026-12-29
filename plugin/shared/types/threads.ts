@@ -82,9 +82,11 @@ export interface Session {
   pinned_at?: Iso | null;
   archived?: boolean;
   archived_at?: Iso | null;
-  // When you last wrote in it (a message of a person's that isn't a routine's): one archived on another page before
-  // that doesn't come back archived (server/api/marks.ts).
+  // When you last wrote in it: a message of a person's, not a routine's, nor what an agent wrote (the prompt it started the
+  // thread with, or a ping, whose last is `pinged`). One archived on another page before either doesn't come back archived
+  // (server/api/marks.ts).
   wrote?: Iso;
+  pinged?: Iso;
   hidden?: boolean;
   hidden_at?: Iso | null;
   // You took it off Needs you: what its last turn ended asking, or the error that stopped it, up to this time (stateOf,
@@ -153,6 +155,9 @@ export interface Session {
   moved?: Iso;
   // The job of its agent's own scheduler that started it (routine-feed.ts): it's that job's run.
   cron?: { id: string; name: string };
+  // The routine of agentbook's whose run it is. Its launch says so too, until something wakes it: its launch is that
+  // one then.
+  run?: { id: string; name: string };
   // From when sessions could be paused: dropped as the store loads.
   paused?: unknown;
   stopped?: unknown;

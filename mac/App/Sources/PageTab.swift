@@ -207,6 +207,12 @@ final class PageTab: NSObject {
         await (try? web?.callAsyncJavaScript("return !window.dispatchEvent(new CustomEvent('agentbook-new-thread', { cancelable: true }))", contentWorld: .page)) as? Bool ?? false
     }
 
+    /// The page's own find bar (web/components/FindBar.tsx). ⌘F reaches the page by itself; this is for the Edit menu, and
+    /// for a key pressed in a frame, which the page doesn't hear.
+    func find(_ by: Int) {
+        web?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('agentbook-find', { detail: \(by), cancelable: true }))", in: nil, in: .page)
+    }
+
     private func put(_ c: WKWebViewConfiguration) -> WKWebView {
         clear()
         c.applicationNameForUserAgent = HubClient.agent

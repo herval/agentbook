@@ -49,6 +49,9 @@ export interface ClaudeHost {
   // What couldn't reach a thread, and the prompt that carries what can.
   undelivered: (post: string, events: OutboxEntry[], why: string) => void;
   promptFor: (events: OutboxEntry[]) => string;
+  // The words that end a turn, onto its thread: why they were left out, or null once they're there. `late`: when they
+  // were said, the id they're kept by (a message's `ext`), and when their turn started, for some that come later.
+  closingWords: (post: string, text: string, late?: { at: string; ext?: string; since?: string | null }) => string | null;
   // How long a thread's delivery waits for its turn's end.
   holdMs: (post: string) => number;
   // Claude's API still doesn't answer after its pickups: a fallback of its agent's can take it (cli/fallbacks.ts).

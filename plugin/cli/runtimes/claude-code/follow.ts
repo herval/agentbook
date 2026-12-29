@@ -1,5 +1,5 @@
 // Following Claude Code's sessions as they work: their transcripts read once a second (skills, the slash commands
-// you sent and what they printed, where they work, an Esc that ended a turn), and several times a second for the steps of
+// you sent and what they printed, replies that never got here, where they work, an Esc that ended a turn), and several times a second for the steps of
 // those at work, and what you send one mid-turn handed to it at its next step.
 
 import fs from "node:fs";
@@ -9,12 +9,13 @@ import { CLI_HOME, conversationOf } from "../../../shared/store.ts";
 import type { Session } from "../../../shared/types.ts";
 import { mine } from "./host.ts";
 import type { ClaudeHost } from "./host.ts";
+import type { Replies } from "./replies.ts";
 import type { Supervisor } from "./supervisor.ts";
 
 export type Follow = ReturnType<typeof createFollow>;
-export function createFollow(h: ClaudeHost, cc: Pick<Supervisor, "commanded">) {
+export function createFollow(h: ClaudeHost, cc: Pick<Supervisor, "commanded"> & { replies: Replies }) {
   const { state, store, commit, log, transcripts, started, pageChanged, work, saveSnapshot, unsaved, changesSent, queueOf, turnStopped } = h;
-  const { commanded } = cc;
+  const { commanded, replies } = cc;
   const turnGoing = (s: Session) => s.busy || ["working", "waiting"].includes(s.state);
 
   // Send now, to a Claude Code session in the middle of a turn: its PostToolUse hook hands Claude what you sent at
@@ -138,6 +139,7 @@ export function createFollow(h: ClaudeHost, cc: Pick<Supervisor, "commanded">) {
     for (const key of changed) saveSkills(state.sessions[key]);
     for (const key of changed) saveMcps(state.sessions[key]);
     for (const key of new Set([...changed, ...ranWaiting])) saveRan(state.sessions[key]);
+    for (const key of new Set([...changed, ...replies.waiting])) replies.catchUp(key, { patient: true });
     for (const key of changed) saveWhere(state.sessions[key]);
     for (const key of changed) saveInterrupt(state.sessions[key]);
     // Its work goes up as it happens, what it changed every few seconds while it works.

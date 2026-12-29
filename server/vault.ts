@@ -1,6 +1,6 @@
 // Vault (design/vault.md): each person's named keys, for their agents to run commands with. A value is sealed on its
-// own with the server's secret key (secrets.ts, `vault:<id>`), shown once as it's typed and never again: the page sees
-// its name, its note and a hint (sk_live_••••a9F2), and a command gets it through `agentbook-cli vault run`, which asks
+// own with the server's secret key (secrets.ts, `vault:<id>`): the page sees its name, its note and a hint
+// (sk_live_••••a9F2), its person can have the value itself shown there (reveal), and a command gets it through `agentbook-cli vault run`, which asks
 // for it here (server/api/cli.ts, `vault/get`) for the thread it runs in. Every handout is logged, kept 90 days.
 //
 // Who gets a key: every agent of its person's on their hubs, or only its threads in the workspaces picked for it (a
@@ -55,9 +55,10 @@ export interface Handout {
   workspace?: string | null;
   machine: string;
   command?: string | null;
-  how: "run" | "mask";
+  // `reveal`: shown to its person, on the page.
+  how: "run" | "mask" | "reveal";
 }
-// A key as the page shows it: never its value.
+// A key as the page lists it: never its value.
 export interface KeyView {
   id: string;
   name: string;
@@ -67,6 +68,7 @@ export interface KeyView {
   updated: string;
   // The workspaces whose threads may use it, by id; null, all of them.
   workspaces: string[] | null;
+  // How many times it was handed to a command, and the last of those.
   uses: number;
   last: (Handout & { at: string }) | null;
 }
@@ -290,6 +292,19 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
       const at = now();
       for (const r of given) tables.logged(r.id, owner, at, { ...who, command: command ? clip(command, 300) : null });
       return { values, missing, elsewhere };
+    },
+    // A key's value, for its person to read on the page of `machine`. Logged, as every handout is.
+    reveal(owner: string, id: string, machine: string): string {
+      const r = tables.get(owner, id);
+      if (!r) throw new VaultError("No such key.", 404);
+      const open = secrets.open(r.value, what(r.id));
+      if (open.value == null) {
+        log(`vault: ${r.name} can't be opened: ${open.error}`);
+        throw new VaultError(open.why === "broken" ? `${r.name} is damaged. Replace the value.` : `${r.name} was saved with another secret key than this agentbook has now. Replace the value.`, 409);
+      }
+      tables.logged(r.id, owner, now(), { machine, how: "reveal" } satisfies Handout);
+      log(`vault: ${r.name} shown on the page`);
+      return open.value;
     },
     // Everything of a person's, their account deleted.
     forget(owner: string) {

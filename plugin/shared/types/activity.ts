@@ -60,7 +60,8 @@ export interface Launch {
   routine?: RoutineRef | null;
   // What it was told is agentbook's words for someone's (a note's comment, a thread it's a guest in).
   noted?: boolean;
-  // That, kept on its machine while it couldn't start, for when it's started again.
+  // That, kept on its machine until its session is there: for when it couldn't start and is started again, or agentbook-cli
+  // stopped during it and looks for what came of it.
   note?: string;
   // Of its prompt, what its person wrote, when that isn't all of it (a message's `own`).
   own?: string;
@@ -70,6 +71,8 @@ export interface Launch {
   side_of?: string;
   // The thread on Admin that started it (../admin.ts).
   started_from?: string;
+  // The thread it takes over, whose agent can't go on (../fallbacks.ts).
+  over?: string;
   // Its person started it on Admin; `admin_in`: inside a group, a task or a page (as Session's).
   admin?: boolean;
   admin_in?: boolean;

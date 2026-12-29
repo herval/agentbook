@@ -5,23 +5,27 @@
 
 import crypto from "node:crypto";
 import { ATTACHABLE, cleanData } from "../../plugin/shared/widgets.ts";
-import { asks, BUTTON_VALUE_MAX, pinnedAt, FEED_POST_DESCRIPTION, FEED_POST_SCHEMA, FEED_READ_DESCRIPTION, FEED_READ_SCHEMA, foldOf, MAX_BLOCKS, MAX_BUTTONS, MAX_FACTS, MAX_IMAGES, MAX_STEPS, NOTIFY, POST_STATES, POSTS_AN_HOUR, REPLY_MAX, takesReplies, TEXT_MAX, TITLE_MAX } from "../../plugin/shared/feed-posts.ts";
+import { goingOn, wroteIn } from "../../plugin/shared/routine-feed.ts";
+import { asks, BUTTON_VALUE_MAX, pinnedAt, FEED_POST_DESCRIPTION, FEED_POST_SCHEMA, FEED_READ_DESCRIPTION, FEED_READ_SCHEMA, foldOf, MAX_BLOCKS, MAX_BUTTONS, MAX_FACTS, MAX_IMAGES, MAX_STEPS, NOTIFY, pickWords, POST_STATES, POSTS_AN_HOUR, REPLY_MAX, takesReplies, TEXT_MAX, TITLE_MAX } from "../../plugin/shared/feed-posts.ts";
 import type { FeedPost, FeedSource, PostBy, PostFields, PostSaidBy, PostStep } from "../../plugin/shared/feed-posts.ts";
+import type { Iso, RoutineRef } from "../../plugin/shared/types.ts";
+import type { PostRef } from "../core/types.ts";
 import type { User } from "../accounts.ts";
 import type { FileRef } from "../blobs.ts";
 import { linkTo } from "../core/links.ts";
 import type { Res, Viewer } from "../core/http.ts";
-import { accounts, blobs, commit, state } from "../core/state.ts";
+import { accounts, blobs, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { live, pushLive } from "../core/services.ts";
 import { bellSources } from "../core/bell.ts";
-import { agentRef, isOwner, postRef } from "../core/refs.ts";
+import { agentRef, isOwner, postRef, postsToFeed, runNow, tookOver } from "../core/refs.ts";
 import { steer } from "../core/commands.ts";
 import { PUBLIC_URL } from "../config.ts";
 import { seesGroup, uidInGroup } from "./groups.ts";
 import { groupList } from "./agent-threads.ts";
-import { bringIn, standsIn } from "./guests.ts";
+import { bringIn, guestPost, guestRecord, standsIn } from "./guests.ts";
 import { pollRow } from "./polls.ts";
+import { withAnswers } from "./post-answers.ts";
 import { threadBehind } from "./views.ts";
 import type { PushMemo } from "./views.ts";
 import { outcome, owes } from "../../plugin/shared/polls.ts";
@@ -57,7 +61,40 @@ function saidName(by: PostSaidBy, me: PostBy): string {
   if ((me.source && by.source === me.source) || (me.post && by.post === me.post)) return "you";
   return by.source ? state.feed_sources?.[by.source]?.name || "a source" : agentRef(by.agent || "")?.a.name || "an agent";
 }
-const samePoster = (p: FeedPost, by: PostBy) => (!p.poll && (by.source ? p.by.source === by.source : !!by.agent && p.by.agent === by.agent));
+// Thread `post`, then each one it's under: the one it took over, the one that started it, or the one it's a guest in.
+function lineOf(post: string | null | undefined, over = tookOver()): PostRef[] {
+  const line: PostRef[] = [];
+  for (let p = post ? postRef(post) : null; p && !line.some((x) => x.id === p!.id); ) {
+    line.push(p);
+    p = postRef(over.get(p.id) || (p.s.started_from ? relay.idOf(p.D, p.s.started_from) : guestRecord(p.id)?.host || ""));
+  }
+  return line;
+}
+// The routine whose run `by`'s thread is on, or a thread it's under is (runNow): what it posts then is the run's. Not once
+// its person wrote there since. One that took another over does that one's work, so the run is that one's to say.
+function runBehind(by: PostBy): RoutineRef | null {
+  const over = tookOver();
+  let wrote: Iso | undefined;
+  for (const p of lineOf(by.post, over)) {
+    if ((p.s.wrote || "") > (wrote || "")) wrote = p.s.wrote;
+    const run = over.has(p.id) ? null : runNow(p, wrote);
+    // (A job of an agent's own scheduler is that agent's, and so is whether its runs post.)
+    if (run) return run.why === "cron" && relay.idOf(p.D, p.s.agent) !== by.agent ? null : run;
+  }
+  return null;
+}
+// The posts of `o`'s that `by` made, or that are as good as its own: the same key's or agent's; and, whichever agent does
+// it, the same thread's work, or the same routine's (`run`). So a run two agents had a hand in has one post, not one each.
+// The nearest first: from the same thread, then the same agent, then the newest.
+function postsBy(o: User, by: PostBy, run = runBehind(by)): FeedPost[] {
+  const over = tookOver();
+  const work = (post: string | null | undefined) => (post ? over.get(post) || post : null);
+  const same = (p: FeedPost) => !p.poll && (by.source ? p.by.source === by.source : !!by.agent && !!p.by.agent && (p.by.agent === by.agent || (!!run && p.routine?.id === run.id) || (!!by.post && work(p.by.post) === work(by.post))));
+  const near = (p: FeedPost) => (by.post && p.by.post === by.post ? 0 : p.by.agent === by.agent ? 1 : 2);
+  return Object.values(state.feed_posts || {})
+    .filter((p) => p.owner === o.id && same(p))
+    .sort((a, b) => near(a) - near(b) || b.updated.localeCompare(a.updated));
+}
 
 /* ---------- what a poster sends, checked ---------- */
 
@@ -177,8 +214,8 @@ type Answer = { error: string; status: number } | Record<string, unknown>;
 // ab_feed_post, from a poster (`by`) of `o`'s: its post made, or changed, or a reply of its own said under it.
 export function postPut(o: User, by: PostBy, b: Record<string, unknown>, now = Date.now()): Answer {
   const key = b.id != null && b.id !== "" ? str(b.id, 120).trim() : null;
-  const mine = Object.values(state.feed_posts || {}).filter((p) => p.owner === o.id && samePoster(p, by));
-  const p = key ? mine.find((x) => x.key === key) : null;
+  const run = by.source ? null : runBehind(by);
+  const p = key ? postsBy(o, by, run).find((x) => x.key === key) : null;
   const given = Object.keys(b).some((k) => !["id", "reply", "to", "bump"].includes(k) && b[k] !== undefined);
   const replying = b.reply !== undefined;
   if (replying) {
@@ -211,7 +248,10 @@ export function postPut(o: User, by: PostBy, b: Record<string, unknown>, now = D
     }
   }
   const fid = p?.id || POST_ID();
-  commit({ t: "fpost.put", fid, ...(p ? {} : { owner: o.id, by, key }), fields, ...(b.bump ? { bump: true } : {}) });
+  // Whose it is from now on, and so who hears what's picked and said there: the thread that changed it last. Not one
+  // under the thread whose it is (one that has its work, or that it started): what's written to that one gets there.
+  const moves = !!p && !!by.post && !lineOf(by.post).some((x) => x.id === p.by.post);
+  commit({ t: "fpost.put", fid, ...(p ? (moves ? { by } : {}) : { owner: o.id, by, key }), ...(run || (!p && by.post) ? { routine: run } : {}), fields, ...(b.bump ? { bump: true } : {}) });
   say();
   const after = state.feed_posts[fid];
   // A group hears it as one of its lines, as it's posted there; its threads hear that with their next message.
@@ -221,11 +261,9 @@ export function postPut(o: User, by: PostBy, b: Record<string, unknown>, now = D
 }
 // ab_feed_read: one of the poster's posts, with its pick and replies, or its latest, briefly.
 export function postRead(o: User, by: PostBy, b: Record<string, unknown>): Answer {
-  const mine = Object.values(state.feed_posts || {})
-    .filter((p) => p.owner === o.id && samePoster(p, by))
-    .sort((a, c) => c.updated.localeCompare(a.updated));
+  const mine = postsBy(o, by);
   const brief = (p: FeedPost) => ({ id: p.key || p.id, title: p.title, state: p.state, updated: p.updated, ...(p.buttons.length ? { picked: p.picked ? p.picked.label : null } : {}), replies: p.said.filter((r) => saidName(r.by, by) !== "you").length, url: postLink(p.id) });
-  if (b.id == null || b.id === "") return { posts: mine.slice(0, 20).map(brief) };
+  if (b.id == null || b.id === "") return { posts: mine.sort((x, y) => y.updated.localeCompare(x.updated)).slice(0, 20).map(brief) };
   const key = str(b.id, 120);
   const p = mine.find((x) => x.key === key || x.id === key);
   if (!p) return { error: `You have no post "${key}". Without an id, ab_feed_read lists yours.`, status: 404 };
@@ -242,15 +280,22 @@ export function postRead(o: User, by: PostBy, b: Record<string, unknown>): Answe
 
 // A post in a group: its threads hear who picked or replied, as a line, as they hear the post.
 const groupHears = (u: User, p: FeedPost, what: string, text: string) => p.group && commit({ t: "group.news", gid: p.group, kind: "post", text: `${u.display_name || u.username} ${what} on "${p.title}": ${text.slice(0, 300)}`, post: p.by.post || null });
-// What a person said under a post, kept there once by its id (`rid`).
-function sayUnder(u: User, p: FeedPost, rid: string, text: string, files: FileRef[] = []) {
-  if (state.feed_posts?.[p.id]?.said.some((r) => r.id === rid)) return;
-  commit({ t: "fpost.reply", fid: p.id, rid, by: { user: u.id }, text, ...(files.length ? { files: files.map(({ id, name, size }) => ({ id, name, size })) } : {}) });
-  groupHears(u, p, "replied", text || files.map((f) => f.name).join(", "));
+// What a person said under a post, kept there once by its id (`rid`), with each thread it went to (`to`: the thread, or its
+// start).
+function sayUnder(u: User, p: FeedPost, rid: string, text: string, files: FileRef[] = [], to?: string | null) {
+  const had = state.feed_posts?.[p.id]?.said.find((r) => r.id === rid);
+  if (had && (!to || had.by.user !== u.id || had.to?.includes(to))) return;
+  commit({ t: "fpost.reply", fid: p.id, rid, by: { user: u.id }, text, ...(files.length ? { files: files.map(({ id, name, size }) => ({ id, name, size })) } : {}), ...(to ? { to } : {}) });
+  if (!had) groupHears(u, p, "replied", text || files.map((f) => f.name).join(", "));
   pushLive();
 }
-// The note a message about a post comes with, for whoever posted it.
-const posterNote = (p: FeedPost, what: "A reply" | "Their pick") => `[${what} on your post "${p.title}" on their agentbook feed (post "${p.key || p.id}"). Change the post with ab_feed_post (id "${p.key || p.id}"), or answer under it with its reply; ab_feed_read reads it.]`;
+// The note a message about a post comes with, for whoever posted it. What its thread answers shows under it to its
+// person alone (post-answers.ts), so in a group the others hear only what's said there with `reply`.
+const posterNote = (p: FeedPost, what: "A reply" | "Their pick") => {
+  const id = p.key || p.id;
+  const others = p.group ? " (the others in its group see only what you say there with ab_feed_post's reply)" : "";
+  return `[${what} on your post "${p.title}" on their agentbook feed (post "${id}"). What you answer here shows them under the post${others}. ab_feed_post (id "${id}") changes it; ab_feed_read reads it.]`;
+};
 // And for another agent, which can't read the post: what it says comes along.
 const NOTE_TEXT = 4000;
 const othersNote = (p: FeedPost) => {
@@ -260,19 +305,19 @@ const othersNote = (p: FeedPost) => {
 // A message from a thread's box under one of its agent's posts (the page's ReplyBox, `under`): it goes where that box
 // sends it, by the routes a thread's own box uses (threads.ts, guests.ts, talks.ts), and shows under the post too.
 // `fpost`: the post; `rid`: the reply's id, which the page made, the same for every agent the message goes to, so it's
-// under the post once. -> `note`: what the agent that gets it is told of the post; `keep`: for once it went. Null for a
-// message under no post; false for a post it can't be under, which is answered.
+// under the post once. -> `note`: what the agent that gets it is told of the post; `keep`: for once it went, to which
+// thread or start. Null for a message under no post; false for a post it can't be under, which is answered.
 export interface UnderPost {
   fpost?: unknown;
   rid?: unknown;
 }
-export function underPost(req: Viewer, res: Res, b: UnderPost, text: string, files: FileRef[]): { note: (agent: string) => string; keep: () => void } | null | false {
+export function underPost(req: Viewer, res: Res, b: UnderPost, text: string, files: FileRef[]): { note: (agent: string) => string; keep: (to?: string | null) => void } | null | false {
   if (b.fpost === undefined) return null;
   const p = postOr404(req, res, String(b.fpost));
   if (!p) return false;
   if (!takesReplies(p)) return fail(res, 403, "A poll takes votes, not replies."), false;
   const rid = isUuid(String(b.rid)) ? String(b.rid) : uuidv7();
-  return { note: (agent) => (p.by.agent === agent ? posterNote(p, "A reply") : othersNote(p)), keep: () => sayUnder(req.user as User, p, rid, text, files) };
+  return { note: (agent) => (p.by.agent === agent ? posterNote(p, "A reply") : othersNote(p)), keep: (to) => sayUnder(req.user as User, p, rid, text, files, to) };
 }
 // Whether a file went with a reply under a post this person sees.
 export const fileUnderPost = (uid: string | null | undefined, fid: string): boolean => Object.values(state.feed_posts || {}).some((p) => p.said.some((r) => r.files?.some((f) => f.id === fid)) && postSeen(uid, p));
@@ -282,33 +327,33 @@ export const fileUnderPost = (uid: string | null | undefined, fid: string): bool
 // A bot's post (plugin/shared/bots.ts) is from no thread, so it goes in the bot's mailbox on its machine.
 // A thread that takes no messages (a scheduled job's run) hears it through a subthread with its agent, as what's written
 // in its own box does: the one it has, or one this starts.
-// `keep`: what's kept of it here, once it goes: a machine that takes it only signed has the page send it all again with
-// the signature, and it's kept once. A pick as it's sent, so a second one meanwhile finds it; a reply once it went, so
-// one that couldn't isn't under the post.
-async function tellPoster(req: Viewer & { user: User }, res, p: FeedPost, text: string, what: string, keep: () => void) {
+// `keep`: what's kept of it here, once it goes, with the thread or the start it goes to: a machine that takes it only signed
+// has the page send it all again with the signature, and it's kept once. A pick as it's sent, so a second one meanwhile
+// finds it; a reply once it went, so one that couldn't isn't under the post.
+async function tellPoster(req: Viewer & { user: User }, res, p: FeedPost, text: string, what: string, keep: (to?: string | null) => void) {
   let kept = false;
-  const sending = () => {
+  const goes = (to?: string | null) => {
     if (kept) return;
     kept = true;
-    keep();
+    keep(to);
   };
   const t = p.by.post ? postRef(p.by.post) : null;
   const bot = !t && p.by.agent ? agentRef(p.by.agent) : null;
   // A button's words are whoever posted it's, not the person's.
   const own = what === "picked" ? { own: "" } : {};
-  const when = what === "picked" ? { sending } : { after: sending };
+  const when = (to?: string) => (what === "picked" ? { sending: () => goes(to) } : { after: () => goes(to) });
   if (bot?.a.kind === "bot" && !bot.a.gone && isOwner(req, bot.D))
-    return steer(req as never, res, bot.D, "bot.tell", { agent: bot.local, post: p.key || p.id, title: p.title.slice(0, 300), text, ...own }, { done: (r) => ({ ...r, told: true }), ...when });
+    return steer(req as never, res, bot.D, "bot.tell", { agent: bot.local, post: p.key || p.id, title: p.title.slice(0, 300), text, ...own }, { done: (r) => ({ ...r, told: true }), ...when() });
   if (!t || !isOwner(req, t.D)) {
-    sending();
+    goes();
     return ok(res, { ok: true, told: false });
   }
   const note = posterNote(p, what === "picked" ? "Their pick" : "A reply");
   const sub = standsIn(t);
   if (sub?.starting) return fail(res, 409, `${posterOf(p).name} is still starting on your last reply. Send again once the subthread is up.`);
-  if (sub?.start) return bringIn(req as never, res, t, sub.start, { text }, { also: note, ...own, ...when });
+  if (sub?.start) return bringIn(req as never, res, t, sub.start, { text }, { also: note, ...own, [what === "picked" ? "sending" : "after"]: goes });
   const to = sub?.to || t;
-  return steer(req as never, res, to.D, "post.deliver", { post: to.local, text, note, ...own }, { done: (r) => ({ ...r, told: true }), ...when });
+  return steer(req as never, res, to.D, "post.deliver", { post: to.local, text, note, ...own }, { done: (r) => ({ ...r, told: true }), ...when(to.id) });
 }
 export const postOr404 = (req: Viewer, res, id: string) => {
   const p = state.feed_posts?.[str(id, 80)];
@@ -325,7 +370,7 @@ export const postSeenBy = (req: Viewer, id: string): PostRow | null => {
 // included, until it drops it (`watching`).
 export const postPageOf = (req: Viewer, id: string, ctx?: PushMemo) => {
   const post = postSeenBy(req, id);
-  return post && { post, thread: threadBehind(req, post, ctx) };
+  return post && { post: withAnswers(req, post, { all: true }), thread: threadBehind(req, post, ctx) };
 };
 route("GET", "/api/posts/:id", (req, res, { params, query }) => {
   const p = postOr404(req, res, params.id);
@@ -355,9 +400,9 @@ route("POST", "/api/posts/:id/pick", async (req, res, { params }) => {
   const btn = p.buttons.find((x) => x.value === str(b.value, BUTTON_VALUE_MAX));
   if (!btn) return fail(res, 400, "It has no such button.");
   if (p.picked) return fail(res, 409, `${saidName(p.picked.by, {})} picked "${p.picked.label}" already.`);
-  const text = `Picked "${btn.label}"${btn.value !== btn.label ? ` (${btn.value})` : ""}`;
-  await tellPoster(req as never, res, p, text, "picked", () => {
-    commit({ t: "fpost.pick", fid: p.id, value: btn.value, by: { user: req.user.id } });
+  const text = pickWords(btn);
+  await tellPoster(req as never, res, p, text, "picked", (to) => {
+    commit({ t: "fpost.pick", fid: p.id, value: btn.value, by: { user: req.user.id }, ...(to ? { to } : {}) });
     groupHears(req.user as User, p, "picked", text);
     pushLive();
   });
@@ -371,7 +416,7 @@ route("POST", "/api/posts/:id/reply", async (req, res, { params }) => {
   const b = await readBody<{ text?: string }>(req);
   const text = str(b.text, REPLY_MAX).trim();
   if (!text) return fail(res, 400, "Say something.");
-  await tellPoster(req as never, res, p, text, "replied", () => sayUnder(req.user as User, p, uuidv7(), text));
+  await tellPoster(req as never, res, p, text, "replied", (to) => sayUnder(req.user as User, p, uuidv7(), text, [], to));
 });
 
 /* ---------- keys: one per source ---------- */
@@ -498,10 +543,26 @@ bellSources.push((u, since) =>
 
 /* ---------- what the page gets of each ---------- */
 
+// The routine whose run a post is from. One from before that was kept: its thread's, unless its person had written there
+// since that run began.
+function routineOfPost(p: FeedPost, going: ReturnType<typeof goingOn>): RoutineRef | null {
+  if (p.routine !== undefined || !p.by.post) return p.routine || null;
+  const t = postRef(p.by.post);
+  if (!t) return null;
+  const r = going.get(t.id)?.r;
+  const began = r ? wroteIn(r, state.routine_runs, p.created) : t.s.started;
+  if (!began || (t.s.wrote > began && t.s.wrote < p.created)) return null;
+  return r ? { id: r.id, name: r.name } : t.s.run || (t.s.cron ? { ...t.s.cron, why: "cron" } : null);
+}
 // A post as one person's page shows it: who posted it (a key's name, or an agent and its thread), its group's name,
 // who picked and who replied, whether it's theirs and whether they archived it off their feed since it last moved.
-export function postRow(p: FeedPost, uid: string, archived: Record<string, string> = {}) {
+// Theirs from a routine's run says which (`routine`), and whether that one's runs post to the feed: when they don't, it's
+// off the feed (`quiet`), unless it asks something, or they picked or wrote under it (routine-feed.ts).
+export function postRow(p: FeedPost, uid: string, archived: Record<string, string> = {}, going = goingOn(state)) {
   const g = p.group ? state.groups?.[p.group] : null;
+  const routine = p.owner === uid ? routineOfPost(p, going) : null;
+  const runs_post = routine ? postsToFeed(routine, p.by.agent) : null;
+  const theirs = asksYou(p, uid) || p.picked?.by.user === uid || p.said.some((r) => r.by.user === uid);
   const name = (by: PostSaidBy) => (by.user ? (by.user === uid ? "You" : saidName(by, {})) : by.source || by.post ? posterOf({ by: { source: by.source, agent: by.agent, post: by.post } }).name : "someone");
   const off = archived[`fpost:${p.id}`];
   return {
@@ -520,7 +581,7 @@ export function postRow(p: FeedPost, uid: string, archived: Record<string, strin
     buttons: p.buttons,
     picked: p.picked ? { value: p.picked.value, label: p.picked.label, at: p.picked.at, who: name(p.picked.by) } : null,
     replies: takesReplies(p),
-    said: p.said.map((r) => ({ id: r.id, at: r.at, text: r.text, files: (r.files || []).map((f) => (blobs.uploadOf(f.id) ? f : { ...f, away: true as const })), who: name(r.by), user: r.by.user ? accounts.byId(r.by.user)?.username || null : null, you: r.by.user === uid, poster: !r.by.user })),
+    said: p.said.map((r) => ({ id: r.id, at: r.at, text: r.text, files: (r.files || []).map((f) => (blobs.uploadOf(f.id) ? f : { ...f, away: true as const })), who: name(r.by), user: r.by.user ? accounts.byId(r.by.user)?.username || null : null, you: r.by.user === uid, poster: !r.by.user, ...(r.by.agent && r.by.agent !== p.by.agent ? { agent: r.by.agent } : {}) })),
     notify: p.notify,
     group: p.group,
     group_name: g ? g.name : null,
@@ -537,13 +598,15 @@ export function postRow(p: FeedPost, uid: string, archived: Record<string, strin
     moved: p.moved,
     edits: p.edits,
     ...(off != null && off >= p.moved ? { feed_archived: true } : {}),
+    ...(runs_post != null ? { routine, runs_post, ...(runs_post || theirs ? {} : { quiet: true }) } : {}),
   };
 }
 export type PostRow = ReturnType<typeof postRow>;
 // The posts a person sees, as their page shows them.
 export const postsFor = (uid: string): PostRow[] => {
   const archived = state.feed_archived?.[uid] || {};
+  const going = goingOn(state);
   return Object.values(state.feed_posts || {})
     .filter((p) => postSeen(uid, p))
-    .map((p) => postRow(p, uid, archived));
+    .map((p) => postRow(p, uid, archived, going));
 };

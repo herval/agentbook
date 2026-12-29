@@ -1,11 +1,11 @@
 import { foldedInto } from "../../plugin/shared/store.ts";
 import { machineName, wholeName } from "../../plugin/shared/ids.ts";
 import { stepTurn as inStep } from "../../plugin/shared/pipelines.ts";
-import { quietRun, runsPost } from "../../plugin/shared/routine-feed.ts";
+import { goingOn, onlyRuns, quietRun, runsPost } from "../../plugin/shared/routine-feed.ts";
 import { isListed } from "../../plugin/shared/runtimes.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
-import type { Agent, RoutineRef, Session } from "../../plugin/shared/types.ts";
+import type { Agent, Iso, RoutineRef, Session, ThreadGuest } from "../../plugin/shared/types.ts";
 import { accounts, relay, state } from "./state.ts";
 import type { Viewer } from "./http.ts";
 import type { AgentRef, PostRef } from "./types.ts";
@@ -98,13 +98,62 @@ export const firstMachine = (list) => list.filter((D) => relay.online(D)).sort((
 export const keptOff = (uid: string, id: string) => !!state.prefs?.[uid]?.private_terminals && state.private_off?.[id] === uid;
 // Whether a thread's latest turn was a step of a pipeline's run.
 export const stepTurn = (D: Device | undefined, s: Session | null | undefined): boolean => !!D && !!s && inStep(D.store.state, s);
-// Whether a thread is a run of a routine whose runs stay off the feed (routine-feed.ts), whatever it's doing now.
-export const quietThread = (D: Device | undefined, s: Session | null | undefined): boolean => !!D && quietRun(s, D.store.state, state.routines);
-// The routine it's a run of (one of agentbook's; an agent's own job is on the thread already, `cron`), and whether its
-// runs post to the feed, for its chip and its button: nothing for a thread that's no run.
-export function runOf(p: { D: Device; s: Session } | null | undefined): { routine?: RoutineRef; runs_post?: boolean } {
+// The thread a guest is: its post, or, while it starts, the post its launch became.
+export function guestPost(g: ThreadGuest): string | null {
+  if (g.post) return g.post;
+  const r = g.launch && relay.resolve(g.launch);
+  const l = r && r.D.store.state.launches[r.local];
+  return l?.post ? relay.idOf(r.D, l.post) : null;
+}
+// The threads that took another over (plugin/shared/fallbacks.ts), each with the one whose work it does, whoever has that
+// one now. That's what its start says: one that took a guest over is in the thread the guest is in, and does the guest's.
+export function tookOver(): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const g of Object.values(state.thread_guests || {})) {
+    const id = g.over ? guestPost(g) : null;
+    if (!id) continue;
+    const r = g.launch ? relay.resolve(g.launch) : null;
+    const of = r?.D.store.state.launches[r.local]?.over;
+    out.set(id, of ? relay.idOf(r.D, of) : g.host);
+  }
+  return out;
+}
+// When their person last wrote in either of two threads that do the same work.
+const later = (a: Iso | null | undefined, b: Iso | null | undefined): Iso | undefined => ((b || "") > (a || "") ? b : a) || undefined;
+// Whether a thread is a run of a routine whose runs stay off the feed (routine-feed.ts), whatever it's doing now. One that
+// took another over goes on with that one's runs. `going`, `over`: the threads routines go on in, and those that took
+// another over, given by who asks of many.
+export function quietThread(D: Device | undefined, s: Session | null | undefined, going = goingOn(state), over = tookOver()): boolean {
+  if (!D || !s) return false;
+  const id = relay.idOf(D, s.id);
+  const host = over.has(id) ? postRef(over.get(id)!) : null;
+  const p = host || { D, s, id };
+  const is = host ? { ...host.s, wrote: later(s.wrote, host.s.wrote) } : s;
+  const on = going.get(p.id);
+  return on ? on.r.feed === false && onlyRuns(is, on) : quietRun(is, p.D.store.state, state.routines);
+}
+// The routine it's a run of (one of agentbook's; an agent's own job is on the thread already, `cron`), or that goes on in
+// it (`routine_in`), and whether its runs post to the feed, for its chip and its button: nothing for any other thread.
+export function runOf(p: PostRef | null | undefined, going = goingOn(state)): { routine?: RoutineRef; routine_in?: RoutineRef; runs_post?: boolean } {
   if (!p) return {};
-  const routine = p.D.store.state.launches[p.s.launch]?.routine;
-  const on = runsPost(p.s, p.D.store.state, state.routines);
-  return { ...(routine ? { routine } : {}), ...(on == null ? {} : { runs_post: on }) };
+  const routine = p.D.store.state.launches[p.s.launch]?.routine || p.s.run;
+  const there = going.get(p.id);
+  // A paused one doesn't go on: only while its last run is the last thing there.
+  const r = there && (there.r.on || onlyRuns(p.s, there)) ? there.r : null;
+  const on = r ? r.feed !== false : runsPost(p.s, p.D.store.state, state.routines);
+  return { ...(routine ? { routine } : {}), ...(r ? { routine_in: { id: r.id, name: r.name } } : {}), ...(on == null ? {} : { runs_post: on }) };
+}
+// The routine whose run a thread is on now: the one that started it or goes on in it, until its person writes there.
+// `wrote`: when they last did, there or in one that has its work.
+export function runNow(p: PostRef | null | undefined, wrote = p?.s.wrote): RoutineRef | null {
+  if (!p) return null;
+  const on = goingOn(state).get(p.id);
+  if (on) return onlyRuns({ wrote }, on) ? { id: on.r.id, name: on.r.name } : null;
+  return wrote ? null : p.s.run || (p.s.cron ? { ...p.s.cron, why: "cron" } : null);
+}
+// Whether the runs of a routine a post is from (`routine`, runNow's) post to the feed: null when it isn't here any more.
+export function postsToFeed(routine: RoutineRef, agent: string | null | undefined): boolean | null {
+  if (routine.why === "cron") return agentRef(agent || "") ? !agentRef(agent!)!.a.feed_off?.includes(routine.id) : null;
+  const r = state.routines[routine.id];
+  return r ? r.feed !== false : null;
 }

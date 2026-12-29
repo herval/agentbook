@@ -254,13 +254,13 @@ const SPECS = {
   "agent.remove": { t: "agent.remove", fields: { agent: ID } },
   "agent.gone": { t: "agent.gone", fields: { agent: ID, gone: B } },
   "agent.avatar": { t: "agent.avatar", fields: { agent: ID, avatar: { type: "object", bytes: 4096, nullable: true }, "default?": B } },
-  "launch.add": { t: "launch.add", fields: { lid: ID, agent: ID, "root?": { type: "string", max: 2000, nullable: true }, "branch?": { type: "string", max: 300, nullable: true }, "prompt?": S(12000), "files?": ARR(ID, 50), "post?": { type: "string", max: 300, nullable: true }, "resume?": B, "named?": B, "teleport?": { type: "string", max: 200, nullable: true }, "visibility?": { type: "string", max: 20, nullable: true }, "cloning?": { type: "string", max: 300, nullable: true }, "step?": { type: "string", max: 200, nullable: true }, "task?": { type: "string", max: 600, nullable: true }, "page?": { type: "string", max: 120, nullable: true }, "cwd?": { type: "string", max: 2000, nullable: true }, "model?": { type: "string", max: 80, nullable: true }, "effort?": { type: "string", max: 20, nullable: true }, "mode?": { type: "string", max: 10, nullable: true }, "group?": { type: "string", max: 120, nullable: true }, "routine?": ROUTINE_REF, "noted?": B, "own?": S(12000), "user?": { type: "string", max: 80, nullable: true }, "started_from?": ID, "admin?": B, "admin_in?": B, "side_of?": ID }, makes: (op) => [["launch", op.lid]] },
+  "launch.add": { t: "launch.add", fields: { lid: ID, agent: ID, "root?": { type: "string", max: 2000, nullable: true }, "branch?": { type: "string", max: 300, nullable: true }, "prompt?": S(12000), "files?": ARR(ID, 50), "post?": { type: "string", max: 300, nullable: true }, "resume?": B, "named?": B, "teleport?": { type: "string", max: 200, nullable: true }, "visibility?": { type: "string", max: 20, nullable: true }, "cloning?": { type: "string", max: 300, nullable: true }, "step?": { type: "string", max: 200, nullable: true }, "task?": { type: "string", max: 600, nullable: true }, "page?": { type: "string", max: 120, nullable: true }, "cwd?": { type: "string", max: 2000, nullable: true }, "model?": { type: "string", max: 80, nullable: true }, "effort?": { type: "string", max: 20, nullable: true }, "mode?": { type: "string", max: 10, nullable: true }, "group?": { type: "string", max: 120, nullable: true }, "routine?": ROUTINE_REF, "noted?": B, "own?": S(12000), "user?": { type: "string", max: 80, nullable: true }, "started_from?": ID, "over?": ID, "admin?": B, "admin_in?": B, "side_of?": ID }, makes: (op) => [["launch", op.lid]] },
   "launch.cloned": { t: "launch.cloned", fields: { lid: ID } },
   // What a start is doing before its session is up ("Making its worktree"), and how far it got: `done` of `total`
   // files. A null step: it's starting its session.
   "launch.step": { t: "launch.step", fields: { lid: ID, step: { type: "string", max: 200, nullable: true }, "done?": N, "total?": N } },
   "launch.started": { t: "launch.started", fields: { lid: ID, session: S(200) } },
-  "launch.retry": { t: "launch.retry", fields: { lid: ID } },
+  "launch.retry": { t: "launch.retry", fields: { lid: ID, "mode?": { type: "string", enum: ["ask", "auto", "plan", "full"], nullable: true } } },
   "launch.failed": { t: "launch.fail", fields: { lid: ID, error: S(2000) } },
   "question.ask": { t: "question.ask", fields: { post: ID, qid: ID, "kind?": S(20), title: S(600), "detail?": S(2000), "preview?": S(8000), "options?": ARR(OBJ(1024), 8), "default?": { type: "string", max: 400, nullable: true }, "until?": { type: "string", max: 40, nullable: true }, "key?": { type: "string", max: 120, nullable: true }, "request_id?": { type: "string", max: 40, nullable: true }, "tool_name?": { type: "string", max: 120, nullable: true }, "hook?": B, "blocks?": B, "other?": B, "always?": { type: "string", max: 200, nullable: true }, "mcp?": OBJ(32768), "sub?": OBJ(512), "web?": { type: "object", bytes: 4096, nullable: true }, "fields?": ARR(OBJ(16 * 1024), 8), "pins?": PINS }, makes: (op) => [["question", op.qid]] },
   "question.answer": { t: "question.answer", fields: { qid: ID, value: { type: "any", bytes: 96 * 1024 }, "answers?": ARR(ANY(16 * 1024), 8), "files?": ARR(OBJ(4096), 8), "by?": S(20), "user?": { type: "string", max: 80, nullable: true }, "file_id?": { type: "string", max: 300, nullable: true }, "file?": { type: "object", bytes: 4096, nullable: true }, "mode?": { type: "string", enum: ["ask", "auto", "plan", "full"] } } },
@@ -398,7 +398,7 @@ export const STATE: Record<string, Record<string, Spec>> = {
   agents: { id: KEY, name: KEY, "glyph?": T, "kind?": T, "host?": T, "version?": T, "created?": T, "hidden?": TB, "gone?": TB, "bio?": S(500), "fallbacks?": TO, "avatar?": TO, "avatar_default?": TO },
   launches: {
     id: KEY,
-    ...Object.fromEntries(["agent", "root", "cwd", "branch", "prompt", "at", "post", "teleport", "visibility", "step", "task", "page", "group", "model", "effort", "mode", "error", "session", "archived", "started_from"].map((k) => [`${k}?`, T])),
+    ...Object.fromEntries(["agent", "root", "cwd", "branch", "prompt", "at", "post", "teleport", "visibility", "step", "task", "page", "group", "model", "effort", "mode", "error", "session", "archived", "started_from", "over"].map((k) => [`${k}?`, T])),
     ...Object.fromEntries(["resume", "named", "mirrored", "arrived", "noted", "admin", "admin_in"].map((k) => [`${k}?`, TB])),
     "files?": list({ type: "string", max: 1000 }),
     "routine?": TO,
@@ -546,7 +546,8 @@ export const COMMANDS: Record<string, CommandSpec> = {
   "post.discard": { steer: true, expires: 3600e3, fields: { post: ID, mid: ID } },
   // A thread its agent can't go on with, taken over now by the first of that agent's fallbacks that can ("go"), or given
   // back to that agent ("back"). Unsigned: who they are was signed as the list was saved (agent.fallbacks).
-  "post.fallback": { steer: true, expires: 60e3, fields: { post: ID, do: { type: "string", enum: ["go", "back"] } } },
+  // `lid`: with "go", the start to make again, one that couldn't take the thread over.
+  "post.fallback": { steer: true, expires: 60e3, fields: { post: ID, do: { type: "string", enum: ["go", "back"] }, "lid?": ID } },
   // A turn an API error cut off, picked up now (Retry): its agent is told to carry on, in words of agentbook's own,
   // so unsigned, like the tries its machine makes by itself.
   "post.pickup": { steer: true, expires: 60e3, fields: { post: ID } },

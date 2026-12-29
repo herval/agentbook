@@ -301,6 +301,14 @@ try {
   // An agent's post on beta: beta's, named by its thread there.
   const betaPost = { kind: "feed_posts", id: "fp2", record: { id: "fp2", key: "deploy", owner: "u1", by: { agent: "claude", post: "post-b" }, group: null, title: "Rolled out", text: "", state: "done", progress: null, steps: [], facts: [], blocks: [], images: [], link: null, tone: null, buttons: [], picked: null, replies: false, said: [], notify: "feed", pin_until: null, created: "2026-03-01T00:00:00.000Z", updated: "2026-03-01T00:00:00.000Z", moved: "2026-03-01T00:00:00.000Z", edits: 0, rev: 1, machine: PEER.machine, changed: "2026-03-01T00:00:00.000Z" }, rows: {}, refs: { "post-b": { machine: PEER.machine, local: "post-b" }, claude: { machine: PEER.machine, local: "claude" } } };
   check(records.take([betaPost], { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && state.feed_posts.fp2?.title === "Rolled out", "beta's agent's post is taken");
+  // What's said under one names the threads, and the starts, it went to: each by its machine, and by this page's ids here.
+  const commented = { kind: "feed_posts", id: "fp4", record: { ...betaPost.record, id: "fp4", buttons: [{ label: "Ship", value: "ship" }], picked: { value: "ship", label: "Ship", by: { user: "u1" }, at: at0, to: ["post-b"] }, said: [{ id: "r1", at: at0, by: { user: "u1" }, text: "Both of you", to: ["post-b", "alpha~post-plan", "launch-b"] }, { id: "r2", at: at0, by: { user: "u1" }, text: "From before" }] }, rows: {}, refs: { claude: { machine: PEER.machine, local: "claude" }, "post-b": { machine: PEER.machine, local: "post-b" }, "alpha~post-plan": { machine: ME, local: "post-plan" }, "launch-b": { machine: PEER.machine, local: "launch-b" } } };
+  records.take([commented], { machine: PEER.machine, hub: true, kinds: ALL });
+  const heard = state.feed_posts.fp4;
+  check(heard?.picked?.to?.join() === betaThreadHere && heard.said[0].to?.join() === [betaThreadHere, alphaPost, relay.idOf(beta, "launch-b")].join() && !("to" in heard.said[1]), `where a comment and a pick went comes by this page's ids (${JSON.stringify([heard?.picked, heard?.said])})`);
+  commit({ t: "fpost.reply", fid: "fp1", rid: "r9", by: { user: "u1" }, text: "Go", to: betaThreadHere });
+  const goes = (await send()).find((r) => r.kind === "feed_posts" && r.id === "fp1") as (Sent & { refs?: Record<string, { machine: string; local: string }> }) | undefined;
+  check(goes?.refs?.[betaThreadHere]?.machine === PEER.machine && goes.refs[betaThreadHere].local === "post-b", `and goes with the machine of each (${JSON.stringify(goes?.refs)})`);
   const spokePost = { ...betaPost, id: "fp3", record: { ...betaPost.record, id: "fp3", machine: PEER.machine } };
   check(records.take([spokePost], { machine: "m-gamma", hub: false, kinds: ALL }) === 0 && !state.feed_posts.fp3, "a spoke can't hand on another machine's post");
 } finally {

@@ -14,6 +14,7 @@ import path from "node:path";
 import { COMMITS, diffTexts, filesChanged, noteEdit, shaIn, sizeOf } from "./changes.ts";
 import { notePrs } from "../shared/prs.ts";
 import { addTokens, chargedAs, claudeTokens, hourOf, sum } from "../shared/tokens.ts";
+import { TYPED_INTO } from "../lib/common.ts";
 import { going, KEPT_MS, settle, stateOf, type Worker } from "./workers.ts";
 import { commandKey, type Spawn } from "./detached.ts";
 import type { Loop, Session } from "../shared/types.ts";
@@ -283,7 +284,7 @@ const isInterrupt = (e) => {
 // each printed (noteRan). `spent`: the tokens it used (noteTokens). `midway`: it was read from the middle, from byte
 // `from` on; `before`: what the lines before that come to (begin); `called`: it has a tool call.
 function blank(file) {
-  return { file, spent: {}, counted: null, offset: 0, partial: Buffer.alloc(0), cut: false, midway: false, from: 0, before: null as Tally | null, called: false, n: 0, turn: 0, turns: [], steps: [], plan: null, model: null, ai_title: null, prs: {}, worked: 0, tools: 0, errors: 0, context: 0, skills: null, skill_uses: {}, mcp: null, mcp_uses: {}, edits: [], commits: [], shots: new Map(), pictures: new Set(), subs: null, workers: null, ran: [], mcpCalls: [], changed: true };
+  return { file, spent: {}, counted: null, offset: 0, partial: Buffer.alloc(0), cut: false, midway: false, from: 0, before: null as Tally | null, called: false, n: 0, turn: 0, turns: [], steps: [], plan: null, model: null, ai_title: null, prs: {}, worked: 0, tools: 0, errors: 0, context: 0, skills: null, skill_uses: {}, mcp: null, mcp_uses: {}, edits: [], commits: [], shots: new Map(), pictures: new Set(), subs: null, workers: null, ran: [], mcpCalls: [], last: null, closings: [], changed: true };
 }
 
 // A slash command it ran, and what it printed. Claude Code keeps one that runs here
@@ -678,6 +679,7 @@ function take(d, e, cwd, span) {
     return;
   }
   if (e.type === "pr-link" && e.prUrl) return void (d.prs[e.prUrl] = { url: e.prUrl, number: e.prNumber, repo: e.prRepository, at: d.prs[e.prUrl]?.at || e.timestamp, how: "opened" });
+  if (e.type === "system" && e.subtype === "stop_hook_summary") return void closingOver(d);
   if (e.type === "system" && e.subtype === "turn_duration") return void (d.worked += Number(e.durationMs) || 0);
   if (e.type === "attachment" && e.attachment?.type === "skill_listing") return void (d.skills = parseSkills(e.attachment.content));
   if (e.type === "system" && e.subtype === "scheduled_task_fire") return void (d.fire = e);
@@ -759,6 +761,7 @@ function take(d, e, cwd, span) {
   const u = e.message.usage;
   if (u) d.context = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
   noteTokens(d, d, e, at);
+  noteClosing(d, e, at);
   // What Claude Code writes for Claude when a session wakes after a command that printed (`<synthetic>`), not Claude's.
   const filler = e.message.model === "<synthetic>" && !e.isApiErrorMessage;
   for (const b of content) {
@@ -797,6 +800,35 @@ function take(d, e, cwd, span) {
       d.shots.delete(s.id);
     }
   }
+}
+
+// The words that end its turns, the reply Claude Code hands its Stop hook, for one that hook couldn't get to agentbook
+// (runtimes/claude-code/replies.ts). A message that ends a turn says so (stop_reason), and once the Stop hooks are done
+// Claude Code writes what they did (`over`). Not an API error's words, which end a turn without a reply, nor a headless
+// run's (`claude -p --resume`), which stays off agentbook. `since`: when its turn's prompt came.
+export interface Closing {
+  id: string;
+  at: string;
+  text: string;
+  since: string | null;
+  over: boolean;
+}
+const CLOSINGS_KEEP = 50;
+function noteClosing(d, e, at) {
+  const text = e.message.content.filter((b) => b?.type === "text").map((b) => b.text).join("\n").trim();
+  const reply = text && e.message.stop_reason !== "tool_use" && !e.isApiErrorMessage && e.message.model !== "<synthetic>" && (!e.entrypoint || TYPED_INTO.has(e.entrypoint));
+  d.last = reply ? { id: e.uuid || `${at}`, at, text, since: d.turns.at(-1)?.at || null, over: false } : null;
+  if (reply && e.message.stop_reason === "end_turn") keepClosing(d);
+}
+function keepClosing(d) {
+  d.closings.push(d.last);
+  if (d.closings.length > CLOSINGS_KEEP) d.closings.shift();
+}
+function closingOver(d) {
+  if (!d.last) return;
+  if (d.closings.at(-1) !== d.last) keepClosing(d);
+  d.last.over = true;
+  d.changed = true;
 }
 
 // The tokens a message of Claude's used, by the hour and the model (tokens.ts), in its thread's digest. `from`: the
@@ -1149,6 +1181,17 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return d.interrupted ? null : d.turns.at(-1)?.at || null;
   }
 
+  // The words that ended its turns after `after` (ISO), oldest first, as its transcript says right now. Those up to it
+  // are let go of.
+  function closings(s, after: string): Closing[] {
+    const d = digest(s);
+    if (!d) return [];
+    follow(d, (e, span) => take(d, e, s.cwd, span));
+    return (d.closings = d.closings.filter((c) => c.at > after)).slice();
+  }
+  // Whether a prompt of its own came after `from` and by `to`.
+  const promptedBetween = (s, from: string, to: string): boolean => (digest(s)?.turns || []).some((t) => t.at > from && t.at <= to);
+
   // The summary worth keeping in the event log.
   function snapshot(s) {
     const d = digests[s.id];
@@ -1306,5 +1349,5 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return { ask: w.ask, replies: w.replies };
   }
 
-  return { locate, digest, following: (s) => !!digests[s.id], poll, live, web, interrupted, prompted, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCalls, mcpCall, images, pasted, pictures, taskTitle, left, over, lastOver, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
+  return { locate, digest, following: (s) => !!digests[s.id], poll, live, web, interrupted, prompted, closings, promptedBetween, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCalls, mcpCall, images, pasted, pictures, taskTitle, left, over, lastOver, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
 }

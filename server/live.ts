@@ -46,7 +46,7 @@
 import crypto from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { beforePlace } from "./feed.ts";
-import { sideDiff } from "./side.ts";
+import { isKept, sideDiff } from "./side.ts";
 import type { Feed, FeedItem, FeedParams } from "./feed.ts";
 import type { Side } from "./side.ts";
 import type { WorkSent } from "./work.ts";
@@ -404,6 +404,8 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
     if (thread && changes) (dirty.changes.get(thread) || dirty.changes.set(thread, new Set()).get(thread)).add(changes);
   }
 
+  // The rows kept from one push to the next (side.ts), as JSON.
+  const saidKept = new WeakMap<object, string>();
   // What changed since the last push, to the pages that show it. `ctx` goes to feedOf, the same for every page.
   function flush(ctx = {} as C) {
     const d = dirty;
@@ -412,9 +414,10 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
     check(ctx);
     // Each record as JSON once in this push: a person's pages get the same records (sideOf and feedOf make them once
     // for all of them), and nothing changes them while it runs.
-    const said = new WeakMap<object, string>();
+    const now = new WeakMap<object, string>();
     const json = (r: unknown) => {
       if (r === null || typeof r !== "object") return JSON.stringify(r ?? null);
+      const said = isKept(r) ? saidKept : now;
       let j = said.get(r);
       if (j === undefined) said.set(r, (j = JSON.stringify(r)));
       return j;

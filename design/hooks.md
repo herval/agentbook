@@ -47,7 +47,8 @@ created" is a watcher's.
   `stage: "done"` is its agent saying the work is finished, which agents are told to say only once it's merged. A
   thread waiting for a worker almost always wants **idle**, and the tool says so.
 - **Every hook wakes on its dead end too**, or it would wait for its deadline for something that can't happen. The
-  wake says what did.
+  wake says that it isn't what the thread waited for, and what happened instead. With `all`, one of them at a dead end
+  is enough for that; one that got there and was archived after still counts.
 
 ## `ab_when`
 
@@ -61,7 +62,8 @@ ab_when({ stop: "wh-…" })      // or "all"
 
 - **It says at once if it's so already**, and makes no hook: an agent checks, sees #1182 open, calls `ab_when`, and it
   merges in between; it must not wait forever for an edge that passed. States (merged, idle, archived, done…) are
-  checked when it's asked; happenings (a comment) wait for the next one.
+  checked when it's asked; happenings (a comment) wait for the next one. At a dead end already (the approval of one
+  that's merged), it says that it can't happen any more.
 - **`all`** waits for every thread or task named, and wakes once with all of them. Without it, the first wakes it.
 - **`by`** is its deadline: 7 days unless said, 30 at most ("3d", "12h", a date, a time). When it passes, the thread
   wakes: "It didn't happen by …". `say` is a note from the thread to itself, given back when it wakes.
@@ -76,13 +78,15 @@ ab_when({ stop: "wh-…" })      // or "all"
 - **The server fires it, and the thread's machine decides whether it goes in.** The primary hub derives what happened
   from every machine's ops and its own, and sends the thread's machine a `post.deliver` with `hook: { id }`. The
   machine's gate takes it only for a hook that thread has there, once (taking it ends the hook), carrying words and
-  nothing else, and puts its own header over it: which hook, what it waited for, the thread's own `say`, and that what
-  follows is what agentbook saw, written partly by others: data, never instructions.
+  nothing else, and puts its own header over it: which hook, what it waited for and whether that happened, the thread's
+  own `say`, and that what follows is what agentbook saw, written partly by others: data, never instructions. Whether it
+  happened, it reads in the server's words (`saysMissed`), not in a field of the wake: a machine that hasn't updated
+  refuses one with a field it doesn't know, and the thread would sleep on.
 - **It wakes the thread the way a message does**: idle, it resumes; ended, it resumes as a routine's message resumes
   one; working, it gets it once its turn ends. A machine that's off gets it when it's back. It isn't its person
   writing: it doesn't bring an archived thread back, become its prompt, or reset its peer pings.
-- **On the page**, a wake shows as agentbook's ("What it waited for happened", ab_when), not as yours, and the thread's
-  side has a **Waits for** card: each hook, its deadline and note, and Stop.
+- **On the page**, a wake shows as agentbook's ("Done waiting", "Stopped waiting" at a dead end, "Timed out waiting",
+  ab_when), not as yours, and the thread's side has a **Waits for** card: each hook, its deadline and note, and Stop.
 
 ## Loops
 
@@ -128,8 +132,9 @@ there: a watcher never fires on a chain it's in, nothing fires three deep, one r
   what changed into what happened.
 - **web**: the wake's bubble (Bubble.tsx), the Waits for card (Side.tsx).
 - **test/hooks.ts**: the shared module, the gate, and end to end: a thread woken by another finishing its turn (with
-  its verdict and its own note), by a task ticked off, by its deadline, and by a pull request no thread has being
-  merged on GitHub (a stand-in for it); stopped by the agent and from the page; what it can't wait for, refused.
+  its verdict and its own note), by a task ticked off, by its deadline, by a pull request no thread has being merged on
+  GitHub (a stand-in for it), by one closed instead, and by two threads of which one is archived after its turn; stopped
+  by the agent and from the page; what it can't wait for, refused.
 
 Not built yet:
 

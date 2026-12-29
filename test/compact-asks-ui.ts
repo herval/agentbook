@@ -149,6 +149,8 @@ try {
   await ends("dunlin", "What's in the renewal", "3 clauses matter", "The rest is the same as last year's.", ["Renew it", "Not now"]);
   await ends("tern", "Book the venue", "Three things to check first", "1. The date still works.\n2. The deposit is fine.\n3. Forty chairs are enough.", [], "blocked");
   await fails("egret", "Speed up the importer", "rate_limit", "You've hit your limit, which resets at 14:00");
+  // Claude has a fallback by now, which takes nothing over because of a login.
+  await req("POST", "/api/agents/claude/fallbacks", { cookie, body: { list: [{ agent: "claude", model: "sonnet" }], auto: true } });
   await fails("osprey", "Hello world", "authentication_failed", "Not logged in");
   await thread("lark", "Dinner on Friday");
   await req("POST", "/api/procs/p-lark/status", { body: { state: "idle", turn: "end" } });
@@ -193,6 +195,7 @@ try {
   check((await buttons(tab, "tern")) === "Read reply|Reply|Dismiss", "with nothing to pick, its reply to read, Reply, and Dismiss");
   check(/resets at 14:00/.test(await said(tab, "egret")), `a usage limit says when it resets (${await said(tab, "egret")})`);
   check(/expired/i.test(await said(tab, "osprey")), `an expired login says so (${await said(tab, "osprey")})`);
+  check(!!(await until(async () => /^Sign in\|Continue with Claude Sonnet[^|]*\|Dismiss$/.test(await buttons(tab, "osprey")))), `with Sign in first, and Continue for the fallback that waits (${await buttons(tab, "osprey")})`);
   const ways = Object.fromEntries(await Promise.all(["wren", "heron", "finch", "plover", "dunlin", "tern", "egret", "osprey"].map(async (n) => [n, (await buttons(tab, n)).split("|").find((b) => /^(Dismiss|Skip|Deny)$/.test(b))])));
   check(JSON.stringify(ways) === JSON.stringify({ wren: "Deny", heron: "Skip", finch: "Skip", plover: "Skip", dunlin: "Dismiss", tern: "Dismiss", egret: "Dismiss", osprey: "Dismiss" }), `each box has its way out with nothing to answer (${JSON.stringify(ways)})`);
   const yellow = (name: string) => tab.js(`getComputedStyle(${boxOf(name)}.firstElementChild).backgroundColor`);

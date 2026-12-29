@@ -83,6 +83,28 @@ const lines = (n: number, f = (i: number) => `line ${i + 1}`) => Array.from({ le
   const outside = [{ before: a, hunks: diffTexts(a, b) }, { before: b.replace("line 20\n", "line twenty\n"), hunks: diffTexts(b, c) }];
   check(fileChange(outside, statesOf(outside)).outside, "a file that changed between two edits says so");
 
+  // A thread's scopes asked together (all of it, each turn, each step) say what each says asked alone, and go through a
+  // file once for all of them, not once for each.
+  {
+    const base = lines(120);
+    const texts = [base];
+    for (let i = 0; i < 40; i++) texts.push(texts.at(-1).replace(`line ${i * 2 + 3}\n`, `line ${i * 2 + 3}, changed\n`));
+    const at = (i: number) => new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString();
+    const edit = (abs: string, i: number): KeptEdit => ({ abs, path: abs.slice(3), kind: "edit", add: 1, del: 1, at: at(i), step: `t${i}`, turn: 1 + Math.floor(i / 10), op: { hunks: diffTexts(texts[i], texts[i + 1]) } });
+    const edits = [...Array(40).keys()].flatMap((i) => (i % 4 ? [edit("/w/one.ts", i)] : [edit("/w/one.ts", i), { ...edit("/w/two.ts", i), op: { replace: { old: `line ${i * 2 + 3}\n`, new: `line ${i * 2 + 3}!\n`, all: false } } }]));
+    const scopes = new Map<string, (e: KeptEdit) => boolean>([["all", () => true], ...[1, 2, 3, 4, 9].map((n): [string, (e: KeptEdit) => boolean] => [String(n), (e) => e.turn === n]), ...edits.map((e): [string, (x: KeptEdit) => boolean] => [`s:${e.step}`, (x) => x.step === e.step])]);
+    let two = base;
+    for (let i = 0; i < 40; i += 4) two = two.replace(`line ${i * 2 + 3}\n`, `line ${i * 2 + 3}!\n`);
+    let read = 0;
+    const disk = (abs: string) => (read++, abs === "/w/one.ts" ? texts.at(-1) : two);
+    const where = { cwd: "/w", root: "/w" };
+    const together = createChanges({ load: () => null, disk }).changesIn("p", edits, where, scopes);
+    const once = read;
+    const alone = [...scopes].map(([scope, match]) => [scope, createChanges({ load: () => null, disk }).changes("p", edits, where, scope, match)]);
+    check(JSON.stringify([...together]) === JSON.stringify(alone) && together.get("all").length === 2 && together.get("s:t4").length === 2 && together.get("s:t5").length === 1 && together.get("9").length === 0, `a thread's ${scopes.size} scopes asked together say what each says alone`);
+    check(once === 2, `and read each of its 2 files once (${once} reads)`);
+  }
+
   const G = "diff --" + "git";
   const files = parseUnified(`${G} a/x.js b/x.js\n--- a/x.js\n+++ b/x.js\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n${G} a/n.txt b/n.txt\nnew file mode 100644\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+hi\n${G} a/old.md b/new.md\nsimilarity index 100%\nrename from old.md\nrename to new.md\n`);
   check(files.length === 3 && files[0].path === "x.js" && sizeOf(files[0].hunks).add === 1 && files[1].kind === "create" && files[2].kind === "rename" && files[2].path === "new.md", "unified diffs parse into files: edited, new, renamed");

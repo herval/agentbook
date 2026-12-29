@@ -10,7 +10,7 @@
 // or stops sending to it at once. One for the whole process, whichever copy of this file the page was loaded from.
 
 import { EventEmitter } from "node:events";
-import { transaction, type DatabaseSync } from "./sqlite.ts";
+import { readsOf, transaction, type DatabaseSync } from "./sqlite.ts";
 import type { Iso } from "../types.ts";
 
 // (A type, not an interface: a row node:sqlite reads is cast to it.)
@@ -47,18 +47,20 @@ export class PeerTables {
   list(): PeerRow[] {
     return (this.#db.prepare("select * from peers order by added, name").all() as PeerRow[]).map((r) => ({ ...r }));
   }
-  get(name: string): PeerRow | null {
-    const r = this.#db.prepare("select * from peers where name = ?").get(name) as PeerRow | undefined;
+  // Asked for each thread and each mark in every push (server/core/machines.ts), so a row is read once in each (Reads).
+  #by(column: "name" | "key" | "machine", value: string): PeerRow | null {
+    const r = readsOf(this.#db).read(`peers ${column} ${value}`, () => this.#db.prepare(`select * from peers where ${column} = ?`).get(value) as PeerRow | undefined);
     return r ? { ...r } : null;
+  }
+  get(name: string): PeerRow | null {
+    return this.#by("name", name);
   }
   // The one linked over iroh with `key`: a call over iroh from that key is that machine's (server/api/cli.ts).
   byKey(key: string): PeerRow | null {
-    const r = this.#db.prepare("select * from peers where key = ?").get(key) as PeerRow | undefined;
-    return r ? { ...r } : null;
+    return this.#by("key", key);
   }
   byMachine(machine: string): PeerRow | null {
-    const r = this.#db.prepare("select * from peers where machine = ?").get(machine) as PeerRow | undefined;
-    return r ? { ...r } : null;
+    return this.#by("machine", machine);
   }
   // A machine linked, or linked again (a new name, key or site): it keeps when it was first linked. One with the same
   // relay id under another name (renamed) is that machine, and so is one by that name linked before machines were the
@@ -71,8 +73,11 @@ export class PeerTables {
         .prepare("insert into peers (name, machine, key, site, added) values (?, ?, ?, ?, ?) on conflict (name) do update set machine = coalesce(excluded.machine, machine), key = excluded.key, site = excluded.site")
         .run(name, machine, key, site === undefined ? (was?.site ?? null) : site, was?.added ?? added);
     });
+    readsOf(this.#db).forget();
   }
   remove(name: string): boolean {
-    return Number(this.#db.prepare("delete from peers where name = ?").run(name).changes) > 0;
+    const gone = Number(this.#db.prepare("delete from peers where name = ?").run(name).changes) > 0;
+    readsOf(this.#db).forget();
+    return gone;
   }
 }
