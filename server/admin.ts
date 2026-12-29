@@ -11,8 +11,8 @@
 //                               for someone who lost them all (api/passkeys.ts)
 //   cli-latest [<version>|none] the newest agentbook-cli its machines are told of, said to the running server with
 //                               no restart: machines that update themselves go to it. Alone, what it says now.
-// Nobody makes an account here: a page is its machine's account's (agentbook login), whose person signs in with
-// Google.
+// Nobody makes an account here: a page is its machine's account's (agentbook login), whose person signs in
+// through the relay.
 
 import "../plugin/shared/fetch-stall.ts";
 import fs from "node:fs";

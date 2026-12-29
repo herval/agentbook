@@ -343,7 +343,7 @@ async function accountLogin(args: string[], { print }: { print: Print }) {
   const paged = servesPage(done.home);
   const up = spawnSync(process.execPath, [path.join(startRoot(pluginDir()), "cli", "main.mjs"), ...(paged ? ["webui", "--no-open"] : ["up"])], { env: { ...process.env, AGENTBOOK_HOME: done.home }, encoding: "utf8", timeout: 120e3 });
   if (up.status !== 0) return `${done.said} agentbook didn't start with it: ${(up.stderr || up.stdout).trim().split("\n")[0]}`;
-  if (paged) return `${done.said} Its page is at ${pageUrl()}: sign in with Google there, with the same account.`;
+  if (paged) return `${done.said} Its page is at ${pageUrl()}: sign in there, with the same account.`;
   return `${done.said} agentbook-cli is running here, with no page: it sends this machine's threads to your pages, which steer it with your passkey there. To have a page here too: agentbook webui.`;
 }
 
@@ -557,9 +557,9 @@ async function webui(args: string[], { print }: { print: Print }) {
   const open = (u: string) => process.platform === "darwin" && !args.includes("--no-open") && execFile("open", [u], () => {});
   const sessions = `this machine's sessions at http://127.0.0.1:${PORT}`;
   open(server);
-  // Its person signs in with the Google account this machine logged in with; a page whose machine isn't logged in
+  // Its person signs in with the account this machine logged in with; a page whose machine isn't logged in
   // has nobody to sign in yet.
-  const signIn = machineLogin(HOME) ? " Sign in there with Google, with the account you logged in with." : " This machine isn't on an agentbook account yet: run agentbook login, then sign in there.";
+  const signIn = machineLogin(HOME) ? " Sign in there, with the account you logged in with." : " This machine isn't on an agentbook account yet: run agentbook login, then sign in there.";
   return `agentbook is running: its page at ${server} and ${sessions}, in one process.${signIn}`;
 }
 // `agentbook webui off`: no page here from now on. agentbook-cli starts again without it, and sends this machine's
@@ -585,7 +585,7 @@ async function firstRunPage(args: string[], { print }: { print: Print }) {
     if ((await daemon<Status>("GET", "/status"))?.page !== server) throw new Error(`agentbook-cli started, but isn't serving its page at ${server}: see ${CLI_LOG}`);
   }
   if (process.platform === "darwin" && !args.includes("--no-open")) execFile("open", [server], () => {});
-  return `agentbook is running at ${server}. This machine isn't on your agentbook account yet: sign in there with Google to add it, or run agentbook login.`;
+  return `agentbook is running at ${server}. This machine isn't on your agentbook account yet: sign in there to add it, or run agentbook login.`;
 }
 // An agentbook-server running on its own at `server` (bin/agentbook-server, from before agentbook webui): stopped by
 // its pid, so this process can take its port. Anything else there is left alone, and said.

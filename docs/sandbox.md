@@ -47,13 +47,13 @@ bin/agentbook-sandbox autostart on
    The pull takes a while; the rest takes a few minutes. If it stops partway, run it again: it goes on from there.
    `--cpu`, `--memory` and `--disk-size` size a new VM.
 2. **`login`** puts the VM on your agentbook account. It prints a link and a code: open the link on any device, sign
-   in with Google, and say yes to the code. Then agentbook starts in the VM.
+   in, and say yes to the code. Then agentbook starts in the VM.
 3. **`serve`** puts its page on your tailnet: it prints the address. `--port` picks a port other than 4410.
 4. **`claude-login`** signs Claude Code in, in the VM: it prints a link to open anywhere, and takes the code claude.ai
    shows you then. A thread there whose login runs out shows the same sign-in on its card, as on any machine.
 5. **`autostart on`** starts the VM whenever you log in to the Mac; agentbook starts in it as it comes up.
 
-Then open the address `serve` printed, on any device on your tailnet, and sign in with the Google account you logged
+Then open the address `serve` printed, on any device on your tailnet, and sign in with the account you logged
 the VM in with. A passkey signs only on the address it was made on, so this page wants one of its own: it asks you to
 make it as you first sign in there (Settings → Passkeys makes one later too). See step 4 of
 [Use agentbook from your phone](phone.md) for a phone's.

@@ -4,7 +4,7 @@ import AuthenticationServices
 import CryptoKit
 
 /// Signing in to a server, which adds this Mac there, with no browser: its page, in a sign-in sheet on the app's
-/// window, at #/add-mac/<hash> (web/views/auth/AddMac.tsx in agentbook). Google's sign-in and your passkeys work in the
+/// window, at #/add-mac/<hash> (web/views/auth/AddMac.tsx in agentbook). The relay's sign-in and your passkeys work in the
 /// sheet, not in the window's web view. The hash is of a secret only this app has, which collects the pairing's link
 /// from the hub (POST /api/auth/phone/link in server/api/phones.ts); from there it's the pairing the page's Add this
 /// Mac starts (Pairing.swift), its number beside the sheet. The sheet closes on agentbook://added.

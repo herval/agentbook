@@ -1,6 +1,6 @@
-// The page's people (server/accounts.ts): their accounts, the Google accounts they sign in with, the machines they've
+// The page's people (server/accounts.ts): their accounts, what they sign in with (`google:1170…`), the machines they've
 // connected, their passkeys, pins and follows. storage.use(AccountTables). The users table's password column and the
-// invites table are from before Google sign-in only; nothing reads them.
+// invites table are from before signing in through the relay; nothing reads them.
 
 import path from "node:path";
 import { quote, transaction } from "../../plugin/shared/storage/sqlite.ts";
@@ -403,7 +403,7 @@ export class AccountTables {
   userByIdentity(sub: string): UserRow | null {
     return this.#one<UserRow>("select u.* from identities i join users u on u.id = i.user_id where i.sub = ?", sub);
   }
-  // The Google accounts a person signs in with (a machine linking to theirs takes them, server/mesh.ts).
+  // What a person signs in with (a machine linking to theirs takes them, server/mesh.ts).
   identitiesOf(uid: string): IdentityRow[] {
     return this.#all<IdentityRow>("select sub, email, added from identities where user_id = ? order by added", uid);
   }
@@ -412,7 +412,7 @@ export class AccountTables {
     const r = this.#run("insert into identities (sub, user_id, email, added) values (?, ?, ?, ?) on conflict (sub) do update set email = excluded.email where identities.user_id = excluded.user_id", sub, uid, email, added);
     return r.changes > 0;
   }
-  // A new account and the Google account it signs in with, together (the page's person, at their first sign-in).
+  // A new account and what it signs in with, together (the page's person, at their first sign-in).
   // -> false when either is taken.
   insertUserWith(user: UserRow, identity: IdentityRow): boolean {
     return transaction(this.#db, () => {

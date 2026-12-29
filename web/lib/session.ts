@@ -24,7 +24,7 @@ export const signinNote = (() => {
   return note;
 })();
 
-// Off to the sign-in relay (Google), as the account this machine logged in with.
+// Off to the sign-in relay, as the account this machine logged in with.
 export function signInElsewhere() {
   const next = location.hash && location.hash !== "#/" ? location.hash : "";
   if (next) {

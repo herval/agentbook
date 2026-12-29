@@ -107,7 +107,7 @@ function browser() {
   };
 }
 
-// The machine's login, as agentbook login leaves it: the account (the relay's id for Ada's Google account) and its person.
+// The machine's login, as agentbook login leaves it: the account (the relay's id for Ada's sign-in) and its person.
 const ADA = { sub: "google:1001", email: "ada@example.com", name: "Ada Lovelace" };
 const ACCT = `acct-${ADA.sub}`;
 fs.writeFileSync(path.join(HOME, "machine.json"), JSON.stringify({ relay: relay.url, account: ACCT, person: ACCT, machine: "m1", name: "adamac", certificate: "x.y.z", expires_at: new Date(Date.now() + 7 * 86400e3).toISOString(), key: { x: "", d: "" }, machines: [] }), { mode: 0o600 });
@@ -129,7 +129,7 @@ try {
 
   // ---------- the account's person ----------
   const before = await ada.json("GET", "/api/auth/me");
-  check(before.account === true && before.user === null && before.relay?.providers?.[0]?.id === "google" && before.relay.url === relay.url, "the page is its machine's account's, and offers Google through the relay");
+  check(before.account === true && before.user === null && before.relay?.url === relay.url, "the page is its machine's account's, which signs in through the relay");
   check((await ada.json("POST", "/api/auth/test-person", { username: "mallory" })).status === 404, "(and makes nobody another way)");
   const made = await ada.signIn();
   const me = await ada.json("GET", "/api/auth/me");
@@ -173,6 +173,7 @@ try {
   const start = await thief.get(`${PAGE}/api/auth/relay/start?${new URLSearchParams({ origin: PAGE })}`);
   const answer = (await fetch(start.headers.get("location"), { redirect: "manual" })).headers.get("location");
   check((await victim.get(answer)).headers.get("location") === "/?signin=expired" && !(await victim.json("GET", "/api/auth/me")).user, "a sign-in started in one browser can't finish in another");
+  check(!new URL(start.headers.get("location")).searchParams.has("provider"), "the page names no way to sign in: the relay offers what it has");
   check((await fetch(`${PAGE}/api/auth/relay/start?origin=${encodeURIComponent(`${PAGE}/x`)}`, { redirect: "manual" })).status === 400, "the page's address must be only an origin");
 
   // ---------- a page whose machine is on no account ----------
