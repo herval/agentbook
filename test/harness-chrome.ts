@@ -186,23 +186,50 @@ export async function browserFor(name: string, URL: string, cookie: string, exte
       const { result } = await cdp("Page.captureScreenshot", { format: "png" });
       if (result?.data) fs.writeFileSync(path.join(SHOT_DIR, `${file}.png`), Buffer.from(result.data, "base64"));
     };
+    // Pressed and let go in one go: nothing can move from under the mouse in between.
     const clickAt = async (x: number, y: number) => {
-      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+      await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      await Promise.all(["mousePressed", "mouseReleased"].map((type) => cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 })));
     };
-    // A click on what a selector finds, in the middle of it.
+    // A click on what a selector finds, in the middle of it. That can move between the look at where it is and the press (a
+    // thread's row goes down its list once the thread is read), which would land on what took its place. The page turns
+    // such a press away before its own code hears of it, and the click is made again, up to 10 times.
     const click = async (sel: string) => {
-      const at = await until(() => js(`(async () => {
-        const e = document.querySelector(${JSON.stringify(sel)});
-        if (!e) return null;
-        // The sticky Threads bar resizes on scroll. Leave visible controls in place and measure after the resize.
-        const bar = e.closest(".pg-bar");
-        e.scrollIntoView({ block: bar ? "nearest" : "center" });
-        if (bar) await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-        const r = e.getBoundingClientRect();
-        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-      })()`), 6000);
-      if (!at) return false;
-      await clickAt(at.x, at.y);
+      for (let tries = 1; ; tries++) {
+        const at = await until(() => js(`(async () => {
+          const find = () => document.querySelector(${JSON.stringify(sel)});
+          const e = find();
+          if (!e) return null;
+          // The sticky Threads bar resizes on scroll. Leave visible controls in place and measure after the resize.
+          const bar = e.closest(".pg-bar");
+          e.scrollIntoView({ block: bar ? "nearest" : "center" });
+          if (bar) await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const middle = () => {
+            const r = find()?.getBoundingClientRect();
+            return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+          };
+          const at = middle();
+          if (!at) return null;
+          const events = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
+          let late = false;
+          const guard = (ev) => {
+            if (ev.type === "pointerdown" && ${tries < 10}) {
+              const now = middle();
+              late = !now || Math.abs(now.x - at.x) >= 1 || Math.abs(now.y - at.y) >= 1;
+            }
+            if (late) ev.preventDefault(), ev.stopImmediatePropagation();
+          };
+          for (const k of events) addEventListener(k, guard, true);
+          window.testClickWasLate = () => {
+            for (const k of events) removeEventListener(k, guard, true);
+            return late;
+          };
+          return at;
+        })()`), 6000);
+        if (!at) return false;
+        await clickAt(at.x, at.y);
+        if (!(await js("window.testClickWasLate?.()"))) break;
+      }
       await sleep(120);
       return true;
     };
