@@ -24,7 +24,7 @@
 // note.comment, note.reply, note.thread, note.resolve, note.suggest, note.settle and note.ref. The routes (main.ts)
 // check and shape what goes in.
 
-import type { By, Iso, Note, NoteAccepted, NoteComment, NoteFile, NoteHead, NoteLook, NoteMet, NoteSuggestion, NoteVersion, State } from "./types.ts";
+import type { By, Iso, Note, NoteAccepted, NoteComment, NoteFile, NoteHead, NoteLook, NoteMet, NoteSuggestion, NoteVersion, PublicCopy, State } from "./types.ts";
 import { openIn, replyIn, resolveIn, startComment, threadOf } from "./comments.ts";
 import type { Said, TalksTo } from "./comments.ts";
 import { accept } from "./notes-md.ts";
@@ -63,6 +63,8 @@ export type NoteOp =
   | { t: "note.archive"; nid: string; archived?: boolean; by?: By }
   // Its picture, or none (null): its emoji again.
   | { t: "note.picture"; nid: string; picture?: unknown }
+  // Its public copy (server/api/public-site.ts), or none (null).
+  | { t: "note.site"; nid: string; site: PublicCopy | null }
   | { t: "note.visibility"; nid: string; visibility: unknown }
   // `by`: the username of who did it. `role`: what they may do in it (none: as it was, and to edit for someone new).
   | { t: "note.person"; nid: string; user: string; role?: Role; remove?: boolean; by?: string | null }
@@ -248,6 +250,10 @@ export function applyNote(state: NoteState, op: NoteOp, now: Iso): void {
       setAt(n, now, "picture");
       n.updated = now;
       break;
+    case "note.site":
+      n.site = op.site;
+      setAt(n, now, "site");
+      break;
     case "note.archive":
       n.archived = op.archived === false ? null : now;
       setAt(n, now, "archived");
@@ -347,7 +353,7 @@ export function noteSummary(n: Note, plain: (t: string) => string = (t) => t) {
   const open = openComments(n);
   const { start, words } = wordsOf(n, plain);
   return {
-    id: n.id, title: n.title, emoji: n.emoji, ...(n.picture ? { picture: n.picture } : {}), parent: n.parent, owner: n.owner, by: n.by, made: n.made, workspace: n.workspace, page: n.page,
+    id: n.id, title: n.title, emoji: n.emoji, ...(n.picture ? { picture: n.picture } : {}), ...(n.site ? { site: n.site } : {}), parent: n.parent, owner: n.owner, by: n.by, made: n.made, workspace: n.workspace, page: n.page,
     visibility: levelOf(n.visibility), people: (n.people || []).map((p) => p.user),
     ...(n.from ? { from: n.from } : {}), ...(n.tab != null ? { tab: n.tab } : {}), ...(n.look && Object.keys(n.look).length ? { look: n.look } : {}),
     version: n.version, created: n.created, updated: n.updated, archived: n.archived, last: n.last, rev: n.rev || 0,

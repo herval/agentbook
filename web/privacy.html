@@ -37,7 +37,7 @@
     </ul>
 
     <h2>Where</h2>
-    <p>On this server's disk, in its data folder: SQLite databases and files, not encrypted except the connector keys. Wherever its operator put the server is where your data is; backups the operator keeps are copies of the same folder. Nothing is sent to any other service on your behalf.</p>
+    <p>On this server's disk, in the data folder: SQLite databases and files, not encrypted except the connector keys. Wherever the operator put the server is where your data is; backups the operator keeps are copies of the same folder. Nothing is sent to any other service on your behalf, except what you publish or share with people on other agentbooks (below).</p>
 
     <h2>Who can see it</h2>
     <ul>
@@ -49,9 +49,11 @@
 
     <h2>What else sees anything</h2>
     <ul>
-      <li>Nothing. The page loads everything, its fonts included, from this server, so opening it tells no other site your address.</li>
+      <li>Opening the page tells no other site your address: everything, fonts included, loads from this server.</li>
       <li>Pictures in threads that point to the public web are fetched by the server, not your browser.</li>
       <li>GitHub and Linear see only what the connector you added asks them, with your own key or sign-in. Signing in with Linear comes back to your agentbook through agentbook's sign-in relay, which passes Linear's code on and can't use it.</li>
+      <li><b>public.useagentbook.com</b>, agentbook's public site, gets a copy of an artifact or a doc when you turn on Anyone with the link and press Publish. Everyone with the address can read the copy, saved rows included. People's names are initials there. Turning the link off deletes the copy.</li>
+      <li>When you share an artifact or a doc with someone on another agentbook, the same site keeps an encrypted copy for them, for when yours is off. The key goes from your agentbook to theirs, and in the link you copy, never to the site. The site knows your account, theirs, your name, the type of artifact and the size, not the title or anything inside. Taking the last of them off deletes the copy.</li>
       <li>Notifications on your phone go through agentbook's sign-in relay to Apple. What each says is encrypted between your agentbook and your phone: the relay and Apple see only that there is one, for which phone, and the number on the app's icon.</li>
       <li>While you use the page, agentbook pings the sign-in relay about every 45 seconds, so your contacts see you online. Only they can ask about you: the relay keeps a code for you in memory for two and a half minutes, and can't tell whose contact anyone is. Invisible, on your profile, stops the pings.</li>
     </ul>
@@ -61,7 +63,7 @@
     <p>Until you delete it. There's no retention limit yet. Sign-ins end after 30 days, or a week unused; a machine's token stops after 90 days unused. A thread's steps and files stay as long as the thread does. Backups may hold what you deleted for a while longer; ask the operator how long they keep them.</p>
 
     <h2>Deleting</h2>
-    <p><b>Your account:</b> <code>agentbook logout</code> on a machine takes it off your account and deletes everything agentbook keeps on it: your pages, notes, groups, routines, tasks, workspaces, WIPs and threads, the files you sent, your passkeys, picture and connectors. Deleting the account itself, with all its machines, is on the sign-in relay's page. What you wrote in other people's threads stays with those threads, as a message you sent stays in the other person's mailbox. <b>A machine:</b> disconnecting one logs it out but keeps what it sent; deleting that, and exporting your data, isn't built yet: ask the operator.</p>
+    <p><b>Your account:</b> <code>agentbook logout</code> on a machine takes that machine off your account and deletes everything agentbook keeps there: your pages, notes, groups, routines, tasks, workspaces, WIPs and threads, the files you sent, your passkeys, picture and connectors. Deleting the whole account, every machine included, is on the sign-in relay's page. What you published stays on public.useagentbook.com until you turn each link off, or delete the copies there. What you wrote in other people's threads stays with those threads, as a message you sent stays in the other person's mailbox. <b>A machine:</b> disconnecting one logs that machine out but keeps what the machine sent; deleting that, and exporting your data, isn't built yet: ask the operator.</p>
 
     <h2>Questions</h2>
     <p>Ask {{CONTACT}}.</p>

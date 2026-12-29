@@ -32,7 +32,8 @@ import { clean, fileOfPage, keyOf, recordsFor, type Rec } from "../publish.ts";
 import { MAX_BYTES, PIECE_BYTES, withinDepth } from "../../plugin/shared/contacts-connection/wire.ts";
 import { askFor, sweep, takePiece, theirFiles, waitFor } from "../their-files.ts";
 import { WIDGET_HEADERS, codeFrom, widgetDocument } from "../live-block.ts";
-import { theirArtifactLink } from "./artifacts.ts";
+import { theirArtifactLink, theirDocumentLink } from "./artifacts.ts";
+import { onSite } from "./site-hooks.ts";
 import { PREVIEW_URL } from "../config.ts";
 import { PREVIEW_HOST } from "../core/http.ts";
 import { connection, relOf, remoteInfo, type Who } from "./contacts-connection.ts";
@@ -498,12 +499,19 @@ route("GET", "/api/people/:username/things/:id/artifact", async (req, res, { par
   const missing = list.filter((f) => !fetchFile(t.u.id, r!.rid, f));
   if (missing.length) await Promise.all(missing.map((f) => waitFor(t.u.id, f.sha, 4e3)));
   const have = list.filter((f) => theirFiles.has(f.sha)).length;
-  if (have < list.length) return ok(res, { opening: true, have, of: list.length });
   const rid = r!.rid;
   const still = () => {
     const now = people().record(t.u.id, rid);
     return !!now && now.v === r!.v;
   };
+  if (have < list.length) {
+    // Their agentbook doesn't answer: the copy they left on the public site for the people on it, when there is one.
+    const reach = connection.reachOf(t.u.id);
+    const copy = b.copy && reach && !reach.ok ? await onSite.theirCopy(b.copy) : null;
+    if (!copy) return ok(res, { opening: true, have, of: list.length });
+    const at = theirDocumentLink(req, { title: String(b.title || "An artifact"), html: copy.html, still });
+    return ok(res, { url: PREVIEW_HOST ? `${PREVIEW_URL}${at}` : at, version: null, copy: { at: copy.at } });
+  }
   const at = theirArtifactLink(req, { title: String(b.title || "An artifact"), files: b.files, still });
   ok(res, { url: PREVIEW_HOST ? `${PREVIEW_URL}${at}` : at, version: b.version ?? null });
 });

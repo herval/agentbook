@@ -55,6 +55,7 @@ import { guestFacts, handoverAgentFor, handoverAgents, threadPingFor, threadRead
 import { threadAnswerFor } from "./answers.ts";
 import { whenFor } from "./hooks.ts";
 import { searchThreadsFor } from "./thread-search.ts";
+import { onSite } from "./site-hooks.ts";
 import { groupAddFor, groupNamed, threadArchiveFor } from "./agent-threads.ts";
 import { browserFor } from "./browser.ts";
 import { aLine, putIn, shipFacts, taskLink, taskOpen, taskPostsOf } from "./task-ship.ts";
@@ -90,6 +91,8 @@ interface AskBody {
   thread?: unknown;
   question?: unknown;
   answer?: unknown;
+  // The artifact it asks to publish (ab_ask).
+  artifact?: unknown;
   // Tasks to tick off or link, and a to-do to leave (`was`: one it had before).
   ids?: unknown[];
   done?: boolean;
@@ -325,7 +328,7 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
 // (sources, git, and dashboards/write, which runs the panels it writes), nor a ping or an answer to another machine's thread.
 // An MCP server only when its owner ticked the machine there (mcp-calls.ts).
-const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote", "mcp/list", "mcp/call", "mcp/app", "mcp/ran", "mcp/names"]);
+const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote", "mcp/list", "mcp/call", "mcp/app", "mcp/ran", "mcp/names", "site/ask"]);
 // The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
 // a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
 const ASK_IDS = ["page", "artifact", "note", "parent", "gid", "thread", "routine", "post", "launch", "agent", "file", "dashboard"];
@@ -339,7 +342,7 @@ async function spokeAsk(D: Device, m: string, what: string, b: AskBody): Promise
   const w = (b.write || {}) as { page?: unknown; dashboard?: unknown; artifact?: unknown; thread?: unknown; routine?: unknown };
   // What it names, another machine's: as if it weren't here. One elsewhere (@alice/…) isn't its own either.
   if ([b.page, w.page, w.artifact].some((x) => isElsewhere(x))) return refuse;
-  if (named("pages", b.page) || named("pages", w.page) || named("pages", w.dashboard) || named("pages", w.artifact) || named("notes", b.note) || named("notes", b.parent) || named("routines", b.routine) || named("routines", w.routine) || named("groups", b.gid)) return { error: "No such thing here: it's another machine's.", status: 404 };
+  if (named("pages", b.page) || named("pages", w.page) || named("pages", w.dashboard) || named("pages", w.artifact) || named("pages", b.artifact) || named("notes", b.artifact) || named("notes", b.note) || named("notes", b.parent) || named("routines", b.routine) || named("routines", w.routine) || named("groups", b.gid)) return { error: "No such thing here: it's another machine's.", status: 404 };
   const ownThread = (id: unknown) => typeof id !== "string" || !id || id === "this" || postRef(relay.idOf(D, id))?.D === D || postRef(id)?.D === D;
   if (!ownThread(b.thread) || !ownThread(w.thread)) return { error: "No such thread here: it's another machine's.", status: 404 };
   // A post to a group: one of its own.
@@ -631,6 +634,9 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return threadPingFor(D, o, me, b);
     case "thread/answer":
       return threadAnswerFor(D, o, me, b);
+    // ab_ask, kind "publish": the card that asks them to publish an artifact of theirs (public-site.ts).
+    case "site/ask":
+      return onSite.askToPublish(o, me, str(b.artifact, 100).trim());
     // ab_when: what a thread waits for, found (hooks.ts).
     case "thread/when":
       return whenFor(D, o, me, b);

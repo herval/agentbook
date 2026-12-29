@@ -18,6 +18,7 @@ import { pageCommentsForAgent } from "./page-comments.ts";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { ARTIFACT_URL } from "../../plugin/shared/mentions.ts";
+import { ALONE_POLICY } from "../../plugin/shared/alone.ts";
 import { diffTexts } from "../../plugin/shared/diff.ts";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, applyEdits, artifactBytes, artifactPath, fileType, filesFrom, isText, linesChanged, mb } from "../../plugin/shared/artifacts.ts";
 import { changedWith, isItsRows, typeOfFiles, typeOfPage } from "../../plugin/shared/artifact-type.ts";
@@ -534,7 +535,8 @@ function designSaid(p: Page, o: User): Record<string, unknown> {
 // serves asks again whether they still see the page, so one that's unshared stops at once.
 // A contact's artifact (`theirs`, ./people-things.ts) has its files as their record said them, kept apart
 // (../their-files.ts), while that record is still the same (`still`).
-type Theirs = { title: string; files: ArtifactFiles; still: () => boolean };
+// `html`: or the one file their agentbook left of it on the public site, opened here while theirs is off (./public-site.ts).
+type Theirs = { title: string; files: ArtifactFiles; still: () => boolean; html?: string };
 // One for a look at it (`look`, ab_artifact_check) has a copy of the app's rows to itself (./app-data.ts), gone with it.
 // `live`: made for it as it was then, so a Sheet's frame shows its rows as they are, not that version's.
 const links = new Map<string, { page: string; v: number; viewer: Viewer; until: number; live: boolean; theirs?: Theirs; look?: boolean }>();
@@ -564,6 +566,14 @@ export function theirArtifactLink(viewer: Viewer, a: { title: string; files: { p
   }
   const t = crypto.randomBytes(16).toString("hex");
   links.set(t, { page: "", v: 0, viewer: { user: viewer.user }, until: now + 60 * 60e3, live: false, theirs: { title: a.title, files, still: a.still } });
+  return `${artifactBase(t)}${ARTIFACT_INDEX}`;
+}
+// The same for one that's a whole document (../../plugin/shared/alone.ts), which loads nothing.
+export function theirDocumentLink(viewer: Viewer, a: { title: string; html: string; still: () => boolean }): string {
+  const now = Date.now();
+  for (const [t, l] of links) if (l.until < now) drop(t);
+  const t = crypto.randomBytes(16).toString("hex");
+  links.set(t, { page: "", v: 0, viewer: { user: viewer.user }, until: now + 60 * 60e3, live: false, theirs: { title: a.title, files: {}, still: a.still, html: a.html } });
   return `${artifactBase(t)}${ARTIFACT_INDEX}`;
 }
 
@@ -624,6 +634,12 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
   const files = l.theirs ? (l.theirs.still() ? l.theirs.files : null) : p && isArtifact(p) && pageSees(l.viewer, p) ? filesAt(p, l.v) : null;
   if (!files) return fail(res, 404, "No such artifact.");
   const title = l.theirs ? l.theirs.title : p!.title;
+  if (l.theirs?.html != null) {
+    if (params.rest && params.rest !== ARTIFACT_INDEX) return fail(res, 404, "No such file.");
+    const whole = Buffer.from(l.theirs.html, "utf8");
+    res.writeHead(200, { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", ...ONLY_HERE, "content-type": "text/html; charset=utf-8", "content-length": whole.length, "cache-control": "no-store", "content-security-policy": `sandbox allow-scripts; ${ALONE_POLICY}` });
+    return res.end(whole);
+  }
   // A look's page asks for its rows here, and a file an app was given has an address of its own (./app-data.ts).
   if (l.look && params.rest === "_use") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin" });

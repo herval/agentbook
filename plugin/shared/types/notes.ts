@@ -3,6 +3,7 @@
 import type { AgentOn } from "../agents-on.ts";
 import type { By, Iso, Visibility } from "./common.ts";
 import type { Picture } from "./agents.ts";
+import type { PublicCopy } from "./pages.ts";
 import type { LiveStates } from "../live-state.ts";
 import type { Role } from "../roles.ts";
 
@@ -20,6 +21,8 @@ export interface Note {
   emoji: string;
   // A picture it shows in place of its emoji (a page's, pages.ts).
   picture?: Picture | null;
+  // Its public copy, as a page's (pages.ts).
+  site?: PublicCopy | null;
   // The note it's inside of.
   parent: string | null;
   owner: string | null;

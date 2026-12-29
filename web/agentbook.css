@@ -2969,6 +2969,25 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .share-pop { position: fixed; z-index: 60; width: 400px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); padding: 14px 16px 12px; overflow-y: auto; overscroll-behavior: contain; border-radius: 16px; outline: none; background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 16px 40px rgba(18, 24, 33, 0.2); }
 :is(.share-pop, .sheet) .sharing-h { min-height: 32px; margin: 0; font-size: 0.9375rem; }
 :is(.share-pop, .sheet) .sharing-h .icon-btn { margin: 0 -8px 0 auto; }
+/* whether anyone with the link can open its public copy, under who's on it (people/PublicShare.tsx) */
+.share-link { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.share-link .switch { align-items: center; margin: 0; padding: 0; border: 0; }
+.share-link .switch .track { margin: 0; }
+.share-link .switch b { flex: 1; min-width: 0; }
+.share-link .switch.is-off { opacity: 0.55; cursor: default; }
+.share-link .switch.sub { margin-top: 12px; padding-left: 38px; }
+.share-link .switch.sub b { font-weight: 500; }
+.share-globe { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--well); color: var(--ink-3); }
+.share-globe.is-on { background: var(--ink); color: var(--card); }
+.share-globe svg.i { width: 16px; height: 16px; }
+.share-link > p { margin: 6px 0 0 38px; color: var(--ink-2); font-size: 0.8125rem; line-height: 1.45; }
+.share-link > .share-no { margin: 12px 0 0; color: var(--ink); overflow-wrap: anywhere; }
+.pubrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 12px; padding: 10px 10px 10px 12px; border-radius: 10px; background: var(--well); font-size: 0.875rem; font-weight: 550; }
+.pubrow > span:first-child { flex: 1; }
+.pubrow .muted { font-size: 0.8125rem; font-weight: 450; }
+.share-addr { display: block; margin: 12px 0 0; padding: 9px 12px; border-radius: 9px; background: var(--well); color: var(--ink-2); font: 500 0.8125rem/1.4 "Geist Mono", monospace; overflow-wrap: anywhere; }
+.share-addr:hover { color: var(--ink); }
+.share-copy { width: 100%; margin-top: 12px; justify-content: center; }
 .pg-colors { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; }
 .pg-colors button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--hue, var(--line-2)); cursor: pointer; }
 .pg-colors button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink); }
@@ -6518,6 +6537,14 @@ del.sg .mchip { text-decoration: line-through; }
 .at-show .fb-nm { flex: 1; }
 .at-type { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-3); font-weight: 600; }
 .at-type svg.i { width: 13px; height: 13px; }
+/* who sees it */
+.at-seen { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.at-seen svg.i { flex: none; width: 13px; height: 13px; }
+.at-seen .avs { flex: none; }
+/* an agent asks to publish it: what it looks like, on the card (post/Ask.tsx) */
+.ask-shot { display: block; max-width: 320px; margin: 10px 0; border-radius: 12px; overflow: hidden; }
+/* a contact's, from the copy they left on the public site, while their agentbook is off */
+.art-copy { margin: 0 0 10px; color: var(--ink-2); font-size: 0.8125rem; }
 /* Import from ChatGPT: what there is to pick from (components/artifacts/FromChatGPT.tsx). */
 .gpt { flex: 1 1 auto; min-height: 120px; padding: 14px 20px 18px; overflow-y: auto; overscroll-behavior: contain; }
 .gpt .gpt-find { width: 100%; max-width: none; height: 2.25rem; margin: 0 0 6px; }

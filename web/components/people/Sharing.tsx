@@ -133,12 +133,14 @@ export interface SharingProps extends Shared {
   small?: boolean;
   head?: string;
   onClose?: () => void;
+  // What else its Share has, under who's on it.
+  foot?: ReactNode;
 }
 
 // Another thing's starts afresh.
 export const Sharing = (p: SharingProps) => <SharingOf key={`${p.home || ""}${p.kind}:${p.id}`} {...p} />;
 
-function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, rolesAway, onClose, may, owner, people, asked = [], agents, most = null, agentsAt, through = [], closed = false, opens, leaving, leave, onChange, small = false }: SharingProps) {
+function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, rolesAway, onClose, may, owner, people, asked = [], agents, most = null, agentsAt, through = [], closed = false, opens, leaving, leave, onChange, small = false, foot }: SharingProps) {
   const me = useApp((s) => s.me?.username);
   const everyone = useApp((s) => s.people);
   const yours = useApp((s) => s.data?.agents);
@@ -293,6 +295,7 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
       ) : owns || freeAgents.length ? (
         <AddTo size={size} roles={roles} rolesOf={rolesOf} people={freePeople} agents={freeAgents} lonely={owns && !!everyone && !contacts.length ? me || "" : ""} most={most} sure={(call) => sure(call, null)} onPerson={(u, r) => give(u, r, null)} onAgent={(a, r) => void giveAgent(a, r, null)} />
       ) : null}
+      {foot}
     </section>
   );
 }

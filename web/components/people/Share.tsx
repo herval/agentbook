@@ -22,6 +22,8 @@ export interface ShareProps {
   pending?: string[];
   agents?: string[];
   more?: number;
+  // Anyone with the link can open its public copy.
+  everyone?: boolean;
   // You can put someone on it: Share, else People.
   can?: boolean;
   // Its faces alone, with no word: on a card, in the composer's box.
@@ -34,7 +36,7 @@ export interface ShareProps {
   onShut?: () => void;
   children: (close: () => void) => ReactNode;
 }
-export function Share({ people, pending = [], agents = [], more = 0, can = true, small = false, cls = "", float = false, start = false, onShut, children }: ShareProps) {
+export function Share({ people, pending = [], agents = [], more = 0, everyone = false, can = true, small = false, cls = "", float = false, start = false, onShut, children }: ShareProps) {
   const [open, setOpen] = useState(start);
   useEffect(() => {
     if (start) setOpen(true);
@@ -48,7 +50,7 @@ export function Share({ people, pending = [], agents = [], more = 0, can = true,
   }, []);
   const word = can ? "Share" : "People";
   const names = [...people.map((u) => `@${u}`), ...pending.map((u) => `@${u} (pending)`), ...agents.map((a) => agentOf(a).name || "an agent"), ...(more ? [`${more} more`] : [])];
-  const says = `${word}: ${names.length ? `you, ${listText(names)}` : "only you"}`;
+  const says = `${word}: ${everyone ? listText(["anyone with the link", ...names]) : names.length ? `you, ${listText(names)}` : "only you"}`;
   const faces = [...people.map((u) => <PersonAvatar key={`u:${u}`} who={u} size="av--xs" letter={u[0]?.toUpperCase()} />), ...pending.map((u) => <PersonAvatar key={`p:${u}`} who={u} size="av--xs av--pending" letter={u[0]?.toUpperCase()} />), ...agents.map((a) => <Avatar key={`a:${a}`} agent={a} size="av--xs" />)];
   return (
     // A card it's on may be a link, or open on a click: what's pressed here stays here.
@@ -68,7 +70,9 @@ export function Share({ people, pending = [], agents = [], more = 0, can = true,
           else setOpen(true);
         }}
       >
-        {names.length ? (
+        {everyone ? (
+          <Icon name="globe" />
+        ) : names.length ? (
           <span className="faces">
             {faces.slice(0, 3)}
             {names.length > 3 || !faces.length ? <span className="faces-n">{faces.length ? `+${names.length - 3}` : more}</span> : null}

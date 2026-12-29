@@ -9,6 +9,22 @@ import type { Rule } from "../filter-rules.ts";
 import type { LiveStates } from "../live-state.ts";
 import type { Role } from "../roles.ts";
 
+// An artifact's or a doc's public copy on the public site (server/api/public-site.ts), as its owner last had it there:
+// changed only as they press Publish, put it on their profile, or turn its link off. `id`, `rev` and `sha`: the copy, on
+// the site. `v`: the version that's public, and `title` the one it had. `url`: its link; `page`: its address on their
+// profile, once it has been on it. `off`: when its link was turned off, until the site has said that it's gone.
+export interface PublicCopy {
+  id: string;
+  rev: number;
+  sha: string;
+  v: number;
+  title: string;
+  listed: boolean;
+  url: string;
+  page: string | null;
+  at: Iso;
+  off?: Iso;
+}
 export type PageColor = "purple" | "teal" | "red" | "amber" | "blue" | "pink" | "green" | "gray";
 // A grid of saved widgets and optional queries (pages.ts), or an artifact with files.
 export interface Page {
@@ -28,6 +44,8 @@ export interface Page {
   // A picture it shows in place of its emoji, as an avatar's (agents.ts): its hash and type, its bytes in the server's
   // avatars folder. Null or missing: its emoji.
   picture?: Picture | null;
+  // Its public copy. Its owner's alone to know (server/policy.ts).
+  site?: PublicCopy | null;
   color: PageColor | null;
   about: string;
   visibility: Visibility;

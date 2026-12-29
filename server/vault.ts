@@ -80,6 +80,22 @@ export class VaultError extends Error {
 }
 
 export type Vault = ReturnType<typeof createVault>;
+// How a value may be written in a file.
+function formsOf(value: string): string[] {
+  const json = JSON.stringify(value).slice(1, -1);
+  const html = value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const forms = [value, json, JSON.stringify(json).slice(1, -1), json.replace(/</g, "\\u003c"), html, html.replace(/"/g, "&quot;"), encodeURIComponent(value)];
+  // Base64 takes three bytes at a time, so what it makes of the value depends on where in those it starts; the characters
+  // at its ends hold bits of what's around it.
+  const bytes = Buffer.from(value, "utf8");
+  for (const at of [0, 1, 2]) {
+    const b64 = Buffer.concat([Buffer.alloc(at), bytes]).toString("base64");
+    const inner = b64.slice(Math.ceil((at * 8) / 6), Math.floor(((at + bytes.length) * 8) / 6));
+    forms.push(inner, inner.replace(/\+/g, "-").replace(/\//g, "_"));
+  }
+  return [...new Set(forms)];
+}
+
 export function createVault({ storage, secrets, log = () => {} }: { storage: Storage; secrets: Secrets; log?: (s: string) => void }) {
   const tables = storage.use(VaultTables);
   const what = (id: string) => `vault:${id}`;
@@ -290,6 +306,20 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
       const at = now();
       for (const r of given) tables.logged(r.id, owner, at, { ...who, command: command ? clip(command, 300) : null });
       return { values, missing, elsewhere };
+    },
+    // The names of the keys whose value is in any of `texts`, for what's about to go where others see it: as it is, as
+    // JSON, HTML or an address has it, or in something kept as base64. Nothing of a value comes back, and it isn't a
+    // handout. A value too short to mask in what a command prints (MASK_MIN) isn't looked for. `unread`: the names of
+    // those this server can't open (its secret key isn't the one they were kept with), so nobody knows of them.
+    holds(owner: string, texts: string[]): { names: string[]; unread: string[] } {
+      const names: string[] = [];
+      const unread: string[] = [];
+      for (const r of tables.of(owner)) {
+        const value = secrets.open(r.value, what(r.id)).value?.trim();
+        if (!value) unread.push(r.name);
+        else if (value.length >= MASK_MIN && formsOf(value).some((f) => texts.some((t) => t.includes(f)))) names.push(r.name);
+      }
+      return { names, unread };
     },
     // Everything of a person's, their account deleted.
     forget(owner: string) {

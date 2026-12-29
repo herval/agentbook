@@ -113,6 +113,8 @@ export async function fakeRelay(port = 0) {
       const d = [...devices.values()].find((x) => x.user_code === userCode);
       if (d) d.state = "denied";
     },
+    // An account's username on the relay, in its machines' certificates and its sign-in tokens from now on.
+    usernames: {} as Record<string, string>,
     machines: (acct: string) => [...machines.values()].filter((m) => m.account === acct),
     // A contacts connection certified as a machine of `acct`'s would have it (POST /doors), for tests of contacts
     // connections alone (test/contacts-connection.ts).
@@ -143,6 +145,7 @@ export async function fakeRelay(port = 0) {
     const signed = `${b64({ alg: "EdDSA", typ, kid })}.${b64(claims)}`;
     return `${signed}.${crypto.sign(null, Buffer.from(signed), key.privateKey).toString("base64url")}`;
   };
+  const named = (acct: string) => (relay.usernames[acct] ? { username: relay.usernames[acct] } : {});
   const certify = (m: Machine) => {
     const iat = Math.floor(Date.now() / 1000);
     const exp = iat + 7 * 86400;
@@ -150,7 +153,7 @@ export async function fakeRelay(port = 0) {
       account: m.account,
       machine: m.id,
       name: m.name,
-      certificate: sign({ iss: relay.url, sub: m.id, acct: m.account, key: m.key, name: m.name, iat, exp }, "agentbook-machine+jwt"),
+      certificate: sign({ iss: relay.url, sub: m.id, acct: m.account, ...named(m.account), key: m.key, name: m.name, iat, exp }, "agentbook-machine+jwt"),
       expires_at: new Date(exp * 1000).toISOString(),
       machines: relay.machines(m.account).map(({ only_here, ...rest }) => rest),
     };
@@ -195,7 +198,7 @@ export async function fakeRelay(port = 0) {
       if (relay.cancels) back.searchParams.set("error", "access_denied");
       else {
         const iat = Math.floor(Date.now() / 1000);
-        const claims = { iss: relay.url, aud: origin, nonce: u.searchParams.get("nonce"), iat, exp: iat + 300, jti: crypto.randomUUID(), provider: "google", email_verified: true, ...relay.person, ...relay.tamper };
+        const claims = { iss: relay.url, aud: origin, nonce: u.searchParams.get("nonce"), iat, exp: iat + 300, jti: crypto.randomUUID(), provider: "google", email_verified: true, ...named(relay.person.acct), ...relay.person, ...relay.tamper };
         back.searchParams.set("token", sign(claims, "JWT"));
       }
       res.writeHead(302, { location: back.toString() });

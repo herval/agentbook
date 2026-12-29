@@ -9,13 +9,14 @@ import { pickFile, post, upload } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
 import { ago, clock, hueVars, plural, tooLong } from "../../lib/format.ts";
 import { startDraft } from "../../lib/hooks.ts";
-import { threadHref } from "../../lib/route.ts";
+import { pageHref, threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
-import { agentOf, threadRow, useThreadRecord } from "../../lib/store.ts";
+import { agentOf, threadRow, useApp, useThreadRecord } from "../../lib/store.ts";
 import type { Message, Question, Thread } from "../../lib/types.ts";
 import { seen, startedFrom } from "./util.tsx";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
+import { ArtifactThumb } from "../artifacts/ArtifactThumb.tsx";
 import { WordsBox } from "../WordsBox.tsx";
 import { modesOf, switchesHere } from "../thread/switches.ts";
 import { held } from "../../../plugin/shared/fallbacks.ts";
@@ -99,6 +100,16 @@ export const AskPreview = ({ q }: { q: Question }) =>
     </pre>
   ) : null;
 export const Detail = ({ q }: { q: Question }) => (q.detail ? <p className="ask-text">{q.detail}</p> : null);
+// An agent asks to publish an artifact of yours (server/api/public-site.ts): what it looks like.
+function AskShot({ q }: { q: Question }) {
+  const id = q.key?.startsWith("publish:page:") ? q.key.slice(13) : "";
+  const p = useApp((s) => (id ? s.data?.pages?.find((x) => x.id === id) : undefined));
+  return p?.kind === "artifact" ? (
+    <a className="ask-shot" href={pageHref(p)} aria-label={p.title}>
+      <ArtifactThumb p={p} />
+    </a>
+  ) : null;
+}
 // What a question offers to pick, as its buttons say and the answer it sends: a permission prompt's Allow and Deny,
 // an MCP call's three, an approval's two (Approve and Reject unless it named them), or its options.
 export const choicesOf = (q: Question): { label: string; value: string; detail?: string | null }[] =>
@@ -213,6 +224,7 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
     const [yes, no] = choicesOf(q).map((c) => c.label);
     body = (
       <>
+        {onPage ? null : <AskShot q={q} />}
         <Detail q={q} />
         <AskPreview q={q} />
         <div className="ask-acts">

@@ -36,6 +36,9 @@ export interface RelayIdentity {
 export interface RelayClaims extends RelayIdentity {
   /** The relay's account for this identity: what a page compares with its machine's certificate. */
   acct: string;
+  /** The account's username, once its person picked one: `^[a-z0-9][a-z0-9_-]{1,29}$`, and never another account's. Of
+   * two tokens or certificates that say different ones, the one with the newest `iat` is right. */
+  username?: string;
   iss: string;
   aud: string;
   nonce: string;
@@ -48,6 +51,8 @@ export interface MachineClaims {
   /** The machine's id. */
   sub: string;
   acct: string;
+  /** The account's username, as in a sign-in token. */
+  username?: string;
   /** Its Ed25519 public key, as a JWK's `x`. */
   key: string;
   name: string;

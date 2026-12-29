@@ -83,6 +83,8 @@ export interface Elsewhere {
   sub: string;
   email?: string;
   name?: string;
+  // The one they picked on the relay, when they have.
+  username?: string;
 }
 // A person to make: a username and a name to show.
 interface Asked {
@@ -241,9 +243,11 @@ export function createAccounts(storage: Storage) {
 
   /* ---------- signing in through the relay (plugin/shared/relay-verify.ts): no password ---------- */
 
-  // A username for someone who came from elsewhere: their email's name, or their name, made to fit, and free
-  // (ada, ada-2…).
+  // A username for someone who came from elsewhere: the one they have on the relay; else their email's name, or their
+  // name, made to fit, and free (ada, ada-2…).
   function usernameFor(identity: Elsewhere): string {
+    const theirs = String(identity.username || "").toLowerCase();
+    if (USERNAME.test(theirs) && !rows.usernameTaken(theirs)) return theirs;
     const from = String(identity.email || "").split("@")[0] || String(identity.name || "");
     let base = from.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, 24);
     if (base.length < 2) base = "person";
