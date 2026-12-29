@@ -247,10 +247,10 @@ export function ToHint({ threadId, text, talk = false, picked = null, under = fa
 // What you wrote in a thread's box to the agents it names: a guest gets it as a message (waiting for its turn to end,
 // while it works, unless you send it now), an agent that isn't in the thread joins it with it, and the thread's own
 // agent gets it only when it's named too. A guest thread routes invites and peer mentions into its parent conversation.
-// Files go with the first. `how`: the model, effort and mode picked for an agent or a preset that joins, "" for its
+// Files go with the first. `own`: what you wrote of it, when that isn't all. `how`: the model, effort and mode picked for an agent or a preset that joins, "" for its
 // agent's default. `under`: the feed post it was written under. -> the last answer, as post() gives it: one that failed
 // with a `lid` is kept as a start that can go again, so the box doesn't get its words back.
-export async function sendToGuests(id: string, { to, host }: { to: string[]; host: boolean }, { text, files, queue, now, how, under }: { text: string; files: string[]; queue?: boolean; now?: boolean; how?: { model: string; effort: string; mode: string }; under?: UnderPost }): Promise<Reply> {
+export async function sendToGuests(id: string, { to, host }: { to: string[]; host: boolean }, { text, own, files, queue, now, how, under }: { text: string; own?: string; files: string[]; queue?: boolean; now?: boolean; how?: { model: string; effort: string; mode: string }; under?: UnderPost }): Promise<Reply> {
   const s = threadForReply(id);
   const parent = guestParent(s);
   const where = parent ? parentTitle(parent) : "this thread";
@@ -275,7 +275,7 @@ export async function sendToGuests(id: string, { to, host }: { to: string[]; hos
   let r: Reply = { ok: true, data: {} };
   let rest = files;
   const send = async (url: string, body: object) => {
-    r = await post(url, { ...body, files: rest, ...under });
+    r = await post(url, { ...body, ...(own === undefined ? {} : { own }), files: rest, ...under });
     rest = [];
     return r.ok;
   };

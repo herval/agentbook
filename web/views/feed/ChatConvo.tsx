@@ -44,11 +44,10 @@ import { PrsStrip } from "../../components/thread/Results.tsx";
 import { QueueTray, ReplyBox, WaitTray } from "../../components/thread/ReplyBox.tsx";
 import { splitReply } from "../../components/thread/reply-split.ts";
 import { hasShape, useShape } from "../../components/thread/ReplyShape.tsx";
-import { clearReplyPicks, markActed } from "../../components/thread/reply-state.ts";
 import { KIND_ICON, SubFailed, useSubs } from "../../components/thread/Subs.tsx";
 import type { SaidMsg, ThreadX } from "../../components/thread/types.ts";
 import { TalkReplyBox, TalkSentTo } from "../thread/TalkPage.tsx";
-import { ChatParts, ChatPicks } from "./ChatShape.tsx";
+import { ChatParts, PicksRoom } from "./ChatShape.tsx";
 import { dayName, DoingNow, Dots, Face, useKeptAtEnd } from "./chat-parts.tsx";
 
 const NONE: Question[] = [];
@@ -106,9 +105,7 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
   const { scroller, inner, onScroll } = useKeptAtEnd(s.id, messages[0]?.id || "", !said1 || said1.who.startsWith("you") ? null : said1.key);
   const latest = shown.at(-1) as SaidMsg | undefined;
   const act = !open && !!latest && quickOk(latest, t);
-  // What you've picked of it goes with Send over the box, or with what you write in the box.
-  const { cx, plan } = useShape({ m: latest, s: t, act });
-  const picks = plan.batch && plan.picked.length ? { text: plan.text, went: () => (markActed(plan.keys.map((k) => `${latest.id}:${k}`), true), clearReplyPicks(latest.id)) } : null;
+  const { cx } = useShape({ m: latest, s: t, act });
   const by = open ? waysTo(open, t) : null;
   return (
     <>
@@ -147,10 +144,10 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
           <Helpers t={t} on={helpers} />
         </div>
       </div>
-      {open && by.picks ? <Answers key={open.id} q={open} /> : act ? <ChatPicks cx={cx} plan={plan} /> : null}
+      {open && by.picks ? <Answers key={open.id} q={open} /> : cx.batch ? <PicksRoom /> : null}
       <div className="cm-reply">
         <div className="wb-replycard comments">
-          {t.talk ? <TalkReplyBox s={s} msgs={s.messages} plain /> : <ReplyBox s={t} plain onWords={open && by.words ? (text) => answerInWords(open.id, text) : undefined} picks={picks} />}
+          {t.talk ? <TalkReplyBox s={s} msgs={s.messages} plain /> : <ReplyBox s={t} plain onWords={open && by.words ? (text) => answerInWords(open.id, text) : undefined} />}
         </div>
       </div>
     </>

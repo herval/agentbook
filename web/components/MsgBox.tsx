@@ -263,9 +263,12 @@ export function MsgBox(p: MsgBoxProps) {
     const el = ref.current;
     if (!el || draft === wrote.current) return;
     wrote.current = draft;
-    if (boxText(el) === draft) return;
+    const had = boxText(el);
+    if (had === draft) return;
     el.innerHTML = boxHtml(draft);
     if (document.activeElement === el) caretToEnd(el);
+    // Something put under what's there (a pick's line) is in view, in a box as tall as it gets.
+    if (had.trim() && draft.startsWith(had.trimEnd())) el.scrollTop = el.scrollHeight;
   }, [draft]);
   // What it names, drawn again as the chrome changes (a page it names arrives, or is renamed), unless you're in it:
   // the box being typed in isn't redrawn. Nor is one holding an agent's chip, which its text doesn't make again.
