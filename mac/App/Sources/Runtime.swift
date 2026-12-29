@@ -70,7 +70,11 @@ final class Runtime {
     /// Turned off, here or in a terminal (`agentbook off`): no agent starts agentbook again, nor does this app, until you
     /// turn it on. agentbook-cli takes the mark away as it starts.
     private var mark: URL { home.appending(path: "cli/off") }
-    private var off: Bool { FileManager.default.fileExists(atPath: mark.path) }
+    /// Only a file: a folder there has the threads an older agentbook keeps off, which agentbook-cli moves as it starts.
+    private var off: Bool {
+        var folder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: mark.path, isDirectory: &folder) && !folder.boolValue
+    }
 
     // MARK: What to run (This Mac in the menu)
 
@@ -176,7 +180,7 @@ final class Runtime {
     func start(switching: Bool = false) async { await act { [self] _ in await begin(switching: switching) } }
 
     private func begin(switching: Bool = false) async {
-        try? FileManager.default.removeItem(at: mark)
+        if off { try? FileManager.default.removeItem(at: mark) }
         state = .starting
         let now = await health()
         if checkout == nil, !switching, let now, let repo = await runningCheckout(now) {
