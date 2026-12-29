@@ -11,27 +11,40 @@ import type { Session } from "../shared/types.ts";
 import { noteTokens } from "./transcript.ts";
 
 const PIECE = 1024 * 1024;
-const REST = 3; // how many times as long as a piece took to rest after it
+export const REST = 3; // how many times as long as a piece took to rest after it
 const FIRST_LINE = 4 * 1024 * 1024; // as much of a rollout as is read for its first line
 
 type Entry = Record<string, any>;
 
-// Each line of a log that has one of `needles` in it, parsed, in order.
-export async function eachLine(file: string, needles: string[], fn: (e: Entry) => void, rest = REST): Promise<void> {
+// Each line of a log that has one of `needles` in it, parsed, in order: of all its lines, or of those that begin at byte
+// `from` or later, and before byte `to`.
+export async function eachLine(file: string, needles: string[], fn: (e: Entry) => void, { from = 0, to = Infinity, rest = REST }: { from?: number; to?: number; rest?: number } = {}): Promise<void> {
+  if (from >= to) return;
   const fd = await fs.promises.open(file, "r");
   try {
     const piece = Buffer.alloc(PIECE);
     let partial: Buffer[] = []; // the line it's in the middle of
+    let at = Math.max(0, from - 1); // the byte before, too: a line begins at `from` when that one ends the line before
+    let midline = from > 0; // still in a line that began before `from`
     for (;;) {
-      const { bytesRead: n } = await fd.read(piece, 0, PIECE, null);
+      const { bytesRead: n } = await fd.read(piece, 0, PIECE, at);
       if (!n) break;
       const began = performance.now();
-      const end = piece.subarray(0, n).lastIndexOf(10);
-      if (end < 0) partial.push(Buffer.from(piece.subarray(0, n)));
-      else {
-        linesIn(Buffer.concat([...partial, piece.subarray(0, end)]), needles, fn);
-        partial = [Buffer.from(piece.subarray(end + 1, n))];
+      const got = piece.subarray(0, n);
+      const start = midline ? got.indexOf(10) + 1 : 0;
+      midline &&= !start;
+      // Where the last line to begin before `to` ends, once it's here.
+      const last = at + n >= to ? got.indexOf(10, Math.max(0, to - 1 - at)) : -1;
+      const end = last < 0 ? got.lastIndexOf(10) : last;
+      if (!midline) {
+        if (end < start) partial.push(Buffer.from(got.subarray(start)));
+        else {
+          linesIn(Buffer.concat([...partial, got.subarray(start, end)]), needles, fn);
+          partial = [Buffer.from(got.subarray(end + 1))];
+        }
       }
+      if (last >= 0) return;
+      at += n;
       await new Promise((r) => setTimeout(r, rest * (performance.now() - began)));
     }
     linesIn(Buffer.concat(partial), needles, fn);
@@ -67,7 +80,7 @@ export async function claudeSpent(file: string, since: string | null = null, res
     await eachLine(f, ['"usage":{'], (e) => {
       if (e.type !== "assistant" || !e.message || !e.timestamp || (f === file && e.isSidechain) || (since && e.timestamp < since)) return;
       noteTokens(d, from, e, e.timestamp);
-    }, rest);
+    }, { rest });
   }
   return d.spent;
 }
@@ -127,7 +140,7 @@ async function rolloutInto(to: Spent, file: string, rest?: number): Promise<void
     const used = usedSince(had, total, last, true);
     had = total;
     if (used && model && e.timestamp) addTokens(to, hourOf(e.timestamp), chargedAs(model, sum(last) - last[1], fast), used);
-  }, rest);
+  }, { rest });
 }
 // A thread's, with those of the agents it spawned, and theirs. The list of rollouts is read once for all the threads
 // asked about within a few minutes.

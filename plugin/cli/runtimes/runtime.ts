@@ -12,6 +12,7 @@ import type { ChannelState, Mode, RuntimeId, RuntimeInfo } from "../../shared/ru
 import type { Digest, Live, Summary } from "./kit/steps.ts";
 import type { WebNow } from "../web-pages.ts";
 import type { SpentKept } from "../../shared/tokens.ts";
+import type { Tally } from "../../shared/tally.ts";
 import type { SpentInLogs } from "../log-tokens.ts";
 import type { Worker } from "../workers.ts";
 
@@ -152,6 +153,9 @@ export type RuntimeEvent =
   | ({ e: "ask"; thread: string } & Omit<AskOp, "t" | "post">)
   // Its steps, plan or workers moved: the page hears, and with `save`, its snapshot is kept and its work sent.
   | { e: "changed"; thread?: string; save?: boolean }
+  // What it came to from its start, worked out later from its agent's own history (its steps, how long it worked, how
+  // many files it changed): kept, without making the thread any newer.
+  | { e: "counted"; thread: string; tally: Tally; files?: number }
   // It's over: ended, deleted, or gone from where it ran. `rests`: only let go of, and what you send picks it up by
   // itself (Codex's, OpenClaw's), so what it asked you stays open.
   | { e: "gone"; thread: string; reason?: string; ended?: string; rests?: boolean }
@@ -359,6 +363,9 @@ export interface Runtime {
   // The tokens a thread used as far back as its agent's logs on this machine go, or null for one with none
   // (../log-tokens.ts).
   spentInLogs?: SpentInLogs;
+  // Works out what a thread came to from its agent's own history, and says so (`{ e: "counted" }`), for a runtime that
+  // otherwise counts only from where it began to follow one. False when it can't now (../counts.ts).
+  recount?(thread: string): Promise<boolean>;
   summary(s: Session): Summary | null;
   working(thread: string): boolean;
   syncing?(thread: string): boolean;

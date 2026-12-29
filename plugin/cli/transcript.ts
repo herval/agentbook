@@ -17,12 +17,13 @@ import { addTokens, chargedAs, claudeTokens, hourOf, sum } from "../shared/token
 import { TYPED_INTO } from "../lib/common.ts";
 import { going, KEPT_MS, settle, stateOf, type Worker } from "./workers.ts";
 import { commandKey, type Spawn } from "./detached.ts";
-import type { Loop } from "../shared/types.ts";
+import type { Loop, Session } from "../shared/types.ts";
 import type { Mode } from "../shared/runtimes.ts";
 import type { McpServerSeen, McpState } from "../shared/types.ts";
 import { answerIn, connectorCall, countMcp, mcpKey, mcpTool, NOT_RUN } from "../shared/mcps.ts";
 import { isVersion, olderVersion } from "../shared/versions.ts";
 import { liveWeb, noteWeb, usesBrowser, webAsked, webNow, type HasWeb, type WebNow } from "./web-pages.ts";
+import { beyond, plus, saidOf, tallyOf, type Counting, type Tally } from "../shared/tally.ts";
 
 // Claude Code's permission modes as a thread's (shared/runtimes.ts). Accept edits and Don't ask have none: a session
 // in one keeps the mode it had.
@@ -30,7 +31,9 @@ const MODES: Record<string, Mode> = { default: "ask", manual: "ask", auto: "auto
 
 const KEEP = 3000; // steps kept per session
 const MAX_READ = 8 << 20; // never read more than this per poll
-const FIRST_READ = 24 << 20; // how much of a transcript to read when first following it
+// How much of a transcript to read when first following it. What a longer one says before that is counted apart
+// (counts.ts).
+export const FIRST_READ = Number(process.env.AGENTBOOK_FIRST_READ) || 24 << 20;
 const PROJECTS = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects");
 
 const short = (s, n = 90) => {
@@ -278,9 +281,10 @@ const isInterrupt = (e) => {
 // `commits`: the commands that committed, and when. `shots`: where the results that hold images are, by step.
 // `pictures`: those images' paths on this machine, where a result says. `subs`: the subagents followed for their
 // edits and images. `workers`: those subagents as workers (noteWorker). `ran`: the slash commands it ran, and what
-// each printed (noteRan). `spent`: the tokens it used (noteTokens).
+// each printed (noteRan). `spent`: the tokens it used (noteTokens). `midway`: it was read from the middle, from byte
+// `from` on; `before`: what the lines before that come to (begin); `called`: it has a tool call.
 function blank(file) {
-  return { file, spent: {}, counted: null, offset: 0, partial: Buffer.alloc(0), cut: false, n: 0, turn: 0, turns: [], steps: [], plan: null, model: null, ai_title: null, prs: {}, worked: 0, tools: 0, errors: 0, context: 0, skills: null, skill_uses: {}, mcp: null, mcp_uses: {}, edits: [], commits: [], shots: new Map(), pictures: new Set(), subs: null, workers: null, ran: [], mcpCalls: [], last: null, closings: [], changed: true };
+  return { file, spent: {}, counted: null, offset: 0, partial: Buffer.alloc(0), cut: false, midway: false, from: 0, before: null as Tally | null, called: false, n: 0, turn: 0, turns: [], steps: [], plan: null, model: null, ai_title: null, prs: {}, worked: 0, tools: 0, errors: 0, context: 0, skills: null, skill_uses: {}, mcp: null, mcp_uses: {}, edits: [], commits: [], shots: new Map(), pictures: new Set(), subs: null, workers: null, ran: [], mcpCalls: [], last: null, closings: [], changed: true };
 }
 
 // A slash command it ran, and what it printed. Claude Code keeps one that runs here
@@ -655,14 +659,14 @@ function turnAt(d, at) {
 // Fold one transcript entry into a digest. `span`: where its line is in the transcript.
 // A side thread's transcript starts with the conversation it was made from (claude --fork-session copies it as it
 // was, ids and times kept): none of that is its own, so it's passed over up to its own first prompt, the first one
-// written since it was made (`d.since`).
+// written since it was made (`d.since`). One read from its middle may begin past that prompt, with what's its own.
 function take(d, e, cwd, span) {
   // Its MCP servers as Claude Code told Claude of them, the conversation it was made from included: a session made
   // from another (or resumed) is told only what changed since.
   if (e.type === "attachment" && e.attachment?.type === "deferred_tools_delta" && !e.isSidechain) return void noteMcps(d, e.attachment);
   if (e.type === "attachment" && e.attachment?.type === "mcp_instructions_delta" && !e.isSidechain) return void nameMcps(d, e.attachment.addedNames);
   if (d.copied) {
-    if (!isPrompt(e) || !(String(e.timestamp || "") >= d.since)) return;
+    if (!(d.midway || isPrompt(e)) || !(String(e.timestamp || "") >= d.since)) return;
     d.copied = false;
   }
   if (e.type === "ai-title" && e.aiTitle) return void (d.ai_title = short(e.aiTitle, 120));
@@ -720,7 +724,11 @@ function take(d, e, cwd, span) {
       d.calls?.delete(b.tool_use_id);
       spawnDone(d, b.tool_use_id, at);
       const step = d.byId?.get(b.tool_use_id);
-      if (!step) continue;
+      if (!step) {
+        // Of a call made just before the part it's read from: only its result is here to say it failed.
+        if (b.is_error && d.midway && !d.called) d.errors++;
+        continue;
+      }
       step.done = at;
       // A command it left running in the background: Claude Code lists it by this id, and the step names it.
       const task = e.toolUseResult?.backgroundTaskId;
@@ -759,6 +767,7 @@ function take(d, e, cwd, span) {
   for (const b of content) {
     if (b.type === "text" && b.text?.trim() && !filler) d.steps.push({ id: `t${d.n++}`, turn: d.turn, at, kind: "say", text: said(b.text) });
     if (b.type !== "tool_use") continue;
+    d.called = true;
     if (b.name === "Skill" && b.input?.skill) d.skill_uses[b.input.skill] = (d.skill_uses[b.input.skill] || 0) + 1;
     countMcp(d.mcp_uses, b.name, b.input);
     if (b.name === "Skill" && b.input?.skill === "loop") d.slashLoop = true;
@@ -919,7 +928,8 @@ function read(t, from, to, fn) {
   t.changed = true;
 }
 
-// Follow a transcript from where it was read to; the first time, read its newest FIRST_READ.
+// Follow a transcript from where it was read to; the first time, read its newest FIRST_READ: the lines that begin at
+// `from` or later.
 function follow(t, fn) {
   let size;
   try {
@@ -931,6 +941,7 @@ function follow(t, fn) {
   t.began = true;
   if (first && size > FIRST_READ) {
     t.offset = size - FIRST_READ;
+    t.from = t.offset + 1;
     t.cut = true;
     t.midway = true;
   }
@@ -975,6 +986,16 @@ function followSubs(d, cwd) {
     if (w && !w.agent) w.agent = /^agent-([\w-]+)\.jsonl$/.exec(n)?.[1] || null;
     if (follow(sub, (e, span) => takeSub(d, sub, e, cwd, span))) d.changed = true;
   }
+}
+
+// A part of a transcript that no digest reads, for what it comes to alone (counts.ts): its lines, one at a time, each
+// counted as a digest counts it. `midway`: the part isn't its beginning. `since`: when a side thread was made.
+export function counting(file: string, { midway = false, since = null }: { midway?: boolean; since?: string | null } = {}) {
+  const d = Object.assign(blank(file), { midway });
+  const line = (e: { timestamp?: string }): void => {
+    if (!since || String(e.timestamp || "") >= since) take(d, e, "", null);
+  };
+  return { line, tally: () => tallyOf(d) };
 }
 
 // What an edit did, read back from its tool result in its transcript.
@@ -1032,7 +1053,17 @@ function findResult(file, id) {
   return null;
 }
 
-export function createTranscripts({ configDir = (_session: { agent?: string }) => null as string | null } = {}) {
+// A digest read from the middle of a long transcript, for what's before it to be counted (blank).
+export interface Midway extends Counting {
+  file: string;
+  since: string | null;
+  midway: boolean;
+  from: number;
+  before: Tally | null;
+}
+
+// `midway`: one was just made, and what's before it can be counted.
+export function createTranscripts({ configDir = (_session: { agent?: string }) => null as string | null, midway = (_s: Session, _d: Midway): void => {} } = {}) {
   const digests = {}; // post id -> digest
   const looked = {}; // post id -> when we last searched for its transcript
 
@@ -1069,11 +1100,18 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     }
     delete quiet[s.id];
     d = digests[s.id] = Object.assign(blank(file), { since, copied: !!since });
-    follow(d, (e, span) => take(d, e, s.cwd, span));
-    // Its subagents may have started before the part of a long one that was read.
-    if (d.midway) d.subs ||= {};
+    begin(s, d);
     followSubs(d, s.cwd);
     return d;
+  }
+  // The first look at a transcript. Of a long one that's its newest part: until what's before that is counted, it's
+  // what the thread says beyond it.
+  function begin(s, d) {
+    follow(d, (e, span) => take(d, e, s.cwd, span));
+    if (!d.midway) return;
+    d.subs ||= {}; // its subagents may have started before the part that was read
+    d.before = beyond(saidOf(s), tallyOf(d));
+    midway(s, d);
   }
 
   // Follow running sessions: read whatever their transcripts gained. Returns the posts that changed.
@@ -1090,7 +1128,7 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
         } catch {
           continue;
         }
-        if (size < d.offset) Object.assign(d, blank(d.file), { copied: !!d.since });
+        if (size < d.offset) Object.assign(d, blank(d.file), { copied: !!d.since }); // written over: read from its beginning
         follow(d, (e, span) => take(d, e, s.cwd, span));
         followSubs(d, s.cwd);
       }
@@ -1159,7 +1197,8 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     const d = digests[s.id];
     if (!d) return null;
     const files = filesChanged(d.edits, s);
-    return { ai_title: d.ai_title, model: d.model, mode: d.mode as Mode | undefined, plan: d.plan, prs: d.prs, context: d.context, skill_uses: d.skill_uses, ...(Object.keys(d.mcp_uses).length ? { mcp_uses: d.mcp_uses } : {}), ...(d.loops ? { loops: Object.values(d.loops as Record<string, Loop>) } : {}), stats: { steps: d.tools, errors: d.errors, worked_ms: d.worked, ...(files ? { files } : {}) } };
+    const all = d.before ? plus(d.before, tallyOf(d)) : tallyOf(d);
+    return { ai_title: d.ai_title, model: d.model, mode: d.mode as Mode | undefined, plan: d.plan, prs: d.prs, context: d.context, skill_uses: all.skills, ...(Object.keys(all.mcps).length ? { mcp_uses: all.mcps } : {}), ...(d.loops ? { loops: Object.values(d.loops as Record<string, Loop>) } : {}), stats: { steps: all.steps, errors: all.errors, worked_ms: all.worked, ...(files ? { files } : {}) } };
   }
 
   // The images a step's results held, read back from the transcripts: [{ type, data }], data in base64.
@@ -1310,5 +1349,5 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return { ask: w.ask, replies: w.replies };
   }
 
-  return { locate, digest, poll, live, web, interrupted, prompted, closings, promptedBetween, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCalls, mcpCall, images, pasted, pictures, taskTitle, left, over, lastOver, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
+  return { locate, digest, following: (s) => !!digests[s.id], poll, live, web, interrupted, prompted, closings, promptedBetween, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCalls, mcpCall, images, pasted, pictures, taskTitle, left, over, lastOver, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
 }
