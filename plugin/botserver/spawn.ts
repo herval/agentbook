@@ -12,4 +12,4 @@ export const botScript = (): string => fs.readFileSync(path.join(CODE_ROOT, "bot
 
 export type BotServer = Apart<ToBotServer>;
 export const botServerArgs = (dir: string): string[] => apartArgs(dir, "botserver");
-export const spawnBotServer = (o: { dir: string; heard: (m: Exclude<FromBotServer, { t: "log" }>) => void; log: (line: string) => void }): BotServer => spawnApart({ name: "bots", args: botServerArgs, ...o });
+export const spawnBotServer = (o: { dir: string; heard: (m: Exclude<FromBotServer, { t: "log" }>) => void; log: (line: string) => void; args?: (dir: string) => string[] }): BotServer => spawnApart({ name: "bots", args: botServerArgs, ...o });

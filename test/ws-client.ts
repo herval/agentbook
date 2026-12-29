@@ -37,7 +37,7 @@ if (process.argv[2] === "child") {
     out({ close: { code: e.code, wasClean: e.wasClean } });
     process.exit(0);
   };
-  setTimeout(() => process.exit(3), 20000);
+  setTimeout(() => (out({ late: "still open after 20 s" }), process.exit(3)), 20000);
 } else {
   let failures = 0;
   const check = (cond: unknown, label: string, extra = ""): void => {
@@ -139,7 +139,8 @@ if (process.argv[2] === "child") {
   check(!("sec-websocket-extensions" in h), "and it doesn't offer to compress");
   check(seen.unmasked === 0, "what it sends is masked, as a client's must be");
 
-  r = await run(`ws://127.0.0.1:${PORT}`, ["big"]);
+  // "ask" after, here and by address: the client closes when the server has nothing left to say, and doesn't sit there.
+  r = await run(`ws://127.0.0.1:${PORT}`, ["big", "ask"]);
   const big = messages(r)[0];
   check(big?.length === (8 << 20) + 10 && big.head.startsWith("startbbb") && big.tail === "end!!", "a message of 8 MB comes whole", JSON.stringify(r.events).slice(0, 300));
 
@@ -172,7 +173,7 @@ if (process.argv[2] === "child") {
     const SPORT = await listen(secure);
     r = await run(`wss://localhost:${SPORT}`, ["echo:over tls", "pieces"], { NODE_EXTRA_CA_CERTS: cert });
     check(messages(r)[0] === "over tls" && messages(r)[1] === "hello world" && closed(r)?.code === 4001, "over wss:// too, by name", JSON.stringify(r.events));
-    r = await run(`wss://127.0.0.1:${SPORT}`, ["echo:by ip"], { NODE_EXTRA_CA_CERTS: cert });
+    r = await run(`wss://127.0.0.1:${SPORT}`, ["echo:by ip", "ask"], { NODE_EXTRA_CA_CERTS: cert });
     check(messages(r)[0] === "by ip", "and by address", JSON.stringify(r.events));
     r = await run(`wss://localhost:${SPORT}`, ["echo:should not"], {});
     check(r.events[0]?.error && !r.events.some((e) => e.open) && closed(r)?.code === 1006, "a certificate nothing vouches for is refused", JSON.stringify(r.events));
