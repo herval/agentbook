@@ -1,10 +1,12 @@
 # Vault
 
-**Settings › Vault** keeps the keys your agents use by name: API keys, tokens, a database URL. You type a value once and it's never shown again, on the page or to an agent. An agent runs a command with the key in that command's environment, and what the command prints has the key masked. The design, with what's still to come (narrowing a key to some agents, spokes, Ask first), is [design/vault.md](../design/vault.md).
+**Settings › Vault** keeps the keys your agents use by name: API keys, tokens, a database URL. You type a value once, and only you can see it again, with **Reveal**: it's never shown to an agent. An agent runs a command with the key in that command's environment, and what the command prints has the key masked. The design, with what's still to come (narrowing a key to some agents, spokes, Ask first), is [design/vault.md](../design/vault.md).
 
 ## Adding keys
 
-**Add** takes a name (as an environment variable: `OPENAI_API_KEY`), the value, and a note for you and the agents. **Paste .env** reads a file's `NAME=value` lines (with `export`, quotes and comments) and adds a key for each; a name you have already is left as it is unless you tick **Replace**. Each key's row shows its note, a hint of its value (`sk_live_••••a9F2`: what it starts with and its last four characters, kept in plain beside the sealed value), and when it was last used. Opening a key gives **Rename**, **Replace** (a new value), its note, its workspaces (below), **Remove**, and its log: every command it was handed to, which thread and agent, on which machine, kept 90 days.
+**Add** takes a name (as an environment variable: `OPENAI_API_KEY`), the value, and a note for you and the agents. **Paste .env** reads a file's `NAME=value` lines (with `export`, quotes and comments) and adds a key for each; a name you have already is left as it is unless you tick **Replace**. Each key's row shows its note, a hint of its value (`sk_live_••••a9F2`: what it starts with and its last four characters, kept in plain beside the sealed value), and when it was last used. Opening a key gives **Rename**, **Reveal**, **Replace** (a new value), its note, its workspaces (below), **Remove**, and its log: every command it was handed to, which thread and agent, on which machine, and each time you revealed it, kept 90 days.
+
+**Reveal** shows the value, with a button that copies it, until you press **Hide** or close the key. With a passkey on your account, your fingerprint or face confirms each reveal; with none, being signed in is enough. A reveal isn't a use: the row goes on saying when a command last had the key.
 
 **Rename** changes only the name: the value, note, workspaces and log stay. Commands and scripts that use the old name stop getting the key, and there's no alias.
 
@@ -40,7 +42,22 @@ Writing a key's name isn't a use (`grep -r OPENAI_API_KEY src` runs as it is), a
 
 ### Keys an agent asks you for
 
-An agent that needs a key you haven't added asks with `ab_ask`, kind `secret`, by the name it'll use (`RESEND_API_KEY`), saying where you get it. Its card on Needs you has a box for the value and **Save to Vault**: the value goes into your Vault under that name, with a note saying which agent asked and why, and the question is answered with only "Saved in your Vault as RESEND_API_KEY." The agent hears that and how to use it. A value never goes into the question or the thread: the plain answer refuses one, and so does the machine. Asking for a name you have already asks nothing, and the agent hears to use it; one you added since it asked is replaced only when you say so (**Replace it**).
+An agent that needs a key you haven't added asks with `ab_ask`, kind `secret`, by the name it'll use (`RESEND_API_KEY`), saying where you get it. Its card on Needs you has a box for the value and **Save to Vault**: the value goes into your Vault under that name, with a note saying which agent asked and why, and the question is answered with only "Saved in your Vault as RESEND_API_KEY." The agent hears that and how to use it. A value never goes into the question or the thread: the plain answer refuses one, and so does the machine. Asking for a name you have already asks nothing, and the agent hears to use it, or to ask for a new value (below); one you added since it asked is replaced only when you say so (**Replace**).
+
+### Changes an agent asks you for
+
+An agent can't change your Vault. It can ask you to, with `ab_vault` and `change`:
+
+| `change` | What it asks | On its card |
+| --- | --- | --- |
+| `remove` | To delete up to 8 keys | **Remove**, **Keep** |
+| `rename` | To give a key another name | **Rename**, **Keep** |
+| `note` | To change or clear a key's note | **Change note** or **Clear note**, **Keep** |
+| `replace` | For a new value | A box you paste it in, and **Replace** |
+
+Each is a question on Needs you, and nothing changes until you answer it on agentbook's page, signed in, whatever mode the thread is in. There's no default, no deadline and no Always allow, no other agent of yours can answer it, and a phone's notification has no buttons for it. The question's words are agentbook's, written from the change itself, so what you read is what a yes does; only the reason under them is the agent's. The card shows each key's hint and when it was last used.
+
+An agent can ask only about keys its thread may use. A key you changed after it asked isn't removed by that question: remove it in Settings › Vault. Once you've picked **Keep** or **Skip**, the same thread can't ask for the same change for an hour, unless you write to it. A key's workspaces are yours alone to change, in its panel.
 
 The values agentbook-cli handed out are masked in everything it sends its server too (messages, steps, diffs), whatever their shape, even on a machine whose gate turns redaction off, so nobody you share a thread with sees one.
 

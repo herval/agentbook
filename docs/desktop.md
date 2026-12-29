@@ -30,6 +30,8 @@ On Linux, a click on the icon opens the menu. GNOME shows no tray icons without 
 
 Sending a message or starting a thread is a command for your machine to run, and has to be signed with the PC's key. The app asks who you are first, with Windows Hello, or your Windows password where Hello isn't set up, and on Linux with your password (polkit). The AppImage installs nothing, so the first time it also asks for an administrator's password, to give polkit [the file](../desktop/linux/com.useagentbook.desktop.policy) that says what to ask. Allowed for up to 12 hours, a key in the app's memory signs in the meantime, as in a browser.
 
+Ctrl F finds words on the page: on Linux with [agentbook's own bar](mac.md#window-and-tabs), on Windows with the web view's.
+
 Only agents that run where agentbook runs show up: on Windows, those inside that Linux. Sessions of Claude Code for Windows itself don't.
 
 To remove the app, **Turn off** agentbook in the menu first, or agentbook goes on until the PC restarts. Then uninstall the app in Windows' settings, or with `sudo apt remove agentbook` or `sudo dnf remove agentbook`. Your threads stay in `~/.agentbook`, in that Linux on Windows.

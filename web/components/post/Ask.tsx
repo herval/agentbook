@@ -27,6 +27,7 @@ import { SubFrom } from "../thread/SubFrom.tsx";
 import { AskForm } from "./AskForm.tsx";
 import { AskPage } from "./AskPage.tsx";
 import { McpCall } from "./McpCall.tsx";
+import { VaultAsk } from "./VaultAsk.tsx";
 import { ANSWER_MAX } from "../../../plugin/shared/agent-answers.ts";
 import { MCP_ALLOW, MCP_ALWAYS, MCP_ANSWERS, MCP_DENY } from "../../../plugin/shared/mcp-servers.ts";
 import { RUN_ASKS } from "../../../plugin/shared/pipelines.ts";
@@ -90,10 +91,13 @@ const useMulti = create<Record<string, string[]>>(() => ({}));
 
 // What a question is about, as it is (the command, the message to send, the link to open), with its URLs as links:
 // every kind of question shows it, not only a yes/no, and still once it's answered (Answered). A call to an MCP server
-// is shown by its arguments' names; its `preview` is the same as JSON, for a page that doesn't know them.
+// is shown by its arguments' names; its `preview` is the same as JSON, for a page that doesn't know them. A change to your
+// Vault, by the keys as they are now.
 export const AskPreview = ({ q }: { q: Question }) =>
   q.mcp ? (
     <McpCall call={q.mcp} />
+  ) : q.vault && !q.answered ? (
+    <VaultAsk q={q} />
   ) : q.preview ? (
     <pre className="cmd">
       <LinkUrls text={q.preview} />
@@ -131,8 +135,9 @@ export const usesOf = (q: Pick<Question, "kind" | "tool_name" | "mcp">): string 
 
 // An approval of a pipeline's run, which waits for a yes or a no.
 const isApproval = (q: Question): boolean => !!q.key?.startsWith(RUN_ASKS);
-// Whether you can leave one unanswered: not one with a Deny (a permission prompt, an MCP call), nor a run's approval.
-export const skippable = (q: Question): boolean => !usesOf(q) && !isApproval(q);
+// Whether you can leave one unanswered: not one with a Deny (a permission prompt, an MCP call) or a Keep (a change to your
+// Vault), nor a run's approval.
+export const skippable = (q: Question): boolean => !usesOf(q) && !isApproval(q) && !(q.vault && q.kind === "approve");
 
 // Whether a permission can be allowed with Auto: on a thread in Ask that can be switched to Auto, so the prompts it would
 // ask next, it doesn't.
@@ -158,11 +163,11 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
   const toAuto = useAllowAuto(q) && !onPage;
   const page = q.web && !onPage ? <AskPage page={q.web} /> : null;
   let body: ReactNode;
-  if (onPage && (q.kind === "secret" || q.kind === "file" || q.fields)) {
+  if (onPage && (q.kind === "secret" || q.vault || q.kind === "file" || q.fields)) {
     body = (
       <>
         <Detail q={q} />
-        <AskPreview q={q} />
+        {q.vault ? null : <AskPreview q={q} />}
         <div className="ask-acts">
           <a className="btn btn--dark" href={threadHref(q.post)}>
             Open in agentbook
@@ -346,10 +351,12 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
 
 // A key an agent asked for (ab_ask, kind "secret"): what you paste goes into your Vault under the name it asked for
 // (server/api/vault.ts's /secret), never into the question or the thread, and the agent hears only that it's there.
-// The box is read as it's sent and emptied; nothing keeps the value. One you have already, it asks before replacing.
+// The box is read as it's sent and emptied; nothing keeps the value. One you have already, it asks before replacing,
+// unless a new value is what the agent asked for (ab_vault's replace).
 function SecretAsk({ q }: { q: Question }) {
   const name = secretName(q.key);
   const [state, setState] = useState<"" | "sending" | "exists">("");
+  const over = state === "exists" || !!q.vault;
   const send = async (e: React.FormEvent<HTMLFormElement>, replace = false) => {
     e.preventDefault();
     const box = e.currentTarget.querySelector<HTMLInputElement>("input[type=password]");
@@ -369,17 +376,20 @@ function SecretAsk({ q }: { q: Question }) {
   return (
     <>
       <Detail q={q} />
-      <form className="ask-form ask-secret" onSubmit={(e) => send(e, state === "exists")} autoComplete="off">
-        <label className="ask-secret-name">
-          <Icon name="lock" />
-          <code>{name}</code>
-        </label>
-        <input type="password" name="value" placeholder="Paste the key" aria-label={`The value of ${name}`} autoComplete="new-password" spellCheck={false} disabled={state === "sending"} onInput={() => state === "exists" && setState("")} />
+      {q.vault ? <VaultAsk q={q} /> : null}
+      <form className="ask-form ask-secret" onSubmit={(e) => send(e, over)} autoComplete="off">
+        {q.vault ? null : (
+          <label className="ask-secret-name">
+            <Icon name="lock" />
+            <code>{name}</code>
+          </label>
+        )}
+        <input type="password" name="value" placeholder={q.vault ? "Paste the new value" : "Paste the key"} aria-label={`The value of ${name}`} autoComplete="new-password" spellCheck={false} disabled={state === "sending"} onInput={() => state === "exists" && setState("")} />
         <button className="btn btn--dark" type="submit" disabled={state === "sending"}>
-          {state === "sending" ? "Saving…" : state === "exists" ? "Replace it" : "Save to Vault"}
+          {state === "sending" ? "Saving…" : over ? "Replace" : "Save to Vault"}
         </button>
       </form>
-      <p className="poll-note">{state === "exists" ? `You have ${name} in your Vault already: Replace it puts this one in its place.` : "It goes into your Vault, not this thread. The agent uses it by name and never sees it."}</p>
+      <p className="poll-note">{state === "exists" ? `${name} is in your Vault already. Replace writes over the old value.` : "Saved in your Vault. The agent never sees the value."}</p>
     </>
   );
 }

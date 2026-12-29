@@ -2,7 +2,7 @@
 // and its buttons (edit, send, delete); editing it in place; dragging it by its handle to a new place.
 import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { create } from "zustand";
-import { agentName, listWords, threadLabelled, threadName, verb, VERB, workspaces, wsWhere } from "../../lib/agents.ts";
+import { agentName, threadLabelled, threadName, verb, VERB, workspaces, wsWhere } from "../../lib/agents.ts";
 import { ago, agoText, hueVars, webUrl } from "../../lib/format.ts";
 import { useDraft } from "../../lib/hooks.ts";
 import { groupHref, pageHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
@@ -10,17 +10,16 @@ import { getApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Scope, TaskRow } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
-import { agentSetting, SettingsChip } from "../bar/SettingsChip.tsx";
 import { Icon } from "../Icon.tsx";
 import { linked } from "../thread/Plain.tsx";
 import { canEdit, isOwner } from "../../lib/may.ts";
 import { sessionById } from "../worktrees/wips.ts";
-import { groupReaders } from "../groups/groups.ts";
-import { GroupChip, Opt, PageChip, WsChip } from "./Chips.tsx";
+import { GroupChip, PageChip, WsChip } from "./Chips.tsx";
 import { BrandIcon } from "./connectors.tsx";
 import { ShipStrip, ships } from "./Ship.tsx";
 import { shipOfTask } from "../worktrees/ship.ts";
-import { atNames, cancelEdit, connectorName, deleteTask, editTask, groupById, me, moveEditing, moveTask, openNote, openTasks, saveTaskEdit, sendTask, sentOn, setUi, taskAgents, taskGoing, taskGroups, taskMine, taskPagesOf, taskPeople, tickTask, useTasksUi } from "./tasks.ts";
+import { taskPicksOf, useTaskChips } from "./picks.tsx";
+import { atNames, cancelEdit, connectorName, deleteTask, editTask, groupById, me, moveEditing, moveTask, openNote, openTasks, saveTaskEdit, sendTask, sentOn, setUi, taskGoing, taskMine, taskPagesOf, taskPeople, tickTask, useTasksUi } from "./tasks.ts";
 
 // A task's tick box: a button for its Editors, only a mark for a Viewer. `title`: whether the button says what it does on
 // hover too.
@@ -224,136 +223,13 @@ export function TaskBody({ t, cut }: { t: TaskRow; cut: number }) {
   );
 }
 
-export function TaskPickFace({ kind, id }: { kind: string; id: string | null }) {
-  if (kind === "ws") {
-    const ws = id && workspaces().find((w) => w.id === id);
-    return (
-      <>
-        <Icon name={ws?.repo ? "repo" : "folder"} />
-        <span className="opt-v">{ws?.name || "No workspace"}</span>
-      </>
-    );
-  }
-  if (kind === "group") {
-    const g = id && groupById(id);
-    return g ? (
-      <>
-        <ThingFace kind="group" of={g} className="em" />
-        <span className="opt-v">{g.name}</span>
-      </>
-    ) : (
-      <>
-        <Icon name="group" />
-        <span className="opt-v">No group</span>
-      </>
-    );
-  }
-  return id ? (
-    <>
-      <Avatar agent={id} size="av--xs" />
-      <span className="opt-v">{agentName(id)}</span>
-    </>
-  ) : (
-    <>
-      <Icon name="bot" />
-      <span className="opt-v">Any agent</span>
-    </>
-  );
-}
-// Who a task is for, in every box one is written in: any agent, or one of yours, in the list a new post and a reply have
-// (agentSetting). `amongOpts`: beside the browser's own dropdowns (Opt), it has a caret and holds the focus as they do.
-export function TaskAgent({ id, agent, amongOpts = false, onPick }: { id: string; agent: string; amongOpts?: boolean; onPick: (agent: string) => void }) {
-  const name = agent ? agentName(agent) : "Any agent";
-  const agents = taskAgents(agent);
-  // One that's gone, with the machine it was on, has none to be under.
-  const gone = agent && !agents.some((a) => a.id === agent);
-  const list = agentSetting({
-    says: { agent, name },
-    first: [{ value: "", text: "Any agent", face: <Icon name="bot" />, on: !agent }, ...(gone ? [{ value: agent, text: name, face: <Avatar agent={agent} size="av--xs" />, on: true }] : [])],
-    agents,
-    here: getApp().data?.machine,
-    on: (x) => x === agent,
-    onPick,
-  });
-  const face = <TaskPickFace kind="agent" id={agent || null} />;
-  return (
-    <SettingsChip
-      id={id}
-      says={`Agent: ${name}`}
-      title="Agent"
-      set={!!agent}
-      holdsFocus={amongOpts}
-      settings={[list]}
-      face={
-        amongOpts ? (
-          <>
-            <span className="task-pick">{face}</span>
-            <Icon name="down" className="caret" />
-          </>
-        ) : (
-          face
-        )
-      }
-    />
-  );
-}
-// Where and who a task is for, picked under it as you add or edit it, each kept in the box's drafts (`${box}-ws`,
-// `${box}-agent`, `${box}-group`).
-export function TaskPicks({ box, ws, agent, group, set }: { box: string; ws: string; agent: string; group: string; set: (kind: "ws" | "agent" | "group", v: string) => void }) {
-  const groups = taskGroups(group || null);
-  // A group's tasks show to everyone in it: said once another one is picked.
-  const [was] = useState(group);
-  const seen = group && group !== was && groupById(group) ? groupReaders(groupById(group)!) : [];
-  const pick = (kind: "ws" | "group", label: string, id: string, options: ReactNode) => (
-    <Opt label={label} face={<span className="task-pick"><TaskPickFace kind={kind} id={id || null} /></span>} set={!!id} value={id || ""} onChange={(v) => set(kind, v)}>
-      {options}
-    </Opt>
-  );
-  return (
-    <div className="task-for">
-      {pick(
-        "ws",
-        "Workspace",
-        ws,
-        <>
-          <option value="">No workspace</option>
-          {workspaces().map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name}
-            </option>
-          ))}
-        </>,
-      )}
-      <TaskAgent id={`${box}:agent`} agent={agent} amongOpts onPick={(v) => set("agent", v)} />
-      {groups.length
-        ? pick(
-            "group",
-            "Group",
-            group,
-            <>
-              <option value="">No group</option>
-              {groups.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.emoji || "👥"} {g.name}
-                </option>
-              ))}
-            </>,
-          )
-        : null}
-      {seen.length ? <span className="task-seen">{listWords(seen.map((u) => `@${u}`))} will see this task.</span> : null}
-    </div>
-  );
-}
-
 // Editing a task in place: its title, its body, and where and who it's for. Enter saves it from its title,
 // ⌘/Ctrl+Enter from its body; Esc puts it back; Alt+↑/↓ moves it; leaving it saves it; an empty title deletes it.
 export function TaskEditForm({ t }: { t: TaskRow }) {
   const key = `task-${t.id}`;
   const [text, setText] = useDraft(key);
   const [note, setNote] = useDraft(`${key}-note`);
-  const [ws, setWs] = useDraft(`${key}-ws`);
-  const [agent, setAgent] = useDraft(`${key}-agent`);
-  const [group, setGroup] = useDraft(`${key}-group`);
+  const picks = useTaskChips(key, taskPicksOf(t), { holdsFocus: true, editing: t.id });
   const at = useTasksUi((s) => s.taskEditAt);
   const form = useRef<HTMLFormElement>(null);
   const [noteH, setNoteH] = useState<number | null>(null);
@@ -363,9 +239,9 @@ export function TaskEditForm({ t }: { t: TaskRow }) {
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
   }, [at]);
-  const save = () => void saveTaskEdit(t.id, { text: text.trim(), note: note.trim(), ws: ws || null, agent: agent || null, group: taskGroups(t.group).length ? group || null : undefined });
+  const save = () => void saveTaskEdit(t.id, { text: text.trim(), note: note.trim(), says: picks?.picked ? picks.now : undefined, place: picks?.placed ? picks.now.where : undefined });
   const keys = (e: React.KeyboardEvent) => {
-    if (e.defaultPrevented) return; // its agent list's: Enter in the find box there picks one
+    if (e.defaultPrevented) return; // its menus': Enter in a find box there picks one
     if (e.key === "Escape") {
       e.preventDefault();
       cancelEdit();
@@ -399,7 +275,7 @@ export function TaskEditForm({ t }: { t: TaskRow }) {
           setNoteH(e.target.scrollHeight);
         }}
       />
-      {taskMine(t) ? <TaskPicks box={key} ws={ws} agent={agent} group={group} set={(k, v) => ({ ws: setWs, agent: setAgent, group: setGroup })[k](v)} /> : null}
+      {taskMine(t) ? <div className="task-for">{picks?.chips}</div> : null}
     </form>
   );
 }

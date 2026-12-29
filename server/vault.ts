@@ -1,6 +1,6 @@
 // Vault (design/vault.md): each person's named keys, for their agents to run commands with. A value is sealed on its
-// own with the server's secret key (secrets.ts, `vault:<id>`), shown once as it's typed and never again: the page sees
-// its name, its note and a hint (sk_live_••••a9F2), and a command gets it through `agentbook-cli vault run`, which asks
+// own with the server's secret key (secrets.ts, `vault:<id>`): the page sees its name, its note and a hint
+// (sk_live_••••a9F2), its person can have the value itself shown there (reveal), and a command gets it through `agentbook-cli vault run`, which asks
 // for it here (server/api/cli.ts, `vault/get`) for the thread it runs in. Every handout is logged, kept 90 days.
 //
 // Who gets a key: every agent of its person's on their hubs, or only its threads in the workspaces picked for it (a
@@ -18,6 +18,7 @@ import type { Secrets } from "./secrets.ts";
 import { VaultTables } from "./storage/vault.ts";
 import type { VaultRow } from "./storage/vault.ts";
 import { KEYS_MAX, MASK_MIN, NOTE_MAX, hintOf, markOf, nameError, parseEnv, valueError } from "../plugin/shared/vault.ts";
+import type { VaultAsked } from "../plugin/shared/vault.ts";
 
 export const LOG_DAYS = 90;
 const DAY = 86400e3;
@@ -55,9 +56,10 @@ export interface Handout {
   workspace?: string | null;
   machine: string;
   command?: string | null;
-  how: "run" | "mask";
+  // `reveal`: shown to its person, on the page.
+  how: "run" | "mask" | "reveal";
 }
-// A key as the page shows it: never its value.
+// A key as the page lists it: never its value.
 export interface KeyView {
   id: string;
   name: string;
@@ -67,6 +69,7 @@ export interface KeyView {
   updated: string;
   // The workspaces whose threads may use it, by id; null, all of them.
   workspaces: string[] | null;
+  // How many times it was handed to a command, and the last of those.
   uses: number;
   last: (Handout & { at: string }) | null;
 }
@@ -270,6 +273,36 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
       changed();
       return was.name;
     },
+    // A change an agent asks for (ab_vault): why it can't be made now, or null. `asked`: when it was, once its person
+    // says yes. A key they changed since isn't the one the question was about (they may have put a good value in place
+    // of the bad one it named), so a yes doesn't remove it. One that's made already is nothing to stop a yes for: the
+    // answer may be on its way a second time.
+    cant(owner: string, a: VaultAsked, asked: string | null = null): string | null {
+      if (!secrets.ready) return secrets.problem || "agentbook-server has no secret key, so it keeps no vault.";
+      const rows = a.names.map((n) => tables.named(owner, n));
+      const [name, row] = [a.names[0], rows[0]];
+      if (a.do === "remove") {
+        const since = asked && rows.find((r) => r && (r.changed || r.updated) > asked);
+        if (since) return `${since.name} changed after this was asked. Remove ${since.name} in Settings › Vault.`;
+        return asked || rows.every(Boolean) ? null : `There's no ${a.names.find((_, i) => !rows[i])} in the Vault.`;
+      }
+      if (a.do === "rename") {
+        const to = tables.named(owner, a.to);
+        if (asked && !row && to?.was === name) return null;
+        if (row && to) return `You have ${a.to} already.`;
+      }
+      return row || (asked && a.do === "replace") ? null : `There's no ${name} in the Vault.`;
+    },
+    // Made, on its person's yes: what's already so is left. A new value isn't: its card takes it (api/vault.ts).
+    make(owner: string, a: VaultAsked): void {
+      for (const name of a.names) {
+        const row = tables.named(owner, name);
+        if (!row) continue;
+        if (a.do === "remove") vault.remove(owner, row.id);
+        else if (a.do === "rename") vault.rename(owner, row.id, a.to);
+        else if (a.do === "note") vault.note(owner, row.id, a.to);
+      }
+    },
     // A key's handouts, newest first.
     log(owner: string, id: string): (Handout & { at: string })[] {
       if (!tables.get(owner, id)) throw new VaultError("No such key.", 404);
@@ -320,6 +353,19 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
         else if (value.length >= MASK_MIN && formsOf(value).some((f) => texts.some((t) => t.includes(f)))) names.push(r.name);
       }
       return { names, unread };
+    },
+    // A key's value, for its person to read on the page of `machine`. Logged, as every handout is.
+    reveal(owner: string, id: string, machine: string): string {
+      const r = tables.get(owner, id);
+      if (!r) throw new VaultError("No such key.", 404);
+      const open = secrets.open(r.value, what(r.id));
+      if (open.value == null) {
+        log(`vault: ${r.name} can't be opened: ${open.error}`);
+        throw new VaultError(open.why === "broken" ? `${r.name} is damaged. Replace the value.` : `${r.name} was saved with another secret key than this agentbook has now. Replace the value.`, 409);
+      }
+      tables.logged(r.id, owner, now(), { machine, how: "reveal" } satisfies Handout);
+      log(`vault: ${r.name} shown on the page`);
+      return open.value;
     },
     // Everything of a person's, their account deleted.
     forget(owner: string) {

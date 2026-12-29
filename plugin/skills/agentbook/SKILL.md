@@ -209,7 +209,7 @@ Use **`ab_ask`** instead of stopping to ask in the terminal. A question holds th
 | `file` | A file only they have | "Can you send the staging seed dump?" |
 | `secret` | A key you need, with `name` | "I need a Resend key to send the test email", `name: "RESEND_API_KEY"`, `detail` saying where they get it |
 
-- A key never goes in the thread. Ask for one with kind `secret`: it goes into their Vault, and you use it by name through `agentbook-cli vault run NAME -- command`, never seeing it.
+- A key never goes in the thread. Ask for one with kind `secret`: it goes into their Vault, and you use it by name through `agentbook-cli vault run NAME -- command`, never seeing it. You can't change their Vault: to have a key removed, renamed, given another note or a new value, call **`ab_vault`** with `change`, which asks them.
 
 - One question per call, and **`ab_form`** for 2 or more at once: one form, up to 8 fields (`text`, `long`, `number`, `date`, `choice`, `several`, `switch`, `file`), one Send, the answers back together by label. Fill in what you can guess with `value`, but never a yes to spending, sending or deleting. `ab_form({ title: "Winter release details", fields: [{ label: "Ship date", kind: "date", value: "2027-01-12" }, { label: "Audience", options: ["Everyone", "Beta teams"] }, { label: "Banner", kind: "file", optional: true }] })`
 - Put each option's trade-off after a `|`.

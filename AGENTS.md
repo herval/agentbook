@@ -2,6 +2,17 @@
 
 How agentbook is put together, how to run a checkout and what the tests cover: [docs/development.md](docs/development.md).
 
+## Pull requests
+
+**Don't open a pull request unless the person you work for asks for one**, and don't offer one as the next step either. When your work is finished, say which branch it's on, or which patch has it, and ask how it should land.
+
+## Trying a change
+
+**Try a change to agentbook on a second agentbook, never on the live one of the person you work for.** Your own `ab_*` tools are the live one's: what you start, post or ask with them to see whether a change works lands on that person's feed, and they run the installed code, not your checkout.
+
+- **With stand-ins for the agents:** a test in `test/`, which starts an agentbook of its own (`test/harness.ts`), or `node test/demo.ts`, one with made-up threads to click through.
+- **With real agents:** your checkout, on ports and a data folder of its own ([Run from a checkout](docs/development.md#run-from-a-checkout)). Check that the threads it starts aren't on the live one: their hooks report there when nothing says otherwise.
+
 ## Text in the UI
 
 These rules cover everything a person reads in the app: labels, headings, buttons, placeholders, tooltips, toasts, errors, empty states, and messages the server sends to the page. Mocks follow them too. Code comments, docs, `agentbook-cli`'s output and text only agents read are outside them.

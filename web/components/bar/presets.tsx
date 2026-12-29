@@ -20,8 +20,8 @@ import type { Preset } from "../../../plugin/shared/types.ts";
 import { AgentFace, YouAvatar } from "../Avatar.tsx";
 import { groupById } from "../groups/groups.ts";
 import { pageById } from "../pages/pages.ts";
-import { GATEWAY_WS, setCompose, setComposeMode } from "./compose.ts";
-import type { ComposePicks } from "./compose.ts";
+import { GATEWAY_WS, getCompose, setCompose, setComposeMode } from "./compose.ts";
+import type { BoxPicks, ComposePicks } from "./compose.ts";
 import { effortName, launchEffort, launchMode, launchModel, modelName, placeAt, setComposeUi, startAdmin } from "./compose-state.ts";
 import type { PresetList } from "./SettingsChip.tsx";
 
@@ -64,6 +64,11 @@ export function presetHere(p: Preset, place: PresetPlace): Preset {
   return here;
 }
 
+// A workspace's folder on an agent's machine, where the workspace is checked out there.
+const folderFor = (ws: string | null | undefined, agent: string) => {
+  const machine = agentOf(agent).machine || getApp().data?.machine;
+  return ws ? workspaces().find((w) => w.id === ws)?.checkouts.find((c) => c.machine === machine) : undefined;
+};
 const pickedPage = (where?: string | null) => (where && !where.startsWith("group:") ? where : null);
 // What picking a workspace for an agent changes, at a place that names one or not (placeAt). The gateway of its app isn't
 // a workspace: it's kept for that agent, and the other agents keep theirs.
@@ -76,15 +81,31 @@ export function wsPicked(s: ComposePicks, agent: string, ws: string, at: string 
   return next;
 }
 
+// The box picks are for: what its screen fixes (`place`), its draft, and whether it keeps its agent and workspace for it
+// alone (`tpKey`), or all of its picks (`alone`).
+export interface PicksAt {
+  place: PresetPlace;
+  agentId: string | null;
+  tpKey: string | null;
+  alone?: boolean;
+  draft: string;
+  hereWs: string | null;
+  pageId: string | null;
+}
 // Apply the same picks as the individual menus. Tasks, routines and worktrees remember their own agent and workspace.
 // Fields fixed here mustn't change what the feed will start next.
-export function applyPreset(p: Preset, { place, agentId, tpKey, draft, hereWs, pageId }: { place: PresetPlace; agentId: string | null; tpKey: string | null; draft: string; hereWs: string | null; pageId: string | null }) {
-  const machine = agentOf(p.agent).machine || getApp().data?.machine;
+export const applyPreset = (p: Preset, at: PicksAt) => applyPicks(p, at, presetId(p));
+export function applyPicks(p: PresetPicks, { place, agentId, tpKey, alone, draft, hereWs, pageId }: PicksAt, preset = "") {
   const ws = place.ws == null ? p.ws || "" : undefined;
-  const root = ws && workspaces().find((w) => w.id === ws)?.checkouts.find((c) => c.machine === machine)?.root;
+  const root = folderFor(ws, p.agent)?.root;
+  if (alone) {
+    const own: BoxPicks = { agent: p.agent, model: p.model || "", effort: p.effort || "", mode: p.mode || "", ws, branch: p.branch || "", ...(place.where == null ? { where: p.where || "" } : {}) };
+    setCompose((s) => ({ presetPick: { ...s.presetPick, [draft]: preset }, taskPicks: { ...s.taskPicks, [tpKey]: own } }));
+    return startAdmin(draft, null);
+  }
   setCompose((s) => {
     const next: Partial<ComposePicks> = {
-      presetPick: { ...s.presetPick, [draft]: presetId(p) },
+      presetPick: { ...s.presetPick, [draft]: preset },
       modelPick: { ...s.modelPick, [p.agent]: p.model || "" },
       effortPick: { ...s.effortPick, [p.agent]: p.effort || "" },
     };
@@ -101,17 +122,37 @@ export function applyPreset(p: Preset, { place, agentId, tpKey, draft, hereWs, p
   startAdmin(draft, null);
 }
 
+// What one pick changes in a box that keeps all of its picks, `p` being what the box shows now. An agent comes as your next
+// post would start that one, but for the workspace, which stays; with none picked, it's in its app's gateway if its posts
+// go there. A workspace comes with the branch your next post would be on there.
+export type PickKind = "page" | "agent" | "ws" | "branch" | "model" | "effort" | "mode";
+export function pickedOn(p: PresetPicks, kind: PickKind, value: string): BoxPicks {
+  const s = getCompose();
+  const branchIn = (ws: string | undefined, agent: string) => s.branchPick[folderFor(ws, agent)?.root || ""] || "";
+  if (kind === "page") return { where: value };
+  if (kind === "ws") return { ws: value, branch: branchIn(value, p.agent) };
+  if (kind === "branch") return { agent: p.agent, ws: p.ws, branch: value };
+  if (kind !== "agent") return { agent: p.agent, [kind]: value };
+  const toGateway = (!p.ws || p.ws === "~group") && !!agentOf(value).gateway && s.gatewayPick[value] !== false;
+  return { agent: value, model: s.modelPick[value] || "", effort: s.effortPick[value] || "", mode: s.modePick[value] || "", branch: branchIn(p.ws, value), ...(toGateway ? { ws: GATEWAY_WS } : {}) };
+}
+// Your next post's picks with a box's own laid over them, for the agent that box has (launch-opts.tsx's launchAt).
+export type HowPicks = Pick<ComposePicks, "gatewayPick" | "modelPick" | "effortPick" | "modePick" | "branchPick">;
+export function howPicks(p: BoxPicks, over: HowPicks = { gatewayPick: {}, modelPick: {}, effortPick: {}, modePick: {}, branchPick: {} }): HowPicks {
+  const lay = (had: Record<string, string>, at: string | undefined, v: string | undefined) => (at && v != null ? { ...had, [at]: v } : had);
+  return { gatewayPick: over.gatewayPick, modelPick: lay(over.modelPick, p.agent, p.model), effortPick: lay(over.effortPick, p.agent, p.effort), modePick: lay(over.modePick, p.agent, p.mode), branchPick: lay(over.branchPick, folderFor(p.ws, p.agent)?.root, p.branch) };
+}
+
 // A preset as the composer would have it once picked: a model, effort or mode that is its agent's default
 // now reads "" (the composer keeps a default that way), so one saved naming Opus still is the one in use while Opus is
 // the default; and a branch only where there's one to pick (its workspace checked out on the agent's machine, not a
 // clone).
-export function presetAsPicked(p: Preset): PresetPicks {
+export function presetAsPicked(p: PresetPicks): PresetPicks {
   const a = agentOf(p.agent);
   const model = launchModel(p.agent, { [p.agent]: p.model || "" });
   const effort = launchEffort(p.agent, { [p.agent]: p.model || "" }, { [p.agent]: p.effort || "" });
   const mode = launchMode(p.agent, { [p.agent]: p.mode || "" });
-  const machine = a.machine || getApp().data?.machine;
-  const checkout = p.ws && a.folders !== false ? workspaces().find((w) => w.id === p.ws)?.checkouts.find((c) => c.machine === machine) : null;
+  const checkout = a.folders !== false && folderFor(p.ws, p.agent);
   return { ...p, model: model?.pick || "", effort: effort?.pick || "", mode: mode && mode.pick !== mode.def ? mode.pick : "", branch: checkout ? p.branch || "" : "" };
 }
 
@@ -151,10 +192,10 @@ export function presetMentions(words: string[]): AgentPick[] {
 // The words for what it sets, in the order you'd tell presets apart by: its agent and machine, the repo it works in,
 // the mode, then the rest. "Claude @ orchard · platform / new worktree · Auto · Opus high · Feed": the repo early, so a
 // phone's narrow menu still shows it. Full access in amber (`amber`), so a risky preset never hides. `there`: brought
-// into a thread, where it works there; it goes nowhere else.
-export function picksWords(p: PresetPicks, amber = true, there?: string): ReactNode[] {
+// into a thread, where it works there; it goes nowhere else. `task`: for a task, which goes on no feed.
+export function picksWords(p: PresetPicks, amber = true, there?: string, task = false): ReactNode[] {
   if (p.agent === YOU_PRESET) return ["No agent: the ones you @ join it", whereWords(p.where)];
-  const where = there === undefined ? whereWords(p.where) : "";
+  const where = there === undefined && (p.where || !task) ? whereWords(p.where) : "";
   if (fixedAgent(agentOf(p.agent))) return [...settingsWords(p, amber), where].filter(Boolean);
   return [agentAt(p), there ?? repoWords(p), modeWords(p, amber), modelWords(p), where].filter(Boolean);
 }
@@ -207,14 +248,15 @@ export const PresetFace = ({ agent, size = "av--xs" }: { agent: string | null; s
 // Your presets on top of a box's settings (SettingsChip.tsx), the same under a new post and a reply: `list`, last used
 // first, each by its name with what it sets underneath, and the one in use (`on`) ticked. The pencil gives one another
 // name. × is the only way out of your presets, and Undo puts it back. `there`: in a thread's box, where one works there
-// (picksWords). `save`: what's picked, where none of them has it: Save as preset keeps that as a new one.
-export function presetList({ list, on, there, onPick, save }: { list: Preset[]; on?: Preset | null; there?: (p: Preset) => string; onPick: (p: Preset) => void; save?: PresetPicks | null }): PresetList | undefined {
+// (picksWords); `task`: in a box a task is written in. `save`: what's picked, where none of them has it: Save as preset
+// keeps that as a new one.
+export function presetList({ list, on, there, task, onPick, save }: { list: Preset[]; on?: Preset | null; there?: (p: Preset) => string; task?: boolean; onPick: (p: Preset) => void; save?: PresetPicks | null }): PresetList | undefined {
   if (!list.length && !save) return undefined;
   const PRESET = "preset:"; // a row's value: this, then its name
   const nameOf = (value: string) => value.slice(PRESET.length);
   return {
     rows: list.map((p) => {
-      const sub = picksWords(presetAsPicked(p), false, there?.(p)).join(" · ");
+      const sub = picksWords(presetAsPicked(p), false, there?.(p), task).join(" · ");
       return { value: `${PRESET}${p.bird}`, text: p.bird, find: `${p.bird} ${sub}`, sub, face: <PresetFace agent={p.agent} />, on: p.bird === on?.bird, rename: PRESET_NAME_MAX, remove: "Remove" };
     }),
     onPick: (value) => {

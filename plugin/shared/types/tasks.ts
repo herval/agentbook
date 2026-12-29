@@ -52,6 +52,7 @@ export interface Task {
   note?: string | null;
   workspace: string | null;
   agent?: string | null;
+  run?: TaskRun | null;
   // Its place on its owner's list, lowest first, and on the lists of the people it's shared with.
   rank: number;
   ranks?: Record<string, number>;
@@ -88,6 +89,16 @@ export interface Task {
   // A connector's task removed here, kept so its issue doesn't come back.
   removed?: Iso | null;
   ship?: TaskShip;
+}
+// How a task's thread starts with its agent, picked with that one: a preset's settings (types/server.ts), "" or left out
+// for the agent's default. With it, a task with no workspace is to start in none, or in its agent's app (`gateway`). A
+// task with an agent and none of this says only who it's for: the post box has the rest.
+export interface TaskRun {
+  model?: string;
+  effort?: string;
+  mode?: string;
+  branch?: string;
+  gateway?: true;
 }
 export interface TaskSent {
   launch: string;

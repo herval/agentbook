@@ -1,5 +1,5 @@
 // Each person's Vault (server/vault.ts): their named keys, each value sealed on its own (secrets.ts), and the log of
-// every time one was handed to a command. storage.use(VaultTables).
+// every time one was handed to a command, or shown to its person. storage.use(VaultTables).
 //
 // vault: { id, owner, name, note, value (sealed), hint, created, updated (its value set), changed (its value or note,
 //   which your other hubs go by), made (the machine whose page set it last, when that's another hub's: "" for here),
@@ -102,12 +102,12 @@ export class VaultTables {
   log(key: string, limit = 100): VaultLogRow[] {
     return (this.#db.prepare("select key, at, data from vault_log where key = ? order by at desc, n desc limit ?").all(key, limit) as VaultLogRow[]).map((r) => ({ ...r }));
   }
-  // Each of a person's keys' last handout and how many in all: key -> { at, data, n }.
+  // Each of a person's keys' last handout to a command and how many in all: key -> { at, data, n }.
   lastOf(owner: string): Map<string, { at: string; data: string; n: number }> {
-    const rows = this.#db.prepare("select key, max(at) at, count(*) n from vault_log where owner = ? group by key").all(owner) as { key: string; at: string; n: number }[];
+    const rows = this.#db.prepare("select key, max(at) at, count(*) n from vault_log where owner = ? and data ->> '$.how' is not 'reveal' group by key").all(owner) as { key: string; at: string; n: number }[];
     const out = new Map<string, { at: string; data: string; n: number }>();
     for (const r of rows) {
-      const last = this.#db.prepare("select data from vault_log where key = ? and at = ? order by n desc limit 1").get(r.key, r.at) as { data: string } | undefined;
+      const last = this.#db.prepare("select data from vault_log where key = ? and at = ? and data ->> '$.how' is not 'reveal' order by n desc limit 1").get(r.key, r.at) as { data: string } | undefined;
       out.set(r.key, { at: r.at, data: last?.data || "{}", n: r.n });
     }
     return out;

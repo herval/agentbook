@@ -32,8 +32,7 @@ agentbook puts the value in. The model sees the name and never the value, unless
 
 - **Name**, as an environment variable: `OPENAI_API_KEY`, `STRIPE_TEST_KEY`. Uppercase letters, digits and `_`, at
   most 64 characters, one per name per person.
-- **Value**, which you paste once and which is never shown again, as a post key is shown only once. A row has
-  **Replace**, not Reveal. Up to 64 KB, so a PEM private key or a service account's JSON fits. agentbook is what hands keys to agents,
+- **Value**, which you paste once. A key has **Replace** and, since 2026-12-29, **Reveal** (As built). Up to 64 KB, so a PEM private key or a service account's JSON fits. agentbook is what hands keys to agents,
   not your password manager.
 - **A note** for you and the agents: "Resend, sending domain mail.littleguys.dev, test mode."
 - **Who can use it** (below).
@@ -200,7 +199,8 @@ The machine's own log (`agentbook-cli log`, Activity on its card) has its side, 
 ## Decisions to make
 
 1. **Write-only values, or Reveal with a passkey?** Proposed: write-only, as Post keys are. Reveal is handy but makes
-   the page a place to read keys from, and you have the key wherever you got it.
+   the page a place to read keys from, and you have the key wherever you got it. Built write-only; herval asked for
+   Reveal on 2026-12-29, and it asks for a passkey (As built).
 2. **The default reach of a new key.** Proposed: every agent on your hubs, spokes ticked one by one. The other way
    (nothing until you pick agents) is safer and is one more step for every key.
 3. **Ask first, per key or per agent?** Proposed: per key. A key is what's risky; an agent isn't more careful with one
@@ -352,3 +352,31 @@ Step 3's per-workspace rule (per-agent ones, spokes, Ask first and Expires are s
   log; an older one removes and adds. A copy that says nothing of workspaces leaves them as they are, and the same
   change told again brings them to a hub that took it before it knew of them.
 - **Tests.** `test/vault.ts`, `test/vault-hubs.ts`, and `test/vault-ui.ts` in a real browser.
+
+Reveal, 2026-12-29: `POST /api/vault/:id/reveal` is the one route of the page's that answers with a value, and only to the
+key's own person. With a passkey on the account it answers 428 first with what to sign (`confirmed`, kind
+`vault.reveal`), which names the key and works once, for 5 minutes. What's signed has a command's fields too, since the
+Mac app signs a kind it doesn't know only in that shape. A reveal goes in the key's log as `how: "reveal"`, and doesn't
+count as a use. The page keeps the value only while the key's panel shows it.
+
+### Changes an agent asks for, 2026-12-29
+
+Asked to delete two keys, an agent could only say where the button is. And a key saved with a wrong value couldn't be asked for again under its own name.
+
+- **`ab_vault` with `change`** (remove, rename, note, replace) makes a question, never a change. `VaultAsked` in
+  `plugin/shared/vault.ts` is what it carries, as `vault` on the question.
+- **agentbook's words.** The question reducer writes the title, the options and the kind from `vault` (`askedWords`),
+  over whatever the op said, and gives it no default. So an agent, or a machine, can't put another title on a removal.
+- **Asked of the server first** (`vault/change` in server/api/cli.ts): the keys are there, are for the thread's workspace,
+  and the new name is free. An older server doesn't answer that, so its page never gets a question it can't act on.
+- **One place takes the yes**: `/api/questions/:id/answer`, from the question's owner, signed in (`changeAnswered` in
+  server/api/vault.ts). It makes the change as the answer goes, so a passkey's 428 and resend makes it once, and sends
+  `post.answer` with `vault: true`. The machine refuses a yes without that, a file as the answer, and another agent's
+  answer. The Chrome extension's answers and a phone's notification leave it to the page.
+- **An old question can't remove a new value.** A key whose `changed` is later than the question's `asked` isn't removed.
+  One that's gone already is nothing to refuse for: the answer may be on its way again.
+- **Replace is kind `secret`** with `vault`, on the same card and the same `/secret` route as a key an agent asks for,
+  which writes over the old value from the first press.
+- **A no holds for an hour** in that thread for the same change, until its person writes to it.
+- **Left out**: which workspaces a key is for. A yes to that hands a key to more threads, which is worth its own card.
+- **Tests.** `test/vault.ts` (each change, and each way round a yes) and `test/vault-ui.ts` (the cards, wide and on a phone).

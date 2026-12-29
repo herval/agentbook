@@ -157,6 +157,8 @@ export function RunBody({ detail, on }: Under) {
     </>
   );
 }
+// Whether a step is where the run failed: what goes on with it is the run's (RunNow), so its thread has no box there.
+const failedAt = (c: Run["pipeline"], at: string) => c.status === "failed" && c.stage === at;
 // The box under that: to the step that's open, or on all of the run to the one at work, whose part opens as that's sent.
 // What you were writing there as the run ended can still go to its last step: the box stays until that's sent.
 export function RunFoot({ detail, on }: Under) {
@@ -167,7 +169,7 @@ export function RunFoot({ detail, on }: Under) {
   const left = useRef("");
   if (c.status === "succeeded" && draft.trim()) left.current = s.id;
   const at = keyAt(c, on.picked?.id);
-  if (at) return on.x && !(c.status === "failed" && c.stage === at) ? <SubFoot parent={s} x={on.x} /> : null;
+  if (at) return on.x && !failedAt(c, at) ? <SubFoot parent={s} x={on.x} /> : null;
   const doing = lastOf(s).post && (c.status === "running" || left.current === s.id) ? subAt(subs, lastOf(s).post) : null;
   const sent = () => {
     left.current = "";
@@ -194,7 +196,7 @@ function RunPane({ s, at, x, messages, qs }: { s: Run; at: string; x: Sub | null
           </a>
         </p>
         {mine && <StepTold key={stage} s={s} stage={stage} open={false} />}
-        <SubBody parent={s} x={x} />
+        <SubBody parent={s} x={x} act={!failedAt(c, at)} />
         {here && (c.status === "failed" || c.status === "stopped") && <RunNow s={s} qs={qs} said={messages} />}
       </>
     );

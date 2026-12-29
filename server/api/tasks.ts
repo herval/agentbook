@@ -5,10 +5,11 @@ import path from "node:path";
 import { taskForOthers } from "../policy.ts";
 import { prOfUrl, pullDetail, pullDiff } from "../integrations/pulls.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
+import { isMode } from "../../plugin/shared/runtimes.ts";
 import { BODY_MAX, titled } from "../../plugin/shared/text.ts";
-import type { Page, Task, TaskPost, Workspace } from "../../plugin/shared/types.ts";
+import type { Page, Task, TaskPost, TaskRun, Workspace } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state, store } from "../core/state.ts";
-import { fail, ok, readBody, route, str } from "../core/http.ts";
+import { fail, modelName, ok, readBody, route, str } from "../core/http.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { Asker } from "../core/types.ts";
@@ -175,6 +176,20 @@ for (const t of Object.values(state.tasks)) if (!Array.isArray(t.pages)) commit(
 const myWorkspace = (req: Viewer, id: string) => (id && state.workspaces[id]?.owner === req.user.id ? id : null);
 // The agent a task is for, as the page names it (with its machine's prefix when it runs on another one).
 const taskAgent = (id: string) => (typeof id === "string" && id ? str(id, 200) : null);
+// How that agent starts on it, as a box picked it: what isn't a model's name, an effort, a mode or a branch pick is left
+// out, for the agent's default.
+function taskRun(v: unknown): TaskRun | null {
+  if (!v || typeof v !== "object") return null;
+  const x = v as Record<string, unknown>;
+  const [model, effort, branch] = [modelName(x.model), str(x.effort, 20), str(x.branch, 300)];
+  return {
+    ...(model ? { model } : {}),
+    ...(/^[a-z]+$/.test(effort) ? { effort } : {}),
+    ...(isMode(x.mode) ? { mode: x.mode } : {}),
+    ...(branch === "tree" || /^in:./.test(branch) ? { branch } : {}),
+    ...(x.gateway === true ? { gateway: true as const } : {}),
+  };
+}
 // A page a task can be on: one of the pages you see.
 const myPage = (req: Viewer, id: string) => (id && typeof id === "string" && viewForReq(req).pages.some((p) => p.id === id) ? id : null);
 // The pages a task is on (any number, as its threads), from before it had them too, when it had one `page`.
@@ -184,7 +199,7 @@ export const onTaskPage = (t: Task, page) => pagesOfTask(t).includes(page);
 const myGroupId = (req: Viewer, id: string) => (id && typeof id === "string" && myGroup(req, state.groups[id]) ? id : null);
 route("POST", "/api/tasks", async (req, res) => {
   if (!req.user) return fail(res, 403, "Tasks are kept where the page is.");
-  const b = await readBody<{ text?: string; note?: string; posts?: { post?: string; at?: string; by?: string }[]; pages?: string[]; page?: string; group?: string; workspace?: string; agent?: string }>(req);
+  const b = await readBody<{ text?: string; note?: string; posts?: { post?: string; at?: string; by?: string }[]; pages?: string[]; page?: string; group?: string; workspace?: string; agent?: string; run?: unknown }>(req);
   const { text, note } = titled(str(b.text, BODY_MAX), str(b.note, BODY_MAX));
   if (!text) return fail(res, 400, "Write the task.");
   // A new task goes on top.
@@ -193,7 +208,7 @@ route("POST", "/api/tasks", async (req, res) => {
   const posts = (Array.isArray(b.posts) ? b.posts.slice(0, 100) : []).filter((e) => typeof e?.post === "string").map((e) => ({ post: str(e.post, 300), at: str(e.at, 40) || new Date().toISOString(), by: ["sent", "you", "agent"].includes(e.by) ? (e.by as TaskPost["by"]) : "you" }));
   // The pages it's on: `pages`, or the one `page`.
   const pages = [...(Array.isArray(b.pages) ? b.pages.slice(0, 50) : []), ...(b.page ? [b.page] : [])].filter((id) => myPage(req, id));
-  const op = commit({ t: "task.add", tid: taskId(), owner: req.user.id, text, note: note || undefined, pages, group: myGroupId(req, b.group), workspace: myWorkspace(req, b.workspace), agent: taskAgent(b.agent), rank, posts, who: viewerName(req) });
+  const op = commit({ t: "task.add", tid: taskId(), owner: req.user.id, text, note: note || undefined, pages, group: myGroupId(req, b.group), workspace: myWorkspace(req, b.workspace), agent: taskAgent(b.agent), run: taskRun(b.run), rank, posts, who: viewerName(req) });
   ok(res, { id: op.tid });
 });
 // What was just taken away, kept in memory for its Undo.
@@ -212,18 +227,19 @@ function undoable<T>() {
 const deleted = undoable<Task>();
 // A thread off a task (by both ids), as it was on it, by who took it off.
 const unlinked = undoable<{ by: string; was: TaskPost }>();
-// Its title and its note are its Editors'; its workspace, agent and group are its creator's own, and their things.
+// Its title and its note are its Editors'; its workspace, agent (with how that starts) and group are its creator's own, and
+// their things.
 route("POST", "/api/tasks/:id", async (req, res, { params }) => {
   const t = taskOr404(req, res, params.id, "edit");
   if (!t) return;
-  const b = await readBody<{ note?: string; text?: string; workspace?: string | null; agent?: string | null; group?: string | null }>(req);
-  if ((b.workspace !== undefined || b.agent !== undefined || b.group !== undefined) && !taskOr404(req, res, t.id, "manage")) return;
+  const b = await readBody<{ note?: string; text?: string; workspace?: string | null; agent?: string | null; run?: unknown; group?: string | null }>(req);
+  if ((b.workspace !== undefined || b.agent !== undefined || b.run !== undefined || b.group !== undefined) && !taskOr404(req, res, t.id, "manage")) return;
   // A title too long for one puts the rest on top of its body: the one sent with it, or the one it has.
   const note = b.note === undefined ? undefined : str(b.note, BODY_MAX).trim();
   const split = b.text === undefined ? null : titled(str(b.text, BODY_MAX), note ?? t.note);
   if (split && !split.text) return fail(res, 400, "Write the task.");
   const body = split ? split.note : note;
-  commit({ t: "task.edit", tid: t.id, text: split?.text, ...(b.workspace !== undefined ? { workspace: myWorkspace(req, b.workspace) } : {}), ...(b.agent !== undefined ? { agent: taskAgent(b.agent) } : {}), ...(body !== undefined ? { note: body || null } : {}), ...(b.group !== undefined ? { group: myGroupId(req, b.group) } : {}), who: viewerName(req) });
+  commit({ t: "task.edit", tid: t.id, text: split?.text, ...(b.workspace !== undefined ? { workspace: myWorkspace(req, b.workspace) } : {}), ...(b.agent !== undefined ? { agent: taskAgent(b.agent) } : {}), ...(b.run !== undefined ? { run: taskRun(b.run) } : {}), ...(body !== undefined ? { note: body || null } : {}), ...(b.group !== undefined ? { group: myGroupId(req, b.group) } : {}), who: viewerName(req) });
   ok(res);
 });
 route("POST", "/api/tasks/:id/done", async (req, res, { params }) => {

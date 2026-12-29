@@ -136,6 +136,8 @@ interface HeldStart {
   named?: boolean;
   // The routine it's a run of.
   routine?: RoutineRef | null;
+  // The thread whose agent asked for it (askedBy).
+  started_from?: string;
 }
 // A page's row (policy.ts's pageFor), with a dashboard's card, which picture an artifact's card has (app-pictures.ts),
 // and whether it's on their feed.
@@ -215,6 +217,8 @@ export interface PushMemo {
   read?: Map<string, StoredMessage[]>;
   searches?: Map<string, ReturnType<typeof searchMessages>>;
 }
+// The thread whose agent asked for a start (ab_threads), as its row says it: a subthread of that one from then on.
+const askedBy = (D: Device, args: StartArgs) => (typeof args.started_from === "string" ? { started_from: relay.idOf(D, args.started_from) } : {});
 const isStart = <C extends { kind: string; args: Record<string, unknown> }>(c: C): c is C & { args: StartArgs } => c.kind === "post.start";
 
 /* ---------- what the page shows ---------- */
@@ -405,9 +409,9 @@ export function viewForReq(req: Viewer): View {
     v.launches.push(...q.launches.map((l) => ({ ...l, machine: D.name })));
     // Starts its machine hasn't taken yet: waiting for it while it's off, starting while it's on. One it took is its
     // launch there (above while it's new, then its thread), even while its answer hasn't come back.
-    for (const c of held) if (isStart(c) && !D.store.state.launches[c.args.lid] && !q.launches.some((l) => l.id === c.args.lid)) v.launches.push({ id: c.args.lid, agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: null, machine: D.name, waiting: online ? null : D.name, cid: c.cid, ...(c.args.routine ? { routine: c.args.routine as RoutineRef } : {}) });
+    for (const c of held) if (isStart(c) && !D.store.state.launches[c.args.lid] && !q.launches.some((l) => l.id === c.args.lid)) v.launches.push({ id: c.args.lid, agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: null, machine: D.name, waiting: online ? null : D.name, cid: c.cid, ...(c.args.routine ? { routine: c.args.routine as RoutineRef } : {}), ...askedBy(D, c.args) });
     // Starts it refused once it took them (its gate, a folder it couldn't use): said, until archived.
-    if (mine) for (const c of relay.failedStarts(D)) if (!q.launches.some((l) => l.id === relay.idOf(D, c.args.lid))) v.launches.push({ id: relay.idOf(D, c.args.lid), agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: c.result.error, machine: D.name, named: false });
+    if (mine) for (const c of relay.failedStarts(D)) if (!q.launches.some((l) => l.id === relay.idOf(D, c.args.lid))) v.launches.push({ id: relay.idOf(D, c.args.lid), agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: c.result.error, machine: D.name, named: false, ...askedBy(D, c.args) });
     for (const [k, l] of Object.entries(seen.live || {})) v.live[relay.idOf(D, k)] = l;
     // A machine logged out (Disconnect, Unlink) keeps its threads, but its agents take nothing more: nothing would ever
     // deliver it. It's no machine of anyone's any more, so it's off the machines, and what it was cloning goes; its
@@ -633,7 +637,7 @@ function tasksFor(uid: string, v) {
 }
 // A task as someone on it sees it: who's on it, by username, whose it is (`mine`, `owner_name`), who ticked it
 // (`done_user`), and their own place for it on their list (`rank`). Someone it's shared with doesn't get its owner's
-// workspace or agent (theirs alone), nor a page or group of theirs they may not see.
+// workspace or agent, or how that starts (theirs alone), nor a page or group of theirs they may not see.
 // What a task ships, for someone who isn't its owner: their page can't find it as its owner's does, from their
 // workspaces and checkouts. Each pull request with how GitHub last had it, each branch,
 // and the threads on each. For someone not on it (they're in its group), only the threads they see (`shown`), and a branch
@@ -684,7 +688,7 @@ export function taskSeenBy(t: Task, uid: string) {
   const out = { ...rest, posts: by(t.posts), sent: by(t.sent), mine: t.owner === uid, owner_name: name(t.owner), done_user: t.done_user ? name(t.done_user) : null, ...(t.reopened ? { reopened: { ...t.reopened, user: t.reopened.user ? name(t.reopened.user) : null } } : {}), people: (t.people || []).map((x) => ({ user: name(x.user), role: roleOf(x), at: x.at })).filter((x) => x.user), agents: undefined, ...(taskRole(uid, t) ? { role: taskRole(uid, t) } : {}) };
   if (t.owner === uid) return out;
   const o = { user: accounts.byId(uid) };
-  return { ...out, parts: taskParts(t, null, { work: true }), rank: ranks?.[uid] ?? t.rank, workspace: null, agent: null, pages: (t.pages || []).filter((e) => pageSeen(o, e.page)), group: t.group && groupSeen(o, state.groups[t.group]) ? t.group : null };
+  return { ...out, parts: taskParts(t, null, { work: true }), rank: ranks?.[uid] ?? t.rank, workspace: null, agent: null, run: null, pages: (t.pages || []).filter((e) => pageSeen(o, e.page)), group: t.group && groupSeen(o, state.groups[t.group]) ? t.group : null };
 }
 // What the page has of what a task ships (task-ship.ts): what was put in it, how GitHub last had those pull requests
 // (one no thread of yours links shows from it), its landing order, and what happened lately.

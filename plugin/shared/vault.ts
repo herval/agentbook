@@ -1,5 +1,5 @@
 // What Vault's keys are (design/vault.md), as the server, agentbook-cli and the page each need it: what a name may be,
-// how big a value and a note may be, a `.env` read as keys, and what's shown of a value that's never shown again.
+// how big a value and a note may be, a `.env` read as keys, and what's shown of a value in place of the value.
 
 // A key's name, as an environment variable: capitals, digits and _, not starting with a digit.
 export const NAME_RE = /^[A-Z_][A-Z0-9_]*$/;
@@ -162,3 +162,53 @@ export const secretName = (key: string | null | undefined): string => (typeof ke
 export const savedAnswer = (name: string): string => `Saved in your Vault as ${name}.`;
 // How the agent uses it, as it hears the answer.
 export const savedHowTo = (name: string, cli: string): string => `It's never shown to you: use it by name, through \`${cli} vault run ${name} -- COMMAND\` (\`-- bash -c '…"$${name}"…'\` when it goes in an argument). Never print or write it.`;
+
+/* ---------- a change to a key an agent asks for (ab_vault's `change`) ---------- */
+
+// What it asks for: keys removed, or one renamed, given another note, or given a new value (which its person pastes).
+// Never made by an agent, nor by its machine: the server makes it when its person says yes on their page.
+export interface VaultAsked {
+  do: "remove" | "rename" | "note" | "replace";
+  names: string[];
+  // The new name, or the new note ("" for none).
+  to?: string;
+}
+export const VAULT_CHANGES = ["remove", "rename", "note", "replace"] as const;
+// How many keys one question removes.
+export const ASK_NAMES_MAX = 8;
+// The change as it was asked for, or why it isn't one.
+export function vaultAsked(x: unknown): VaultAsked | { error: string } {
+  const a = (x && typeof x === "object" ? x : {}) as { do?: unknown; names?: unknown; to?: unknown };
+  const what = VAULT_CHANGES.find((d) => d === a.do);
+  if (!what) return { error: `A change is one of ${VAULT_CHANGES.join(", ")}.` };
+  const names = [...new Set((Array.isArray(a.names) ? a.names : []).map((n) => (typeof n === "string" ? n.trim() : "")))];
+  if (!names.length) return { error: "Say which key, by its name, in `names`." };
+  const bad = names.map(nameError).find(Boolean);
+  if (bad) return { error: bad };
+  if (what === "remove") return names.length > ASK_NAMES_MAX ? { error: `Ask to remove at most ${ASK_NAMES_MAX} keys at once.` } : { do: what, names };
+  if (names.length > 1) return { error: "Only a removal takes several keys: ask for this one key at a time." };
+  if (what === "replace") return { do: what, names };
+  // Without what can't be seen, or turns the words around: other agents read a note, and its person reads it to say yes.
+  const to = typeof a.to === "string" ? a.to.replace(/[\u200b\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu, "").replace(/\s+/g, " ").trim() : null;
+  if (to === null) return { error: `Say the new ${what === "rename" ? "name" : "note"} in \`to\`.` };
+  if (what === "note") return to.length > NOTE_MAX ? { error: `A note is at most ${NOTE_MAX} characters.` } : { do: what, names, to };
+  const wrong = nameError(to) || (to === names[0] ? `${to} is its name already.` : null);
+  return wrong ? { error: wrong } : { do: what, names, to };
+}
+const listed = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+export const KEEP = "Keep";
+// Its question, in agentbook's words and never its agent's, wherever it shows: what a yes does, and the two answers. A
+// new value has none: it's pasted in the question's box, as a key an agent asks for is.
+export function askedWords(a: VaultAsked): { title: string; preview: string; options: string[] } {
+  if (a.do === "remove") return { title: a.names.length > 3 ? `Remove ${a.names.length} keys from your Vault?` : `Remove ${listed(a.names)} from your Vault?`, preview: a.names.length > 3 ? a.names.join("\n") : "", options: ["Remove", KEEP] };
+  if (a.do === "rename") return { title: `Rename ${a.names[0]} to ${a.to}?`, preview: "", options: ["Rename", KEEP] };
+  if (a.do === "note") return a.to ? { title: `Change the note on ${a.names[0]}?`, preview: a.to, options: ["Change note", KEEP] } : { title: `Clear the note on ${a.names[0]}?`, preview: "", options: ["Clear note", KEEP] };
+  return { title: `Replace ${a.names[0]} in your Vault?`, preview: "", options: [] };
+}
+// What its agent hears once its person answered: made, or not, never "decide yourself".
+export function askedHeard(a: VaultAsked, value: string | null): string {
+  if (value !== askedWords(a).options[0]) return `Nothing changed in their Vault. Leave ${listed(a.names)} as ${a.names.length > 1 ? "they are" : "it is"}, and don't ask again unless they bring it up.`;
+  if (a.do === "remove") return `Done: ${listed(a.names)} ${a.names.length > 1 ? "are" : "is"} no longer in their Vault, and no command gets ${a.names.length > 1 ? "them" : "it"}.`;
+  if (a.do === "rename") return `Done: use ${a.to} now. ${a.names[0]} is gone, with no alias.`;
+  return `Done: the note on ${a.names[0]} is ${a.to ? "changed" : "cleared"}.`;
+}

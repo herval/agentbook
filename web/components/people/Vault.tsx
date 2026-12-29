@@ -1,19 +1,22 @@
-// Settings › Vault (design/vault.md): the keys your agents use by name. A value is typed once and never shown again:
-// the page sees each key's name, its note and a hint (sk_live_••••a9F2), and who used it last. A key's panel has its
-// name, note, value and workspaces, each changed there, Remove, and the log of every command it was handed to. Agents get a key through
+// Settings › Vault (design/vault.md): the keys your agents use by name. The list has each key's name, its note and a
+// hint (sk_live_••••a9F2), and who used it last. A key's panel has its name, note, value and workspaces, each changed
+// there, Remove, and the log of every command it was handed to. Reveal shows the value there, once your passkey says so,
+// until you hide it or close the panel. Agents get a key through
 // `agentbook-cli vault run`, which masks it in what the command prints.
 import { useMemo, useState } from "react";
 import { post } from "../../lib/api.ts";
 import { agoText, dayTime, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { threadHref } from "../../lib/route.ts";
+import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import { AgentPortrait, Avatar } from "../Avatar.tsx";
+import { AgentPortrait, Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
 import { MODAL_FORM, ModalForm, ModalSec, useFocusFirst } from "../ModalForm.tsx";
 import { SetAct, SetCard, SetDialog, SetRow, SetRows, SetSwitch } from "./SetRows.tsx";
 import { SureButton } from "./Settings.tsx";
+import { copyText } from "./signing.ts";
 import { NAME_MAX, NOTE_MAX, nameError, parseEnv, valueError } from "../../../plugin/shared/vault.ts";
 
 interface Handout {
@@ -24,7 +27,7 @@ interface Handout {
   workspace?: string | null;
   machine: string;
   command?: string | null;
-  how: "run" | "mask";
+  how: "run" | "mask" | "reveal";
   at: string;
 }
 interface Key {
@@ -187,13 +190,27 @@ function PasteEnv({ have, done }: { have: Set<string>; done: (said?: string) => 
   );
 }
 
-function KeyLog({ k }: { k: Key }) {
-  const L = useLoad<{ log: Handout[] }>(`/api/vault/${encodeURIComponent(k.id)}/log`, k.uses);
+// `seen`: how many times it was revealed here, each one a line of the log too.
+function KeyLog({ k, seen }: { k: Key; seen: number }) {
+  const L = useLoad<{ log: Handout[] }>(`/api/vault/${encodeURIComponent(k.id)}/log`, `${k.uses} ${seen}`);
+  const me = useApp((s) => s.me);
   if (!L.data) return <p className="set-none">{L.error || "Loading…"}</p>;
   if (!L.data.log.length) return <p className="set-none">Not used.</p>;
   return (
       <ul className="vk-log">
-        {L.data.log.map((h, i) => (
+        {L.data.log.map((h, i) => h.how === "reveal" ? (
+          <li key={`${h.at}-${i}`}>
+            <PersonAvatar who={me} size="av--sm" />
+            <span>
+              <b>You</b>
+              {h.machine ? <span className="muted">, on {h.machine}</span> : null}
+              <small>
+                <Icon name="eye" />
+                Revealed, {agoText(h.at)}
+              </small>
+            </span>
+          </li>
+        ) : (
           <li key={`${h.at}-${i}`}>
             {h.agent_id ? <Avatar agent={h.agent_id} size="av--sm" /> : h.agent ? <AgentPortrait agent={h.agent} size="av--sm" /> : <span className="av av--sm vk-av">?</span>}
             <span>
@@ -225,6 +242,19 @@ function KeyDialog({ k, all, close, changed }: { k: Key; all: Ws[]; close: () =>
   const [open, setOpen] = useState<"name" | "value" | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  // The value, while it's shown.
+  const [value, setValue] = useState<string | null>(null);
+  const [seen, setSeen] = useState(0);
+  const reveal = async () => {
+    setErr("");
+    if (value !== null) return setValue(null);
+    setBusy(true);
+    const r = await post<{ value: string }>(`/api/vault/${encodeURIComponent(k.id)}/reveal`, {}, { quiet: true });
+    setBusy(false);
+    if (!r.ok) return setErr(r.data.error || `Couldn't reveal ${k.name}.`);
+    setValue(r.data.value);
+    setSeen((n) => n + 1);
+  };
   const act = async (what: string, body: object, said?: string) => {
     setBusy(true);
     const r = await post(`/api/vault/${encodeURIComponent(k.id)}/${what}`, body, { quiet: true });
@@ -238,7 +268,7 @@ function KeyDialog({ k, all, close, changed }: { k: Key; all: Ws[]; close: () =>
     const value = String(new FormData(e.currentTarget).get("value") || "");
     const bad = valueError(value);
     if (bad) return setErr(bad);
-    if (await act("replace", { value })) setOpen(null);
+    if (await act("replace", { value })) (setValue(null), setOpen(null));
   };
   const rename = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -278,7 +308,26 @@ function KeyDialog({ k, all, close, changed }: { k: Key; all: Ws[]; close: () =>
             </>
           ) : null}
         </SetRow>
-        <SetRow name="Value" sub={<code>{k.hint}</code>} end={opens("value", "Replace")}>
+        <SetRow
+          name="Value"
+          sub={<code>{k.hint}</code>}
+          end={
+            <>
+              <button className="btn btn--sm" type="button" disabled={busy} onClick={() => void reveal()}>
+                {value === null ? "Reveal" : "Hide"}
+              </button>
+              {opens("value", "Replace")}
+            </>
+          }
+        >
+          {value !== null ? (
+            <div className="vk-value">
+              <pre>{value}</pre>
+              <button className="icon-btn" type="button" aria-label="Copy" title="Copy" onClick={() => void copyText(value, "Copied.")}>
+                <Icon name="copy" />
+              </button>
+            </div>
+          ) : null}
           {open === "value" ? (
             <form className="set-form" onSubmit={replace} autoComplete="off">
               <Secret name="value" placeholder="New value" autoFocus />
@@ -304,7 +353,7 @@ function KeyDialog({ k, all, close, changed }: { k: Key; all: Ws[]; close: () =>
         </p>
       ) : null}
       <h3 className="conn-panel-h">Last 90 days</h3>
-      <KeyLog k={k} />
+      <KeyLog k={k} seen={seen} />
     </SetDialog>
   );
 }

@@ -687,35 +687,33 @@ const sendPicked = async (text: string, to: string, stub = false): Promise<Post 
 // What the panel a box's chip opens has: its presets, each with what it sets and how many of the pencil and × it shows,
 // its Agent list's rows with the headings between them, and how wide the two are.
 interface BoxPanel { presets: string[]; sets: string[]; agents: string[]; texts: string[]; wide: number[] }
-// The Agent list that's open: what each row picks, and what each says. A heading's is "# " and its name.
-const listRows = () => desktop.js<[string[], string[]]>(`(() => { const rows = [...document.querySelectorAll('.pk-menu .pk-div, .pk-menu [data-pk-value]')]; return [rows.map((x) => x.matches('.pk-div') ? '# ' + x.textContent : x.dataset.pkValue), rows.map((x) => x.textContent)]; })()`);
 const panelOf = async (chip: string): Promise<BoxPanel> => {
   const wide = () => desktop.js<number>(`document.querySelector('.pk-menu')?.offsetWidth || 0`);
   await desktop.click(`${chip} [data-pk$=":agent"] > button`);
   const [presets, sets] = await desktop.js<string[][]>(`(() => { const rows = [...document.querySelectorAll('.run-menu [data-pk-value^="preset:"]')]; return [rows.map((r) => r.querySelector('.fb-nm-t').textContent + ' ' + r.querySelectorAll('[data-pk-rename], [data-pk-remove]').length), rows.map((r) => r.querySelector('.fb-sub').textContent)]; })()`);
   const panel = await wide();
   await desktop.click('.run-menu [data-set="agent"]');
-  const [agents, texts] = await listRows();
+  // What each row picks, and what each says. A heading's is "# " and its name.
+  const [agents, texts] = await desktop.js<[string[], string[]]>(`(() => { const rows = [...document.querySelectorAll('.pk-menu .pk-div, .pk-menu [data-pk-value]')]; return [rows.map((x) => x.matches('.pk-div') ? '# ' + x.textContent : x.dataset.pkValue), rows.map((x) => x.textContent)]; })()`);
   const list = await wide();
   await desktop.click(".pk-menu [data-pk-back]");
   await shutPanel();
   return { presets, sets, agents, texts, wide: [panel, list] };
 };
-// A task's box has that list alone, which its chip opens at once.
-const taskList = async (chip: string) => {
-  await desktop.click(`${chip} > button`);
-  const list = await listRows();
-  await shutPanel();
-  return list;
-};
 await desktop.load(`${BASE}/`);
 const post = await panelOf("[data-launch]");
+// The three boxes a task is written in.
 await desktop.click(".tasks [data-task-new]");
-const forTask = { "the quick line": await taskList('[data-pk="task-new:agent"]') } as Record<string, string[][]>;
+const forTask: Record<string, BoxPanel> = { "the quick line": await panelOf(".task-add") };
+// In the right column, narrower than what a preset picks: every chip is in view, as high as the others.
+await desktop.click('.task-add [data-pk$=":agent"] > button');
+await desktop.click('.run-menu [data-pk-value^="preset:"]');
+const pills = await desktop.js<{ room: number; past: number; all: string[]; high: number[] }>(`(() => { const row = document.querySelector('.task-add .chips'), all = [...row.querySelectorAll('.opt-pair, .opt')]; return { room: row.clientWidth, past: row.scrollWidth - row.clientWidth, all: all.map((x) => x.textContent + ' ' + x.offsetWidth), high: [...new Set(all.map((x) => x.offsetHeight))] }; })()`);
+check(pills.all.length > 2 && pills.past <= 0 && pills.high.length === 1, `what's picked for a new task is all in view there (${JSON.stringify(pills)})`);
 await desktop.load(`${BASE}/#/tasks`);
-forTask["the new task box"] = await taskList('[data-pk="task-compose:agent"]');
+forTask["the new task box"] = await panelOf(".compose--task-new");
 await desktop.click('.task button[aria-label="Edit"]');
-forTask["a task's edit"] = await taskList('.task-edit [data-pk$=":agent"]');
+forTask["a task's edit"] = await panelOf(".task-edit");
 await desktop.load(`${BASE}/#/threads/${QUAIL}`);
 const reply = await panelOf(CHIPS);
 const newAt = reply.agents.findIndex((x) => x.startsWith("# New subthread on "));
@@ -726,8 +724,10 @@ check(inTexts.length > 1 && inTexts.some((x) => x.startsWith("Claude quail")) &&
 const asPost = reply.agents.slice(newAt).map((x) => x.replace(/^# New subthread on /, "# ").replace(/^new:/, ""));
 check(post.agents[0] === "~you" && asPost.length > 3 && asPost.join() === post.agents.slice(1).join() && reply.texts.slice(newAt).map((x) => x.replace("New subthread on ", "")).join() === post.texts.slice(1).join(), `those are the new post box's, under the same machines (${asPost.join(", ")}; ${post.agents.join(", ")})`);
 check(post.presets[0] === "gannet 2" && reply.presets.join() === post.presets.join() && reply.sets.every((x, i) => x && post.sets[i].startsWith(x)) && reply.wide.join() === post.wide.join() && reply.wide[0] === reply.wide[1], `and the panel has the same presets on top, with the pencil and ×, as wide (${JSON.stringify([post.presets, post.sets, post.wide])}; ${JSON.stringify([reply.presets, reply.sets, reply.wide])})`);
-for (const [box, [agents, texts]] of Object.entries(forTask))
+for (const [box, { presets, sets, agents, texts, wide }] of Object.entries(forTask)) {
   check(agents[0] === "" && texts[0] === "Any agent" && agents.slice(1).join() === post.agents.slice(1).join() && texts.slice(1).join() === post.texts.slice(1).join(), `${box} has the new post box's agents too, under Any agent (${texts.join(", ")})`);
+  check(presets.join() === post.presets.join() && sets.join() === post.sets.map((x) => x.replace(/ · Feed$/, "")).join() && wide.join() === post.wide.join(), `with its presets on top, and none of them on the feed (${JSON.stringify([presets, sets, wide])})`);
+}
 await pickChip("agent", `to:${IBIS}`);
 check((await buttonSays()) === "Send to Claude ibis" && (await chipSays("agent")) === "Claude ibis", `picking a subthread writes to that subthread (${await buttonSays()})`);
 const toIbis = await sendPicked("Only for ibis", `/api/sessions/${IBIS}/messages`);
@@ -2239,7 +2239,7 @@ check(!chat3.thread && chat3.fresh && chat3.hash === `#/?workspace=${chatWs.slic
 // The open thread: yours on one side and its agent's on the other, with no card or fold. What its agent suggests you
 // say is over the box, out of what scrolls. Read once the box is this thread's: the address changes before the one
 // that was open goes.
-const chatTalk = (id: string, to = desktop) => to.js<{ you: string[]; said: string[]; side: boolean; folds: number; under: string[]; parts: string[]; picks: string[]; asks: string; row: boolean; box: string }>(`(async () => {
+const chatTalk = (id: string, to = desktop) => to.js<{ you: string[]; said: string[]; side: boolean; folds: number; under: string[]; parts: string[]; picks: string[]; words: string; asks: string; row: boolean; box: string }>(`(async () => {
   location.hash = '#/?open=${id}';
   const q = (sel) => [...document.querySelectorAll('.cm-convo ' + sel)];
   const here = () => document.querySelector('.cm-reply form')?.getAttribute('data-comment') === '${id}';
@@ -2255,6 +2255,7 @@ const chatTalk = (id: string, to = desktop) => to.js<{ you: string[]; said: stri
     under: q('[data-chat-under]').map((el) => el.getAttribute('data-chat-under')),
     parts: q('[data-chat-part]').map((el) => el.getAttribute('data-chat-part')),
     picks: [...document.querySelectorAll('.cm-thread > .quick-row .quick')].map(text),
+    words: document.querySelector('.cm-reply ab-box')?.value || '',
     asks: document.querySelector('[data-chat-answers]')?.getAttribute('data-chat-answers') || '',
     row: !!document.querySelector('.cm-convo + .quick-row + .cm-reply'),
     box: document.querySelector('.cm-reply [data-draft]')?.getAttribute('data-ph') || '',
@@ -2273,50 +2274,47 @@ const talk2 = await chatTalk(SANDPIPER);
 check(!talk2.folds && talk2.said.some((x) => x.includes("What else has the loop")), `a reply is whole there, in two bubbles where its agent would fold it (${JSON.stringify({ ...talk2, said: talk2.said.length })})`);
 const nextKeys = () => desktop.js<string[]>(`[...document.querySelectorAll('.cm-keys label')].map((l) => l.textContent.trim())`);
 const keys2 = await nextKeys();
-check(!talk2.picks.length && !talk2.asks && talk2.parts.at(-1) === "next" && keys2.length > 1, `what's next is lines to tick under the reply, with nothing over the box yet (${keys2.join(" | ")})`);
+check(!talk2.picks.length && !talk2.asks && !talk2.words && talk2.parts.at(-1) === "next" && keys2.length > 1, `what's next is lines to tick under the reply, with nothing in the box yet (${keys2.join(" | ")})`);
 await desktop.click(".cm-keys label:last-child input");
 await sleep(200);
 const talkPicked = await chatTalk(SANDPIPER);
-check(talkPicked.row && talkPicked.picks.join() === "Send 1 choice" && talkPicked.you.length === talk2.you.length, `a tick only picks a line, and Send is over the box (${talkPicked.picks.join(" | ")})`);
-await desktop.click("[data-chat-send]");
+check(!talkPicked.row && !talkPicked.picks.length && talkPicked.words === `- ${keys2.at(-1)}` && talkPicked.you.length === talk2.you.length, `a tick puts that line in the box, with no row of buttons over it (${JSON.stringify(talkPicked.words)})`);
+await desktop.click(".cm-reply button[type=submit]");
 let talk3 = await chatTalk(SANDPIPER);
-// The row goes at the press, the message shows once the server has it.
-for (let i = 0; i < 30 && (talk3.picks.length || talk3.you.length === talk2.you.length); i++) talk3 = await chatTalk(SANDPIPER);
-check(!talk3.picks.length && talk3.you.at(-1) === keys2.at(-1), `Send says that line as your message, and the row goes (${JSON.stringify({ picks: talk3.picks, you: talk3.you })})`);
-// What a reply decided and what's next are under it. What you pick of that waits for Send
-// over the box, which sends all of it as one message; after that there's nothing left to pick.
+// The box empties at the press, the message shows once the server has it.
+for (let i = 0; i < 30 && (talk3.words || talk3.you.length === talk2.you.length); i++) talk3 = await chatTalk(SANDPIPER);
+check(!talk3.words && talk3.you.at(-1) === keys2.at(-1), `Send says that line as your message, and the box is empty (${JSON.stringify({ words: talk3.words, you: talk3.you })})`);
+// What a reply decided and what's next are under it. What you pick of that is lines in the box,
+// which sends all of it as one message; after that there's nothing left to pick.
 const BARBET = "barbet-0000-4000-8000-demo-barbet";
-const chatNext = () => desktop.js<{ ways: string[]; keys: number; on: number; send: string; row: string[]; words: string }>(`(() => {
+const chatNext = () => desktop.js<{ ways: string[]; keys: number; on: number; box: string; words: string }>(`(() => {
   const part = [...document.querySelectorAll('[data-chat-part="next"]')].at(-1);
   const q = (sel) => [...(part?.querySelectorAll(sel) || [])];
   return {
     ways: q('.cm-way').map((el) => el.textContent.trim()),
     keys: q('.cm-keys input').length,
     on: q('.cm-way[aria-pressed="true"], .cm-keys input:checked').length,
-    send: document.querySelector('[data-chat-send]')?.textContent.trim() || '',
-    row: [...document.querySelectorAll('.cm-thread > .quick-row .quick')].map((el) => el.textContent.trim()),
+    box: document.querySelector('.cm-reply ab-box')?.value || '',
     words: part?.textContent || '',
   };
 })()`);
 const pickA = await chatTalk(BARBET);
 const pick0 = await chatNext();
-check(pickA.parts.at(-1) === "next" && pick0.ways.includes("Ask me instead") && pick0.keys === 3 && !pick0.on && !pick0.send && pick0.words.includes("Decided"), `a reply says what its agent decided, with the other ways beside each, and what's next (${JSON.stringify(pick0)})`);
-const pickTop = () => desktop.js<number>(`document.querySelector('.cm-convo').scrollTop`);
-const pickWas = await pickTop();
+check(pickA.parts.at(-1) === "next" && pick0.ways.includes("Ask me instead") && pick0.keys === 3 && !pick0.on && !pick0.box && pick0.words.includes("Decided"), `a reply says what its agent decided, with the other ways beside each, and what's next (${JSON.stringify(pick0)})`);
 await desktop.click('[data-chat-part="next"] .cm-way');
 await desktop.click(".cm-keys label:first-child input");
 await desktop.click(".cm-keys label:last-child input");
 await sleep(200);
 const pick1 = await chatNext();
 const pickB = await chatTalk(BARBET);
-check(pick1.on === 3 && pick1.send === "Send 3 choices" && pickB.you.length === pickA.you.length && Math.abs((await pickTop()) - pickWas) < 2, `a press on another way or a next step only picks it, and nothing moves (${JSON.stringify({ on: pick1.on, row: pick1.row, you: pickB.you.length })})`);
-await desktop.click("[data-chat-send]");
+check(pick1.on === 3 && pick1.box.split("\n").filter((l) => l.startsWith("- ")).length === 3 && pickB.you.length === pickA.you.length, `a press on another way or a next step only picks it, a line each in the box (${JSON.stringify({ on: pick1.on, box: pick1.box, you: pickB.you.length })})`);
+await desktop.click(".cm-reply button[type=submit]");
 let pickC = await chatTalk(BARBET);
 for (let i = 0; i < 30 && pickC.you.length === pickA.you.length; i++) pickC = await chatTalk(BARBET);
 const pick2 = await chatNext();
 const pickSaid = pickC.you.at(-1) || "";
 check(pickC.you.length === pickA.you.length + 1 && /ask me which one/.test(pickSaid) && /Fix the threads doc/.test(pickSaid) && pickSaid.includes("Not now"), `Send sends all of them as one message (${JSON.stringify(pickSaid)})`);
-check(!pick2.ways.length && !pick2.keys && !pick2.send && pick2.words.includes("Decided"), `and what it decided stays, with nothing to pick (${JSON.stringify(pick2)})`);
+check(!pick2.ways.length && !pick2.keys && !pick2.box && pick2.words.includes("Decided"), `and what it decided stays, with nothing to pick (${JSON.stringify(pick2)})`);
 // A day that's past has its time too: the demo's Telegram chat starts four days ago, whatever the hour is now.
 await desktop.js(`location.hash = '#/?open=' + encodeURIComponent('agent:main:telegram:direct:oscar')`);
 type ChatWhen = { said: string; want: string; days: number };

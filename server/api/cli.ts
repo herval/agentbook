@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { typeOfPage } from "../../plugin/shared/artifact-type.ts";
+import { vaultAsked } from "../../plugin/shared/vault.ts";
 import { BLOB_MAX, mbOf } from "../../plugin/shared/blob-size.ts";
 import { emojiOf, pictureOf, prunePictures } from "../avatars.ts";
 import { profileError } from "../../plugin/shared/agent-profile.ts";
@@ -486,6 +487,19 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       const why = vaultRefusal(D);
       // `all`: for the machine itself, which looks for any key's name in a command before it asks whose it is.
       return why ? { keys: [], why } : { ...vault.names(o.id, b.all === true ? null : workspacesIn(o, me)) };
+    }
+    // A change to one its agent asks for (ab_vault): whether it can be made, before its person is asked. Only of the keys
+    // its thread may use. Nothing is changed here: that's their yes, on their page (api/threads.ts, /answer).
+    case "vault/change": {
+      const why = vaultRefusal(D);
+      if (why) return { error: why, status: 403 };
+      const change = vaultAsked(b.change);
+      if ("error" in change) return { error: change.error, status: 400 };
+      const { elsewhere } = vault.names(o.id, workspacesIn(o, me));
+      const not = change.names.find((n) => elsewhere.includes(n));
+      if (not) return { error: `${not} isn't for this thread's workspace, so this thread can't ask to change it.`, status: 403 };
+      const cant = vault.cant(o.id, change);
+      return cant ? { error: cant, status: 409 } : { ok: true };
     }
     case "vault/get": {
       const why = vaultRefusal(D);

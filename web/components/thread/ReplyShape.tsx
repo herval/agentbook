@@ -24,11 +24,13 @@ import { fileData, isPicFile, openOnClick } from "./FileChip.tsx";
 import { linked } from "./Plain.tsx";
 import { Attachment } from "./Results.tsx";
 import { foldLabel, splitReply } from "./reply-split.ts";
+import { pickInto } from "./option-lines.ts";
 import { hasNextCard, nextOf, planReplyChoices } from "./reply-choices.ts";
+import type { ReplyPicks } from "./reply-choices.ts";
 import { MoveBlock, NextCard, shownParts } from "./reply-shapes.tsx";
-import { AheadLine, CardsBlock, ChoicesBar, CompareBlock, DraftCard, GoBtn, SlotsBlock, whenText } from "./reply-made.tsx";
+import { AheadLine, CardsBlock, CompareBlock, DraftCard, GoBtn, SlotsBlock, whenText } from "./reply-made.tsx";
 import type { ReplyCx } from "./reply-made.tsx";
-import { pickTodo, toggleMsgOpen, toggleOpenKey, useMsgOpen, useReply, useReplyPicks } from "./reply-state.ts";
+import { pickTodo, picksNow, toggleMsgOpen, toggleOpenKey, useMsgOpen, useReply, useReplyPicks } from "./reply-state.ts";
 import { threadLabelled } from "../../lib/agents.ts";
 
 export const VERDICT_WORD: Record<string, string> = { done: "Done", found: "Found it", needs_you: "Needs you", partly: "Partly", blocked: "Blocked", nothing: "Nothing found" };
@@ -141,9 +143,8 @@ function ThingsRow({ s, t, m }: { s: Thread; t: { from: string; to: string } | n
 
 // Yours: the to-dos its agent left you this turn (ab_todo), each with its tick and the answers it offers as buttons
 // (on the thread's latest reply). When the reply has more than one decision (several to-dos, or a to-do alongside
-// drafts, cards, slots or picture options), clicking only picks and the reply's confirmation bar sends every pick in
-// one message.
-export function YoursBlock({ cx, yours, footer }: { cx: ReplyCx; yours: TaskRow[]; footer?: ReactNode }) {
+// drafts, cards, slots or picture options), one picked goes in the box, with the rest you pick.
+export function YoursBlock({ cx, yours }: { cx: ReplyCx; yours: TaskRow[] }) {
   const { s, m, act } = cx;
   const chosen = useReplyPicks(m.id).todos;
   if (!yours.length) return null;
@@ -154,7 +155,7 @@ export function YoursBlock({ cx, yours, footer }: { cx: ReplyCx; yours: TaskRow[
       <AheadLine what={`Told ${threadLabelled(s) || "it"}`} />
     ) : cx.batch ? (
       x.answers.map((a, k) => (
-        <button className={`btn ${chosen[x.id] === k ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={chosen[x.id] === k} key={k} onClick={() => pickTodo(m.id, x.id, k)}>
+        <button className={`btn ${chosen[x.id] === k ? "btn--dark" : "btn--line"} btn--sm`} type="button" aria-pressed={chosen[x.id] === k} key={k} onClick={() => cx.pick(() => pickTodo(m.id, x.id, k))}>
           {chosen[x.id] === k && <Icon name="check" />}
           {a.label}
         </button>
@@ -180,7 +181,6 @@ export function YoursBlock({ cx, yours, footer }: { cx: ReplyCx; yours: TaskRow[
             </li>
           ))}
         </ul>
-        {footer}
       </div>
     </div>
   );
@@ -369,7 +369,7 @@ const markClass = (id: string) => `rs-m-${String(id).replace(/[^\w-]/g, "_")}`;
 /* ---------- the reply ---------- */
 
 // What a reply's parts are drawn from, under it (ShapedBody) and in the chat (views/feed/ChatShape.tsx): its shape, what
-// its buttons need to know (`cx`), what you've picked of it (`plan`), the to-dos its turn left you and when that was. What
+// its buttons need to know (`cx`), the to-dos its turn left you and when that was. What
 // an agent's app or an older plugin suggests saying next (`replies`) is only on the latest.
 export function useShape({ m, s, act }: { m: Message | null | undefined; s: Thread; act: boolean }) {
   const sh: TurnShape = { ...m?.shape, replies: (act && m?.shape?.replies) || [] };
@@ -380,9 +380,10 @@ export function useShape({ m, s, act }: { m: Message | null | undefined; s: Thre
   const t = turnOf(s, m, useMsgs(s));
   const yours = t ? todos.filter((x) => x.from === s.id && !x.removed && within(x.at, t)) : [];
   const gone = (key: string) => acted.has(`${m?.id}:${key}`);
-  const plan = planReplyChoices(sh, yours, picks, { act, gone, fmtTime: whenText });
-  const cx: ReplyCx = { s, m: m as Message, act, batch: plan.batch, gone, open: (key) => opened.has(key) };
-  return { sh, cx, plan, yours, t };
+  const planOf = (on: ReplyPicks) => planReplyChoices(sh, yours, on, { act, gone, fmtTime: whenText });
+  const { batch } = planOf(picks);
+  const cx: ReplyCx = { s, m: m as Message, act, batch, pick: (change) => pickInto(s.id, m.id, () => planOf(picksNow(m.id)), change), gone, open: (key) => opened.has(key) };
+  return { sh, cx, yours, t };
 }
 
 // A reply's verdict: its chip and its line, with the web page it asks something on unless a step of its links there, and
@@ -426,7 +427,7 @@ export function verdictPin(msgs: Message[], s: Thread): { pin: ReactNode; pinOf:
 // On a card (`card`) its text isn't folded in it: the card's conversation folds as a whole, to its newest (Fold).
 // `files`: those its agent sent in its turn (msg-pics.ts), under its words, first of what its turn made.
 export function ShapedBody({ m, s, text, runs, act, card = false, files = null }: { m: Message; s: Thread; text: string; runs: MdRun | null; act: boolean; card?: boolean; files?: ReactNode }) {
-  const { sh, cx, plan, yours, t } = useShape({ m, s, act });
+  const { sh, cx, yours, t } = useShape({ m, s, act });
   const v = sh.verdict;
   const open = useMsgOpen(m.id);
   const marks = sh.marks?.length ? sh.marks : null;
@@ -448,8 +449,6 @@ export function ShapedBody({ m, s, text, runs, act, card = false, files = null }
       <VerdictLine sh={sh} s={s} at={m.at} />
     </div>
   ) : null;
-  const insideYours = plan.anchor === "todos" && plan.kind === "todos";
-  const bar = plan.batch ? <ChoicesBar cx={cx} plan={plan} inside={insideYours ? "todos" : plan.anchor === "next" ? "next" : null} /> : null;
   const after = (
     <>
       {files}
@@ -457,13 +456,9 @@ export function ShapedBody({ m, s, text, runs, act, card = false, files = null }
       {(sh.drafts || []).map((d, i) => (
         <DraftCard cx={cx} d={d} i={i} key={`d${i}`} />
       ))}
-      {plan.anchor === "drafts" && bar}
       {sh.cards?.length > 0 && <CardsBlock cx={cx} cards={sh.cards} pick={sh.cardsPick} />}
-      {plan.anchor === "cards" && bar}
       {sh.slots && <SlotsBlock cx={cx} sl={sh.slots} />}
-      {plan.anchor === "slots" && bar}
       {sh.compare && <CompareBlock cx={cx} c={sh.compare} />}
-      {plan.anchor === "compare" && bar}
       {shownParts(sh, cx).map(({ key, title, node }) => {
         const over = title ? <p className="rs-cmp-h">{title}</p> : null;
         return key === "chart" ? (
@@ -479,9 +474,8 @@ export function ShapedBody({ m, s, text, runs, act, card = false, files = null }
         );
       })}
       <ThingsRow s={s} t={t} m={m} />
-      <YoursBlock cx={cx} yours={yours} footer={insideYours ? bar : null} />
-      {plan.anchor === "todos" && !insideYours && bar}
-      {hasNextCard(sh) && <NextCard cx={cx} calls={v?.calls || []} open={nextOf(sh)} bar={plan.anchor === "next" ? bar : null} />}
+      <YoursBlock cx={cx} yours={yours} />
+      {hasNextCard(sh) && <NextCard cx={cx} calls={v?.calls || []} open={nextOf(sh)} />}
       {(sh.path || sh.excerpts) && (
         <div className="md">
           {sh.path && <PathBlock path={sh.path} />}

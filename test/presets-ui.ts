@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Save presets in the group and page composers, then use each in the other; then by their names: @ in the composer, @ in
-// a thread's box, and the panel under that box. Chrome posts to a real test server with a stand-in for Claude.
+// Save presets in the group and page composers, then use each in the other; then one on a task, which its thread starts
+// from; then by their names: @ in the composer, @ in a thread's box, and the panel under that box. Chrome posts to a real
+// test server with a stand-in for Claude.
 // Run: node test/presets-ui.ts
 import fs from "node:fs";
 import path from "node:path";
@@ -43,12 +44,12 @@ try {
     await pick("preset", `preset:${bird}`);
     check(await tab.js(says(bird)), `the chip says ${bird}`);
   };
-  const send = async (prompt: string, bird: string) => {
+  const send = async (prompt: string, bird: string, n = 1) => {
     await tab.click("[data-launch] [data-start]");
     const launch = await until(async () => (await stateOf(get)).launches.find((l: Json) => l.prompt === prompt && (l.session || l.error)), 8000);
     if (launch?.session) {
       const thread = await t.hello({ proc: `box-${launch.id}`, named: false, session_id: launch.session, launch: launch.id, cwd: launch.root });
-      check(thread.label === `${bird} 1`, `the new thread takes the preset's name (${thread.label})`);
+      check(thread.label === `${bird} ${n}`, `the new thread takes the preset's name (${thread.label})`);
     }
     return launch;
   };
@@ -94,6 +95,43 @@ try {
   check(await tab.js(says(fromPage?.bird, ".pg-bar ")), "the page switched presets");
   await tab.js('location.hash = "#/"');
   check(await until(inCheckout, 4000), "a choice on the page leaves the feed's destination alone");
+
+  // ---------- on a task ----------
+  // The box a task is written in has the same chips, and keeps what's picked there to itself. All of it goes on the task,
+  // and the post box has it once the task is sent.
+  const has = (root: string) => tab.js(`[...document.querySelectorAll('${root} .chips .opt')].map((x) => x.textContent).join('|')`) as Promise<string>;
+  const label = (box: string) => tab.js(`document.querySelector('[data-pk="${box}:agent"] > button')?.getAttribute('aria-label') || ''`) as Promise<string>;
+  const feedHad = await has("[data-launch]");
+  await tab.js('location.hash = "#/tasks"');
+  const inTask = async (value: string, line = "") => {
+    await tab.click('[data-pk="task-compose:agent"] > button');
+    if (line) await tab.click(`.run-menu [data-set="${line}"]`);
+    await tab.click(`.pk-menu${line ? ":not(.run-menu)" : ""} [data-pk-value="${value}"]`);
+    await tab.key("Escape");
+    await until(() => tab.js("!document.querySelector('.pk-menu')"), 2000);
+  };
+  await inTask(`preset:${fromPage?.bird}`);
+  const onTask = [await label("task-compose"), await has(".compose--task-new")];
+  check(onTask[0].startsWith(`${fromPage?.bird}: `) && onTask[1].includes("Release notes"), `a preset picked for a task sets the box, and puts the task on the preset's page (${onTask.join(" / ")})`);
+  await inTask(`group:${group}`, "page");
+  const taskText = "Plan the next release";
+  await tab.click(".compose--task-new ab-box");
+  await tab.type(taskText);
+  await tab.click(".compose--task-new button[type=submit]");
+  const task = await until(async () => (await stateOf(get)).tasks.find((x: Json) => x.text === taskText), 5000);
+  check(task?.agent === "claude" && task.workspace === ws && JSON.stringify(task.run) === '{"mode":"plan"}' && task.group === group && !task.pages.length, "the task keeps all that was picked: its agent, how that starts, its workspace and its group", JSON.stringify(task));
+  await tab.js('location.hash = "#/"');
+  check(await until(async () => (await has("[data-launch]")) === feedHad, 3000), "and the feed's post box has its own picks still", `${await has("[data-launch]")}, not ${feedHad}`);
+  await tab.js(`location.hash = "#/tasks/${task?.id}"`);
+  check(await until(async () => (await label(`task:${task?.id}`)).startsWith(`${fromPage?.bird}: `), 4000), "the post box on its page has them, under the preset's name", await label(`task:${task?.id}`));
+  await tab.js('location.hash = "#/tasks"');
+  await tab.click('.task button[aria-label="Assign agent"]');
+  check(await until(async () => (await tab.js("location.hash")) === `#/groups/${group}` && (await tab.js(says(fromPage?.bird))), 5000), "and so has its group's, once the task is sent", await tab.js("location.hash + ' ' + document.querySelector('[data-launch]')?.innerText"));
+  const forTask = await send(taskText, fromPage?.bird, 2);
+  check(forTask?.session && !forTask.error && forTask.group === group && forTask.root === t.project && forTask.mode === "plan", "which starts its thread that way", JSON.stringify(forTask));
+  // Back to the feed as it was, for what comes next.
+  await tab.go("#/");
+  await pick("preset", `preset:${fromGroup?.bird}`);
 
   // ---------- by name: @ in the composer ----------
   const [g, p] = [fromGroup?.bird as string, fromPage?.bird as string];
