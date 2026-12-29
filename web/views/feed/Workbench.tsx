@@ -27,6 +27,7 @@ import { dragBy } from "../../lib/drag.ts";
 import { newOn, useReadInView } from "../../lib/read.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { agentHref, BY_ITSELF, go, openHref, openOn, replaceHash, threadHref, threadPageHref, useRoute } from "../../lib/route.ts";
+import { keyboardRoom } from "../../lib/screen.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import { modelName } from "../../components/bar/compose-state.ts";
 import { showsAsLive, showsAsNeeds, statusSubOf } from "../../lib/sub-status.ts";
@@ -970,6 +971,7 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
   // Scrolled to its end when it opens, and kept there as it goes on while you're at the end.
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
+  const room = useRef(0); // how tall it was when last put there
   const was = useRef(x?.id);
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -977,10 +979,20 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
     was.current = x?.id;
     if (el && atEnd.current) el.scrollTop = el.scrollHeight;
   });
-  // And as its room changes: a phone's keyboard, or the box under it growing.
+  // And as its room changes: a phone's keyboard, or the box under it growing. The box in it you're typing in (a
+  // question's) stays in view over the keyboard.
   useEffect(() => {
     const el = scroller.current;
-    const ro = new ResizeObserver(() => atEnd.current && (el.scrollTop = el.scrollHeight));
+    const ro = new ResizeObserver(() => {
+      room.current = el.clientHeight;
+      if (atEnd.current) el.scrollTop = el.scrollHeight;
+      const box = document.activeElement;
+      if (!el.contains(box) || !keyboardRoom()) return;
+      const b = box.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      if (b.top < r.top) el.scrollTop -= r.top - b.top + 12;
+      else if (b.bottom > r.bottom) el.scrollTop += b.bottom - r.bottom + 12;
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -996,7 +1008,8 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
         ref={scroller}
         onScroll={(e) => {
           const el = e.currentTarget;
-          atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          // By the room it had, when that has just changed: iOS says it scrolled after the keyboard has come up over it.
+          atEnd.current = el.scrollHeight - el.scrollTop - Math.max(el.clientHeight, room.current) < 80;
         }}
       >
         <article className="post post--full wb-post">

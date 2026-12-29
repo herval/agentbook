@@ -5,6 +5,7 @@
 // A box that gets the focus and loses it at once makes iOS say again that the keyboard closed, and shows none. iOS heeds
 // a focus only within a touch, so that's as your finger lands, before the page moves, and as it lifts, if that didn't do.
 import { useInstall } from "./install-store.ts";
+import { keyboardRoom } from "./screen.ts";
 
 // What brings the keyboard up. A frame may have a box of its own.
 const TYPED = "input, textarea, select, iframe, ab-box, [contenteditable]";
@@ -19,14 +20,11 @@ let telling = false;
 
 // Room kept for a keyboard, and nothing here it could be up for.
 function kept(): boolean {
-  const vv = window.visualViewport;
-  if (!vv || Math.abs(vv.scale - 1) > 0.01) return false;
   // Safari's Find on Page has the keyboard, and the page no focus. On the Home Screen there's no Find, and a page just
   // opened has no focus either, until a tap.
   if (!document.hasFocus() && !useInstall.getState().standalone) return false;
   if (document.activeElement?.matches(TYPED) || performance.now() - typedAt < CLOSED) return false;
-  // innerHeight can be only what's left over the keyboard, too.
-  return Math.max(innerHeight, document.documentElement.clientHeight) - vv.height > 100;
+  return keyboardRoom();
 }
 
 function tell() {

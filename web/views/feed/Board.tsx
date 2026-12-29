@@ -18,7 +18,7 @@ import { useChrome } from "../../lib/chrome.ts";
 import { nowOf } from "../../lib/feed.ts";
 import { ago, hueVars, plural } from "../../lib/format.ts";
 import { go, openHref, openOn, parseRoute, pushHash, scopeHref, taskOn, threadHref, useRoute } from "../../lib/route.ts";
-import { useDraft, setDraft } from "../../lib/hooks.ts";
+import { useDraft } from "../../lib/hooks.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import type { AppState } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
@@ -29,6 +29,7 @@ import type { FeedList, LaunchRow as Launch, Question, Scope, TaskRow, Thread } 
 import { Avatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { useBarSet } from "../../components/ScopeBar.tsx";
+import { dropBoxPicks } from "../../components/bar/compose.ts";
 import { narrowHere } from "../../components/bar/scope.ts";
 import type { HereName } from "../../components/bar/scope.ts";
 import { FeedMore } from "../../components/ThreadCard.tsx";
@@ -193,7 +194,7 @@ function TodoColumn({ tasks, theirs, scope }: ReturnType<typeof useTodo> & { sco
   const hidden = n - mine.length - others.length;
   // The + opens the box for a new task, or closes the box when nothing is in it.
   const plus = () => {
-    if (!adding) for (const k of ["task-new-ws", "task-new-agent", "task-new-group"]) setDraft(k, "");
+    if (!adding) dropBoxPicks("task-new");
     setUi({ taskNew: !adding || !!draft });
   };
   const group = oneOf(scope, "group");
@@ -303,8 +304,9 @@ function BoardAsk({ t }: { t: Thread }) {
     );
   const asker = q.post === t.id ? t : (t.guests || []).find((g) => g.id === q.post) || t;
   const choices = choicesOf(q);
-  // A call to an MCP server is answered where all it would send is: in the thread.
-  const inline = q.mcp ? false : q.kind === "permission" || q.kind === "approve" || (q.kind === "choice" && choices.length <= 3 && choices.every((c) => c.label.length <= SHORT));
+  // A call to an MCP server is answered where all it would send is, and a change to your Vault where its keys are: in the
+  // thread.
+  const inline = q.mcp || q.vault ? false : q.kind === "permission" || q.kind === "approve" || (q.kind === "choice" && choices.length <= 3 && choices.every((c) => c.label.length <= SHORT));
   return (
     <div className="bcard-ask">
       {q.kind === "permission" ? (

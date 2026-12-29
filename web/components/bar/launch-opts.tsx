@@ -1,7 +1,7 @@
 // How and where a thread starts, once its agent is picked, and the row of chips that picks each: one for how it runs
 // (its preset, agent, model, effort and access: SettingsChip.tsx), the workspace and branch, and where the thread
 // goes. The composer (../Composer.tsx) draws it under its box, and Chrome's side panel (extension/composer.tsx) under
-// its own, from the same picks.
+// its own, from the same picks; the boxes a task is written in (../tasks/picks.tsx), from the task's.
 import type { ReactNode } from "react";
 import { agentMachine } from "../../lib/agent-groups.ts";
 import { agentName, gitHubOf, repoName, workspaces, wsWhere } from "../../lib/agents.ts";
@@ -11,18 +11,19 @@ import { ADMIN } from "../../../plugin/shared/admin.ts";
 import { presetId, samePreset } from "../../../plugin/shared/presets.ts";
 import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
 import type { Preset } from "../../../plugin/shared/types.ts";
-import { YouAvatar } from "../Avatar.tsx";
+import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { groupThreads } from "../groups/groups.ts";
 import { Icon } from "../Icon.tsx";
+import type { IconName } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { GrIco, PgIco } from "../tasks/Chips.tsx";
 import { cloneTitle, composeAgents, launchBranch, launchEffort, launchMode, launchModel, onItsMachine, pickedGroup, placeAt, postGroups, postPages, startAdmin, withBranches, writesPage } from "./compose-state.ts";
 import type { LaunchItem, Project, StartMode, useComposeUi } from "./compose-state.ts";
-import { GATEWAY_WS, setCompose, setComposeMode } from "./compose.ts";
+import { GATEWAY_WS, setBoxPicks, setCompose, setComposeMode } from "./compose.ts";
 import type { ComposePicks } from "./compose.ts";
-import { applyPreset, fixedAgent, presetAsPicked, presetHere, presetItems, presetList, wsPicked } from "./presets.tsx";
-import type { PresetPicks, PresetPlace } from "./presets.tsx";
+import { applyPreset, fixedAgent, pickedOn, presetAsPicked, presetHere, presetItems, presetList, wsPicked } from "./presets.tsx";
+import type { HowPicks, PickKind, PresetPicks, PresetPlace } from "./presets.tsx";
 import { accessSetting, agentSetting, effortSetting, RunFace, runWords, SettingsChip } from "./SettingsChip.tsx";
 import type { RunSays, Setting } from "./SettingsChip.tsx";
 
@@ -33,18 +34,23 @@ const gatewayName = (id: string) => {
   return `${isRuntimeId(kind) ? RUNTIMES[kind].name : agentName(id)} gateway`;
 };
 
-// Two options that belong together (folder + branch) share one compact pill chip.
+// Two options that belong together (folder + branch) share one compact pill chip. One alone is in the same element, which
+// draws nothing: a folder picked keeps its chip, and the focus on that, as its branch comes beside it.
 function pair(key: string, sep: ReactNode, ...xs: ReactNode[]): ReactNode {
-  const on = xs.filter(Boolean);
-  if (on.length <= 1) return on[0] || null;
+  const [a, b] = xs.filter(Boolean);
+  if (!a) return null;
   return (
-    <span className="opt-pair" key={key}>
-      {on[0]}
-      {sep}
-      {on[1]}
+    <span className={b ? "opt-pair" : "opt-one"} key={key}>
+      {a}
+      {b && sep}
+      {b}
     </span>
   );
 }
+
+// Where a thread is posted, and where a task is put: your own list first, then your pages and your groups.
+const POST_TO = { label: "Post to", own: "Your feed", short: "Feed", icon: "home" as IconName, pages: "Artifacts you follow" };
+const PUT_IN = { label: "Put in", own: "Your Tasks", short: "Tasks", icon: "tasks" as IconName, pages: "Dashboards & pages" };
 
 // Where a thread can go besides the feed, and the page or group picked (`onto`, `into`; `value`, as its menu has it).
 // `picked` null: a composer that's somewhere already. `agentId`: the one agent it starts.
@@ -78,10 +84,12 @@ export const agentFor = (agents: AgentRow[], picked: string | null | undefined, 
 // pull request's page, which say the folder themselves. `wsPick`: the workspace picked, a task's own ahead of the
 // feed's. `pg`, `grp`: the page or group the thread is for. `hereWs`: the workspace where you are names, if any;
 // `gatewayAt`: where you picked an agent's gateway over it (compose-state.ts); `gateway`: in a composer that keeps its
-// picks for it alone, whether its threads go to the gateway unless you pick another place.
+// picks for it alone, whether its threads go to the gateway unless you pick another place. `task`: a box a task is written
+// in, which has only what's picked on the task: nothing's picked for it, `pick` is "" for any agent, and its workspace, where
+// it's listed too, can be any for an agent that works in no folder.
 export interface LaunchFrom {
   data: PageData;
-  picks: ComposePicks;
+  picks: HowPicks;
   lists: ReturnType<typeof useComposeUi.getState>["branchLists"];
   hereWs?: string | null;
   gatewayAt?: string;
@@ -91,24 +99,28 @@ export interface LaunchFrom {
   wsPick: string | null | undefined;
   you?: boolean;
   wip?: boolean;
+  task?: boolean;
   pg?: PageRow | "new" | null;
   grp?: GroupRow | null;
 }
-export function launchAt({ data, picks, lists, hereWs = null, gatewayAt = "", gateway, draft, pick, wsPick, you = false, wip = false, pg = null, grp = null }: LaunchFrom) {
+export function launchAt({ data, picks, lists, hereWs = null, gatewayAt = "", gateway, draft, pick, wsPick: wsAsked, you = false, wip = false, task = false, pg = null, grp = null }: LaunchFrom) {
+  // None of your agents starts it: a thread of your own, a task for any agent, or for one that's gone.
+  const nobody = you || (task && !data.agents.some((a) => a.id === pick));
   const machine = agentOf(pick).machine || data.machine;
-  const folders = !you && !wip && agentOf(pick).folders !== false;
+  const folders = !nobody && !wip && agentOf(pick).folders !== false;
   // An agent that runs in its vendor's cloud has no folder here: it clones one of your repos there, or starts empty.
-  const repoed = !you && !wip && agentOf(pick).repos === true;
+  const repoed = !nobody && !wip && agentOf(pick).repos === true;
   // The workspaces it can work in: those checked out on its machine, and repos it can clone there. The feed's
   // workspace goes first. A thread of yours: any, for its agents to work in on theirs. One in the cloud: any too,
   // your folders here with the rest, since what it clones is their repo; those not on GitHub show, but can't be picked.
-  const usable = you || repoed ? workspaces() : workspaces().filter((w) => w.repo || w.checkouts.some((c) => c.machine === machine));
+  const usable = nobody || repoed || (task && !folders) ? workspaces() : workspaces().filter((w) => w.repo || w.checkouts.some((c) => c.machine === machine));
   const pickable = repoed ? usable.filter(gitHubOf) : usable;
   // An agent whose app has agentbook as a channel (Hermes's) can work in the app's gateway. It's where that agent's
   // threads go, unless you picked another place for them or something here names one: a workspace's page, a filter, a
   // page's folder, a group's you picked, a task's own, a routine's composer (it starts in none). With the gateway off,
   // they go where they would without it.
   const gatewayUp = folders ? agentOf(pick).gateway : undefined;
+  const wsPick = !task || pickable.some((w) => w.id === wsAsked) || (gatewayUp && wsAsked === GATEWAY_WS) ? wsAsked : grp && folders ? "~group" : "";
   const pageId = pg === "new" ? "new" : pg?.id || null;
   const namedAt = placeAt(draft, hereWs, pageId);
   const own = picks.gatewayPick[pick] !== false;
@@ -125,21 +137,21 @@ export function launchAt({ data, picks, lists, hereWs = null, gatewayAt = "", ga
   const name = agentName(pick) || "Claude";
   const onRepo = repoed && ws ? gitHubOf(ws) : "";
   const branch = folders && project?.branches ? launchBranch(project, picks.branchPick) : null;
-  const model = you ? null : launchModel(pick, picks.modelPick);
-  const effort = you ? null : launchEffort(pick, picks.modelPick, picks.effortPick);
+  const model = nobody ? null : launchModel(pick, picks.modelPick);
+  const effort = nobody ? null : launchEffort(pick, picks.modelPick, picks.effortPick);
   // A gateway's threads run by its app's own approvals.
-  const mode = you || inGateway ? null : launchMode(pick, picks.modePick);
+  const mode = nobody || inGateway ? null : launchMode(pick, picks.modePick);
   // A workspace in the picker: the same list for everyone, and what picking one does said on its row.
   const wsRow = (w: (typeof usable)[number]): MenuRow => {
     const row: MenuRow = { value: w.id, text: w.name, face: <Icon name={w.repo ? "repo" : "folder"} />, on: w.id === wsId };
-    if (you) return row;
+    if (!folders && !repoed) return row;
     if (repoed) return gitHubOf(w) ? { ...row, title: `${name} clones ${repoName(gitHubOf(w))}` } : { ...row, off: true, note: "not on GitHub", title: `${name} can only clone what's on GitHub` };
     const here = w.checkouts.some((c) => c.machine === machine);
     return { ...row, note: here ? "" : "clone", title: here ? wsWhere(w) : cloneTitle(w, machine) };
   };
-  const noWsWhere = you ? "Each agent gets a folder in the thread" : repoed ? "Starts with nothing checked out" : pg ? "Works in the page's folder" : "Starts in a temp folder";
+  const noWsWhere = you ? "Each agent gets a folder in the thread" : repoed ? "Starts with nothing checked out" : task && !folders ? undefined : pg ? "Works in the page's folder" : "Starts in a temp folder";
   const wsRows: MenuRow[] | null =
-    you || repoed || folders
+    you || repoed || folders || task
       ? [
           grp && folders ? { value: "~group", text: "The group's folder", face: <Icon name="group" />, on: inGroupDir } : { value: "", text: "No workspace", face: <Icon name="folder" />, on: !ws && !inGateway, title: noWsWhere },
           ...(gatewayUp != null ? [{ value: GATEWAY_WS, text: gatewayName(pick), face: <Icon name="plug" />, on: inGateway, off: !gatewayUp, note: gatewayUp ? "" : "off" }] : []),
@@ -153,6 +165,7 @@ export function launchAt({ data, picks, lists, hereWs = null, gatewayAt = "", ga
   const valueOf = (rows: MenuRow[] | null) => (rows ? ((rows.find((r) => r.on) || rows.find((r) => "value" in r))?.value ?? "") : undefined);
   return {
     machine,
+    nobody,
     folders,
     ws,
     wsRows,
@@ -176,7 +189,8 @@ export function launchAt({ data, picks, lists, hereWs = null, gatewayAt = "", ga
   };
 }
 
-// What the row needs of its composer besides: who can be picked, where a thread can go, and whose picks these are.
+// What the row needs of its composer besides: who can be picked, where a thread can go, and whose picks these are (`tpKey`:
+// a box that keeps its agent and workspace for it alone; `alone`: all of its picks).
 export interface LaunchModel extends Omit<ReturnType<typeof launchAt>, "mode"> {
   mode: StartMode | null;
   agentId: string | null;
@@ -186,6 +200,7 @@ export interface LaunchModel extends Omit<ReturnType<typeof launchAt>, "mode"> {
   pick: string;
   draft: string;
   tpKey: string | null;
+  alone?: boolean;
   places: ReturnType<typeof postPages>;
   circles: GroupRow[];
   onto: PageRow | null;
@@ -197,35 +212,45 @@ export interface LaunchModel extends Omit<ReturnType<typeof launchAt>, "mode"> {
 
 // The chips: how it runs (`runChip`: presets, agent, model, effort, access and where it's posted), the workspace and
 // branch, and where it's posted when that isn't the Feed; the last two null where there's nothing to say. With them, the
-// presets as they'd start here (`choices`) and the one that's in use (`savedNow`). `keepFocus`: a phone's sheet, whose
-// box keeps the focus. `addWorkspace`: what the workspace menu's last row does; what's added is picked here (`added`,
-// with its id). `agentOnly`: a hub that takes a thread's agent and nothing else of these.
-export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Record<string, string> }, { keepFocus = false, agentOnly = false, addWorkspace }: { keepFocus?: boolean; agentOnly?: boolean; addWorkspace: (added: (id: string) => void) => void }) {
-  const { canYou, you, places, circles, onto, into, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
+// presets as they'd start here (`choices`), the one that's in use (`savedNow`), and everything picked, as a preset has it
+// (`now`). `keepFocus`: a phone's sheet, whose box keeps the focus; `holdsFocus`: a form that saves once the focus leaves
+// (MenuPick's). `addWorkspace`: what the workspace menu's last row does; what's added is picked here (`added`, with its
+// id). `agentOnly`: a hub that takes a thread's agent and nothing else of these. `task`: a box a task is written in: any
+// agent can be who it's for, and it's put somewhere rather than posted.
+export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Record<string, string> }, { keepFocus = false, holdsFocus = false, agentOnly = false, task = false, addWorkspace }: { keepFocus?: boolean; holdsFocus?: boolean; agentOnly?: boolean; task?: boolean; addWorkspace: (added: (id: string) => void) => void }) {
+  const { canYou, you, nobody, places, circles, onto, into, pick, draft, ws, checkout, branch, model, effort, mode, pageValue } = m;
+  const name = nobody && !pick ? "Any agent" : m.name;
   // Offer exactly the agents in this box's Agent menu. Two presets can differ only in where they start. Keep the
-  // one picked here while its settings match, otherwise only light up a preset saved for this destination.
+  // one picked here while its settings match, otherwise only light up a preset saved for this destination. A task's picks
+  // don't say which preset they came from: any with its settings.
   const available = presetItems(presets, m.agents, false).flatMap((x) => x.preset ? [x.preset] : []);
-  const choices = available.map((p) => presetHere(p, m.place));
+  // One whose threads go on the feed, or somewhere a task can't be put, leaves the task where it is.
+  const putAt = (p: Preset): PresetPlace => (places.some((x) => x.page.id === p.where) || circles.some((g) => `group:${g.id}` === p.where) ? {} : { where: pageValue });
+  const choices = available.map((p) => presetHere(p, task ? putAt(p) : m.place));
   const current: PresetPicks = {
     agent: pick, model: model?.pick || "", effort: effort?.pick || "", mode: mode && mode.pick !== mode.def ? mode.pick : "",
     ws: m.wsValue || "", branch: m.branchValue, where: pageValue, ...m.place,
   };
-  const selected = choices.find((p) => presetId(p) === m.chosen && samePreset(presetAsPicked(p), current));
-  const savedNow = you ? null : selected ?? available.find((p) => samePreset(presetAsPicked(p), current));
+  const same = (p: Preset) => samePreset(presetAsPicked(p), current);
+  const selected = choices.find((p) => presetId(p) === m.chosen && same(p));
+  const savedNow = you ? null : selected ?? available.find(same) ?? (m.alone ? choices.find(same) : undefined);
   // A preset never starts one on Admin: that's picked for one thread.
-  const canSave = !you && !fixedAgent(agentOf(pick)) && mode?.pick !== ADMIN;
+  const canSave = !nobody && !fixedAgent(agentOf(pick)) && mode?.pick !== ADMIN;
 
   // The agent picks its machine too: the Agent menu lists every machine's agents, under each machine's name. A
   // task's, a worktree's or a routine's own composer keeps its picks for it alone.
-  const picked = (kind: "page" | "agent" | "ws" | "branch" | "model" | "effort" | "mode", value: string) => {
+  const picked = (kind: PickKind, value: string) => {
     const tid = m.tpKey;
     const toWs = (s: ComposePicks, ws: string): Partial<ComposePicks> => (tid ? { taskPicks: { ...s.taskPicks, [tid]: { ...s.taskPicks[tid], ws } } } : wsPicked(s, pick, ws, placeAt(draft, m.hereWs, m.pageId)));
     // Not a pick: what it adds is.
-    if (kind === "ws" && value === ADD_WS) return addWorkspace((id) => setCompose((s) => toWs(s, id)));
+    if (kind === "ws" && value === ADD_WS) return addWorkspace((id) => (m.alone ? setBoxPicks(tid, pickedOn(current, "ws", id)) : setCompose((s) => toWs(s, id))));
     if (kind === "mode") {
       startAdmin(draft, value === ADMIN ? pick : null);
-      return value && value !== ADMIN ? setComposeMode(pick, value === mode?.def ? "" : value) : undefined;
+      if (!value || value === ADMIN) return;
+      if (value === mode?.def) value = "";
+      if (!m.alone) return setComposeMode(pick, value);
     }
+    if (m.alone) return setBoxPicks(tid, pickedOn(current, kind, value));
     const agent = pick;
     setCompose((s) => {
       if (kind === "ws") return toWs(s, value);
@@ -244,26 +269,29 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
   const branchGroup = (label: string, list: LaunchItem[]): MenuRow[] => (list.length ? [{ divider: label }, ...branchRows(list)] : []);
   // Your presets, on top of the settings. One picked sets each available field and is ticked. Change a field and the
   // tick follows: off when no preset matches (Save as preset is then under them), on another when one does.
-  const saved = agentOnly ? undefined : presetList({ list: choices, on: savedNow, onPick: (p) => applyPreset(p, m), save: canSave && !savedNow ? current : null });
+  const saved = agentOnly ? undefined : presetList({ list: choices, on: savedNow, task, onPick: (p) => applyPreset(p, m), save: canSave && !savedNow ? current : null });
+  const goes = task ? PUT_IN : POST_TO;
   const whereRows: MenuRow[] = [
-    { value: "", text: "Your feed", face: <Icon name="home" />, on: !onto && !into },
-    ...(places.length ? [{ divider: "Artifacts you follow" }, ...places.map(({ page: p, why }) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === onto, off: !!why, note: why && "offline", title: why }))] : []),
+    { value: "", text: goes.own, face: <Icon name={goes.icon} />, on: !onto && !into },
+    ...(places.length ? [{ divider: goes.pages }, ...places.map(({ page: p, why }) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === onto, off: !!why, note: why && "offline", title: why }))] : []),
     ...(circles.length ? [{ divider: "Groups" }, ...circles.map((g) => ({ value: `group:${g.id}`, text: g.name, face: <GrIco g={g} />, on: g === into }))] : []),
   ];
   const whereFace = (
     <>
-      {onto ? <PgIco p={onto} /> : into ? <GrIco g={into} /> : <Icon name="home" />}
-      <span className="opt-v">{onto?.title || into?.name || "Feed"}</span>
+      {onto ? <PgIco p={onto} /> : into ? <GrIco g={into} /> : <Icon name={goes.icon} />}
+      <span className="opt-v">{onto?.title || into?.name || goes.short}</span>
     </>
   );
-  // How it runs: one chip, with each setting in the panel it opens. A thread of yours has nothing to set but who.
-  const says: RunSays = you
-    ? { agent: null, name: "You" }
+  // How it runs: one chip, with each setting in the panel it opens. A thread of yours has nothing to set but who, nor has a
+  // task for any agent.
+  const says: RunSays = nobody
+    ? { agent: you ? null : pick, icon: "bot", name: you ? "You" : name }
     : { agent: pick, name: agentOf(pick).name || name, model: model?.shown, effort: effort?.pick ? { id: effort.pick, levels: effort.levels, at: effort.at } : null, mode: mode?.pick };
-  const machine = you ? null : agentMachine(agentOf(pick));
+  const machine = nobody ? null : agentMachine(agentOf(pick));
+  const anyone: MenuRow[] = [{ value: "", text: "Any agent", face: <Icon name="bot" />, on: !pick }, ...(nobody && pick ? [{ value: pick, text: name, face: <Avatar agent={pick} size="av--xs" />, on: true }] : [])];
   const who = agentSetting({
     says,
-    first: canYou ? [{ value: "~you", text: "You", face: <YouAvatar size="av--xs" />, on: you }] : [],
+    first: task ? anyone : canYou ? [{ value: "~you", text: "You", face: <YouAvatar size="av--xs" />, on: you }] : [],
     agents: m.agents,
     here: getApp().data?.machine,
     on: (id) => id === pick,
@@ -277,9 +305,9 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
         effort && effortSetting(effort.rows, (v) => picked("effort", v)),
         mode && accessSetting(mode.rows, (v) => picked("mode", v)),
         // Where there's a page or a group to pick.
-        (places.length > 0 || circles.length > 0) && { key: "page", label: "Post to", what: "page or group", rows: whereRows, onPick: (v: string) => picked("page", v), face: whereFace },
+        (places.length > 0 || circles.length > 0) && { key: "page", label: goes.label, what: "page or group", rows: whereRows, onPick: (v: string) => picked("page", v), face: whereFace },
       ].filter(Boolean);
-  const words = runWords(says, you ? "You" : `${says.name}${machine ? ` @ ${machine}` : ""}`);
+  const words = runWords(says, `${says.name}${machine ? ` @ ${machine}` : ""}`);
   const runChip = (
     <SettingsChip
       key="agent"
@@ -289,6 +317,7 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
       settings={settings}
       presets={saved}
       keepFocus={keepFocus}
+      holdsFocus={holdsFocus}
     />
   );
   const wsPair = pair(
@@ -299,7 +328,7 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
         key="ws"
         id={`${draft}:ws`}
         label="Workspace"
-        title={you && ws ? ws.name : m.onRepo ? `${name} clones ${repoName(m.onRepo)}` : ws ? (checkout ? wsWhere(ws) : cloneTitle(ws, m.machine)) : m.inGroupDir ? "The group's folder" : m.inGateway ? undefined : m.noWsWhere}
+        title={m.onRepo ? `${name} clones ${repoName(m.onRepo)}` : ws ? (!m.folders ? ws.name : checkout ? wsWhere(ws) : cloneTitle(ws, m.machine)) : m.inGroupDir ? "The group's folder" : m.inGateway ? undefined : m.noWsWhere}
         face={
           <>
             <Icon name={ws?.repo ? "repo" : m.inGroupDir ? "group" : m.inGateway ? "plug" : "folder"} />
@@ -308,6 +337,7 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
         }
         rows={m.wsRows}
         keepFocus={keepFocus}
+        holdsFocus={holdsFocus}
         onPick={(v) => picked("ws", v)}
       />
     ),
@@ -323,12 +353,13 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
         rows={[...branchRows(branch.items), ...branchGroup("In progress", branch.wip), ...branchGroup(branch.wip.length ? "Other existing branches" : "Existing branches", branch.rest)]}
         set={branch.pick.value !== ""}
         keepFocus={keepFocus}
+        holdsFocus={holdsFocus}
         onPick={(v) => picked("branch", v)}
       />
     ),
   );
-  // Where it's posted, when that isn't the Feed.
-  const whereChip = onto || into ? <MenuPick key="page" id={`${draft}:page`} label="Post to" what="page or group" title={`Post to: ${onto?.title || into?.name}`} face={whereFace} rows={whereRows} set keepFocus={keepFocus} back onPick={(v) => picked("page", v)} /> : null;
+  // Where it goes, when that isn't the Feed, or your Tasks.
+  const whereChip = onto || into ? <MenuPick key="page" id={`${draft}:page`} label={goes.label} what="page or group" title={`${goes.label}: ${onto?.title || into?.name}`} face={whereFace} rows={whereRows} set keepFocus={keepFocus} holdsFocus={holdsFocus} back onPick={(v) => picked("page", v)} /> : null;
 
-  return { choices, savedNow, runChip, wsPair, whereChip };
+  return { choices, savedNow, now: current, runChip, wsPair, whereChip };
 }

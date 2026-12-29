@@ -234,6 +234,7 @@ try {
     "git/github": "a cloud machine's sign-in",
     "vault/list": "goes by what olga set in Vault",
     "vault/get": "goes by what olga set in Vault",
+    "vault/change": "goes by what olga set in Vault",
     "apis/list": "goes by what olga switched on",
     "apis/call": "goes by what olga switched on",
     "apis/job": "goes by what olga switched on",

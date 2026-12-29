@@ -20,6 +20,7 @@ import { publicState } from "../plugin/shared/store.ts";
 import { STATE, type Spec } from "../plugin/shared/protocol.ts";
 import { stateOf } from "./harness-state.ts";
 import { spawnTied, testPort } from "./harness.ts";
+import { builtWeb } from "./harness-built.ts";
 import type { Json } from "./harness-types.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -28,15 +29,33 @@ const check = (cond: unknown, label: string): void => {
   console.log(`${cond ? "PASS" : "FAIL"}  ${label}`);
   if (!cond) failures++;
 };
-const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
-  const t = Date.now();
-  for (;;) {
-    const v = await fn();
-    if (v) return v;
-    if (Date.now() - t > ms) return null;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-};
+// agentbook-server on `port`, with its data in `home`, whose people are the tests' own (`people`,
+// server/api/test-people.ts). bin/agentbook-server packs agentbook-cli before it runs it, and looks for its key and its
+// machine's kind: on CI, beside three other tests, that took longer than the 8 seconds two of these waited, so each has
+// a minute. Its page is the one built for every test (harness-built.ts), rather than built again at each start.
+function serve(home: string, port: number, people: string) {
+  const env = { PATH: process.env.PATH, HOME: home, AGENTBOOK_SERVER_HOME: path.join(home, "server"), AGENTBOOK_SERVER_PORT: String(port), AGENTBOOK_SERVER_HOST: "127.0.0.1", AGENTBOOK_TEST_PEOPLE: people, AGENTBOOK_WEB_DIR: builtWeb() };
+  const child = spawnTied(path.join(REPO, "bin", "agentbook-server"), [], { env, stdio: ["ignore", "ignore", "pipe"] });
+  let said = "";
+  child.stderr.on("data", (d) => (said += d));
+  let ended = false;
+  const over = new Promise<void>((r) => child.once("exit", () => ((ended = true), r())));
+  const answers = async () => !!(await fetch(`http://127.0.0.1:${port}/api/health`).catch(() => null))?.ok;
+  return {
+    // Whether it answers, once it does, ends or has had its minute.
+    async up(): Promise<boolean> {
+      let ok = await answers();
+      for (const end = Date.now() + 60e3; !ok && !ended && Date.now() < end; ok = await answers()) await new Promise((r) => setTimeout(r, 100));
+      check(ok, `agentbook-server starts${ok ? "" : ` (${ended ? "it ended" : "not in a minute"}: ${said.trim().split("\n").slice(-2).join(" ")})`}`);
+      return ok;
+    },
+    // Stopped, once it has: it writes in its folder until then.
+    async stop(): Promise<void> {
+      child.kill("SIGTERM");
+      await over;
+    },
+  };
+}
 
 // ---------- A. a malformed first-state sync is rejected whole ----------
 {
@@ -135,10 +154,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
   const PORT = testPort(5300, 120);
   const SETUP = "security-setup-token";
   const BASE = `http://127.0.0.1:${PORT}`;
-  const env = { PATH: process.env.PATH, HOME, AGENTBOOK_SERVER_HOME: path.join(HOME, "server"), AGENTBOOK_SERVER_PORT: String(PORT), AGENTBOOK_SERVER_HOST: "127.0.0.1", AGENTBOOK_TEST_PEOPLE: SETUP };
-  const server = spawnTied(path.join(REPO, "bin", "agentbook-server"), [], { env, stdio: ["ignore", "pipe", "pipe"] });
-  let serverErr = "";
-  server.stderr.on("data", (d) => (serverErr += d));
+  const server = serve(HOME, PORT, SETUP);
   const jar: Record<string, string> = {};
   const call = async (who: string, method: string, p: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; json: Json }> => {
     const h = { ...headers };
@@ -155,8 +171,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     return r ? r.json().catch(() => null) : null;
   };
   try {
-    const up = await until(async () => (await fetch(BASE + "/api/health").catch(() => null))?.ok, 20e3); // over 8 s on a slow machine with other tests running
-    check(!!up, `agentbook-server starts${up ? "" : ` (${serverErr.trim().split("\n").slice(-2).join(" ")})`}`);
+    const up = await server.up();
     // Its data folder is this user's alone, so another OS user or a backup holder can't read the database.
     check(up && (fs.statSync(path.join(HOME, "server")).mode & 0o077) === 0, "the server's data folder is 0700");
 
@@ -193,7 +208,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
   } catch (e) {
     check(false, `B crashed: ${e.stack}`);
   } finally {
-    server.kill("SIGTERM");
+    await server.stop();
     fs.rmSync(HOME, { recursive: true, force: true });
   }
 }
@@ -206,10 +221,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
   const PORT = testPort(5440, 120);
   const SETUP = "security-setup-token-c";
   const BASE = `http://127.0.0.1:${PORT}`;
-  const env = { PATH: process.env.PATH, HOME, AGENTBOOK_SERVER_HOME: path.join(HOME, "server"), AGENTBOOK_SERVER_PORT: String(PORT), AGENTBOOK_SERVER_HOST: "127.0.0.1", AGENTBOOK_TEST_PEOPLE: SETUP };
-  const server = spawnTied(path.join(REPO, "bin", "agentbook-server"), [], { env, stdio: ["ignore", "pipe", "pipe"] });
-  let serverErr = "";
-  server.stderr.on("data", (d) => (serverErr += d));
+  const server = serve(HOME, PORT, SETUP);
   const jar: Record<string, string> = {};
   const call = async (who: string, method: string, p: string, body?: unknown) => {
     const h: Record<string, string> = {};
@@ -253,8 +265,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
   }
   const hello = (session, label, prompt) => ["post.hello", { proc: `${session}-proc`, session_id: session, agent: "claude", agent_name: "Claude", kind: "claude-code", label, prompt }];
   try {
-    const up = await until(async () => (await fetch(BASE + "/api/health").catch(() => null))?.ok, 20e3); // over 8 s on a slow machine with other tests running
-    check(!!up, `agentbook-server starts${up ? "" : ` (${serverErr.trim().split("\n").slice(-2).join(" ")})`}`);
+    await server.up();
     await call("alice", "POST", "/api/auth/test-person", { test: SETUP, username: "alice" });
     await call("bob", "POST", "/api/auth/test-person", { test: SETUP, username: "bob" });
     // Contacts, so bob can be put on her pages.
@@ -383,7 +394,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
   } catch (e) {
     check(false, `C crashed: ${e.stack}`);
   } finally {
-    server.kill("SIGTERM");
+    await server.stop();
     fs.rmSync(HOME, { recursive: true, force: true });
   }
 }
@@ -432,8 +443,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
   const PORT = testPort(5560, 120);
   const SETUP = "security-setup-token-f";
   const BASE = `http://127.0.0.1:${PORT}`;
-  const env = { PATH: process.env.PATH, HOME, AGENTBOOK_SERVER_HOME: path.join(HOME, "server"), AGENTBOOK_SERVER_PORT: String(PORT), AGENTBOOK_SERVER_HOST: "127.0.0.1", AGENTBOOK_TEST_PEOPLE: SETUP };
-  const server = spawnTied(path.join(REPO, "bin", "agentbook-server"), [], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const server = serve(HOME, PORT, SETUP);
   const jar: Record<string, string> = {};
   const call = async (who: string, method: string, p: string, body?: unknown) => {
     const h: Record<string, string> = {};
@@ -450,7 +460,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     return r ? r.json().catch(() => null) : null;
   };
   try {
-    await until(async () => (await fetch(BASE + "/api/health").catch(() => null))?.ok);
+    await server.up();
     await call("alice", "POST", "/api/auth/test-person", { test: SETUP, username: "alice" });
     await call("bob", "POST", "/api/auth/test-person", { test: SETUP, username: "bob" });
 
@@ -478,7 +488,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
   } catch (e) {
     check(false, `F crashed: ${e.stack}`);
   } finally {
-    server.kill("SIGTERM");
+    await server.stop();
     fs.rmSync(HOME, { recursive: true, force: true });
   }
 }
@@ -507,10 +517,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
   const PORT = testPort(5680, 120);
   const SETUP = "security-setup-token-h";
   const BASE = `http://127.0.0.1:${PORT}`;
-  const env = { PATH: process.env.PATH, HOME, AGENTBOOK_SERVER_HOME: path.join(HOME, "server"), AGENTBOOK_SERVER_PORT: String(PORT), AGENTBOOK_SERVER_HOST: "127.0.0.1", AGENTBOOK_TEST_PEOPLE: SETUP };
-  const up = () => spawnTied(path.join(REPO, "bin", "agentbook-server"), [], { env, stdio: ["ignore", "pipe", "pipe"] });
-  const healthy = () => until(async () => (await fetch(BASE + "/api/health").catch(() => null))?.ok);
-  let server = up();
+  let server = serve(HOME, PORT, SETUP);
   let cookie = "";
   const call = async (method: string, p: string, body?: unknown) => {
     const r = await fetch(BASE + p, { method, headers: { ...(cookie ? { cookie } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => null);
@@ -520,7 +527,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
   };
   const anon = async (method: string, p: string, body?: unknown): Promise<Json> => (await fetch(BASE + p, { method, headers: body !== undefined ? { "content-type": "application/json" } : {}, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => null))?.json().catch(() => null);
   try {
-    await healthy();
+    await server.up();
     await call("POST", "/api/auth/test-person", { test: SETUP, username: "alice" });
     const start = await anon("POST", "/api/devices/start", { name: "alicemac" });
     await call("POST", "/api/devices/approve", { code: start.code });
@@ -538,16 +545,15 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     await sync("fix the build");
     const taken = await feed();
     check(taken.status === 200 && taken.text.includes("fix the build"), "the same machine's well-formed one is taken, and its thread is in the feed");
-    server.kill("SIGTERM");
-    await new Promise((r) => server.once("exit", r));
-    server = up();
-    await healthy();
+    await server.stop();
+    server = serve(HOME, PORT, SETUP);
+    await server.up();
     const again = await feed();
     check(again.status === 200 && again.text.includes("fix the build"), `after a restart the feed loads, with that thread (${again.status})`);
   } catch (e) {
     check(false, `H crashed: ${e.stack}`);
   } finally {
-    server.kill("SIGTERM");
+    await server.stop();
     fs.rmSync(HOME, { recursive: true, force: true });
   }
 }

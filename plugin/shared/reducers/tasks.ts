@@ -76,8 +76,8 @@ export function applyTask(state: State, op: Logged<TaskOp>, now: Iso): void {
   switch (op.t) {
     case "task.add": {
       // One of your own tasks. `rank` orders your list, lowest first. Undoing a delete adds it back as it was.
-      // `workspace` and `agent` are where and who it's for: sending it picks them in the composer. `source`: the
-      // issue a connector brought it in from (connectors.ts). `posts`: the posts linked to it (linkPost). `from`:
+      // `workspace` and `agent` are where and who it's for, and `run` how that agent starts on it: sending it picks
+      // them in the composer. `source`: the issue a connector brought it in from (connectors.ts). `posts`: the posts linked to it (linkPost). `from`:
       // the post of the agent that left it for you (ab_todo). One moved from before to-dos were tasks keeps
       // when it was `added` and done. `pages`: the pages it's on, as your page names them, any number, each
       // { page, at, by } (a page's checklist is its tasks; `page`, one, from before); `group`: the group it's in.
@@ -85,7 +85,7 @@ export function applyTask(state: State, op: Logged<TaskOp>, now: Iso): void {
       // buttons an agent's to-do offers (ab_todo), each a label and what pressing it sends as your message. `scope: "thread"`: a to-do its thread keeps for you, on that
       // thread and not on your Tasks, until task.scope moves it there; `later`: an agent's
       // to-do put on your Tasks on purpose (ab_todo's later, or moved there from its thread), which stays there.
-      state.tasks[op.tid] = { id: op.tid, owner: op.owner, text: op.text, workspace: op.workspace || null, agent: op.agent || null, rank: op.rank ?? 0, at: op.added || now, done: !!op.done, done_at: op.done ? op.done_at || now : null, sent: op.sent || [], posts: [...(op.posts || [])], ...(op.from ? { from: op.from } : {}), ...(op.source ? { source: op.source } : {}), ...(Array.isArray(op.answers) && op.answers.length ? { answers: op.answers } : {}), pages: [], ...(op.group ? { group: op.group } : {}), ...(op.note ? { note: op.note } : {}), ...(op.scope === "thread" ? { scope: "thread" } : {}), ...(op.later && op.scope !== "thread" ? { later: true } : {}) };
+      state.tasks[op.tid] = { id: op.tid, owner: op.owner, text: op.text, workspace: op.workspace || null, agent: op.agent || null, ...(op.agent && op.run ? { run: op.run } : {}), rank: op.rank ?? 0, at: op.added || now, done: !!op.done, done_at: op.done ? op.done_at || now : null, sent: op.sent || [], posts: [...(op.posts || [])], ...(op.from ? { from: op.from } : {}), ...(op.source ? { source: op.source } : {}), ...(Array.isArray(op.answers) && op.answers.length ? { answers: op.answers } : {}), pages: [], ...(op.group ? { group: op.group } : {}), ...(op.note ? { note: op.note } : {}), ...(op.scope === "thread" ? { scope: "thread" } : {}), ...(op.later && op.scope !== "thread" ? { later: true } : {}) };
       for (const e of state.tasks[op.tid].sent) linkPost(state.tasks[op.tid], e.post, e.at, "sent");
       for (const e of [...(op.pages || []), ...(op.page ? [op.page] : [])]) {
         const p: Partial<TaskPage> = typeof e === "string" ? { page: e } : e;
@@ -115,7 +115,13 @@ export function applyTask(state: State, op: Logged<TaskOp>, now: Iso): void {
       if (!t) break;
       if (op.text) t.text = op.text;
       if (op.workspace !== undefined) t.workspace = op.workspace;
+      // Another agent starts its own way, unless that's said with it.
+      if (op.agent !== undefined && (op.agent || null) !== (t.agent || null)) delete t.run;
       if (op.agent !== undefined) t.agent = op.agent;
+      if (op.run !== undefined) {
+        if (op.run && t.agent) t.run = op.run;
+        else delete t.run;
+      }
       // From before a task had pages: the one it's on now.
       if (op.page !== undefined) {
         t.pages = op.page ? [{ page: op.page, at: now, by: "you" }] : [];

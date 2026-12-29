@@ -1122,8 +1122,9 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
    the composer's narrow, as on a phone, they take its whole width and Start thread goes under them. A page's or a
    branch's name is cut shorter only when it doesn't fit on a line of its own. */
 .launch-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
-.launch-opts > *, .opt-pair > * { flex: none; }
+.launch-opts > *, :is(.opt-pair, .opt-one) > * { flex: none; }
 .opt-pair { display: flex; gap: 2px; min-width: 0; }
+.opt-one { display: contents; }
 .launch-opts .opt { flex: none; gap: 5px; padding: 0 6px; font-weight: 500; }
 .launch-opts .opt.is-set:not(:hover):not([aria-expanded="true"]) { background: none; }
 .launch-opts .opt.is-set .opt-v { color: var(--ink); font-weight: 650; }
@@ -1141,7 +1142,10 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
 .compose--rail .compose-send:disabled { opacity: 0.45; pointer-events: none; }
 .compose--rail .compose-send svg.i { width: 15px; height: 15px; stroke-width: 2.3; }
 .compose--rail .compose-bar { margin-top: 9px; padding-top: 0; border-top: 0; }
-.compose--rail .compose-opts { margin-left: 0; min-width: 0; }
+:is(.compose--rail, .compose--task-new) .compose-opts { margin-left: 0; min-width: 0; }
+/* A new task's button stays beside its chips when a line under them says who'll see the task. */
+.compose--task-new .compose-bar { align-items: flex-start; }
+.compose--task-new .chips { min-height: 32px; }
 /* The chips (bar/SettingsChip.tsx's ChipRow), under a composer's box and a reply's: one line of quiet pills, which scrolls
    sideways when it's full and fades at an edge with more past it. Not while a menu's open: the fade would cut that too. */
 .launch-opts.chips { flex-wrap: nowrap; gap: 5px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
@@ -1224,6 +1228,16 @@ body.sheet-open { overflow: hidden; }
 /* The machine comes first and a long branch is cut, so the thread's state and + stay on the same line. */
 .tsheet .bmodal-sub .where { max-width: calc(100% - 112px); }
 .tsheet-in { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+/* With the keyboard up there's half a screen, which the box you type in and the conversation get: its pull requests, a
+   pipeline's row and what's under its title are back once the keyboard is down. What's under the title stays while you
+   type there, in the + menu's find box. A long message scrolls in its box, so Send stays in view. */
+.tsheet.is-kbd { padding-bottom: 0; }
+.tsheet.is-kbd :is(.prs-strip, .pw-band) { display: none; }
+.tsheet.is-kbd:not(:has(> .sheet-top :focus)) .bmodal-h { align-items: center; padding-bottom: 4px; }
+.tsheet.is-kbd:not(:has(> .sheet-top :focus)) .bmodal-t { min-height: 0; }
+.tsheet.is-kbd:not(:has(> .sheet-top :focus)) .bmodal-sub { display: none; }
+.tsheet.is-kbd > .sheet-body { overflow-y: auto; }
+.tsheet.is-kbd ab-box { max-height: min(240px, calc(var(--vv-max-h) * 0.4)); }
 .needs-sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .sheet .needs-sheet .card.rail-card.rail-card { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .needs-sheet .rail-need-row .av { width: 30px; height: 30px; font-size: 13px; }
@@ -1453,6 +1467,14 @@ body.compose-sheet-open { overflow: hidden; }
 .ask-secret input[type=password] { font-family: var(--mono); letter-spacing: 0.04em; min-width: 12em; }
 .ask-secret input[type=password]::placeholder { font-family: var(--font); letter-spacing: normal; }
 @media (hover: none) { .ask-secret input[type=password] { font-size: 1rem; } }
+/* A change to your Vault an agent asks for (VaultAsk.tsx): each key, its hint, and when it was last used. */
+.ask-keys { display: grid; gap: 1px; margin: 10px 0 0; padding: 0; border-radius: var(--ab-mini, 10px); background: light-dark(#fffef7, rgb(0 0 0 / 0.22)); font-size: 0.8125rem; list-style: none; }
+.ask-keys li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 9px 14px; }
+.ask-keys code { min-width: 0; font-family: var(--mono); overflow-wrap: anywhere; }
+.ask-keys .ask-key-hint, .ask-keys span { color: var(--ink-2); }
+.ask-keys span { margin-left: auto; }
+.cm-words .ask-keys { background: var(--well); }
+@media (max-width: 560px) { .ask-keys span { flex-basis: 100%; margin-left: 0; } }
 /* Several questions in one card (.ask), sent together. Short fields sit side by side where there's room. */
 .ask-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 14px 12px; margin-top: 12px; }
 .ask-field { display: grid; align-content: start; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -3262,16 +3284,13 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .gw-in:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .gw-in small { display: block; color: var(--ink-3); font-size: 0.78125rem; }
 
-/* where and who a task is for, under it while you add or edit it */
-.task-for { grid-column: 2; display: flex; flex-wrap: wrap; gap: 2px 4px; min-width: 0; margin: -5px 0 0 -6px; }
-.task-edit .task-for { margin: 6px 0 2px -2px; }
-.task-seen { flex-basis: 100%; padding: 0 6px; color: var(--ink-2); font-size: 0.78125rem; }
-.task-for .opt { max-width: 100%; height: 1.625rem; padding: 0 4px 0 6px; border-radius: 7px; font-size: 0.78125rem; }
-.task-for .opt svg.i { width: 14px; height: 14px; }
-.task-for .opt svg.caret { width: 12px; height: 12px; }
-.task-pick { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
-.task-pick .opt-v { overflow: hidden; text-overflow: ellipsis; }
-.task-pick .av { width: 16px; height: 16px; font-size: 8px; }
+/* who a task is for, and where it goes, under it while you add or edit it (tasks/picks.tsx): the composer's chips */
+.task-for { grid-column: 2; min-width: 0; margin-top: -3px; }
+.task-edit .task-for { margin: 6px 0 4px; }
+/* all in view: a mouse scrolls no row sideways, and a card on the board or in the right column is narrow */
+.task-for .launch-opts.chips { flex-wrap: wrap; }
+.task-for .chips .opt { margin-top: 0; }
+.task-seen { display: block; flex-basis: 100%; padding: 4px 0 0 2px; color: var(--ink-2); font-size: 0.78125rem; }
 
 .task-list { margin: 0; padding: 0; list-style: none; }
 .task { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 3px 10px; align-items: start; padding: 8px 2px; border-top: 1px solid var(--line); font-size: 0.875rem; line-height: 1.35; }
