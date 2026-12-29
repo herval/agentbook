@@ -27,6 +27,7 @@ const env = {
   FAKE_CLAUDE_DIR: path.join(home, "fake"), CLAUDE_CONFIG_DIR: path.join(home, "claude"), CLAUDE_PLUGIN_ROOT: path.resolve(test, "../plugin"),
   AGENTBOOK_CODEX_SOCK: sock, AGENTBOOK_CODEX_BIN: path.join(test, "fake-codex-cli.ts"), FAKE_CODEX_CLI_LOG: path.join(home, "cli.log"),
   AGENTBOOK_CODEX_SYNC_MS: "500", AGENTBOOK_RUNTIME_MS: "300", AGENTBOOK_SNAPSHOT_MS: "300", AGENTBOOK_PIPELINES_TICK_MS: "300",
+  AGENTBOOK_FILE_SWEEP_MS: "300",
 };
 fs.mkdirSync(env.FAKE_CLAUDE_DIR);
 const git = reviewCheckout(project);
@@ -200,18 +201,25 @@ try {
   assert.ok(!JSON.stringify(await threadAt(halted.post)).includes("Retry Inspect"), "the queued pipeline message was withdrawn");
   console.log("PASS  stop revokes a queued continuation and fences late results");
 
-  async function pauseAtGate(input: string) {
+  async function pauseAtGate(input: string, files: string[] = []) {
     const spec = { ...start, id: randomUUID(), input };
     await signed(spec);
     const record = async (version, stage, extra = {}) => request(`/api/procs/${encodeURIComponent(await doing(spec.id))}/pipeline-step`, { run: spec.id, version, stage, result: "Saved evidence", status: "done", ...extra });
     await record(1, "inspect", { edge: 1, reason: "Confirm the evidence" });
-    await record(2, "verify");
+    await record(2, "verify", { files });
     const waiting = await detail(spec.id);
     assert.equal(waiting.status, "waiting");
     return { spec, waiting };
   }
   const { spec: paused, waiting } = await pauseAtGate("linger on a new change");
-  const { spec: asked, waiting: asking } = await pauseAtGate("linger on another change");
+  // Two files agents made: one a step hands over, and one another thread shows its person.
+  const finding = path.join(project, "finding.md"), chart = path.join(project, "chart.md");
+  for (const f of [finding, chart]) fs.writeFileSync(f, "Line 17 loses focus.");
+  const { spec: asked, waiting: asking } = await pauseAtGate("linger on another change", [finding]);
+  await request("/api/procs/codex:th-live/files", { name: "chart.md", path: chart });
+  for (const f of [finding, chart]) fs.writeFileSync(f, "Something else since.");
+  const copies = (name: string) => fs.readdirSync(path.join(home, "cli", "files")).filter((f) => f.endsWith(`-${name}`));
+  assert.ok(copies("chart.md").length && copies("finding.md").length, "the machine keeps copies as they were");
   const held = { ...start, id: randomUUID(), input: "hold across reconnect, idle before completion" };
   await signed(held);
   const holding = await doing(held.id);
@@ -221,6 +229,7 @@ try {
   await server.restart("agentbook-cli");
   await until(async () => (await request(endpoint)).checkouts.find((c) => c.machine === machine)?.online, "No machine after restart");
   assert.deepEqual(await detail(paused.id), waiting);
+  await until(() => !copies("chart.md").length, "A copy the server has stayed on the machine");
   const answer = { ...paused, action: "reject", answer: "Do not proceed", version: waiting.version };
   await signed(answer);
   await signed({ ...answer, action: "approve" }, 409);
@@ -261,6 +270,11 @@ try {
   await sent(answerTo, { value: "Approve" });
   await until(async () => (await detail(asked.id)).stage === "report", "The answer never reached the run");
   const last = await doing(asked.id);
+  const heard = JSON.stringify(calls("turn/start").find((c) => c.params.threadId === last.slice(6)).params);
+  const itsCopy = copies("finding.md").find((f) => heard.includes(f));
+  assert.ok(itsCopy && !heard.includes(finding), "the next step isn't told where the copy of the file is");
+  assert.equal(fs.readFileSync(path.join(home, "cli", "files", itsCopy), "utf8"), "Line 17 loses focus.");
+  console.log("PASS  a file a step handed over is there for the next one as it was, however long its approval waits");
   assert.deepEqual([(await detail(asked.id)).visits[1].decisions.map((d) => [d.gate, d.by, d.answer]), (await own()).effective], [[["review", "tester", ""]], "working"]);
   await sent(at + "/messages", { text: "Start with the worst one" });
   await until(() => calls("turn/steer").some((c) => c.params.threadId === last.slice(6) && JSON.stringify(c.params).includes("Start with the worst one")), "The step at work never got the message");

@@ -25,7 +25,7 @@ import { createPipelines } from "./pipelines/runner.ts";
 import { createFallbacks } from "./fallbacks.ts";
 import { fallbacksFrom } from "../shared/fallbacks.ts";
 import type { Limit } from "../shared/fallbacks.ts";
-import { PIPELINE_FILES, RUN_ASKS, harnessOf, pipelineLink, runPost } from "../shared/pipelines.ts";
+import { PIPELINE_FILES, RUN_ASKS, harnessOf, inRun, pipelineLink, runPost } from "../shared/pipelines.ts";
 import type { AgentRow } from "../shared/api.ts";
 import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
@@ -4114,7 +4114,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
   // Files a month old that its server has go from here (file-keep.ts): a minute after it connects, and every few
   // hours after that.
-  const fileKeep = createFileKeep({ store, blobPut, hubsHave, everyPageKeepsBytes, log });
+  const fileKeep = createFileKeep({
+    store, blobPut, hubsHave, everyPageKeepsBytes, log,
+    // A step's, and its run's own: those can be the same copy (runThreads).
+    handed({ post }) {
+      const s = state.sessions[post];
+      return !!s?.pipeline || inRun(state, s);
+    },
+  });
   // A linked page that isn't a hub (no hubs signed yet) gets threads without their files' bytes, and asks this machine.
   function everyPageKeepsBytes() {
     return peerUplinks().every((u) => u === uplink || u.status?.().bytes_whole !== undefined);

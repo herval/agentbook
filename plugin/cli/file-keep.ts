@@ -3,9 +3,10 @@
 // (AGENTBOOK_FILE_DAYS) and its server has it, the copy here goes. A copy of one its agent made (ab_file), or of one
 // its driver keeps itself (OpenClaw's), goes as soon as its server and every hub have it, when every page this machine
 // sends its threads to keeps their bytes (`everyPageKeepsBytes`): its agent has the original, and was never handed
-// this copy's path, as it is one someone sent it. One its server doesn't have yet goes up first,
-// whatever its age (one that couldn't go as it was made), and its copy here goes on a later sweep, once the server has
-// said so. One over what a page keeps (BLOB_MAX, 2 GB) stays here. Nor does one a hub of yours may not have yet (`hubsHave`): a hub keeps a thread's files whatever
+// this copy's path, as it is one someone sent it. What a pipeline's step handed over stays its month too (`handed`):
+// the next steps are told that path, maybe days later, once their person approves. One its server doesn't have yet goes
+// up first, whatever its age (one that couldn't go as it was made), and its copy here goes on a later sweep, once the
+// server has said so. One over what a page keeps (BLOB_MAX, 2 GB) stays here. Nor does one a hub of yours may not have yet (`hubsHave`): a hub keeps a thread's files whatever
 // happens to this machine (design/hubs-and-spokes.md), so the copy here waits for every one of them.
 //
 // "Its server has it": the file has a blob (its bytes there, by sha256), and the op that said so has been
@@ -35,10 +36,12 @@ interface FileKeepOpts {
   // Whether every page this machine sends its threads to keeps their files' bytes (its own, and hubs): one that
   // doesn't (no hubs signed yet) opens a file by asking this machine for it.
   everyPageKeepsBytes?: () => boolean;
+  // Whether another agent is told where the copy here of one an agent made is (daemon.ts).
+  handed?: (f: { id: string; post?: string | null }) => boolean;
   log?: (line: string) => void;
   days?: number;
 }
-export function createFileKeep({ store, blobPut = null, hubsHave = () => true, everyPageKeepsBytes = () => false, log = () => {}, days = FILE_DAYS }: FileKeepOpts) {
+export function createFileKeep({ store, blobPut = null, hubsHave = () => true, everyPageKeepsBytes = () => false, handed = () => false, log = () => {}, days = FILE_DAYS }: FileKeepOpts) {
   // An op about a file its server hasn't acknowledged yet (store.tables.fileOpAfter): the one that made it or the one
   // that said the server has its bytes. One the log no longer keeps was acknowledged before it went.
   let running = null;
@@ -53,7 +56,7 @@ export function createFileKeep({ store, blobPut = null, hubsHave = () => true, e
     let up = 0;
     for (const f of store.whole("files")) {
       const at = Date.parse(f?.at || "") || 0;
-      const due = at < before || (early && (f?.from === "agent" || !!f?.remote));
+      const due = at < before || (early && (f?.from === "agent" || !!f?.remote) && !handed(f));
       if (!f?.stored || f.pending || (f.blob ? !due : at > Date.now() - SETTLING_MS)) continue;
       const p = store.files.path(f.stored);
       let size;
