@@ -2619,9 +2619,27 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       buf = Buffer.from(b.content_base64, "base64");
       size = buf.length;
     }
-    const fid = await addFile(post, { name: b.name, title: b.title, buf, path: byPath, size, draft: !!b.draft, embedded: !!b.embedded, artifact: b.artifact });
+    // Claude Code's plan for its own sidebar (hook.ts, planShown), which its agent may write several times before it says
+    // anything: its reply has it once, as it was last written.
+    const again = b.plan && byPath ? await writtenAgain(post, safeName(b.name), fs.readFileSync(byPath)) : null;
+    const fid = again || (await addFile(post, { name: b.name, title: b.title, buf, path: byPath, size, draft: !!b.draft, embedded: !!b.embedded, artifact: b.artifact }));
     ok(res, { id: fid, url: `/api/files/${fid}` });
   });
+  // The file that's the last thing on a thread, its agent's own of that name, takes these bytes: its id. Null when
+  // something was said since, or the server couldn't be sent them: then they're a file of their own.
+  async function writtenAgain(post: string, name: string, buf: Buffer): Promise<string | null> {
+    const last = () => {
+      const m = state.messages.findLast((x) => x.post === post);
+      const f = m?.from === "agent" && m.file_id ? fileOf(state, m.file_id) : null;
+      return f?.from === "agent" && f.name === name ? f : null;
+    };
+    const f = last();
+    const sha = f && buf.length <= INLINE_UP ? await blobPut(buf) : null;
+    if (!sha || last()?.id !== f.id) return null;
+    store.files.write(f.stored, buf);
+    commit({ t: "file.blob", fid: f.id, blob: sha, size: buf.length });
+    return f.id;
+  }
   // A file on this machine that a thread's agent names by its path: its size, or why it can't be taken. Only for an agent
   // that works on this machine's files: one in a sandbox, or on another machine, names its own.
   function fileHere(post: string, p: unknown): { size?: number; error?: string; status?: number } {
