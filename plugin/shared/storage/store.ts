@@ -14,7 +14,7 @@ import { index, scoped, transaction } from "./sqlite.ts";
 import type { DatabaseSync, SQLInputValue } from "./sqlite.ts";
 import type { AgentFollow, State } from "../types.ts";
 
-// The parts of a store's state its tables keep: everything persisted on State (all but `seq` and runtime-only `cold`).
+// The parts of a store's state its tables keep: everything persisted on State (all but `seq` and runtime-only `cold` and `touched`).
 export type StorePart = Exclude<{ [K in keyof State]-?: {} extends Pick<State, K> ? never : K }[keyof State], "seq">;
 type Item<V> = V extends (infer X)[] ? X : V extends Record<string, infer X> ? X : never;
 // How a part is kept: `keyed` (an object by id; else a list, in order), `plain` (procs, a column each), `ordered` (a

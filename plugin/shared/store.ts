@@ -32,6 +32,7 @@ import { applyTalk, mergeTalk } from "./talks.ts";
 import { applyMark, mergeMarks } from "./marks.ts";
 import { applyTaskShip } from "./task-ship.ts";
 import { uuidv7 } from "./ids.ts";
+import { CHECK_ROWS, checkKept, Touched } from "./touched.ts";
 import { presetName } from "./presets.ts";
 import { applyAgent } from "./reducers/agents.ts";
 import { applyFollow } from "./reducers/follows.ts";
@@ -206,12 +207,14 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
   // of each thread that's out (feedOf). `used`: when each thread's history was last read or changed (ms).
   const cold = new Map<string, FeedSummary>();
   const used = new Map<string, number>();
+  const touched = new Touched();
   const history: Record<HistoryPart, Paged> = state;
   function warm(post: string | null | undefined, at = Date.now()): void {
     if (!post) return;
     if (!(used.get(post) > at)) used.set(post, at);
     if (!cold.has(post)) return;
     cold.delete(post);
+    touched.thread(post);
     for (const part of HISTORY) {
       const back = tables.pageIn(part, post);
       if (back.length) history[part] = tables.inOrder(part, [...history[part], ...back]);
@@ -251,6 +254,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       // Each part's records, as they went.
       cold.set(p, feedOf(gone[p].messages as Message[], gone[p].files as FileRecord[], gone[p].questions as Question[], state.sessions[p]));
       used.delete(p);
+      touched.thread(p);
     }
   }
   // For what reads a thread's history (warm, fileOf, outOfMemory below), not part of what's saved.
@@ -265,11 +269,13 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       messagesChunk: (afterOrd, limit) => tables.messagesChunk(afterOrd, limit),
     },
   });
+  Object.defineProperty(state, "touched", { value: touched });
 
   const filePath = (stored: string) => kept.path(stored);
 
   function apply(op: Logged) {
     state.seq = Math.max(state.seq, op.seq);
+    touched.op(op);
     const now = op.at;
     const { post: pid, fid } = op as { post?: string | null; fid?: string };
     if (HISTORY_OPS.has(op.t)) warm(pid, Date.parse(now) || Date.now());
@@ -955,32 +961,37 @@ const titleOf = (s: Session, pages: Record<string, Page> = {}): string => s.titl
 // The feed: every post in summary, plus what needs you. Full conversations load per session. `going(s)`: what a
 // session has going between its turns, as its runtime knows it ([{ id, kind, title, started }]).
 // What a thread has going between its turns, as its runtime knows it.
-type Going = (s: Session) => { id: string; kind: string; title: string; started: Iso }[] | null;
-export function publicState(state: State, { going = () => null }: { going?: Going } = {}) {
+type Work = { id: string; kind: string; title: string; started: Iso }[] | null;
+type Going = (s: Session) => Work;
+// Each thread's row, kept from one publicState to the next (`kept`, one per store): the same object while nothing in it
+// changed. `at`: its thread's number then (touched.ts); the rest, what a row takes from elsewhere. One a resume may be
+// waking is made each time: that shows for a while (WAKE_SHOWN_MS).
+interface KeptRow { at: number; work: Work; step: boolean; page: string | null; row: ReturnType<ReturnType<typeof rowMaker>> }
+export type KeptRows = Map<string, KeptRow>;
+// Makes the rows of some of a store's threads (`some`; all of them without), going through its history once.
+function rowMaker(state: State, resumes: Launch[], some: Set<string> | null = null) {
   const open: Record<string, number> = {};
   const asked: Record<string, Question[]> = {};
   for (const q of state.questions) {
+    if (some && !some.has(q.post)) continue;
     if (!q.answered) open[q.post] = (open[q.post] || 0) + 1;
     (asked[q.post] ||= []).push(q);
   }
   // Its conversation, and apart from it, what you queued for when its turn ends.
   const byPost: Record<string, Message[]> = {};
   const queueOf: Record<string, Message[]> = {};
-  for (const m of state.messages) ((m.queued ? queueOf : byPost)[m.post] ||= []).push(m);
+  for (const m of state.messages) if (!some || some.has(m.post)) ((m.queued ? queueOf : byPost)[m.post] ||= []).push(m);
   const filesBy: Record<string, FileRecord[]> = {};
-  for (const f of state.files) if (!f.embedded && !f.pending && f.post) (filesBy[f.post] ||= []).push(f);
-  const pageOf = postPages(state);
-  const resumes = wakesNow(state.launches);
-  const sessions = Object.values(state.sessions).map((s) => {
+  for (const f of state.files) if (!f.embedded && !f.pending && f.post && (!some || some.has(f.post))) (filesBy[f.post] ||= []).push(f);
+  return (s: Session, work: Work, step: boolean, page: string | null) => {
     // One whose history is out of memory: as kept when it went (feedOf).
     const out = state.cold?.summary(s.id);
     const msgs = byPost[s.id] || [];
     // Its code blocks' runs are for its own page (sessionDetail), not every list it's in (a feed card gets those of
     // the messages it shows from the server, cardRuns).
     const { skills, skill_uses, mcps, mcp_uses, runs, ...rest } = s;
-    const work = s.state !== "done" && !s.asleep ? going(s) : null;
     const said = out ? out.last_messages : latestSaid(msgs, filesBy[s.id] || []);
-    const how = stateOf(s, open[s.id], work?.length, out ? said : msgs, resumes, stepTurn(state, s));
+    const how = stateOf(s, open[s.id], work?.length, out ? said : msgs, resumes, step);
     return {
       ...rest,
       title: titleOf(s, state.pages),
@@ -996,9 +1007,33 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
       ...picturesOf(out, filesBy[s.id] || []),
       life: out ? (out.life ?? null) : lifeKept(s, { messages: msgs, questions: asked[s.id] || [], files: filesBy[s.id] || [] }),
       updates: s.updates.slice(-5),
-      page: pageOf[s.id] || null,
+      page,
     };
+  };
+}
+export function publicState(state: State, { going = () => null, kept = null }: { going?: Going; kept?: KeptRows | null } = {}) {
+  const pageOf = postPages(state);
+  const resumes = wakesNow(state.launches);
+  const woken = new Set(resumes.map((l) => l.post));
+  const { touched } = state;
+  const now = Object.values(state.sessions).map((s) => ({ s, work: s.state !== "done" && !s.asleep ? going(s) : null, step: stepTurn(state, s), page: pageOf[s.id] || null, at: touched?.at(s.id) ?? 0 }));
+  const had = new Map<string, KeptRow>();
+  if (kept && touched)
+    for (const n of now) {
+      const k = kept.get(n.s.id);
+      if (k && k.at === n.at && k.work === n.work && k.step === n.step && k.page === n.page && !woken.has(n.s.id)) had.set(n.s.id, k);
+    }
+  const row = rowMaker(state, resumes, had.size && !CHECK_ROWS ? new Set(now.filter((n) => !had.has(n.s.id)).map((n) => n.s.id)) : null);
+  const sessions = now.map(({ s, work, step, page, at }) => {
+    const k = had.get(s.id);
+    if (k && CHECK_ROWS) checkKept(`thread ${s.id}'s row`, k.row, row(s, work, step, page));
+    if (k) return k.row;
+    const made = row(s, work, step, page);
+    if (kept && touched) woken.has(s.id) ? kept.delete(s.id) : kept.set(s.id, { at, work, step, page, row: CHECK_ROWS ? Object.freeze(made) : made });
+    return made;
   });
+  // A thread that's gone.
+  if (kept && kept.size > sessions.length) for (const id of kept.keys()) if (!state.sessions[id]) kept.delete(id);
   sessions.sort((a, b) => b.updated.localeCompare(a.updated));
   const agents = Object.values(state.agents).filter(isListed).map((a) => {
     const mine = sessions.filter((s) => s.agent === a.id);

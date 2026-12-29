@@ -234,7 +234,7 @@ export function machineSeen(D: Device, req: Viewer) {
   const had = mine && ownSeen.get(D);
   if (had && had.view === view && had.key === key) return { mine, seen: had.seen, q: had.q };
   const seen = viewFor(withoutKeptOff(D, view, o), mine, o?.username || D.name, viewerName(req), (local) => sharedOf(req, relay.idOf(D, local)), (local) => knowsAgent(req, relay.idOf(D, local)));
-  const q = relay.qualify(D, seen);
+  const q = mine ? { ...relay.qualify(D, { ...seen, sessions: [] }), sessions: (seen.sessions as object[]).map((s) => relay.qualifyRow(D, s)) } as typeof seen : relay.qualify(D, seen);
   if (mine) ownSeen.set(D, { view, key, seen, q });
   return { mine, seen, q };
 }

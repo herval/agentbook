@@ -32,6 +32,7 @@ import type { FileView, LiveLine, Step } from "../plugin/shared/api.ts";
 import { NO_RESULT, PIPELINE_AGENT } from "../plugin/shared/pipelines.ts";
 import type { PipelineCourse } from "../plugin/shared/pipelines.ts";
 import type { RuntimeId } from "../plugin/shared/runtimes.ts";
+import { CHECK_ROWS } from "../plugin/shared/touched.ts";
 import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, Iso, Launch, Message, Page, PageSnapshot, PageVersion, PlanItem, Question, Session, SessionUpdate, Task, TaskPage, TaskPost, TaskSent, TaskSource, ThreadLife, TurnChanges } from "../plugin/shared/types.ts";
 
 // Whether a viewer may see an agent, or a thread, by its id.
@@ -403,6 +404,15 @@ export type MachineOwn<V extends MachineView> = Omit<V, "agents" | "sessions" | 
   sessions: (V["sessions"][number] & { mine: true })[];
   pages: PageSeen[];
 };
+// A machine's rows are the same objects while nothing in them changed (relay.ts's rowNow), and so are its owner's of them.
+const owned = new WeakMap<object, object>();
+function ownRow<S extends object>(s: S): S & { mine: true } {
+  const had = owned.get(s) as (S & { mine: true }) | undefined;
+  if (had) return had;
+  const row = { ...s, mine: true as const };
+  owned.set(s, CHECK_ROWS ? Object.freeze(row) : row);
+  return row;
+}
 // One machine's view of the page, as a viewer sees it: all of it for its owner, for others what they may see, built
 // from nothing but that. `viewer`: their username, for the pages they contribute to. `shared`: for a post's id (this
 // machine's), whether the viewer sees it because they're on it, or on a task, group, page or note it's in
@@ -415,7 +425,7 @@ export function viewFor<V extends MachineView>(view: V, owner: boolean, ownerNam
     const own: MachineOwn<V> = {
       ...view,
       agents: view.agents.map((a) => ({ ...a, owner: ownerName, mine: true as const })),
-      sessions: view.sessions.map((s) => ({ ...s, mine: true as const })),
+      sessions: view.sessions.map((s: V["sessions"][number]) => ownRow(s)),
       pages,
     };
     return own;
