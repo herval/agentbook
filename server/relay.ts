@@ -28,6 +28,7 @@ import { COMMANDS, INFO, MIN_PROTOCOL, READS, check, infoKind, opFrom, OPS, PROT
 import { machineName } from "../plugin/shared/ids.ts";
 import { cloudSessionId, codexTaskId } from "../plugin/shared/cloud-refs.ts";
 import { turnsOn } from "../plugin/shared/pipeline-draft.ts";
+import { markRuns } from "../plugin/shared/routine-feed.ts";
 import { createStore, FAILED_START_KEPT_MS, liveNow, publicState, type KeptRows, type Store } from "../plugin/shared/store.ts";
 import { CHECK_ROWS, checkKept } from "../plugin/shared/touched.ts";
 import type { MachineState, OpSpec } from "../plugin/shared/protocol.ts";
@@ -49,7 +50,7 @@ const EXPIRES_SCALE = Number(process.env.AGENTBOOK_EXPIRES_SCALE || 1);
 
 // The ids in a view, by the fields they're in (as the page reads them), and what's left as it is: data an agent
 // wrote, and what a driver says about itself.
-const ID_KEYS = new Set(["id", "post", "file_id", "question_id", "lid", "launch", "agent", "done_post", "started_from", "side_of"]);
+const ID_KEYS = new Set(["id", "post", "file_id", "question_id", "lid", "launch", "agent", "done_post", "started_from", "side_of", "over"]);
 const SKIP = new Set(["steps", "plan", "rt", "skills", "live", "diffs", "changes", "widgets", "snapshot", "attachments", "data", "loops", "prs", "stats", "context", "skill_uses", "mcps", "mcp_uses", "routines", "pipelines", "workspace", "models", "link", "drivers", "updates", "runs"]);
 
 // `work`: where a post's work goes (server/work.ts), kept apart from the machine's store. `blobOk(D, sha)`: whether
@@ -860,6 +861,8 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
       if (!Array.isArray(x.updates)) x.updates = [];
       for (const k of ["attachments", "prs"] as const) if (!x[k]) x[k] = {};
     }
+    // Which of them are routines' runs, which isn't taken from it (STATE).
+    markRuns(s);
     // Which process is which post, so a session that's cleared later ends the post it had.
     if (!s.procs || typeof s.procs !== "object") s.procs = {};
     s.seq = Math.max(s.seq, 0);
@@ -963,8 +966,8 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
   type StoreRow = ReturnType<typeof publicState>["sessions"][number];
   const nows = new WeakMap<StoreRow, { p: PostInfo | null; on: boolean; routine: unknown; row: StoreRow & ThreadNow }>();
   function rowNow(D: Device, s0: StoreRow, p: PostInfo | null, on: boolean): StoreRow & ThreadNow {
-    // A routine's run: the routine it started from ({ id, name }).
-    const routine = (s0.launch && D.store.state.launches[s0.launch]?.routine) || null;
+    // A routine's run: the routine it started from ({ id, name }), whatever woke it since.
+    const routine = (s0.launch && D.store.state.launches[s0.launch]?.routine) || s0.run || null;
     const had = nows.get(s0);
     if (had && had.p === p && had.on === on && had.routine === routine) {
       if (CHECK_ROWS) checkKept(`thread ${s0.id}'s row on ${D.name}`, had.row, withNow(s0, p, on, routine));

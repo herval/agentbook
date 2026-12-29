@@ -3,16 +3,15 @@
 // goes. The composer (../Composer.tsx) draws it under its box, and Chrome's side panel (extension/composer.tsx) under
 // its own, from the same picks.
 import type { ReactNode } from "react";
-import { groupAgents } from "../../lib/agent-groups.ts";
+import { agentMachine } from "../../lib/agent-groups.ts";
 import { agentName, gitHubOf, repoName, workspaces, wsWhere } from "../../lib/agents.ts";
 import { agentOf, getApp } from "../../lib/store.ts";
-import { toast } from "../../lib/toast.ts";
 import type { AgentRow, GroupRow, PageData, PageRow } from "../../lib/types.ts";
 import { ADMIN } from "../../../plugin/shared/admin.ts";
 import { presetId, samePreset } from "../../../plugin/shared/presets.ts";
 import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
 import type { Preset } from "../../../plugin/shared/types.ts";
-import { Avatar, YouAvatar } from "../Avatar.tsx";
+import { YouAvatar } from "../Avatar.tsx";
 import { groupThreads } from "../groups/groups.ts";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
@@ -22,9 +21,9 @@ import { cloneTitle, composeAgents, launchBranch, launchEffort, launchMode, laun
 import type { LaunchItem, Project, StartMode, useComposeUi } from "./compose-state.ts";
 import { GATEWAY_WS, setCompose, setComposeMode } from "./compose.ts";
 import type { ComposePicks } from "./compose.ts";
-import { applyPreset, fixedAgent, nextBird, PRESET, presetAsPicked, presetHere, presetItems, presetMenuRows, removePreset, renamePreset, savePreset, wsPicked } from "./presets.tsx";
+import { applyPreset, fixedAgent, presetAsPicked, presetHere, presetItems, presetList, wsPicked } from "./presets.tsx";
 import type { PresetPicks, PresetPlace } from "./presets.tsx";
-import { accessSetting, effortSetting, RunFace, runWords, SettingsChip } from "./SettingsChip.tsx";
+import { accessSetting, agentSetting, effortSetting, RunFace, runWords, SettingsChip } from "./SettingsChip.tsx";
 import type { RunSays, Setting } from "./SettingsChip.tsx";
 
 const ADD_WS = "~add"; // the workspace picker's last row
@@ -203,8 +202,6 @@ export interface LaunchModel extends Omit<ReturnType<typeof launchAt>, "mode"> {
 // with its id). `agentOnly`: a hub that takes a thread's agent and nothing else of these.
 export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Record<string, string> }, { keepFocus = false, agentOnly = false, addWorkspace }: { keepFocus?: boolean; agentOnly?: boolean; addWorkspace: (added: (id: string) => void) => void }) {
   const { canYou, you, places, circles, onto, into, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
-  const agentGroups = groupAgents(m.agents, getApp().data?.machine);
-  const machineGroup = agentGroups.find((g) => g.agents.some((a) => a.id === pick));
   // Offer exactly the agents in this box's Agent menu. Two presets can differ only in where they start. Keep the
   // one picked here while its settings match, otherwise only light up a preset saved for this destination.
   const available = presetItems(presets, m.agents, false).flatMap((x) => x.preset ? [x.preset] : []);
@@ -215,7 +212,6 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
   };
   const selected = choices.find((p) => presetId(p) === m.chosen && samePreset(presetAsPicked(p), current));
   const savedNow = you ? null : selected ?? available.find((p) => samePreset(presetAsPicked(p), current));
-  const newBird = nextBird(presets.list);
   // A preset never starts one on Admin: that's picked for one thread.
   const canSave = !you && !fixedAgent(agentOf(pick)) && mode?.pick !== ADMIN;
 
@@ -246,32 +242,9 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
 
   const branchRows = (list: LaunchItem[]): MenuRow[] => list.map((i) => ({ value: i.value, text: i.text, face: <Icon name={i.tree ? "worktree" : "branch"} />, title: i.title, on: i === branch?.pick }));
   const branchGroup = (label: string, list: LaunchItem[]): MenuRow[] => (list.length ? [{ divider: label }, ...branchRows(list)] : []);
-  const agentRows: MenuRow[] = [
-    ...(canYou ? [{ value: "~you", text: "You", face: <YouAvatar size="av--xs" />, on: you }] : []),
-    ...agentGroups.flatMap((g) => [
-      ...(agentGroups.length > 1 || canYou ? [{ divider: g.machine || "Cloud" }] : []),
-      ...g.agents.map((a) => ({ value: a.id, text: a.name, face: <Avatar agent={a.id} size="av--xs" />, note: a.machine_off ? "offline" : a.host && a.host !== a.machine ? a.host : "", title: agentName(a.id), on: a.id === pick })),
-    ]),
-  ];
   // Your presets, on top of the settings. One picked sets each available field and is ticked. Change a field and the
-  // tick follows: off when no preset matches (Save as preset is then under them), on another when one does. × on one is
-  // the only way out of your presets, and Undo puts it back.
-  const presetRows = presetMenuRows(choices, savedNow?.bird || null);
-  const savePicks = () => void savePreset(newBird, current).then((r) => r.ok && toast(`Saved as a preset: ${newBird}`));
-  const dropPreset = (v: string) => {
-    const p = presets.list.find((x) => `${PRESET}${x.bird}` === v);
-    if (!p) return;
-    const { bird, made: _, ...picks } = p;
-    void removePreset(bird).then((r) => r.ok && toast(`${bird} removed.`, { label: "Undo", run: () => void savePreset(bird, picks) }));
-  };
-  const namePreset = async (v: string, name: string) => {
-    const r = await renamePreset(v.slice(PRESET.length), name);
-    return r.ok ? null : r.data.error || "Couldn't rename the preset.";
-  };
-  const pickPreset = (v: string) => {
-    const p = choices.find((x) => `${PRESET}${x.bird}` === v);
-    if (p) applyPreset(p, m);
-  };
+  // tick follows: off when no preset matches (Save as preset is then under them), on another when one does.
+  const saved = agentOnly ? undefined : presetList({ list: choices, on: savedNow, onPick: (p) => applyPreset(p, m), save: canSave && !savedNow ? current : null });
   const whereRows: MenuRow[] = [
     { value: "", text: "Your feed", face: <Icon name="home" />, on: !onto && !into },
     ...(places.length ? [{ divider: "Artifacts you follow" }, ...places.map(({ page: p, why }) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === onto, off: !!why, note: why && "offline", title: why }))] : []),
@@ -287,31 +260,25 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
   const says: RunSays = you
     ? { agent: null, name: "You" }
     : { agent: pick, name: agentOf(pick).name || name, model: model?.shown, effort: effort?.pick ? { id: effort.pick, levels: effort.levels, at: effort.at } : null, mode: mode?.pick };
-  const machine = machineGroup?.machine;
-  const agentSetting: Setting = {
-    key: "agent",
-    label: "Agent",
-    rows: agentRows,
+  const machine = you ? null : agentMachine(agentOf(pick));
+  const who = agentSetting({
+    says,
+    first: canYou ? [{ value: "~you", text: "You", face: <YouAvatar size="av--xs" />, on: you }] : [],
+    agents: m.agents,
+    here: getApp().data?.machine,
+    on: (id) => id === pick,
     onPick: (v) => picked("agent", v),
-    face: (
-      <>
-        {you ? <YouAvatar size="av--xs" /> : <Avatar agent={pick} size="av--xs" />}
-        <span className="opt-v">{says.name}</span>
-        {!you && machine && <small>@ {machine}</small>}
-      </>
-    ),
-  };
+  });
   const settings: Setting[] = agentOnly
-    ? [agentSetting]
+    ? [who]
     : [
-        agentSetting,
+        who,
         model && { key: "model", label: "Model", rows: model.rows, onPick: (v: string) => picked("model", v), face: <span className="opt-v">{model.shown}</span> },
         effort && effortSetting(effort.rows, (v) => picked("effort", v)),
         mode && accessSetting(mode.rows, (v) => picked("mode", v)),
         // Where there's a page or a group to pick.
         (places.length > 0 || circles.length > 0) && { key: "page", label: "Post to", what: "page or group", rows: whereRows, onPick: (v: string) => picked("page", v), face: whereFace },
       ].filter(Boolean);
-  const save = canSave && !savedNow ? savePicks : undefined;
   const words = runWords(says, you ? "You" : `${says.name}${machine ? ` @ ${machine}` : ""}`);
   const runChip = (
     <SettingsChip
@@ -320,7 +287,7 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
       says={savedNow ? `${savedNow.bird}: ${words}` : words}
       face={<RunFace {...says} />}
       settings={settings}
-      presets={!agentOnly && (presetRows.length || save) ? { rows: presetRows, onPick: pickPreset, onRemove: dropPreset, onRename: namePreset, save } : undefined}
+      presets={saved}
       keepFocus={keepFocus}
     />
   );

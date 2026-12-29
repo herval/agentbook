@@ -74,7 +74,7 @@ import { runtimeProviders } from "./runtime-providers.ts";
 import { createGoogleSignin } from "./google-signin.ts";
 import { createGrokSignin } from "./grok-signin.ts";
 import { isProviderRuntime } from "../shared/runtime-providers.ts";
-import { acceptFullAccess, trustFolder } from "./claude-trust.ts";
+import { acceptFullAccess, isTrusted, trustFolder } from "./claude-trust.ts";
 import { unaccepted } from "../shared/full-access.ts";
 import { branches, clone, cloneTarget, cloneUrl, commitsSince, currentBranch, goneFolder, placeOf, prepare, remoteIn, remoteOf, repoKey, restoreFolder, scanCheckouts, showCommit } from "./git.ts";
 import { createGate, real, retiredThread } from "./gate.ts";
@@ -3492,6 +3492,24 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       return !!rt?.info.caps.models && !rt.models?.refuse?.(s);
     },
     start: (args) => commands["post.start"](args),
+    came: async (lid) => {
+      const l = state.launches[lid];
+      const rt = l && !l.cloning && !l.step ? rtOfAgent(l.agent) : null;
+      const session = rt?.startedAgain ? await rt.startedAgain(l, givenTo(l, l.note)) : null;
+      if (!session || state.launches[lid]?.error) return false;
+      if (state.launches[lid].session !== session) commit({ t: "launch.started", lid, session });
+      return claude.running(claude.info(session));
+    },
+    trust: async (s, agent) => {
+      const dir = s.cwd || s.root;
+      if (!dir || !claudeAgent(s.agent) || !claudeAgent(agent)) return;
+      const trusts = (a: string) => withAgentConfig(configOfAgent(a), () => isTrusted(dir));
+      try {
+        if (trusts(s.agent) && !trusts(agent)) await trustHere(dir, agent);
+      } catch (e) {
+        log(`couldn't tell whether ${dir} is trusted: ${e.message}`);
+      }
+    },
     stop: (post, force = false) => commands["post.stop"]({ post, force }),
     live: (s) => liveOf(s),
     helpers: (s) => workersOf(s).some((w) => w.state === "running"),
@@ -4415,7 +4433,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
   };
   // Continue (with a fallback) and Switch back, on a thread its agent can't go on with; and who an agent's fallbacks are.
-  commands["post.fallback"] = async ({ post, do: what }) => (what === "back" ? fallbacks.back(post) : fallbacks.go(post));
+  commands["post.fallback"] = async ({ post, do: what, lid }) => (what === "back" ? fallbacks.back(post) : fallbacks.go(post, lid));
   commands["agent.fallbacks"] = async ({ agent, list, auto }) => {
     if (!state.agents[agent]) return no(404, "No such agent");
     const picks = fallbacksFrom(list);
@@ -5557,8 +5575,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
   // A start Claude Code refused, made again in `cwd` once what it refused for is put right (`fix`), with what it was
   // given and told (its note: whose guest it is, what the pages it names showed): the same start, so its card goes back
-  // to starting.
+  // to starting. One that was to take a thread over does that now, in the mode that thread leaves it, unless someone has
+  // the thread by then (fallbacks.ts): what was put right stays so, for the next time.
   async function fixAndStart(l: Launch, cwd: string, fix: () => Promise<void>) {
+    const taken = fallbacks.taken(l);
+    if (!taken) return fallbacks.again(l, (mode) => startFixed(l, cwd, fix, mode));
+    try {
+      await fix();
+    } catch (e) {
+      return no(500, e.message);
+    }
+    return no(409, taken);
+  }
+  async function startFixed(l: Launch, cwd: string, fix: () => Promise<void>, mode = l.mode) {
     const sideOf = l.side_of ? state.sessions[l.side_of] : null;
     const sideRt = sideOf && !sideOf.cloud ? rtOf(sideOf) : null;
     if (l.side_of) {
@@ -5567,8 +5596,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const refused = sideRt.fork.refuse?.(sideOf);
       if (refused) return no(409, refused);
     }
-    commit({ t: "launch.retry", lid: l.id }); // first, so a second tap finds it starting
-    const prompt = withFiles([l.prompt, l.note].filter(Boolean).join("\n\n"), l.files);
+    commit({ t: "launch.retry", lid: l.id, ...(mode !== l.mode ? { mode: mode || null } : {}) }); // first, so a second tap finds it starting
+    const prompt = givenTo(l, l.note);
     try {
       await fix();
       if (l.side_of && sideOf && sideRt?.fork) {
@@ -5577,7 +5606,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         log(`${sideOf.label}: started a side thread (${r.id})`);
         return { lid: l.id };
       }
-      commit({ t: "launch.started", lid: l.id, session: (await withAgentConfig(configOfAgent(l.agent), () => claude.start({ cwd, prompt, lid: l.id, model: l.model || undefined, effort: l.effort || undefined, mode: l.mode || undefined, dirs: l.group ? [groupDir(l.group)] : [] }))).id });
+      commit({ t: "launch.started", lid: l.id, session: (await withAgentConfig(configOfAgent(l.agent), () => claude.start({ cwd, prompt, lid: l.id, model: l.model || undefined, effort: l.effort || undefined, mode: mode || undefined, dirs: l.group ? [groupDir(l.group)] : [] }))).id });
       return { lid: l.id };
     } catch (e) {
       commit({ t: "launch.fail", lid: l.id, error: e.message });
@@ -5690,6 +5719,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const attached = files.map((fid) => state.files.find((f) => f.id === fid)).map((f) => `- ${f.name}: ${store.files.path(f.stored)}`);
     return [prompt, attached.length ? `${ATTACHED}\n${attached.join("\n")}` : ""].filter(Boolean).join("\n\n");
   }
+  // What a start's session is given: its prompt, what agentbook tells it with that, and its files.
+  const givenTo = (l: Launch, note?: string | null): string => withFiles([l.prompt, note].filter(Boolean).join("\n\n"), l.files || []);
   const filesOf = (ids) => ids.map((fid) => state.files.find((f) => f.id === fid)).filter(Boolean).map((f) => ({ id: f.id, name: f.name, size: f.size, path: store.files.path(f.stored) }));
   const launchId = () => `l${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   // A launch's session, started in `cwd`: by its agent's driver, or by Claude Code in the background. `note`: what
@@ -5717,8 +5748,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const rt = threads.runtimeOfAgent(l.agent);
     if (!rt?.startedAgain || l.cloning || l.step) return null;
     if (l.post || l.session) return said;
-    const prompt = withFiles([l.prompt, note].filter(Boolean).join("\n\n"), l.files || []);
-    const session = await rt.startedAgain(l, prompt);
+    const session = await rt.startedAgain(l, givenTo(l, note));
     if (!session) return null;
     commit({ t: "launch.started", lid: l.id, session });
     return said;
@@ -5853,6 +5883,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const task = str(b.task, 500).trim() || undefined;
     const page = b.page || undefined;
     const routine = b.routine || undefined;
+    // The thread it takes over (fallbacks.ts): never the server's to say.
+    const over = b.over || undefined;
     // Started from a preset: its name, which the thread's name takes with a number (store.ts's stamp).
     const bird = presetNameFrom(b.bird) || undefined;
     // The thread that started it (its gate checked).
@@ -5867,7 +5899,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const url = cloneUrl(str(b.clone, 1000));
       if (!url) return no(400, "That isn't a repo agentbook can clone.");
       const job = cloneHere(url);
-      commit({ t: "launch.add", lid, agent, root: job.dir, prompt, files, named: claudeAgent(agent), cloning: job.exists ? null : job.repo, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, ...(admin ? { admin, ...(where ? { admin_in: true } : {}) } : {}) });
+      commit({ t: "launch.add", lid, agent, root: job.dir, prompt, files, named: claudeAgent(agent), cloning: job.exists ? null : job.repo, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, over, ...(admin ? { admin, ...(where ? { admin_in: true } : {}) } : {}) });
       (async () => {
         const dir = await job.promise;
         if (!job.exists) commit({ t: "launch.cloned", lid });
@@ -5909,7 +5941,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // Who can see it, when it differs from its agent: kept on the post once its session registers.
     const visibility = isLevel(b.visibility) ? b.visibility : undefined;
     if (make) m = makeWorktree(root, cwd, onBranch, make);
-    commit({ t: "launch.add", lid, agent, root, cwd: cwd !== root ? cwd : undefined, branch: onBranch, prompt, files, named: claudeAgent(agent), visibility, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, ...(admin ? { admin, ...(where ? { admin_in: true } : {}) } : {}), ...(m ? { step: WORKTREE_STEP } : {}) });
+    commit({ t: "launch.add", lid, agent, root, cwd: cwd !== root ? cwd : undefined, branch: onBranch, prompt, files, named: claudeAgent(agent), visibility, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, note: over ? note : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, over, ...(admin ? { admin, ...(where ? { admin_in: true } : {}) } : {}), ...(m ? { step: WORKTREE_STEP } : {}) });
     // A new worktree is checked out first, which can take minutes (in a 62k-file monorepo), so this answers right
     // away and the post shows how far the checkout got (every second or so), then starting, or why it couldn't.
     if (m) {

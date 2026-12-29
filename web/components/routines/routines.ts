@@ -290,15 +290,16 @@ export async function switchFeed(url: string, on: boolean, name = "") {
 }
 // Whether a thread is a run of a routine, one of agentbook's or a job of its agent's own.
 export const ofRoutine = (s: Thread): boolean => !!((s as ThreadSeen).routine || (s as ThreadSeen).cron);
-// Watch routine or Unwatch routine, on a run of one: its words and what it does. None on a thread that's no run of yours,
-// nor on a run whose routine isn't here.
-export function watchRoutine(s: Thread): { label: string; run: () => Promise<boolean> } | null {
-  const { routine, cron, runs_post: on } = s as ThreadSeen;
-  const of = routine || cron;
+// Watch routine or Unwatch routine, on a run of one, on the thread one goes on in and on what a run posted: its words and
+// what it does. None on what's no run of yours, nor on a run whose routine isn't here.
+export function watchRoutine(s: Pick<ThreadSeen, "agent" | "cron" | "routine_in" | "runs_post"> & { mine?: boolean; routine?: { id: string; name: string; why?: string } | null }): RoutineSwitch | null {
+  const { cron, runs_post: on } = s;
+  const of: { id: string; name: string; why?: string } | null | undefined = s.routine_in || s.routine || (cron && { ...cron, why: "cron" });
   if (!of || typeof on !== "boolean" || s.mine === false) return null;
-  const url = routine ? base(routine.id) : routineWhereUrl(s.agent, cron.id);
+  const url = of.why === "cron" ? routineWhereUrl(s.agent, of.id) : base(of.id);
   return { label: on ? "Unwatch routine" : "Watch routine", run: () => switchFeed(url, !on, of.name) };
 }
+export type RoutineSwitch = { label: string; run: () => Promise<boolean> };
 // Put a removed one back, as it was.
 export async function restoreRoutine(id: string) {
   const res = await post(`${base(id)}/restore`);

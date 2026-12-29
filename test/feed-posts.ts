@@ -39,6 +39,39 @@ test("the reducer: a post changes in place, moves up only when it ends or asks, 
   applyFeedPost(s, { t: "fpost.reply", fid: "f1", rid: "r1", by: { user: "u1" }, text: "Nice" }, at(9));
   applyFeedPost(s, { t: "fpost.reply", fid: "f1", rid: "r1", by: { user: "u1" }, text: "Nice" }, at(9));
   assert.equal(p.said.length, 1, "a reply is kept once");
+  assert.ok(!("to" in p.said[0]), "one that went to no thread says none");
+  for (const to of ["t1", "t2", "t1"]) applyFeedPost(s, { t: "fpost.reply", fid: "f1", rid: "r2", by: { user: "u1" }, text: "Both of you", to }, at(9));
+  assert.deepEqual(p.said.map((r) => [r.id, r.to]), [["r1", undefined], ["r2", ["t1", "t2"]]], "one that went to two threads is there once, with both");
+  applyFeedPost(s, { t: "fpost.pick", fid: "f1", value: "back", by: { user: "u1" }, to: "t1" }, at(9));
+  assert.deepEqual([p.picked?.value, p.picked?.to], ["back", ["t1"]], "and a pick keeps the thread that hears it");
+  assert.ok(!("routine" in p), "one from before a post kept its routine says nothing of that");
+  const daily = { id: "r1", name: "Daily" };
+  applyFeedPost(s, { t: "fpost.put", fid: "f2", owner: "u1", by: { agent: "a1", post: "p1" }, key: "day", routine: null, fields: { title: "Monday" } }, at(10));
+  assert.equal(s.feed_posts.f2.routine, null, "one posted for its person is no routine's");
+  applyFeedPost(s, { t: "fpost.put", fid: "f2", routine: daily, fields: { title: "Tuesday" } }, at(11));
+  applyFeedPost(s, { t: "fpost.put", fid: "f2", fields: { title: "Tuesday, fixed" } }, at(12));
+  assert.deepEqual(s.feed_posts.f2.routine, daily, "until a run of one changes the post, which stays that routine's");
+});
+
+test("the reducer: a post another thread changes is that one's from then on, and its buttons ask again", () => {
+  const s = { feed_posts: {}, feed_sources: {} } as { feed_posts: Record<string, FeedPost>; feed_sources: Record<string, never> };
+  const [mon, tue, wed] = ["p1", "p2", "p3"].map((post) => ({ agent: "a1", post }));
+  const buttons = [{ label: "Post to Slack", value: "slack" }];
+  applyFeedPost(s, { t: "fpost.put", fid: "f1", owner: "u1", by: mon, key: "day", fields: { title: "Monday", buttons } }, at(0));
+  const p = s.feed_posts.f1;
+  applyFeedPost(s, { t: "fpost.pick", fid: "f1", value: "slack", by: { user: "u1" } }, at(1));
+  applyFeedPost(s, { t: "fpost.put", fid: "f1", fields: { buttons } }, at(2));
+  assert.equal(p.picked?.value, "slack", "the same buttons from the same thread keep the pick");
+  assert.equal(p.moved, at(0));
+  applyFeedPost(s, { t: "fpost.put", fid: "f1", by: tue, fields: { title: "Tuesday", buttons } }, at(3));
+  assert.deepEqual([p.by, p.picked, p.moved], [tue, null, at(3)], "another's are a question of its own, which moves the post up");
+  assert.deepEqual(p.before, [{ ...mon, until: at(3) }], "the one that heard the pick is kept, for what came of that");
+  applyFeedPost(s, { t: "fpost.reply", fid: "f1", rid: "r1", by: tue, text: "Fixed a typo" }, at(4));
+  applyFeedPost(s, { t: "fpost.put", fid: "f1", by: wed, fields: { title: "Wednesday" } }, at(5));
+  assert.deepEqual([p.by, p.before?.length], [wed, 1], "one nobody told anything isn't");
+  applyFeedPost(s, { t: "fpost.reply", fid: "f1", rid: "r2", by: { user: "u1" }, text: "Which page led?" }, at(6));
+  applyFeedPost(s, { t: "fpost.put", fid: "f1", by: mon, fields: { title: "Thursday" } }, at(7));
+  assert.deepEqual(p.before?.map((b) => [b.post, b.until]), [["p1", at(3)], ["p3", at(7)]], "and one that heard a comment is");
 });
 
 test("takesReplies: any post but a poll", () => {
@@ -73,6 +106,13 @@ test("feedOf: posts on your feed and under Posts, asking ones under Needs, archi
   assert.deepEqual(keys({ feed: true, filter: "archived" }), ["fpost:p3"]);
   assert.deepEqual(keys({ scope: { ...scope, group: ["g1"] } }), ["fpost:p4"], "a group's page has its own posts");
   assert.deepEqual(keys({ feed: true, q: "p1" }), ["fpost:p1"]);
+  // From a run of a routine that doesn't post: in search and on its group's page, and nowhere else.
+  const quiet = { ...(v as object), fposts: [...fposts, fp("p5", "a:a1", 40, { notify: "feed", quiet: true }), fp("p6", "a:a1", 50, { notify: "feed", quiet: true, group: "g1" })] } as never;
+  const f = (o: object) => feedOf(quiet, { filter: "all", q: "", scope, ...o });
+  assert.deepEqual(f({ feed: true }).list.map((it) => it.key), ["fpost:p2", "fpost:p1", "fpost:p4"]);
+  assert.equal(f({ feed: true }).counts.posts, 3);
+  assert.deepEqual(f({ feed: true, q: "p5" }).list.map((it) => it.key), ["fpost:p5"]);
+  assert.deepEqual(f({ scope: { ...scope, group: ["g1"] } }).list.map((it) => it.key), ["fpost:p6", "fpost:p4"]);
 });
 
 /* ---------- on a real server ---------- */
@@ -217,19 +257,20 @@ test("on a server: a key per source posts over MCP and JSON, picks and replies c
   assert.equal((await mcp(key, "tools/list")).status, 401);
 });
 
+const proc = (id: string) => ({ get: (p: string) => req("GET", `/api/procs/${id}${p}`), post: (p: string, body: object) => req("POST", `/api/procs/${id}${p}`, { body }) });
+// What one of its threads was told that has these words.
+const told = async (a: ReturnType<typeof proc>, words: string) => {
+  for (let i = 0; i < 60; i++) {
+    const hit = ((await a.get("/events?ack=1")).events || []).map((e: Json) => String(e.event?.text || "")).find((t: string) => t.includes(words));
+    if (hit) return hit as string;
+    await sleep(100);
+  }
+  return "";
+};
 test("on a server: a post from a thread comes with that thread, and what its box there sends is under the post once", async () => {
-  const proc = (id: string) => ({ get: (p: string) => req("GET", `/api/procs/${id}${p}`), post: (p: string, body: object) => req("POST", `/api/procs/${id}${p}`, { body }) });
   for (const [id, label] of [["a", "osprey"], ["b", "heron"]]) await req("POST", "/api/hello", { body: { proc: `box-${id}`, label, agent: "Claude", session_id: `sess-${id}`, cwd: HOME } });
   const osprey = proc("box-a");
   const heron = proc("box-b");
-  const told = async (a: ReturnType<typeof proc>, words: string) => {
-    for (let i = 0; i < 60; i++) {
-      const hit = ((await a.get("/events?ack=1")).events || []).map((e: Json) => String(e.event?.text || "")).find((t: string) => t.includes(words));
-      if (hit) return hit as string;
-      await sleep(100);
-    }
-    return "";
-  };
   const { post: id } = await osprey.post("/fposts", { id: "brief", title: "Daily brief", text: "The Emu War, or the Pig War?" });
   const page = await oscar.get(`/api/posts/${id}`);
   assert.equal(page.thread?.id, "sess-a", "its page has the thread behind it");
@@ -246,12 +287,22 @@ test("on a server: a post from a thread comes with that thread, and what its box
   const rid = uuidv7();
   const sent = await oscar.post("/api/sessions/sess-a/messages", { text: "The Emu War", fpost: id, rid });
   assert.equal(sent.status, 200, JSON.stringify(sent));
-  assert.match(await told(osprey, "The Emu War"), /A reply on your post "Daily brief"/);
+  assert.match(await told(osprey, "The Emu War"), /A reply on your post "Daily brief".*What you answer here shows them under the post\. ab_feed_post/);
   // The same words to another thread too: they're under the post once.
   assert.equal((await oscar.post("/api/sessions/sess-b/messages", { text: "The Emu War", fpost: id, rid })).status, 200);
   assert.match(await told(heron, "The Emu War"), /"Daily brief"/);
   const said = async () => (await oscar.get(`/api/posts/${id}`)).post.said.map((r: Json) => [r.id, r.text, r.you, r.files]);
   assert.deepEqual(await said(), [[rid, "The Emu War", true, []]]);
+  // Where each one went is kept, and is the page's own business.
+  const kept = () => {
+    const db = new DatabaseSync(path.join(HOME, "storage.db"));
+    const row = db.prepare("select data from feed_posts where id = ?").get(id) as Json | undefined;
+    db.close();
+    return JSON.parse(row?.data || "{}").said?.find((r: Json) => r.id === rid)?.to;
+  };
+  for (let i = 0; i < 60 && kept()?.length !== 2; i++) await sleep(200);
+  assert.deepEqual(kept(), ["sess-a", "sess-b"]);
+  assert.ok(!("to" in (await oscar.get(`/api/posts/${id}`)).post.said[0]));
 
   // A file goes to the thread and shows under the post.
   const up = await fetch(`${URL}/api/upload?draft=1&name=map.txt`, { method: "POST", headers: { "content-type": "application/octet-stream", cookie: oscar.cookie }, body: "x" }).then((r) => r.json() as Promise<Json>);
@@ -276,6 +327,8 @@ test("on a server: someone else in the post's group gets it without the thread b
   const file = async (cookie: string) => (await fetch(`${URL}/api/files/${up.id}`, { headers: { cookie } })).status;
   assert.equal(await file(alice.cookie), 404);
   assert.equal((await oscar.post("/api/sessions/sess-b/messages", { text: "This one", files: [up.id], fpost: id, rid: uuidv7() })).status, 200);
+
+  assert.match(await told(proc("box-b"), "This one"), /shows them under the post \(the others in its group see only what you say there with ab_feed_post's reply\)\. ab_feed_post \(id "wars"\) changes it/);
 
   const hers = await alice.get(`/api/posts/${id}`);
   assert.equal(hers.post?.title, "Which war?", JSON.stringify([put, hers]));

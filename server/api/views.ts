@@ -20,20 +20,20 @@ import { taskMoved } from "../../plugin/shared/task-changes.ts";
 import { routinesOfPage } from "../../plugin/shared/routines.ts";
 import { bookOf } from "../../plugin/shared/presets.ts";
 import { WAKE_SHOWN_MS } from "../../plugin/shared/reducers/launches.ts";
-import { isRun } from "../../plugin/shared/routine-feed.ts";
+import { goingOn, isRun } from "../../plugin/shared/routine-feed.ts";
 import { conversationOf, liveNow, sessionDetail } from "../../plugin/shared/store.ts";
 import { COMMANDS } from "../../plugin/shared/protocol.ts";
 import { ACCOUNT, PREVIEW_URL } from "../config.ts";
-import type { FeedQ, LiveLine, PageData, TheirCard, Thread, ThreadCard, ThreadSnapshot, Through } from "../../plugin/shared/api.ts";
+import type { FeedQ, FPostRow, LiveLine, PageData, TheirCard, Thread, ThreadCard, ThreadSnapshot, Through } from "../../plugin/shared/api.ts";
 import type { User } from "../accounts.ts";
 import type { Device, QueuedCommand } from "../relay.ts";
 import type { StartArgs } from "../storage/relay.ts";
 import type { PageSeen } from "../policy.ts";
-import type { CodeRun, FileRecord, Iso, Launch, Message, NewsItem, Page, Question, RoutineRef, Task, VerdictKind } from "../../plugin/shared/types.ts";
+import type { CodeRun, FileRecord, Iso, Launch, Message, Message as StoredMessage, NewsItem, Page, Question, RoutineRef, Task, VerdictKind } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
 import type { Req, Viewer } from "../core/http.ts";
 import { sayPlaces } from "../core/reach.ts";
-import { agentRef, firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, quietThread, runOf, stepTurn, viewerName, agentOfPost } from "../core/refs.ts";
+import { agentRef, firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, quietThread, runOf, stepTurn, tookOver, viewerName, agentOfPost } from "../core/refs.ts";
 import type { PostRef } from "../core/types.ts";
 import { agentOnFeed, followsPerson, liveAccount, rolesOn, seesPost, seesWork, sharedOf, sharesOf, threadPeopleRows, throughOf, knowsAgent, agentPeopleRows, seesAgent } from "../core/follows.ts";
 import { runsItself, signingOf } from "../core/commands.ts";
@@ -62,6 +62,7 @@ import { UI_STAMP } from "./static.ts";
 import { bellSources } from "../core/bell.ts";
 import { postsFor } from "./feed-posts.ts";
 import type { PostRow } from "./feed-posts.ts";
+import { withAnswers } from "./post-answers.ts";
 
 // A line on a person's bell (addedFor): what someone put them on or in, who asks to be their contact or said yes, a
 // thread Auto-archive archived, or a thread's news. `id`: what it's about; `by`: who, by username; `seen`: from before they
@@ -110,8 +111,9 @@ type ThreadRow = MachineQ["sessions"][number] & {
   role?: Role;
   // Who else sees it through what it's in (yours only): throughOf.
   through?: Through[];
-  // A run of a routine: whether the routine's runs post to the feed (yours only).
+  // A run of a routine, or a thread one goes on in (`routine_in`): whether its runs post to the feed (yours only).
   runs_post?: boolean;
+  routine_in?: RoutineRef;
   // A thread's row is no talk (talkRecord's rows are), so it has none of a talk's agents.
   talk?: false;
 };
@@ -208,6 +210,9 @@ export interface PushMemo {
   views?: Map<string, View>;
   sides?: Map<string, Side>;
   cards?: Map<string, WeakMap<object, FeedQ["records"][string]>>;
+  // The posts their feeds show, with what came of what they said under each, and the conversations read for that.
+  posts?: WeakMap<object, FPostRow>;
+  read?: Map<string, StoredMessage[]>;
   searches?: Map<string, ReturnType<typeof searchMessages>>;
 }
 const isStart = <C extends { kind: string; args: Record<string, unknown> }>(c: C): c is C & { args: StartArgs } => c.kind === "post.start";
@@ -326,15 +331,18 @@ function quietIn(v: View): Set<string> {
   if (!Object.values(state.routines).some((r) => r.feed === false) && ![...relay.devices.values()].some((D) => Object.values(D.store.state.agents).some((a) => a.feed_off))) return off;
   const rows = new Map(v.sessions.map((s) => [s.id, s]));
   const refs = new Map(v.sessions.map((s) => [s.id, postRef(s.id)]));
-  const quiet = new Set(v.sessions.filter((s) => quietThread(refs.get(s.id)?.D, refs.get(s.id)?.s)).map((s) => s.id));
-  // The run each thread is, or is under.
+  const going = goingOn(state);
+  const over = tookOver();
+  const quiet = new Set(v.sessions.filter((s) => quietThread(refs.get(s.id)?.D, refs.get(s.id)?.s, going, over)).map((s) => s.id));
+  // The run each thread is, or is under: the outermost, as one that took a run over is a run too.
   const runOf = (s: ThreadRow): string | null => {
     const met = new Set<string>();
+    let run: string | null = null;
     for (let x: ThreadRow | undefined = s; x && !met.has(x.id); x = rows.get(x.started_from || x.guest_of || "")) {
-      if (quiet.has(x.id)) return x.id;
+      if (quiet.has(x.id)) run = x.id;
       met.add(x.id);
     }
-    return null;
+    return run;
   };
   const shown = new Set<string>();
   const under = new Map<string, string>();
@@ -342,7 +350,9 @@ function quietIn(v: View): Set<string> {
     const run = runOf(s);
     if (!run) continue;
     under.set(s.id, run);
-    if (s.pinned || refs.get(s.id)?.s.wrote || (s.effective === "needs" && s.mine !== false)) shown.add(run);
+    // In a thread its routine goes on in, what they wrote since it last did (one they wrote in themselves isn't quiet).
+    const at = going.get(run)?.at || "";
+    if (s.pinned || (refs.get(s.id)?.s.wrote || "") > at || (s.effective === "needs" && s.mine !== false)) shown.add(run);
   }
   for (const [id, run] of under) if (!shown.has(run)) off.add(id);
   for (const l of v.launches) if (!l.error && isRun(l as Launch) && state.routines[l.routine.id]?.feed === false) off.add(l.id);
@@ -477,7 +487,8 @@ export function viewForReq(req: Viewer): View {
     .sort((a, b) => b.updated.localeCompare(a.updated));
   // A dashboard's card and tile draw its own view's last answers, small, without asking its sources (dashboards.ts).
   for (const p of v.pages) if (p.kind === "dashboard") p.face = dashboards.face(state.pages[p.id]);
-  for (const s of v.sessions) if (s.mine !== false && (s.routine || s.cron)) Object.assign(s, runOf(postRef(s.id)));
+  const going = goingOn(state);
+  for (const s of v.sessions) if (s.mine !== false && (s.routine || s.cron || going.has(s.id))) Object.assign(s, runOf(postRef(s.id), going));
   // The people you put on a thread of yours, on its row too: its card's + menu ticks them. And on an agent of yours.
   for (const s of v.sessions) if (state.thread_people?.[s.id]) s.mine !== false ? (s.people = threadPeopleRows(s.id)) : Object.assign(s, rolesOn(req, s.id));
   for (const a of v.agents) if (a.mine && state.agent_people?.[a.id]) a.people = agentPeopleRows(a.id);
@@ -750,7 +761,14 @@ const behindPost = (v: View, p: PostRow) => (p.mine && p.replies && p.poster.thr
 export function threadBehind(req: Viewer, p: PostRow, ctx: PushMemo = {}): ThreadCard | null {
   const v = viewOnce(req, ctx);
   const s = behindPost(v, p);
-  return s && cardsIn(req, v, ctx)(s);
+  // With what it's doing this moment, which a feed has apart (`live`).
+  return s && { ...cardsIn(req, v, ctx)(s), live: v.live[s.id] ?? null };
+}
+// A post's card, with what came of what its person said under it: once per push, as a thread's.
+function postCard(req: Viewer, p: PostRow, ctx: PushMemo): FPostRow {
+  const posts = (ctx.posts ||= new WeakMap());
+  if (!posts.has(p)) posts.set(p, withAnswers(req, p, { read: (ctx.read ||= new Map()) }));
+  return posts.get(p)!;
 }
 // The feed as a request's person sees it (feed.ts), and what each thing on it shows: a thread's card; a thread still
 // starting; a page; a contact's from elsewhere. `behind(key)`: the card's key of the thread behind a post on it, which
@@ -766,7 +784,7 @@ export function feedSeen(req: Viewer, params: ReturnType<typeof feedParams>, ctx
   const card = cardsIn(req, v, ctx);
   const record = (k: string): FeedQ["records"][string] | null => {
     const it = byKey.get(k);
-    if (it) return it.kind === "thread" ? card(it.x) : it.x;
+    if (it) return it.kind === "thread" ? card(it.x) : it.kind === "fpost" ? postCard(req, it.x as PostRow, ctx) : it.x;
     const s = k.startsWith("thread:") && v.sessions.find((x) => x.id === k.slice(7));
     return s ? card(s) : null;
   };

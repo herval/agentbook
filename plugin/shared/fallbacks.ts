@@ -1,6 +1,7 @@
 // An agent's fallbacks: the agents and models that take over its threads, in order, when it can't go on: it's out of
 // usage, signed out, its API stays down, or it's stuck. The list is the agent's, on its machine (agent.fallbacks), and
-// with `auto` its machine switches by itself (cli/fallbacks.ts); without, its thread's Continue button does.
+// with `auto` its machine switches by itself (cli/fallbacks.ts), except when it's signed out: signing in again is what
+// that needs. Then, and without `auto`, its thread's Continue button does.
 //
 // A thread keeps who took it over (`fallback`, session.fallback) until its person switches it back:
 // - the same agent on another model: the thread goes on in its own session, with all of its context;
@@ -8,7 +9,7 @@
 //   server shows in this one as a guest's (server/api/guests.ts).
 // `out`: none of them could take it, so it needs its person, until `resets` at the soonest.
 
-import type { Iso } from "./types.ts";
+import type { Iso, State } from "./types.ts";
 
 export interface FallbackPick {
   agent: string;
@@ -20,6 +21,11 @@ export interface Fallbacks {
   auto: boolean;
 }
 export type FallbackWhy = "usage" | "login" | "account" | "down" | "stuck";
+// A fallback that couldn't start. `error`: why, when no start of it is there to say so.
+export interface Refusal {
+  agent: string;
+  error?: string;
+}
 export interface Fallback {
   why: FallbackWhy;
   at: Iso;
@@ -35,6 +41,8 @@ export interface Fallback {
   was?: { model?: string; effort?: string };
   // The fallbacks tried since its person last wrote, so none is tried twice.
   tried?: FallbackPick[];
+  // Those of them that couldn't start.
+  refused?: Refusal[];
   out?: boolean;
 }
 
@@ -47,6 +55,13 @@ export const elsewhere = (f: Fallback | null | undefined): f is Fallback & { age
 
 // Whether its own agent has nothing to do on it: another is being picked (no `agent` yet), or has it.
 export const held = (f: Fallback | null | undefined): boolean => !!f && !f.out && (!f.agent || !!f.lid);
+
+// Whether thread `id` took another over that has gone on without it since: with a later fallback, or its own agent again.
+export function relieved(state: Pick<State, "sessions" | "launches">, id: string): boolean {
+  const l = Object.values(state.launches).find((x) => x.over && !x.resume && x.post === id);
+  const host = l && state.sessions[l.over!];
+  return !!host && !(elsewhere(host.fallback) && host.fallback.lid === l.id);
+}
 
 // Why an agent can't go on, from the error that ended its turn (Session.failed); null for one that's about the request
 // itself, which another agent would only repeat.
@@ -61,6 +76,13 @@ const WHY: Record<string, FallbackWhy> = {
   overloaded: "down",
 };
 export const whyStopped = (error: string | null | undefined): FallbackWhy | null => (error && Object.hasOwn(WHY, error) ? WHY[error] : null);
+// Which of a thread's fallbacks couldn't start, by their names; "" when that's none of them.
+export function refusedWords(f: Fallback | null | undefined, name: (agent: string) => string): string {
+  const all = f?.refused || [];
+  const plain = all.filter((x) => !x.error).map((x) => name(x.agent));
+  const why = all.filter((x) => x.error).map((x) => `Couldn't start ${name(x.agent)}: ${x.error!.replace(/\.$/, "")}.`);
+  return [...(plain.length ? [`Couldn't start ${plain.join(" or ")}.`] : []), ...why].join(" ");
+}
 
 /* ---------- usage limits ---------- */
 

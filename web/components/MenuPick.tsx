@@ -47,6 +47,9 @@ export interface MenuPickProps {
   unpick?: boolean;
   // Keep focus in the editor that's open (e.g. mobile compose sheet) so tapping chips doesn't dismiss the virtual keyboard.
   keepFocus?: boolean;
+  // Holds the focus as a <select> does, in a form that saves once the focus leaves (a task's edit): shut in any way, the
+  // opener has it, and a press on the opener or a row doesn't drop it (Safari gives a button you press none).
+  holdsFocus?: boolean;
   // Rows from the server for what's typed (threads by what's in them), under the ones the find box finds here, less any
   // of those. Rejects with why there are none.
   onFind?: (typed: string) => Promise<MenuRow[]>;
@@ -77,13 +80,13 @@ export interface MenuPickProps {
 // value is then its own plus ":" and what you typed. With `of` ("group"), only a row of that kind (its value
 // "group|…") with that very name hides it, where the menu has several kinds. A row with `later` shows only when what
 // you type finds it, and { hint } is a line that shows until you type ("12 more: type to find one").
-export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, keepFocus = false, cls = "", onFind, findUntyped, placeholder, onRemove, onRename, back = false, says, panel }: MenuPickProps) {
+export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, keepFocus = false, holdsFocus = false, cls = "", onFind, findUntyped, placeholder, onRemove, onRename, back = false, says, panel }: MenuPickProps) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const close = useCallback((refocus?: boolean) => {
     setOpen(false);
-    if (refocus && !keepFocus) opener.current?.focus();
-  }, [keepFocus]);
+    if ((refocus || holdsFocus) && !keepFocus) opener.current?.focus();
+  }, [keepFocus, holdsFocus]);
   const ref = useDismiss<HTMLSpanElement>(open, close);
   const pick = none ? null : rows.find((r) => r.on) || rows.find((r) => "value" in r);
   const restoreEditor = () => {
@@ -99,7 +102,7 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
     onPick(r.value ?? "", r);
   };
   return (
-    <span className={`pk${cls ? ` ${cls}` : btnClass === "put-add" ? " put-pk" : ""}`} data-pk={id} ref={ref}>
+    <span className={`pk${cls ? ` ${cls}` : btnClass === "put-add" ? " put-pk" : ""}`} data-pk={id} ref={ref} onMouseDown={(e) => holdsFocus && !(e.target as HTMLElement).closest("input") && e.preventDefault()}>
       <button
         ref={opener}
         className={btnClass || `opt${set ? " is-set" : ""}`}

@@ -23,6 +23,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanEnv } from "../plugin/lib/common.ts";
+import { builtBundle, builtWeb } from "./harness-built.ts";
 import { poolPort } from "./harness-ports.ts";
 import type { CliStatus } from "./harness-types.ts";
 
@@ -101,6 +102,8 @@ export function halves(port: number): Halves {
 
 export function spawnAgentbook({ env = process.env, stdio = "ignore" }: { env?: NodeJS.ProcessEnv; stdio?: StdioOptions } = {}, root = REPO): Agentbook {
   const io = Array.isArray(stdio) ? stdio.slice(0, 3) : [stdio, stdio, stdio];
+  // Made here, not by the process it starts: the test's wait for it to answer begins once this returns.
+  const built = machineOnly(env) ? {} : { web: builtWeb(), bundle: builtBundle(root) };
   const port = Number(env.AGENTBOOK_PORT || 4320);
   const key = `${env.AGENTBOOK_HOME}\n${port}`;
   if (!kept.has(key)) kept.set(key, { server: poolPort(), cli: poolPort() });
@@ -123,7 +126,7 @@ export function spawnAgentbook({ env = process.env, stdio = "ignore" }: { env?: 
   const dsh = env.AGENTBOOK_DSH ?? (env.AGENTBOOK_DSH_BIN ? null : "0");
   const agy = env.AGENTBOOK_AGY ?? (env.AGENTBOOK_AGY_BIN ? null : "0");
   const grok = env.AGENTBOOK_GROK ?? (env.AGENTBOOK_GROK_BIN ? null : "0");
-  const child = spawn(process.execPath, ["--import", path.join(HERE, "harness-strip.ts"), path.join(HERE, "harness-front.ts"), JSON.stringify({ root, people: TEST_PEOPLE })], { env: { ...env, ...claudeEnv(env), AGENTBOOK_HARNESS_SERVER_PORT: String(own.server), AGENTBOOK_HARNESS_CLI_PORT: String(own.cli), AGENTBOOK_SECRET_KEY: env.AGENTBOOK_SECRET_KEY ?? SECRET_KEY, AGENTBOOK_DESKTOP_DIRS: env.AGENTBOOK_DESKTOP_DIRS ?? "", AGENTBOOK_IROH: env.AGENTBOOK_IROH ?? "0", AGENTBOOK_CONTACTS: env.AGENTBOOK_CONTACTS ?? "0", AGENTBOOK_MAIN_MS: env.AGENTBOOK_MAIN_MS ?? "0", AGENTBOOK_APP_PICTURES_MS: env.AGENTBOOK_APP_PICTURES_MS ?? "0", AGENTBOOK_WSL_EXE: env.AGENTBOOK_WSL_EXE ?? "0", AGENTBOOK_TAILSCALE: env.AGENTBOOK_TAILSCALE ?? path.join(HERE, "no-tailscale"), ...(codex ? { AGENTBOOK_CODEX: codex } : {}), ...(openclaw ? { AGENTBOOK_OPENCLAW: openclaw } : {}), ...(hermes ? { AGENTBOOK_HERMES: hermes } : {}), ...(dsh ? { AGENTBOOK_DSH: dsh } : {}), ...(agy ? { AGENTBOOK_AGY: agy } : {}), ...(grok ? { AGENTBOOK_GROK: grok } : {}) }, stdio: [...io, "ipc"] });
+  const child = spawn(process.execPath, ["--import", path.join(HERE, "harness-strip.ts"), path.join(HERE, "harness-front.ts"), JSON.stringify({ root, people: TEST_PEOPLE, ...built })], { env: { ...env, ...claudeEnv(env), AGENTBOOK_HARNESS_SERVER_PORT: String(own.server), AGENTBOOK_HARNESS_CLI_PORT: String(own.cli), AGENTBOOK_SECRET_KEY: env.AGENTBOOK_SECRET_KEY ?? SECRET_KEY, AGENTBOOK_DESKTOP_DIRS: env.AGENTBOOK_DESKTOP_DIRS ?? "", AGENTBOOK_IROH: env.AGENTBOOK_IROH ?? "0", AGENTBOOK_CONTACTS: env.AGENTBOOK_CONTACTS ?? "0", AGENTBOOK_MAIN_MS: env.AGENTBOOK_MAIN_MS ?? "0", AGENTBOOK_APP_PICTURES_MS: env.AGENTBOOK_APP_PICTURES_MS ?? "0", AGENTBOOK_WSL_EXE: env.AGENTBOOK_WSL_EXE ?? "0", AGENTBOOK_TAILSCALE: env.AGENTBOOK_TAILSCALE ?? path.join(HERE, "no-tailscale"), ...(codex ? { AGENTBOOK_CODEX: codex } : {}), ...(openclaw ? { AGENTBOOK_OPENCLAW: openclaw } : {}), ...(hermes ? { AGENTBOOK_HERMES: hermes } : {}), ...(dsh ? { AGENTBOOK_DSH: dsh } : {}), ...(agy ? { AGENTBOOK_AGY: agy } : {}), ...(grok ? { AGENTBOOK_GROK: grok } : {}) }, stdio: [...io, "ipc"] });
   const kill = child.kill.bind(child);
   // Once harness-front.ts has stopped by itself (a half stopped), its channel is closed: send() would throw the test
   // down asynchronously, as an unhandled "error", instead of letting it say what failed.

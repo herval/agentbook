@@ -31,7 +31,9 @@ export function TaskAdd({ page, ws, agent, group }: { page: { id: string; title:
   useEffect(() => input.current?.focus(), []);
   useEffect(() => {
     const away = (e: MouseEvent) => {
-      if (!useTasksUi.getState().taskNew || input.current?.value || (e.target as HTMLElement)?.closest?.(".task-add, [data-task-new]")) return;
+      // By the click's path: a row picked in its agent list is off the page by now.
+      const here = e.composedPath().some((x) => x instanceof Element && x.matches(".task-add, [data-task-new]"));
+      if (!useTasksUi.getState().taskNew || input.current?.value || here) return;
       setUi({ taskNew: false });
     };
     document.addEventListener("click", away);
@@ -63,7 +65,7 @@ export function TaskAdd({ page, ws, agent, group }: { page: { id: string; title:
         aria-label="New task"
         autoComplete="off"
       />
-      <TaskPicks ws={v(wsD, ws)} agent={v(agentD, agent)} group={v(groupD, group)} set={(k, x) => ({ ws: setWs, agent: setAgent, group: setGroup })[k](x || "~")} />
+      <TaskPicks box="task-new" ws={v(wsD, ws)} agent={v(agentD, agent)} group={v(groupD, group)} set={(k, x) => ({ ws: setWs, agent: setAgent, group: setGroup })[k](x || "~")} />
     </form>
   );
 }

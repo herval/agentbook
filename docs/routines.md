@@ -23,13 +23,15 @@ What you make or change yourself needs no OK. The rule is `runsUnasked` in `plug
 
 ## Off the feed
 
-Each run that's a thread of its own is on the feed, like any thread. **Post to feed**, on a routine's page, turns that off for all of its runs, the ones it had too. It works the same whichever agent runs the routine: agentbook's own agent routines (also in the form that makes one, and `feed` in `ab_routine_write`), and Hermes's and OpenClaw's cron jobs. The runs stay on the routine's page, on their agent's and in search, and a long one ending puts nothing on your bell.
+A routine's runs are on the feed, like any thread, and so is what they post there with `ab_feed_post`. **Post to feed**, on a routine's page, turns that off for all of its runs and their posts, the ones it had too. It works the same whichever agent runs the routine: agentbook's own agent routines (also in the form that makes one, and `feed` in `ab_routine_write`), and Hermes's and OpenClaw's cron jobs. The runs stay on the routine's page, on their agent's and in search, and a long one ending puts nothing on your bell. What a run flags for your bell still rings: `ab_update` with `notify`, and a post with `notify: "bell"` or one that failed.
 
-The same setting is on each run: **Unwatch routine**, where other threads have Watch on their card, and on its page (in Chat, in its menu), takes all of the routine's runs off the feed, and **Watch routine** puts them back.
+The same setting is on each run and on each post from one: **Unwatch routine**, where other threads have Watch on their card, and on its page (in Chat, in its menu), takes all of the routine's runs off the feed, and **Watch routine** puts them back.
 
-A run shows on the feed all the same while it needs you or one of the threads it started does, once you write in one of them, and while you have one pinned. The setting goes to your other agentbooks. The rule is in `plugin/shared/routine-feed.ts`.
+A routine that continues a thread has the switch too, and that thread has the button. Off, the thread is off the feed from each run until you write in it.
 
-A routine whose runs start no thread has no switch: code routines, one that continues a thread, a job of OpenClaw's that writes in a conversation you had going, Claude's routines on claude.ai and Codex's automations.
+A run shows on the feed all the same while it needs you or one of the threads it started does, once you write in one of them, and while you have one pinned. What an agent writes there isn't you writing: the prompt it starts a subthread with, or a ping. A post does while it asks you something, and once you pick a button or write under it. The setting goes to your other agentbooks. The rule is in `plugin/shared/routine-feed.ts`.
+
+Routines with no switch: code routines, a job of OpenClaw's that writes in a conversation you had going, Claude's routines on claude.ai and Codex's automations.
 
 ## Dashboards
 

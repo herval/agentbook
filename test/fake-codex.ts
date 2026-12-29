@@ -334,6 +334,8 @@ async function handle(c: Client, m: RpcMessage) {
       if (t.status.type === "notLoaded") t.status = { type: "idle" };
       return reply({ thread: plain(t), model: t.model, reasoningEffort: "high", approvalPolicy: "on-request", sandbox: { type: "workspaceWrite", networkAccess: false } });
     case "thread/start": {
+      // FAKE_CODEX_HOLD: while that file is there, a start gets no answer.
+      if (process.env.FAKE_CODEX_HOLD && fs.existsSync(process.env.FAKE_CODEX_HOLD)) return;
       const nt = thread(`th-new-${++made}`, { cwd: p.cwd, source: "appServer", status: { type: "idle" }, createdAt: now(), updatedAt: now(), ...(p.model ? { model: p.model } : {}) });
       threads.set(nt.id, nt);
       tools.set(nt.id, p.config?.["mcp_servers.agentbook"]?.url);

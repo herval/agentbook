@@ -127,6 +127,8 @@ export interface FeedFPost {
   fold: string;
   poster?: { name?: string; agent?: string | null } | null;
   feed_archived?: boolean;
+  // From a run of a routine that doesn't post (routine-feed.ts).
+  quiet?: boolean;
   folded?: { id: string; title?: string; text?: string; moved: Iso; tone?: string | null; link?: string | null }[];
 }
 // A thread or page a contact on another agentbook published to you (server/api/people-things.ts's theirFeed): on
@@ -528,9 +530,10 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const feedTasks = taskPool.filter((t) => inScope(taskOf, t));
   const shownTasks = feedTasks.filter(taskShows);
   // Posts: on your feed, and on a group's page (narrowed to it); by their poster's agent, and their group. Not where
-  // a workspace or a page narrows it, nor People's, nor the Inbox's order.
+  // a workspace or a page narrows it, nor People's, nor the Inbox's order. On your feed, not a quiet run's, unless you
+  // search.
   const postOf: Record<ScopeKey, (p: FeedFPost) => string[]> = { agent: (p) => [p.poster?.agent], workspace: () => [], page: () => [], group: (p) => [p.group] };
-  const postPool: FeedFPost[] = !people && order !== "inbox" && (feed || scope.group.length) && !scope.workspace.length && !scope.page.length ? (v.fposts || []).filter((p) => (feed || scope.group.includes(p.group)) && inScope(postOf, p) && (!search || search.terms.every((w) => found(fpostHay(p), w)))) : [];
+  const postPool: FeedFPost[] = !people && order !== "inbox" && (feed || scope.group.length) && !scope.workspace.length && !scope.page.length ? (v.fposts || []).filter((p) => (feed ? !!search || !p.quiet : scope.group.includes(p.group)) && inScope(postOf, p) && (!search || search.terms.every((w) => found(fpostHay(p), w)))) : [];
   const postShows = (p: FeedFPost) => (p.feed_archived ? filter === "archived" : ["all", "posts"].includes(filter) || (filter === "needs" && !!p.asks));
   const shownPosts = foldPosts(postPool.filter(postShows));
 

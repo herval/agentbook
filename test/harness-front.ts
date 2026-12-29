@@ -2,14 +2,13 @@
 // The address a test talks to (see harness.ts), in a process of its own: agentbook-server and agentbook-cli under
 // it, and the test's one address in front of them. It stops them when it's told to (with the signal it's given,
 // over its IPC channel), when either stops on its own, and when the test is gone.
-// Run by harness.ts: node test/harness-front.ts '{"root", "people"}', with agentbook's environment.
+// Run by harness.ts: node test/harness-front.ts '{"root", "people", "web", "bundle"}', with agentbook's environment.
 // AGENTBOOK_HARNESS_SERVER_URL is the address the page is reached at when that's not the one its machine uses
 // (scripts/chrome-review-hub.ts, behind HTTPS); empty, nobody set one, as on most people's machines.
 // AGENTBOOK_HARNESS_ONE=1 runs both halves as one process, as `agentbook webui` does (plugin/cli/webui.ts): the
 // CLI's daemon with --webui, serving the page on the server's port, and logging itself in to it at the first account.
 
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import crypto from "node:crypto";
+import { type ChildProcess, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -17,12 +16,11 @@ import os from "node:os";
 import path from "node:path";
 import { isSessionRoute } from "../plugin/cli/daemon.ts";
 import { allowNetFlags } from "../plugin/lib/node-flags.ts";
-import { packageAt } from "../server/web-assets.ts";
 import { type Half, cliKey, machineOnly as isMachineOnly } from "./harness.ts";
 import { STRIPPED } from "./harness-strip.ts";
 import type { CliStatus } from "./harness-types.ts";
 
-const { root, people: TEST_PEOPLE } = JSON.parse(process.argv[2]);
+const { root, people: TEST_PEOPLE, web, bundle } = JSON.parse(process.argv[2]);
 const env = { ...process.env };
 const port = Number(env.AGENTBOOK_PORT || 4320);
 const home = env.AGENTBOOK_HOME || path.join(os.homedir(), ".agentbook");
@@ -46,76 +44,6 @@ const say = (s: string) => process.stderr.write(`harness: ${s}\n`);
 type Child = ChildProcess & { name: string; args: string[]; more: NodeJS.ProcessEnv; restarting?: boolean };
 const children: Child[] = [];
 
-// The page built (build.ts --web) into the system's temp folder, named by when web/, the code it shares and what builds
-// it last changed, and by when the packages in it were installed: made by the first test that needs it, and used by the
-// rest. Always from this checkout: a test's copy of it (test/plugin-copy.ts) has the same page, and may not have build.ts.
-function builtWeb(from = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..")): string {
-  const newest = (dir: string): number => fs.readdirSync(dir, { withFileTypes: true }).reduce((n, e) => (e.name === "node_modules" ? n : Math.max(n, e.isDirectory() ? newest(path.join(dir, e.name)) : fs.statSync(path.join(dir, e.name)).mtimeMs)), 0);
-  const changed = (p: string): number => fs.statSync(p, { throwIfNoEntry: false })?.mtimeMs || 0;
-  const at = Math.round(Math.max(newest(path.join(from, "web")), newest(path.join(from, "plugin", "shared")), changed(path.join(from, "server", "web-assets.ts")), changed(path.join(from, "build.ts"))));
-  // Apart from `at`: worktrees share the packages of the checkout they're in, and each has a page of its own.
-  const packages = Math.round(changed(packageAt(".package-lock.json", from)));
-  const dir = path.join(fs.realpathSync(os.tmpdir()), `agentbook-test-web-${at}-${packages}`);
-  if (fs.existsSync(path.join(dir, "index.html"))) return used(dir);
-  const tmp = `${dir}.${process.pid}`;
-  const r = spawnSync(process.execPath, [path.join(from, "build.ts"), "--web", tmp], { encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`couldn't build the page: ${r.stderr}`);
-  try {
-    fs.renameSync(tmp, dir);
-    dropStale(dir, "agentbook-test-web-");
-  } catch {
-    fs.rmSync(tmp, { recursive: true, force: true }); // another test made it first
-  }
-  return dir;
-}
-
-// Every change to what's built makes a new one, and the one before is only used again by the tests of a checkout that
-// hasn't moved on, if any: each is touched as it's used, and as a new one is made, those no test used for a day go.
-const DAY_MS = 24 * 3600e3;
-function used(p: string): string {
-  const now = new Date();
-  try {
-    fs.utimesSync(p, now, now);
-  } catch {}
-  return p;
-}
-function dropStale(made: string, prefix: string) {
-  const tmp = path.dirname(made);
-  for (const name of fs.readdirSync(tmp)) {
-    const p = path.join(tmp, name);
-    if (!name.startsWith(prefix) || p === made) continue;
-    try {
-      if (Date.now() - fs.statSync(p).mtimeMs > DAY_MS) fs.rmSync(p, { recursive: true, force: true });
-    } catch {}
-  }
-}
-
-// The plugin, agentbook-cli and their manifests as server/cli-bundle.ts hands them out, packed once into the system's
-// temp folder for each copy of agentbook as its files are (a folder's time changes with what's added or taken out of
-// it), as the page is, and copied into each server's data. Packing it at every start was a quarter of one.
-const BUNDLED = [".claude-plugin", "plugin", "bin/agentbook-cli", "package.json", "build.ts"];
-function builtBundle(): string | null {
-  const newest = (p: string): number => {
-    const st = fs.statSync(p);
-    return st.isDirectory() ? fs.readdirSync(p).reduce((n, e) => (e === "node_modules" || e === ".DS_Store" ? n : Math.max(n, newest(path.join(p, e)))), st.mtimeMs) : st.mtimeMs;
-  };
-  try {
-    const at = Math.round(Math.max(...BUNDLED.map((p) => newest(path.join(root, p)))));
-    const key = crypto.createHash("sha1").update(`${fs.realpathSync(root)}\n${at}`).digest("hex").slice(0, 16);
-    const file = path.join(fs.realpathSync(os.tmpdir()), `agentbook-test-cli-bundle-${key}.tgz`);
-    if (fs.existsSync(file)) return used(file);
-    const tmp = `${file}.${process.pid}`;
-    if (spawnSync(process.execPath, ["build.ts", "--cli-archive", tmp], { cwd: root }).status !== 0) {
-      fs.rmSync(tmp, { force: true });
-      return null;
-    }
-    fs.renameSync(tmp, file);
-    dropStale(file, "agentbook-test-cli-bundle-");
-    return file;
-  } catch {
-    return null; // a copy without one of them, as tar would have refused it
-  }
-}
 // What the halves load their code with (harness-strip.ts), by its real path, as the server's permissions go by it.
 const STRIP = fs.realpathSync(path.join(path.dirname(new URL(import.meta.url).pathname), "harness-strip.ts"));
 
@@ -336,7 +264,6 @@ if (machineOnly) {
   // As bin/agentbook-server runs it: reading only its code and data, writing only its data, starting nothing.
   // (Node checks paths as they're written, so a folder behind a symlink, like macOS's /var, goes both ways.)
   // agentbook-cli and the plugin as one file in its data, as bin/agentbook-server makes it (server/cli-bundle.ts).
-  const bundle = builtBundle();
   if (bundle) {
     fs.copyFileSync(bundle, path.join(serverHome, "cli-bundle.tgz"));
     fs.writeFileSync(path.join(serverHome, "cli-bundle.version"), `${JSON.parse(fs.readFileSync(path.join(root, "plugin", ".claude-plugin", "plugin.json"), "utf8")).version}\n`);
@@ -345,8 +272,8 @@ if (machineOnly) {
   // Its storage (storage.db) is the data folder's when its own is server/ in it, as bin/agentbook-server allows it.
   fs.mkdirSync(home, { recursive: true });
   const storage = fs.existsSync(path.join(home, "server")) && fs.realpathSync(serverHome) === fs.realpathSync(path.join(home, "server")) ? [...new Set([path.resolve(home), fs.realpathSync(home)])].map((x) => `${x}/storage.db*`) : [];
-  // Its page, built for it as bin/agentbook-server builds it (build.ts --web), once for every test while web/ is as it is.
-  const web = builtWeb();
+  // Its page, built for it as bin/agentbook-server builds it (build.ts --web), once for every test while web/ is as it is
+  // (harness-built.ts).
   serverEnv.AGENTBOOK_WEB_DIR = web;
   // The machine's login (agentbook login, plugin/shared/machine-login.ts), for the account the page is: that one file.
   const login = [path.resolve(home, "machine.json"), path.join(fs.realpathSync(home), "machine.json")];

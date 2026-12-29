@@ -54,6 +54,7 @@ node test/rests.ts    # a Codex thread that Codex lets go of: what it asked stay
 node test/mcp-apps.ts # Codex MCP Apps, tool visibility and server scope. mcp-apps-ui.ts covers the sandbox, approvals and offline copies in a real browser
 node test/mcp-apps-claude.ts # Claude Code transcript, which calls show an app, folder trust and live calls with a simulated control pipe
 node test/start-error-ui.ts # why a thread or a subthread couldn't start, with Trust and retry, everywhere it shows: tabs, cards, rows, the board, the Workbench and the Chat (in a real browser)
+node test/backup-run-ui.ts # a routine's run whose agent is signed out and whose fallbacks can't start: both stay in its thread, Trust and retry has one take over, and the run makes one post; the same for a stuck thread and a guest (in a real browser)
 node test/claude-hangs.ts # Claude Code hanging as a thread wakes: the message says how long agentbook waited, and names a stuck keychain
 node test/full-access.ts # Claude Code's warning about Full access, accepted from a start or a message it refused; full-access-ui.ts (in a real browser)
 node test/gate.ts     # the gate: a fake server sends a real CLI good and bad commands
@@ -62,6 +63,7 @@ node test/main-branch.ts # a workspace's main branch kept up to date: only forwa
 node test/wip-standing.ts # where each branch stands against main: 5 checks at a time, kept over a restart, a cut-off one never landed
 node test/hermes-channel.ts # agentbook as a channel of Hermes's gateway: the plugin installed, talked over and removed, with a stand-in gateway that loads it (it takes python3); hermes-channel-ui.ts (Install and the composer, in a real browser)
 node test/job-reply-ui.ts # writing on a thread that takes no messages (a Hermes job's run): the box starts a subthread, then writes to that; and under a post Hermes put on the feed, the box of the thread that posted it, in a real browser
+node test/post-answers-ui.ts # what comes of writing under a post an agent of yours made: who's on it, what they ask, what stops them, who takes over, and the answer, on the feed, a phone and the post's page (in a real browser)
 node test/web-pages.ts # which web page an agent is on when it asks, and which tab of Chrome shows that; needs-on-page.ts (the card there, with the extension in a real browser: docs/chrome.md)
 node test/protocol.ts # the protocol: schemas, ops sent again, each machine only its own
 node test/relay.ts    # what the server keeps of what it reads from a machine
@@ -109,7 +111,7 @@ node test/app-pictures.ts # the picture on an artifact's card: taken by a machin
 node test/chrome-profiles.ts # preview and test browser cleanup, including startup failures and abandoned profiles
 node test/live-block.ts # sharing and reading state in a dashboard widget or a Doc figure
 node test/frame-store.ts # localStorage in an app's frame: kept for each person and app, in their browser
-node test/routine-feed-ui.ts # whether a routine's runs post to the feed, for agentbook's, Hermes's and OpenClaw's, in a real browser
+node test/routine-feed-ui.ts # whether a routine's runs post to the feed, for agentbook's, Hermes's and OpenClaw's, in a real browser; routine-thread-ui.ts (one that goes on in a thread: Unwatch routine on that thread and on what its runs post)
 node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automations
 node test/multiuser.ts # several people on one server: everything each can read and change of the others', machines with one name
 node test/purge.ts    # what goes from the database when an account is deleted, and when a machine becomes a spoke

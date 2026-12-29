@@ -2,7 +2,8 @@
 // Writing on a thread that takes no messages (a Hermes scheduled job's run), in Chrome: its box starts a subthread with
 // the thread's own agent, which hears what the run said, and what's written after that goes to the subthread. And
 // replying under a post Hermes put on the feed, which takes replies without Hermes asking for them: the box there is the
-// one of the thread that posted it, a job's run's included, and what's sent there shows under the post too.
+// one of the thread that posted it, a job's run's included, and what's sent there shows under the post too, and what's
+// answered (test/post-answers-ui.ts has the rest of that).
 // Run: node test/job-reply-ui.ts
 import fs from "node:fs";
 import path from "node:path";
@@ -66,6 +67,8 @@ try {
   await phone.js(`${form}.scrollIntoView({ block: "center" })`);
   await phone.shot("box-phone");
   check(await phone.js("document.documentElement.scrollWidth <= innerWidth"), "and fits a phone");
+  // In front again: Chrome takes seconds to type in a tab that isn't.
+  await tab.cdp("Page.bringToFront");
   await tab.go("#/threads/cli_1");
   check(await until(() => tab.js(`!!document.querySelector('form[data-comment="cli_1"]') && !document.querySelector('form[data-comment="cli_1"]').textContent.includes("New subthread")`)), "a thread that takes messages has the box it had");
 
@@ -129,7 +132,7 @@ try {
   check(ofPost === "Archive box" && /^Archive( said)* box$/.test(ofThread), "in the same place: under Archive, at the card's end", JSON.stringify([ofPost, ofThread]));
   await tab.shot("post-feed");
   check(await under(brief.id, "Pick the Emu War"), "what's written there shows under the post");
-  check((await rows(postForm(brief.id))) === "Archive said box", "between Archive and the box, as a thread's messages do", await rows(postForm(brief.id)));
+  check(/^Archive( said)+ box$/.test(await rows(postForm(brief.id))), "between Archive and the box, as a thread's messages do", await rows(postForm(brief.id)));
   check(await heardBy("cli_1", "Pick the Emu War"), "and goes to the thread that posted it");
   check((await tab.js(`document.querySelector(${JSON.stringify(postWords(brief.id))}).value`)) === "", "leaving the box empty for the next");
   await tab.shot("post-reply");
@@ -186,8 +189,12 @@ try {
   const told = H.lines("calls.jsonl").map((x) => JSON.stringify(x)).find((x) => x.includes("And the moss?"));
   check(told?.includes("Water the ferns today.") && told.includes("Ferns watered"), "which hears what the run said, and which post it's about", told?.slice(0, 900));
   check(await until(() => tab.js(`/^Send to /.test(document.querySelector(${JSON.stringify(postForm(news.id))})?.querySelector(".q-main, button[type=submit]")?.getAttribute("aria-label") || "")`)), "the box then writes to that subthread, with the page left as it is");
+  // Who answers there, by the thread their name opens.
+  const answers = () => tab.js(`[...document.querySelectorAll(".fp-said .cmt-agent .cmt-bub b a")].map((a) => a.getAttribute("href"))`) as Promise<string[]>;
+  check(await until(async () => (await answers()).join() === `#/threads/${sub.id}`), "whose answer shows under the post", String(await answers()));
   check(await under(news.id, "And the bamboo?"), "a second reply is taken too");
   check(sub && (await heardBy(sub.id, "And the bamboo?")), "and goes to that subthread");
+  check(await until(async () => (await answers()).length === 2), "which answers there again", String(await answers()));
   check((await thread(RUN3)).guests?.length === 1, "starting no other");
 
   await phone.go("#/");

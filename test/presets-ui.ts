@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Save presets in the group and page composers, then use each in the other; then by their names: @ in the composer, @ in
-// a thread's box, and the box's Agent menu. Chrome posts to a real test server with a stand-in for Claude.
+// a thread's box, and the panel under that box. Chrome posts to a real test server with a stand-in for Claude.
 // Run: node test/presets-ui.ts
 import fs from "node:fs";
 import path from "node:path";
@@ -130,12 +130,32 @@ try {
   const agentChip = '.launch-opts [data-pk="thread:sess-host:agent"] > button';
   const menu = () => tab.js(`[...document.querySelectorAll('.pk-menu .fb-list > *')].map((e) => e.classList.contains('pk-div') ? '# ' + e.textContent : (e.querySelector('.fb-nm-t') || e.querySelector('.fb-nm'))?.textContent)`) as Promise<string[]>;
   await tab.click(agentChip);
+  const onTop = await menu();
+  check(onTop[0] === "# Presets" && under(onTop, "# Presets").sort().join() === [g, p].sort().join(), "the reply box's panel has your presets on top, as the composer's does", onTop.join(" | "));
   await tab.click('.run-menu [data-set="agent"]');
   const choices = await menu();
-  check(choices[0] === "# In this thread" && choices[choices.indexOf("# Presets") - 1] !== "# In this thread" && under(choices, "# Presets").sort().join() === [g, p].sort().join() && choices.includes("# New subthread"), "the reply box's Agent list has your presets", choices.join(" | "));
-  await tab.click(`.pk-menu [data-pk-value="preset:${p}"]`);
-  const picked = await tab.js(`[document.querySelector('${agentChip}').textContent, document.querySelector('${box}').dataset.ph || document.querySelector('${box}').getAttribute('aria-placeholder'), document.querySelector('.cmt-form button[type=submit]').innerText.trim()]`) as string[];
-  check(picked[0].includes(p) && picked[1] === `What should ${p} do?` && picked[2] === "New subthread", "one picked there starts a subthread with your next message", picked.join(" | "));
+  check(choices[0] === "# In this thread" && choices.some((x) => x.startsWith("# New subthread on ")) && ![g, p].some((x) => choices.includes(x)), "and its Agent list has who's in the thread, then the agents, and no presets", choices.join(" | "));
+  await tab.click(".pk-menu [data-pk-back]");
+  await tab.click(`.run-menu [data-pk-value="preset:${p}"]`);
+  // What the chip, the box and its button say of the one picked.
+  const pickedNow = () => tab.js(`[document.querySelector('${agentChip} .opt-v--strong').textContent, document.querySelector('${box}').dataset.ph || document.querySelector('${box}').getAttribute('aria-placeholder'), document.querySelector('.cmt-form button[type=submit]').innerText.trim()].join(' | ')`) as Promise<string>;
+  const on = (name: string) => until(async () => (await pickedNow()) === `${name} | What should ${name} do? | New subthread`, 3000);
+  check(await on(p), "one picked there starts a subthread with your next message", await pickedNow());
+  // Under another name it's still the one picked. × leaves the agent it had, and Undo puts it back.
+  const planner = "Release planner";
+  const row = (name: string, more = "") => `.run-menu [data-pk-value="preset:${name}"]${more}`;
+  await tab.click(agentChip);
+  const agentLine = () => tab.js(`document.querySelector('.run-menu [data-set="agent"] .run-val').innerText.replace(/\\s+/g, ' ').trim()`) as Promise<string>;
+  check((await tab.js(`document.querySelector('${row(p)}').getAttribute('aria-pressed') === 'true'`)) && /^Claude @ \S+ · new subthread$/.test(await agentLine()), "and is ticked in the panel, over its agent", await agentLine());
+  await tab.click(row(p, " [data-pk-rename]"));
+  await tab.type(planner);
+  await tab.key("Enter");
+  check((await on(planner)) && (await tab.js(`!!document.querySelector('${row(planner)}')`)), "the pencil there renames it, still picked", await pickedNow());
+  await tab.click(row(planner, " [data-pk-remove]"));
+  check(await on("Claude"), "× there takes it out, and leaves the agent it had", await pickedNow());
+  await tab.js("[...document.querySelectorAll('.toast button')].find((b) => b.textContent === 'Undo').click()");
+  check(await on(planner), "Undo puts it back, picked as it was", await pickedNow());
+  await tab.key("Escape");
   await tab.click(box);
   await tab.type("Plan the parser");
   await tab.click(".cmt-form button[type=submit]");
@@ -143,7 +163,7 @@ try {
   check(sub?.session && sub.mode === "plan" && sub.root === t.project, "which starts as the preset has it, in its workspace", JSON.stringify(sub));
   if (sub?.session) {
     const guest = await t.hello({ proc: "box-sub", named: false, session_id: sub.session, launch: sub.id, cwd: sub.root });
-    check(guest.label.startsWith(`${p} `) && (await get("/api/sessions/sess-host")).guests?.length === 1, `a guest of the thread, under the preset's name (${guest.label})`);
+    check(guest.label.startsWith(`${planner} `) && (await get("/api/sessions/sess-host")).guests?.length === 1, `a guest of the thread, under the preset's name (${guest.label})`);
   }
 
   // ---------- the list stays where you scroll it ----------
@@ -170,6 +190,9 @@ try {
   const phone = await t.openTab(t.cookie, 390, 844);
   await phone.go("#/threads/sess-host");
   await until(() => phone.js(`!!document.querySelector('${box}')`), 5000);
+  // A tap first, as anyone's: until then the page keeps a thread just opened at its end (web/lib/scroll.ts), and would undo
+  // the scroll below.
+  await phone.click(box);
   await phone.js(`(() => {
     const shown = { width: innerWidth, height: 420, pageLeft: 0, get pageTop() { return scrollY; }, scale: 1, addEventListener() {}, removeEventListener() {} };
     Object.defineProperty(window, "visualViewport", { value: shown, configurable: true });
@@ -204,10 +227,10 @@ try {
   await touch.click('[data-sub-tab=""]');
   await touch.click(box);
   await touch.click(agentChip);
-  await touch.click('.run-menu [data-set="agent"]');
+  await touch.click('.run-menu [data-set="~presets"]');
   const opened = await listAt();
   await touch.shot("phone-list");
-  check(opened?.find && (await touch.js("!!document.activeElement?.matches('.pk-menu [data-pk-q]')")), "on a phone the Agent list opens with its find box focused, ready to type in", JSON.stringify(opened));
+  check(opened?.find && (await touch.js("!!document.activeElement?.matches('.pk-menu [data-pk-q]')")), "on a phone the list of every preset opens with its find box focused, ready to type in", JSON.stringify(opened));
   await touch.js("keyboard(true)");
   const over = await listAt();
   await touch.shot("phone-list-keyboard");
