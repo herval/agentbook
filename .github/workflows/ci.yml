@@ -1,7 +1,7 @@
 name: CI
 
 # Every test in test/ on every push to main and every pull request, unless it changed only docs (about 7% of commits).
-# This repo is public, so GitHub's standard runners cost nothing. A run takes about 25 minutes.
+# This repo is public, so GitHub's standard runners cost nothing. A run takes about 12 minutes.
 on:
   push:
     branches: [main]
@@ -21,11 +21,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The tests, split over four machines (test/harness-shares.ts), each a share about as long as the others. More of them
+  # would help little: test/page.ts alone takes 7 minutes.
   test:
     # Linux, as the hub is: what the tests fake doesn't need a Mac.
     runs-on: ubuntu-latest
-    # Room for the tests that fail at first, which run again alone (test/all.ts), and for the seats after them.
-    timeout-minutes: 50
+    strategy:
+      # One that fails doesn't stop the others: what else is broken is worth knowing in the same run.
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4]
+    # Room for the tests that fail at first, which run again alone (test/all.ts).
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -34,13 +41,25 @@ jobs:
           cache: npm
       # The page's packages (React and the rest) and esbuild, which the tests build the page with (build.ts --web).
       - run: npm ci --no-audit --no-fund
-      # Four at a time, as the runner has four cores: about 20 minutes. test/page.ts drives the page in its Chrome.
+      # Four at a time, as the runner has four cores.
       - run: make test
         env:
           AGENTBOOK_TEST_JOBS: 4
-      # Shared machines' seats (test/seats.ts) make and delete real Linux users, which takes root. The runner has sudo.
+          AGENTBOOK_TEST_SHARE: ${{ matrix.share }}/4
+
+  # Shared machines' seats (test/seats.ts) make and delete real Linux users, which takes root: the runner has sudo. And
+  # the helper that adds and removes them for a shared machine's owner (test/seat-helper.ts).
+  seats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
       - name: Seats, as root
         run: sudo "$(command -v node)" test/seats.ts
-      # And the helper that adds and removes them for a shared machine's owner (test/seat-helper.ts).
       - name: Seats helper, as root
         run: sudo "$(command -v node)" test/seat-helper.ts
