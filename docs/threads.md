@@ -176,6 +176,6 @@ One that can't start stays in the thread, with why and the button that tries aga
 - **The API is down:** once the three tries above are cut off too.
 - **Stuck:** 15 minutes into a turn with nothing new, no command running and no question waiting. The turn is stopped first.
 
-An agent that's signed out keeps its thread: the thread needs you, and goes on once you've signed in again. Continue, beside Sign in, hands it to a fallback instead.
+An agent that's signed out keeps its thread: the thread needs you, and goes on once you've signed in again. Continue, beside Sign in, hands it to a fallback instead. A fallback that turns out to be signed out is passed over for the next.
 
 Pressing Stop never switches. With **Switch automatically** off, the box that says what stopped the thread has a Continue button instead. When none of them can take it, the thread says which couldn't start and when the first limit of the others resets, and needs you, unless it's only the API that's down. agentbook doesn't switch back by itself when a limit resets. A new thread on an agent that's out starts there, fails, and is taken over. Agents on other machines and in a vendor's cloud can't be fallbacks yet.
