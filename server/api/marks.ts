@@ -98,9 +98,9 @@ export function apply(mark: ThreadMark): boolean {
     const p = postRef(id);
     if (!p) return false;
     const { archived: a, hidden: h, dismissed: n } = mark.set;
-    // Archived there, unless you wrote in it since (it came back); brought back there, unless archived here since, or
-    // you stopped following it (it stays archived until you follow it again).
-    if (a?.v === true && !p.s.archived && !(String(p.s.wrote || "") >= a.at)) {
+    // Archived there, unless you wrote in it since, or a thread pinged it (it came back); brought back there, unless
+    // archived here since, or you stopped following it (it stays archived until you follow it again).
+    if (a?.v === true && !p.s.archived && ![p.s.wrote, p.s.pinged].some((at) => String(at || "") >= a.at)) {
       accounts.unpinAll(p.id);
       markHere(p, "post", { t: "session.flag", archived: true, when: a.at });
       did = true;

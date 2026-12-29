@@ -25,7 +25,7 @@ import { Hl } from "../../components/post/util.tsx";
 import { Bubble, SaidText } from "../../components/thread/Bubble.tsx";
 import { CONVO_PX, Fold } from "../../components/Fold.tsx";
 import { verdictPin } from "../../components/thread/ReplyShape.tsx";
-import { GuestLive, ToHint, askerOf, guestLive, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
+import { GuestLive, ToHint, askerOf, guestHref, guestLive, guestsOn, guestWords, threadQs } from "../../components/thread/Guests.tsx";
 import { AskBlock, InConvo, askSpot } from "../../components/post/Ask.tsx";
 import { PersonCard } from "../../components/thread/SubPane.tsx";
 import { heldNotes } from "../../components/thread/Subs.tsx";
@@ -84,7 +84,7 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
               With
               <span className="faces">
                 {gs.map((g) => (
-                  <a href={threadHref(g.id)} aria-label={threadName(g)} title={threadName(g)} className={g.effective === "needs" ? "is-asks" : undefined} key={g.id}>
+                  <a href={guestHref(g)} aria-label={threadName(g)} title={threadName(g)} className={g.effective === "needs" ? "is-asks" : undefined} key={g.id}>
                     <Avatar agent={g.agent} size="av--sm" on={g.effective === "working" || g.effective === "starting" ? "active" : false} />
                   </a>
                 ))}
@@ -347,7 +347,7 @@ function InIt({ s }: { s: Thread }) {
         <ul className="talk-in">
           {all.map((g) => (
             <li className={g.removed ? "is-gone" : ""} key={g.id}>
-              <a href={threadHref(g.id)}>
+              <a href={guestHref(g)}>
                 <Avatar agent={g.agent} size="av--sm" on={g.effective === "working" ? "active" : false} />
                 <span className="t">
                   <b>{threadName(g)}</b>

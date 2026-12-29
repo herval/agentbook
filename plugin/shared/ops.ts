@@ -120,8 +120,9 @@ export type AgentOp =
 /* ---------- starting threads ---------- */
 
 export type LaunchOp =
-  // A thread started from agentbook, until its session says hello (store.ts's apply says what each field is for).
-  | ({ t: "launch.add"; lid: string; agent: string; prompt: string; files?: string[]; post?: string | null; resume?: boolean; named?: boolean; teleport?: string | null; visibility?: Visibility | null; cloning?: string | null; step?: string | null; task?: string | null; page?: string | null; group?: string | null; model?: string | null; effort?: string | null; mode?: Mode | null; routine?: RoutineRef | null; noted?: boolean; own?: string; user?: string | null; side_of?: string; started_from?: string; admin?: boolean; admin_in?: boolean; bird?: string | null } & Omit<Where, "repo">)
+  // A thread started from agentbook, until its session says hello (store.ts's apply says what each field is for). `note`: as
+  // launch.fail's, from the start: for one agentbook-cli stops during.
+  | ({ t: "launch.add"; lid: string; agent: string; prompt: string; files?: string[]; post?: string | null; resume?: boolean; named?: boolean; teleport?: string | null; visibility?: Visibility | null; cloning?: string | null; step?: string | null; task?: string | null; page?: string | null; group?: string | null; model?: string | null; effort?: string | null; mode?: Mode | null; routine?: RoutineRef | null; noted?: boolean; note?: string | null; own?: string; user?: string | null; side_of?: string; started_from?: string; over?: string; admin?: boolean; admin_in?: boolean; bird?: string | null } & Omit<Where, "repo">)
   | { t: "launch.cloned"; lid: string }
   // What it's doing before its session is up, and how far it got (`done` of `total` files).
   | { t: "launch.step"; lid: string; step: string | null; done?: number; total?: number }
@@ -130,7 +131,8 @@ export type LaunchOp =
   // `note`: what it was told with its prompt, for the start that Trust or Accept makes again. Its machine's alone: the
   // protocol doesn't send it.
   | { t: "launch.fail"; lid: string; error: string; note?: string | null }
-  | { t: "launch.retry"; lid: string }
+  // `mode`: how much it may do without asking, where that changed since it was first made.
+  | { t: "launch.retry"; lid: string; mode?: Mode | null }
   | { t: "launch.archive"; lid: string };
 
 /* ---------- questions, files and messages ---------- */

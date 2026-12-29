@@ -653,9 +653,9 @@ const routineActs: Record<string, (req: Req, res: Res, r: Routine) => unknown> =
     commit({ t: "routine.on", rid: r.id, on: !!(await readBody<{ on?: boolean }>(req)).on });
     ok(res);
   },
-  // Whether its runs post to the feed (routine-feed.ts), for one whose runs are threads of their own.
+  // Whether its runs post to the feed (routine-feed.ts), for one whose runs are threads, or go on in one.
   feed: async (req, res, r) => {
-    if (r.kind !== "agent" || r.thread) return fail(res, 409, `"${r.name}" starts no threads.`);
+    if (r.kind !== "agent") return fail(res, 409, `"${r.name}" starts no threads.`);
     const { on } = await readBody<{ on?: boolean }>(req);
     if (typeof on !== "boolean") return fail(res, 400, "on: true or false");
     commit({ t: "routine.feed", rid: r.id, on });

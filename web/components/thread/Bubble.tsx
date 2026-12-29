@@ -13,7 +13,7 @@ import { waits } from "../../lib/agents.ts";
 import { clock, hueVars } from "../../lib/format.ts";
 import { isImage, postPics } from "../../lib/markdown.ts";
 import { agentNamesOf, plainMentions } from "../../lib/mentions.tsx";
-import { routineHref } from "../../lib/route.ts";
+import { routineHref, threadHref } from "../../lib/route.ts";
 import { MARKS_HEAD, codexLimit, codexSignedOut, dvQuote, marksQuote } from "../../lib/said.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -78,7 +78,7 @@ const folds = (m: Message, last: boolean) => (m.via === "terminal" || (m.from !=
 
 // A message of yours that couldn't be delivered: it says so, and why, and its owner can send it again or delete it.
 // `boxed`: the box alone, which says so too (the chat's: views/feed/ChatConvo.tsx).
-export function Undelivered({ m, s, boxed = false }: { m: Message; s: Thread; boxed?: boolean }) {
+export function Undelivered({ m, s, boxed = false }: { m: Pick<Message, "id" | "failed">; s: Pick<Thread, "id" | "agent" | "mine">; boxed?: boolean }) {
   if (!m.failed) return null;
   const mark = boxed ? null : (
     <span className="cmt-failed">
@@ -281,8 +281,9 @@ export function writerOf(m: SaidMsg, s: Thread | ThreadDetail, me: string | null
 // cards): Raw output, over a thread's conversation. `frames`: a claude.ai artifact's copy shows as its
 // page (a thread's own page), not a chip. `chat`: what it says alone, raw and never folded, with the line of its verdict
 // over it as words: the chat's open thread (views/feed/ChatConvo.tsx) draws who said it, and when. `tab`: in a
-// subthread's tab (SubPane.tsx), which says whose it is and has its box and a way to its page.
-export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten = false, frames = false, card = false, chat = false, tab = false }: { m: Message; s: Thread | ThreadDetail; last?: boolean; quick?: boolean; raw?: boolean; frames?: boolean; card?: boolean; chat?: boolean; tab?: boolean }) {
+// subthread's tab (SubPane.tsx), which says whose it is and has its box and a way to its page. `under`: a reply to what
+// was said under a feed post (its id), which `s` or another thread wrote: its name opens that thread.
+export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten = false, frames = false, card = false, chat = false, tab = false, under }: { m: Message; s: Thread | ThreadDetail; last?: boolean; quick?: boolean; raw?: boolean; frames?: boolean; card?: boolean; chat?: boolean; tab?: boolean; under?: string }) {
   const raw = asWritten || chat;
   const m = msg as SaidMsg;
   const t = s as Thread;
@@ -433,6 +434,8 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     </a>
   ) : run?.who ? (
     run.who
+  ) : under ? (
+    <a href={threadHref(g ? g.id : s.id)}>{agentName(aid, g ? g.label : s.label)}</a>
   ) : themed && onPage && !g && !agentOf(aid).host ? (
     threadName(s)
   ) : (
@@ -445,7 +448,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     <span className="via">started this thread</span>
   ) : m.via === "side" ? (
     <span className="via">new subthread</span>
-  ) : g && !you && !tab ? (
+  ) : g && !you && !tab && !under ? (
     <span className="via">
       {s.talk ? "" : "guest · "}
       {toG}
@@ -577,12 +580,12 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
           {m.waited && <span>was queued</span>}
           {!you && !tab && !s.talk && !m.command && s.mine !== false && hasReplyPicker(t) && replyPeople(t).some((p) => p.id === (g?.id || s.id)) && (
             <button type="button" data-reply-to={g?.id || s.id} onClick={(e) => {
-              const named = replyMentions(s.id, getDraft(`c:${s.id}`));
+              const named = replyMentions(s.id, getDraft(under ? `fp:${under}` : `c:${s.id}`));
               if (named.to.length || named.host) toast("This draft chooses its recipients with @mentions. Change those to address someone else.");
               else setReplyTo(s.id, g?.id || s.id);
               const post = e.currentTarget.closest(".post");
-              // The thread's own box.
-              const own = `form[data-comment="${CSS.escape(s.id)}"] .text-box`;
+              // The thread's own box, or the post's.
+              const own = `form[${under ? `data-fpost="${CSS.escape(under)}"` : `data-comment="${CSS.escape(s.id)}"`}] .text-box`;
               requestAnimationFrame(() => post?.querySelector<HTMLElement>(`${own} [contenteditable], ${own} textarea`)?.focus());
             }}>Reply to {threadName(g || s)}</button>
           )}

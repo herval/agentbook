@@ -281,7 +281,7 @@ out.state.agents.codex.fallbacks = { auto: true, list: [{ agent: "claude" }] };
 const taken: string[] = [];
 const fallbacks = createFallbacks({
   state: out.state, commit: (op) => (op.t === "session.fallback" && taken.push((op as OpOf<"session.fallback">).post), out.say(op as Op)), log: () => {}, launchId: randomUUID, person: () => "Oscar",
-  ready: () => true, limits: async () => null, switches: () => false, start: async () => ({}), stop: async () => ({}), live: () => null, helpers: () => false, settle: () => {}, release: () => {},
+  ready: () => true, limits: async () => null, switches: () => false, start: async () => ({}), came: async () => false, trust: async () => {}, stop: async () => ({}), live: () => null, helpers: () => false, settle: () => {}, release: () => {},
 } satisfies FallbackHost);
 const cutShort = (post: string) => {
   const op = { t: "session.status", post, state: "idle", turn: "end", failed: "rate_limit", text: "Codex is out of usage until 21:00." } as const;

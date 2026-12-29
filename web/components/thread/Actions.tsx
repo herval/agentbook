@@ -22,6 +22,7 @@ import { TaskFaces, TaskTick } from "../tasks/TaskRow.tsx";
 import { atNames, linkThread, me, taskMine, taskPeople, todoLater } from "../tasks/tasks.ts";
 import { cleanBranch, cleanableBranch, dropLabel, dropTitle, useCleanable } from "../worktrees/wips.ts";
 import { ofRoutine, watchRoutine } from "../routines/routines.ts";
+import type { RoutineSwitch } from "../routines/routines.ts";
 import { FileChip } from "./FileChip.tsx";
 import { StopButton, showsLive, stoppable } from "./Live.tsx";
 import { Sec } from "./Sec.tsx";
@@ -139,13 +140,12 @@ function Flag({ s, k, on, label, icon }: { s: Thread; k: string; on: boolean; la
     </button>
   );
 }
-// On a run of a routine: whether the routine's runs post to the feed, all of them.
-function RoutineButton({ s }: { s: Thread }) {
-  const w = watchRoutine(s);
+// On a run of a routine, or a post one made (`id`): whether the routine's runs post to the feed, all of them.
+export function RoutineButton({ id, w }: { id: string; w: RoutineSwitch | null }) {
   const [busy, setBusy] = useState(false);
   if (!w) return null;
   return (
-    <button type="button" data-watch-routine={s.id} disabled={busy} onClick={() => (setBusy(true), void w.run().finally(() => setBusy(false)))}>
+    <button type="button" data-watch-routine={id} disabled={busy} onClick={() => (setBusy(true), void w.run().finally(() => setBusy(false)))}>
       <Icon name="eye" />
       {w.label}
     </button>
@@ -211,8 +211,9 @@ export function Actions({ thread: s, watch = true, sub = false, opts }: { thread
   const archive = !archivable(s) ? <OffButton s={s} className="" /> : <Flag s={s} k="archived" on={!!s.archived} label={`${s.archived ? "Unarchive" : "Archive"}${sub ? " subthread" : ""}`} icon="archive" />;
   const hide = s.talk || s.archived ? null : <Flag s={s} k="hidden" on={!!s.hidden} label={s.hidden ? "Unhide" : "Hide"} icon="eyeOff" />;
   // A routine's run has no Watch, only its routine's button: the card's title opens the thread.
-  const look = watchRoutine(s) ? (
-    <RoutineButton s={s} />
+  const routine = watchRoutine(s);
+  const look = routine ? (
+    <RoutineButton id={s.id} w={routine} />
   ) : watch && !ofRoutine(s) ? (
     <a href={threadHref(s.id)}>
       <Icon name="eye" />

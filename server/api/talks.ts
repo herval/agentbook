@@ -256,7 +256,7 @@ route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
     resetPingHops(gp.id);
     const note = [under?.note(relay.idOf(gp.D, gp.s.agent)), named, threadNewsFor(gp.id)].filter(Boolean).join("\n\n");
     const busy = sessionDetail(gp.D.store.state, gp.local)?.effective === "working";
-    return steer(req, res, gp.D, "post.deliver", { post: gp.local, text: m.text, files: m.files || [], ...(note ? { note } : {}), ...(busy ? { queue: true } : {}) }, { done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
+    return steer(req, res, gp.D, "post.deliver", { post: gp.local, text: m.text, files: m.files || [], ...(note ? { note } : {}), ...(busy ? { queue: true } : {}) }, { after: () => under?.keep(gp.id), done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
   }
   // A thread of yours that's there already (`join`): it joins as it is, and gets this message as its next.
   if (b.join) {
@@ -266,7 +266,7 @@ route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
     commit({ t: "talk.sent", tid: t.id, mid: m.id, to: gid });
     const note = [named, talkJoinBrief(t, m, gp), under?.note(relay.idOf(gp.D, gp.s.agent))].filter(Boolean).join("\n\n");
     const busy = sessionDetail(gp.D.store.state, gp.local)?.effective === "working";
-    await steer(req, res, gp.D, "post.deliver", { post: gp.local, text: m.text, files: m.files || [], note, ...(busy ? { queue: true } : {}) }, { done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
+    await steer(req, res, gp.D, "post.deliver", { post: gp.local, text: m.text, files: m.files || [], note, ...(busy ? { queue: true } : {}) }, { after: () => under?.keep(gp.id), done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
     // Its machine wouldn't take it: it isn't in it.
     if (res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });
     return;
@@ -294,7 +294,7 @@ route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
     commit({ t: "thread.guest", gid, host: t.id, agent: known.id, launch: gid, by: { user: viewerName(req) } });
     commit({ t: "talk.sent", tid: t.id, mid: m.id, to: gid });
   };
-  await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: m.text, files: m.files || [], ...(preset ? preset.args : root ? { root } : folders ? { for_talk: t.id } : {}), note, ...(mode ? { mode } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(bird ? { bird } : {}) }, { wait: 60e3, sending, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
+  await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: m.text, files: m.files || [], ...(preset ? preset.args : root ? { root } : folders ? { for_talk: t.id } : {}), note, ...(mode ? { mode } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(bird ? { bird } : {}) }, { wait: 60e3, sending, after: () => under?.keep(gid), done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
   if (gid && res.statusCode >= 400) guestRefused(gid);
 });
 // Take a guest out (`remove`, its thread): what it said stays.

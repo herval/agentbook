@@ -706,8 +706,8 @@ export function routineSummary(state: RoutineState, r: Routine, running?: Runnin
     name: r.name,
     about: r.about,
     on: r.on,
-    // Whether its runs post to the feed; null when they start no thread of their own.
-    feed: r.kind === "agent" && !r.thread ? r.feed !== false : null,
+    // Whether its runs post to the feed; null for code's, which have no thread.
+    feed: r.kind === "agent" ? r.feed !== false : null,
     archived: r.archived || null,
     every: r.schedule,
     when: scheduleText(r.schedule),

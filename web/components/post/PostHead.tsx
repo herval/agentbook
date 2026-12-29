@@ -38,8 +38,9 @@ import { openNewGroup } from "../groups/groups.ts";
 import { addWorkspace } from "../workspaces/addws.ts";
 import { Hl, myRoutineHref, seen, useStartedFrom, useThreadGroup, useThreadNote, useThreadPage } from "./util.tsx";
 
-// A thread's guests still in it.
-export const guestsOn = (s: Thread | null | undefined) => (s?.guests || []).filter((g) => !seen(g).removed);
+// A thread's guests still in it: not one that was to take it over and couldn't start, which only its box shows
+// (Fallback.tsx's FallbacksRefused).
+export const guestsOn = (s: Thread | null | undefined) => (s?.guests || []).filter((g) => !seen(g).removed && !(g.over && g.effective === "failed"));
 // Who's in a thread's conversation: its own agent first, then its guests, each by its thread's whole name (threadName),
 // with what else an @ there can call it (`aka`).
 export function together(s: Thread) {
@@ -47,6 +48,8 @@ export function together(s: Thread) {
   const all = [...(s.talk ? [] : [{ id: s.id, agent: s.agent, label: s.label, host: true, effective: s.effective }]), ...guestsOn(s).filter((g) => g.label)];
   return all.map((x) => ({ ...x, name: threadName(x), aka: atNames(x, all) }));
 }
+// Its page: none for one that's starting or couldn't start, which is no thread yet.
+export const guestHref = (g: Pick<Thread, "id" | "label">) => (g.label ? threadHref(g.id) : undefined);
 export const guestWords = (g: Thread) => (g.effective === "starting" ? "starting" : g.effective === "failed" ? "couldn't start" : g.effective === "working" ? "working" : g.effective === "needs" ? "needs you" : g.finished ? "done" : g.effective === "done" ? "ended" : "idle");
 
 // A workspace as a chip, with the icon the sidebar gives it, going to its page; `name` says it otherwise, as a
@@ -587,6 +590,12 @@ export function PostHead({ thread: s, page = false, tools }: { thread: Thread; p
         <a className="chip chip--loop" href={myRoutineHref(seen(s).routine.id)} title={`A run of the routine ${seen(s).routine.name}`}>
           <Icon name="repeat" />
           {seen(s).routine.name}
+        </a>
+      )}
+      {seen(s).routine_in && seen(s).routine_in.id !== seen(s).routine?.id && (
+        <a className="chip chip--loop" href={myRoutineHref(seen(s).routine_in.id)}>
+          <Icon name="repeat" />
+          {seen(s).routine_in.name}
         </a>
       )}
       {seen(s).cron && s.mine !== false && (
