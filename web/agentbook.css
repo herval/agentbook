@@ -1224,6 +1224,16 @@ body.sheet-open { overflow: hidden; }
 /* The machine comes first and a long branch is cut, so the thread's state and + stay on the same line. */
 .tsheet .bmodal-sub .where { max-width: calc(100% - 112px); }
 .tsheet-in { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+/* With the keyboard up there's half a screen, which the box you type in and the conversation get: its pull requests, a
+   pipeline's row and what's under its title are back once the keyboard is down. What's under the title stays while you
+   type there, in the + menu's find box. A long message scrolls in its box, so Send stays in view. */
+.tsheet.is-kbd { padding-bottom: 0; }
+.tsheet.is-kbd :is(.prs-strip, .pw-band) { display: none; }
+.tsheet.is-kbd:not(:has(> .sheet-top :focus)) .bmodal-h { align-items: center; padding-bottom: 4px; }
+.tsheet.is-kbd:not(:has(> .sheet-top :focus)) .bmodal-t { min-height: 0; }
+.tsheet.is-kbd:not(:has(> .sheet-top :focus)) .bmodal-sub { display: none; }
+.tsheet.is-kbd > .sheet-body { overflow-y: auto; }
+.tsheet.is-kbd ab-box { max-height: min(240px, calc(var(--vv-max-h) * 0.4)); }
 .needs-sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .sheet .needs-sheet .card.rail-card.rail-card { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .needs-sheet .rail-need-row .av { width: 30px; height: 30px; font-size: 13px; }

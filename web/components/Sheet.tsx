@@ -5,6 +5,7 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode, TouchEvent as ReactTouchEvent } from "react";
 import { createPortal } from "react-dom";
+import { keyboardRoom } from "../lib/screen.ts";
 
 export function Sheet({ label, onClose, head, thread = false, children }: { label: string; onClose: () => void; head?: ReactNode; thread?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLElement>(null);
@@ -22,9 +23,13 @@ export function Sheet({ label, onClose, head, thread = false, children }: { labe
     const fit = () => {
       const vv = window.visualViewport;
       if (vv && (!vv.scale || vv.scale === 1)) {
+        // Asked before the sheet's size is set: asking lays the page out, and one laid out at its new size with what the
+        // keyboard hides still hidden scrolls the conversation off its end.
+        const keyboard = keyboardRoom();
         el.style.setProperty("--vv-bottom", `${Math.max(0, window.innerHeight - vv.height - vv.offsetTop)}px`);
         const height = thread ? vv.height : Math.max(180, Math.round(vv.height - 56));
         el.style.setProperty("--vv-max-h", `${height}px`);
+        el.classList.toggle("is-kbd", keyboard);
       }
       if (apron.current) apron.current.style.top = `${Math.max(0, Math.round(window.scrollY + el.getBoundingClientRect().top + 24))}px`;
     };
