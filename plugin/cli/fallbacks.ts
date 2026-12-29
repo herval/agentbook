@@ -86,6 +86,12 @@ export function createFallbacks(h: FallbackHost) {
 
   /* ---------- what sets it off ---------- */
 
+  // Why a thread's agent can't go on, from the error that ended its turn. Not Claude's API down: its own pickups come
+  // first (gaveUp).
+  const whyOf = (s: Session | undefined, error: string | null | undefined): FallbackWhy | null => {
+    const why = s && whyStopped(error);
+    return why === "down" && state.agents[s.agent]?.kind === "claude-code" ? null : why || null;
+  };
   // `post`'s agent can't go on: the next on the list of the agent whose thread it is, when that switches by itself.
   function failed(post: string, why: FallbackWhy): void {
     const s = state.sessions[post];
@@ -116,9 +122,12 @@ export function createFallbacks(h: FallbackHost) {
       })
       .finally(() => {
         picking.delete(host.id);
-        // It ended as it started, before this was done with it.
+        // It ended as it started, before this was done with it, or its first turn did.
         const f = state.sessions[host.id]?.fallback;
+        const there = state.sessions[postOf(f)];
+        const why = there && !there.busy ? whyOf(there, there.failed?.error) : null;
         if (elsewhere(f) && state.launches[f.lid]?.error) begin(state.sessions[host.id], f.why);
+        else if (why) failed(there.id, why);
         else if (!holding(host.id)) h.release(host.id);
       });
   }
@@ -431,10 +440,8 @@ export function createFallbacks(h: FallbackHost) {
 
   function heard(op: { t: string; post?: string; lid?: string; turn?: string; failed?: string | null }): void {
     if (op.t === "session.status" && op.turn === "end" && op.failed) {
-      const why = whyStopped(op.failed);
-      const s = state.sessions[op.post];
-      // Claude's API down: its own pickups first (gaveUp).
-      if (why && s && !(why === "down" && state.agents[s.agent]?.kind === "claude-code")) failed(op.post, why);
+      const why = whyOf(state.sessions[op.post], op.failed);
+      if (why) failed(op.post, why);
     }
     if (op.t === "launch.fail") {
       const host = Object.values(state.sessions).find((s) => elsewhere(s.fallback) && s.fallback.lid === op.lid && !s.fallback.post);

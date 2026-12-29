@@ -166,6 +166,13 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
   // A review or a compaction has no message of yours.
   if (!/^(review|compact):/.test(text)) broadcast("item/started", { threadId: t.id, turnId, startedAtMs: Date.now(), item: { type: "userMessage", id: `u-${turnId}`, content: [{ type: "text", text }], clientId } });
   broadcast("turn/plan/updated", { threadId: t.id, turnId, plan: [{ step: "Look around", status: "completed" }, { step: "Do it", status: "inProgress" }] });
+  // "signed out of Codex": it has no login, which ends the turn with an error, and the thread with it.
+  if (/signed out of Codex/.test(text)) {
+    t.updatedAt = now();
+    setStatus({ type: "systemError" });
+    broadcast("turn/completed", { threadId: t.id, turn: { id: turnId, status: "failed", durationMs: Date.now() - started, items: [], error: { message: "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header", codexErrorInfo: "unauthorized", additionalDetails: null } } });
+    return;
+  }
   // "hit the usage limit": its plan is out of usage, which ends the turn with an error, and the thread with it.
   if (/hit the usage limit/.test(text)) {
     t.updatedAt = now();
