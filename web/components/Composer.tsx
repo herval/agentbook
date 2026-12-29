@@ -21,7 +21,7 @@ import { CloudBox } from "./bar/compose-cloud.tsx";
 import type { PullFrom } from "./bar/compose-cloud.tsx";
 import { branchRequest, cloudOf, FEED_DRAFT, pickedGroup, putBack, sending, setComposeUi, startAdmin, startMode, startWithOf, useComposeUi, useStartWith, wantBranches, writesPage } from "./bar/compose-state.ts";
 import type { StartWith } from "./bar/compose-state.ts";
-import { setCompose, useCompose } from "./bar/compose.ts";
+import { setBoxPicks, setCompose, useCompose } from "./bar/compose.ts";
 import type { ComposePicks } from "./bar/compose.ts";
 import { agentFor, agentsFor, goesTo, launchAt, launchChips } from "./bar/launch-opts.tsx";
 import { ChipRow } from "./bar/SettingsChip.tsx";
@@ -31,13 +31,14 @@ import { Icon } from "./Icon.tsx";
 import { MenuPick } from "./MenuPick.tsx";
 import { MsgBox } from "./MsgBox.tsx";
 import { PollButton } from "./post/Poll.tsx";
-import { applyPreset, presetUsed, usePresets } from "./bar/presets.tsx";
+import { applyPreset, howPicks, presetUsed, usePresets } from "./bar/presets.tsx";
 import type { PresetPlace } from "./bar/presets.tsx";
 import type { AbBox } from "./MsgBox.tsx";
 import { barHref, pageById, plainMentions, writesPages } from "./pages/pages.ts";
 import { bumpRoutines, routineAgent } from "./routines/routines.ts";
 import { PgIco } from "./tasks/Chips.tsx";
 import { ForTaskChip } from "./tasks/Lists.tsx";
+import { ownPicks } from "./tasks/picks.tsx";
 import { oneOf, taskById, taskPrompt, useSendTask } from "./tasks/tasks.ts";
 import { talkRows } from "./thread/guest-rows.ts";
 import { toHintText } from "./thread/Guests.tsx";
@@ -56,8 +57,9 @@ import type { AdminPlace } from "../../plugin/shared/admin.ts";
 // take it, the ones on the page's machine first. Without one, the composer picks where the thread goes:
 // your feed, or a page you follow, as if you'd started it there.
 // `bar`: in a page's threads bar, where "it" is the page beside it.
-// `task`: on a task's page, above its threads, for a thread on it: its agent and workspace picked to start with, and
-// what you pick there kept for it alone. In its group, when it's in one of yours.
+// `task`: on a task's page, above its threads, for a thread on it: its agent and workspace picked to start with, with how
+// that agent starts when the task says so, and what you pick there kept for it alone. In its group, when it's in one of
+// yours.
 // `wip`: a branch's or a pull request's page, for a thread on it (`box`, its placeholder): the agents on the machine
 // that has it, the branch said rather than picked, and the agent you pick there kept for it alone.
 // `dash`: a new page that's a dashboard (Dashboards' own composer); `art`, one that's an app, `canvas` a canvas, `slides` a deck,
@@ -168,7 +170,8 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   if (tg && groupMine(tg) && !tg.archived) group = tg;
   const at = wip ? (wip.kind === "pr" ? prPlace(wip) : wip) : null;
   const tpKey = task ? task.id : wip ? `wip:${wip.id}` : routine ? `routine:${routine.key}` : null;
-  const tp = tpKey ? picks.taskPicks[tpKey] || {} : null;
+  const mine = tpKey ? picks.taskPicks[tpKey] || {} : null;
+  const tp = task ? ownPicks(task, mine, group) : mine;
   const agentPick = tp ? (tp.agent ?? (task ? task.agent || task.sent?.at(-1)?.agent || picks.agentPick : routine ? routine.agent : at && wipAgent({ machine: at.machine, posts: wip.posts })?.id)) : picks.agentPick;
   const wsPick = tp ? (tp.ws ?? (routine ? "" : task?.workspace || picks.wsPick)) : picks.wsPick;
   // The feed's composer can start a thread of yours instead: You, above the agents. The
@@ -250,7 +253,7 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   const draft = task ? `task:${task.id}` : wip ? `wip:${wip.id}` : routine ? `routine:${routine.key}` : page ? (page === "new" && dash ? "dash:new" : page === "new" && art ? "art:new" : page === "new" && canvas ? "canvas:new" : page === "new" && slides ? "slides:new" : page === "new" && design ? "design:new" : page === "new" && model3d ? "model:new" : page === "new" && take ? "take:new" : `page:${page === "new" ? "new" : page.id}`) : group ? `group:${group.id}` : FEED_DRAFT;
   // A task's own workspace, one picked for its composer, and a routine's (none) come before an agent's gateway.
   const gateway = tp ? !routine && tp.ws == null && !task?.workspace : undefined;
-  const place_ = launchAt({ data, picks, lists, hereWs, gatewayAt, gateway, draft, pick, wsPick, you, wip: !!wip, pg, grp });
+  const place_ = launchAt({ data, picks: task?.run ? howPicks(tp, picks) : picks, lists, hereWs, gatewayAt, gateway, draft, pick, wsPick, you, wip: !!wip, pg, grp });
   // What a new page, canvas, deck or dashboard can be drawn with: your design systems, and the one you picked last.
   const systems = page === "new" && (dash || art || canvas || slides) ? (data.pages || []).filter((p) => !p.archived && typeOfPage(p) === "design system").sort((a, b) => a.title.localeCompare(b.title)) : [];
   const system = systems.find((p) => p.id === picks.designPick) || null;
@@ -294,6 +297,7 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
     pick,
     draft,
     tpKey,
+    alone: !!task?.run,
     ...place_,
     pageValue,
     agents,
@@ -609,7 +613,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
         if (forTask && r.data.lid) void post(`/api/tasks/${encodeURIComponent(forTask)}/send`, { launch: r.data.lid, agent: agentIdNow });
         blurIfEmpty();
         // The agent and workspace it went out with, even when the composer picked them for you; a task's, for it.
-        if (onTask) setCompose((s) => ({ taskPicks: { ...s.taskPicks, [onTask.id]: { agent: agentIdNow, ws: wsNow ?? null } } }));
+        if (onTask) setBoxPicks(onTask.id, { agent: agentIdNow, ws: wsNow ?? null });
         else if (routine) setCompose((s) => ({ taskPicks: { ...s.taskPicks, [`routine:${routine.key}`]: { agent: agentIdNow, ws: wsNow ?? null } } }));
         else setCompose({ agentPick: agentIdNow, ...(wsNow != null && !gateway && !(groupDir && !group) ? { wsPick: wsNow } : {}) });
         const who = agentName(agentIdNow) || "Claude";

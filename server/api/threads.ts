@@ -2,6 +2,7 @@ import { formAnswers } from "../../plugin/shared/forms.ts";
 import type { ScopeChanges } from "../work.ts";
 import { browserAnswered, endBrowsing } from "./browser-yes.ts";
 import { yesAnswered } from "./thread-yes.ts";
+import { changeAnswered } from "./vault.ts";
 import { browserNote } from "../../plugin/shared/browser.ts";
 import { privateBrowserThread } from "./browser.ts";
 import { NO_TOKEN as NO_GITHUB, findPulls, prOfUrl, prUrl } from "../integrations/pulls.ts";
@@ -634,6 +635,9 @@ route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {
       }
     }
   }
+  // A change to your Vault (ab_vault): made here, as your yes goes to its machine, or not at all.
+  const change = q.vault && !b.skip ? changeAnswered(req, r.D, q, str(b.value, 100)) : null;
+  if (change?.error) return fail(res, change.status, change.error);
   if (req.user && q.post) commit({ t: "thread.read", user: req.user.id, post: relay.idOf(r.D, q.post) });
   // Allow + Auto (`mode`): allowed, and its thread switched to that mode; not to Full access, which needs its own pick.
   const mode = !b.skip && b.value === "allow" && q.kind === "permission" && isMode(b.mode) && b.mode !== "full" ? b.mode : null;
@@ -649,10 +653,11 @@ route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {
   }
   // What it lets its thread do counts before the thread hears the answer, which may do it at once.
   const sending = () => {
+    change?.make?.();
     if (!q.post) return;
     const post = relay.idOf(r.D, q.post);
     if (!b.skip) browserAnswered(req.user.id, post, q, str(b.value, 2000));
     yesAnswered(req.user.id, post, q, b.skip ? null : str(b.value, 2000));
   };
-  await steer(req, res, r.D, "post.answer", { post: q.post, qid: q.id, ...(b.skip ? { skip: true } : { value: str(b.value, 2000) }), user: viewerName(req), ...(mode ? { mode } : {}) }, { sending });
+  await steer(req, res, r.D, "post.answer", { post: q.post, qid: q.id, ...(b.skip ? { skip: true } : { value: str(b.value, 2000) }), user: viewerName(req), ...(mode ? { mode } : {}), ...(change ? { vault: true } : {}) }, { sending });
 });

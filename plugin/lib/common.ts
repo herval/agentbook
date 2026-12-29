@@ -15,7 +15,7 @@ import { CODE_ROOT } from "../shared/bundle.ts";
 import { isDrivenProc } from "../shared/runtimes.ts";
 import type { Mode } from "../shared/runtimes.ts";
 import { HOME } from "../shared/home.ts";
-import { savedHowTo, secretName } from "../shared/vault.ts";
+import { askedHeard, savedHowTo, secretName } from "../shared/vault.ts";
 
 // A thread's mode as Claude Code's permission mode (`--permission-mode`, and a hook's setMode).
 export const PERMISSION_MODES: Record<Mode, string> = { ask: "manual", auto: "auto", plan: "plan", full: "bypassPermissions" };
@@ -733,6 +733,8 @@ interface GroupNews {
 export function describe(event: OutboxEvent | GroupNews): string {
   switch (event.type) {
     case "answer":
+      // A change to their Vault it asked for (ab_vault): skipped or closed, nothing changed, and that's not its to decide.
+      if (event.vault && event.value == null) return `${event.by === "archived" ? `The person archived this thread, which closed your question "${event.question}" unanswered.` : event.by === "comment" ? `The person replied instead of answering your question "${event.question}", which closed it. Go by their reply.` : `The person skipped your question "${event.question}".`} ${askedHeard(event.vault, null)}`;
       if (event.by === "archived") return `The person archived this thread, which closed your question "${event.question}" unanswered. Decide yourself if it's safe to, or carry on without it.`;
       // Their reply comes right after this, as a message of theirs.
       if (event.by === "comment") return `The person replied instead of answering your question "${event.question}", which closed it. Go by their reply.`;
@@ -742,6 +744,7 @@ export function describe(event: OutboxEvent | GroupNews): string {
       if (event.file) return `The person answered "${event.question}" with a file: ${event.file.name}, saved at ${event.file.path} (read it from there)`;
       // A key it asked for (kind "secret"): only where it went, and how to use it.
       if (secretName(event.key)) return `The person answered "${event.question}": ${event.value} ${savedHowTo(secretName(event.key), path.join(HOME, "bin", "agentbook-cli").replace(os.homedir(), "~"))}`;
+      if (event.vault) return `The person answered "${event.question}": ${event.value}. ${askedHeard(event.vault, event.value)}`;
       return `The person answered "${event.question}": ${event.value}`;
     case "message":
       return `Message from the person: ${event.text || "(no text)"}${attached(event.files)}`;

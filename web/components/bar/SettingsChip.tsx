@@ -1,7 +1,7 @@
 // How a thread runs, in one chip: its agent, model, effort and access, each said there with what's picked, and set in
-// the one panel the chip opens. The composer's row (launch-opts.tsx), a reply box's (../thread/ThreadChips.tsx) and
-// the box in Chrome's side panel all start with it. A setting with a few values is a switch in the panel, one with a
-// list opens over it and comes back; the presets are on top. A task has its Agent list alone (../tasks/TaskRow.tsx).
+// the one panel the chip opens. The composer's row (launch-opts.tsx), a reply box's (../thread/ThreadChips.tsx), the
+// boxes a task is written in (../tasks/picks.tsx) and the one in Chrome's side panel all start with it. A setting with a
+// few values is a switch in the panel, one with a list opens over it and comes back; the presets are on top.
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -71,17 +71,18 @@ const ACCESS: Record<string, { icon: IconName; text: string }> = {
 const risky = (mode?: string | null) => mode === "full" || mode === ADMIN;
 
 export interface RunSays {
-  // Null for a thread of your own; "" for no picture.
+  // Null for a thread of your own; "" for no picture, or `icon` in its place (Any agent).
   agent: string | null;
+  icon?: IconName;
   name: string;
   model?: string;
   effort?: { id: string; levels: number; at: number } | null;
   mode?: string | null;
 }
-const Face = ({ agent }: Pick<RunSays, "agent">) => (agent === null ? <YouAvatar size="av--xs" /> : agent ? <Avatar agent={agent} size="av--xs" /> : null);
-export const RunFace = ({ agent, name, model, effort, mode }: RunSays) => (
+const Face = ({ agent, icon }: Pick<RunSays, "agent" | "icon">) => (agent === null ? <YouAvatar size="av--xs" /> : agent ? <Avatar agent={agent} size="av--xs" /> : icon ? <Icon name={icon} /> : null);
+export const RunFace = ({ agent, icon, name, model, effort, mode }: RunSays) => (
   <>
-    <Face agent={agent} />
+    <Face agent={agent} icon={icon} />
     <span className="opt-v opt-v--strong">{name}</span>
     {model && <span className="opt-v opt-model">{model}</span>}
     {effort && effort.at >= 0 && <EffortMeter levels={effort.levels} at={effort.at} />}
@@ -101,7 +102,7 @@ export const runWords = ({ name, model, effort, mode }: RunSays, full = name) =>
 // the thread, Any agent), then `agents` under their machines' names, those on `here` first. `over`: what's over a
 // machine's agents instead of its name. `value`: what picking one of them is heard as. `says`: who's picked, as the chip
 // has them, with `note` beside the name.
-export function agentSetting({ says, note, first = [], agents, here, over, value = (id) => id, on, find, onPick }: { says: Pick<RunSays, "agent" | "name">; note?: string; first?: MenuRow[]; agents: AgentRow[]; here?: string | null; over?: (machine: string | null) => string; value?: (id: string) => string; on: (id: string) => boolean; find?: boolean; onPick: (value: string) => void }): Setting {
+export function agentSetting({ says, note, first = [], agents, here, over, value = (id) => id, on, find, onPick }: { says: Pick<RunSays, "agent" | "icon" | "name">; note?: string; first?: MenuRow[]; agents: AgentRow[]; here?: string | null; over?: (machine: string | null) => string; value?: (id: string) => string; on: (id: string) => boolean; find?: boolean; onPick: (value: string) => void }): Setting {
   const groups = groupAgents(agents, here);
   const machine = says.agent ? agentMachine(agentOf(says.agent)) : null;
   const beside = [machine && `@ ${machine}`, note].filter(Boolean).join(" · ");
@@ -120,7 +121,7 @@ export function agentSetting({ says, note, first = [], agents, here, over, value
     onPick,
     face: (
       <>
-        <Face agent={says.agent} />
+        <Face agent={says.agent} icon={says.icon} />
         <span className="opt-v">{says.name}</span>
         {beside && <small>{beside}</small>}
       </>
@@ -233,8 +234,14 @@ function SettingsPanel({ settings, presets, keepFocus, close, refocus }: { setti
       />
     );
 
-  // Up and down go from line to line, left and right along a switch.
+  // Up and down go from line to line, left and right along a switch. Esc is the panel's alone, as a menu's is: a box around
+  // it that Esc leaves (a task's edit) stays.
   const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      return close(true);
+    }
     const step = { ArrowDown: 1, ArrowUp: -1, ArrowRight: 1, ArrowLeft: -1 }[e.key];
     const here = document.activeElement as HTMLElement;
     if (!step || here?.matches("input")) return;
@@ -290,8 +297,8 @@ function SettingsPanel({ settings, presets, keepFocus, close, refocus }: { setti
 /* ---------- the row ---------- */
 
 // The chips under (on a phone's sheet, over) a box: one line, which scrolls sideways when it's full and fades at an edge
-// with more past it.
-export function ChipRow({ label, cls = "", children }: { label: string; cls?: string; children: ReactNode }) {
+// with more past it. `holdsFocus`: in a form that saves once the focus leaves (its menus' too: MenuPick).
+export function ChipRow({ label, cls = "", holdsFocus = false, children }: { label: string; cls?: string; holdsFocus?: boolean; children: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
   const edges = () => {
     const r = row.current;
@@ -300,6 +307,11 @@ export function ChipRow({ label, cls = "", children }: { label: string; cls?: st
     r.toggleAttribute("data-more-r", r.scrollLeft + r.clientWidth < r.scrollWidth - 1);
   };
   useLayoutEffect(edges);
+  // A chip can go with what's picked in it (Put in: your Tasks), and the focus with that one: the first has it then.
+  const focused = useRef(false);
+  useLayoutEffect(() => {
+    if (holdsFocus && focused.current && !row.current.contains(document.activeElement)) row.current.querySelector("button")?.focus();
+  });
   useLayoutEffect(() => {
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(edges);
@@ -307,7 +319,15 @@ export function ChipRow({ label, cls = "", children }: { label: string; cls?: st
     return () => ro.disconnect();
   }, []);
   return (
-    <div ref={row} className={`launch-opts chips${cls ? ` ${cls}` : ""}`} role="group" aria-label={label} onScroll={edges}>
+    <div
+      ref={row}
+      className={`launch-opts chips${cls ? ` ${cls}` : ""}`}
+      role="group"
+      aria-label={label}
+      onScroll={edges}
+      onFocus={() => (focused.current = true)}
+      onBlur={(e) => (focused.current = e.currentTarget.contains(e.relatedTarget))}
+    >
       {children}
     </div>
   );

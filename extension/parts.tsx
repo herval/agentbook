@@ -95,7 +95,7 @@ export function Approval({ review, focus }: { review: Review; focus: (tab: numbe
 
 export function QuestionBox({ question: q, book, fail }: { question: Question; book: Book; fail: (e: Error) => void }) {
   const [busy, setBusy] = useState(false);
-  const options = q.kind === "permission" ? [{ label: "Deny", value: "deny" }, { label: "Allow", value: "allow" }] :
+  const options = q.vault ? [] : q.kind === "permission" ? [{ label: "Deny", value: "deny" }, { label: "Allow", value: "allow" }] :
     q.kind === "approve" ? [q.options[0]?.label || "Approve", q.options[1]?.label || "Reject"].map((label) => ({ label, value: label })) :
     q.kind === "choice" ? q.options.map((o) => ({ label: o.label, value: o.label })) : [];
   async function answer(value: string) {

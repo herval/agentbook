@@ -229,13 +229,15 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
         return no(409, e.message);
       }
     },
-    // Archiving a background session puts it to sleep, whatever it has going. Writing to it wakes it.
+    // Archiving a background session puts it to sleep, whatever it has going. Writing to it wakes it. One agentbook is
+    // waking is stopped once Claude Code has started it, which it would do all the same.
     sleep: async (s, why) => {
+      const woken = await cc.waking.get(s.id)?.up;
       if (!claude.info(s.session_id)) await claude.refresh();
-      const stops = s.state !== "done" && claude.background(s.session_id) && claude.running(claude.info(s.session_id));
-      if (stops) await cc.putToSleep(s, why).catch((e) => log(`couldn't stop ${s.label}: ${e.message}`));
+      const stops = s.state !== "done" && claude.background(s.session_id) && (woken || claude.running(claude.info(s.session_id)));
+      const slept = stops && (await cc.putToSleep(s, why).then(() => !!session(s.id)?.asleep, (e) => (log(`couldn't stop ${s.label}: ${e.message}`), false)));
       cc.dropCut(s.id);
-      return !!stops && !!session(s.id).asleep;
+      return slept;
     },
     // Writing on an ended thread resumes its conversation in the background (`claude --resume … --bg`), with your
     // message as its next prompt. Its thread comes back when it starts.

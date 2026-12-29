@@ -2,6 +2,7 @@
 
 import type { Mode } from "../runtimes.ts";
 import type { McpAsked } from "../mcp-servers.ts";
+import type { VaultAsked } from "../vault.ts";
 import type { DoneBy, Iso, RoutineRef, Visibility } from "./common.ts";
 import type { PingRef } from "./guests.ts";
 import type { HookWake, PollWake } from "./hooks.ts";
@@ -114,6 +115,8 @@ export interface Question {
   routine?: QuestionRoutine | null;
   // A call to an MCP server's tool that asks first (ab_mcp).
   mcp?: McpAsked | null;
+  // A change to its person's Vault its agent asks for (ab_vault): the server makes it on their yes.
+  vault?: VaultAsked;
   // One of its agent's subagents asked it: its answer goes to the agent, to pass on.
   sub?: SubRef | null;
   // The web page it's about: the one its agent says (ab_ask's `url`), or the one its browser is on (cli/web-pages.ts).
@@ -314,6 +317,8 @@ export interface AnswerEvent {
   value: string | null;
   by: string | null;
   agent?: string;
+  // The change to their Vault it asked about.
+  vault?: VaultAsked;
   skipped?: boolean;
   file?: AnswerFile | null;
 }

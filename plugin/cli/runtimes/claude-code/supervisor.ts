@@ -7,6 +7,13 @@ import type { Session } from "../../../shared/types.ts";
 import { mine } from "./host.ts";
 import type { ClaudeHost } from "./host.ts";
 
+// A thread agentbook is waking: since when, and whether Claude Code has started its session, once it says. Its list has
+// that session as stopped until then, so what stops one waits for this (claude-code.ts, sleep).
+interface Wake {
+  since: number;
+  up: Promise<boolean>;
+}
+
 export type Supervisor = ReturnType<typeof createSupervisor>;
 // `cc`: what it uses of the other parts (pickup.ts).
 export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pickUpAll(): void }) {
@@ -17,12 +24,20 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
   // What Claude Code's supervisor says about its sessions, every few seconds while anything could change.
   // A background session whose process stopped without saying so (Claude Code retired it, or it was stopped
   // elsewhere) is asleep; one that crashed ends its post.
-  const waking = new Map<string, number>(); // post -> when agentbook started waking it
+  const waking = new Map<string, Wake>(); // post -> agentbook waking it, until its session says hello
   const commanded = new Map(); // post -> the slash command agentbook last woke it with: { name, bare, at }
   const sleeping = new Map(); // post -> why agentbook is putting it to sleep
   const resumes = new Set<string>(); // launches resuming an ended thread, until it's back or they failed
   const takingOver = new Set<string>(); // posts whose Desktop process agentbook is ending, to end them itself (takeOver)
   let sweptGone = false; // whether the sessions from before it started have been looked at (processGone)
+  // A wake begins. What this returns takes whether Claude Code started the session, once it says (Wake's `up`). One that
+  // broke off before it was asked says so after as long as a wake may take: an archive waits for it.
+  function wakeBegins(post: string) {
+    let said: (up: boolean) => void = () => {};
+    waking.set(post, { since: Date.now(), up: new Promise<boolean>((r) => (said = r)) });
+    setTimeout(() => said(false), RESUME_WAIT_MS).unref();
+    return said;
+  }
   async function syncRuntime() {
     const changed = await claude.refresh();
     // Claude Code is an agent here once its supervisor answers, before it has a thread: a machine that never ran a
@@ -180,16 +195,19 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
     }
   }
   // Its process ended, through agentbook or not (the policy, the SessionEnd hook and the next sync each notice):
-  // the post says so once, with why.
-  function asleep(post: string) {
+  // the post says so once, with why. One agentbook stopped as it was waking it still reads as asleep from before, so
+  // `stopping` (when that began) has it say so again: it sleeps from now, and the wake is over (wakes, starting).
+  function asleep(post: string, stopping = "") {
     const s = state.sessions[post];
-    if (s && !s.asleep && s.state !== "done") commit({ t: "session.sleep", post, reason: sleeping.get(post) || "Claude Code stopped it" });
+    if (s && s.state !== "done" && (!s.asleep || (s.slept || "") < stopping)) commit({ t: "session.sleep", post, reason: sleeping.get(post) || "Claude Code stopped it" });
   }
   async function putToSleep(s: Session, why) {
+    const stopping = new Date().toISOString();
     sleeping.set(s.id, why);
     try {
       await claude.stop(s.session_id);
-      asleep(s.id);
+      waking.delete(s.id);
+      asleep(s.id, stopping);
     } finally {
       sleeping.delete(s.id);
     }
@@ -258,7 +276,8 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
   // A resume is on its way until its turn has started: its prompt shows on the thread a moment before that, and waking
   // the session in between would stop the turn as it starts.
   const begun = (s: Session, l) => !!l.mirrored && (s.turn_started || "") >= l.at;
-  const starting = (s: Session) => Object.values(state.launches).some((l) => l.resume && l.post === s.id && !l.error && !begun(s, l) && !commandLaunches.has(l.id) && !failedSince(s, l) && Date.now() - Date.parse(l.at) < RESUME_WAIT_MS);
+  // One put to sleep since (archived) was stopped: what you send next wakes it again at once.
+  const starting = (s: Session) => Object.values(state.launches).some((l) => l.resume && l.post === s.id && !l.error && !begun(s, l) && !((s.slept || "") >= l.at) && !commandLaunches.has(l.id) && !failedSince(s, l) && Date.now() - Date.parse(l.at) < RESUME_WAIT_MS);
   // One whose turn ended a moment ago is woken as soon as that moment is over, not when its outbox is next looked at.
   const soon = new Set<string>();
   async function wakeIdle(s: Session) {
@@ -279,7 +298,7 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
     const events = at === 0 ? pending.slice(0, 1) : at > 0 ? pending.slice(0, at) : pending;
     const first = events[0].event;
     const command = at === 0 && first.type === "message" ? first : null;
-    waking.set(s.id, Date.now());
+    const wakeSaid = wakeBegins(s.id);
     const news = command ? null : await groupNews(s.id).catch(() => null);
     const prompt = command ? command.text : [promptFor(events), news].filter(Boolean).join("\n\n");
     const lid = launchId();
@@ -288,9 +307,11 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
     commit({ t: "launch.add", lid, agent: s.agent, root: cwd, prompt, post: s.id, resume: true });
     try {
       resumed(s, await claude.resume({ sessionId: s.session_id, cwd, prompt, lid, label: s.label, ...picksOf(s), dirs: extraDirs(s) }));
+      wakeSaid(true);
       commit({ t: "outbox.ack", oids: events.map((o) => o.oid) });
       if (command) commanded.set(s.id, { name: command.command, bare: command.text.trim() === `/${command.command}`, at: Date.now() });
     } catch (e) {
+      wakeSaid(false);
       waking.delete(s.id);
       commit({ t: "launch.fail", lid, error: e.message });
       undelivered(s.id, events, `couldn't wake this session: ${e.message}`);
@@ -318,5 +339,5 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
     return !(a && (a.kind === "background" || claude.running(a)));
   }
 
-  return { waking, commanded, sleeping, resumes, takingOver, lostEnds, syncRuntime, sleepIdle, asleep, putToSleep, listSoon, resumed, switched, picksOf, commandLaunches, failedSince, starting, wakeIdle, processGone, turnLost };
+  return { waking, wakeBegins, commanded, sleeping, resumes, takingOver, lostEnds, syncRuntime, sleepIdle, asleep, putToSleep, listSoon, resumed, switched, picksOf, commandLaunches, failedSince, starting, wakeIdle, processGone, turnLost };
 }
