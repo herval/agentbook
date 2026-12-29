@@ -1,6 +1,5 @@
 // The top-level store state shape and cold-history interface. Types only, which Node strips: nothing here runs.
 
-import type { Touched } from "../touched.ts";
 import type { FeedSummary, FileRecord, HistoryPart, Launch, Message, OutboxEntry, Question, Todo } from "./activity.ts";
 import type { ThreadMark } from "./threads.ts";
 import type { Agent } from "./agents.ts";
@@ -110,8 +109,8 @@ export interface State {
 
   // What reads a thread's history when memory may not hold it (store.ts's warm); not saved with the state.
   readonly cold?: ColdHistory;
-  // Which threads its changes touched (touched.ts); not saved with the state either.
-  readonly touched?: Touched;
+  // Which threads its changes touched (touched.ts, whose type the page's own check can't read); not saved with the state either.
+  readonly touched?: { at(id: string): number };
 }
 
 // What reads threads whose history is out of memory (store.ts).
