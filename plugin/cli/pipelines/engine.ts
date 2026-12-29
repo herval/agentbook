@@ -2,18 +2,21 @@
 // again goes on in it. In a run from before a run had a thread, each worker has one, for all of its steps. The tool
 // returns the next instruction in the same turn where the next step has the same thread. Only a separate, signed human
 // action can cross a gate.
-import { PIPELINE_LIMIT, firstStage, howOf, lastVisit, pendingGate, runStage, stepAgent, stepName, stepWorkers, title, workerOf } from "../../shared/pipelines.ts";
+import { PIPELINE_LIMIT, firstStage, howOf, lastVisit, modeOf, pendingGate, runStage, stepAgent, stepName, stepWorkers, title, workerOf } from "../../shared/pipelines.ts";
 import type { Pipeline, PipelineAction, PipelineFile, PipelineHow, PipelineStage, PipelineVisit, PipelineRecord as Run } from "../../shared/pipelines.ts";
 
 export type Start = {
   id: string; root: string; workspace: string; path: string; revision: string;
   agent: string; version: number; action: PipelineAction | "run" | "schedule" | "unschedule" | "save" | "ask";
-  // Which agent each worker is, to run a definition with more than one. For a workflow that's being saved: the agents to
-  // turn a new schedule on with.
+  // Which agent does each step, by the step's id, to start a run: `agent` has the first. `agents`: which one each worker
+  // is, by the worker's, as a page from before a step had its own says it.
+  picks?: Record<string, string>;
   agents?: Record<string, string>;
   input?: string; answer?: string; edge?: number;
   // The step to send a run back to, or whose `how` changes: the agent it has from now on in that run, and what that runs on.
   to?: string; how?: { agent: string; model?: string; effort?: string; mode?: string };
+  // With "retry": Claude Code's warning about Full access, which stopped the step, is accepted for its agent.
+  accept?: boolean;
   // The edited workflow to save or to ask for a change to, and what it was read from (Pipeline.digest) unless it's new.
   draft?: unknown; digest?: string;
   // The request before, whose thread takes this one too, and the time zone of whoever asks.
@@ -28,24 +31,23 @@ export type Step = {
 // How long a step has for a result: one that only reads, and one that makes something.
 export const READ_HOURS = 1;
 export const STEP_HOURS = 12;
-export const hours = (r: Run) => workerOf(r).edits ? STEP_HOURS : READ_HOURS;
+export const hours = (r: Run) => modeOf(workerOf(r)) === "plan" ? READ_HOURS : STEP_HOURS;
 const now = () => new Date().toISOString();
 
-// Which agent each worker with a step is. One worker needs no more than the run's own agent.
-export function agentsOf(a: Pick<Start, "agent" | "agents">, definition: Pipeline): Record<string, string> {
-  const team = stepWorkers(definition);
-  return Object.fromEntries(team.map(({ id }) => [id, a.agents ? a.agents[id] : team.length === 1 ? a.agent : ""]));
+// Who does each step of a run someone starts. A workflow all of whose steps have one worker needs no more than `agent`.
+function named(a: Pick<Start, "agent" | "agents" | "picks">, definition: Pipeline): Record<string, string> {
+  const one = stepWorkers(definition).length === 1;
+  return Object.fromEntries(definition.graph.stages.map((s) => [s.id, a.picks ? a.picks[s.id] : a.agents ? a.agents[s.worker] : one ? a.agent : ""]));
 }
 
 export function begin(a: Start, definition: Pipeline, lid: string): Run {
   if (definition.problems.length || definition.needs.length || !definition.graph || !stepWorkers(definition).length)
     throw Error("The selected factory only supports preview.");
   if (definition.path !== a.path || a.revision !== definition.revision) throw Error("The factory changed. Refresh the workflow.");
-  const { id: stage, worker } = firstStage(definition);
-  const team = agentsOf(a, definition);
-  if (Object.values(team).some((id) => !id || typeof id !== "string")) throw Error("Choose an agent for each worker. Refresh the workflow.");
-  if (team[worker] !== a.agent) throw Error("The first step has another agent. Refresh the workflow.");
-  const agents = Object.fromEntries(definition.graph.stages.map((s) => [s.id, team[s.worker]]));
+  const { id: stage } = firstStage(definition);
+  const agents = named(a, definition);
+  if (Object.values(agents).some((id) => !id || typeof id !== "string")) throw Error("Choose an agent for each step. Refresh the workflow.");
+  if (agents[stage] !== a.agent) throw Error("The first step has another agent. Refresh the workflow.");
   const started = now();
   return {
     id: a.id, thread: a.id, root: a.root, workspace: a.workspace, path: a.path, revision: a.revision, agent: a.agent, agents,
@@ -245,7 +247,9 @@ export function instruction(r: Run): string {
   if (r.status !== "running") return r.thread ? `Recorded. The run is over: ${r.status}. End your turn.` : `Pipeline ${r.status}. End your turn. Give the user your result.`;
   const s = runStage(r);
   const choices = s.to[0].when && !s.gates.length;
-  const { edits, harness } = workerOf(r);
+  const worker = workerOf(r);
+  const { harness } = worker;
+  const edits = modeOf(worker) !== "plan";
   const once = "Report the outcome with ab_pipeline_step, once per step, before your final response. Do not infer approval from any other text.";
   return [
     edits
@@ -253,7 +257,9 @@ export function instruction(r: Run): string {
       : `Only perform the current step. Do not edit files, publish, request permissions or change mode. ${once}`,
     // A Claude Code turn can end with a command of its own still going, whose end starts the next (runner.ts's `rests`).
     edits && `${harness === "claude-code" ? "Run a long command in the background and report once it's done: a turn that ends with nothing running and no report fails the step." : "A turn that ends without a report fails the step, so wait for a long command in this turn."} The step has ${STEP_HOURS} hours. Put a question for the person in your result, not in ab_ask. Name pictures, videos and documents they should see in the report's files.`,
-    !edits && harness === "claude-code" && "Stay in Plan mode to the end: there is no plan to write or get approved, and Plan mode turns away agentbook's other tools (ab_verdict), so leave those out.",
+    !edits && (harness === "claude-code"
+      ? "Stay in Plan mode to the end: there is no plan to write or get approved, and Plan mode turns away agentbook's other tools (ab_verdict), so leave those out."
+      : "Stay in Plan mode to the end. There is no plan to write: the report is the result."),
     JSON.stringify({ run: r.id, version: r.version, stage: s.id }),
     s.inputs && `Inputs: ${s.inputs}`,
     s.prompt,

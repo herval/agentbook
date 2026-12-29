@@ -1,6 +1,7 @@
 // Plain data across the machine boundary. Identifiers come from the OFS tree. A run
 // carries a snapshot so an old map never borrows labels or edges from a new revision.
 import { nextUtc } from "./cron.ts";
+import { RUNTIMES, capsOf, isRuntimeId } from "./runtimes.ts";
 import type { Mode } from "./runtimes.ts";
 
 export type PipelineEdge = { stage: string; when?: string };
@@ -30,10 +31,11 @@ export type PipelineWorker = {
   model: string;
   // How hard that thinks, where it isn't the agent's own default.
   effort?: string;
-  // Whether its steps change files and run commands (`x-agentbook-mode: auto`): its thread runs in Auto. Without it they
-  // read and report, in Plan mode. `mode`: which of the four, where someone picked one for a run.
-  edits?: true;
+  // What its steps may do without asking (`x-agentbook-mode`): in Plan they read and report, in the others they can change
+  // files and run commands. `edits` is any but Plan, which is all that a run from before the file could say more has, and
+  // all that an older page knows.
   mode?: Mode;
+  edits?: true;
   runner?: string;
   secrets: string[];
 };
@@ -45,6 +47,7 @@ export const howOf = (w: PipelineWorker): PipelineHow => ({ harness: w.harness, 
 // own. `needs`: what keeps it from being turned on here.
 export type PipelineAutomation = { id: string; name?: string; file: string; crons: string[]; input: string; needs: string[] };
 // One its owner turned on for a checkout, as that machine tells the page. `crons`: by the newest commit that has it there.
+// `agents`: who did each step at the last look, by the step's id (or the worker's, on one from before that).
 // `last`: the newest start, by when it was due: its run, or why there's none, `skipped` while the run before was still
 // open (`run` is that one).
 export type PipelineSchedule = { crons: string[]; agents: Record<string, string>; next: string; last?: PipelineStart };
@@ -175,8 +178,12 @@ export type PipelineCheckout = {
   folder: string;
   root: string;
   online: boolean;
-  // `page`: its id on the page, where another machine can have an agent of the same id.
+  // `harness`: what a pipeline's file calls it (harnessOf). `page`: its id on the page, where another machine can have an
+  // agent of the same id.
   agents: { id: string; name: string; harness: string; page: string }[];
+  // Its agentbook-cli is from before a step had an agent, an effort and a mode of its own: Codex and Claude Code do them,
+  // in Plan or Auto.
+  older?: true;
 };
 
 // agentbook's own agent on a machine: the runs' threads are its (RUNTIMES.pipeline).
@@ -273,15 +280,37 @@ export function stageTitle(scope: PipelineScope | undefined, id: string) {
   const name = scope?.stages.find((s) => s.id === id)?.name;
   return !name || name === id ? title(id) : name;
 }
-// The harnesses a step can name: agents that Plan mode keeps from changing files where a step only reads, and that
-// report a step from there.
-export const PIPELINE_HARNESSES: readonly string[] = ["claude-code", "codex"];
+// The kinds of agent a step can have: they work in the checkout, and report with agentbook's tools.
+export const PIPELINE_KINDS: readonly string[] = ["claude-code", "codex", "antigravity", "grok", "dsh", "hermes", "acp"];
+// Those that can be asked for a change to a pipeline: Plan mode keeps them from touching the files, and lets them hand that
+// over. The first there is on a machine is asked.
+export const ASKED: readonly string[] = ["claude-code", "codex"];
+// What a pipeline's file calls a step's agent: the app it runs in. One that runs over ACP goes by the registry's id for
+// that app ("opencode"), or by the name it was added with.
+export function harnessOf({ kind, name, acp }: { kind: string; name: string; acp?: { registryId?: string } | null }): string {
+  if (kind !== "acp") return kind;
+  const id = acp?.registryId || name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 36) || "agent";
+  return isRuntimeId(id) ? `acp-${id}` : id;
+}
+const kindOf = (harness: string) => (isRuntimeId(harness) ? harness : "acp");
+// Whether a step can name one at all. Any name that isn't a kind of agent here is one that runs over ACP: whether a
+// machine has that shows there.
+export const takesHarness = (harness: string) => /^[\w.-]{1,40}$/.test(harness) && (!isRuntimeId(harness) || PIPELINE_KINDS.includes(harness));
+export const harnessName = (harness: string) => (isRuntimeId(harness) ? RUNTIMES[harness].name : title(harness));
+// The modes its agents have. One over ACP says which of them it has, once it's here.
+export const harnessModes = (harness: string): readonly Mode[] => capsOf(kindOf(harness)).modes;
+// The mode closest to one that was picked, of those an agent has: never more than was picked, unless it has no less.
+const LEAST_FIRST: readonly Mode[] = ["plan", "ask", "auto", "full"];
+export function nearMode(mode: Mode, modes: readonly Mode[]): Mode {
+  const own = LEAST_FIRST.filter((m) => modes.includes(m));
+  return own.findLast((m) => LEAST_FIRST.indexOf(m) <= LEAST_FIRST.indexOf(mode)) || own[0] || "ask";
+}
 // The workers that have a step, in the steps' order. A foreman with none routes nothing here, so needs no agent.
 export function stepWorkers({ graph, team }: Pipeline): PipelineWorker[] {
   return [...new Set((graph?.stages || []).map((s) => s.worker))].flatMap((id) => team.find((w) => w.id === id) || []);
 }
-// Whether any step of it changes files.
-export const changesFiles = (p: Pipeline) => stepWorkers(p).some((w) => w.edits);
+// Whether any step of it can change files.
+export const changesFiles = (p: Pipeline) => stepWorkers(p).some((w) => modeOf(w) !== "plan");
 export const firstStage = ({ graph }: Pipeline) => graph?.stages.find((s) => s.id === graph.start[0]?.stage);
 export const lastVisit = (run: PipelineRun) => run.visits.at(-1)!;
 export const stepName = (run: PipelineRun, id = run.stage) => stageTitle(run.definition.graph, id);
@@ -290,7 +319,7 @@ export const runStage = (run: PipelineRun, id = run.stage) => run.definition.gra
 export function workerOf(run: PipelineRun, stage = run.stage): PipelineWorker {
   const w = run.definition.team.find((x) => x.id === runStage(run, stage).worker)!;
   const how = run.changed?.[stage];
-  return how ? { ...w, effort: undefined, ...how, edits: how.mode === "plan" ? undefined : true } : w;
+  return how ? { ...w, effort: undefined, edits: undefined, ...how } : w;
 }
 // The agent that has a step of a run.
 export const stepAgent = (run: PipelineRun, stage = run.stage) => !run.agents ? run.agent : run.agents[run.thread ? stage : runStage(run, stage).worker];

@@ -618,7 +618,7 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
   async function start({ cwd, prompt, lid, label, model, effort, mode, locked, dirs = [] }: ClaudeStartOpts) {
     if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(`No folder at ${cwd}`);
     const env = cleanEnv({ AGENTBOOK_LAUNCH_ID: lid, ...(label ? { AGENTBOOK_LABEL: label } : {}) });
-    const flags = [...IN_PLACE, ...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : []), ...modeArgs(mode), ...(locked ? ["--disallowedTools", "ExitPlanMode"] : []), ...dirArgs(dirs)];
+    const flags = [...IN_PLACE, ...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : []), ...modeArgs(mode), ...(locked && mode === "plan" ? ["--disallowedTools", "ExitPlanMode"] : []), ...dirArgs(dirs)];
     await trustGroupDirs(dirs, log);
     const r = backgrounded(await run([asArg(prompt), "--bg", ...pluginArgs(), ...flags, ...toolArgs()], { cwd, env }));
     refresh();

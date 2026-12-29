@@ -134,6 +134,7 @@ export function TopBar() {
 
 // How it's doing, as a dot and a word.
 function barWord(s: Thread): [string, string] {
+  if (s.pipeline?.status === "running" && showsAsNeeds(s)) return ["needs", "Needs you"];
   if (s.pipeline && !s.archived) return [s.pipeline.status === "waiting" ? "needs" : s.pipeline.status === "running" ? "live" : "", s.mine === false && s.pipeline.status === "waiting" ? `Waiting for @${postOwner(s)}` : labels[s.pipeline.status]];
   if (s.offline && s.effective !== "done" && !s.finished) return ["", "Off"];
   if (showsAsNeeds(s)) return ["needs", "Needs you"];

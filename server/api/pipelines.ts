@@ -2,7 +2,7 @@ import { folderId } from "../../plugin/shared/hash.ts";
 import { canonical } from "../../plugin/shared/signed.ts";
 import { turnsOn } from "../../plugin/shared/pipeline-draft.ts";
 import type { PipelineAsk } from "../../plugin/shared/pipeline-draft.ts";
-import { PIPELINE_HARNESSES, workerOf } from "../../plugin/shared/pipelines.ts";
+import { ASKED, PIPELINE_KINDS, harnessOf, workerOf } from "../../plugin/shared/pipelines.ts";
 import type { PipelineCheckout, PipelineFile, PipelineRun, PipelineSummary } from "../../plugin/shared/pipelines.ts";
 import type { Workspace } from "../../plugin/shared/types.ts";
 import { readOf, steer } from "../core/commands.ts";
@@ -22,10 +22,11 @@ function checkouts(req: Viewer, w: Workspace) {
   const choices: { D: Device; source: PipelineCheckout }[] = [];
   function add(D: Device, root: string) {
     if (!D || !root || choices.some((c) => c.D === D && c.source.root === root)) return;
+    const older = !relay.knows(D, "post.pipeline", "picks");
     const agents = Object.values(D.store.state.agents)
-      .filter((a) => !a.gone && !a.hidden && PIPELINE_HARNESSES.includes(a.kind))
-      .map((a) => ({ id: a.id, name: a.name, harness: a.kind, page: relay.idOf(D, a.id) }));
-    choices.push({ D, source: { machine: D.name, folder: folderId(root), root, online: relay.online(D), agents } });
+      .filter((a) => !a.gone && !a.hidden && (older ? ASKED : PIPELINE_KINDS).includes(a.kind))
+      .map((a) => ({ id: a.id, name: a.name, harness: harnessOf({ ...a, acp: relay.infoOf(D)[`agent:${a.id}`]?.acp }), page: relay.idOf(D, a.id) }));
+    choices.push({ D, source: { machine: D.name, folder: folderId(root), root, online: relay.online(D), agents, ...(older ? { older } : {}) } });
   }
   for (const { D, f } of wsFolders(w)) if (D === deviceFor(req, D.name)) add(D, f.root);
   for (const f of w.folders || []) add(deviceFor(req, f.machine), f.path);
@@ -61,13 +62,15 @@ route("POST", "/api/workspaces/:id/pipelines", async (req, res, { params }) => {
   const { D, source } = chosen;
   if (!source.online) return fail(res, 409, `${D.name} is offline.`);
   const opens = b.action === "run" || b.action === "schedule" || b.action === "ask" || turnsOn(b.draft);
-  const agents = opens && b.agents && typeof b.agents === "object" ? b.agents : null;
-  if (opens && ![b.agent, ...Object.values(agents || {})].every((id) => source.agents.some((a) => a.id === id))) return fail(res, 409, "Choose an active agent on the selected machine.");
+  const named = (x: unknown): Record<string, string> | null => (opens && x && typeof x === "object" ? (x as Record<string, string>) : null);
+  const agents = named(b.agents), picks = named(b.picks);
+  if (opens && ![b.agent, ...Object.values(agents || {}), ...Object.values(picks || {})].every((id) => source.agents.some((a) => a.id === id))) return fail(res, 409, "Choose an active agent on the selected machine.");
   const args = {
     root: source.root, workspace: params.id,
     action: b.action, id: b.id, version: b.version, agent: b.agent, path: b.path, revision: b.revision,
     ...(b.action === "run" ? { input: b.input || "" } : {}),
     ...(agents ? { agents } : {}),
+    ...(picks ? { picks } : {}),
     ...(b.action === "approve" || b.action === "reject" ? { answer: b.answer, ...(b.edge != null ? { edge: b.edge } : {}) } : {}),
     ...(b.action === "save" ? { draft: b.draft, ...(b.digest ? { digest: b.digest } : {}) } : {}),
     ...(b.action === "ask" ? { draft: b.draft, input: b.input || "", ...(b.after ? { after: b.after } : {}), ...(b.zone ? { zone: b.zone } : {}) } : {}),
@@ -107,6 +110,7 @@ route("POST", "/api/sessions/:id/pipeline", async (req, res, { params }) => {
     ...(b.action === "approve" || b.action === "back" ? { answer: String(b.answer || "") } : {}),
     ...(b.action === "approve" && b.edge != null ? { edge: b.edge } : {}),
     ...(b.action === "back" || b.action === "change" ? { to: b.to } : {}),
+    ...(b.action === "retry" && b.accept === true ? { accept: true } : {}),
     ...(how ? { how: { agent: agent.local, mode: how.mode, ...(how.model ? { model: how.model } : {}), ...(how.effort ? { effort: how.effort } : {}) } } : {}),
   };
   if (b.signed && canonical(b.signed.envelope?.args) !== canonical(args)) return fail(res, 409, "The run changed since you decided. Look again.");

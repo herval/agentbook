@@ -346,7 +346,7 @@ assert.equal(other.run().version, version, "a step at work reports as it was tol
 assert.deepEqual(other.own().pipeline.stages.map((s) => [s.agent, s.model, s.effort, s.mode]), [["codex", undefined, undefined, "auto"], ["claude", "opus", "high", "full"], ["claude", undefined, undefined, "plan"]]);
 other.step("codex-1", "Five hundred words.");
 const { agent, model, effort, mode, locked } = other.started[1];
-assert.deepEqual([agent, model, effort, mode, locked], ["claude", "opus", "high", "full", undefined]);
+assert.deepEqual([agent, model, effort, mode, locked], ["claude", "opus", "high", "full", true]);
 other.up("claude-1", other.started[1].lid);
 other.step("claude-1", "Out of usage until 21:00.", { status: "failed" });
 await change("pictures", { agent: "codex", mode: "plan" });

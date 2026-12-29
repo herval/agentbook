@@ -17,6 +17,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import { STEP_TOOL, callBook, stepIn } from "./fake-step.ts";
 
 const dir = process.env.FAKE_GROK_DIR;
 const home = process.env.GROK_HOME;
@@ -214,6 +215,13 @@ function subagent(id: string, s, text: string) {
   return "end_turn";
 }
 
+// A pipeline's step, reported through grok's use_tool, which asks but in always-approve.
+async function step(id: string, s, args: object) {
+  const ok = true === await tool(id, s, "use_tool", "other", { tool_name: `agentbook__${STEP_TOOL}`, tool_input: args }, { ask: !s.yolo, title: `agentbook__${STEP_TOOL}`, output: "Recorded." });
+  if (ok) log({ cmd: "step", result: await callBook(s.servers.find((x) => x.name === "agentbook").url, STEP_TOOL, args) });
+  say(id, s, ok ? "Reported the step." : "Couldn't report the step.");
+  return "end_turn";
+}
 async function prompt(id: string, s, text: string, promptId: string) {
   const u = { sessionUpdate: "user_message_chunk", content: { type: "text", text } };
   s.history.push(u);
@@ -338,7 +346,8 @@ input.on("line", async (line) => {
         s.busy = true;
         const promptId = crypto.randomUUID();
         try {
-          const stopReason = await prompt(p.sessionId, s, p.prompt[0].text, promptId);
+          const args = stepIn(p.prompt.map((x) => x.text).join("\n"));
+          const stopReason = args ? await step(p.sessionId, s, args) : await prompt(p.sessionId, s, p.prompt[0].text, promptId);
           turnDone(p.sessionId, s, promptId, stopReason);
           result = { stopReason };
         } finally {

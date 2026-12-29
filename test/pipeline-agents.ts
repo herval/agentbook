@@ -14,6 +14,7 @@ import { checkout } from "../plugin/cli/pipelines/discover.ts";
 import { createPipelines } from "../plugin/cli/pipelines/runner.ts";
 import type { LaunchOp, MessageOp, Op, SessionOp } from "../plugin/shared/ops.ts";
 import type { PipelineFile } from "../plugin/shared/pipelines.ts";
+import { capsOf } from "../plugin/shared/runtimes.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
 import { emptyState } from "../plugin/shared/store.ts";
@@ -43,8 +44,11 @@ function scenario(sample: { root: string; revision: string; file: string } = { r
   const notes: string[] = [];
   const wrong = { start: "" };
   const working = new Set<string>();
+  // The agents that have no say in how much their threads may do.
+  const bare = new Set<string>();
   const runner = () => createPipelines({
     state, storage, ...runsOn(state, say),
+    modes: (id) => (bare.has(id) ? [] : capsOf(state.agents[id].kind).modes),
     start: async (args) => {
       started.push(args);
       say({ t: "launch.add", lid: String(args.lid), agent: String(args.agent), root, prompt: String(args.prompt), noted: true, mode: String(args.mode) } as LaunchOp);
@@ -93,7 +97,7 @@ function scenario(sample: { root: string; revision: string; file: string } = { r
   // Code's says a turn ended first, as every one of them does.
   function hello(post: string, lid?: string) {
     const claude = post.startsWith("claude");
-    say({ t: "session.hello", proc: `${post}-${++procs}`, agent: claude ? "claude" : "codex", label: post, session_id: post, launch: lid } as SessionOp);
+    say({ t: "session.hello", proc: `${post}-${++procs}`, agent: lid ? state.launches[lid].agent : claude ? "claude" : "codex", label: post, session_id: post, launch: lid } as SessionOp);
     if (claude) turn(post, true);
     else if (lid) say({ t: "message.add", post, from: "human", via: "dash", text: state.launches[lid].prompt } as MessageOp);
   }
@@ -107,7 +111,7 @@ function scenario(sample: { root: string; revision: string; file: string } = { r
     return api.step(post, { run: id, version, stage, status, result, edge, reason: edge && `Because ${result}`, files }).instruction;
   };
   return {
-    api: () => api, state, say, started, sent, stopped, notes, wrong, working, args, read, now, sweep, turn, hello, up, step,
+    api: () => api, state, say, started, sent, stopped, notes, wrong, working, bare, args, read, now, sweep, turn, hello, up, step,
     run: () => state.sessions[args.id],
     ack: () => say({ t: "outbox.ack", oids: state.outbox.map((o) => o.oid) } as MessageOp),
     act: (action: Start["action"], more: Partial<Start> = {}) => api.command({ ...args, action, agent: read().agent, version: read().version, ...more }, "owner"),
@@ -129,8 +133,8 @@ function scenario(sample: { root: string; revision: string; file: string } = { r
 mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-25T09:00:00Z") });
 
 const duo = scenario();
-await assert.rejects(duo.api().command({ ...duo.args, agents: undefined }, "owner"), /each worker/);
-await assert.rejects(duo.api().command({ ...duo.args, agents: { writer: "codex", checker: "codex" } }, "owner"), /matching harness/);
+await assert.rejects(duo.api().command({ ...duo.args, agents: undefined }, "owner"), /each step/);
+await assert.rejects(duo.api().command({ ...duo.args, agents: { writer: "codex", checker: "codex" } }, "owner"), /Doubt is for Claude Code, not Codex\./);
 assert.equal(duo.read(), null, "nothing starts without the right agents");
 const reply = await duo.drafted();
 assert.equal(reply, "Recorded. The next step, Doubt, has a thread of its own. End your turn.");
@@ -388,7 +392,7 @@ const works = await checkout(made).then((r) => r.catalog()).then(({ revision, pi
 const HOUR = 3600e3;
 const maker = scenario(works);
 await maker.api().command(maker.args, "owner");
-assert.deepEqual([maker.started[0].mode, maker.started[0].locked], ["auto", undefined]);
+assert.deepEqual([maker.started[0].mode, maker.started[0].locked], ["auto", true]);
 assert.match(maker.started[0].note, /You can change files in this checkout and run commands for it\. Do not publish, push/);
 assert.match(maker.started[0].note, /The step has 12 hours/);
 assert.doesNotMatch(maker.started[0].note, /Plan mode|Do not edit files/);
@@ -436,4 +440,60 @@ await silent.api().command(silent.args, "owner");
 silent.up("codex-1", String(silent.started[0].lid));
 assert.match(silent.sweep(12 * HOUR), /failed · No result within 12 hours/);
 console.log("PASS  its mode is its owner's to change, and half a day is the most a step takes");
+
+// Each step has an agent, a model, an effort and a mode of its own, two agents of one kind among them.
+const several = async (name: string, own = "") => {
+  const root = path.join(path.dirname(works.root), name);
+  commitFactory(root, name, {
+  "factory.yaml": `schemaVersion: "0.2.0"
+name: Several
+repositories: [{ owner: example, name: sample }]
+workerDefaults: { harness: { type: codex, model: "", reasoningLevel: high } }
+blueprint:
+  worker: lead
+  start: { to: one }
+  stages:
+    one: { displayName: One, worker: lead, prompt: One., to: two }
+    two: { displayName: Two, worker: lead, prompt: Two., to: three }
+    three: { displayName: Three, worker: own, prompt: Three., to: end }
+`,
+  "workers/lead/worker.md": "---\nworkerRole: foreman\nx-agentbook-mode: full\n---\nYou lead.",
+    "workers/own/worker.md": `---\nharness: { type: opencode, model: anthropic/claude-sonnet-5-6 }\n${own}---\nYou follow.`,
+  });
+  const { revision, pipelines: [{ path: file, problems, needs }] } = await checkout(root).then((r) => r.catalog());
+  assert.deepEqual([...problems, ...needs], []);
+  const one = scenario({ root, revision, file });
+  Object.assign(one.state.agents, { spare: { id: "spare", name: "Codex Two", kind: "codex" }, open: { id: "open", name: "OpenCode", kind: "acp" } });
+  return { ...one, go: (more: object = {}) => one.api().command({ ...one.args, agents: undefined, picks, ...more }, "owner") };
+};
+const picks = { one: "codex", two: "spare", three: "open" };
+const mixed = await several("several", "x-agentbook-mode: ask\n");
+const { go } = mixed;
+await assert.rejects(go({ picks: { ...picks, two: undefined } }), /each step/);
+await assert.rejects(go({ picks: { ...picks, three: "claude" } }), /Three is for Opencode, not Claude\./);
+await assert.rejects(go({ agent: "spare" }), /first step has another agent/);
+await go();
+await assert.rejects(go({ picks: { ...picks, two: "codex" } }), /already in use/);
+await go();
+for (const [i, post] of ["codex-1", "codex-2", "open-1"].entries()) {
+  mixed.up(post, String(mixed.started[i].lid));
+  mixed.step(post, "Done");
+}
+assert.deepEqual(mixed.started.map((s) => [s.agent, s.mode, s.effort, s.model, s.locked]), [
+  ["codex", "full", "high", undefined, true], ["spare", "full", "high", undefined, true], ["open", "ask", undefined, "anthropic/claude-sonnet-5-6", true],
+]);
+assert.match(mixed.now(), /succeeded/);
+// One that can't be told how much it may do asks where it asks. In any other mode its step can't start.
+const unsaid = await several("unsaid");
+unsaid.bare.add("open");
+await assert.rejects(unsaid.go(), /OpenCode has no Plan mode for Three\./);
+const plain = await several("plain", "x-agentbook-mode: ask\n");
+plain.bare.add("open");
+await plain.go();
+for (const [i, post] of ["codex-1", "codex-2"].entries()) {
+  plain.up(post, String(plain.started[i].lid));
+  plain.step(post, "Done");
+}
+assert.deepEqual([plain.started[2].agent, "mode" in plain.started[2]], ["open", false]);
+console.log("PASS  each step runs on an agent, a model, an effort and a mode of its own");
 mock.timers.reset();

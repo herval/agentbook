@@ -1,12 +1,13 @@
 // What a new workflow starts from. A step names the kind of agent it's for, and goes to another where the machine has none
 // of that kind.
 import type { Draft, DraftSchedule, DraftStep } from "../../../plugin/shared/pipeline-draft.ts";
+import { harnessModes, nearMode } from "../../../plugin/shared/pipelines.ts";
 import { cronsOf, MANUAL } from "./when.ts";
 
 // `label`: what the card says instead of the workflow's name, on the one with nothing in it.
 export type Template = { id: string; label?: string; draft: Draft };
 
-const step = (id: string, name: string, harness: string, prompt: string, more: Partial<DraftStep> = {}): DraftStep => ({ id, name, worker: "", harness, model: "", prompt, inputs: "", outputs: "", gates: [], to: [], ...more });
+const step = (id: string, name: string, harness: string, prompt: string, more: Partial<DraftStep> = {}): DraftStep => ({ id, name, worker: "", harness, model: "", effort: "", mode: "plan", prompt, inputs: "", outputs: "", gates: [], to: [], ...more });
 const gate = (name: string, prompt: string, outputs: string) => [{ id: "gate-1", name, prompt, outputs }];
 // Each step goes to the next, where it doesn't say otherwise.
 const line = (steps: DraftStep[]) => steps.map((s, i) => (s.to.length ? s : { ...s, to: [{ stage: steps[i + 1]?.id || "end", when: "" }] }));
@@ -54,5 +55,5 @@ export const templates = (): Template[] => [
 
 // For the agents a machine has.
 export function fitted(d: Draft, harnesses: string[]): Draft {
-  return { ...d, steps: d.steps.map((s) => (harnesses.length && !harnesses.includes(s.harness) ? { ...s, harness: harnesses[0] } : s)) };
+  return { ...d, steps: d.steps.map((s) => (harnesses.length && !harnesses.includes(s.harness) ? { ...s, harness: harnesses[0], mode: nearMode(s.mode, harnessModes(harnesses[0])) } : s)) };
 }

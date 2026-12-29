@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { firstStage, lastVisit, pendingGate, PIPELINE_LIMIT, runStage, stepWorkers } from "../../../plugin/shared/pipelines.ts";
-import type { Pipeline, PipelineAction, PipelineRun, PipelineSummary } from "../../../plugin/shared/pipelines.ts";
-import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
+import { firstStage, harnessName, lastVisit, modeOf, pendingGate, PIPELINE_LIMIT, runStage, stepWorkers } from "../../../plugin/shared/pipelines.ts";
+import type { Pipeline, PipelineAction, PipelineRun, PipelineSummary, PipelineWorker } from "../../../plugin/shared/pipelines.ts";
 import { post } from "../../lib/api.ts";
 import { dayTime, dur, tooLong } from "../../lib/format.ts";
 import { useDraft } from "../../lib/hooks.ts";
@@ -58,9 +57,10 @@ export function useCommand(loc: Location) {
 }
 
 // What the agents of these steps can get at, and in a run nobody is there for.
-const reach = (steps: { harness: string; edits?: true }[]) =>
-  `${[...new Set(steps.map((s) => runtimeInfo(s.harness).name))].join(" and ")} can ${steps.some((s) => s.edits) ? "change files, run commands" : "read uncommitted changes"} and use configured tools.`;
-export const alone = (steps: Parameters<typeof reach>[0]) => `Starts ${steps.some((s) => s.edits) ? "this version" : "the newest commit"} unattended. ${reach(steps)}`;
+const works = (s: Pick<PipelineWorker, "mode" | "edits">) => modeOf(s) !== "plan";
+const reach = (steps: Pick<PipelineWorker, "harness" | "mode" | "edits">[]) =>
+  `${[...new Set(steps.map((s) => harnessName(s.harness)))].join(" and ")} can ${steps.some(works) ? "change files, run commands" : "read uncommitted changes"} and use configured tools.`;
+export const alone = (steps: Parameters<typeof reach>[0]) => `Starts ${steps.some(works) ? "this version" : "the newest commit"} unattended. ${reach(steps)}`;
 
 // Each worker with a step, and the agents on the machine that can be that
 // worker. `agents`: which one each is, `agent` the first step's.
@@ -77,12 +77,12 @@ export function useTeam(loc: Location, p: Pipeline) {
   const first = firstStage(p);
   const agents = without ? {} : Object.fromEntries(team.map((w) => [w.id, w.agent.id]));
   // The steps that change files, by name.
-  const edits = p.graph.stages.filter((s) => team.some((w) => w.edits && w.id === s.worker)).map((s) => stageTitle(p.graph, s.id));
+  const edits = p.graph.stages.filter((s) => team.some((w) => works(w) && w.id === s.worker)).map((s) => stageTitle(p.graph, s.id));
   return {
     team, called, first,
     // Those there's no choice of.
     names: [...new Set(team.filter((w) => w.agents.length === 1).map((w) => w.agent.name))].join(", "),
-    missing: without && `No active ${runtimeInfo(without.harness).name} agent on ${loc.source.machine}.`,
+    missing: without && `No active ${harnessName(without.harness)} agent on ${loc.source.machine}.`,
     args: { agent: agents[first?.worker], ...(several ? { agents } : {}) },
     edits,
     reads: reach(team),

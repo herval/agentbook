@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { pendingGate, stepWorkers } from "../../../plugin/shared/pipelines.ts";
+import { harnessName, modeOf, pendingGate, stepWorkers } from "../../../plugin/shared/pipelines.ts";
 import type { Pipeline, PipelineRun, PipelineScope, PipelineVisit, PipelineWorker } from "../../../plugin/shared/pipelines.ts";
+import { MODE_NAMES } from "../../../plugin/shared/runtimes.ts";
 import { clock, dur } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { threadHref } from "../../lib/route.ts";
@@ -16,9 +17,10 @@ function Worker({ worker: w }: { worker: PipelineWorker }) {
   return <details className="pipe-detail">
     <summary>{w.lead ? "Foreman" : "Worker"} · {w.id}</summary>
     <dl className="pipe-pairs">
-      <dt>Harness</dt><dd>{w.harness || "Default"}</dd>
-      <dt>Model</dt><dd>{w.model || "Agent default"}</dd>
-      <dt>Mode</dt><dd>{w.edits ? "Auto" : "Plan"}</dd>
+      <dt>Agent</dt><dd>{w.harness ? harnessName(w.harness) : "Default"}</dd>
+      <dt>Model</dt><dd>{w.model || "Default"}</dd>
+      {w.effort && <><dt>Effort</dt><dd>{w.effort}</dd></>}
+      <dt>Access</dt><dd>{MODE_NAMES[modeOf(w)]}</dd>
       {w.runner && <><dt>Runner</dt><dd>{w.runner}</dd></>}
       {w.secrets.length > 0 && <><dt>Secret names</dt><dd>{w.secrets.join(", ")}</dd></>}
       {w.spawnableBy && <><dt>Delegated by</dt><dd>{w.spawnableBy.join(", ") || "Nobody"}</dd></>}

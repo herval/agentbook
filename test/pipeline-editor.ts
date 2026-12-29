@@ -12,7 +12,7 @@ const test = (name: string, run: () => void) => {
   console.log("PASS  " + name);
 };
 const step = (id: string, to: string | [string, string][], more: Partial<DraftStep> = {}): DraftStep => ({
-  id, name: id.toUpperCase(), worker: "reviewer", harness: "codex", model: "", prompt: `Do ${id}.`, inputs: "", outputs: "", gates: [],
+  id, name: id.toUpperCase(), worker: "reviewer", harness: "codex", model: "", effort: "", mode: "plan", prompt: `Do ${id}.`, inputs: "", outputs: "", gates: [],
   to: typeof to === "string" ? [{ stage: to, when: "" }] : to.map(([stage, when]) => ({ stage, when })), ...more,
 });
 const ok = (id: string, name: string) => ({ id, name, prompt: "Ready?", outputs: "Yes" });

@@ -4,14 +4,14 @@
 // keeps that. From then on every start is of the commit the checkout has at
 // that moment: the times, the input, the steps and who does them. While that
 // commit has no such schedule, or can't run, it stays on and starts nothing.
-// Where a step changes files, it starts only the workflow its owner turned it on
-// for or saved since: another commit may be anyone's.
+// Where a step can change files, it starts only the workflow its owner turned it
+// on for or saved since: another commit may be anyone's.
 import fs from "node:fs";
 import { uuidv7 } from "../../shared/ids.ts";
 import { changesFiles, firstStage, nextStart } from "../../shared/pipelines.ts";
 import type { Pipeline, PipelineAutomation, PipelineRecord as Run, PipelineSchedule, PipelineScheduleRecord as Schedule } from "../../shared/pipelines.ts";
 import type { PipelineHistory } from "../../shared/storage/pipelines.ts";
-import { agentsOf, type Start } from "./engine.ts";
+import type { Start } from "./engine.ts";
 
 type Services = {
   db: () => PipelineHistory;
@@ -19,8 +19,8 @@ type Services = {
   newest: (root: string) => Promise<string>;
   // A definition of that commit, or none when it has nothing there. Another `revision` than that commit is an error.
   definition: (root: string, path: string, revision?: string) => Promise<{ revision: string; definition?: Pipeline }>;
-  // The agent each worker is, going by the ones picked for an earlier commit, or why one has none.
-  staff: (definition: Pipeline, picked: Record<string, string>) => { agents: Record<string, string>; missing: string };
+  // Who does each step, by the step's id, or why nobody does one. `before`: whom the schedule has, or is turned on with.
+  staff: (definition: Pipeline, root: string, before?: Record<string, string>) => { agents: Record<string, string>; missing: string };
   // The run a start would be, or an error saying what it lacks.
   ready: (a: Start, definition: Pipeline) => Run;
   launch: (r: Run) => Promise<void>;
@@ -62,8 +62,11 @@ export function createSchedules({ db, newest, definition, staff, ready, launch, 
     const { root, workspace, path, revision } = a;
     const automation = def?.automations?.find((x) => x.id === a.id);
     if (!automation || automation.needs.length) throw Error("The selected schedule only supports preview.");
-    const { agent } = ready({ ...a, action: "run", input: automation.input }, def);
-    const agents = agentsOf(a, def);
+    const first = firstStage(def).id;
+    const { agents, missing } = staff(def, root, { ...a.agents, ...a.picks, ...(a.agent ? { [first]: a.agent } : {}) });
+    if (missing) throw Error(missing);
+    const agent = a.agent || agents[first];
+    ready({ ...a, action: "run", input: automation.input, agent, picks: { ...agents, [first]: agent } }, def);
     return {
       id: uuidv7(), root, workspace, path, automation: a.id, name: def.name, revision, crons: automation.crons,
       agent, agents, by, since: new Date().toISOString(), next: nextStart(automation.crons),
@@ -96,13 +99,13 @@ export function createSchedules({ db, newest, definition, staff, ready, launch, 
     }
     let why = lacks(def, automation) || (changesFiles(def) && def.digest !== s.digest ? "The workflow changes files and has a new version. Turn the schedule off and on again." : "");
     if (!why) {
-      const { agents, missing } = staff(def, s.agents);
+      const { agents, missing } = staff(def, s.root, s.agents);
       why = missing;
-      if (!why) Object.assign(change, { agents, agent: agents[firstStage(def).worker] });
+      if (!why) Object.assign(change, { agents, agent: agents[firstStage(def).id] });
     }
     if (current(s)?.id === s.id) mark(s, change);
     if (why) return { why };
-    return { def, start: { revision, agent: change.agent, agents: change.agents, input: automation.input } };
+    return { def, start: { revision, agent: change.agent, picks: change.agents, input: automation.input } };
   }
 
   // A commit that can't be read now is read again at the next look.
@@ -180,10 +183,11 @@ export function createSchedules({ db, newest, definition, staff, ready, launch, 
   return {
     turn, tick, on, drop,
     keep: (s: Schedule) => write((t) => t.keep(s)),
-    // Its owner saved the workflow in the editor: a schedule that ran the one before runs this one.
-    saved(root: string, was: Pipeline, def: Pipeline) {
-      if (!changesFiles(def)) return;
-      for (const s of all()) if (s.root === root && s.path === def.path && (!changesFiles(was) || s.digest === was.digest)) mark(s, { digest: def.digest });
+    // Its owner saved the workflow in the editor: a schedule that ran the one before runs this one, with the agents picked
+    // there.
+    saved(root: string, was: Pipeline, def: Pipeline, picks: Record<string, string>) {
+      for (const s of all().filter((x) => x.root === root && x.path === def.path))
+        mark(s, { agents: { ...s.agents, ...picks }, ...(changesFiles(def) && (!changesFiles(was) || s.digest === was.digest) ? { digest: def.digest } : {}) });
     },
     // A run it started that failed before it had a thread, which would have said so.
     failed(r: Run) {

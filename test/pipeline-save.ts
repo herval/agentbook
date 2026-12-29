@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createPipelines } from "../plugin/cli/pipelines/runner.ts";
-import { draftOf, fault, readDraft, type Draft } from "../plugin/shared/pipeline-draft.ts";
+import { draftOf, fault, readDraft, type Draft, type DraftStep } from "../plugin/shared/pipeline-draft.ts";
 import { nextStart } from "../plugin/shared/pipelines.ts";
 import type { Pipeline } from "../plugin/shared/pipelines.ts";
 import { Storage } from "../plugin/shared/storage.ts";
@@ -38,7 +38,7 @@ function machine(make: (root: string) => (...args: string[]) => Buffer, sub = ""
     fs.mkdirSync(path.dirname(file(at)), { recursive: true });
     fs.writeFileSync(file(at), text);
   };
-  const open = (at: string) => api.read({ root, workspace: "app", view: "definition", path: at } as Parameters<typeof api.read>[0]) as Promise<{ definition: Pipeline; schedules: Record<string, any>; branch: string }>;
+  const open = (at: string) => api.read({ root, workspace: "app", view: "definition", path: at } as Parameters<typeof api.read>[0]) as Promise<{ definition: Pipeline; schedules: Record<string, any>; branch: string; agents: Record<string, string>; picks: Record<string, string>; missing: string }>;
   const save = (draft: Draft, at: string, from = "", more = {}) =>
     api.command({ action: "save", id: "save", version: 0, root, workspace: "app", path: at, revision: "", agent: "", draft: JSON.parse(JSON.stringify(draft)), digest: from, ...more }, "owner") as Promise<any>;
   // Open one, change it and save it.
@@ -166,23 +166,84 @@ blueprint:
 }
 
 {
-  // A step that changes files is another agent than one that only reads, on the same harness and model.
+  // A step that may do more is another agent than one that only reads, on the same harness and model.
   const { edit, said, open } = machine(reviewCheckout);
-  const team = async () => (await open(REVIEW)).definition.team.map((w) => `${w.id}${w.edits ? " edits" : ""}`);
-  await edit(REVIEW, (d) => { d.steps[2].edits = true; });
-  assert.deepEqual(await team(), ["reviewer", "worker-1 edits"]);
-  assert.match(said("show", "HEAD:.agents/pipelines/review-change/workers/worker-1/worker.md"), /\nx-agentbook-mode: auto\n/);
-  assert.deepEqual(draftOf((await open(REVIEW)).definition).steps.map((s) => s.edits), [undefined, undefined, true]);
+  const team = async () => (await open(REVIEW)).definition.team.map((w) => `${w.id} ${w.mode}`);
+  const worker = (id: string) => said("show", `HEAD:.agents/pipelines/review-change/workers/${id}/worker.md`);
+  await edit(REVIEW, (d) => { d.steps[2].mode = "auto"; });
+  assert.deepEqual(await team(), ["reviewer plan", "worker-1 auto"]);
+  assert.match(worker("worker-1"), /\nx-agentbook-mode: auto\n/);
+  assert.deepEqual(draftOf((await open(REVIEW)).definition).steps.map((s) => s.mode), ["plan", "plan", "auto"]);
+  await edit(REVIEW, (d) => { d.steps[1].mode = "full"; });
+  assert.deepEqual(await team(), ["reviewer plan", "worker-1 auto", "worker-2 full"]);
+  assert.match(worker("worker-2"), /\nx-agentbook-mode: full\n/);
   // Every step of a worker: the worker itself, there and back.
-  await edit(REVIEW, (d) => { delete d.steps[2].edits; });
-  assert.deepEqual(await team(), ["reviewer"]);
-  const plain = said("show", "HEAD:.agents/pipelines/review-change/workers/reviewer/worker.md");
-  await edit(REVIEW, (d) => { for (const s of d.steps) s.edits = true; });
-  assert.deepEqual(await team(), ["reviewer edits"]);
-  await edit(REVIEW, (d) => { for (const s of d.steps) delete s.edits; });
-  assert.doesNotMatch(said("show", "HEAD:.agents/pipelines/review-change/workers/reviewer/worker.md"), /x-agentbook/);
+  await edit(REVIEW, (d) => { d.steps[1].mode = d.steps[2].mode = "plan"; });
+  assert.deepEqual(await team(), ["reviewer plan"]);
+  const plain = worker("reviewer");
+  await edit(REVIEW, (d) => { for (const s of d.steps) s.mode = "ask"; });
+  assert.deepEqual(await team(), ["reviewer ask"]);
+  await edit(REVIEW, (d) => { for (const s of d.steps) s.mode = "plan"; });
+  assert.doesNotMatch(worker("reviewer"), /x-agentbook/);
   assert.match(plain, /workerRole: foreman/);
-  console.log("PASS  a step that changes files gets a worker in Auto, and loses that as it stops");
+  // From a page that only knows Auto and Plan.
+  await edit(REVIEW, (d) => { d.steps = d.steps.map(({ mode, effort, ...s }, i) => ({ ...s, ...(i === 2 ? { edits: true } : {}) }) as unknown as DraftStep); });
+  assert.deepEqual(draftOf((await open(REVIEW)).definition).steps.map((s) => s.mode), ["plan", "plan", "auto"]);
+  console.log("PASS  a step in another mode gets a worker in that, and loses that as it stops");
+}
+
+{
+  // How hard a step's model thinks: the file's own word for that, and another agent than one that thinks less.
+  const { edit, said, open } = machine(reviewCheckout);
+  const efforts = async () => {
+    const { definition } = await open(REVIEW);
+    return `${definition.graph.stages.map((s) => s.worker)} ${draftOf(definition).steps.map((s) => s.effort || "-")}`;
+  };
+  const worker = (id: string) => said("show", `HEAD:.agents/pipelines/review-change/workers/${id}/worker.md`);
+  await edit(REVIEW, (d) => { d.steps[1].effort = "xhigh"; });
+  assert.equal(await efforts(), "reviewer,worker-1,reviewer -,xhigh,-");
+  assert.match(worker("worker-1"), /reasoningLevel: xhigh/);
+  await edit(REVIEW, (d) => { for (const s of d.steps) s.effort = "low"; });
+  assert.equal(await efforts(), "reviewer,reviewer,reviewer low,low,low");
+  assert.match(worker("reviewer"), /reasoningLevel: low/);
+  await edit(REVIEW, (d) => { for (const s of d.steps) s.effort = ""; });
+  assert.equal(await efforts(), "reviewer,reviewer,reviewer -,-,-");
+  assert.doesNotMatch(worker("reviewer"), /reasoningLevel/);
+  await assert.rejects(edit(REVIEW, (d) => { d.steps[0].effort = "4 of 5"; }), /inspect\.effort isn't an effort level/);
+  console.log("PASS  a step's effort goes into its worker's file, and out again");
+}
+
+{
+  // Which of two Claudes has a step: this machine knows, and the repository doesn't.
+  const { edit, said, open, state, root } = machine(reviewCheckout);
+  Object.assign(state.agents, { work: { id: "work", name: "Claude Work", kind: "claude-code" } });
+  const agents = async () => {
+    const { agents, missing } = await open(REVIEW);
+    return Object.values(agents).join() + (missing && ` · ${missing}`);
+  };
+  await edit(REVIEW, (d) => { for (const s of d.steps.slice(1)) s.harness = "claude-code"; });
+  assert.equal(await agents(), "codex,claude,claude", "the first there is, where nobody picked one");
+  const before = said("rev-parse", "HEAD");
+  const saved = await edit(REVIEW, (d) => { d.steps[1].agent = "work"; });
+  assert.deepEqual([saved.revision, said("rev-parse", "HEAD"), said("status", "--porcelain")], [before, before, ""], "nothing to commit");
+  assert.equal(await agents(), "codex,work,claude");
+  assert.deepEqual((await open(REVIEW)).picks, { verify: "work" });
+  // Another edit, from a page that doesn't say who.
+  await edit(REVIEW, (d) => { d.steps[1].name = "Doubt"; });
+  assert.equal(await agents(), "codex,work,claude");
+  assert.equal(said("grep", "-ri", "work", "--", ".agents", ":!*.md").includes("Claude Work"), false);
+  // One that's put away is said, not passed over: another Claude can be another account.
+  state.agents.work.hidden = true;
+  assert.equal(await agents(), "codex,claude · Claude Work isn't active on this machine.");
+  state.agents.work.hidden = false;
+  // The step goes to another kind of agent, and back: whoever is first.
+  await edit(REVIEW, (d) => { d.steps[1].harness = "codex"; });
+  await edit(REVIEW, (d) => { d.steps[1].harness = "claude-code"; });
+  assert.equal(await agents(), "codex,claude,claude");
+  await edit(REVIEW, (d) => { d.steps[1].agent = "codex"; });
+  assert.deepEqual((await open(REVIEW)).picks, {}, "not one of another kind");
+  assert.ok(root);
+  console.log("PASS  which of your agents has a step stays on the machine");
 }
 
 {
@@ -317,7 +378,7 @@ blueprint:
   await assert.rejects(edit(at, (d) => { d.steps[0].prompt = ""; }), /prompt/);
   await assert.rejects(edit(at, (d) => { d.steps[1].to = [{ stage: "draft", when: "" }]; }), /No path to end/);
   await assert.rejects(edit(at, (d) => { d.steps[1].to[0].stage = "nowhere"; }), /goes to nowhere/);
-  await assert.rejects(edit(at, (d) => { d.steps[0].harness = "goose"; }), /harness is one of/);
+  await assert.rejects(edit(at, (d) => { d.steps[0].harness = "openclaw"; }), /draft\.harness isn't an agent that can do a step/);
   await assert.rejects(edit(at, (d) => { d.steps[0].id = "../up"; }), /can't be a step's id/);
   await assert.rejects(save(draftOf((await open(at)).definition), ".agents/pipelines/none/factory.yaml"), /No factory at the selected path/);
   assert.equal(said("rev-parse", "HEAD"), head);
@@ -346,7 +407,7 @@ blueprint:
 {
   // A new one, for the checkout's own repository.
   const { save, open, said, write, file } = machine(reviewCheckout);
-  const step = { worker: "", harness: "claude-code", model: "", inputs: "", outputs: "", gates: [] };
+  const step = { worker: "", harness: "claude-code", model: "", effort: "", mode: "plan" as const, inputs: "", outputs: "", gates: [] };
   const draft: Draft = {
     name: "Übersicht der Woche!", start: "step-1", instructions: "Read only.",
     steps: [
@@ -363,7 +424,7 @@ blueprint:
   assert.deepEqual(first.definition.team.map((w) => [w.id, w.harness, w.lead, w.instructions]), [["worker-1", "claude-code", true, "Read only."], ["worker-2", "codex", false, "Read only."]]);
   assert.deepEqual(first.definition.graph.stages[1].gates, [{ name: "Your OK", prompt: "Ready to go on?", outputs: "Approve, or say what to change.", when: undefined }]);
   // The schedule that came with it is on, for an agent of each kind it needs.
-  assert.deepEqual(first.schedules["schedule-1"].agents, { "worker-1": "claude", "worker-2": "codex" });
+  assert.deepEqual(first.schedules["schedule-1"].agents, { "step-1": "claude", "step-2": "codex" });
   assert.equal(first.schedules["schedule-1"].next, nextStart(["0 9 * * 1"]));
   // The same name again gets a folder of its own, past one that's only on disk.
   write(".agents/pipelines/ubersicht-der-woche-2/notes.md", "mine");

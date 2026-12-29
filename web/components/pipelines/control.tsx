@@ -2,6 +2,7 @@
 // stopped or failed, and pick what a step that hasn't started runs on. And what a step is told, which only you can read.
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
+import { unaccepted } from "../../../plugin/shared/full-access.ts";
 import { PIPELINE_LIMIT } from "../../../plugin/shared/pipelines.ts";
 import type { PipelineCourse } from "../../../plugin/shared/pipelines.ts";
 import { machineOf } from "../../lib/agents.ts";
@@ -17,6 +18,7 @@ import { Markdown } from "../Markdown.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import { MsgBox } from "../MsgBox.tsx";
 import { Detail } from "../post/Ask.tsx";
+import { FullWarning } from "../StartError.tsx";
 import { doersOn, howSays, howSettings } from "./how.tsx";
 import type { How } from "./how.tsx";
 import type { Run } from "./RunRow.tsx";
@@ -127,18 +129,21 @@ export function RunFailed({ s, error, card = false }: { s: Run; error: string; c
   const c = s.pipeline;
   const [busy, move] = useMove(s);
   const [picking, setPicking] = useState(false);
+  const step = stepOf(c, c.stage);
+  const full = s.mine !== false && unaccepted(error);
   return (
     <div className="ask pw-bad">
       <p className="ask-flag">
-        <Icon name="alert" />
-        {stepOf(c, c.stage)?.name} failed
+        <Icon name={full ? "lock" : "alert"} />
+        {step?.name} failed
       </p>
-      <p className={error.length > 160 ? "ask-text" : "ask-q"}>{error}</p>
+      <p className={!full && error.length > 160 ? "ask-text" : "ask-q"}>{full ? "Full access isn't accepted yet" : error}</p>
+      {full && <p className="ask-text"><FullWarning agent={step.agent} /></p>}
       {s.mine !== false && roomy(c) && (
         <div className="pw-ways">
-          <button className="btn btn--dark" type="button" disabled={busy || picking} onClick={() => void move({ action: "retry" })}>
-            <Icon name="repeat" />
-            Retry
+          <button className="btn btn--dark" type="button" disabled={busy || picking} onClick={() => void move({ action: "retry", ...(full ? { accept: true } : {}) })}>
+            <Icon name={full ? "check" : "repeat"} />
+            {full ? "Accept and retry" : "Retry"}
           </button>
           {!card && <StepChip s={s} stage={c.stage} onPicking={setPicking} />}
         </div>

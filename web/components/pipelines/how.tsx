@@ -1,7 +1,8 @@
 // What a step runs on, as a person picks it: the agent that does it, that one's model, how hard the model thinks and what
 // the step may do without asking.
 import { effortsOf } from "../../../plugin/shared/api.ts";
-import { PIPELINE_HARNESSES } from "../../../plugin/shared/pipelines.ts";
+import { PIPELINE_KINDS, nearMode } from "../../../plugin/shared/pipelines.ts";
+import { MODES } from "../../../plugin/shared/runtimes.ts";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
 import { hiddenAgent, kindCaps, machineOf, startable } from "../../lib/agents.ts";
 import { agentOf, getApp } from "../../lib/store.ts";
@@ -22,17 +23,17 @@ export interface How {
 
 // Your agents on a machine that can have a step, the senior first.
 export const doersOn = (machine: string): AgentRow[] =>
-  (getApp().data?.agents || []).filter((a) => PIPELINE_HARNESSES.includes(a.kind) && startable(a) && !hiddenAgent(a) && machineOf(a) === machine).sort(bySeniority);
+  (getApp().data?.agents || []).filter((a) => PIPELINE_KINDS.includes(a.kind) && startable(a) && !hiddenAgent(a) && machineOf(a) === machine).sort(bySeniority);
 
-const modesOf = (agent: string): readonly Mode[] => agentOf(agent).modes ?? kindCaps(agentOf(agent).kind)?.modes ?? [];
+// All four for one that hasn't said its own: a step starts in the mode it's given, or not at all.
+export const modesOf = (agent: string): readonly Mode[] => (agentOf(agent).acp?.fresh ? MODES : agentOf(agent).modes ?? kindCaps(agentOf(agent).kind)?.modes ?? []);
 function effortsAt({ agent, model }: Pick<How, "agent" | "model">) {
   const m = agentOf(agent).models;
   return effortsOf(m, model || m?.default);
 }
 // The same as before, as far as the agent and the model that are picked now have that.
 function fitted(how: How): How {
-  const modes = modesOf(how.agent);
-  return { ...how, effort: effortsAt(how).efforts.includes(how.effort) ? how.effort : "", mode: modes.includes(how.mode) ? how.mode : how.mode === "plan" ? "ask" : "auto" };
+  return { ...how, effort: effortsAt(how).efforts.includes(how.effort) ? how.effort : "", mode: nearMode(how.mode, modesOf(how.agent)) };
 }
 function withAgent(how: How, agent: string): How {
   const same = agentOf(agent).kind === agentOf(how.agent).kind || agentOf(agent).models?.list?.some((x) => x.id === how.model);

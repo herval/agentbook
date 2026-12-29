@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import zlib from "node:zlib";
+import { STEP_TOOL, stepIn } from "./fake-step.ts";
 
 // A session: its folder and log, its model ([provider, model]) and effort, the MCP servers it was given, its turn,
 // whether a prompt runs (and how to cancel it), and whether it has a title yet.
@@ -93,6 +94,7 @@ const services: Record<string, unknown> = {
   permissionPresets: {
     names: ["read-only", "workspace-write", "danger-full-access"],
     set(session: { id: string }, name: string) {
+      if (process.env.FAKE_NO_MODES) throw new Error("no such preset");
       presetOf.set(session.id, name);
       log({ cmd: "preset", sessionId: session.id, preset: name });
     },
@@ -158,7 +160,7 @@ function reply(sid: string, s: DshSession, text: string) {
   append(s.file, [event("assistant/message", { turn: s.turn, step: 2, message: { role: "assistant", id, content: [{ type: "reasoning", text: "Thinking it over." }, { type: "text", text }], source: { kind: "assistant", provider: s.model[0], model: s.model[1] } }, usage: { inputTokens: 200, outputTokens: 30, cacheReadTokens: 1000, cacheWriteTokens: 0, totalTokens: 1230 } })]);
 }
 
-async function prompt(sid: string, s: DshSession, text: string) {
+async function prompt(sid: string, s: DshSession, text: string, step: ReturnType<typeof stepIn>) {
   s.turn++;
   append(s.file, [event("turn/start", { turn: s.turn }), event("user/message", { role: "user", id: crypto.randomUUID(), content: [{ type: "text", text }], source: { kind: "user" } })]);
   let stopReason = "end_turn";
@@ -166,7 +168,12 @@ async function prompt(sid: string, s: DshSession, text: string) {
     append(s.file, [event("turn/end", { turn: s.turn, reason: { kind: "failed" } })]);
     throw Object.assign(new Error("Internal error: no API key for deepseek-official"), { code: -32603 });
   }
-  if (/delete|rm /i.test(text)) {
+  if (step) {
+    const t = tool(sid, s, `mcp__agentbook__${STEP_TOOL}`, step, "Recorded.");
+    log({ cmd: "step", result: await callTool(s, STEP_TOOL, step) });
+    t.done();
+    reply(sid, s, "Reported the step.");
+  } else if (/delete|rm /i.test(text)) {
     const t = tool(sid, s, "bash", { command: "rm -rf build", description: "Delete the build folder" }, "");
     const r = await ask("session/request_permission", {
       sessionId: sid,
@@ -264,7 +271,7 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
       }
       s.busy = true;
       try {
-        send({ id: m.id, result: await prompt(p.sessionId, s, p.prompt[0].text) }); // what comes after it is context
+        send({ id: m.id, result: await prompt(p.sessionId, s, p.prompt[0].text, stepIn(p.prompt.map((x) => x.text).join("\n"))) }); // what comes after it is context
       } catch (e) {
         send({ id: m.id, error: { code: (e as Error & { code?: number }).code || -32603, message: e.message } });
       } finally {

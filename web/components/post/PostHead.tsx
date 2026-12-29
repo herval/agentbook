@@ -32,7 +32,7 @@ import { ThreadShare } from "../people/Share.tsx";
 import { agentRoutineHref } from "../routines/routines.ts";
 import { LoopChip } from "./Loops.tsx";
 import type { BranchWip } from "./parts.ts";
-import { pipelineHref } from "../pipelines/RunRow.tsx";
+import { pipelineHref, stepNamed } from "../pipelines/RunRow.tsx";
 import { prMeta, wipHref, wipOfPost, wipWhy } from "../worktrees/wips.ts";
 import { openNewGroup } from "../groups/groups.ts";
 import { addWorkspace } from "../workspaces/addws.ts";
@@ -647,7 +647,7 @@ export function PostHead({ thread: s, page = false, tools }: { thread: Thread; p
             </>
           )}
         </a>{" "}
-        {!tools && (!layout || (layout === "desktop" && waiting)) && <span className="verb">{waiting ? `is waiting for @${owner}` : sub ? statusSubVerb(sub, threadLabelled(sub)) : verb(s)}</span>}
+        {!tools && (!layout || (layout === "desktop" && waiting)) && <span className="verb">{waiting ? `is waiting for @${owner}` : sub ? statusSubVerb(sub, stepNamed(s, sub.id) || threadLabelled(sub)) : verb(s)}</span>}
         {page && phone && !allChips ? (
           <ShortMeta
             shown={

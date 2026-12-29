@@ -38,6 +38,7 @@ export interface RuntimeUpdate {
 export type Mode = "ask" | "auto" | "plan" | "full";
 export const MODES: readonly Mode[] = ["ask", "auto", "plan", "full"];
 export const isMode = (m: unknown): m is Mode => typeof m === "string" && (MODES as readonly string[]).includes(m);
+export const MODE_NAMES: Record<Mode, string> = { ask: "Ask", auto: "Auto", plan: "Plan", full: "Full access" };
 
 // What a runtime's threads can do, and how agentbook works with them.
 export interface RuntimeCaps {

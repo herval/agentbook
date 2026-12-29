@@ -11,6 +11,7 @@ import fs from "node:fs";
 import net from "node:net";
 import type { Json } from "./harness-types.ts";
 import { browserNote } from "../plugin/shared/browser.ts";
+import { STEP_TOOL, callBook, stepIn } from "./fake-step.ts";
 
 // A turn of a thread: its items as Codex has them (userMessage, commandExecution, agentMessage, ...).
 interface Turn {
@@ -56,6 +57,7 @@ interface CodexThread {
 interface Params {
   threadId?: string;
   includeTurns?: boolean;
+  config?: Json;
   cwd?: string;
   cwds?: string[];
   model?: string;
@@ -152,6 +154,7 @@ process.on("SIGUSR2", () => broadcast("account/rateLimits/updated", { rateLimits
 
 const turns = new Map<string, { id: string; interrupt: () => void }>(); // thread id -> { id, interrupt }
 const totals = new Map<string, Record<string, number>>(); // thread id -> the tokens it used ("spend")
+const tools = new Map<string, string>(); // thread id -> the address of agentbook's tools, as it was started
 async function runTurn(t: CodexThread, turnId: string, text: string, clientId: string | null) {
   const started = Date.now();
   const setStatus = (status: CodexThread["status"]) => {
@@ -172,7 +175,11 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
   }
   let say = `Done: ${text}`;
   let status = "completed";
-  if (/approve/.test(text)) {
+  const step = stepIn(text);
+  if (step) {
+    log({ step: await callBook(tools.get(t.id), STEP_TOOL, step) });
+    say = "Reported the step.";
+  } else if (/approve/.test(text)) {
     const item = { type: "commandExecution", id: `c-${turnId}`, command: "/bin/zsh -lc 'make deploy'", commandActions: [{ type: "unknown", command: "make deploy" }], cwd: t.cwd, status: "inProgress", exitCode: null };
     broadcast("item/started", { threadId: t.id, turnId, startedAtMs: Date.now(), item });
     setStatus({ type: "active", activeFlags: ["waitingOnApproval"] });
@@ -329,6 +336,7 @@ async function handle(c: Client, m: RpcMessage) {
     case "thread/start": {
       const nt = thread(`th-new-${++made}`, { cwd: p.cwd, source: "appServer", status: { type: "idle" }, createdAt: now(), updatedAt: now(), ...(p.model ? { model: p.model } : {}) });
       threads.set(nt.id, nt);
+      tools.set(nt.id, p.config?.["mcp_servers.agentbook"]?.url);
       // What it runs on, as Codex says it: the model it was given (one that doesn't exist too), or its config's.
       reply({ thread: plain(nt), model: nt.model, reasoningEffort: "medium" });
       return broadcast("thread/started", { thread: plain(nt) });

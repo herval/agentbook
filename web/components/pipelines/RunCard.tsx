@@ -11,7 +11,7 @@ import { Hl } from "../post/util.tsx";
 import { Actions } from "../thread/Actions.tsx";
 import { Bubble } from "../thread/Bubble.tsx";
 import { RunNow } from "./RunConvo.tsx";
-import { RunRow } from "./RunRow.tsx";
+import { RunRow, useAsks } from "./RunRow.tsx";
 import type { Run } from "./RunRow.tsx";
 import { tabOf } from "./row.ts";
 
@@ -37,7 +37,8 @@ export function RunGist({ s }: { s: Run }) {
 
 export function RunCard({ s }: { s: Run }) {
   const c = s.pipeline;
-  const cls = ["card post pw-card", c.status === "waiting" && s.mine !== false && "post--ask", s.unread ? "post--unread" : c.status !== "running" && c.status !== "waiting" && "post--read"].filter(Boolean).join(" ");
+  const asks = useAsks(s).length > 0;
+  const cls = ["card post pw-card", (asks || (c.status === "waiting" && s.mine !== false)) && "post--ask", s.unread ? "post--unread" : c.status !== "running" && c.status !== "waiting" && "post--read"].filter(Boolean).join(" ");
   return (
     <article className={cls} style={hueVars(s.agent)} data-thread={s.id}>
       <PostHead thread={s} page />

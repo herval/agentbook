@@ -16,6 +16,11 @@ export class PipelineHistory {
       root text not null, path text not null, automation text not null, workspace text not null, data text not null,
       primary key (root, path, automation)
     );`,
+    // Which agent does a step, where its person picked one of several of its kind. The files don't say: others read those.
+    `create table pipeline_picks (
+      root text not null, path text not null, stage text not null, agent text not null,
+      primary key (root, path, stage)
+    );`,
   ];
   #db: DatabaseSync;
   constructor(db: DatabaseSync) {
@@ -75,6 +80,16 @@ export class PipelineHistory {
   // What the machine learned about a step that's still going, which changes nothing the page has: no new version.
   note(r: Run) {
     this.#db.prepare("update pipeline_runs set data = ? where id = ? and version = ?").run(JSON.stringify(r), r.id, r.version);
+  }
+
+  picks(root: string, path: string): Record<string, string> {
+    return Object.fromEntries(this.#db.prepare("select stage, agent from pipeline_picks where root = ? and path = ?").all(root, path).map((row) => [String(row.stage), String(row.agent)]));
+  }
+
+  pick(root: string, path: string, picks: Record<string, string>) {
+    this.#db.prepare("delete from pipeline_picks where root = ? and path = ?").run(root, path);
+    const add = this.#db.prepare("insert into pipeline_picks(root,path,stage,agent) values(?,?,?,?)");
+    for (const [stage, agent] of Object.entries(picks)) add.run(root, path, stage, agent);
   }
 
   schedules(): Schedule[] {

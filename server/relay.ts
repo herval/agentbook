@@ -874,6 +874,8 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     if (D.takes === undefined) D.takes = tables.takes(D.id);
     return D.takes;
   }
+  // Whether a machine knows a field of a command. One that hasn't said is taken to.
+  const knows = (D: Device, kind: string, field: string): boolean => takesOf(D)?.[kind]?.includes(field) ?? !takesOf(D);
   const isTakes = (t: unknown): t is Takes => t && typeof t === "object" && !Array.isArray(t) && Object.values(t).every((f) => Array.isArray(f) && f.every((x) => typeof x === "string")) && JSON.stringify(t).length < 256 * 1024;
   // A command as machine D can take it: an optional field it doesn't know stays off, so what's signed is what it
   // checks. One it needs, or a kind it doesn't know, won't do. A machine that hasn't said gets it as it is. -> { args } or { error }.
@@ -986,9 +988,9 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     // A pipeline's run starts a thread for each agent it names, as their steps come up. After that its machine checks the
     // next step's: the one named here has the step before.
     const opens = kind === "post.pipeline" && (args?.action === "run" || args?.action === "schedule" || args?.action === "ask" || turnsOn(args?.draft));
-    if (opens && args.agents) {
-      for (const each of Object.values(args.agents)) {
-        const error = startError(D, kind, { ...args, agent: each, agents: undefined });
+    if (opens && (args.agents || args.picks)) {
+      for (const each of [...Object.values(args.agents || {}), ...Object.values(args.picks || {})]) {
+        const error = startError(D, kind, { ...args, agent: each, agents: undefined, picks: undefined });
         if (error) return error;
       }
     }
@@ -1275,5 +1277,5 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
   const failedStarts = (D: Device, ms = FAILED_START_KEPT_MS): DoneStart[] => tables.refusedStarts(D.id, new Date(Date.now() - ms).toISOString()).filter((c) => !D.store.state.launches[String(c.args.lid)]);
   const archiveStart = (D: Device, lid: string): boolean => tables.archiveFailedStart(D.id, lid);
   const lastStart = (D: Device, lid: string) => tables.lastStart(D.id, lid);
-  return { devices, device, load, fit, ownerOf, online, idOf, idsVersion: () => idsChanged, resolve, shadowed, twins, qualify, commitTo, ingest, hello, view, infoOf, command, startError, lifetimeOf, takeCommands, result, waiting, cancel, failedStarts, archiveStart, lastStart, read, nudge, forget, destroy, forgetHomes, adopt, audits, newId: () => crypto.randomBytes(6).toString("hex") };
+  return { devices, device, load, fit, knows, ownerOf, online, idOf, idsVersion: () => idsChanged, resolve, shadowed, twins, qualify, commitTo, ingest, hello, view, infoOf, command, startError, lifetimeOf, takeCommands, result, waiting, cancel, failedStarts, archiveStart, lastStart, read, nudge, forget, destroy, forgetHomes, adopt, audits, newId: () => crypto.randomBytes(6).toString("hex") };
 }

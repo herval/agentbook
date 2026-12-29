@@ -188,7 +188,7 @@ export interface StartRequest {
   repo?: string;
   // Start in its app's gateway, over agentbook's channel there (`channel`), with no folder and no mode of agentbook's.
   gateway?: boolean;
-  // Its agent gets no tool to leave the mode it starts in (a pipeline's steps, in Plan). Its person still can.
+  // It starts in `mode` or not at all, and its agent gets no tool to leave Plan (a pipeline's step). Its person still can.
   locked?: boolean;
 }
 
@@ -382,12 +382,13 @@ export interface Runtime {
   // transcript instead, as they change (claude-code/follow.ts).
   mcps?(thread: string): Promise<McpServerSeen[] | null> | McpServerSeen[] | null;
   mcpApp?(s: Session, step: string, request?: import("../../shared/mcp-apps.ts").McpAppCall): Promise<object>;
-  // Per-agent supported modes for runtimes whose modes are discovered dynamically (generic ACP).
+  // Per-agent supported modes for runtimes whose modes are discovered dynamically (generic ACP): null until a session
+  // of its agent has said them, and none for one that has none.
   modes?(): Mode[] | null;
   // Cleanly stop child processes when a dynamically added runtime is removed.
   dispose?(): Promise<void> | void;
   // Metadata exposed on AgentInfo for generic ACP harnesses.
-  acpInfo?(): { source: "registry" | "custom"; registryId?: string; envKeys?: string[]; latest?: string | null; outdated?: boolean; state?: string; error?: string | null } | null;
+  acpInfo?(): { source: "registry" | "custom"; registryId?: string; envKeys?: string[]; latest?: string | null; outdated?: boolean; state?: string; error?: string | null; fresh?: boolean } | null;
   // Switching a thread's effort or mode once it runs (caps.efforts, caps.switchesMode): why it can't now, or null; for
   // one that switches a live session's mode at once ("now"), how, or "next" when this one waits for its next turn
   // (caps.fullApart), which it takes up then; and whether Allow + Auto switches it with the answer itself

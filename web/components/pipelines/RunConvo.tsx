@@ -13,7 +13,7 @@ import { loadOlder } from "../../lib/thread.ts";
 import type { Message, Question, ThreadDetail } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
-import { InConvo } from "../post/Ask.tsx";
+import { AskBlock, InConvo } from "../post/Ask.tsx";
 import { Bubble } from "../thread/Bubble.tsx";
 import { nowOf } from "../thread/Live.tsx";
 import { StepWords } from "../thread/StepName.tsx";
@@ -21,7 +21,7 @@ import { SideBox, SubBody, SubFoot } from "../thread/SubPane.tsx";
 import { useSubs } from "../thread/Subs.tsx";
 import type { TabsOn } from "../thread/SubTabs.tsx";
 import { RunAsk, RunFailed, StepChip, StepTold, roomy } from "./control.tsx";
-import { ApproverAvatar, approver, doer, going } from "./RunRow.tsx";
+import { ApproverAvatar, approver, doer, going, useAsks } from "./RunRow.tsx";
 import type { Run } from "./RunRow.tsx";
 import { keyAt, spent, tabOf } from "./row.ts";
 import { decided, stepOf } from "./said.tsx";
@@ -53,6 +53,8 @@ export function RunLive({ s, pick }: { s: Run; pick?: (stage: string) => void })
 // Where it is now. `qs`: what it asks. `href`: on a card, the run's own page, for what the card has no room for.
 export function RunNow({ s, qs, pick, href }: { s: Run; qs: Question[]; pick?: (stage: string) => void; href?: string }) {
   const { status, error } = s.pipeline;
+  const asks = useAsks(s);
+  if (asks.length) return <>{asks.map((q) => <InConvo key={q.id} thread={{ agent: nowStep(s).agent }}><AskBlock q={q} by={nowStep(s).name} /></InConvo>)}</>;
   if (status === "running") return <RunLive s={s} pick={pick} />;
   if (status === "waiting") return <>{qs.filter((q) => q.post === s.id && !q.answered).map((q) => <InConvo key={q.id} thread={s}><RunAsk s={s} q={q} href={href} /></InConvo>)}</>;
   if (status === "failed") return <InConvo thread={s}><RunFailed s={s} error={lastOf(s).error || error} card={!!href} /></InConvo>;

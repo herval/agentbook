@@ -2,7 +2,7 @@
 // each part. `data-f` says which box is which, for whoever puts the focus there (Editor.tsx).
 import { useState } from "react";
 import { nextId, STEP_MAX, type Draft, type DraftGate, type DraftSchedule, type DraftStep } from "../../../plugin/shared/pipeline-draft.ts";
-import { PIPELINE_HARNESSES, title, type PipelineAutomation } from "../../../plugin/shared/pipelines.ts";
+import { harnessModes, nearMode, title, type PipelineAutomation } from "../../../plugin/shared/pipelines.ts";
 import { launchModel } from "../bar/compose-state.ts";
 import { RunFace, runWords, SettingsChip, type Setting } from "../bar/SettingsChip.tsx";
 import { Icon, type IconName } from "../Icon.tsx";
@@ -45,9 +45,9 @@ function Words({ label, f, value, placeholder, max, set }: { label: string; f: s
 
 /* ---------- a step ---------- */
 
-function Runs({ loc, step: { harness, model }, set }: { loc: Location; step: DraftStep; set: (change: Partial<DraftStep>) => void }) {
+function Runs({ loc, step: { harness, model, mode }, set }: { loc: Location; step: DraftStep; set: (change: Partial<DraftStep>) => void }) {
   const who = whoOf(loc, harness, model);
-  const kinds = [...new Set([...PIPELINE_HARNESSES.filter((h) => loc.source.agents.some((a) => a.harness === h)), harness])];
+  const kinds = [...new Set([...loc.source.agents.map((a) => a.harness), harness])];
   const models = who.agent ? launchModel(who.agent, { [who.agent]: model }) : null;
   // One the file names that the agent doesn't list stays, on a row of its own.
   const own = model && models && models.pick !== model ? [{ value: model, text: who.model, on: true }] : [];
@@ -58,7 +58,7 @@ function Runs({ loc, step: { harness, model }, set }: { loc: Location; step: Dra
         const one = whoOf(loc, h);
         return { value: h, text: one.name, face: <Face who={one} />, on: h === harness };
       }),
-      onPick: (harness) => set({ harness, model: "" }),
+      onPick: (harness) => set({ harness, agent: undefined, model: "", effort: "", mode: nearMode(mode, harnessModes(harness)) }),
     },
     ...(models ? [{
       key: "model", label: "Model", face: <span className="opt-v">{who.model || models.shown}</span>,
@@ -82,7 +82,7 @@ export function StepPanel({ loc, draft, was, change, step: s }: Props & { step: 
     <Runs loc={loc} step={s} set={set} />
     <label className="switch switch--flush pipe-switch">
       Change files and run commands
-      <input type="checkbox" role="switch" data-f="edits" checked={!!s.edits} onChange={(e) => set({ edits: e.target.checked || undefined })} />
+      <input type="checkbox" role="switch" data-f="edits" checked={s.mode !== "plan"} onChange={(e) => set({ mode: nearMode(e.target.checked ? "auto" : "plan", harnessModes(s.harness)) })} />
       <span className="track" aria-hidden="true" />
     </label>
     {words("prompt", "Instructions", "What to do")}

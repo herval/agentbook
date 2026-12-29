@@ -25,7 +25,7 @@ import { createPipelines } from "./pipelines/runner.ts";
 import { createFallbacks } from "./fallbacks.ts";
 import { fallbacksFrom } from "../shared/fallbacks.ts";
 import type { Limit } from "../shared/fallbacks.ts";
-import { PIPELINE_FILES, RUN_ASKS, pipelineLink, runPost } from "../shared/pipelines.ts";
+import { PIPELINE_FILES, RUN_ASKS, harnessOf, pipelineLink, runPost } from "../shared/pipelines.ts";
 import type { AgentRow } from "../shared/api.ts";
 import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
@@ -557,6 +557,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // The runtime a thread runs on: Claude Code for its own sessions here, a cloud's for one in a cloud, or another's.
   const rtOf = (s: Session | null | undefined): Runtime | null => threads.runtimeOf(s);
   const rtOfAgent = (id: string): Runtime | null => threads.runtimeOfAgent(id);
+  // The modes a thread of an agent can start in, all of its kind's while it hasn't said its own, and those its threads
+  // switch between.
+  const startModesOf = (id: string) => rtOfAgent(id)?.modes?.() ?? capsOf(state.agents[id]?.kind).modes;
+  const modesOf = (rt: Runtime | null | undefined): readonly Mode[] => (rt?.modes ? rt.modes() : rt?.info.caps.modes) || [];
   const claudeAgent = (id: string) => (rtOfAgent(id)?.id ?? "claude-code") === "claude-code";
   // Claude's routines: its routines on claude.ai, and the loops its posts run (/loop). Other agents' come from
   // their drivers (OpenClaw's cron jobs, Codex's automations).
@@ -972,8 +976,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (d && d.info.caps.where !== "folder") x.folders = false; // its sessions work in the agent's own workspace, or on a repo
       if (d?.info.caps.where === "repo") x.repos = true; // or on a repo it clones where it runs (Claude Agent, Devin)
       x.models = rtOfAgent(a.id)?.models?.list(a.id) || null;
-      const dynModes = d?.modes?.();
-      if (dynModes) x.modes = dynModes;
+      if (d?.modes) x.modes = d.modes() || [];
       const acpMeta = d?.acpInfo?.();
       if (acpMeta) x.acp = acpMeta;
       x.routines = (routinesOfAgent(a.id)?.routines?.of(a.id) as AgentInfo["routines"]) || null; // what it does on a schedule (its routines, cron jobs, automations, loops)
@@ -3504,6 +3507,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     },
     stop: (post) => commands["post.stop"]({ post }),
     going: (post) => goingNow(state.sessions[post]),
+    harness: (id) => harnessOf({ ...state.agents[id], acp: rtOfAgent(id)?.acpInfo?.() }),
+    modes: startModesOf,
+    accept: (id) => acceptFull(id),
     notice: (r, text) => {
       const post = runPost(r);
       if (!state.sessions[post]) return;
@@ -4694,7 +4700,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const rt = s.cloud ? null : rtOf(s);
     if (!rt) return false;
     const { caps } = rt.info;
-    return !caps.switchesMode || !(rt.modes?.() || caps.modes || []).includes("full") || (!!caps.channel && !!rt.switches?.refuse?.(s, "mode"));
+    return !caps.switchesMode || !modesOf(rt).includes("full") || (!!caps.channel && !!rt.switches?.refuse?.(s, "mode"));
   }
   // Admin (shared/admin.ts): it runs its person's other threads here from now on, and goes to Full access, as any
   // switch of its mode does; one whose mode only its own app sets stays on that. `where`: inside a group, a task, a page
@@ -4721,8 +4727,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (s.cloud) return no(409, "It runs in the cloud. Pick its mode there.");
     const rt = rtOf(s);
     const how = rt?.info.caps.switchesMode;
-    const allowedModes = rt?.modes?.() || rt?.info.caps.modes || [];
-    if (!how || (mode && !allowedModes.includes(mode))) return no(409, `agentbook can't switch ${rt?.info.name || "its"}'s mode.`);
+    if (!how || (mode && !modesOf(rt).includes(mode))) return no(409, `agentbook can't switch ${rt?.info.name || "its"}'s mode.`);
     const refused = rt.switches?.refuse?.(s, "mode");
     if (refused) return no(409, refused);
     if (!mode || mode === s.mode) {
@@ -5572,16 +5577,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
   };
   // Claude Code's warning about Full access accepted, for the agent of a start it refused until then (full-access.ts):
-  // a new thread or a side thread starts again, and a thread it wouldn't wake or resume goes on.
+  // a new thread or a side thread starts again, and a thread it wouldn't wake or resume goes on. A pipeline's step does as
+  // its run is told to try that again.
+  function acceptFull(agent: string) {
+    if (withAgentConfig(configOfAgent(agent), () => acceptFullAccess())) log(`${state.agents[agent]?.name || agent}: Full access accepted in Claude Code`);
+  }
   commands["claude.full"] = async ({ lid }) => {
     const l = state.launches[lid];
     if (!l) return no(404, "No such start.");
     const s = l.resume ? state.sessions[l.post] : null;
     if (!unaccepted(l.error) || l.archived || l.teleport || (l.resume ? !s : !l.named)) return no(409, "Full access isn't what stopped that start.");
-    const accept = async () => {
-      const agent = s?.agent || l.agent;
-      if (withAgentConfig(configOfAgent(agent), () => acceptFullAccess())) log(`${state.agents[agent]?.name || agent}: Full access accepted in Claude Code`);
-    };
+    const accept = async () => acceptFull(s?.agent || l.agent);
     return s ? fixAndWake(l, unaccepted, accept) : fixAndStart(l, l.cwd || l.root, accept);
   };
 
@@ -5807,7 +5813,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (effort && !/^[a-z]+$/.test(effort)) return no(400, "That isn't an effort level.");
     // How much it may do without asking: one of the modes its runtime offers, or none for its agent's own default.
     // On Admin (shared/admin.ts), Full access, where agentbook starts it in a mode at all; `where`, as post.mode's.
-    const startModes = rtOfAgent(agent)?.modes?.() ?? capsOf(state.agents[agent]?.kind).modes;
+    const startModes = startModesOf(agent);
     const admin = b.admin === true;
     if (admin && !(runtime && takesAdmin(runtime.id))) return no(409, `${runtime?.info.name || "This agent"} has none of agentbook's tools, so none of those threads can be on Admin.`);
     const where = admin ? str(b.where, 1000).trim() || null : null;

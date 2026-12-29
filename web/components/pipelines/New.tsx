@@ -1,7 +1,7 @@
 // A new workflow: what one can start from, each drawn small, and then its editor.
 import { useMemo, useState } from "react";
 import type { Draft } from "../../../plugin/shared/pipeline-draft.ts";
-import { PIPELINE_HARNESSES, type PipelineCatalog } from "../../../plugin/shared/pipelines.ts";
+import { ASKED, type PipelineCatalog } from "../../../plugin/shared/pipelines.ts";
 import { plural } from "../../lib/format.ts";
 import { replaceHash } from "../../lib/route.ts";
 import { agentOf } from "../../lib/store.ts";
@@ -52,7 +52,8 @@ export function NewWorkflow({ locs, from, back }: { locs: Location[]; from: stri
   const fit = locs.flatMap((loc, i) => (takesNew(list.answers[i]?.data) ? [{ loc, revision: list.answers[i].data.revision }] : []));
   const { loc, revision } = fit[n] || fit[0] || {};
   const all = useMemo(() => {
-    const here = PIPELINE_HARNESSES.filter((h) => loc?.source.agents.some((a) => a.harness === h));
+    const has = new Set((loc?.source.agents || []).map((a) => a.harness));
+    const here = [...ASKED.filter((h) => has.has(h)), ...[...has].filter((h) => !ASKED.includes(h))];
     return templates().map((t) => ({ ...t, draft: fitted(t.draft, here) }));
   }, [loc?.source]);
   if (!loc) return list.loading ? <Loading /> : <>

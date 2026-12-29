@@ -13,6 +13,7 @@ import type { Start } from "../plugin/cli/pipelines/engine.ts";
 import { createPipelines } from "../plugin/cli/pipelines/runner.ts";
 import type { LaunchOp, MessageOp, Op } from "../plugin/shared/ops.ts";
 import type { Draft } from "../plugin/shared/pipeline-draft.ts";
+import type { Mode } from "../plugin/shared/runtimes.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { emptyState } from "../plugin/shared/store.ts";
 import type { State } from "../plugin/shared/types.ts";
@@ -24,7 +25,7 @@ async function test(name: string, f: () => unknown) {
   passed++;
   console.log(`PASS  ${name}`);
 }
-const step = (id: string, name: string, more: object = {}) => ({ id, name, worker: "reviewer", harness: "codex", model: "", prompt: `${name}.`, inputs: "", outputs: "", gates: [], to: [{ stage: "end", when: "" }], ...more });
+const step = (id: string, name: string, more: object = {}) => ({ id, name, worker: "reviewer", harness: "codex", model: "", effort: "", mode: "plan" as Mode, prompt: `${name}.`, inputs: "", outputs: "", gates: [], to: [{ stage: "end", when: "" }], ...more });
 const draft = (): Draft => ({
   name: "Review a change", start: "inspect",
   steps: [
@@ -37,7 +38,7 @@ const draft = (): Draft => ({
 
 await test("an agent sees the workflow without what's empty or the editor's own", () => {
   const seen = JSON.parse(shown(draft(), 20000));
-  assert.deepEqual(seen.steps[2], { id: "report", name: "Report", harness: "codex", prompt: "Report.", to: [{ stage: "end" }] });
+  assert.deepEqual(seen.steps[2], { id: "report", name: "Report", harness: "codex", mode: "plan", prompt: "Report.", to: [{ stage: "end" }] });
   assert.deepEqual(seen.schedules, [{ id: "monday", crons: ["0 11 * * 1"], input: "Last week" }]);
   assert.doesNotMatch(JSON.stringify(seen), /worker|"on"/);
 });
@@ -54,17 +55,28 @@ await test("what's left out of the answer stays, and what isn't on a list goes",
   assert.equal(handed(was, { steps: [{ id: "report" }] }).start, "report", "the start follows the first step where the old one went");
 });
 
-await test("a step that goes to another agent doesn't keep the model", () => {
-  const [inspect] = handed(draft(), { steps: [{ id: "inspect", harness: "claude-code" }, { id: "verify" }, { id: "report" }] }).steps;
-  assert.deepEqual([inspect.harness, inspect.model], ["claude-code", ""]);
+await test("a step that goes to another agent doesn't keep the model, the effort or who did it", () => {
+  const was = draft();
+  Object.assign(was.steps[0], { effort: "high", agent: "codex-2" });
+  assert.doesNotMatch(shown(was, 20000), /codex-2/, "which of your agents has a step is the machine's own");
+  const inspect = (more: object) => {
+    const [{ harness, agent, model, effort, mode }] = handed(was, { steps: [{ id: "inspect", ...more }, { id: "verify" }, { id: "report" }] }).steps;
+    return [harness, agent, model, effort, mode];
+  };
+  assert.deepEqual(inspect({}), ["codex", "codex-2", "gpt-6-astra", "high", "plan"]);
+  assert.deepEqual(inspect({ harness: "claude-code" }), ["claude-code", undefined, "", "", "plan"]);
+  assert.deepEqual(inspect({ harness: "hermes", effort: "low" }), ["hermes", undefined, "", "low", "ask"], "Hermes has no Plan mode");
+  assert.deepEqual(inspect({ model: "gpt-6.1-sol" }), ["codex", "codex-2", "gpt-6.1-sol", "", "plan"]);
+  assert.deepEqual(inspect({ model: "gpt-6-astra", effort: "" }), ["codex", "codex-2", "gpt-6-astra", "", "plan"]);
 });
 
 await test("a step can be let change files, and stop", () => {
   const was = draft();
-  was.steps[2].edits = true;
-  assert.equal(JSON.parse(shown(was, 20000)).steps[2].edits, true);
-  const { steps } = handed(was, { steps: [{ id: "inspect", edits: true }, { id: "verify" }, { id: "report", edits: false }] });
-  assert.deepEqual(steps.map((s) => s.edits), [true, undefined, undefined]);
+  was.steps[2].mode = "auto";
+  assert.equal(JSON.parse(shown(was, 20000)).steps[2].mode, "auto");
+  const { steps } = handed(was, { steps: [{ id: "inspect", mode: "full" }, { id: "verify" }, { id: "report", mode: "plan" }, { id: "more", name: "More", prompt: "More.", to: "end" }] });
+  assert.deepEqual(steps.map((s) => s.mode), ["full", "plan", "plan", "plan"]);
+  assert.throws(() => handed(was, { steps: [{ id: "inspect", mode: "yolo" }, { id: "verify" }, { id: "report" }] }), /inspect\.mode is one of plan, ask, auto, full/);
 });
 
 await test("approvals keep their ids, also on another step, and new ones get their own", () => {
@@ -90,7 +102,7 @@ await test("what can't be a workflow is said in words the agent can act on", () 
   no({ stages: [] }, /workflow has no stages\. A workflow has name, start, steps, schedules\./);
   no({ steps: [{ id: "inspect", instructions: "Look" }] }, /steps\[0\] has no instructions\. A step has id, name, harness/);
   no({ steps: [{ id: "inspect", to: "gone" }] }, /inspect goes to gone, which isn't a step/);
-  no({ steps: [{ id: "inspect" }, { id: "verify" }, { id: "report" }, { id: "more", harness: "gemini", to: "end" }] }, /harness is one of/);
+  no({ steps: [{ id: "inspect" }, { id: "verify" }, { id: "report" }, { id: "more", harness: "openclaw", to: "end" }] }, /more\.harness isn't an agent that can do a step/);
   no({ schedules: [{ id: "daily", crons: ["at nine"] }] }, /isn't a schedule: five fields in UTC/);
   no([], /workflow isn't an object/);
 });
@@ -169,7 +181,7 @@ await test("a request starts one private thread in Plan mode, whose answer the p
   const got = await m.read(id);
   assert.deepEqual([got.status, got.post, got.draft.steps.length], ["done", "claude-1", 4]);
   assert.throws(() => m.api.edit("claude-1", { ask: id, workflow: { name: "Again" } }), /no longer waits/);
-  assert.equal((await m.ask({ agent: "gemini" }).catch((e) => e.message)), "Choose an active Codex or Claude Code agent.");
+  assert.equal((await m.ask({ agent: "gemini" }).catch((e) => e.message)), "Choose an active Claude Code or Codex agent.");
 });
 
 await test("the next request goes to the same thread, with the workflow as it stands by then", async () => {

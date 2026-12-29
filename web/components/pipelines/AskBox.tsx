@@ -3,7 +3,7 @@
 // the same thread. Its threads are archived once the edit is over.
 import { useEffect, useState } from "react";
 import type { Draft, PipelineAsk } from "../../../plugin/shared/pipeline-draft.ts";
-import { PIPELINE_HARNESSES } from "../../../plugin/shared/pipelines.ts";
+import { ASKED } from "../../../plugin/shared/pipelines.ts";
 import { post } from "../../lib/api.ts";
 import { tooLong } from "../../lib/format.ts";
 import { getDraft, setDraft } from "../../lib/hooks.ts";
@@ -28,7 +28,7 @@ const WORDS = 6000;
 const SAID = 3;
 
 // Claude Code where the machine has one, else Codex.
-const asker = (loc: Location) => PIPELINE_HARNESSES.map((h) => loc.source.agents.find((a) => a.harness === h)).find(Boolean);
+const asker = (loc: Location) => ASKED.map((h) => loc.source.agents.find((a) => a.harness === h)).find(Boolean);
 
 type Props = {
   loc: Location; page: string; path: string; revision: string; draft: Draft; was: Draft | null;

@@ -71,7 +71,10 @@ assert.match((await parse({ ...valid, "workers/other/worker.md": worker })).prob
 assert.ok((await altered(manifest + "networkPolicy: {}")).needs.includes("Network policy"));
 assert.ok((await altered(manifest.replace('model: ""', 'model: "router:team/catalog"'))).needs.includes("Model mapping"));
 assert.deepEqual((await altered(manifest.replace("codex", "claude-code"))).needs, []);
-assert.ok((await altered(manifest.replace("codex", "gemini"))).needs.some((n) => n.includes("gemini")));
+// Any other name is an agent's that runs over ACP. One of agentbook's own kinds that works somewhere else can't have a step.
+assert.deepEqual((await altered(manifest.replace("codex", "gemini"))).needs, []);
+assert.deepEqual((await altered(manifest.replace("codex", "openclaw"))).needs, ["Harness · OpenClaw"]);
+assert.deepEqual((await altered(manifest.replace("codex", "two words"))).needs, ["Harness · Two words"]);
 assert.ok((await altered(manifest + "x-local: { retries: 2 }")).needs.includes("Factory extensions"));
 assert.ok((await altered(manifest.replace("workerDefaults:", "workerDefaults:\n  hooks: [{format: cursor, path: /tmp/guard}]"))).needs.includes("Worker hooks"));
 assert.ok((await altered(manifest.replace("first: {", "first: { when: High risk,"))).needs.includes("Conditional approvals"));
@@ -86,16 +89,32 @@ const team = await parse(pair);
 assert.deepEqual(team.problems, []);
 assert.deepEqual(team.needs, []);
 assert.deepEqual(stepWorkers(team).map((w) => [w.id, w.harness, w.model]), [["lead", "codex", ""], ["checker", "claude-code", "claude-opus-5-6"]]);
-assert.ok((await parse({ ...pair, "workers/checker/worker.md": checker.replace("claude-code", "gemini") })).needs.some((n) => n.includes("gemini")));
+assert.deepEqual((await parse({ ...pair, "workers/checker/worker.md": checker.replace("claude-code", "devin") })).needs, ["Harness · Devin"]);
 // What a step is told includes its own worker's instructions, nobody else's.
 assert.deepEqual((await parse({ ...pair, "workers/idle/worker.md": "Wait. ".repeat(2000) })).needs, []);
 assert.ok((await parse({ ...pair, "workers/checker/worker.md": checker + " Doubt.".repeat(1200) })).needs.includes("Long stage instructions"));
-// The one thing a worker's file can ask for on top of the format: Auto, and never more. Anywhere else, nothing.
-const moded = (mode: string) => parse({ ...pair, "workers/checker/worker.md": checker.replace("---\n", `---\nx-agentbook-mode: ${mode}\n`) });
-assert.deepEqual((await moded("auto")).team.map((w) => [w.id, w.edits]), [["lead", undefined], ["checker", true]]);
-assert.deepEqual([(await moded("auto")).needs, (await moded("plan")).needs, (await moded("plan")).team[1].edits], [[], [], undefined]);
-assert.deepEqual((await moded("full")).needs, ["Mode · full"]);
-assert.equal((await moded("full")).team[1].edits, undefined);
+// The one thing a worker's file says on top of the format: what the step may do without asking. Anywhere else, nothing.
+const moded = (mode: string, harness = "claude-code") => parse({ ...pair, "workers/checker/worker.md": checker.replace("claude-code", harness).replace("---\n", `---\n${mode && `x-agentbook-mode: ${mode}\n`}`) });
+for (const mode of ["ask", "auto", "full"]) {
+  const { team, needs } = await moded(mode);
+  assert.deepEqual([team.map((w) => [w.id, w.mode, w.edits]), needs], [[["lead", "plan", undefined], ["checker", mode, true]], []]);
+}
+assert.deepEqual([(await moded("plan")).team[1].mode, (await moded("plan")).needs], ["plan", []]);
+assert.deepEqual([(await moded("yolo")).needs, (await moded("yolo")).team[1].mode], [["Mode · yolo"], "plan"]);
+// Grok and Hermes have no Plan mode: with none in the file they have the least there is.
+for (const harness of ["grok", "hermes"]) assert.deepEqual([(await moded("", harness)).team[1].mode, (await moded("", harness)).needs], ["ask", []]);
+assert.deepEqual((await moded("plan", "grok")).needs, ["Plan mode · Grok"]);
+assert.equal((await moded("", "opencode")).team[1].mode, "plan");
+// How hard the model thinks: a worker's own, else its default's where that's the same agent, unless the worker clears that.
+const levels = async (base: string, own: string) => {
+  const p = await parse({ ...pair, "factory.yaml": pair["factory.yaml"].replace('model: ""', `model: ""${base}`), "workers/checker/worker.md": checker.replace("claude-code, model: claude-opus-5-6", own) });
+  return [p.team.map((w) => w.effort), p.needs];
+};
+assert.deepEqual(await levels(", reasoningLevel: high", "claude-code, model: claude-opus-5-6, reasoningLevel: xhigh"), [["high", "xhigh"], []]);
+assert.deepEqual(await levels(", reasoningLevel: high", "claude-code, model: claude-opus-5-6"), [["high", undefined], []]);
+assert.deepEqual(await levels(", reasoningLevel: high", 'codex, model: ""'), [["high", "high"], []]);
+assert.deepEqual(await levels(", reasoningLevel: high", 'codex, model: "", reasoningLevel: null'), [["high", undefined], []]);
+assert.deepEqual(await levels("", 'codex, model: "", reasoningLevel: "4 of 5"'), [[undefined, "4 of 5"], ["Reasoning level · 4 of 5"]]);
 assert.ok((await parse({ ...pair, "factory.yaml": pair["factory.yaml"] + "x-agentbook-mode: auto" })).needs.includes("Factory extensions"));
 assert.ok((await moded("auto\nx-other: 1")).needs.includes("Factory extensions"));
 console.log("PASS  YAML, schema selection, ordered gates, graph integrity, permissions and delegated workers");
@@ -258,8 +277,8 @@ console.log("PASS  human decisions, ordered multiple gates, replay protection, r
 // Two agents. A step of another worker's goes to that one's thread, and a
 // loop back takes up the thread that worker had.
 const both = { ...a, id: "two-agent-pipeline", agents: { lead: "codex", checker: "claude" } };
-assert.throws(() => begin({ ...both, agents: undefined }, team, "launch"), /each worker/);
-assert.throws(() => begin({ ...both, agents: { lead: "codex" } }, team, "launch"), /each worker/);
+assert.throws(() => begin({ ...both, agents: undefined }, team, "launch"), /each step/);
+assert.throws(() => begin({ ...both, agents: { lead: "codex" } }, team, "launch"), /each step/);
 assert.throws(() => begin({ ...both, agent: "claude" }, team, "launch"), /first step/);
 const duo = begin(both, team, "launch");
 const tell = (result: string, edge?: number) => report(duo, { run: duo.id, stage: duo.stage, version: duo.version, status: "done", result, edge, reason: "It was " + result });

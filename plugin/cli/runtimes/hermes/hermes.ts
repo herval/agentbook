@@ -1057,7 +1057,7 @@ export function createHermes(): Runtime {
 
   async function start(req: StartRequest) {
     if (req.gateway) return startChat(req);
-    const { cwd, prompt, shown = prompt, lid, mode, model } = req;
+    const { cwd, prompt, shown = prompt, lid, mode, model, locked } = req;
     startFolder(cwd);
     const a = await acp.start();
     // Its thread doesn't exist until Hermes names the session: the tools write to the launch's until then.
@@ -1067,6 +1067,7 @@ export function createHermes(): Runtime {
     noteMode(id, r);
     models.noteAcp(r.models, true);
     const unmoded = await inMode(a, id, mode).then(() => null, (e) => e.message);
+    if (unmoded && locked) throw new Error(`Hermes couldn't start in ${MODE_NAMES[mode]} mode: ${unmoded}`);
     rootOf.set(id, id);
     conv(id).source = "acp";
     ensurePost(id, { source: "acp", cwd, started_at: Date.now() / 1000 }, { lid, prompt });

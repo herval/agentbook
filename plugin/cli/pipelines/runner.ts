@@ -2,8 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { State } from "../../shared/types.ts";
 import type { Pipeline, PipelineFile, PipelineHow, PipelineRecord as Run, PipelineRun } from "../../shared/pipelines.ts";
 import { readDraft } from "../../shared/pipeline-draft.ts";
-import { PIPELINE_HARNESSES, firstStage, lastVisit, modeOf, pendingGate, runAsks, runChoices, runPost, runStage, stepAgent, stepName, stepWorkers, title, workerOf } from "../../shared/pipelines.ts";
-import { capsOf, isMode, runtimeInfo } from "../../shared/runtimes.ts";
+import type { Draft } from "../../shared/pipeline-draft.ts";
+import { PIPELINE_KINDS, harnessName, lastVisit, modeOf, pendingGate, runAsks, runChoices, runPost, runStage, stepAgent, stepName, stepWorkers, title, workerOf } from "../../shared/pipelines.ts";
+import { unaccepted } from "../../shared/full-access.ts";
+import { MODE_NAMES, capsOf, isMode } from "../../shared/runtimes.ts";
+import type { Mode } from "../../shared/runtimes.ts";
 import { PipelineHistory } from "../../shared/storage/pipelines.ts";
 import { PASSING_ERRORS, conversationOf } from "../../shared/store.ts";
 import type { Storage } from "../../shared/storage.ts";
@@ -32,6 +35,12 @@ type Services = {
   stop: (post: string) => Promise<Reply>;
   // Whether the thread has work going between its turns: a subagent, a command.
   going: (post: string) => boolean;
+  // What a pipeline's file calls an agent (harnessOf), and the modes its threads can start in: none for one that has no say
+  // in that.
+  harness: (agent: string) => string;
+  modes: (agent: string) => readonly Mode[];
+  // Accept Claude Code's warning about Full access for one of its agents (full-access.ts).
+  accept: (agent: string) => void;
   // The runs' own threads.
   threads: RunThreads;
   // Where a file a step handed over is on this machine now, if it is.
@@ -44,7 +53,7 @@ type Services = {
   changed: () => void;
 };
 
-export function createPipelines({ state, storage, start, deliver, withdraw, stop, going, threads, fileAt, notice, permit, changed }: Services) {
+export function createPipelines({ state, storage, start, deliver, withdraw, stop, going, harness, modes, accept, threads, fileAt, notice, permit, changed }: Services) {
   const db = () => storage.use(PipelineHistory);
   // What became of a run: on its own thread or, for one from before those, a line on its current step's.
   function tell(r: Run, line: string) {
@@ -248,7 +257,8 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     const on = schedules.of(root, path);
     // One the newest commit hasn't got still shows what's on for it, to turn off.
     if (!repo.has(path) && Object.keys(on).length) return { revision: repo.revision, schedules: on };
-    return { definition: await repo.definition(path), schedules: on, branch };
+    const definition = await repo.definition(path);
+    return { definition, schedules: on, branch, ...(definition.graph ? { ...staff(definition, root), picks: db().picks(root, path) } : {}) };
   }
 
   // Only a machine that has pipelines loads the YAML and schema libraries.
@@ -256,14 +266,19 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     return (await import("./discover.ts")).checkout(root, revision);
   }
 
+  const active = (a?: State["agents"][string]) => !!a && !a.gone && !a.hidden && PIPELINE_KINDS.includes(a.kind);
+  // One that has no modes asks where it asks, and nothing keeps it from changing files.
+  const offers = (id: string): readonly Mode[] => (modes(id).length ? modes(id) : ["ask"]);
   function agent(r: Run, stage = r.stage) {
     const a = state.agents[stepAgent(r, stage)];
-    if (!a || a.gone || a.hidden) throw Error(a ? `${a.name} isn't active on this machine.` : "Choose an active agent on this machine.");
-    if (a.kind !== workerOf(r, stage).harness || !PIPELINE_HARNESSES.includes(a.kind)) throw Error("Choose an active agent with the matching harness.");
+    if (!active(a)) throw Error(a ? `${a.name} isn't active on this machine.` : "Choose an active agent on this machine.");
+    const w = workerOf(r, stage);
+    if (harness(a.id) !== w.harness) throw Error(`${stepName(r, stage)} is for ${harnessName(w.harness)}, not ${a.name}.`);
+    if (!offers(a.id).includes(modeOf(w))) throw Error(`${a.name} has no ${MODE_NAMES[modeOf(w)]} mode for ${stepName(r, stage)}.`);
   }
 
-  // A step that only reads stays in Plan mode. One that changes files is in the mode its owner has the thread in: they
-  // can take Auto back, or give Full access, as on any thread. On a step's own thread they pick the model too.
+  // A step in Plan mode stays there. One that can change files is in the mode its owner has the thread in: they can take
+  // Auto back, or give Full access, as on any thread. On a step's own thread they pick the model too.
   function requireThread(r: Run) {
     const s = assigned(r);
     const reads = modeOf(workerOf(r)) === "plan";
@@ -324,7 +339,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       if (prompt.length > PROMPT || note.length > NOTE) throw Error("The prompt exceeds the Agentbook message limit.");
       let outcome: Reply;
       if (fresh) {
-        outcome = await start({ agent: r.agent, root: r.root, lid: r.lid, ...(r.thread ? { started_from: r.thread } : {}), worktree: false, mode, ...(mode === "plan" ? { locked: true } : {}), visibility: "private", prompt, note, model: model || undefined, effort });
+        outcome = await start({ agent: r.agent, root: r.root, lid: r.lid, ...(r.thread ? { started_from: r.thread } : {}), worktree: false, ...(modes(r.agent).length ? { mode } : {}), locked: true, visibility: "private", prompt, note, model: model || undefined, effort });
       } else {
         sending.add(r.message);
         try {
@@ -356,18 +371,31 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     return r;
   }
 
-  // Who does each worker's steps in a newer commit than the one its agents were picked for. A worker that's new there,
-  // or has another harness now, is the agent another one of that harness is, or the first here, as the page would offer.
-  function staff(definition: Pipeline, picked: Record<string, string>) {
+  // Who does each step: the agent its person picked for that in the editor, while the file still says one like it, else the
+  // first here that is. `before`: whom a schedule has, by the step (or its worker, on one from before picks were kept), who
+  // goes on with that. One that isn't active any more is said, not passed over: another of its kind can be another account.
+  function staff(definition: Pipeline, root: string, before: Record<string, string> = {}) {
     const agents: Record<string, string> = {};
+    const picks = db().picks(root, definition.path);
     let missing = "";
-    for (const { id, harness } of stepWorkers(definition)) {
-      const a = [picked[id], ...Object.values(picked)].map((x) => state.agents[x]).find((x) => x?.kind === harness)
-        || Object.values(state.agents).find((x) => x.kind === harness && !x.gone && !x.hidden);
-      if (a && !a.gone && !a.hidden) agents[id] = a.id;
-      else missing ||= a ? `${a.name} isn't active on this machine.` : `No active ${runtimeInfo(harness).name} agent on this machine.`;
+    for (const { id, worker } of definition.graph.stages) {
+      const kind = definition.team.find((w) => w.id === worker)?.harness || "";
+      const like = (x: string) => !!state.agents[x] && harness(x) === kind;
+      const was = [before[id], before[worker], picks[id], ...Object.values(before)].find(like);
+      const a = was ? state.agents[was] : Object.values(state.agents).find((x) => active(x) && like(x.id));
+      if (active(a)) agents[id] = a.id;
+      else missing ||= a ? `${a.name} isn't active on this machine.` : `No active ${harnessName(kind)} agent on this machine.`;
     }
     return { agents, missing };
+  }
+  // The agents picked in a draft, kept for its steps while the file says one like that. A step that names none keeps the one
+  // it had: an older page, and an agent asked for a change, don't know of them.
+  function pick(root: string, path: string, { steps }: Draft) {
+    const had = db().picks(root, path);
+    db().pick(root, path, Object.fromEntries(steps.flatMap((s) => {
+      const one = [s.agent, had[s.id]].find((x) => state.agents[x] && harness(x) === s.harness);
+      return one ? [[s.id, one]] : [];
+    })));
   }
 
   const schedules = createSchedules({
@@ -387,28 +415,36 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
 
   // Commit an edited workflow, and turn on the schedules that came with the edit. One the edit took out is off for good.
   // The rest go on as they were.
-  async function store({ root, workspace, path, digest, agents: picked = {}, ...a }: Start, by: string) {
+  async function store({ root, workspace, path, digest, ...a }: Start, by: string) {
     const { save } = await import("./save.ts");
-    const starting = (def: Pipeline) => {
-      const { agents, missing } = staff(def, picked);
-      if (missing) throw Error(missing);
-      return (id: string) => schedules.on({ ...a, root, workspace, id, path: def.path, revision: def.revision, agent: agents[firstStage(def).worker], agents }, by, def);
-    };
+    const draft = readDraft(a.draft);
+    const starting = (def: Pipeline) => (id: string) => schedules.on({ ...a, root, workspace, id, path: def.path, revision: def.revision }, by, def);
     const saved = await save(root, {
-      draft: readDraft(a.draft), path, digest, by,
+      draft, path, digest, by,
       used: (at) => !!Object.keys(schedules.of(root, at)).length,
-      check: (def, on) => on.length && on.map(starting(def)),
+      check(def, on) {
+        // By the agents it's saved with. Where it doesn't get that far, those it had stay.
+        const had = db().picks(root, def.path);
+        pick(root, def.path, draft);
+        try {
+          on.forEach(starting(def));
+        } finally {
+          db().pick(root, def.path, had);
+        }
+      },
     });
     if ("stale" in saved) return saved;
     const { revision, branch, was, definition: def, on } = saved;
+    pick(root, def.path, draft);
     for (const { id } of was?.automations || []) if (!def.automations?.some((x) => x.id === id)) schedules.drop(root, def.path, id);
     if (on.length) on.map(starting(def)).forEach(schedules.keep);
-    if (was) schedules.saved(root, was, def);
+    if (was) schedules.saved(root, was, def, db().picks(root, def.path));
     return { revision, branch, path: def.path, digest: def.digest };
   }
 
   const asks = createAsks({
     state, start, deliver, withdraw, stop, threadOf, over, lost,
+    here: () => [...new Set(Object.values(state.agents).filter(active).map((a) => harness(a.id)))],
     words: (post, since) => conversationOf(state, post).findLast((m) => m.from === "agent" && Date.parse(m.at) >= Date.parse(since))?.text.trim() || "",
   });
 
@@ -429,7 +465,10 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       const existing = db().get(a.id);
       if (existing) {
         const first = existing.visits[0].agent || existing.agent;
-        const agents = !a.agents || existing.definition.graph.stages.every((s) => !(s.worker in a.agents) || stepAgent(existing, s.id) === a.agents[s.worker]);
+        const agents = existing.definition.graph.stages.every((s) => {
+          const picked = a.picks ? a.picks[s.id] : a.agents?.[s.worker];
+          return !picked || stepAgent(existing, s.id) === picked;
+        });
         if (existing.workspace === a.workspace && existing.root === a.root && existing.path === a.path && existing.revision === a.revision && first === a.agent && agents && existing.input === (a.input || "").trim()) return answer(existing);
         throw Error("Run ID already in use.");
       }
@@ -449,6 +488,10 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       if (a.action === "retry") {
         anew = `${r.status === "stopped" ? "Go on with" : "Retry"} ${stepName(r)}`;
         settled(r);
+        if (a.accept) {
+          if (!unaccepted(r.error)) throw Error(`Full access isn't what stopped ${stepName(r)}.`);
+          accept(stepAgent(r));
+        }
       }
       action(r, a, by);
     }
@@ -475,10 +518,10 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   // What a person picked for a step: an agent that's here, and what that runs on.
   function howFrom(how: Start["how"]): PipelineHow {
     const a = state.agents[how?.agent];
-    if (!a || a.gone || a.hidden || !PIPELINE_HARNESSES.includes(a.kind)) throw Error("Pick an active agent.");
+    if (!active(a)) throw Error("Pick an active agent.");
     const { model = "", effort, mode } = how;
-    if (!isMode(mode) || !capsOf(a.kind).modes.includes(mode)) throw Error(`Pick how much ${a.name} may do.`);
-    return { harness: a.kind, model, ...(effort ? { effort } : {}), mode };
+    if (!isMode(mode) || !offers(a.id).includes(mode)) throw Error(`Pick how much ${a.name} may do.`);
+    return { harness: harness(a.id), model, ...(effort ? { effort } : {}), mode };
   }
 
   // A stopped run's step can have a turn that's still to come, on a thread that hasn't registered yet: a second one

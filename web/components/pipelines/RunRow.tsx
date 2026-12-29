@@ -4,12 +4,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { PipelineCourse, PipelinePage } from "../../../plugin/shared/pipelines.ts";
-import { agentOf } from "../../lib/store.ts";
+import { agentOf, useApp } from "../../lib/store.ts";
 import { machineOf, postOwner } from "../../lib/agents.ts";
 import { dur } from "../../lib/format.ts";
 import { useNow } from "../../lib/hooks.ts";
 import { pipelinesHref } from "../../lib/route.ts";
-import type { Thread, ThreadDetail } from "../../lib/types.ts";
+import type { Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { StopButton } from "../thread/Live.tsx";
@@ -34,6 +34,19 @@ export function pipelineHref(s: Thread, page: Pick<PipelinePage, "edit"> = {}): 
 export const approver = (s: Thread) => (s.mine === false ? `@${postOwner(s)}` : "You");
 export const ApproverAvatar = ({ s, size = "" }: { s: Thread; size?: string }) => (s.mine === false ? <PersonAvatar who={postOwner(s)} size={size} /> : <YouAvatar size={size} />);
 export const doer = (agent: string | null | undefined) => (agent ? agentOf(agent).name : "Private agent");
+// The step a run's subthread has, by name.
+export function stepNamed(s: Thread, post: string): string | undefined {
+  const c = s.pipeline as PipelineCourse | undefined;
+  const v = c?.visits?.findLast((x) => x.post === post);
+  return v && c.stages.find((x) => x.stage === v.stage)?.name;
+}
+// What the step at work asks you on its own thread, as whether a command may run: the run waits for that too.
+const NONE: Question[] = [];
+export function useAsks(s: Run): Question[] {
+  const post = s.pipeline.status === "running" && s.mine !== false ? s.pipeline.visits.at(-1).post : null;
+  const all = useApp((st) => st.data?.questions);
+  return post && all ? all.filter((q) => q.post === post && !q.answered) : NONE;
+}
 
 interface Open {
   // The face that's open, by its key (row.ts), "" for the run's own.
@@ -45,6 +58,8 @@ export function RunRow({ s, size, tip, ...open }: Open & { s: Run; size: Exclude
   const c = s.pipeline;
   const whole = withBacks(c, placed(c));
   const how = standing(c, whole);
+  const asks = useAsks(s).length > 0;
+  if (asks) how.set(c.stage, { ...how.get(c.stage), k: "needs" });
   const now = c.status === "succeeded" ? "" : [...how].find(([, { k }]) => k === "now" || k === "needs" || k === "bad" || k === "off")?.[0];
   const mine = s.mine !== false;
   const of = ({ key, gate, name, agent }: Stop): Face => {
@@ -73,7 +88,8 @@ export function RunRow({ s, size, tip, ...open }: Open & { s: Run; size: Exclude
 }
 
 export function RunState({ s }: { s: Run }) {
-  const { status } = s.pipeline;
+  const asks = useAsks(s).length > 0;
+  const status = asks ? "waiting" : s.pipeline.status;
   return (
     <span className={`pw-state is-${status}`}>
       {status === "running" && <i className="pulse" />}

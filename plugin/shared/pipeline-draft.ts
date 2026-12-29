@@ -1,8 +1,10 @@
 // A workflow as its editor has it: what a person, or the agent they ask, changes on the page, and what their machine
 // writes back to the repository's files (plugin/cli/pipelines/save.ts). Plain data, sent whole and signed. A step names
 // the agent it needs, not a worker: which worker that makes it is the machine's to work out.
-import { PIPELINE_HARNESSES, PIPELINE_LIMIT, nextStart, title } from "./pipelines.ts";
+import { PIPELINE_LIMIT, harnessModes, howOf, nearMode, nextStart, takesHarness, title } from "./pipelines.ts";
 import type { Pipeline, PipelineAutomation, PipelineStage } from "./pipelines.ts";
+import { isMode } from "./runtimes.ts";
+import type { Mode } from "./runtimes.ts";
 
 export type DraftEdge = { stage: string; when: string };
 // `id`: its own while it's edited, as its name is what the file knows it by.
@@ -13,10 +15,13 @@ export type DraftStep = {
   // The worker it had, or that of the step it was added beside, whose instructions its agent gets. "" in a new workflow.
   worker: string;
   harness: string;
-  // "" for the agent's own default.
+  // Which agent of that harness, by its id on its machine, which keeps that to itself: the files are for others to read
+  // too. None: the first there is.
+  agent?: string;
+  // "" for the agent's own default, as `effort`'s.
   model: string;
-  // Changes files and runs commands (PipelineWorker.edits).
-  edits?: true;
+  effort: string;
+  mode: Mode;
   prompt: string;
   inputs: string;
   outputs: string;
@@ -58,14 +63,16 @@ export function turnsOn(draft: unknown) {
 }
 
 const name = (s: PipelineStage) => (s.name === s.id ? title(s.id) : s.name);
-export function draftOf(p: Pipeline): Draft {
+// `picks`: which agent has a step, by the step's id, where its person picked one.
+export function draftOf(p: Pipeline, picks: Record<string, string> = {}): Draft {
   return {
     name: p.name,
     start: p.graph.start[0].stage,
     steps: p.graph.stages.map((s) => {
-      const { id: worker, harness, model, edits } = p.team.find((w) => w.id === s.worker);
+      const worker = p.team.find((w) => w.id === s.worker);
+      const { harness, model, effort = "", mode } = howOf(worker);
       return {
-        id: s.id, name: name(s), worker, harness, model, ...(edits ? { edits } : {}),
+        id: s.id, name: name(s), worker: worker.id, harness, ...(picks[s.id] ? { agent: picks[s.id] } : {}), model, effort, mode,
         prompt: (s.prompt || "").trim(), inputs: (s.inputs || "").trim(), outputs: (s.outputs || "").trim(),
         gates: s.gates.map((g) => ({ id: `${s.id}/${g.name}`, name: title(g.name), prompt: g.prompt.trim(), outputs: g.outputs.trim() })),
         to: s.to.map((e) => ({ stage: e.stage, when: (e.when || "").trim() })),
@@ -114,7 +121,7 @@ export function fault(d: Draft, { soon = false, told = () => d.instructions || "
       names.add(said);
     }
     // As long as the file's own step is (factory.ts).
-    const over = JSON.stringify({ ...s, harness: undefined, model: undefined, edits: undefined, gates: s.gates.map(({ id, ...g }) => g) }).length + told(s.worker).length - STEP_MAX;
+    const over = JSON.stringify({ ...s, harness: undefined, agent: undefined, model: undefined, effort: undefined, mode: undefined, gates: s.gates.map(({ id, ...g }) => g) }).length + told(s.worker).length - STEP_MAX;
     if (over > 0) return at("prompt", `${s.name} is ${over} characters too long.`);
   }
   return null;
@@ -136,6 +143,7 @@ const list = (x: unknown, what: string, max: number) => {
   });
 };
 export const MODEL = /^(?:[a-zA-Z0-9][\w.:@[\]/-]{0,79})?$/;
+export const EFFORT = /^[a-z]{0,20}$/;
 
 // A draft as it was sent, by a page or an agent: only what a draft has, each of its kind, every arrow to a step that's
 // there. Whether it says enough to be saved is fault's to tell.
@@ -144,8 +152,12 @@ export function readDraft(x: unknown): Draft {
   const steps = list(d.steps, "steps", 60).map((s, i): DraftStep => {
     const id = text(s.id, `steps[${i}].id`, 200);
     const at = (field: string, max: number) => text(s[field] ?? "", `${id}.${field}`, max);
+    const harness = at("harness", 40), agent = at("agent", 200);
+    if (s.mode != null && !isMode(s.mode)) throw Error(`${id}.mode is one of plan, ask, auto, full.`);
     const step = {
-      id, name: line(s.name ?? "", `${id}.name`), worker: at("worker", 200), harness: at("harness", 40), model: at("model", 80), ...(s.edits === true ? { edits: true as const } : {}),
+      id, name: line(s.name ?? "", `${id}.name`), worker: at("worker", 200), harness, ...(agent ? { agent } : {}), model: at("model", 80), effort: at("effort", 20),
+      // An agent without the one that's asked for has the next.
+      mode: nearMode(isMode(s.mode) ? s.mode : s.edits === true ? "auto" : "plan", harnessModes(harness)),
       prompt: at("prompt", STEP_MAX), inputs: at("inputs", STEP_MAX), outputs: at("outputs", STEP_MAX),
       gates: list(s.gates ?? [], `${id}.gates`, 12).map((g, n) => ({
         id: text(g.id ?? "", `${id}.gates[${n}].id`, 400) || `gate-${n + 1}`, name: line(g.name, `${id}.gates[${n}].name`),
@@ -154,8 +166,9 @@ export function readDraft(x: unknown): Draft {
       to: list(s.to, `${id}.to`, 24).map((e, n) => ({ stage: text(e.stage, `${id}.to[${n}].stage`, 200), when: text(e.when ?? "", `${id}.to[${n}].when`, 1200) })),
     };
     if (!/^[^/\s](?:[^/]*[^/\s])?$/.test(id) || ["start", "end", "foreman"].includes(id)) throw Error(`“${id}” can't be a step's id.`);
-    if (!PIPELINE_HARNESSES.includes(step.harness)) throw Error(`${id}.harness is one of ${PIPELINE_HARNESSES.join(", ")}.`);
+    if (!takesHarness(harness)) throw Error(`${id}.harness isn't an agent that can do a step.`);
     if (!MODEL.test(step.model)) throw Error(`${id}.model isn't a model's name.`);
+    if (!EFFORT.test(step.effort)) throw Error(`${id}.effort isn't an effort level.`);
     if (!step.to.length) throw Error(`${id}.to is empty. The last step goes to "end".`);
     return step;
   });

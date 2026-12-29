@@ -592,8 +592,9 @@ export type AgentRow = Agent & {
   models?: AgentModels;
   // Per-agent supported modes when a runtime's capabilities are discovered dynamically (generic ACP harnesses).
   modes?: Mode[];
-  // Generic ACP harness metadata (never includes secret env values or arbitrary paths).
-  acp?: { source: "registry" | "custom"; registryId?: string; envKeys?: string[]; latest?: string | null; outdated?: boolean; state?: string; error?: string | null };
+  // Generic ACP harness metadata (never includes secret env values or arbitrary paths). `fresh`: no session of it has
+  // said its modes yet.
+  acp?: { source: "registry" | "custom"; registryId?: string; envKeys?: string[]; latest?: string | null; outdated?: boolean; state?: string; error?: string | null; fresh?: boolean };
   // It works on a repo it clones where it runs (Claude Agent, Devin), not in a folder.
   repos?: boolean;
   folders?: boolean;

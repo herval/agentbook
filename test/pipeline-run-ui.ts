@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A pipeline's run, steered from its own thread and its card: Stop and Go on, an approval with a note or without, the work
-// sent back, and a step that failed or hasn't started given to another agent.
+// sent back, a step that failed or hasn't started given to another agent, what a step asks, and Claude Code's warning about
+// Full access.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -157,13 +158,46 @@ try {
 
   // On a phone, with a thumb.
   const again = randomUUID();
-  assert.equal((await req("POST", endpoint, { cookie, body: { machine: source.machine, folder: source.folder, id: again, action: "run", version: 0, revision: pipeline.revision, path: pipeline.path, agent: "codex", input: "Does the menu open?" } })).status, 200);
+  assert.equal((await req("POST", endpoint, { cookie, body: { machine: source.machine, folder: source.folder, id: again, action: "run", version: 0, revision: pipeline.revision, path: pipeline.path, agent: "codex", input: "Does the menu open? Ask to approve the deploy." } })).status, 200);
   const thread = String(await until(async () => (await req("GET", `${endpoint}?view=run&${where}&id=${again}`, { cookie })).run?.thread));
   const phone = await openTab(cookie, 390, 844);
   await phone.go(`#/threads/${encodeURIComponent(thread)}?page=1&tab=${encodeURIComponent("step:verify")}`);
   assert.ok(await until(() => phone.js(`!!document.querySelector(".pw-chip .opt")`)), "The chip on a phone");
   check(await phone.js(`document.documentElement.scrollWidth <= innerWidth && document.querySelector(".pw-chip .opt").getBoundingClientRect().height >= 44`), "on a phone the chip is a thumb high, and nothing scrolls sideways");
   await phone.shot("run-phone");
+
+  // What a step asks on its thread is asked on the run, and its card has that too.
+  const at = (sel: string) => phone.js(`document.querySelector(${JSON.stringify(sel)})?.innerText.replace(/\\s+/g, " ").trim() ?? null`) as Promise<string | null>;
+  const other = async () => (await req("GET", `/api/sessions/${encodeURIComponent(thread)}`, { cookie })).pipeline;
+  await phone.go(`#/threads/${encodeURIComponent(thread)}?page=1`);
+  check(await until(async () => /^Inspect the diff .*make deploy.*Allow/.test(String(await at(".pw-convo .ask"))), 8000), "a step's question is on the run's thread, with the step's name", String(await at(".pw-convo .ask")));
+  check((await at(".pw-band .pw-state")) === "Needs you" && (await at(".pw-band .pw-node.is-needs .pw-name")) === "Inspect the diff" && (await other()).status === "running", "the run says that it needs you, and which step", JSON.stringify([await at(".pw-band .pw-state"), await at(".pw-band .is-needs")]));
+  await phone.shot("run-step-asks");
+  check((await at(".top--phone .top-sub, .top--phone")).includes("Needs you"), "and so does the bar at the top", String(await at(".top--phone")));
+  await phone.go("#/?status=needs");
+  check(await until(async () => /Review a change needs you in Inspect the diff/.test(String(await at(".pw-card .post-head, .pw-card"))) && phone.js(`!!document.querySelector(".pw-card .ask .ask-acts")`), 8000), "and its card, with the question", String(await at(".pw-card")));
+  await phone.shot("run-step-asks-card");
+  await phone.go(`#/threads/${encodeURIComponent(thread)}?page=1`);
+  await until(() => phone.js(`!!document.querySelector(".pw-convo .ask-acts")`), 8000);
+  await phone.js(`[...document.querySelectorAll(".pw-convo .ask-acts button")].find((b) => b.innerText.trim() === "Allow").click()`);
+  check(await until(async () => (await at(".pw-band .pw-state")) === "Running" && (await at(".pw-live")), 8000), "an answer there lets the step go on", String(await at(".pw-band .pw-state")));
+
+  // Full access, which Claude Code refuses until its warning is accepted.
+  const act = (body: object) => req("POST", `/api/sessions/${encodeURIComponent(thread)}/pipeline`, { cookie, body });
+  const { version, visits: [{ post }] } = await other();
+  assert.equal((await req("POST", `/api/procs/${procOf(post)}/pipeline-step`, { body: { run: again, stage: "inspect", version, result: "No access to the network.", status: "failed" } })).status, 200);
+  await act({ action: "change", to: "inspect", version: (await other()).version, how: { agent: (await run()).agents?.claude ?? "claude", mode: "full" } });
+  fs.writeFileSync(path.join(fake, "asks-full"), "");
+  fs.writeFileSync(path.join(fake, "next.txt"), "sess-full");
+  const starts = () => fs.readFileSync(path.join(fake, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((c) => c.args.includes("--bg"));
+  const tap = (says: string) => until(() => phone.js(`(() => { const b = [...document.querySelectorAll(".pw-bad button")].find((n) => n.innerText.trim() === ${JSON.stringify(says)} && !n.disabled); b?.click(); return !!b; })()`), 8000);
+  await until(async () => /Claude$/.test(String(await at(".pw-bad"))), 8000);
+  assert.ok(await tap("Retry"), String(await at(".pw-bad")));
+  check(await until(async () => /^Inspect the diff failed Full access isn't accepted yet Claude Code runs commands without asking you.* Covers every Claude thread in Full access on work\. Accept and retry/.test(String(await at(".pw-bad"))), 8000), "a step that Claude Code won't start in Full access shows its warning", String(await at(".pw-bad")));
+  await phone.shot("run-full");
+  const had = starts().length;
+  assert.ok(await tap("Accept and retry"), String(await at(".pw-bad")));
+  check(await until(async () => (await other()).status === "running" && starts().length > had, 8000), "Accept and retry accepts that, and starts the step", JSON.stringify((await other()).visits.at(-1)));
 
   // Someone who sees the run steers nothing on it.
   const guest = (await req("POST", "/api/auth/test-person", { body: { username: "alice", display_name: "Alice" } })).cookie as string;

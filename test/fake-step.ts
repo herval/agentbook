@@ -1,0 +1,11 @@
+// A pipeline's step, as a stand-in agent does one while FAKE_STEPS is set: what its prompt says of the step
+// (cli/pipelines/engine.ts), reported with agentbook's tool over the MCP server its session was given.
+export const STEP_TOOL = "ab_pipeline_step";
+export function stepIn(text: string): Record<string, unknown> | null {
+  const at = process.env.FAKE_STEPS && /\{"run":"[^"]+","version":\d+,"stage":"([^"]+)"\}/.exec(text);
+  return at ? { ...JSON.parse(at[0]), status: "done", result: `Did ${at[1]}` } : null;
+}
+export async function callBook(url: string, name: string, args: object): Promise<unknown> {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
+  return ((await r.json()) as { result?: unknown }).result;
+}

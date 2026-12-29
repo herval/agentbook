@@ -5,11 +5,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRunThreads } from "../plugin/cli/pipelines/thread.ts";
 import type { FileOp, LaunchOp, MessageOp, Op, QuestionOp, SessionOp } from "../plugin/shared/ops.ts";
+import { harnessOf } from "../plugin/shared/pipelines.ts";
 import type { PipelineFile } from "../plugin/shared/pipelines.ts";
 import { applyLaunch } from "../plugin/shared/reducers/launches.ts";
 import { applyMessage } from "../plugin/shared/reducers/messages.ts";
 import { applyFile, applyQuestion } from "../plugin/shared/reducers/questions.ts";
 import { applySession } from "../plugin/shared/reducers/sessions.ts";
+import { capsOf } from "../plugin/shared/runtimes.ts";
 import type { DatabaseSync } from "../plugin/shared/storage/sqlite.ts";
 import type { State } from "../plugin/shared/types.ts";
 
@@ -23,8 +25,11 @@ export function record(state: State, op: Op, now = new Date().toISOString()) {
   else if (op.t.startsWith("file.")) applyFile(state, op as FileOp, ctx);
   else applyMessage(state, op as MessageOp, ctx);
 }
-// The runs' own threads on it, for createPipelines.
+// The runs' own threads on it, and what its agents are, for createPipelines.
 export const runsOn = (state: State, commit: (op: Op) => void = (op) => record(state, op)) => ({
+  harness: (id: string) => harnessOf(state.agents[id]),
+  modes: (id: string) => capsOf(state.agents[id].kind).modes,
+  accept: () => {},
   threads: createRunThreads({
     state, commit, where: () => ({ repo: "sample", branch: "main" }), label: (key) => `wren ${key.slice(0, 6)}`,
     copy(id, post) {
