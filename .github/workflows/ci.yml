@@ -41,11 +41,13 @@ jobs:
           cache: npm
       # The page's packages (React and the rest) and esbuild, which the tests build the page with (build.ts --web).
       - run: npm ci --no-audit --no-fund
-      # Four at a time, as the runner has four cores.
+      # Four at a time, as the runner has four cores. The page's tests drive the runner's Google Chrome, and the
+      # extension's its Chromium, as Google Chrome takes no unpacked extension (test/harness-extension.ts).
       - run: make test
         env:
           AGENTBOOK_TEST_JOBS: 4
           AGENTBOOK_TEST_SHARE: ${{ matrix.share }}/4
+          AGENTBOOK_TEST_EXTENSION: /usr/bin/chromium
 
   # Shared machines' seats (test/seats.ts) make and delete real Linux users, which takes root: the runner has sudo. And
   # the helper that adds and removes them for a shared machine's owner (test/seat-helper.ts).

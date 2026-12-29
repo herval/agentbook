@@ -2,6 +2,7 @@
 // with an agent's questions and replies. A page that would cover the card or press what's on it, one that takes no
 // frames, a sign-in that leads to another page, and what's answered in agentbook instead (test/web-pages.ts has which
 // page and which tab).
+import "./harness-extension.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
@@ -12,10 +13,6 @@ import { start, sleep, until } from "./harness-chrome.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 
-if (!process.env.AGENTBOOK_TEST_EXTENSION) {
-  console.log("SKIP  Set AGENTBOOK_TEST_EXTENSION=1 and CHROME to Chrome for Testing.");
-  process.exit(0);
-}
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-needs-on-page-"));
 const out = await buildExtension(path.join(dir, "unpacked"));
 const manifest = JSON.parse(fs.readFileSync(path.join(out, "manifest.json"), "utf8"));

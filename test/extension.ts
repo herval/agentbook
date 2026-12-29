@@ -1,5 +1,6 @@
 // The unpacked extension, a disposable Chrome for Testing profile and real
 // Agentbook HTTP/MCP routes. No live provider, personal profile or remote site.
+import "./harness-extension.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
@@ -17,10 +18,6 @@ import { start, sleep, until } from "./harness-chrome.ts";
 import { spawnTied } from "./harness-tied.ts";
 import type { Json } from "./harness-types.ts";
 
-if (!process.env.AGENTBOOK_TEST_EXTENSION) {
-  console.log("SKIP  Set AGENTBOOK_TEST_EXTENSION=1 and CHROME to Chrome for Testing.");
-  process.exit(0);
-}
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-extension-"));
 const out = await buildExtension(path.join(dir, "unpacked"));
 const manifest = path.join(out, "manifest.json");
@@ -169,7 +166,7 @@ try {
     await w.js(`chrome.action.onClicked.dispatch({id: ${id}})`);
     await view.cdp("Page.bringToFront");
     assert.equal(await opener.js(`chrome.sidePanel.open({tabId: ${id}}).then(() => "opened", e => e.message)`), "opened");
-    const target = await until(() => panelOn(id), 5000);
+    const target = await until(() => panelOn(id), 15e3);
     assert(target, "native side panel opened");
     return attach(target.targetId);
   };
@@ -182,7 +179,7 @@ try {
     fs.mkdirSync(process.env.AGENTBOOK_SHOT_DIR, { recursive: true });
     if (result?.data) fs.writeFileSync(path.join(process.env.AGENTBOOK_SHOT_DIR, name + ".png"), Buffer.from(result.data, "base64"));
   };
-  const sees = (selector: string, timeout = 12000) => until(() => js(`!!document.querySelector(${JSON.stringify(selector)})`), timeout);
+  const sees = (selector: string, timeout = 30e3) => until(() => js(`!!document.querySelector(${JSON.stringify(selector)})`), timeout);
   const type = async (selector: string, value: string) => js(`(() => {
     const e = document.querySelector(${JSON.stringify(selector)});
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), "value").set.call(e, ${JSON.stringify(value)});

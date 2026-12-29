@@ -1,6 +1,7 @@
 // An agent's steps in tabs of its own, all the way: ab_browser, agentbook, the extension's worker and a page that says
 // what it heard. Real mouse and keyboard, in tabs behind the person's. AGENTBOOK_TEST_HEADED=1 opens a Chrome you can
 // see; HOLD=<seconds> then waits for you to press Cancel where Chrome says it's being debugged.
+import "./harness-extension.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
@@ -11,10 +12,6 @@ import { SHOT_DIR, sleep, start, until } from "./harness-chrome.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 
-if (!process.env.AGENTBOOK_TEST_EXTENSION) {
-  console.log("SKIP  Set AGENTBOOK_TEST_EXTENSION=1 and CHROME to Chrome for Testing.");
-  process.exit(0);
-}
 const headed = !!process.env.AGENTBOOK_TEST_HEADED;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-extension-steps-"));
 const out = await buildExtension(path.join(dir, "unpacked"));

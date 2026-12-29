@@ -165,11 +165,12 @@ node test/browser.ts
 node test/privacy.ts
 node test/phones.ts
 node test/web-pages.ts
-AGENTBOOK_TEST_EXTENSION=1 CHROME="/path/to/chrome-for-testing" node test/extension.ts
-AGENTBOOK_TEST_EXTENSION=1 CHROME="/path/to/chrome-for-testing" node test/extension-tabs.ts
-AGENTBOOK_TEST_EXTENSION=1 CHROME="/path/to/chrome-for-testing" node test/needs-on-page.ts
+AGENTBOOK_TEST_EXTENSION="/path/to/chrome-for-testing" node test/extension.ts
+AGENTBOOK_TEST_EXTENSION="/path/to/chrome-for-testing" node test/extension-tabs.ts
+AGENTBOOK_TEST_EXTENSION="/path/to/chrome-for-testing" node test/needs-on-page.ts
+AGENTBOOK_TEST_EXTENSION="/path/to/chrome-for-testing" node test/extension-steps.ts
 ```
 
 Set `AGENTBOOK_TEST_RUN_EXPIRY=1` as well to exercise a real ten-minute run after closing the panel and detaching the worker debugger.
 
-The last three commands use a temporary Chrome profile, a virtual passkey, two local test sites, a disposable Agentbook server and stand-ins for Claude Code, Codex and Hermes. The test copy grants only the loopback hosts and includes a page that opens the native side panel. `test/extension-tabs.ts` runs two threads on two tabs, and `test/needs-on-page.ts` has cards on pages that cover them, take no frames or lead somewhere else. The shipping manifest asks for every http and https site. `make extension-zip` uses the `zip` command and writes `dist/agentbook-chrome.zip`. For store assets, the passkey-free reviewer hub and Developer Console fields, see [Publishing to the Chrome Web Store](chrome-web-store.md).
+CI runs the last four too, in Chromium. They use a temporary Chrome profile, a virtual passkey, two local test sites, a disposable Agentbook server and stand-ins for Claude Code, Codex and Hermes. The test copy grants only the loopback hosts and includes a page that opens the native side panel. `test/extension-tabs.ts` runs two threads on two tabs, and `test/needs-on-page.ts` has cards on pages that cover them, take no frames or lead somewhere else. The shipping manifest asks for every http and https site. `make extension-zip` uses the `zip` command and writes `dist/agentbook-chrome.zip`. For store assets, the passkey-free reviewer hub and Developer Console fields, see [Publishing to the Chrome Web Store](chrome-web-store.md).
