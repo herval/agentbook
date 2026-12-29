@@ -187,7 +187,7 @@ replaced.receive();
 Object.assign(replaced.thread, { turn_over: stamp(10), turn_ended: stamp(20), turn_started: stamp(40) });
 assert.throws(() => replaced.report());
 assert.equal(replaced.read().status, "failed");
-assert.match(replaced.read().error, /without a step result/);
+assert.match(replaced.read().error, /stopped without a result/);
 assert.deepEqual(replaced.stopped, []);
 console.log("PASS  a later turn cannot complete a step left unfinished by a previous turn");
 
@@ -218,7 +218,7 @@ try {
     item.sweep();
     item.sweep();
     assert.equal(item.read().status, "failed");
-    assert.match(item.read().error, /one hour/);
+    assert.match(item.read().error, /within 1 hour\./);
     assert.deepEqual(item.stopped, mode === "active" ? [item.post] : [], mode);
     assert.throws(() => item.report());
   }

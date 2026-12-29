@@ -96,6 +96,17 @@ try {
   check((await tab.js(`[...document.querySelectorAll(".pw-band .pw-name")].at(-1).parentElement.innerText.replace(/\\s+/g, " ")`)).includes("Claude"), "and so does the row");
   await tab.shot("run-step-to-come");
 
+  // A thread that's going can be brought into another one's conversation. A run is nobody to bring in.
+  const { records } = await req("GET", "/api/q/side", { cookie });
+  const beside = Object.keys(records).find((k) => k.startsWith("thread:") && records[k].title === "Fix the login bug");
+  assert.ok(beside && records[`thread:${mine}`], "Both are going");
+  await tab.go(`#/threads/${encodeURIComponent(beside.slice("thread:".length))}?page=1`);
+  assert.ok(await tab.click(".reply ab-box, .cmt-form ab-box"), "The box of another thread");
+  await tab.type("@");
+  const guests = () => tab.js(`(() => { let part = ""; const rows = []; for (const x of document.querySelectorAll(".mention-pop .mp-h, .mention-pop .mp-row")) x.matches(".mp-h") ? (part = x.innerText) : rows.push(part + ": " + x.innerText.replace(/\\s+/g, " ")); return rows.filter((x) => /^Bring/.test(x)); })()`) as Promise<string[]>;
+  check(await until(async () => (await guests()).length > 0) && !(await guests()).some((x) => x.includes("Is the focus kept?")), "a run isn't offered as a guest", JSON.stringify(await guests()));
+  await tab.key("Escape");
+
   // Stop, and Go on from there.
   await tab.go(page);
   await pressed(".pw-band button", "Stop");
@@ -152,7 +163,13 @@ try {
   await pressed(".pw-bad button", "Retry");
   await report("One finding: Escape loses the focus in Chrome.");
   check(await until(async () => (await run()).status === "succeeded" && (await text(".pw-band .pw-state")) === "Completed", 8000), "which finishes the run", String(await text(".pw-band .pw-state")));
-  check(!(await all(".pw-band button, .pw-convo button")).some((x) => /Stop|Go on|Retry|Approve|Send back/.test(x)), "a run that's over has nothing to press", JSON.stringify(await all(".pw-band button, .pw-convo button")));
+  check(!(await all(".pw-band button, .pw-convo button")).some((x) => /Stop|Go on|Retry|Approve|Send back/.test(x)), "a run that's over has nothing more to decide", JSON.stringify(await all(".pw-band button, .pw-convo button")));
+  await pressed(".pw-band button", "Run again");
+  check(await until(async () => (await tab.js(`document.querySelector(".pipe-dialog textarea")?.value`)) === "Is the focus kept?") && /^Review a change Review · work \S+ Start$/.test(String(await text(".pipe-dialog"))), "Run again asks with what it was given", String(await text(".pipe-dialog")));
+  await tab.shot("run-again");
+  await pressed(".pipe-dialog button", "Start");
+  check(await until(async () => { const now = String(await tab.js("location.hash")); return now.startsWith("#/threads/") && !now.includes(encodeURIComponent(mine)) && (await text(".pw-band .pw-state")) === "Running"; }, 8000), "and that's a run of its own", String(await tab.js("location.hash")));
+  await pressed(".pw-band button", "Stop");
   await tab.go(stepAt("report"));
   await tab.shot("run-done");
 

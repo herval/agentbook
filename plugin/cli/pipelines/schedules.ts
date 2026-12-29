@@ -33,7 +33,7 @@ const DAY = 864e5;
 
 // Why a commit's workflow can't start on its schedule, in the page's words.
 function lacks(def?: Pipeline, automation?: PipelineAutomation) {
-  if (!def) return "The workflow isn't in the newest commit.";
+  if (!def) return "The pipeline isn't in the newest commit.";
   if (def.problems.length) return def.problems[0];
   if (!automation) return "The schedule isn't in the newest commit.";
   const needs = [...def.needs, ...automation.needs];
@@ -61,7 +61,8 @@ export function createSchedules({ db, newest, definition, staff, ready, launch, 
   function on(a: Start, by: string, def?: Pipeline): Schedule {
     const { root, workspace, path, revision } = a;
     const automation = def?.automations?.find((x) => x.id === a.id);
-    if (!automation || automation.needs.length) throw Error("The selected schedule only supports preview.");
+    const why = lacks(def, automation);
+    if (why) throw Error(why);
     const first = firstStage(def).id;
     const { agents, missing } = staff(def, root, { ...a.agents, ...a.picks, ...(a.agent ? { [first]: a.agent } : {}) });
     if (missing) throw Error(missing);
@@ -97,7 +98,7 @@ export function createSchedules({ db, newest, definition, staff, ready, launch, 
       const next = nextStart(automation.crons, Math.min(Date.now(), Date.parse(s.next) - 1));
       if (next && automation.crons.join() !== s.crons.join()) Object.assign(change, { crons: automation.crons, next });
     }
-    let why = lacks(def, automation) || (changesFiles(def) && def.digest !== s.digest ? "The workflow changes files and has a new version. Turn the schedule off and on again." : "");
+    let why = lacks(def, automation) || (changesFiles(def) && def.digest !== s.digest ? "The pipeline changes files and has a new version. Turn the schedule off and on again." : "");
     if (!why) {
       const { agents, missing } = staff(def, s.root, s.agents);
       why = missing;

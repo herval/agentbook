@@ -160,7 +160,7 @@ export async function factory(path: string, revision: string, files: FactoryFile
       } else {
         refs.push([id, row.worker, "worker"]);
         if (s.stages) {
-          needs("Nested workflow");
+          needs("Nested pipeline");
           row.scope = await graph(s, [...parents, worker]);
         } else if (typeof s.prompt === "string") row.prompt = s.prompt;
         else {

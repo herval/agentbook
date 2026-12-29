@@ -165,11 +165,13 @@ export function keyAt(c: PipelineCourse, tab: string | null | undefined): string
 export const SIZES = {
   card: { min: 56, max: 126, av: 32, top: 14, loop: 18, more: 7, lane: 72, foot: 40 },
   stuck: { min: 42, max: 64, av: 28, top: 10, loop: 0, more: 0, lane: 40, foot: 10 },
-  thread: { min: 66, max: 126, av: 40, top: 14, loop: 26, more: 9, lane: 90, foot: 58 },
+  thread: { min: 74, max: 126, av: 40, top: 14, loop: 26, more: 9, lane: 90, foot: 58 },
   edit: { min: 122, max: 172, av: 48, top: 18, loop: 40, more: 26, lane: 132, foot: 82 },
 };
 export type Size = keyof typeof SIZES;
-export type Wire = { key: string; d: string; tip?: string; over: boolean; at: { x: number; y: number } };
+// `add`: where the editor puts one more on it, but on a way over the top, whose ends are where they are. `says`: where it
+// says when it's taken, on one that leaves the row, and how wide that can be.
+export type Wire = { key: string; d: string; tip?: string; over: boolean; add?: { x: number; y: number }; says?: { x: number; y: number; wide: number } };
 export type Drawing = { w: number; av: number; wide: number; high: number; x: (c: number) => number; y: (l: number) => number; wires: Wire[] };
 
 // A plan in pixels, for a row as wide as `width`. `first`: whether a face comes before the first step, as the run's own does
@@ -219,16 +221,21 @@ export function drawn({ stops, joins, cols }: Plan, size: Size, width: number, {
       const up = a.l ? `M${x1 + q} ${y1}H${from - r}Q${from} ${y1} ${from} ${y1 - r}V${h + bend}` : `M${from} ${e1}V${h + bend}`;
       const down = b.l ? `V${y2 - r}Q${to} ${y2} ${to + r} ${y2}H${x2 - q}` : `V${e2}`;
       return {
-        key: j.key, over: true, at: { x: (from + to) / 2, y: h },
+        key: j.key, over: true, says: { x: (from + to) / 2, y: h, wide: Math.max(w, Math.abs(to - from)) - 20 },
         d: `${up}Q${from} ${h} ${from + dir * bend} ${h}H${to - dir * bend}Q${to} ${h} ${to} ${h + bend}${down}`,
         tip: b.l ? `M${x2 - q - 5} ${y2 - 4}l5 4 -5 4` : `M${to - 4} ${e2 - 5}l4 5 4-5`,
       };
     }
-    if (a.l === b.l) return { key: j.key, over: false, d: `M${x1 + q} ${y1}H${x2 - q}`, at: { x: (x1 + x2) / 2, y: y1 } };
+    if (a.l === b.l) return { key: j.key, over: false, d: `M${x1 + q} ${y1}H${x2 - q}`, add: { x: (x1 + x2) / 2, y: y1 } };
     // Down right after the face it leaves, or up right before the one it joins again.
     const m = b.l ? x1 + w / 2 : x2 - w / 2;
     const s = y2 > y1 ? r : -r;
-    return { key: j.key, over: false, d: `M${x1 + q} ${y1}H${m - r}Q${m} ${y1} ${m} ${y1 + s}V${y2 - s}Q${m} ${y2} ${m + r} ${y2}H${x2 - q}`, at: { x: m, y: (y1 + y2) / 2 } };
+    // Both beside its lower end: the words over that, and what's added on the level part of it.
+    const low = Math.max(y1, y2);
+    return {
+      key: j.key, over: false, d: `M${x1 + q} ${y1}H${m - r}Q${m} ${y1} ${m} ${y1 + s}V${y2 - s}Q${m} ${y2} ${m + r} ${y2}H${x2 - q}`,
+      add: { x: (low === y2 ? m + x2 - q : x1 + q + m) / 2, y: low }, says: { x: m, y: low - L.av / 2 - 13, wide: w - 8 },
+    };
   });
   const lanes = Math.max(0, ...stops.map((s) => s.l));
   return { w, av: L.av, wide: w * n, high: top + L.av + L.foot + lanes * L.lane, x, y, wires };

@@ -89,9 +89,9 @@ function Inspector({ pipeline: p, scope, selected, visit, summarized, who, threa
 }
 
 // `start`: what starts the workflow by itself, in a line on the map, and in full beside the map. `first`: that's what
-// needs looking at, so the map opens on it. `onPick`: hears what's picked on the workflow's own map.
-export function WorkflowMap({ loc, pipeline: p, run, start, onPick }: {
-  loc: Location; pipeline: Pipeline; run?: PipelineRun; start?: { text: string; panel: ReactNode; first: boolean }; onPick?: (key: string) => void;
+// needs looking at, so the map opens on it.
+export function WorkflowMap({ loc, pipeline: p, run, start }: {
+  loc: Location; pipeline: Pipeline; run?: PipelineRun; start?: { text: string; panel: ReactNode; first: boolean };
 }) {
   const [scopes, setScopes] = useState<{ graph: PipelineScope; name: string }[]>([]);
   const [picked, setPicked] = useState<{ key: string; index?: number }>(start?.first ? { key: "start" } : undefined);
@@ -117,7 +117,6 @@ export function WorkflowMap({ loc, pipeline: p, run, start, onPick }: {
   const pick = (key: string, index?: number) => {
     setPicked({ key, index });
     setSheet(true);
-    if (!scopes.length) onPick?.(key);
   };
   const changeScope = (next: typeof scopes) => {
     setScopes(next);

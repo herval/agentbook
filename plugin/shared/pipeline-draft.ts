@@ -105,7 +105,7 @@ export function fault(d: Draft, { soon = false, told = () => d.instructions || "
   if (far) return { step: far.id, text: `Nothing leads to ${far.name || "the step with no name"}.` };
   if (!seen.has("end")) return { step: d.steps.at(-1).id, text: "No step leads to End." };
   if (soon) return null;
-  if (!d.name.trim()) return { field: "name", text: "The workflow has no name." };
+  if (!d.name.trim()) return { field: "name", text: "The pipeline has no name." };
   if (d.steps.length > PIPELINE_LIMIT) return { text: `${d.steps.length} steps. A run takes ${PIPELINE_LIMIT}.` };
   for (const [i, s] of d.steps.entries()) {
     const at = (field: string, text: string, gate?: string): Fault => ({ step: s.id, field, gate, text });
@@ -172,7 +172,7 @@ export function readDraft(x: unknown): Draft {
     if (!step.to.length) throw Error(`${id}.to is empty. The last step goes to "end".`);
     return step;
   });
-  if (!steps.length) throw Error("A workflow has at least one step.");
+  if (!steps.length) throw Error("A pipeline has at least one step.");
   const ids = new Set(steps.map((s) => s.id));
   if (ids.size !== steps.length) throw Error("Two steps have the same id.");
   for (const s of steps) for (const e of s.to) if (e.stage !== "end" && !ids.has(e.stage)) throw Error(`${s.id} goes to ${e.stage}, which isn't a step.`);

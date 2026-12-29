@@ -67,6 +67,13 @@ export class PipelineHistory {
     return { runs, next: rows.length > runs.length ? `${last.updated}/${last.id}` : undefined };
   }
 
+  // A pipeline's newest there.
+  last(root: string, workspace: string, path: string): PipelineSummary | undefined {
+    const row = this.#db.prepare(`select summary from pipeline_runs where root = ? and workspace = ? and json_extract(summary, '$.path') = ?
+      order by updated desc, id desc limit 1`).get(root, workspace, path);
+    return row && JSON.parse(String(row.summary));
+  }
+
   save(r: Run, lookAfter = r.status === "running") {
     const s = JSON.stringify(summary(r));
     const data = JSON.stringify(r);

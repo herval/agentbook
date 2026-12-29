@@ -1,4 +1,4 @@
-// When a schedule starts a workflow, in words and in the picker's form. Its crons are in UTC: said, and picked, in the
+// When a schedule starts a pipeline, in words and in the picker's form. Its crons are in UTC: said, and picked, in the
 // reader's own time, as their clocks stand at the next start. One that makes no plain sentence there is said as it's
 // written, and one the picker has no place for has no form.
 import { cronOf, nextStart } from "../../../plugin/shared/pipelines.ts";
@@ -53,7 +53,7 @@ function cronText(text: string, from: number) {
 
 export const whenText = (crons: string[], from = Date.now()) => cap(crons.map((c) => cronText(c, from)).join(" and "));
 
-// What the map's Start says of a workflow's schedules: the repository's, and any that are on, which its newest commit may
+// What Start says of a pipeline's schedules: the repository's, and any that are on, which its newest commit may
 // not have. Nothing where it has none.
 export function startText(automations: { id: string; crons: string[] }[] = [], schedules: Record<string, { crons: string[] }> = {}) {
   const on = Object.keys(schedules).length;

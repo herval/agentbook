@@ -35,7 +35,7 @@ function pipelineParams(q: URLSearchParams) {
     machine: q.get("machine") || undefined,
     pipeline: {
       folder: q.get("folder") || undefined, path: q.get("path") || undefined, run: q.get("run") || undefined, history: view === "runs",
-      ...(view === "edit" ? { edit: true } : view === "new" ? { make: q.get("from") || "" } : {}),
+      make: view === "new" ? q.get("from") || "" : undefined,
     },
   };
 }
@@ -91,7 +91,10 @@ export function parseRoute(hash: string = location.hash): Route {
     const open = q.get("open");
     const sub = m[2] === "settings" ? m[3] || null : null;
     if (m[2] === "pipelines" || sub === "pipelines") {
-      return { name: "person", id: m[1], tab: "pipelines", old: sub === "pipelines", workspace: q.get("workspace"), ...pipelineParams(q) };
+      const at = pipelineParams(q);
+      // One of them, a new one and an old run have a page of their own.
+      const { path, run, make } = at.pipeline;
+      return { name: path || run || make != null ? "pipeline" : "person", id: m[1], tab: "pipelines", old: sub === "pipelines", workspace: q.get("workspace"), ...at };
     }
     const machine = q.get("machine");
     if (sub === "agents" || sub === "cloud-agents") {
@@ -295,6 +298,6 @@ export const openOver = (id: string) => stepIn(openHref(getApp().route, id));
 export const shutOver = () => stepOut(openHref(getApp().route));
 // A screen is drawn anew when it shows another thing (another thread, agent, page), and kept as its tab or filters
 // change.
-export const viewKey = (r: { name: string; id?: string; kind?: string; acct?: string }) =>
-  r.name === "open" ? `open:${r.kind ?? ""}:${r.acct ?? ""}:${r.id ?? ""}` : `${r.name}:${r.id ?? ""}`;
+export const viewKey = (r: { name: string; id?: string; kind?: string; acct?: string; pipeline?: { path?: string; run?: string; make?: string } }) =>
+  r.name === "open" ? `open:${r.kind ?? ""}:${r.acct ?? ""}:${r.id ?? ""}` : r.name === "pipeline" ? `pipeline:${r.pipeline?.path || r.pipeline?.run || `new:${r.pipeline?.make}`}` : `${r.name}:${r.id ?? ""}`;
 export const useRoute = () => useApp((s) => s.route);

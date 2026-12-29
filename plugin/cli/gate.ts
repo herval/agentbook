@@ -839,7 +839,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       if (why) return refuse(why);
     }
     if (scheduled) {
-      if (c.kind !== "post.pipeline" || c.args.action !== "run") return refuse("only a workflow starts on a schedule kept here");
+      if (c.kind !== "post.pipeline" || c.args.action !== "run") return refuse("only a pipeline starts on a schedule kept here");
     } else if ((s.keys.length || (elsewhere && s.sites.length)) && needsSignature(c, s.signed)) {
       // A routine's run carries its owner's OK instead of a per-command signature.
       const why = c.args?.ok && !c.sig

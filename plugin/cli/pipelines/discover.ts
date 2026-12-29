@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { isAbsolute } from "node:path";
 import { inRepo } from "../../lib/common.ts";
 import { sha256 } from "../../shared/hash.ts";
-import type { Pipeline, PipelineCatalog } from "../../shared/pipelines.ts";
+import type { Pipeline, PipelineCard, PipelineCatalog } from "../../shared/pipelines.ts";
 import { cardOf, factory } from "./factory.ts";
 import { repoKey } from "../../shared/repos.ts";
 
@@ -157,15 +157,17 @@ export async function checkout(root: string, expected?: string, at?: string) {
     const p = await factory(path, revision, { paths, read });
     p.digest = sha256(JSON.stringify([...seen].sort(([a], [b]) => a < b ? -1 : 1)));
     if (p.repositories.length === 1 && (!origin || origin !== repoKey(p.repositories[0]))) p.needs.push("Matching Git origin");
-    if (Buffer.byteLength(JSON.stringify(p)) > MAX_FACTORY * 2) throw Error(`${path} · Workflow exceeds 512 KB.`);
+    if (Buffer.byteLength(JSON.stringify(p)) > MAX_FACTORY * 2) throw Error(`${path} · The pipeline is over 512 KB.`);
     return { definition: p, paths, files: Object.fromEntries(seen) };
   }
-  async function catalog(readBlob: ReadBlob): Promise<PipelineCatalog> {
+  // `more`: what else its card says of one.
+  async function catalog(readBlob: ReadBlob, more?: (p: Pipeline) => Partial<PipelineCard>): Promise<PipelineCatalog> {
     const pipelines = [];
     for (const path of manifests.slice(0, MAX_FACTORIES)) {
       try {
-        const p = cardOf((await open(path, readBlob)).definition);
-        pipelines.push({ ...p, name: p.name.slice(0, 160), description: p.description?.slice(0, 300) });
+        const { definition } = await open(path, readBlob);
+        const p = cardOf(definition);
+        pipelines.push({ ...p, name: p.name.slice(0, 160), description: p.description?.slice(0, 300), ...more?.(definition) });
       } catch (e) {
         pipelines.push({ path, revision, name: path, workers: 0, stages: 0, gates: 0, problems: [e.message.slice(0, 300)], needs: [] });
       }
@@ -183,6 +185,6 @@ export async function checkout(root: string, expected?: string, at?: string) {
     taken: (at: string) => [...objects.keys()].some((name) => name === at || name.startsWith(at + "/")),
     open: (path: string) => withBlobs(root, (read) => open(path, read)),
     definition: (path: string) => withBlobs(root, async (read) => (await open(path, read)).definition),
-    catalog: () => withBlobs(root, catalog),
+    catalog: (more?: Parameters<typeof catalog>[1]) => withBlobs(root, (read) => catalog(read, more)),
   };
 }

@@ -224,7 +224,7 @@ await test("a request that can't be answered says why", async () => {
   m.wrong.start = "";
   const none = await m.ask();
   mock.timers.tick(181000);
-  assert.deepEqual([(await m.read(none.id)).status, (await m.read(none.id)).error], ["failed", "No thread registered within three minutes."]);
+  assert.deepEqual([(await m.read(none.id)).status, (await m.read(none.id)).error], ["failed", "Claude didn't start within 3 minutes."]);
   const limit = await m.ask({ agent: "codex" });
   m.up("codex-1", m.started.at(-1).lid);
   m.turn("codex-1", true, "Usage limit reached.");

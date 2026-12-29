@@ -64,6 +64,7 @@ export function placeName(r: Route, s: AppState): string {
   if (r.name === "myroutine") return d?.routines?.find((x) => x.id === r.id)?.name || "";
   if (r.name === "machine") return r.id || "";
   if (r.name === "worktree") return d ? wipById(r.id)?.title || "" : "";
+  if (r.name === "pipeline") return "Pipelines";
   return GO_SCREENS.find(([k]) => k === r.name)?.[1] || "";
 }
 // Where you are now goes first on the list of where you went (on every change of address, and as ⌘K opens).

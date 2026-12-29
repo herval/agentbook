@@ -230,7 +230,7 @@ assert.equal((await snapshot.definition(cases[3].path)).graph.stages[0].prompt, 
 console.log("PASS  Git batch boundaries, concurrent reads and recovery after a rejected object");
 
 const a: Start = { id: "one-test-pipeline", root: dir, workspace: "ws", agent: "codex", path: definition.path, revision: definition.revision, action: "run", version: 0 };
-assert.throws(() => begin(a, delegated, "x"), /preview/);
+assert.throws(() => begin(a, delegated, "x"), /can't run: Worker delegation\.$/);
 const run = begin(a, definition, "launch");
 const step = (edge?: number, status: "done" | "failed" = "done") => report(run, { run: run.id, stage: run.stage, version: run.version, status, result: "Evidence", edge, reason: "First match" });
 const act = (what: Start["action"], edge?: number) => action(run, { ...a, version: run.version, action: what, edge, answer: "Decision" }, "owner");
@@ -277,9 +277,9 @@ console.log("PASS  human decisions, ordered multiple gates, replay protection, r
 // Two agents. A step of another worker's goes to that one's thread, and a
 // loop back takes up the thread that worker had.
 const both = { ...a, id: "two-agent-pipeline", agents: { lead: "codex", checker: "claude" } };
-assert.throws(() => begin({ ...both, agents: undefined }, team, "launch"), /each step/);
-assert.throws(() => begin({ ...both, agents: { lead: "codex" } }, team, "launch"), /each step/);
-assert.throws(() => begin({ ...both, agent: "claude" }, team, "launch"), /first step/);
+assert.throws(() => begin({ ...both, agents: undefined }, team, "launch"), /A step of Review has no agent/);
+assert.throws(() => begin({ ...both, agents: { lead: "codex" } }, team, "launch"), /A step of Review has no agent/);
+assert.throws(() => begin({ ...both, agent: "claude" }, team, "launch"), /The first step of Review has another agent/);
 const duo = begin(both, team, "launch");
 const tell = (result: string, edge?: number) => report(duo, { run: duo.id, stage: duo.stage, version: duo.version, status: "done", result, edge, reason: "It was " + result });
 const act2 = (what: Start["action"], answer: string, edge?: number) => action(duo, { ...both, agent: duo.agent, version: duo.version, action: what, answer, edge }, "owner");

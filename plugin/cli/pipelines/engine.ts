@@ -42,12 +42,12 @@ function named(a: Pick<Start, "agent" | "agents" | "picks">, definition: Pipelin
 
 export function begin(a: Start, definition: Pipeline, lid: string): Run {
   if (definition.problems.length || definition.needs.length || !definition.graph || !stepWorkers(definition).length)
-    throw Error("The selected factory only supports preview.");
-  if (definition.path !== a.path || a.revision !== definition.revision) throw Error("The factory changed. Refresh the workflow.");
+    throw Error(`${definition.name} can't run: ${[...definition.problems, ...definition.needs][0] || "no steps"}.`);
+  if (definition.path !== a.path || a.revision !== definition.revision) throw Error(`${definition.name} changed. Reload the page.`);
   const { id: stage } = firstStage(definition);
   const agents = named(a, definition);
-  if (Object.values(agents).some((id) => !id || typeof id !== "string")) throw Error("Choose an agent for each step. Refresh the workflow.");
-  if (agents[stage] !== a.agent) throw Error("The first step has another agent. Refresh the workflow.");
+  if (Object.values(agents).some((id) => !id || typeof id !== "string")) throw Error(`A step of ${definition.name} has no agent. Reload the page.`);
+  if (agents[stage] !== a.agent) throw Error(`The first step of ${definition.name} has another agent. Reload the page.`);
   const started = now();
   return {
     id: a.id, thread: a.id, root: a.root, workspace: a.workspace, path: a.path, revision: a.revision, agent: a.agent, agents,
@@ -147,7 +147,7 @@ export function report(r: Run, b: Step) {
 // The agent a person's command names is the one that has the step from now on.
 export function action(r: Run, a: Start, by: string) {
   if (a.id !== r.id || a.version !== r.version || a.agent !== stepAgent(r) || a.path !== r.path || a.revision !== r.revision || a.root !== r.root || a.workspace !== r.workspace)
-    throw Error(r.thread ? `The run is at ${stepName(r)} now.` : "The run changed. Refresh before trying again.");
+    throw Error(r.thread ? `The run is at ${stepName(r)} now.` : "The run changed. Reload the page.");
   const gate = pendingGate(r);
   if (a.action === "approve") {
     if (!gate) throw Error("No pending approval.");

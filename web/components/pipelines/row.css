@@ -32,14 +32,14 @@
 .pw-node:focus-visible { outline: none; }
 .pw-node:focus-visible .pw-face { outline: 2px solid var(--ink); outline-offset: 5px; border-radius: 50%; }
 .pw-name, .pw-node small:not(.pw-sun) { padding: 0 3px; border-radius: 3px; background: var(--pw-bg); }
-.pw-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.pw-name { max-width: 100%; overflow: hidden; overflow-wrap: normal; text-overflow: ellipsis; }
 .pw-node small { max-width: 100%; overflow: hidden; color: var(--ink-2); font-size: .72rem; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pw-node .pw-sun { max-width: none; padding: 0 6px; border-radius: 4px; background: var(--sun); color: var(--on-sun); font-weight: 650; }
 .pw-node .pw-red { color: light-dark(var(--red-ink), var(--red)); font-weight: 650; }
 .pw-in[data-tight] .pw-node { padding: 0; font-size: .74rem; }
 .pw-in[data-tight] :is(.pw-name, small:not(.pw-sun)) { padding: 0 1px; }
 .pw-line--card .pw-node { padding: 0; font-size: .72rem; line-height: 1.15; }
-.pw-line--card .pw-name { padding: 0 1px; }
+.pw-line--card .pw-name { padding: 0; letter-spacing: -.02em; }
 .pw-badge { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--green-solid); color: #fff; box-shadow: 0 0 0 2px var(--card); }
 .pw-badge svg.i { width: 11px; height: 11px; stroke-width: 3; }
 .pw-n { position: absolute; top: -5px; right: -7px; display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--ink); color: var(--card); font: 700 10.5px/1 var(--font); box-shadow: 0 0 0 2px var(--card); }

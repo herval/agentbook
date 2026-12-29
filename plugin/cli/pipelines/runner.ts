@@ -3,13 +3,14 @@ import type { State } from "../../shared/types.ts";
 import type { Pipeline, PipelineFile, PipelineHow, PipelineRecord as Run, PipelineRun } from "../../shared/pipelines.ts";
 import { readDraft } from "../../shared/pipeline-draft.ts";
 import type { Draft } from "../../shared/pipeline-draft.ts";
-import { PIPELINE_KINDS, harnessName, lastVisit, modeOf, pendingGate, runAsks, runChoices, runPost, runStage, stepAgent, stepName, stepWorkers, title, workerOf } from "../../shared/pipelines.ts";
+import { PIPELINE_KINDS, harnessName, lastVisit, modeOf, pendingGate, rowOf, runAsks, runChoices, runPost, runStage, stepAgent, stepName, stepWorkers, title, workerOf } from "../../shared/pipelines.ts";
 import { unaccepted } from "../../shared/full-access.ts";
 import { MODE_NAMES, capsOf, isMode } from "../../shared/runtimes.ts";
 import type { Mode } from "../../shared/runtimes.ts";
 import { PipelineHistory } from "../../shared/storage/pipelines.ts";
 import { PASSING_ERRORS, conversationOf } from "../../shared/store.ts";
 import type { Storage } from "../../shared/storage.ts";
+import { plural } from "../../shared/text.ts";
 import { createAsks, type Work } from "./asks.ts";
 import { action, begin, change, evidence, expected, failed, hours, instruction, led, report, type Start, type Step } from "./engine.ts";
 import { createSchedules } from "./schedules.ts";
@@ -139,15 +140,24 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   // The turn it was given is over, and no other comes by itself.
   const over = (w: Work, s: State["sessions"][string]) => !cutOff(s) && received(w, s) && ended(s, delivery(w)?.at || w.released || w.turnRequested) && rests(w, s);
 
+  // Who's at work, for what a person reads on why nothing came of that.
+  const whose = (w: Work) => state.agents[w.agent]?.name || "The agent";
+  function away(w: Work, s: State["sessions"][string] | null) {
+    if (!s) return `${whose(w)}'s thread is gone.`;
+    if (s.archived) return `${whose(w)}'s thread was archived.`;
+    return s.off ? `${whose(w)}'s thread was taken off agentbook.` : "";
+  }
+
   // Why nothing more can come from its thread, if so.
   function lost(w: Work, s: State["sessions"][string] | null) {
     const since = Date.parse(w.turnRequested);
     const l = state.launches[w.lid];
     if (l?.error) return l.error;
-    if (!s) return w.post ? "The assigned thread disappeared." : Date.now() - since > STARTS ? "No thread registered within three minutes." : "";
-    if (s.off || s.archived) return "The thread left Agentbook or was archived.";
-    if (s.state === "done" && (!s.ended || Date.parse(s.ended) >= since)) return "The thread ended before reporting a result.";
-    return delivery(w)?.failed ? "The message couldn't reach the agent." : "";
+    if (!s && !w.post) return Date.now() - since > STARTS ? `${whose(w)} didn't start within ${STARTS / 60e3} minutes.` : "";
+    const gone = away(w, s);
+    if (gone) return gone;
+    if (s.state === "done" && (!s.ended || Date.parse(s.ended) >= since)) return `${whose(w)}'s thread ended without a result.`;
+    return delivery(w)?.failed ? `${whose(w)} didn't get the message.` : "";
   }
 
   // outbox.ack prunes delivered entries after an hour. At the same
@@ -213,14 +223,14 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     const why = lost(r, s);
     if (why) saveFailure(r, why);
     else if (restarting && message && !message.delivered && !message.held)
-      saveFailure(r, "Delivery was interrupted. Check the thread before retrying.");
+      saveFailure(r, `agentbook restarted while sending ${whose(r)} the step. Check the step's thread before you retry.`);
     else if (s && over(r, s))
-      saveFailure(r, s.failed?.text || s.failed?.error || "The turn ended without a step result.");
+      saveFailure(r, s.failed?.text || s.failed?.error || `${whose(r)} stopped without a result.`);
     else if (Date.now() - Date.parse(lastVisit(r).started) >= hours(r) * HOUR) {
       const active = s?.busy && (received(r, s) || (r.message && !message && expiredReceipt(r, s)));
-      saveFailure(r, hours(r) === 1 ? "No result within one hour." : `No result within ${hours(r)} hours.`);
+      saveFailure(r, `No result within ${plural(hours(r), "hour")}.`);
       if (active) void interrupt(r);
-    } else if (r.message && !r.released && !message && !sending.has(r.message)) saveFailure(r, "The next step was never queued. Retry the step.");
+    } else if (r.message && !r.released && !message && !sending.has(r.message)) saveFailure(r, `${whose(r)} never got the step.`);
     return r;
   }
 
@@ -247,10 +257,14 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     const repo = await checkout(root, revision);
     const { branch, repository } = repo;
     if (view === "catalog") {
-      const catalog = { ...await repo.catalog(), branch, repository };
+      const catalog = { ...await repo.catalog((p) => listed(p, root)), branch, repository };
       for (const p of catalog.pipelines) {
         const crons = Object.values(schedules.of(root, p.path)).flatMap((s) => s.crons);
         if (crons.length) p.crons = crons;
+        const newest = db().last(root, workspace, p.path);
+        if (!newest) continue;
+        const { id, thread, status, updated } = newest.status === "running" ? current(root, workspace, newest.id) : newest;
+        p.last = { id, ...(thread ? { thread } : {}), status, updated };
       }
       return catalog;
     }
@@ -283,8 +297,8 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     const s = assigned(r);
     const reads = modeOf(workerOf(r)) === "plan";
     const strayed = reads && (s?.mode !== "plan" || (s.mode_pick && s.mode_pick !== "plan"));
-    if (!s || s.off || s.archived || strayed || (!r.thread && s.model_pick))
-      throw Error(`The assigned thread must be active${reads ? " in Plan mode" : ""}${r.thread ? "" : " with the original model"}.`);
+    const why = away(r, s) || (strayed ? `${whose(r)}'s thread left Plan mode.` : !r.thread && s.model_pick ? `${whose(r)}'s thread has another model now.` : "");
+    if (why) throw Error(why);
     return s;
   }
 
@@ -336,7 +350,8 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
         ? [`Run ${r.name}${several ? ` · ${stepName(r)}` : ""}`, r.input, approved].filter(Boolean).join("\n\n")
         : r.thread ? anew || again(r)
         : [anew, approved].filter(Boolean).join("\n") || `Next step · ${stepName(r)}`;
-      if (prompt.length > PROMPT || note.length > NOTE) throw Error("The prompt exceeds the Agentbook message limit.");
+      if (prompt.length > PROMPT) throw Error("Your text is too long to send.");
+      if (note.length > NOTE) throw Error(`The instructions of ${stepName(r)} are too long to send.`);
       let outcome: Reply;
       if (fresh) {
         outcome = await start({ agent: r.agent, root: r.root, lid: r.lid, ...(r.thread ? { started_from: r.thread } : {}), worktree: false, ...(modes(r.agent).length ? { mode } : {}), locked: true, visibility: "private", prompt, note, model: model || undefined, effort });
@@ -387,6 +402,12 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       else missing ||= a ? `${a.name} isn't active on this machine.` : `No active ${harnessName(kind)} agent on this machine.`;
     }
     return { agents, missing };
+  }
+  // What the list says of one that can run here.
+  function listed(p: Pipeline, root: string) {
+    if (p.problems.length || p.needs.length || !stepWorkers(p).length) return {};
+    const { agents, missing } = staff(p, root);
+    return { ...rowOf(p, agents), ...(missing ? { missing } : {}) };
   }
   // The agents picked in a draft, kept for its steps while the file says one like that. A step that names none keeps the one
   // it had: an older page, and an agent asked for a change, don't know of them.

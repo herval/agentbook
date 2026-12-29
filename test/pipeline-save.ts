@@ -396,7 +396,7 @@ blueprint:
   assert.equal(says((d) => { d.steps[1].prompt = " "; }), "Doubt has no instructions.");
   assert.equal(says((d) => { d.steps[1].prompt = " "; }, true), undefined);
   assert.equal(says((d) => { d.steps[1].to[1].when = ""; }), "Doubt has a route with no condition.");
-  assert.equal(says((d) => { d.name = " "; }), "The workflow has no name.");
+  assert.equal(says((d) => { d.name = " "; }), "The pipeline has no name.");
   assert.match(says((d) => { d.steps[0].prompt = "x".repeat(7600); }), /^Write is \d+ characters too long\.$/);
   const gates = [{ id: "a", name: "OK", prompt: "", outputs: "" }, { id: "b", name: "OK", prompt: "", outputs: "" }];
   assert.equal(says((d) => { d.steps[0].gates = gates; }), "Write has two approvals called OK.");

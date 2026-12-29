@@ -103,7 +103,7 @@ function machine() {
   const works = (more: Record<string, string> = {}) => ({ ...digest(), "workers/writer/worker.md": "---\nworkerRole: foreman\nx-agentbook-mode: auto\n---\nYou write.", ...more });
   const done = async () => { w.report(); await w.approve(); };
   const why = () => w.api().failing().map((s) => s.last.error);
-  const again = "The workflow changes files and has a new version. Turn the schedule off and on again.";
+  const again = "The pipeline changes files and has a new version. Turn the schedule off and on again.";
   await w.turn("schedule");
   at(MONDAY);
   await w.tick();
@@ -150,7 +150,7 @@ console.log("PASS  a schedule in the repository starts nothing until its owner t
 
 await assert.rejects(m.turn("schedule", { revision: "0".repeat(40) }), /changed|commit|revision/i);
 await assert.rejects(m.turn("schedule", { agent: "claude" }), /Gather is for Codex, not Claude\./);
-await assert.rejects(m.turn("schedule", { id: "evening" }), /only supports preview/);
+await assert.rejects(m.turn("schedule", { id: "evening" }), /The schedule isn.t in the newest commit/);
 await assert.rejects(m.turn("schedule", { workspace: "" }), /Invalid/);
 assert.deepEqual(await m.turn("schedule"), { id: "morning" });
 const on = await m.read();
@@ -158,6 +158,7 @@ assert.deepEqual(on.schedule, { crons: ["0 9 * * 1-5"], agents: { gather: "codex
 const catalog = await m.catalog();
 assert.deepEqual(catalog.pipelines.map((p) => p.crons), [["0 9 * * 1-5"]]);
 assert.ok(!("automations" in catalog.pipelines[0]));
+assert.deepEqual([catalog.pipelines[0].steps?.map((s) => s.agent), catalog.pipelines[0].last], [["codex"], undefined]);
 at("2026-12-28T08:59:59.999Z");
 await m.tick();
 assert.equal(m.started.length, 0);
@@ -166,6 +167,7 @@ await Promise.all([m.tick(), m.tick()]);
 await m.tick();
 assert.equal(m.started.length, 1, "one start, however often the machine looks");
 const [run] = m.runs();
+assert.deepEqual((({ id, status }) => [id, status])((await m.catalog()).pipelines[0].last!), [run.id, "running"], "the list says how the newest run goes");
 assert.deepEqual([run.automation, run.input, run.agent, run.status, run.revision], ["morning", "What changed since yesterday? Go slow.", "codex", "running", m.revision()]);
 assert.deepEqual((await m.read()).schedule.last, { at: MONDAY, run: run.id });
 assert.equal((await m.read()).schedule.next, TUESDAY);
@@ -284,7 +286,7 @@ m.git("rm", "-rq", ".agents");
 m.git("commit", "-qm", "No digest");
 at("2027-01-15T09:00:00.000Z");
 await m.tick();
-assert.equal(stuck()[0].error, "The workflow isn't in the newest commit.");
+assert.equal(stuck()[0].error, "The pipeline isn't in the newest commit.");
 const left = await m.view({ view: "definition", path: FILE });
 assert.deepEqual([left.definition, left.revision, Object.keys(left.schedules)], [undefined, m.revision(), ["morning"]], "still there to turn off");
 await assert.rejects(m.view({ view: "definition", path: "elsewhere/factory.yaml" }), /No factory/);
@@ -449,7 +451,7 @@ await full.approve();
 full.commit({ ...digest(), ...may("full", "You write to anyone who asks.") });
 at("2027-03-12T09:00:00.000Z");
 await full.tick();
-assert.deepEqual([full.started.length, full.api().failing().map((s) => s.last.error)], [2, ["The workflow changes files and has a new version. Turn the schedule off and on again."]]);
+assert.deepEqual([full.started.length, full.api().failing().map((s) => s.last.error)], [2, ["The pipeline changes files and has a new version. Turn the schedule off and on again."]]);
 console.log("PASS  a schedule's runs have the agents picked in the editor, and Full access only as its owner saved that");
 
 // The machine's gate, with its owner's passkey: turning one on is signed, and
@@ -468,8 +470,8 @@ const ask = (gate: ReturnType<typeof createGate>, { by = "owner", kind = "post.p
 const gate = settings();
 for (const action of ["run", "schedule", "unschedule"]) assert.match((await ask(gate, { action, scheduled: false })).error, /isn't signed/);
 assert.equal(await ask(gate), null);
-assert.match((await ask(gate, { action: "approve", answer: "Yes" })).error, /only a workflow starts/);
-assert.match((await ask(gate, { kind: "post.deliver", post: "p", text: "Hello" })).error, /only a workflow starts/);
+assert.match((await ask(gate, { action: "approve", answer: "Yes" })).error, /only a pipeline starts/);
+assert.match((await ask(gate, { kind: "post.deliver", post: "p", text: "Hello" })).error, /only a pipeline starts/);
 assert.match((await ask(gate, { by: "mallory" })).error, /isn't this machine's owner/);
 assert.match((await ask(gate, { root: os.homedir() })).error, /outside the folders/);
 assert.equal(await ask(gate), null);

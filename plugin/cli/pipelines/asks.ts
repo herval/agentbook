@@ -48,7 +48,7 @@ export function shown(d: Draft, room: number) {
     }, (_, v) => (v === "" || (Array.isArray(v) && !v.length) ? undefined : v), 1);
     if (text.length <= room) return text;
   }
-  throw Error("The workflow is too long to ask about.");
+  throw Error("The pipeline is too long to ask about.");
 }
 
 // The person's clock, as the crons need it.
@@ -69,7 +69,7 @@ export function brief(id: string, d: Draft, { kind, here, zone, again = false }:
     "Another change to the same workflow. The person may have changed it since: this is how it stands now.",
     CALL(id),
   ] : [
-    "Agentbook pipeline editor. The person is changing a workflow on its map and asks you for a change to it. You change the workflow below, never a file: they see what you hand over on the map, and nothing is saved until they save it there. Do not edit files, publish, request permissions or change mode.",
+    "Agentbook pipeline editor. The person is changing a workflow in its editor and asks you for a change to it. You change the workflow below, never a file: they see what you hand over there, and nothing is saved until they save it. Do not edit files, publish, request permissions or change mode.",
     kind === "claude-code" && "Stay in Plan mode to the end: there is no plan to write or get approved, and Plan mode turns away agentbook's other tools (ab_post, ab_verdict), so leave those out.",
     [
       "A workflow:",
@@ -183,7 +183,7 @@ export function createAsks({ state, start, deliver, withdraw, stop, threadOf, ov
     asks.set(id, one);
     const outcome = await (goes
       ? deliver({ post: s.id, text: said, note, queue: true }, { mid: one.message, valid: () => !one.stopped })
-      : start({ agent, root, lid: one.lid, worktree: false, mode: "plan", effort: "low", locked: true, visibility: "private", prompt: `Edit ${draft.name || "a new workflow"}\n\n${said}`, note })).catch((e): Reply => ({ error: e.message }));
+      : start({ agent, root, lid: one.lid, worktree: false, mode: "plan", effort: "low", locked: true, visibility: "private", prompt: `Edit ${draft.name || "a new pipeline"}\n\n${said}`, note })).catch((e): Reply => ({ error: e.message }));
     if (outcome?.error) {
       asks.delete(id);
       throw Error(outcome.error);

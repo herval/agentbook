@@ -3,7 +3,7 @@
 // buttons.
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { PipelineCourse, PipelinePage } from "../../../plugin/shared/pipelines.ts";
+import type { PipelineCourse } from "../../../plugin/shared/pipelines.ts";
 import { agentOf, useApp } from "../../lib/store.ts";
 import { machineOf, postOwner } from "../../lib/agents.ts";
 import { dur } from "../../lib/format.ts";
@@ -20,15 +20,16 @@ import { Row } from "./Row.tsx";
 import type { Face } from "./Row.tsx";
 import { brief, placed, standing, total, ways, withBacks } from "./row.ts";
 import type { Size, Stop } from "./row.ts";
+import { RunAgain } from "./RunDialog.tsx";
 
 export type Run = Thread & { pipeline: PipelineCourse };
 // Whether a thread is a run, with its steps to draw: a list's row of one has only the pipeline's name.
 export const isRun = <T extends Thread | ThreadDetail>(s: T | null | undefined): s is T & { pipeline: PipelineCourse } => !!(s?.pipeline as PipelineCourse | undefined)?.stages;
 
 // Its pipeline, on the machine it runs on: its owner's to open.
-export function pipelineHref(s: Thread, page: Pick<PipelinePage, "edit"> = {}): string | null {
+export function pipelineHref(s: Thread): string | null {
   const { workspace, folder, path } = (s.pipeline || {}) as PipelineCourse;
-  return s.mine === false || !workspace || !path ? null : pipelinesHref({ workspace, machine: machineOf(s), folder, path, ...page });
+  return s.mine === false || !workspace || !path ? null : pipelinesHref({ workspace, machine: machineOf(s), folder, path });
 }
 // Who approves on one: you, or whose run it is.
 export const approver = (s: Thread) => (s.mine === false ? `@${postOwner(s)}` : "You");
@@ -120,9 +121,10 @@ export function RunBand({ s, stick = false, ...open }: Open & { s: Run; stick?: 
     seen.observe(band.current);
     return () => seen.disconnect();
   }, [stick]);
-  const edit = pipelineHref(s, { edit: true });
+  const edit = pipelineHref(s);
   const stop = s.mine !== false && going(c);
   const why = failedAt(c, open.href);
+  const over = edit && !stop && !goesOn(s) && !(c.status === "failed" && roomy(c));
   return (
     <>
       <section className="pw-band" aria-label={c.name} ref={band} data-tabs-of={s.id}>
@@ -133,6 +135,7 @@ export function RunBand({ s, stick = false, ...open }: Open & { s: Run; stick?: 
           <span className="pw-acts">
             {stop && <StopButton s={s} />}
             {(goesOn(s) || (why && s.mine !== false && roomy(c))) && <GoOn s={s} />}
+            {over && <RunAgain s={s} />}
             {edit && (
               <a className="btn btn--line btn--sm" href={edit}>
                 <Icon name="pencil" />

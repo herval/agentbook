@@ -92,6 +92,11 @@ try {
   const pipeline = catalog.pipelines[0];
   assert.deepEqual(pipeline.problems, []);
   assert.deepEqual(pipeline.needs, []);
+  // What the list draws its row from: each step with who has it here, and no run yet.
+  assert.deepEqual([pipeline.start, pipeline.steps.map((s) => [s.name, s.agent, s.mode, s.gates.join()]), pipeline.missing, pipeline.last], ["inspect", [
+    ["Inspect the diff", "codex", "plan", ""], ["Verify findings", "codex", "plan", "Review"], ["Write the report", "codex", "plan", ""],
+  ], undefined, undefined]);
+  assert.match(pipeline.asks, /^A local Git range/);
   const definition = (await request(query + "definition&path=" + encodeURIComponent(pipeline.path))).definition;
   assert.equal(definition.graph.stages.length, 3);
   assert.equal(calls("thread/start").length, 0);
@@ -157,6 +162,8 @@ try {
   assert.equal(done.visits[2].result, "Focus on line 17");
   assert.equal(calls("turn/steer").length, 0);
   assert.deepEqual([calls("thread/start").length, calls("turn/start").length, new Set([proc, checking, writing]).size], [3, 3, 3]);
+  const newest = (await request(query + "catalog")).pipelines[0].last;
+  assert.deepEqual([newest.id, newest.thread, newest.status, newest.updated], [id, gate.thread, "succeeded", done.updated], "the list links the last run's thread");
   console.log("PASS  each step has a thread of its own, told what came before and what its person said");
 
   const lost = { ...start, id: randomUUID(), input: "End without reporting" };
@@ -169,7 +176,7 @@ try {
   const retried = await detail(lost.id);
   assert.equal(retried.visits.length, 2, "Retry lost the original attempt");
   assert.equal(retried.version, 4);
-  for (const attempt of retried.visits) assert.match(attempt.error, /without a step result/);
+  for (const attempt of retried.visits) assert.match(attempt.error, /stopped without a result/);
   await signed({ ...lost, action: "stop", version: 3 }, 409);
   await signed({ ...lost, action: "stop", version: retried.version });
   assert.equal((await detail(lost.id)).status, "stopped");
@@ -232,7 +239,7 @@ try {
   fs.writeFileSync(log + ".release", "");
   await until(() => calls("turn/start").filter(onHeld).length === 2, "Missing post-restart continuation");
   await until(async () => (await detail(held.id)).status === "failed", "The retry never ended");
-  assert.deepEqual((await detail(held.id)).visits.map((v) => v.error), ["Saved evidence", "The turn ended without a step result."]);
+  assert.deepEqual((await detail(held.id)).visits.map((v) => v.error), ["Saved evidence", "Codex stopped without a result."]);
   assert.ok(!calls("turn/steer").some(onHeld));
   console.log("PASS  a retry after reconnect survives idle arriving before completion");
 

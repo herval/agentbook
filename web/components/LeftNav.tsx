@@ -173,7 +173,7 @@ export function LeftNav({ phone = false }: { phone?: boolean }) {
         />
       )}
       {phone && me && (
-        <NavRow k="pipelines" href={personHref(me, "pipelines")} ico="branch" label="Pipelines" on={r === "person" && route.tab === "pipelines" && route.id === me} folded={folded} onFold={fold} />
+        <NavRow k="pipelines" href={personHref(me, "pipelines")} ico="branch" label="Pipelines" on={(r === "person" || r === "pipeline") && route.tab === "pipelines" && route.id === me} folded={folded} onFold={fold} />
       )}
       <InstallSidebarLink />
     </ul>

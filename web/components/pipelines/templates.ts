@@ -1,10 +1,10 @@
-// What a new workflow starts from. A step names the kind of agent it's for, and goes to another where the machine has none
+// What a new pipeline starts from. A step names the kind of agent it's for, and goes to another where the machine has none
 // of that kind.
 import type { Draft, DraftSchedule, DraftStep } from "../../../plugin/shared/pipeline-draft.ts";
 import { harnessModes, nearMode } from "../../../plugin/shared/pipelines.ts";
 import { cronsOf, MANUAL } from "./when.ts";
 
-// `label`: what the card says instead of the workflow's name, on the one with nothing in it.
+// `label`: what the card says instead of the pipeline's name, on the one with nothing in it.
 export type Template = { id: string; label?: string; draft: Draft };
 
 const step = (id: string, name: string, harness: string, prompt: string, more: Partial<DraftStep> = {}): DraftStep => ({ id, name, worker: "", harness, model: "", effort: "", mode: "plan", prompt, inputs: "", outputs: "", gates: [], to: [], ...more });
@@ -16,7 +16,7 @@ const flow = (id: string, name: string, steps: DraftStep[], more: Partial<Draft>
 const timed = (form: Partial<typeof MANUAL>, input: string): DraftSchedule[] => [{ id: "schedule-1", crons: cronsOf({ ...MANUAL, ...form }), input, on: true }];
 
 export const templates = (): Template[] => [
-  { ...flow("blank", "New workflow", [step("step-1", "First step", "codex", "")], { instructions: undefined }), label: "Blank" },
+  { ...flow("blank", "New pipeline", [step("step-1", "First step", "codex", "")], { instructions: undefined }), label: "Blank" },
   flow("review", "Review a change", [
     step("inspect", "Inspect the diff", "codex", "Read the change and the surrounding code. Identify concrete regressions a user could observe. Separate hypotheses from verified findings. If the requested change is unavailable, report the missing input as a failure.", {
       inputs: "A local Git range, a pasted patch or a description of changes to check. Default to the latest commit.",

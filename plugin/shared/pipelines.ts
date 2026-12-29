@@ -53,12 +53,12 @@ export type PipelineAutomation = { id: string; name?: string; file: string; cron
 export type PipelineSchedule = { crons: string[]; agents: Record<string, string>; next: string; last?: PipelineStart };
 export type PipelineStart = { at: string; run?: string; skipped?: boolean; error?: string };
 export type PipelineSource = { path: string; revision: string };
-// `edit`: the workflow at `path`, in its editor. `make`: a new one, from the template of that name, or "" to pick one.
-export type PipelinePage = { workspace?: string; machine?: string; folder?: string; path?: string; run?: string; history?: boolean; edit?: boolean; make?: string };
+// `path`: one pipeline, where it's changed. `make`: a new one, from the template of that name, or "" to pick one.
+export type PipelinePage = { workspace?: string; machine?: string; folder?: string; path?: string; run?: string; history?: boolean; make?: string };
 
 // A machine can recover a run before the account has reconnected. In that
 // case the workspace link lets the page resolve the owner after sign-in.
-export function pipelineLink(username: string | null, { workspace, machine, folder, path, run, history, edit, make }: PipelinePage) {
+export function pipelineLink(username: string | null, { workspace, machine, folder, path, run, history, make }: PipelinePage) {
   const q = new URLSearchParams();
   if (username && workspace) q.set("workspace", workspace);
   if (machine) q.set("machine", machine);
@@ -66,7 +66,6 @@ export function pipelineLink(username: string | null, { workspace, machine, fold
   if (path) q.set("path", path);
   if (run) q.set("run", run);
   if (history) q.set("view", "runs");
-  else if (edit) q.set("view", "edit");
   else if (make != null) q.set("view", "new");
   if (make) q.set("from", make);
   const base = username ? `#/people/${encodeURIComponent(username)}/pipelines` : `#/workspaces/${encodeURIComponent(workspace)}/pipelines`;
@@ -89,7 +88,17 @@ export type PipelineCard = PipelineSource & {
   digest?: string;
   // When its schedules that are on start it (PipelineAutomation.crons).
   crons?: string[];
+  // Of one that can run here, as the list draws it: its first step, and all of them, each with the agent that would have
+  // it by that one's id on the machine; what the first asks for; and why nobody would do one of them. A machine whose
+  // agentbook-cli is older says none of it.
+  start?: string;
+  steps?: CourseStep[];
+  asks?: string;
+  missing?: string;
+  // Its newest run.
+  last?: PipelineLast;
 };
+export type PipelineLast = { id: string; thread?: string; status: PipelineStatus; updated: string };
 export type Pipeline = PipelineCard & {
   graph?: PipelineScope;
   automations?: PipelineAutomation[];
@@ -220,6 +229,28 @@ export type PipelineCourse = {
   visits: CourseVisit[];
   error?: string;
 };
+// `w`: what it runs on.
+const courseStep = (graph: PipelineScope, s: PipelineStage, agent: string | undefined, w: PipelineWorker): CourseStep => {
+  const { model, effort, mode } = howOf(w);
+  return {
+    stage: s.id, name: stageTitle(graph, s.id).slice(0, 80), agent: agent || null, ...(model ? { model } : {}), ...(effort ? { effort } : {}), mode,
+    gates: s.gates.map((g) => title(g.name).slice(0, 80)),
+    to: s.to.map((e) => ({ stage: e.stage, ...(e.when ? { when: e.when.trim().slice(0, 160) } : {}) })),
+  };
+};
+// What the list draws of a pipeline (PipelineCard), which has no room for what each route is for. `agents`: who would do
+// each step, by the step's id.
+export function rowOf(p: Pipeline, agents: Record<string, string>): Pick<PipelineCard, "start" | "steps" | "asks"> {
+  const first = firstStage(p)!;
+  const asks = first.inputs?.trim().slice(0, 400);
+  return {
+    start: first.id, ...(asks ? { asks } : {}),
+    steps: p.graph!.stages.map((s) => {
+      const step = courseStep(p.graph!, s, agents[s.id], p.team.find((w) => w.id === s.worker)!);
+      return { ...step, to: step.to.map(({ stage }) => ({ stage })) };
+    }),
+  };
+}
 // As big as one gets on its thread (protocol.ts).
 export const COURSE_BYTES = 64 * 1024;
 export function courseOf(r: PipelineRun & { workspace: string }, folder?: string): PipelineCourse {
@@ -227,14 +258,7 @@ export function courseOf(r: PipelineRun & { workspace: string }, folder?: string
     run: r.id, workspace: r.workspace, ...(folder ? { folder } : {}), path: r.path, revision: r.revision,
     name: r.name, ...(r.automation ? { automation: r.automation } : {}), status: r.status, version: r.version,
     stage: r.stage, start: firstStage(r.definition)!.id, ...(r.error ? { error: r.error.slice(0, 400) } : {}),
-    stages: r.definition.graph!.stages.map((s) => {
-      const { model, effort, mode } = howOf(workerOf(r, s.id));
-      return {
-        stage: s.id, name: stepName(r, s.id).slice(0, 80), agent: stepAgent(r, s.id) || null, ...(model ? { model } : {}), ...(effort ? { effort } : {}), mode,
-        gates: s.gates.map((g) => title(g.name).slice(0, 80)),
-        to: s.to.map((e) => ({ stage: e.stage, ...(e.when ? { when: e.when.trim().slice(0, 160) } : {}) })),
-      };
-    }),
+    stages: r.definition.graph!.stages.map((s) => courseStep(r.definition.graph!, s, stepAgent(r, s.id), workerOf(r, s.id))),
     visits: r.visits.map(({ stage, agent, post, started, reported, finished, edge, error, decisions }) => ({
       stage, ...(agent ? { agent } : {}), ...(post ? { post } : {}), started, ...(reported ? { reported } : {}), ...(finished ? { finished } : {}),
       ...(edge != null ? { edge } : {}), ...(error ? { error: error.slice(0, 200) } : {}),

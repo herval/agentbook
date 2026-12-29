@@ -1,39 +1,39 @@
-// A workflow, changed on its own map: a + on every arrow, and a panel beside the map for what's picked. All of it is a
-// draft (plugin/shared/pipeline-draft.ts) until Save, which the workflow's machine writes into the repository as one
+// A pipeline, changed on its own row: a + on every arrow, and a form under it for the face that's picked. All of it is a
+// draft (plugin/shared/pipeline-draft.ts) until Save, which the pipeline's machine writes into the repository as one
 // commit. One that isn't finished is kept in this browser.
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { draftOf, editable, fault, readDraft, STEP_MAX, turnsOn, type Draft, type Fault } from "../../../plugin/shared/pipeline-draft.ts";
-import { title, type Pipeline, type PipelineSchedule } from "../../../plugin/shared/pipelines.ts";
-import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
+import { harnessName, PIPELINE_AGENT } from "../../../plugin/shared/pipelines.ts";
 import { getJSON } from "../../lib/api.ts";
-import { plural } from "../../lib/format.ts";
 import { toast } from "../../lib/toast.ts";
-import { Dialog } from "../Dialog.tsx";
+import { Avatar, YouAvatar } from "../Avatar.tsx";
+import { EffortMeter, runWords } from "../bar/SettingsChip.tsx";
 import { Icon } from "../Icon.tsx";
-import { Menu } from "../Menu.tsx";
+import { MenuPick, type MenuRow } from "../MenuPick.tsx";
 import { useAsk, type Asked } from "./AskBox.tsx";
-import { request, type Location } from "./data.ts";
-import type { Middle } from "./diagram.ts";
-import { Drawing } from "./Drawing.tsx";
-import { GatePanel, NameBox, StartPanel, StepPanel, type Change } from "./EditPanel.tsx";
-import { alone, runId, useCommand } from "./Run.tsx";
-import { addGate, addStep, arrows, changes, keyOf, mapOf, marks, picked, same, takesGate, type Edited } from "./steps.ts";
+import { request, runId, sent, useCommand, whole, type Defined, type Location } from "./data.ts";
+import { GateForm, NameBox, StartForm, stepName, StepForm, type Change } from "./EditForm.tsx";
+import { howSays } from "./how.tsx";
+import { Row, type Face } from "./Row.tsx";
+import { placed, type Drawing, type Stop } from "./row.ts";
+import { readyDraft, RunButton, type Ready } from "./RunDialog.tsx";
+import { addGate, addStep, arrowOf, keyOf, lineOf, picked, rowKey, same, selOf, takesGate, type Arrow, type Edited } from "./steps.ts";
 import { startText } from "./when.ts";
-import { WhoLine, whoOf } from "./who.tsx";
+import { doerOf } from "./who.tsx";
 
 /* ---------- one that isn't finished ---------- */
 
-// `was`: the workflow as the edit began, and `digest` what it was read from. `asked`: what an agent was asked for.
+// `was`: the pipeline as the edit began, and `digest` what it was read from. `asked`: what an agent was asked for.
 type Kept = { digest: string; was: Draft; draft: Draft; asked?: Asked };
 const keyFor = ({ workspace, source }: Location, page: string) => `agentbook.pipeline:${[workspace, source.machine, source.folder, page].join(":")}`;
-// Nothing for one this page can't read: an older page kept it, or somebody changed it by hand.
+// Nothing for one this page can't read, as after somebody changed it by hand.
 export function keptEdit(loc: Location, page: string): Kept | null {
   try {
     const kept = JSON.parse(localStorage.getItem(keyFor(loc, page))) as Kept;
     if (!kept) return null;
     for (const d of [kept.was, kept.draft]) readDraft(JSON.parse(JSON.stringify(d), (_, v) => (typeof v === "string" ? v.slice(0, STEP_MAX) : v)));
-    return { digest: String(kept.digest || ""), was: kept.was, draft: kept.draft, asked: Array.isArray(kept.asked?.threads) ? kept.asked : undefined };
+    return { digest: String(kept.digest || ""), was: whole(kept.was), draft: whole(kept.draft), asked: Array.isArray(kept.asked?.threads) ? kept.asked : undefined };
   } catch {
     return null;
   }
@@ -47,68 +47,76 @@ function keep(loc: Location, page: string, kept: Kept | null) {
 
 /* ---------- the editor ---------- */
 
-export type Saved = { path: string; revision: string; branch: string };
 type Props = {
   loc: Location;
-  // The workflow, or for a new one what it starts from.
-  pipeline?: Pipeline;
+  // The pipeline as its machine has it, or for a new one what it starts from, and the commit that goes on.
+  read?: Defined;
   template?: { id: string; draft: Draft };
   revision: string;
-  schedules?: Record<string, PipelineSchedule>;
-  // What was picked on the workflow's own map.
-  at?: string;
-  saved: (saved: Saved) => void;
-  shut: () => void;
+  branch: string;
+  // Saved, and read again: none where that couldn't be read.
+  saved: (path: string, read: Defined | null) => void;
+  refresh?: () => void;
 };
 type Now = Edited & { past: Edited[] };
 // The most Undo takes back.
 const PAST = 200;
+const PUT: MenuRow[] = [
+  { value: "step", text: "Step", face: <Icon name="agents" /> },
+  { value: "gate", text: "Approval", face: <Icon name="hand" /> },
+];
 
-export function Editor({ loc, pipeline: p, template, revision, schedules = {}, at = "", saved, shut }: Props) {
+export function Editor({ loc, read = {}, template, revision, branch, saved, refresh }: Props) {
+  const { definition: p, agents: given = {}, picks, schedules = {} } = read;
   const page = p ? p.path : `new:${template.id}`;
-  const [base, setBase] = useState(() => {
-    const { was, digest } = keptEdit(loc, page) || { was: p ? draftOf(p) : template.draft, digest: p?.digest || "" };
-    return { was, digest };
-  });
+  const [kept] = useState(() => keptEdit(loc, page));
+  const [base, setBase] = useState(() => ({ was: kept?.was || (p ? draftOf(p, picks) : template.draft), digest: kept?.digest ?? p?.digest ?? "" }));
   const [now, setNow] = useState<Now>(() => {
-    const draft = keptEdit(loc, page)?.draft || base.was;
-    // An approval's id has its step's in front, as the workflow's own map has it.
-    const key = at.includes("/") ? keyOf(at.slice(0, at.indexOf("/")), at) : at;
-    return { draft, sel: key === "start" || picked(draft, key).step ? key : draft.start, past: [] };
+    const draft = kept?.draft || base.was;
+    const sel = draft.start;
+    // One Undo takes back all of an edit that's gone on with.
+    return { draft, sel, past: same(draft, base.was) ? [] : [{ draft: base.was, sel }] };
   });
   const { draft, past } = now;
-  const [asked, setAsked] = useState<Asked>(() => keptEdit(loc, page)?.asked || { threads: [] });
-  const [sheet, setSheet] = useState(false);
+  const [asked, setAsked] = useState<Asked>(() => kept?.asked || { threads: [] });
   // After a Save that couldn't be: what's still missing shows until it's there.
   const [tried, setTried] = useState(false);
   const [stale, setStale] = useState("");
-  const [asking, setAsking] = useState(false);
-  const { send, busy, error, setError } = useCommand(loc);
+  const [reading, setReading] = useState(false);
+  const { send, busy: sending, error, setError } = useCommand(loc);
+  const busy = sending || reading;
   const card = useRef<HTMLElement>(null);
   // The next letter begins an Undo of its own: a box was just gone into, or something else changed.
   const fresh = useRef(true);
 
   const sel = now.sel === "start" || picked(draft, now.sel).step ? now.sel : draft.start;
   const { step, gate } = picked(draft, sel);
-  const map = mapOf(draft);
   const was = p ? base.was : null;
-  const chips = was ? marks(draft, was) : {};
   const differs = !same(draft, base.was);
   const told = (worker: string) => p?.team.find((w) => w.id === worker)?.instructions ?? draft.instructions ?? "";
   const stuck = fault(draft, { soon: true });
   const wrong = stuck || (tried ? fault(draft, { told }) : null);
 
   useEffect(() => keep(loc, page, differs || asked.now ? { ...base, draft, asked } : null), [draft, base, asked]);
+  // Somebody committed another, and there's nothing here to lose.
   useEffect(() => {
-    if (!p) focus("flow");
+    if (!p || differs || p.digest === base.digest) return;
+    const next = draftOf(p, picks);
+    setBase({ was: next, digest: p.digest });
+    setNow({ draft: next, sel: next.start, past: [] });
+  }, [p?.digest, differs]);
+
+  // A new one's first question is what it's called.
+  useEffect(() => {
+    if (!p && !kept) focus("flow");
   }, []);
 
   function focus(box: string) {
     const el = card.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-f="${box}"]`);
-    el?.focus({ preventScroll: !el.closest(".pipe-inspect") });
+    el?.focus();
     if (el?.matches("input")) el.select();
   }
-  const change: Change = (next, { typed = false, focus: box, shut: back } = {}) => {
+  const change: Change = (next, { typed = false, focus: box } = {}) => {
     const { draft: to, sel: on } = "draft" in next ? next : { draft: next, sel };
     const more = typed && !fresh.current ? past : [...past, { draft, sel }].slice(-PAST);
     fresh.current = !typed;
@@ -117,14 +125,8 @@ export function Editor({ loc, pipeline: p, template, revision, schedules = {}, a
     flushSync(() => {
       setNow({ draft: to, sel: on, past: more });
       if (tried && !fault(to, { told })) setTried(false);
-      if (back) setSheet(false);
-      else if (box) setSheet(true);
     });
     if (box) focus(box);
-  };
-  const pick = (key: string) => {
-    setNow({ ...now, sel: key });
-    setSheet(true);
   };
   const undo = () => {
     const last = past.at(-1);
@@ -139,116 +141,178 @@ export function Editor({ loc, pipeline: p, template, revision, schedules = {}, a
     },
   });
   const { asking: waiting } = asks;
+  // Left with nothing changed, the edit is over, and so are the threads it asked in.
+  const over = useRef(() => {});
+  over.current = () => !differs && !asked.now && asked.threads.length > 0 && asks.end();
+  useEffect(() => () => over.current(), []);
+
   // To the box that's missing something.
   const show = ({ step: id, gate: g, field }: Fault) => {
     flushSync(() => {
       setTried(true);
-      if (id) {
-        setNow({ ...now, sel: g ? keyOf(id, g) : id });
-        setSheet(true);
-      }
+      if (id) setNow({ ...now, sel: g ? keyOf(id, g) : id });
     });
     if (field === "when") focus(`when-${draft.steps.find((s) => s.id === id).to.findIndex((e) => !e.when.trim())}`);
     else if (field) focus(id ? field : "flow");
   };
 
-  async function save(digest = base.digest) {
+  const readyAt = (d: Draft, { definition, agents }: Defined) => readyDraft(loc, d, { path: definition?.path || "", revision: definition?.revision || revision }, agents);
+  const ready = readyAt(draft, read);
+  // Gives back what a run starts with then, or nothing where it couldn't be saved.
+  async function save(digest = base.digest): Promise<Ready | null> {
     const missing = fault(draft, { told });
-    if (missing) return show(missing);
+    if (missing) return show(missing), null;
     const on = turnsOn(draft);
-    const agents: Record<string, string> = {};
-    for (const { harness } of on ? draft.steps : []) {
-      const agent = loc.source.agents.find((a) => a.harness === harness);
-      if (!agent) return setError(`No active ${runtimeInfo(harness).name} agent on ${loc.source.machine}.`);
-      agents[harness] = agent.id;
-    }
+    if (on && ready.missing) return setError(ready.missing), null;
     setStale("");
-    const first = draft.steps.find((s) => s.id === draft.start);
-    const r = await send({ action: "save", id: runId(), version: 0, path: p?.path || "", revision, agent: agents[first.harness] || "", ...(on ? { agents } : {}), draft, digest });
-    if (r?.stale) return setStale(r.stale);
-    if (!r) return;
-    keep(loc, page, null);
+    // Who a schedule starts, by the step, or on an older agentbook-cli by their kind.
+    const who = { agent: ready.who.agent, ...(loc.source.older ? { agents: Object.fromEntries(draft.steps.map((s) => [s.harness, doerOf(loc, s, given)?.id])) } : { picks: ready.who.picks }) };
+    const r = await send({ action: "save", id: runId(), version: 0, path: p?.path || "", revision, agent: "", ...(on ? who : {}), draft: sent(loc, draft), digest });
+    if (r?.stale) return setStale(r.stale), null;
+    if (!r) return null;
     asks.end();
-    toast(`Committed ${r.revision.slice(0, 8)} to ${r.branch}.`);
-    saved({ path: r.path, revision: r.revision, branch: r.branch });
+    // Who does the steps isn't in the file, so there's nothing to commit where only that changed.
+    toast(r.revision === revision ? "Saved." : `Committed ${r.revision.slice(0, 8)} to ${r.branch}.`);
+    setReading(true);
+    const then = await getJSON<Defined>(request(loc, "definition", { path: r.path })).catch(() => null);
+    setReading(false);
+    setAsked({ threads: [] });
+    if (!then?.definition) {
+      // It's saved all the same.
+      keep(loc, page, null);
+      saved(r.path, null);
+      return null;
+    }
+    const next = draftOf(then.definition, then.picks);
+    const at = rowKey(draft, sel);
+    setBase({ was: next, digest: then.definition.digest });
+    setNow({ draft: next, sel: selOf(next, placed(lineOf(next, () => null)), at), past: [] });
+    if (!p) keep(loc, page, null);
+    saved(r.path, then);
+    return then.definition.digest === r.digest ? readyAt(next, then) : null;
   }
   // Over what the newest commit has: this edit goes on as if it had begun there.
   async function overwrite() {
     try {
-      const read = await getJSON<{ definition?: Pipeline }>(request(loc, "definition", { path: p.path }));
-      if (!read) return setError(`Couldn't read the newest commit on ${loc.source.machine}.`);
-      const { definition } = read;
+      const newest = await getJSON<Defined>(request(loc, "definition", { path: p.path }));
+      if (!newest) return setError(`Couldn't read the newest commit on ${loc.source.machine}.`);
+      const { definition } = newest;
       if (!definition) return setError(`${p.name} isn't in the newest commit.`);
-      setBase({ was: draftOf(definition), digest: definition.digest });
+      setBase({ was: draftOf(definition, newest.picks), digest: definition.digest });
       await save(definition.digest);
     } catch (e) {
       setError(e.message);
     }
   }
-  function discard() {
-    asks.end();
-    keep(loc, page, null);
-    shut();
-  }
 
-  const ways = arrows(draft);
-  const plus = (n: number, { x, y, side }: Middle) => {
-    const arrow = ways[n];
-    const put = (kind: typeof addGate | typeof addStep) => change(kind(draft, arrow, was), { focus: "name" });
-    return <span key={`plus-${n}`} className={`pe-add ${side}`} style={{ left: x, top: y }}>
-      {takesGate(draft, arrow) ? <Menu className="pe-plus" label="Add" button={<Icon name="plus" />}>
-        {(close) => <div ref={(el) => el?.parentElement.scrollIntoView({ block: "nearest" })} onClick={close}>
-          <button className="fb-row fb-row--one" type="button" role="menuitem" onClick={() => put(addStep)}><Icon name="agents" /><span className="fb-nm">Step</span></button>
-          <button className="fb-row fb-row--one" type="button" role="menuitem" onClick={() => put(addGate)}><Icon name="hand" /><span className="fb-nm">Approval</span></button>
-        </div>}
-      </Menu> : <span className="pe-plus"><button className="menu-btn-x" type="button" aria-label="Add step" title="Add step" onClick={() => put(addStep)}><Icon name="plus" /></button></span>}
-    </span>;
-  };
-  const fixed = (p?.automations || []).filter((a) => !editable(a));
+  /* ---------- the row ---------- */
+
+  const plan = placed(lineOf(draft, (s) => doerOf(loc, s, given)?.page || null));
+  const automations = p?.automations || [];
+  const fixed = automations.filter((a) => !editable(a));
   const starting = startText([...draft.schedules, ...fixed], Object.fromEntries([...draft.schedules.filter((s) => s.on || schedules[s.id]), ...fixed.filter((a) => schedules[a.id])].map((s) => [s.id, s])));
-  const props = { loc, draft, was, change };
-  const n = Math.max(1, changes(draft, base.was));
-  return <section className="card pipe-workflow is-edit" ref={card} onFocus={() => (fresh.current = true)} inert={busy}>
-    <header className="pipe-heading">
-      <div inert={waiting}>
-        <NameBox className="pe-name--top" name={draft.name} f="flow" set={(name) => change({ ...draft, name }, { typed: true })} />
-        <div className="pipe-meta">{p ? <><code>{p.path}</code><code><Icon name="commit" /> {revision.slice(0, 8)}</code></> : <span>{loc.label}</span>}</div>
-      </div>
-      <div className="pipe-group pe-acts">
-        <button type="button" className="btn" disabled={!past.length || waiting} onClick={undo}><Icon name="undo" />Undo</button>
-        <button type="button" className="btn btn--dark" disabled={(!!p && !differs) || !!stuck || waiting} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>
-        <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => (differs ? setAsking(true) : discard())}><Icon name="x" /></button>
-      </div>
-    </header>
-    {stale ? <div className="pipe-issue" role="alert"><Icon name="alert" />Commit {stale.slice(0, 8)} changed {p.name}.<button type="button" className="btn btn--sm" onClick={() => void overwrite()}>Overwrite</button></div>
-      : (wrong || error) && <div className="pipe-issue" role="alert"><Icon name="alert" />{wrong?.text || error}</div>}
-    <div className="pipe-split" inert={waiting}>
-      <div className="pipe-map">
-        <div className="pipe-bar"><span><Icon name="branch" />Workflow</span></div>
-        <Drawing map={map} start={starting} starts active={sel} plus={plus} onPick={pick}
-          line={({ key, gate: g }) => {
-            const { step: s } = picked(draft, key);
-            return g || !s ? "Approval" : <WhoLine who={whoOf(loc, s.harness, s.model)} />;
-          }}
-          chip={({ key }) => chips[key] && <span className={`chip${chips[key] === "New" ? " chip--done" : ""}`}>{chips[key]}</span>} />
-      </div>
-      <aside className={`pipe-inspect${sheet ? " show" : ""}`} aria-label="Step details">
-        <button type="button" className="btn btn--sm pipe-back" onClick={() => setSheet(false)}><Icon name="back" />Map</button>
-        {sel === "start" ? <StartPanel {...props} fixed={fixed} nameOf={(id) => p?.automations?.find((a) => a.id === id)?.name || title(id)}
-            reads={alone(draft.steps)} />
-          : gate ? <GatePanel key={sel} {...props} step={step} gate={gate} />
-            : <StepPanel key={sel} {...props} step={step} />}
-      </aside>
-    </div>
-    {asks.foot}
-    <Dialog label="Discard" className="pipe-dialog" open={asking} onClose={() => setAsking(false)}>
-      <div className="pipe-form">
-        <div className="pipe-tools">
-          <h2>Discard {plural(n, "change")}?</h2>
-          <button type="button" className="btn btn--sm btn--ghost" aria-label="Close" title="Close" onClick={() => setAsking(false)}><Icon name="x" /></button>
+  const first: Face = {
+    name: "Start", note: <small>{starting || "Manually"}</small>,
+    face: <span className="av av--run pw-start"><Icon name={starting ? "clock" : "play"} /></span>,
+  };
+  const of = ({ stage, gate: g }: Stop): Face => {
+    const s = draft.steps.find((x) => x.id === stage);
+    if (g != null) return { name: s.gates[g].name.trim() || "Approval", face: <YouAvatar size="" />, note: <small>You</small> };
+    const who = doerOf(loc, s, given);
+    const name = stepName(draft, s);
+    if (!who) return { name, face: <span className="av"><Icon name="bot" /></span>, note: <small className="pw-red">{harnessName(s.harness)}</small> };
+    const says = howSays({ agent: who.page, model: s.model, effort: s.effort, mode: s.mode });
+    return {
+      name, title: `${name}: ${runWords(says)}`, face: <Avatar agent={who.page} />,
+      note: (
+        <>
+          <small>{says.name}</small>
+          <small className="pw-on">
+            <span>{says.model}</span>
+            {says.effort?.at >= 0 && <EffortMeter levels={says.effort.levels} at={says.effort.at} />}
+            {s.mode === "full" && <span className="pw-lock"><Icon name="unlock" /></span>}
+          </small>
+        </>
+      ),
+    };
+  };
+  const plus = (key: string, { x, y }: { x: number; y: number }, arrow: Arrow) => {
+    const put = (kind: string) => (kind === "gate" ? change(addGate(draft, arrow), { focus: "prompt" }) : change(addStep(draft, arrow, was), { focus: "name" }));
+    return (
+      <span key={key} className="pw-put" data-add={key} style={{ left: x, top: y }}>
+        {takesGate(draft, arrow) ? <MenuPick id={`add ${key}`} label="Add" none btnClass="pw-add" menuClass="pw-addmenu" face={<Icon name="plus" />} rows={PUT} onPick={put} /> : (
+          <button type="button" className="pw-add" aria-label="Add step" title="Add step" onClick={() => put("step")}><Icon name="plus" /></button>
+        )}
+      </span>
+    );
+  };
+  // On each way, and after the faces that go to the end with nothing beside them. On one that leaves the row, when it's
+  // taken.
+  const onWays = (d: Drawing) => (
+    <>
+      {d.wires.map((w) => {
+        const way = plan.joins.find((j) => j.key === w.key);
+        const when = way?.when.map((x) => x.trim()).filter(Boolean).join(" / ");
+        return (
+          <Fragment key={w.key}>
+            {w.add && plus(w.key, w.add, arrowOf(draft, plan, w.key))}
+            {w.says && when && (
+              <button
+                type="button" className="pw-when" title={when} style={{ left: w.says.x, top: w.says.y, maxWidth: w.says.wide }}
+                onClick={() => {
+                  const { step: id, to } = arrowOf(draft, plan, w.key);
+                  flushSync(() => setNow({ ...now, sel: id }));
+                  focus(`when-${to}`);
+                }}
+              >
+                {when}
+              </button>
+            )}
+          </Fragment>
+        );
+      })}
+      {draft.steps.map((s) => {
+        const to = s.to.findIndex((e) => e.stage === "end");
+        const last = plan.stops.findLast((x) => x.stage === s.id);
+        const goes = plan.joins.some((j) => j.from === last.key && !j.over && plan.stops.find((x) => x.key === j.to).l === last.l);
+        return to >= 0 && !goes && plus(`${s.id}>`, { x: d.x(last.c) + d.av / 2 + 26, y: d.y(last.l) }, { step: s.id, to });
+      })}
+    </>
+  );
+
+  const props = { loc, draft, was, change, given };
+  return (
+    <section className="card pw-editor" ref={card} onFocus={() => (fresh.current = true)} inert={busy}>
+      <header className="pw-ehead" inert={waiting}>
+        <Avatar agent={PIPELINE_AGENT} />
+        <NameBox className="pw-title" name={draft.name} f="flow" set={(name) => change({ ...draft, name }, { typed: true })} />
+        <span className="pw-acts">
+          {past.length > 0 && <button type="button" className="icon-btn" aria-label="Undo" title="Undo" onClick={undo}><Icon name="undo" /></button>}
+          <button type="button" className="btn btn--line" disabled={(!!p && !differs) || !!stuck || busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>
+          {!stuck && <RunButton loc={loc} ready={ready} branch={branch} before={p && !differs ? undefined : save} />}
+        </span>
+      </header>
+      {stale ? (
+        <div className="pipe-issue" role="alert">
+          <Icon name="alert" />
+          Commit {stale.slice(0, 8)} changed {p.name}.
+          <button type="button" className="btn btn--sm" onClick={() => void overwrite()}>Overwrite</button>
         </div>
-        <button type="button" className="btn btn--red" onClick={discard}>Discard</button>
+      ) : (wrong || error) && (
+        <div className="pipe-issue" role="alert">
+          <Icon name="alert" />
+          {wrong?.text || error}
+        </div>
+      )}
+      <div inert={waiting}>
+        <section className="pw-band pw-band--edit" aria-label="Steps">
+          <Row plan={plan} size="edit" first={first} of={of} at={rowKey(draft, sel)} tip pick={(key) => setNow({ ...now, sel: selOf(draft, plan, key) })} over={onWays} />
+        </section>
+        {sel === "start" ? <StartForm {...props} automations={automations} fixed={fixed} on={schedules} source={p ? { path: p.path, revision: p.revision } : null} ready={ready} refresh={refresh} />
+          : gate ? <GateForm key={sel} {...props} step={step} gate={gate} />
+            : <StepForm key={sel} {...props} step={step} />}
       </div>
-    </Dialog>
-  </section>;
+      {asks.foot}
+    </section>
+  );
 }

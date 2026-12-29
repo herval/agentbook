@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Follow a workflow in a desktop browser and answer from a separate phone tab.
+// Your pipelines in a desktop browser and on a phone: the list, a run started from there, what schedules did, and the page
+// of a run from before runs had a thread.
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -27,7 +28,25 @@ const app = await start("pipes", 7711, 20, (home) => {
   };
 });
 const { project, req, hello, cookie, openTab, errors, end } = app;
+type Tab = Awaited<ReturnType<typeof openTab>>;
 try {
+  const text = (tab: Tab, sel: string) => tab.js(`document.querySelector(${JSON.stringify(sel)})?.innerText.replace(/\\s+/g, " ").trim()`) as Promise<string | undefined>;
+  // The faces on a row, by name, and what's under one of them.
+  const row = (tab: Tab, at: string) => tab.js(`[...document.querySelectorAll(${JSON.stringify(at)} + " .pw-name")].map((n) => n.innerText).join(" > ")`) as Promise<string>;
+  const under = (tab: Tab, step: string) => tab.js(`[...document.querySelectorAll('.pw-line--edit [data-step=${JSON.stringify(step)}] small')].map((n) => n.innerText.trim()).join(", ")`) as Promise<string>;
+  const press = async (tab: Tab, name: string, within = "body") => {
+    const hit = await until(() => tab.js(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(within)} + " :is(button, a)")].find((b) => (b.innerText.trim() || b.ariaLabel) === ${JSON.stringify(name)} && !b.disabled); document.querySelectorAll("[data-hit]").forEach((x) => x.removeAttribute("data-hit")); b?.setAttribute("data-hit", ""); return !!b; })()`), 6000);
+    assert.ok(hit && await tab.click("[data-hit]"), `${name} is there to press`);
+  };
+  // One on the list, by its name.
+  const item = (name: string) => `.pw-item:has([title-is="${name}"])`;
+  const named = (tab: Tab) => tab.js(`document.querySelectorAll(".pw-item h2 a").forEach((a) => a.setAttribute("title-is", a.innerText.trim()))`);
+  // Its Run, with what's typed there.
+  const begin = async (tab: Tab, within: string, input: string) => {
+    await press(tab, "Run", within);
+    await until(() => tab.js(`!!document.activeElement?.matches(".pipe-dialog textarea")`));
+    await tab.type(input);
+  };
   const pipelines = "#/people/oscar/pipelines";
   const oldSettings = "#/people/oscar/settings/pipelines";
   const tab = 'nav[aria-label=Profile] a[href="#/people/oscar/routines"] + a[href="#/people/oscar/pipelines"]';
@@ -53,7 +72,8 @@ try {
   await desktop.go("#/people/oscar/settings");
   check(await until(() => desktop.js(`!!document.querySelector(".set-nav") && !document.querySelector(".set-nav").innerText.includes("Pipelines")`)), "no Pipelines entry inside Settings");
   assert.ok(await desktop.click(tab), "Pipelines immediately follows Routines on the profile");
-  check(await until(() => desktop.js(`location.hash === "${pipelines}" && !!document.querySelector('${tab}.is-on') && !document.querySelector('.set-nav') && document.querySelectorAll(".pipe-row a.pipe-select").length === 2`)), "the profile tab lists both workspaces without a Settings panel");
+  check(await until(() => desktop.js(`location.hash === "${pipelines}" && !!document.querySelector('${tab}.is-on') && !document.querySelector('.set-nav') && document.querySelectorAll(".pw-item").length === 2`)), "the profile tab lists both workspaces without a Settings panel");
+  check((await text(desktop, ".pw-item .pw-where-at")) === "Review · work", "each says which workspace and machine it's in", String(await text(desktop, ".pw-item .pw-where-at")));
   await desktop.shot("profile-pipelines");
   const choose = (id: string) => desktop.js(`(() => {
     const picker = document.querySelector('.pipes select[aria-label=Workspace]');
@@ -61,19 +81,20 @@ try {
     picker.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
   await choose(second.id);
-  check(await until(() => desktop.js(`document.querySelectorAll(".pipe-row a.pipe-select").length === 1 && document.querySelector(".pipe-row a.pipe-select")?.href.includes("workspace=${second.id}")`)), "workspace filter keeps same-named workflows distinct");
+  check(await until(() => desktop.js(`document.querySelectorAll(".pw-item").length === 1 && document.querySelector(".pw-item h2 a")?.href.includes("workspace=${second.id}")`)), "workspace filter keeps same-named pipelines distinct");
   await choose(ws.id);
-  assert.ok(await until(() => desktop.js(`document.querySelector(".pipe-row a.pipe-select")?.href.includes("workspace=${ws.id}")`)));
-  assert.ok(await desktop.click(".pipe-row a.pipe-select"), "Factory");
-  assert.ok(await until(() => desktop.js(`document.querySelectorAll('.pipe-node').length === 4 && document.querySelectorAll('.pipe-wires > path').length === 6`)), "Workflow map");
-  await desktop.shot("profile-workflow");
-  assert.ok(await desktop.click('[data-point="verify"]'), "Select the second step");
-  check(await until(() => desktop.js(`document.querySelector('.pipe-info').innerText.includes('Trace a reproducible example')`)), "the inspector follows the selection in a factory with a +, # and & in the path");
-  assert.ok(await desktop.click(".pipe-heading .btn--dark"), "Run");
-  assert.ok(await desktop.click(".pipe-form textarea"), "Input");
-  check(await desktop.js("document.querySelector('.pipe-caution').innerText.includes('uncommitted changes')"), "launch distinguishes the saved workflow from local edits");
-  await desktop.type("slow review of keyboard focus");
-  await desktop.click('.pipe-form button[type="submit"]');
+  assert.ok(await until(() => desktop.js(`document.querySelector(".pw-item h2 a")?.href.includes("workspace=${ws.id}")`)));
+  check((await row(desktop, ".pw-item")) === "Start > Inspect the diff > Verify findings > Review > Write the report" && !(await text(desktop, ".pw-last")), "a pipeline on the list has its row, and nothing about a run yet", await row(desktop, ".pw-item"));
+  assert.ok(await desktop.click(".pw-item h2 a"), "Pipeline");
+  check(await until(async () => (await row(desktop, ".pw-line--edit")) === "Start > Inspect the diff > Verify findings > Review > Write the report"), "and opens on it", await row(desktop, ".pw-line--edit"));
+  check((await text(desktop, ".crumbs")) === "Pipelines / Review · work" && !(await desktop.js(`!!document.querySelector('nav[aria-label=Profile]')`)), "on a page of its own", String(await text(desktop, ".crumbs")));
+  await desktop.shot("profile-pipeline");
+  assert.ok(await desktop.click('[data-step="verify"]'), "Select the second step");
+  check(await until(() => desktop.js(`document.querySelector('[data-f="prompt"]').value.includes('Trace a reproducible example')`)), "the form follows the selection in a pipeline with a +, # and & in the path");
+  await begin(desktop, ".pw-ehead", "slow review of keyboard focus");
+  check(/^Review a change Review · work \S+ Start$/.test(String(await text(desktop, ".pipe-dialog"))), "Run says where it runs, and on which branch", String(await text(desktop, ".pipe-dialog")));
+  await desktop.shot("profile-run");
+  await press(desktop, "Start", ".pipe-dialog");
   // Run opens the run's thread. What's below is about the page a run had before that, so each run here is made one from then.
   const opened = async () => String(await until(() => desktop.js(`/^#\\/threads\\/[^?]+$/.test(location.hash) && location.hash.split("/").pop()`)));
   const query = new URLSearchParams({ workspace: ws.id, machine: "work", folder: source.folder });
@@ -114,20 +135,20 @@ try {
   await phone.go("#/people/oscar/routines");
   assert.ok(await phone.click(".top-you"));
   assert.ok(await phone.click('.drawer--left [data-nav="routines"] + [data-nav="pipelines"] a'), "Pipelines immediately follows Routines on the phone menu");
-  check(await until(() => phone.js(`location.hash === "${pipelines}" && !!document.querySelector('${tab}.is-on') && document.querySelectorAll(".pipe-row a.pipe-select").length === 2`)), "the phone menu opens the same tab", String(await phone.js(`location.hash + " " + !!document.querySelector('${tab}') + " " + !!document.querySelector('${tab}.is-on') + " rows " + document.querySelectorAll(".pipe-row a.pipe-select").length + " " + document.querySelector(".pipes")?.innerText`)));
+  check(await until(() => phone.js(`location.hash === "${pipelines}" && !!document.querySelector('${tab}.is-on') && document.querySelectorAll(".pw-item").length === 2`)), "the phone menu opens the same tab", String(await phone.js(`location.hash + " " + !!document.querySelector('${tab}') + " " + !!document.querySelector('${tab}.is-on') + " " + document.querySelector(".pipes")?.innerText`)));
   await phone.shot("profile-pipelines-phone");
   await phone.go(hash.replace(pipelines, oldSettings));
   check(await until(() => phone.js(`location.hash === ${JSON.stringify(hash)} && !!document.querySelector('.pipe-decision')`)), "old Settings links preserve the exact approval");
   await phone.go(`#/workspaces/${ws.id}/pipelines?machine=work&folder=${source.folder}&run=${id}`);
   assert.ok(await phone.click(".pipe-decision ab-box"), "Pending decision on a phone");
-  check(await phone.js(`location.hash === ${JSON.stringify(hash)} && !!document.querySelector('${tab}.is-on')`), "old workspace links open the same approval on the profile");
+  check(await phone.js(`location.hash === ${JSON.stringify(hash)}`), "old workspace links open the same approval");
   check(await phone.js("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.pipe-decision [type=submit]').disabled"), "evidence fits the phone and approval needs an answer");
   const two = (await phone.js(`[...document.querySelectorAll(".pipe-decision .text-acts .btn")].map((b) => { const r = b.getBoundingClientRect(); return [b.innerText.trim(), Math.round(r.top), Math.round(r.width)]; })`)) as [string, number, number][];
   check(two.length === 2 && two[0][0] === "Reject" && two[1][0] === "Approve" && two[0][1] === two[1][1] && Math.abs(two[0][2] - two[1][2]) <= 1 && two[0][2] > 130, "Reject and Approve take half the line each", JSON.stringify(two));
   await phone.shot("profile-approval-phone");
   await phone.type("Do not proceed");
   await phone.click(".pipe-decision .btn--line");
-  check(await until(() => phone.js("!!document.querySelector('.pipe-state.is-rejected')")), "reject closes the workflow");
+  check(await until(() => phone.js("!!document.querySelector('.pipe-state.is-rejected')")), "reject closes the run");
   check((await req("GET", `${endpoint}?view=run&machine=work&folder=${source.folder}&id=${id}`, { cookie })).run?.visits.at(-1).decisions.at(-1)?.answer === "Do not proceed", "with what you wrote");
   // A background tab stops polling and refreshes as soon as you return.
   await desktop.cdp("Page.bringToFront");
@@ -153,37 +174,36 @@ try {
   assert.ok(await phone.click(".pipe-decision ab-box"), "Second decision");
   await phone.type("Include both findings");
   assert.ok(await phone.click(".pipe-decision [type=submit]"), "Approve");
-  check(await until(async () => (await nextRun())?.visits.some((v) => v.decisions.some((d) => d.answer === "Include both findings" && !d.rejected))) && await until(() => phone.js("!document.querySelector('.pipe-decision') && !document.querySelector('.pipe-state.is-rejected')")), "Approve takes what you wrote and the workflow goes on", JSON.stringify((await nextRun())?.visits.at(-1)));
+  check(await until(async () => (await nextRun())?.visits.some((v) => v.decisions.some((d) => d.answer === "Include both findings" && !d.rejected))) && await until(() => phone.js("!document.querySelector('.pipe-decision') && !document.querySelector('.pipe-state.is-rejected')")), "Approve takes what you wrote and the run goes on", JSON.stringify((await nextRun())?.visits.at(-1)));
   await phone.shot("profile-runs-phone");
   await phone.go(pipelines + "?workspace=missing");
-  check(await until(() => phone.js(`document.querySelector(".pipes")?.innerText.includes("Workspace unavailable") && !document.querySelector(".pipe-row")`)), "a missing workspace never falls back to another checkout");
+  check(await until(() => phone.js(`document.querySelector(".pipes")?.innerText.includes("Workspace unavailable") && !document.querySelector(".pw-item")`)), "a missing workspace never falls back to another checkout");
 
   const untracked = await req("POST", "/api/workspaces", { cookie, body: { repo: "fixture/website", folder: { machine: "work", path: app.HOME } } });
   assert.equal(untracked.id, second.id);
   await phone.go(pipelines + "?workspace=" + second.id);
   check(await until(() => phone.js(`document.querySelectorAll('.pipes select[aria-label=Checkout] option').length === 3 &&
-    document.querySelector(".pipe-issue")?.innerText.includes("No Git commit") && document.querySelector(".pipe-row .pipe-source")?.innerText.includes("/second") &&
+    document.querySelector(".pipe-issue")?.innerText.includes("No Git commit") && document.querySelector(".pw-item .pw-where-at")?.innerText.includes("/second") &&
     document.documentElement.scrollWidth <= innerWidth`)), "a non-Git folder leaves the other checkout accessible");
   await phone.shot("profile-checkouts-phone");
   await phone.go(pipelines + "?workspace=" + second.id + "&machine=work&folder=gone&path=factory.yaml");
-  check(await until(() => phone.js(`document.querySelector(".pipes")?.innerText.includes("Checkout unavailable") && !document.querySelector(".pipe-workflow")`)), "a removed checkout never opens a different copy of a workflow");
+  check(await until(() => phone.js(`document.querySelector(".pipes")?.innerText.includes("Checkout unavailable") && !document.querySelector(".pw-editor")`)), "a removed checkout never opens a different copy of a pipeline");
   await desktop.cdp("Page.bringToFront");
   await desktop.go(`#/threads/${encodeURIComponent(run)}`);
   check(await until(() => desktop.js(`[...document.querySelectorAll('a')].some(a => a.textContent === "View run" && a.hash === ${JSON.stringify(hash)})`)), "a new notification links directly to the same run on the Pipelines tab");
-  // A workflow with two agents: Run names both, and each step says who has it and opens that one's thread.
+  // One with two agents, run from the list. Its old page says who has each step, and opens that one's thread.
   commitFactory(project, "second-opinion", opinion("herval", "agentbook"));
   const wide = `${pipelines}?workspace=${ws.id}&${folder}`;
-  await desktop.go(wide + "&path=" + encodeURIComponent(".agents/pipelines/second-opinion/factory.yaml"));
+  await desktop.go(wide);
   const lines = (tab: typeof desktop) => tab.js(`[...document.querySelectorAll(".pipe-node .pipe-line")].map((n) => n.innerText.replace(/\\s+/g, " "))`) as Promise<string[]>;
-  check(await until(async () => JSON.stringify(await lines(desktop)) === '["Codex GPT-6.1-Sol","Claude Opus 5.6"]'), "each step says which agent and model a run gets", JSON.stringify(await lines(desktop)));
-  assert.ok(await desktop.click(".pipe-heading .btn--dark"), "Run with two agents");
-  const pairs = () => desktop.js(`[...document.querySelectorAll(".pipe-form dt")].map((t) => t.innerText + ": " + t.nextElementSibling.innerText).slice(3).join(", ")`);
-  check((await pairs()) === "Agents: Codex, Claude · Plan mode", "Run names its agents", String(await pairs()));
-  await desktop.shot("pipeline-two-run");
-  assert.ok(await desktop.click(".pipe-form textarea"), "Input");
-  await desktop.type("Go slow: why is the sky blue?");
+  await until(() => desktop.js(`document.querySelectorAll(".pw-item").length === 2`));
+  await named(desktop);
+  // The run was ended on its old page, so the list has it as that says.
+  check(/^(Completed|Running|Rejected) \S+/.test(String(await text(desktop, `${item("Review a change")} .pw-last`))) && !(await text(desktop, `${item("Second opinion")} .pw-last`)), "the list says how each one's last run went", String(await text(desktop, `${item("Review a change")} .pw-last`)));
+  await desktop.shot("pipeline-list-two");
+  await begin(desktop, item("Second opinion"), "Go slow: why is the sky blue?");
   fs.writeFileSync(path.join(fake, "next.txt"), "sess-doubt");
-  await desktop.click('.pipe-form button[type="submit"]');
+  await press(desktop, "Start", ".pipe-dialog");
   const pairId = await opened();
   earlier(db, pairId);
   const pairHash = pageOf(pairId);
@@ -213,23 +233,31 @@ try {
   await phone.shot("pipeline-two-timeline-phone");
   assert.ok(await phone.click(".pipe-log button:nth-child(2)"), "The second visit");
   await phone.shot("pipeline-two-step-phone");
-  // A workflow the repository has a schedule for, off until its Start is turned on.
+  // One the repository has a schedule for, off until that's turned on for this machine.
   commitFactory(project, "digest", digest("0 9 * * 1-5", "herval", "agentbook"));
   const digestHash = wide + "&path=" + encodeURIComponent(".agents/pipelines/digest/factory.yaml");
   const words9 = whenText(["0 9 * * 1-5"]);
   await desktop.cdp("Page.bringToFront");
   await desktop.go(digestHash);
-  const first = (tab: typeof desktop) => tab.js(`document.querySelector(".pipe-start .pipe-line")?.innerText`);
-  const panel = (tab: typeof desktop) => tab.js(`document.querySelector(".pipe-schedule")?.innerText || ""`) as Promise<string>;
-  check(await until(async () => (await first(desktop)) === `${words9} · Off`), "the map's Start says when the workflow would start, and that it's off", String(await first(desktop)));
-  assert.ok(await desktop.click('[data-point="start"]'), "Start");
-  check(/Starts the newest commit unattended\. Codex can read uncommitted changes/.test(await panel(desktop)) && (await panel(desktop)).includes("What changed since yesterday?") && !(await panel(desktop)).includes("Next run"), "beside the map: the input, and what turning it on allows", await panel(desktop));
+  // What's said of a schedule: in the editor, and on the page of a pipeline that can't be changed there.
+  const panel = async (tab: Tab) => (await text(tab, ".pw-starts, .pipe-schedule")) || "";
+  check(await until(async () => (await under(desktop, "")) === `${words9} · Off`), "Start says when the pipeline would start, and that it's off", await under(desktop, ""));
+  assert.ok(await desktop.click('.pw-line--edit [data-step=""]'), "Start");
+  check((await desktop.js(`document.querySelector('[data-f="input"]').value`)) === "What changed since yesterday? Go slow." && /Runs on work$/.test(await panel(desktop)), "under the row: what the schedule starts it with, and its switch", await panel(desktop));
   await desktop.shot("pipeline-schedule-off");
-  assert.ok(await desktop.click(".pipe-switch"), "Turn on");
-  check(await until(async () => (await first(desktop)) === words9 && /Next run\s+\S/.test(await panel(desktop)) && !/unattended/.test(await panel(desktop))), "on, it says when it runs next", await panel(desktop));
+  await desktop.go(wide);
+  await until(() => desktop.js(`document.querySelectorAll(".pw-item").length === 3`));
+  await named(desktop);
+  check(!(await text(desktop, `${item("Daily digest")} .pw-last`)), "the list says nothing of a schedule that's off", String(await text(desktop, `${item("Daily digest")} .pw-last`)));
+  await desktop.go(digestHash);
+  assert.ok(await desktop.click('.pw-line--edit [data-step=""]'), "Start again");
+  assert.ok(await desktop.click(".pw-starts .pipe-switch"), "Turn on");
+  check(await until(async () => (await under(desktop, "")) === words9 && /Runs on work Next \S/.test(await panel(desktop))), "on, it says when it runs next", await panel(desktop));
   await desktop.shot("pipeline-schedule-on");
   await desktop.go(wide);
-  check(await until(() => desktop.js(`[...document.querySelectorAll(".pipe-row")].filter((r) => [...r.querySelectorAll(".pipe-meta > span")].some((f) => f.innerText.trim() === ${JSON.stringify(words9)})).map((r) => r.querySelector("strong").innerText).join() === "Daily digest"`)), "the list says which workflow starts by itself, and when");
+  await until(() => desktop.js(`document.querySelectorAll(".pw-item").length === 3`));
+  await named(desktop);
+  check((await text(desktop, `${item("Daily digest")} .pw-last`)) === words9, "the list says which pipeline starts by itself, and when", String(await text(desktop, `${item("Daily digest")} .pw-last`)));
   await desktop.shot("pipeline-schedule-list");
   const overdue = async (next: string) => {
     const { data } = db.prepare("select data from pipeline_schedules").get();
@@ -253,10 +281,10 @@ try {
   // Skipped while that one waits, then stopped by a commit that can't run.
   await overdue("2026-01-06T09:00:00.000Z");
   await phone.go(digestHash);
-  assert.ok(await phone.click('[data-point="start"]'), "Start on a phone");
+  assert.ok(await phone.click('.pw-line--edit [data-step=""]'), "Start on a phone");
   check(await until(async () => /Skipped .+\. The run before was still open\./.test(await panel(phone))) && await phone.js("document.documentElement.scrollWidth <= innerWidth"), "a skipped start says so", await panel(phone));
   await phone.shot("pipeline-schedule-skipped-phone");
-  assert.ok(await phone.click(".pipe-schedule a.btn"), "The run it waited for");
+  assert.ok(await phone.click(".pw-starts a.btn"), "The run it waited for");
   check(await until(() => phone.js(`location.hash.includes("run=${byItself.id}")`)), "with a link to the run it waited for");
   assert.ok(await phone.click(".pipe-decision ab-box"));
   await phone.type("Publish");
@@ -267,12 +295,12 @@ try {
   commitFactory(project, "digest", { ...daily, "factory.yaml": daily["factory.yaml"].replace("to: gather", "to: gone") });
   await overdue("2026-01-07T09:00:00.000Z");
   await phone.go(digestHash);
-  check(await until(async () => new RegExp(`Didn't start .+\\. ${broken}`).test(await panel(phone)) && !/Next run/.test(await panel(phone)) && await phone.js(`!!document.querySelector(".pipe-inspect.show .pipe-switch input:checked")`)), "a workflow whose newest commit can't run opens on its schedule, which says why and stays on", await panel(phone));
+  check(await until(async () => new RegExp(`Didn't start .+\\. ${broken}`).test(await panel(phone)) && !/Next /.test(await panel(phone)) && await phone.js(`!!document.querySelector(".pipe-inspect.show .pipe-switch input:checked")`)), "a pipeline whose newest commit can't run opens on its schedule, which says why and stays on", await panel(phone));
   await phone.shot("pipeline-schedule-broken-phone");
   await desktop.cdp("Page.bringToFront");
   await desktop.go("#/");
   const need = `[...document.querySelectorAll(".rail-need-row")].find((r) => r.innerText.includes("Pipeline didn't start"))`;
-  check(await until(() => desktop.js(`${need}?.innerText.includes("Daily digest") && ${need}.innerText.includes(${JSON.stringify(broken)}) && ${need}.hash === ${JSON.stringify(digestHash)}`)), "Needs you has the start that didn't happen, with a link to the workflow", String(await desktop.js(`document.querySelector(".rail-need-row")?.outerHTML.slice(0, 900)`)));
+  check(await until(() => desktop.js(`${need}?.innerText.includes("Daily digest") && ${need}.innerText.includes(${JSON.stringify(broken)}) && ${need}.hash === ${JSON.stringify(digestHash)}`)), "Needs you has the start that didn't happen, with a link to the pipeline", String(await desktop.js(`document.querySelector(".rail-need-row")?.outerHTML.slice(0, 900)`)));
   await desktop.shot("pipeline-schedule-needs");
   assert.ok(await desktop.js(`(() => { const all = [...document.querySelectorAll("button, a")].find((b) => b.innerText.trim() === "Open Inbox"); all?.click(); return !!all; })()`), "Open Inbox");
   check(await until(() => desktop.js(`(() => { const card = document.querySelector(".inbox-card--top"); return card?.innerText.includes("Pipeline didn't start") && card.innerText.includes(${JSON.stringify(broken)}) && card.querySelector(".inbox-card-dock a")?.innerText.trim() === "Open pipeline" && card.querySelector(".inbox-card-dock a").hash === ${JSON.stringify(digestHash)}; })()`)), "and so does the Inbox", String(await desktop.js("location.hash + ' ' + (document.querySelector('.inbox-card--top')?.innerText || document.body.innerText).slice(0, 600)")));
@@ -281,28 +309,26 @@ try {
   const git = commitFactory(project, "digest", daily);
   await overdue("2026-01-08T09:00:00.000Z");
   check(await until(() => desktop.js(`!${need}`)), "a start from a commit that can run takes it off Needs you");
-  // Gone from the newest commit, a workflow's schedule can still be turned off.
+  // Gone from the newest commit, a pipeline's schedule can still be turned off.
   git("rm", "-rq", ".agents/pipelines/digest");
   git("commit", "-qm", "No digest");
   await phone.cdp("Page.bringToFront");
   await phone.go(hash);
   await phone.go(digestHash);
-  check(await until(() => phone.js(`document.querySelector(".pipes h2")?.innerText === "Workflow unavailable" && document.querySelector(".pipe-schedule")?.innerText.includes("Not in the newest commit.")`)), "a schedule outlives a workflow that's gone from the newest commit", await panel(phone));
+  check(await until(() => phone.js(`document.querySelector(".pipes h2")?.innerText === "Pipeline unavailable" && document.querySelector(".pipe-schedule")?.innerText.includes("Not in the newest commit.")`)), "a schedule outlives a pipeline that's gone from the newest commit", await panel(phone));
   await phone.shot("pipeline-schedule-gone-phone");
   assert.ok(await phone.click(".pipe-switch"), "Turn off");
   check(await until(() => phone.js(`document.querySelector(".pipe-issue")?.innerText.includes("No factory at the selected path.") && !document.querySelector(".pipe-schedule")`)), "and is turned off there", String(await phone.js(`document.querySelector(".pipes").innerText`)));
-  // A workflow whose step changes files: Run says which, and what the step made is shown where you approve it.
+  // One with a step in Full access: Run says which, and on a run's old page what the step made is shown where you approve.
   const drawn = digest("0 9 * * *", "herval", "agentbook");
-  commitFactory(project, "drawn", { ...drawn, "workers/writer/worker.md": "---\nworkerRole: foreman\nx-agentbook-mode: auto\n---\nYou draw." });
+  commitFactory(project, "drawn", { ...drawn, "workers/writer/worker.md": "---\nworkerRole: foreman\nx-agentbook-mode: full\n---\nYou draw." });
   const drawnHash = wide + "&path=" + encodeURIComponent(".agents/pipelines/drawn/factory.yaml");
   await desktop.cdp("Page.bringToFront");
   await desktop.go(drawnHash);
-  assert.ok(await desktop.click(".pipe-heading .btn--dark"), "Run with a step that changes files");
-  check((await pairs()) === "Agents: Codex, Changes files: Gather" && await desktop.js(`document.querySelector(".pipe-caution").innerText.includes("Codex can change files, run commands")`), "Run says which step changes files", String(await pairs()));
-  await desktop.shot("pipeline-edits-run");
-  assert.ok(await desktop.click(".pipe-form textarea"), "Input");
-  await desktop.type("slow drawing");
-  await desktop.click('.pipe-form button[type="submit"]');
+  await begin(desktop, ".pw-ehead", "slow drawing");
+  check((await text(desktop, ".pipe-dialog .pw-full")) === "Full access Gather", "Run says which step has Full access", String(await text(desktop, ".pipe-dialog")));
+  await desktop.shot("pipeline-full-run");
+  await press(desktop, "Start", ".pipe-dialog");
   const drawnId = await opened();
   earlier(db, drawnId);
   const drawnRun = pageOf(drawnId);

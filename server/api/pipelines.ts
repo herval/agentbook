@@ -3,7 +3,7 @@ import { canonical } from "../../plugin/shared/signed.ts";
 import { turnsOn } from "../../plugin/shared/pipeline-draft.ts";
 import type { PipelineAsk } from "../../plugin/shared/pipeline-draft.ts";
 import { ASKED, PIPELINE_KINDS, harnessOf, workerOf } from "../../plugin/shared/pipelines.ts";
-import type { PipelineCheckout, PipelineFile, PipelineRun, PipelineSummary } from "../../plugin/shared/pipelines.ts";
+import type { PipelineCatalog, PipelineCheckout, PipelineFile, PipelineRun, PipelineSummary } from "../../plugin/shared/pipelines.ts";
 import type { Workspace } from "../../plugin/shared/types.ts";
 import { readOf, steer } from "../core/commands.ts";
 import { postOr404 } from "../core/follows.ts";
@@ -48,8 +48,9 @@ route("GET", "/api/workspaces/:id/pipelines", async (req, res, { params, query }
     ...r, ...(r.post ? { post: relay.idOf(D, r.post) } : {}), ...(r.files ? { files: r.files.map((f) => ({ ...f, id: relay.idOf(D, f.id) })) } : {}),
   });
   const qualify = <T extends PipelineSummary & Partial<PipelineRun>>(r: T) => ({ ...threadOf(r), ...(r.thread ? { thread: relay.idOf(D, r.thread) } : {}), ...(r.visits ? { visits: r.visits.map(threadOf) } : {}) });
-  await readOf<Answer & { run?: PipelineRun; ask?: PipelineAsk; runs?: PipelineSummary[]; next?: string }>(res, D, "read.pipelines", args, {
-    as: (v) => v.run ? { run: qualify(v.run) } : v.ask ? { ask: threadOf(v.ask) } : v.runs ? { runs: v.runs.map(qualify), next: v.next } : v,
+  await readOf<Answer & { run?: PipelineRun; ask?: PipelineAsk; runs?: PipelineSummary[]; next?: string; pipelines?: PipelineCatalog["pipelines"] }>(res, D, "read.pipelines", args, {
+    as: (v) => v.run ? { run: qualify(v.run) } : v.ask ? { ask: threadOf(v.ask) } : v.runs ? { runs: v.runs.map(qualify), next: v.next }
+      : v.pipelines ? { ...v, pipelines: v.pipelines.map((p) => p.last?.thread ? { ...p, last: { ...p.last, thread: relay.idOf(D, p.last.thread) } } : p) } : v,
   });
 });
 
