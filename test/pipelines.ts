@@ -408,8 +408,13 @@ try {
   const db = sql(path.join(home, "storage.db"));
   // The machine is off since before the start was due, and on again after.
   async function overdue(at: string) {
-    const { data } = db.prepare("select data from pipeline_schedules").get();
-    db.prepare("update pipeline_schedules set data = ?").run(JSON.stringify({ ...JSON.parse(String(data)), next: at }));
+    const kept = () => JSON.parse(String(db.prepare("select data from pipeline_schedules").get().data));
+    // A look at a new commit that's still under way writes the machine's own copy over this.
+    await until(async () => {
+      db.prepare("update pipeline_schedules set data = ?").run(JSON.stringify({ ...kept(), next: at }));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return kept().next === at;
+    }, "The machine keeps writing the schedule");
     await server.restart("agentbook-cli");
     await until(async () => (await request(endpoint)).checkouts.find((c) => c.machine === machine)?.online, "No machine after restart");
   }

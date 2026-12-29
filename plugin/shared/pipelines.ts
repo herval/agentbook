@@ -122,6 +122,8 @@ export type PipelineFile = { id: string; name: string; path?: string };
 export type PipelineDecision = { gate: string; to?: string; rejected?: boolean; answer: string; by: string; at: string };
 export type PipelineVisit = {
   stage: string;
+  // What its person wrote as they had it tried again.
+  said?: string;
   // Who had the step, and the thread: none before a thread registers, nor on a run from before each step had an agent.
   agent?: string;
   post?: string;
@@ -235,7 +237,7 @@ const courseStep = (graph: PipelineScope, s: PipelineStage, agent: string | unde
   return {
     stage: s.id, name: stageTitle(graph, s.id).slice(0, 80), agent: agent || null, ...(model ? { model } : {}), ...(effort ? { effort } : {}), mode,
     gates: s.gates.map((g) => title(g.name).slice(0, 80)),
-    to: s.to.map((e) => ({ stage: e.stage, ...(e.when ? { when: e.when.trim().slice(0, 160) } : {}) })),
+    to: s.to.map((e) => ({ stage: e.stage, ...(e.when ? { when: cut(e.when.trim(), 160) } : {}) })),
   };
 };
 // What the list draws of a pipeline (PipelineCard), which has no room for what each route is for. `agents`: who would do
@@ -253,15 +255,17 @@ export function rowOf(p: Pipeline, agents: Record<string, string>): Pick<Pipelin
 }
 // As big as one gets on its thread (protocol.ts).
 export const COURSE_BYTES = 64 * 1024;
+// A text's start, where there's no room for the rest.
+export const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 export function courseOf(r: PipelineRun & { workspace: string }, folder?: string): PipelineCourse {
   const c: PipelineCourse = {
     run: r.id, workspace: r.workspace, ...(folder ? { folder } : {}), path: r.path, revision: r.revision,
     name: r.name, ...(r.automation ? { automation: r.automation } : {}), status: r.status, version: r.version,
-    stage: r.stage, start: firstStage(r.definition)!.id, ...(r.error ? { error: r.error.slice(0, 400) } : {}),
+    stage: r.stage, start: firstStage(r.definition)!.id, ...(r.error ? { error: cut(r.error, 400) } : {}),
     stages: r.definition.graph!.stages.map((s) => courseStep(r.definition.graph!, s, stepAgent(r, s.id), workerOf(r, s.id))),
     visits: r.visits.map(({ stage, agent, post, started, reported, finished, edge, error, decisions }) => ({
       stage, ...(agent ? { agent } : {}), ...(post ? { post } : {}), started, ...(reported ? { reported } : {}), ...(finished ? { finished } : {}),
-      ...(edge != null ? { edge } : {}), ...(error ? { error: error.slice(0, 200) } : {}),
+      ...(edge != null ? { edge } : {}), ...(error ? { error: cut(error, 200) } : {}),
       decisions: decisions.map(({ gate, by, at, to, rejected }) => ({ gate: title(gate).slice(0, 80), by, at, ...(to ? { to } : {}), ...(rejected ? { rejected } : {}) })),
     })),
   };
@@ -270,11 +274,12 @@ export function courseOf(r: PipelineRun & { workspace: string }, folder?: string
   return c;
 }
 // What of a run a message on its thread is, by the message's id: what it started with, what a step handed over or failed
-// on (`visit`: which of the run's), or what a person wrote with an approval (`gate`: which of the step's).
-export type RunPart = { what: "input" | "step" | "failed" | "answer"; visit?: number; gate?: number };
+// on (`visit`: which of the run's), what a person wrote as they had that one tried again, or with an approval (`gate`:
+// which of the step's).
+export type RunPart = { what: "input" | "step" | "failed" | "again" | "answer"; visit?: number; gate?: number };
 export const runMessage = (run: string, what: RunPart["what"], ...at: number[]) => [run, what, ...at].join("-");
 export function runPart(message: string): RunPart | null {
-  const m = /-(input|step|failed|answer)(?:-(\d+))?(?:-(\d+))?$/.exec(message);
+  const m = /-(input|step|failed|again|answer)(?:-(\d+))?(?:-(\d+))?$/.exec(message);
   return m && { what: m[1] as RunPart["what"], ...(m[2] ? { visit: Number(m[2]) } : {}), ...(m[3] ? { gate: Number(m[3]) } : {}) };
 }
 // The question a run asks at an approval, under a key of the run as it is then: an answer to an earlier one shows as that.

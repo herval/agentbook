@@ -21,7 +21,8 @@
 // needs you, once you wrote in it, or while you have it pinned.
 // A subthread (a side thread, a thread another started, a guest) has no card of its own where its parent's card
 // could be: its parent's card shows it, and stands where the newest of them would and goes as the busiest of them
-// does (one that needs you puts it under Needs you). Not while you search, nor in the Inbox's order.
+// does (one that needs you puts it under Needs you). Not while you search. In the Inbox's order each has its own card but
+// for the steps of a pipeline's run, which are on the run's.
 
 import { found, haystack, searchWords, typoBudget } from "../plugin/shared/search.ts";
 import type { Message } from "../plugin/shared/api.ts";
@@ -249,9 +250,10 @@ const busy = (e: string | undefined) => e === "working" || e === "waiting";
 const latest = (xs: (string | null | undefined)[]): string | undefined => xs.reduce<string>((a, x) => (x && x > a ? x : a), "") || undefined;
 // Subthreads under their parents, among `pool`: each one's topmost parent there on the same shelf (`root`), and how
 // each parent with some stands for them (`as`): the newest start of them its place (but oldest first, its own), the
-// latest change its activity, Needs you or Running when one of them is, unread when one is.
-function nestOf<T extends FeedThread>(pool: T[]) {
-  const byId = new Map(pool.map((s) => [s.id, s]));
+// latest change its activity, Needs you or Running when one of them is, unread when one is, with what's new there.
+// `holds`: which ones have any under them.
+function nestOf<T extends FeedThread>(pool: T[], holds: (s: T) => boolean = () => true) {
+  const byId = new Map(pool.filter(holds).map((s) => [s.id, s]));
   const up = (s: T) => {
     const p = byId.get(parentId(s));
     return p && p !== s && shelf(p) === shelf(s) ? p : null;
@@ -278,7 +280,8 @@ function nestOf<T extends FeedThread>(pool: T[]) {
     if (shown.has(s.id)) return shown.get(s.id);
     const all = [s, ...subs];
     const effective = all.some((x) => x.effective === "needs") ? "needs" : busy(s.effective) ? s.effective : all.some((x) => busy(x.effective)) ? "working" : s.effective;
-    const x = { ...s, effective, unread: all.some((x) => x.unread), updated: latest(all.map((x) => x.updated)), moved: latest(all.map((x) => x.moved || x.started)) };
+    const news = all.find((x) => x.unread);
+    const x = { ...s, effective, unread: !!news, unread_reason: news?.unread_reason, notable_at: latest(all.map((x) => x.notable_at)), updated: latest(all.map((x) => x.updated)), moved: latest(all.map((x) => x.moved || x.started)) };
     shown.set(s.id, x);
     return x;
   };
@@ -529,15 +532,17 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const theirList = theirsShown.filter((r) => theirIn(r, filter));
 
   // "threads" (People's): every thread; tasks (yours on the Feed, theirs on People), pages, groups and notes have none.
-  // Subthreads go under their parents' cards, which go as they do; not while you search, nor in the Inbox's order.
-  const nest = !search && order !== "inbox" && !subs ? nestOf(items.filter((s) => inScope(of, s))) : null;
+  // Subthreads go under their parents' cards, which go as they do; not while you search. In the Inbox's order only the
+  // steps of a pipeline's run do, and what one asks is on the run's card.
+  const inbox = order === "inbox";
+  const nest = !search && !subs ? nestOf(items.filter((s) => inScope(of, s)), inbox ? (s) => !!s.pipeline : undefined) : null;
   const threadsIn = (f: string) => (f === "pages" || KINDS.includes(f) ? [] : items.filter((s) => !nest?.nested(s) && isThread(nest ? nest.as(s) : s, f === "threads" ? "all" : f) && inScope(of, s)));
   const threads = threadsIn(filter);
   // A side thread or a guest still starting is on its parent's card too.
   const launches: LaunchIn<V>[] = !people && ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !(feed && v.offFeed?.has(l.id)) && !l.post && !l.archived && inScope(launchOf, l) && !nest?.has(parentId(l))) : [];
   type Item = FeedItem<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>>;
-  const listed: Exclude<Item, { kind: "launch" }>[] = [...threads.map((s) => ({ key: `thread:${s.id}`, kind: "thread" as const, x: s })), ...shownPages.map((p) => ({ key: `page:${p.id}`, kind: "page" as const, x: p })), ...shownTasks.map((t) => ({ key: `task:${t.id}`, kind: "task" as const, x: t })), ...shownPosts.map((p) => ({ key: `fpost:${p.id}`, kind: "fpost" as const, x: p })), ...theirList.map((r) => ({ key: `their:${r.id}`, kind: "their" as const, x: r }))];
-  for (const it of listed) it.sort = order === "inbox" ? inboxSortKey(it as Exclude<FeedItem, { kind: "launch" }>) : sortKey((it.kind === "thread" && nest && sort !== "oldest" ? { ...it, x: nest.as(it.x) } : it) as Exclude<FeedItem, { kind: "launch" }>, sort);
+  const listed: Exclude<Item, { kind: "launch" }>[] = [...threads.map((s) => ({ key: `thread:${s.id}`, kind: "thread" as const, x: inbox && nest ? nest.as(s) : s })), ...shownPages.map((p) => ({ key: `page:${p.id}`, kind: "page" as const, x: p })), ...shownTasks.map((t) => ({ key: `task:${t.id}`, kind: "task" as const, x: t })), ...shownPosts.map((p) => ({ key: `fpost:${p.id}`, kind: "fpost" as const, x: p })), ...theirList.map((r) => ({ key: `their:${r.id}`, kind: "their" as const, x: r }))];
+  for (const it of listed) it.sort = inbox ? inboxSortKey(it as Exclude<FeedItem, { kind: "launch" }>) : sortKey((it.kind === "thread" && nest && sort !== "oldest" ? { ...it, x: nest.as(it.x) } : it) as Exclude<FeedItem, { kind: "launch" }>, sort);
   listed.sort((a, b) => compare(a.sort, b.sort));
   const list: Item[] = [...launches.map((l): Item => ({ key: `launch:${l.id}`, kind: "launch", x: l, sort: null })), ...listed];
 

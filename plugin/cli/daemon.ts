@@ -4727,7 +4727,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (s.cloud) return no(409, "It runs in the cloud. Pick its mode there.");
     const rt = rtOf(s);
     const how = rt?.info.caps.switchesMode;
-    if (!how || (mode && !modesOf(rt).includes(mode))) return no(409, `agentbook can't switch ${rt?.info.name || "its"}'s mode.`);
+    if (!how || (mode && !modesOf(rt).includes(mode))) return no(409, `agentbook can't switch ${rt ? `${rt.info.name}'s` : "this thread's"} mode.`);
     const refused = rt.switches?.refuse?.(s, "mode");
     if (refused) return no(409, refused);
     if (!mode || mode === s.mode) {

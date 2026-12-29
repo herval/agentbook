@@ -3,6 +3,7 @@
 // stopped. And the box to write to it.
 import type { ReactNode } from "react";
 import { runPart } from "../../../plugin/shared/pipelines.ts";
+import type { PipelineCourse } from "../../../plugin/shared/pipelines.ts";
 import { clock, dur, firstLine } from "../../lib/format.ts";
 import { useNow } from "../../lib/hooks.ts";
 import { threadPageHref } from "../../lib/route.ts";
@@ -20,7 +21,7 @@ import { StepWords } from "../thread/StepName.tsx";
 import { SideBox, SubBody, SubFoot } from "../thread/SubPane.tsx";
 import { useSubs } from "../thread/Subs.tsx";
 import type { TabsOn } from "../thread/SubTabs.tsx";
-import { RunAsk, RunFailed, StepChip, StepTold, roomy } from "./control.tsx";
+import { RunAsk, RunFailed, SHORT, StepChip, StepTold, roomy } from "./control.tsx";
 import { ApproverAvatar, approver, doer, going, useAsks } from "./RunRow.tsx";
 import type { Run } from "./RunRow.tsx";
 import { keyAt, spent, tabOf } from "./row.ts";
@@ -50,14 +51,30 @@ export function RunLive({ s, pick }: { s: Run; pick?: (stage: string) => void })
   return <button className="live pw-live" type="button" onClick={() => pick(step.stage)}>{line}<Icon name="next" /></button>;
 }
 
-// Where it is now. `qs`: what it asks. `href`: on a card, the run's own page, for what the card has no room for.
-export function RunNow({ s, qs, pick, href }: { s: Run; qs: Question[]; pick?: (stage: string) => void; href?: string }) {
+// Whether a message has why the run failed, which is said where the run is now and not before that.
+const why = (c: PipelineCourse, m: Message) => {
+  const p = runPart(m.id);
+  return c.status === "failed" && p?.what === "failed" && p.visit === c.visits.length - 1;
+};
+
+// Where it is now. `qs`: what it asks. `said`: the run's messages. `href`: on a card, the run's own page, for what the card
+// has no room for.
+export function RunNow({ s, qs, said, pick, href }: { s: Run; qs: Question[]; said?: Message[]; pick?: (stage: string) => void; href?: string }) {
   const { status, error } = s.pipeline;
   const asks = useAsks(s);
   if (asks.length) return <>{asks.map((q) => <InConvo key={q.id} thread={{ agent: nowStep(s).agent }}><AskBlock q={q} by={nowStep(s).name} /></InConvo>)}</>;
   if (status === "running") return <RunLive s={s} pick={pick} />;
   if (status === "waiting") return <>{qs.filter((q) => q.post === s.id && !q.answered).map((q) => <InConvo key={q.id} thread={s}><RunAsk s={s} q={q} href={href} /></InConvo>)}</>;
-  if (status === "failed") return <InConvo thread={s}><RunFailed s={s} error={lastOf(s).error || error} card={!!href} /></InConvo>;
+  if (status === "failed") {
+    const m = said?.find((x) => why(s.pipeline, x));
+    return (
+      <InConvo thread={s}>
+        <RunFailed s={s} error={lastOf(s).error || error} card={!!href}>
+          {m && (m.text.length > SHORT || !!m.files?.length) && <Bubble m={m} s={s} chat />}
+        </RunFailed>
+      </InConvo>
+    );
+  }
   if (status === "stopped")
     return (
       <p className="pw-note">
@@ -103,7 +120,7 @@ function told(s: Run, messages: Message[], only: (visit: number | undefined, gat
   const rows = messages.flatMap((m) => {
     const p = runPart(m.id);
     if (p?.what === "answer") said.add(`${p.visit}-${p.gate}`);
-    if (p?.what === "failed" && c.status === "failed" && p.visit === c.visits.length - 1) return [];
+    if (why(c, m)) return [];
     return only(p?.visit, p?.gate) ? [{ at: m.at, key: m.id, el: <Bubble m={p?.what === "input" ? typed(s, m) : m} s={s} tab /> }] : [];
   });
   c.visits.forEach((v, visit) =>
@@ -134,7 +151,7 @@ export function RunBody({ detail, on }: Under) {
         </button>
       )}
       <Rows rows={told(s, messages)} />
-      <RunNow s={s} qs={qs} pick={(stage) => on.pick(tabOf(s.pipeline, stage))} />
+      <RunNow s={s} qs={qs} said={messages} pick={(stage) => on.pick(tabOf(s.pipeline, stage))} />
     </>
   );
 }
@@ -168,7 +185,7 @@ function RunPane({ s, at, x, messages, qs }: { s: Run; at: string; x: Sub | null
         </p>
         {mine && <StepTold key={stage} s={s} stage={stage} open={false} />}
         <SubBody parent={s} x={x} />
-        {here && (c.status === "failed" || c.status === "stopped") && <RunNow s={s} qs={qs} />}
+        {here && (c.status === "failed" || c.status === "stopped") && <RunNow s={s} qs={qs} said={messages} />}
       </>
     );
   const rows = told(s, messages, (visit, n) => c.visits[visit]?.stage === stage && String(n ?? "") === (gate ?? ""));
@@ -180,7 +197,7 @@ function RunPane({ s, at, x, messages, qs }: { s: Run; at: string; x: Sub | null
     <>
       {mine && <StepTold key={at} s={s} stage={stage} gate={gate == null ? undefined : Number(gate)} open={!rows.length} />}
       <Rows rows={rows} />
-      {now && <RunNow s={s} qs={qs} />}
+      {now && <RunNow s={s} qs={qs} said={messages} />}
       {!rows.length && !now && (over || !mine) && <p className="pw-empty">{over ? "Skipped." : "Not started."}</p>}
       {mine && gate == null && !come && !over && <div className="pw-ways"><StepChip s={s} stage={stage} /></div>}
     </>

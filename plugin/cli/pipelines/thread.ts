@@ -6,7 +6,7 @@
 import { folderId } from "../../shared/hash.ts";
 import type { Op } from "../../shared/ops.ts";
 import type { PipelineFile, PipelineRecord as Run } from "../../shared/pipelines.ts";
-import { PIPELINE_AGENT, courseOf, pendingGate, RUN_ASKS, runAsks, runChoices, runMessage, runStage, sendBack, stepName, title } from "../../shared/pipelines.ts";
+import { PIPELINE_AGENT, courseOf, cut, pendingGate, RUN_ASKS, runAsks, runChoices, runMessage, runStage, sendBack, stepName, title } from "../../shared/pipelines.ts";
 import { RUNTIMES } from "../../shared/runtimes.ts";
 import { conversationOf } from "../../shared/store.ts";
 import type { State } from "../../shared/types.ts";
@@ -47,6 +47,7 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
     if (r.input) say("human", r.input, runMessage(r.id, "input"));
     else if (!state.sessions[post].title) commit({ t: "session.post", post, title: r.automation ? title(r.automation) : r.name });
     r.visits.forEach((v, i) => {
+      if (v.said) say("human", v.said, runMessage(r.id, "again", i));
       if (v.result) say("agent", v.result, runMessage(r.id, "step", i), v.files);
       v.decisions.forEach((d, n) => say("human", d.answer, runMessage(r.id, "answer", i, n)));
       if (v.error) say("agent", v.error, runMessage(r.id, "failed", i), v.result ? undefined : v.files);
@@ -76,7 +77,7 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
     const choices = runChoices(r);
     commit({
       t: "question.ask", post: r.thread, key, kind: choices.length > 2 ? "choice" : "approve",
-      title: short && asks ? asks : title(name), detail: short ? "" : asks.slice(0, 2000), options: choices.map(({ label }) => ({ label, detail: "" })),
+      title: short && asks ? asks : title(name), detail: short ? "" : cut(asks, 2000), options: choices.map(({ label }) => ({ label, detail: "" })),
     });
   }
 
@@ -91,7 +92,7 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
     } else if (r.status === "waiting") {
       if (s.busy || s.state !== "waiting") be({ state: "waiting", turn: "end" });
     } else if (r.status === "failed") {
-      if (s.busy || !s.failed) be({ state: "idle", turn: "end", failed: "pipeline", text: `${stepName(r)}: ${r.error}`.slice(0, 400) });
+      if (s.busy || !s.failed) be({ state: "idle", turn: "end", failed: "pipeline", text: cut(`${stepName(r)}: ${r.error}`, 400) });
     } else if (s.busy || s.failed || s.state !== "idle") be({ state: "idle", turn: "end", failed: null, text: r.status === "succeeded" ? "Completed" : r.status === "rejected" ? "Rejected" : "Stopped" });
   }
 

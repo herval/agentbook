@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { agentName, postOwner, threadLabelled, threadName } from "../../lib/agents.ts";
 import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { hueVars } from "../../lib/format.ts";
-import { useReadInView } from "../../lib/read.ts";
+import { newOn, useReadInView } from "../../lib/read.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { agentHref, aimed, keepTab, tabKept, threadOwnHref, useRoute } from "../../lib/route.ts";
 import { startAtEnd } from "../../lib/scroll.ts";
@@ -95,7 +95,7 @@ export function ThreadPage() {
   const around = route.name === "session" ? route.msg || undefined : undefined;
   const open = useOpenThread(id, { around });
   const detail = open?.detail || null;
-  const rowUnread = useApp((st) => (id ? !!(st.rows[id]?.unread || st.more[id]?.unread) : false));
+  const rowUnread = useApp((s) => newOn(s, id));
   const isUnread = !!(detail?.unread || rowUnread);
   // Another thread: its sections fold as they do by default, and each list is back to its cut. ?messages=all shows
   // its whole conversation, and scrolls to it once it's drawn; ?ask= scrolls to that question; ?msg= jumps to a message.

@@ -42,6 +42,7 @@ export function runSaid(s: Thread | ThreadDetail, m: Message): RunSaid | null {
   const v = c.visits[p.visit];
   const step = v && stepOf(c, v.stage);
   if (!step) return null;
+  if (p.what === "again") return { via: `retried ${step.name}` };
   if (p.what === "answer") return v.decisions[p.gate] ? { via: decided(c, v, p.gate) } : null;
   const agent = v.agent ?? step.agent;
   const n = c.visits.slice(0, p.visit + 1).filter((x) => x.stage === v.stage).length;

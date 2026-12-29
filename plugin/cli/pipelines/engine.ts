@@ -175,6 +175,7 @@ export function action(r: Run, a: Start, by: string) {
   } else if (a.action === "retry" && (r.status === "failed" || (r.status === "stopped" && r.thread))) {
     room(r);
     enter(r, r.stage);
+    if (r.thread && a.answer?.trim()) lastVisit(r).said = answer(a.answer, 1600);
     r.status = "running";
     delete r.error;
   } else if (a.action === "stop" && ["running", "waiting", "failed"].includes(r.status)) {
@@ -260,8 +261,10 @@ export function instruction(r: Run): string {
     !edits && (harness === "claude-code"
       ? "Stay in Plan mode to the end: there is no plan to write or get approved, and Plan mode turns away agentbook's other tools (ab_verdict), so leave those out."
       : "Stay in Plan mode to the end. There is no plan to write: the report is the result."),
+    // Codex runs commands there in a sandbox that only reads. Another asks its person before each, also when nobody's there.
+    !edits && !["claude-code", "codex"].includes(harness) && "Read and search with your own tools for that. A command waits until the person allows it.",
     JSON.stringify({ run: r.id, version: r.version, stage: s.id }),
-    s.inputs && `Inputs: ${s.inputs}`,
+    s.inputs && `What this step works from: ${s.inputs}`,
     s.prompt,
     s.outputs && `Expected output: ${s.outputs}`,
     s.gates.length && "A human review follows. Report evidence only. Do not send an edge or advance on your own.",

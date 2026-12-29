@@ -108,7 +108,7 @@ route("POST", "/api/sessions/:id/pipeline", async (req, res, { params }) => {
   if (how && agent?.D !== p.D) return fail(res, 409, `Pick an agent on ${p.D.name}.`);
   const args = {
     root: p.s.root, workspace, path, revision, id: run, version: b.version, action: b.action, agent: stages.find((s) => s.stage === stage).agent,
-    ...(b.action === "approve" || b.action === "back" ? { answer: String(b.answer || "") } : {}),
+    ...(b.action === "approve" || b.action === "back" || (b.action === "retry" && b.answer) ? { answer: String(b.answer || "") } : {}),
     ...(b.action === "approve" && b.edge != null ? { edge: b.edge } : {}),
     ...(b.action === "back" || b.action === "change" ? { to: b.to } : {}),
     ...(b.action === "retry" && b.accept === true ? { accept: true } : {}),

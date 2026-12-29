@@ -24,7 +24,7 @@ import { ago, hueVars, plural, tokens } from "../../lib/format.ts";
 import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { useDismiss, usePref } from "../../lib/hooks.ts";
 import { dragBy } from "../../lib/drag.ts";
-import { useReadInView } from "../../lib/read.ts";
+import { newOn, useReadInView } from "../../lib/read.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { agentHref, BY_ITSELF, go, openHref, openOn, replaceHash, threadHref, threadPageHref, useRoute } from "../../lib/route.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
@@ -936,7 +936,7 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
 // The open thread is read once its own conversation has shown a moment (`shows`), not while a file, its preview or one of
 // its subthreads does.
 function useReadHere(detail: ThreadDetail, shows: boolean) {
-  const unread = useApp((st) => !!(detail.unread || st.rows[detail.id]?.unread || st.more[detail.id]?.unread));
+  const unread = useApp((st) => !!detail.unread || newOn(st, detail.id));
   useReadInView(detail.id, shows && unread);
 }
 // The open thread's conversation, scrolled to its end and kept there as it goes on, and under it the box to write to

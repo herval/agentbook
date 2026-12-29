@@ -145,6 +145,7 @@ assert.deepEqual(duo.started.map((s) => [s.agent, s.mode, s.locked, s.model, s.p
 assert.match(duo.started[0].note, /You write\./);
 assert.ok(!duo.started[0].note.includes("Results of"));
 assert.ok(duo.started[1].prompt.endsWith("Why is the sky blue?"));
+assert.match(duo.started[1].note, /^Above, after the first line, is the run's input, as the person typed it\.\n/);
 assert.match(duo.started[1].note, /This thread has one of its 2 steps, Doubt\. The others have threads of their own\.\n\nYou doubt\./);
 assert.ok(duo.started[1].note.includes(JSON.stringify({ step: "Write", result: "Rayleigh scattering" })));
 assert.ok(!duo.started[1].note.includes("You write."));

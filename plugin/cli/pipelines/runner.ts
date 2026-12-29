@@ -341,14 +341,18 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       const several = r.thread ? r.definition.stages > 1 : stepWorkers(r.definition).length > 1;
       // A retry after lost delivery still needs the owner's answers.
       const decisions = r.visits.findLast(led)?.decisions || [];
+      // Nor what they wrote since, each time they had the step tried again.
+      const since = r.visits.slice(r.visits.findLastIndex(led) + 1).flatMap((v) => v.said || []);
       const approved = decisions.length && `${decisions.at(-1).to ? "Sent back" : "Approved"} · ${decisions.map((d) => [title(d.gate), d.answer].filter(Boolean).join(" — ")).join("\n")}`;
-      const about = fresh ? [`Agentbook pipeline · ${r.path} @ ${r.revision}`, several && (r.thread ? `This thread has one of its ${r.definition.stages} steps, ${stepName(r)}. The others have threads of their own.` : `You are its worker ${id}.`), instructions] : [];
+      // Its input stands bare in the thread, for people. A short one passes for a stray word to the agent.
+      const typed = r.input && `Above, after the first line, is the run's input, as the person typed it${approved || since.length ? ", and then what they answered since" : ""}.`;
+      const about = fresh ? [typed, `Agentbook pipeline · ${r.path} @ ${r.revision}`, several && (r.thread ? `This thread has one of its ${r.definition.stages} steps, ${stepName(r)}. The others have threads of their own.` : `You are its worker ${id}.`), instructions] : [];
       const step = instruction(r);
       const told = [...about, step].filter(Boolean).join("\n\n");
       const note = [...about, evidence(r, NOTE - told.length, fileAt), step].filter(Boolean).join("\n\n");
       const prompt = fresh
-        ? [`Run ${r.name}${several ? ` · ${stepName(r)}` : ""}`, r.input, approved].filter(Boolean).join("\n\n")
-        : r.thread ? anew || again(r)
+        ? [`Run ${r.name}${several ? ` · ${stepName(r)}` : ""}`, r.input, approved, ...since.map((x) => `Retry · ${x}`)].filter(Boolean).join("\n\n")
+        : r.thread ? [anew || again(r), lastVisit(r).said].filter(Boolean).join("\n\n")
         : [anew, approved].filter(Boolean).join("\n") || `Next step · ${stepName(r)}`;
       if (prompt.length > PROMPT) throw Error("Your text is too long to send.");
       if (note.length > NOTE) throw Error(`The instructions of ${stepName(r)} are too long to send.`);

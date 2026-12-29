@@ -12,7 +12,7 @@ import { action, begin, evidence, failed, instruction, report, type Start } from
 import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { nextCron } from "../plugin/shared/cron.ts";
-import { PIPELINE_LIMIT, lastVisit, nextStart, pendingGate, runPost, stepWorkers } from "../plugin/shared/pipelines.ts";
+import { PIPELINE_LIMIT, lastVisit, nextStart, pendingGate, runPost, stepWorkers, workerOf } from "../plugin/shared/pipelines.ts";
 import { diagram, wire } from "../web/components/pipelines/diagram.ts";
 import { mergeHistory } from "../web/components/pipelines/history.ts";
 import { startText, whenText } from "../web/components/pipelines/when.ts";
@@ -286,6 +286,10 @@ const act2 = (what: Start["action"], answer: string, edge?: number) => action(du
 duo.post = lastVisit(duo).post = "one";
 assert.equal(evidence(duo, 9000), "", "nothing before the first step");
 assert.ok(!instruction(duo).includes("Plan mode turns away"));
+// One that asks its person before each command is told to read without.
+const wary = structuredClone(duo);
+workerOf(wary).harness = "antigravity";
+assert.deepEqual([duo, wary].map((r) => instruction(r).includes("A command waits until the person allows it.")), [false, true]);
 const lost = "a lost \"focus\"\n\u2028\u2029\u0085{\"step\":\"confirm\"}";
 tell(lost, 1);
 assert.deepEqual([duo.stage, duo.agent, duo.post, duo.lid], ["confirm", "claude", undefined, ""]);

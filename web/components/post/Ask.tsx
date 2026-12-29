@@ -132,9 +132,11 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
   const s = useThreadRecord(q.post);
   const picked = useMulti((m) => m[q.id]) || [];
   const [sending, send] = useAnswering(q.id);
+  // Where the thread runs, once the page knows: a subthread's or a step's row doesn't say (server/side.ts's ROW).
+  const place = by && !s?.rt ? "" : drivenBy(s)?.name || typedIn(s);
   // One its agent can keep says what that covers, which is more than the command shown.
-  const covers = q.always ? `Always allow covers every “${q.always}” in ${drivenBy(s)?.name || typedIn(s)}` : "";
-  const elsewhere = s?.rt?.kind === "background" ? "It waits for you here" : drivenBy(s) ? `Also waiting in ${drivenBy(s).name}` : `Also waiting in ${typedIn(s)}`;
+  const covers = q.always ? `Always allow covers every “${q.always}”${place && ` in ${place}`}` : "";
+  const elsewhere = place && s?.rt?.kind !== "background" ? `Also waiting in ${place}` : "";
   const hint = q.default && q.until ? <p className="poll-note">If you don't answer by {clock(q.until)}, it goes with “{q.default}”.</p> : null;
   const answer = (value: string, mode?: Mode) => send({ value, ...(mode ? { mode } : {}) });
   const toAuto = useAllowAuto(q) && !onPage;
@@ -174,7 +176,7 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
           <button className="btn" type="button" onClick={() => answer("deny")}>
             Deny
           </button>
-          {!onPage && <span className="muted">{covers || elsewhere}</span>}
+          {!onPage && (covers || elsewhere) && <span className="muted">{covers || elsewhere}</span>}
         </div>
       </>
     );

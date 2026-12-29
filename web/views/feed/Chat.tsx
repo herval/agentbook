@@ -22,7 +22,7 @@ import { openInWorkbench } from "../../lib/feed-view.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { copyShareLink } from "../../lib/links.ts";
-import { markAllRead, markUnread, useReadInView, useUnreadCounts } from "../../lib/read.ts";
+import { markAllRead, markUnread, newOn, useReadInView, useUnreadCounts } from "../../lib/read.ts";
 import { go, NO_SCOPE, openHref, openOn, pushHash, replaceHash, scopeHref, threadHref, threadPageHref, useRoute } from "../../lib/route.ts";
 import { agentOf, getApp, useApp } from "../../lib/store.ts";
 import type { AppState } from "../../lib/store.ts";
@@ -503,7 +503,7 @@ function HeadActs({ t }: { t: Thread }) {
 function ChatThread({ id }: { id: string }) {
   const o = useOpenThread(id);
   const detail = o?.detail || null;
-  const rowUnread = useApp((s) => !!(s.rows[id]?.unread || s.more[id]?.unread));
+  const rowUnread = useApp((s) => newOn(s, id));
   useReadInView(id, !!(detail?.unread || rowUnread));
   const t = detail as unknown as ThreadX | null;
   const start = startOf.get(id);

@@ -10,11 +10,11 @@ import { spawnTied } from "./harness.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
 import { reviewCheckout } from "./harness-pipelines.ts";
 
-let fake: string;
+let fake: string, log: string;
 const app = await start("pipeline-run-ui", 6860, 20, (home) => {
   fs.mkdirSync((fake = path.join(home, "fake-claude")));
   const sock = path.join(home, "codex.sock");
-  const log = path.join(home, "codex.log");
+  log = path.join(home, "codex.log");
   const project = path.join(home, "dev", "app");
   // Each step's turn goes on until the test reports for that step.
   const git = reviewCheckout(project);
@@ -161,6 +161,15 @@ try {
   await tab.key("Escape");
   check(await until(async () => (await run()).stages[2].agent.endsWith("codex"), 8000) && (await run()).status === "failed", "another agent waits for Retry");
   await pressed(".pw-bad button", "Retry");
+  // Its agent says why at length, and asks: all of that shows, and an answer goes with Retry.
+  await report(`${"The notes name **two** browsers. ".repeat(12)}Which one is this for?`, { status: "failed" });
+  check(await until(async () => /^Write the report failed (The notes name two browsers\. ){12}Which one is this for\?/.test(String(await text(".pw-bad"))), 8000), "a long reason shows whole", String(await text(".pw-bad")));
+  assert.ok(await tab.click(".pw-bad ab-box"), "The note");
+  await tab.type("Firefox");
+  await tab.shot("run-failed-note");
+  await pressed(".pw-bad button", "Retry");
+  check(await until(async () => (await said()).includes("You retried Write the report Firefox"), 8000), "an answer goes with Retry, and is in the conversation", await said());
+  check(fs.readFileSync(log, "utf8").includes("Retry Write the report\\n\\nFirefox"), "and with the step");
   await report("One finding: Escape loses the focus in Chrome.");
   check(await until(async () => (await run()).status === "succeeded" && (await text(".pw-band .pw-state")) === "Completed", 8000), "which finishes the run", String(await text(".pw-band .pw-state")));
   check(!(await all(".pw-band button, .pw-convo button")).some((x) => /Stop|Go on|Retry|Approve|Send back/.test(x)), "a run that's over has nothing more to decide", JSON.stringify(await all(".pw-band button, .pw-convo button")));
@@ -188,10 +197,25 @@ try {
   const other = async () => (await req("GET", `/api/sessions/${encodeURIComponent(thread)}`, { cookie })).pipeline;
   await phone.go(`#/threads/${encodeURIComponent(thread)}?page=1`);
   check(await until(async () => /^Inspect the diff .*make deploy.*Allow/.test(String(await at(".pw-convo .ask"))), 8000), "a step's question is on the run's thread, with the step's name", String(await at(".pw-convo .ask")));
+  check((await at(".pw-convo .ask-acts")) === "Allow Deny", "beside its answers, no word of a terminal the step never had", String(await at(".pw-convo .ask-acts")));
   check((await at(".pw-band .pw-state")) === "Needs you" && (await at(".pw-band .pw-node.is-needs .pw-name")) === "Inspect the diff" && (await other()).status === "running", "the run says that it needs you, and which step", JSON.stringify([await at(".pw-band .pw-state"), await at(".pw-band .is-needs")]));
   await phone.shot("run-step-asks");
+  // The Inbox: the run for all of its steps, there while one of them asks.
+  const inbox = async (filter: string) => {
+    const { list, records } = await req("GET", `/api/q/feed?feed=1&order=inbox&filter=${filter}`, { cookie });
+    return list.filter((k: string) => k === `thread:${thread}` || records[k]?.started_from === thread || k.startsWith("launch:")).map((k: string) => [k === `thread:${thread}`, records[k].effective, !!records[k].unread, records[k].unread_reason]);
+  };
+  const asking = [[true, "needs", true, "permission"]];
+  check(JSON.stringify(await Promise.all(["unread", "needs", "working", "idle"].map(inbox))) === JSON.stringify([asking, asking, [], []]), "the Inbox has the run for that, and none of its steps", JSON.stringify(await Promise.all(["unread", "needs", "working", "idle"].map(inbox))));
   check((await at(".top--phone .top-sub, .top--phone")).includes("Needs you"), "and so does the bar at the top", String(await at(".top--phone")));
   await phone.go("#/?status=needs");
+  await phone.js(`localStorage.setItem("agentbook.feedView", "inbox")`);
+  await phone.go("#/");
+  check(await until(async () => /^Does the menu open\? .*Inspect the diff wants to use Shell .*make deploy Allow Deny$/.test(String(await at(".inbox-card--top"))), 8000), "whose card there has the question", String(await at(".inbox-card--top")));
+  await phone.shot("run-inbox");
+  await phone.js(`localStorage.removeItem("agentbook.feedView")`);
+  await req("POST", `/api/threads/${encodeURIComponent(thread)}/read`, { cookie, body: {} });
+  check(JSON.stringify([await inbox("unread"), (await inbox("needs")).length]) === "[[],1]", "and reading the run is reading that", JSON.stringify([await inbox("unread"), await inbox("needs")]));
   check(await until(async () => /Review a change needs you in Inspect the diff/.test(String(await at(".pw-card .post-head, .pw-card"))) && phone.js(`!!document.querySelector(".pw-card .ask .ask-acts")`), 8000), "and its card, with the question", String(await at(".pw-card")));
   await phone.shot("run-step-asks-card");
   await phone.go(`#/threads/${encodeURIComponent(thread)}?page=1`);
@@ -212,6 +236,9 @@ try {
   assert.ok(await tap("Retry"), String(await at(".pw-bad")));
   check(await until(async () => /^Inspect the diff failed Full access isn't accepted yet Claude Code runs commands without asking you.* Covers every Claude thread in Full access on work\. Accept and retry/.test(String(await at(".pw-bad"))), 8000), "a step that Claude Code won't start in Full access shows its warning", String(await at(".pw-bad")));
   await phone.shot("run-full");
+  // The feed, in its own order and in the Inbox's.
+  const feeds = await Promise.all(["filter=all&feed=1", "filter=all&feed=1&order=inbox", "filter=needs&feed=1&sort=needs"].map(async (q) => (await req("GET", `/api/q/feed?${q}`, { cookie })).list as string[]));
+  check(feeds.every((list) => list.includes(`thread:${thread}`) && !list.some((k) => k.startsWith("launch:"))), "a start that was refused is on the run's card, and no card of its own", JSON.stringify(feeds));
   const had = starts().length;
   assert.ok(await tap("Accept and retry"), String(await at(".pw-bad")));
   check(await until(async () => (await other()).status === "running" && starts().length > had, 8000), "Accept and retry accepts that, and starts the step", JSON.stringify((await other()).visits.at(-1)));

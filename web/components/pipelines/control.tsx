@@ -1,6 +1,7 @@
 // What you do on a run of yours, on its thread: say yes at an approval or send the work back, go on with a run that
 // stopped or failed, and pick what a step that hasn't started runs on. And what a step is told, which only you can read.
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { create } from "zustand";
 import { unaccepted } from "../../../plugin/shared/full-access.ts";
 import { PIPELINE_LIMIT } from "../../../plugin/shared/pipelines.ts";
@@ -54,19 +55,34 @@ export function GoOn({ s, className = "btn btn--dark btn--sm" }: { s: Run; class
   );
 }
 
-// An approval. On a card (`href`), where there's no room for a note, Send back goes to the run's own page.
+// The same, with what you write beside that: the draft of it, kept until the run has moved on.
 const NOTE_MAX = 1600;
-export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
-  const c = s.pipeline;
-  const draft = `pipeline:${s.id}:${c.version}`;
+function useNoted(s: Run): [string, boolean, (body: object) => Promise<void>] {
+  const draft = `pipeline:${s.id}:${s.pipeline.version}`;
   const [note] = useDraft(draft);
   const [busy, move] = useMove(s);
-  const step = stepOf(c, c.stage);
   const decide = async (body: object) => {
     const over = tooLong("Notes", note.trim(), NOTE_MAX);
     if (over) toast(over);
     else if (await move({ answer: note.trim(), ...body })) setDraft(draft, "");
   };
+  return [draft, busy, decide];
+}
+const NoteBox = ({ draft }: { draft: string }) => (
+  <div className="cmt-form">
+    <div className="cmt-in">
+      <div className="text-box">
+        <MsgBox draft={draft} stageKey={null} placeholder="Add a note" label="Note" />
+      </div>
+    </div>
+  </div>
+);
+
+// An approval. On a card (`href`), where there's no room for a note, Send back goes to the run's own page.
+export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
+  const c = s.pipeline;
+  const [draft, busy, decide] = useNoted(s);
+  const step = stepOf(c, c.stage);
   // Where the step goes on is yours to pick at its last approval, when it can go more than one way.
   const picks = step.to[0]?.when && c.visits.at(-1).decisions.length + 1 === step.gates.length ? step.to : [];
   const ran = [...new Set(c.visits.map((v) => v.stage).reverse())].map((stage) => stepOf(c, stage));
@@ -79,15 +95,7 @@ export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
       </p>
       <p className="ask-q">{q.title}</p>
       <Detail q={q} />
-      {!href && (
-        <div className="cmt-form">
-          <div className="cmt-in">
-            <div className="text-box">
-              <MsgBox draft={draft} stageKey={null} placeholder="Add a note" label="Note" />
-            </div>
-          </div>
-        </div>
-      )}
+      {!href && <NoteBox draft={draft} />}
       {picks.length > 0 && (
         <div className="poll">
           {picks.map((e, i) => (
@@ -124,10 +132,13 @@ export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
   );
 }
 
-// A step that failed: again, on what it ran on or on something else. On a card, only again.
-export function RunFailed({ s, error, card = false }: { s: Run; error: string; card?: boolean }) {
+// The longest reason that reads as a heading.
+export const SHORT = 160;
+// A step that failed: again, on what it ran on or on something else, with an answer to what its agent said. On a card, only
+// again. `children`: the reason, where that's more than a line.
+export function RunFailed({ s, error, card = false, children }: { s: Run; error: string; card?: boolean; children?: ReactNode }) {
   const c = s.pipeline;
-  const [busy, move] = useMove(s);
+  const [draft, busy, decide] = useNoted(s);
   const [picking, setPicking] = useState(false);
   const step = stepOf(c, c.stage);
   const full = s.mine !== false && unaccepted(error);
@@ -137,11 +148,12 @@ export function RunFailed({ s, error, card = false }: { s: Run; error: string; c
         <Icon name={full ? "lock" : "alert"} />
         {step?.name} failed
       </p>
-      <p className={!full && error.length > 160 ? "ask-text" : "ask-q"}>{full ? "Full access isn't accepted yet" : error}</p>
+      {(!full && children) || <p className={!full && error.length > SHORT ? "ask-text" : "ask-q"}>{full ? "Full access isn't accepted yet" : error}</p>}
       {full && <p className="ask-text"><FullWarning agent={step.agent} /></p>}
+      {s.mine !== false && roomy(c) && !card && !full && c.visits.at(-1).post && <NoteBox draft={draft} />}
       {s.mine !== false && roomy(c) && (
         <div className="pw-ways">
-          <button className="btn btn--dark" type="button" disabled={busy || picking} onClick={() => void move({ action: "retry", ...(full ? { accept: true } : {}) })}>
+          <button className="btn btn--dark" type="button" disabled={busy || picking} onClick={() => void decide({ action: "retry", ...(full ? { accept: true } : {}) })}>
             <Icon name={full ? "check" : "repeat"} />
             {full ? "Accept and retry" : "Retry"}
           </button>

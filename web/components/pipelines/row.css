@@ -117,8 +117,9 @@
 .wb-chat .pw-convo .cmt:has(> .av.you) .cmt-bub > b:has(.via) { display: block; }
 
 /* ---------- what you do on one ---------- */
-.pw-ask .cmt-form { margin: 10px 0 0; padding: 0; border: 0; }
-.pw-ask .text-box { background: var(--card) !important; }
+:is(.pw-ask, .pw-bad) .cmt-form { margin: 10px 0 0; padding: 0; border: 0; }
+:is(.pw-ask, .pw-bad) .text-box { background: var(--card) !important; }
+.pw-bad .cm-words { margin-top: 4px; color: var(--ink-2); font-size: .875rem; }
 .pw-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .pw-ways .btn { min-height: 38px; }
 .pw-chip { min-width: 0; }
