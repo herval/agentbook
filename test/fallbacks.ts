@@ -3,7 +3,8 @@
 // First the parts that need no server: why an agent can't go on, whether it's out of usage for a model, and a list as the
 // page sends it. Then end to end, a real agentbook in a temp folder with stand-ins for Claude Code, claude.ai and Codex:
 // a usage limit, an expired login (which waits for you to sign in again), an API that stays down, a turn that's stuck,
-// every fallback out, a restart while one starts, Continue with the switch off, what's written meanwhile, and Switch back.
+// every fallback out, a restart while one starts, Continue with the switch off, what's written meanwhile, and Switch back;
+// and Codex's own threads, whose errors come in two parts.
 // Run: node test/fallbacks.ts
 
 import { spawnSync } from "node:child_process";
@@ -14,6 +15,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { elsewhere, fallbacksFrom, held, outOf, refusedWords, whyStopped } from "../plugin/shared/fallbacks.ts";
 import { codexFailed } from "../plugin/shared/whynot.ts";
+import { createFallbacks, type FallbackHost } from "../plugin/cli/fallbacks.ts";
+import type { Op } from "../plugin/shared/ops.ts";
+import { emptyState } from "../plugin/shared/store.ts";
+import type { State } from "../plugin/shared/types.ts";
+import { record } from "./harness-pipelines.ts";
 import { SIGNED_KINDS } from "../plugin/shared/signed.ts";
 import { modeOver } from "../plugin/shared/subthreads.ts";
 import { claudeLimitsOf } from "../plugin/cli/limits.ts";
@@ -39,6 +45,8 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 12000): Promise<T> => {
 
 /* ---------- no server ---------- */
 
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
 const soon = new Date(Date.now() + 2 * 3600e3).toISOString();
 const later = new Date(Date.now() + 3 * 86400e3).toISOString();
 {
@@ -63,9 +71,42 @@ const later = new Date(Date.now() + 3 * 86400e3).toISOString();
   check(says([{ agent: "w" }, { agent: "h", error: over("plan", "hermes").error!.replace("Spare", "Hermes") }]) === "Couldn't start Work. Couldn't start Hermes: This thread is in Plan, which Hermes doesn't have.", "with why, where no box does", says([{ agent: "w" }, { agent: "h", error: "x." }]));
 }
 
+// A fallback whose first turn ends on an error before its start has answered: the next on the list has the thread.
+{
+  const state = emptyState();
+  for (const [id, kind] of [["claude", "claude-code"], ["codex", "codex"], ["openclaw", "openclaw"]]) state.agents[id] = { id, name: id, kind } as State["agents"][string];
+  state.agents.claude.fallbacks = { auto: true, list: [{ agent: "codex" }, { agent: "openclaw" }] };
+  const say = (op: Op) => {
+    record(state, op);
+    queueMicrotask(() => fallbacks.heard(op as Parameters<typeof fallbacks.heard>[0]));
+  };
+  const started: string[] = [];
+  const fallbacks = createFallbacks({
+    state, commit: (op) => say(op as Op), log: () => {}, launchId: () => `lid-${started.length}`, person: () => "Oscar", ready: () => true, limits: async () => null, switches: () => false,
+    start: async (args) => {
+      const [agent, lid] = [String(args.agent), String(args.lid)];
+      started.push(agent);
+      say({ t: "launch.add", lid, agent, root: HERE, prompt: "Go on" } as Op);
+      say({ t: "session.hello", proc: `${agent}:1`, agent, label: agent, session_id: `${agent}-1`, launch_id: lid } as Op);
+      say({ t: "launch.started", lid, session: `${agent}-1` });
+      say({ t: "session.status", post: `${agent}-1`, state: "working", turn: "start" });
+      if (agent === "codex") say({ t: "session.status", post: "codex-1", state: "idle", turn: "end", failed: "authentication_failed", text: "Not signed in." });
+      await sleep(30);
+      return {};
+    },
+    came: async () => false, trust: async () => ({}), stop: async () => ({}), live: () => null, helpers: () => false, settle: () => {}, release: () => {},
+  } satisfies FallbackHost);
+  say({ t: "session.hello", proc: "claude:1", agent: "claude", label: "wren", session_id: "claude-1", cwd: HERE } as Op);
+  say({ t: "message.add", post: "claude-1", from: "human", via: "dash", text: "Tidy the module" } as Op);
+  say({ t: "session.status", post: "claude-1", state: "working", turn: "start" });
+  say({ t: "session.status", post: "claude-1", state: "idle", turn: "end", failed: "rate_limit", text: "Out of usage." });
+  const f = await until(() => state.sessions["claude-1"].fallback?.agent === "openclaw" && state.sessions["claude-1"].fallback, 3000);
+  check(f && f.why === "usage" && started.join() === "codex,openclaw", "a fallback that fails as it starts is passed over for the next", [started, state.sessions["claude-1"].fallback]);
+}
+
 /* ---------- end to end ---------- */
 
-const TEST = path.dirname(fileURLToPath(import.meta.url));
+const TEST = HERE;
 const ROOT = path.resolve(TEST, "..", "plugin");
 const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-fbk-")));
 const PORT = testPort(5300);
@@ -148,7 +189,7 @@ const LIMIT = "You've hit your 5-hour limit · resets 3pm";
 const stop = (id: string, error: string, said: string) => hook("StopFailure", id, { error, last_assistant_message: said });
 
 // Claude Code's threads, each in the background, as `claude agents` lists them.
-const names = ["usage", "chain", "login", "signin", "model", "manual", "stuck", "down", "queue", "restart", "cut", "early"].map((x) => `fb-${x}`);
+const names = ["usage", "chain", "login", "signin", "next", "model", "manual", "stuck", "down", "queue", "restart", "cut", "early"].map((x) => `fb-${x}`);
 fs.writeFileSync(path.join(FAKE, "agents.json"), JSON.stringify(names.map((id, i) => ({ id, sessionId: id, kind: "background", state: "working", status: "idle", cwd: project, pid: 5000 + i, name: id }))));
 for (const id of names) {
   const dir = path.join(HOME, "claude", "jobs", id);
@@ -174,8 +215,8 @@ try {
   const setup = await fetch(URL + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "tester" }) });
   COOKIE = (setup.headers.get("set-cookie") || "").split(";")[0];
   // Each starts its turn as its part comes up: one that's quiet for long is stuck (AGENTBOOK_STUCK_SEC).
-  const work = async (id: string) => {
-    begin(id, `Tidy the ${id} module`);
+  const work = async (id: string, prompt = `Tidy the ${id} module`) => {
+    begin(id, prompt);
     await until(async () => (await row(id))?.rt);
   };
   await work("fb-usage");
@@ -308,6 +349,62 @@ try {
   await sleep(600);
   const times = codexLog().filter((x) => /turn\/(start|steer)/.test(x.method) && x.params?.threadId === queued?.fallback?.post && /Then the changelog/.test(JSON.stringify(x.params.input))).length;
   check(times === 1, "once", times);
+
+  /* ---------- Codex's own threads ---------- */
+  // Codex says a thread hit an error, then what its turn ended on: a thread keeps why, and its fallbacks go by that.
+  claudeApi.usage = { five_hour: { utilization: 20, resets_at: soon }, seven_day: { utilization: 60, resets_at: later }, extra_usage: { is_enabled: false } };
+  await sleep(300);
+  const codexThread = async (prompt: string): Promise<string> => {
+    await post("/api/launch", { agent: "codex", prompt, root: project });
+    return until(async () => (await stateOf(get)).sessions.find((s: Json) => s.agent === "codex" && s.prompt === prompt)?.id);
+  };
+  const codexTurns = (id: string) => codexLog().filter((x) => x.method === "turn/start" && x.params?.threadId === id);
+  const claudeStarts = (re: RegExp) => calls().filter((c) => c.args.includes("--bg") && !c.args.includes("--resume") && re.test(JSON.stringify(c.args)));
+  const alone = await codexThread("Say you hit the usage limit, alone");
+  const kept1 = await until(async () => {
+    const d = await detail(alone);
+    return d.effective === "needs" && d;
+  });
+  check(kept1?.failed?.error === "rate_limit" && /out of usage/.test(kept1.failed.text) && kept1.end_reason === "Codex hit an error" && !kept1.fallback, "with no fallbacks, a Codex thread out of usage says why, and needs you", [kept1?.failed, kept1?.end_reason]);
+  await set([{ agent: "claude" }], true, "codex");
+  const spent = await codexThread("Say you hit the usage limit, with a fallback");
+  const claudes = await until(async () => {
+    const d = await detail(spent);
+    return d.fallback?.agent === "claude" && claudeStarts(/with a fallback/).length && d;
+  });
+  check(claudes?.fallback?.why === "usage" && claudes.effective !== "needs", "with one, Claude takes the thread over", (await detail(spent)).fallback);
+  check(claudeStarts(/with a fallback/).length === 1 && /taking over this thread from Codex/.test(JSON.stringify(claudeStarts(/with a fallback/))), "started once, and told whose thread that was");
+  // Switched back, Codex has the thread again.
+  const returned = await post(`/api/sessions/${spent}/fallback`, { do: "back" });
+  await post(`/api/sessions/${spent}/messages`, { text: "Go on, Codex" });
+  check(returned.status === 200 && (await until(() => codexTurns(spent).some((x) => /Go on, Codex/.test(JSON.stringify(x.params.input))))) && (await until(async () => !(await detail(spent)).failed)), "Switch back gives the thread back to Codex, which goes on", returned);
+  await set([{ agent: "codex", model: "gpt-6-luna" }], true, "codex");
+  const luna = await codexThread("Say you hit the usage limit, on this model");
+  const onLuna = await until(() => codexTurns(luna).find((x) => x.params.model === "gpt-6-luna"));
+  const same = await detail(luna);
+  check(/on another model/.test(JSON.stringify(onLuna?.params?.input || "")) && same.fallback?.model === "gpt-6-luna" && !elsewhere(same.fallback) && !same.failed, "or the same thread goes on, on another of Codex's models", [same.fallback, same.failed]);
+  await set([{ agent: "claude" }], true, "codex");
+  const out = await codexThread("Find why people are signed out of Codex, here");
+  const waiting = await until(async () => {
+    const d = await detail(out);
+    return d.effective === "needs" && d;
+  });
+  await sleep(1500);
+  check(waiting?.failed?.error === "authentication_failed" && !(await detail(out)).fallback && !claudeStarts(/signed out of Codex, here/).length, "signed out, Codex keeps the thread, which needs you", (await detail(out)).fallback);
+  await set([], true, "codex");
+  // A fallback that's signed out is passed over: only the thread's own agent is waited for.
+  claudeApi.usage = { five_hour: { utilization: 20, resets_at: soon }, seven_day: { utilization: 60, resets_at: later }, seven_day_opus: { utilization: 100, resets_at: later }, extra_usage: { is_enabled: false } };
+  await sleep(300);
+  await set([{ agent: "codex" }, { agent: "claude", model: "sonnet" }]);
+  await work("fb-next", "Find why people are signed out of Codex");
+  stop("fb-next", "rate_limit", "You've hit your Opus limit");
+  const passed = await until(async () => {
+    const d = await detail("fb-next");
+    return d.fallback?.agent === "claude" && d;
+  });
+  check(passed?.fallback?.tried?.length === 2 && passed.fallback.why === "usage" && (await until(() => resumes("fb-next")[0])), "a fallback that's signed out is passed over for the next", (await detail("fb-next")).fallback);
+  claudeApi.usage = full;
+  await set([{ agent: "codex" }]);
 
   /* ---------- its API down ---------- */
   await work("fb-down");
