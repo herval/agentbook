@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Settings › Stats in a real browser (web/components/people/Stats.tsx), with threads that worked, a message and an
-// answer: the totals, the range kept, a bar's and a cell's number by mouse and by arrow keys, the lists, the
-// highlights, the width of a phone, and nothing of these for anyone else. The numbers themselves are test/stats.ts's.
+// answer: the totals, the range kept, the picture of the threads (Rings.tsx) by mouse, by keys and by a tap, a bar's and
+// a cell's number by mouse and by arrow keys, the lists, the highlights, the width of a phone, and nothing of these for
+// anyone else. The numbers themselves are test/stats.ts's, and what's in the picture test/rings.ts's.
 // Run: node test/stats-ui.ts
 
 import fs from "node:fs";
@@ -13,17 +14,17 @@ import type { Json } from "./harness-types.ts";
 const t = await start("stats-ui", 7995, 5);
 try {
   // Two threads that say how long they worked, as Claude Code's transcripts do.
-  const worked = async (name: string, title: string, model: string, ms: number, usage: object) => {
+  const worked = async (name: string, title: string, model: string, ms: number, usage: object, { agent = "Claude", steps = 0, ...folder }: { agent?: string; steps?: number; root?: string; repo?: string } = {}) => {
     const transcript = path.join(t.HOME, `${name}.jsonl`);
     fs.writeFileSync(transcript, "");
-    await t.req("POST", "/api/hello", { body: { proc: `p-${name}`, label: name, agent: "Claude", session_id: `${name}-0001`, cwd: t.project, transcript } });
+    await t.req("POST", "/api/hello", { body: { proc: `p-${name}`, label: name, agent, kind: "claude-code", session_id: `${name}-0001`, cwd: t.project, transcript, ...folder } });
     await t.req("POST", `/api/procs/p-${name}/post`, { body: { title } });
-    fs.appendFileSync(transcript, [{ type: "assistant", timestamp: new Date().toISOString(), message: { id: `msg-${name}`, model, content: [{ type: "text", text: "On it." }], usage } }, { type: "system", subtype: "turn_duration", durationMs: ms }].map((e) => `${JSON.stringify(e)}\n`).join(""));
+    fs.appendFileSync(transcript, [{ type: "assistant", timestamp: new Date().toISOString(), message: { id: `msg-${name}`, model, content: [{ type: "text", text: "On it." }, ...Array.from({ length: steps }, (_, i) => ({ type: "tool_use", id: `${name}-${i}`, name: "Bash", input: { command: `ls ${i}` } }))], usage } }, { type: "system", subtype: "turn_duration", durationMs: ms }].map((e) => `${JSON.stringify(e)}\n`).join(""));
     await t.req("POST", `/api/procs/p-${name}/messages`, { body: { from: "agent", text: "Done." } });
     return until(async () => ((await t.req("GET", `/api/sessions/${name}-0001`, { cookie: t.cookie })) as Json).stats?.worked_ms === ms);
   };
-  check(await worked("tern", "Book the venue", "claude-opus-5-6", 90 * 60e3, { input_tokens: 1e6, output_tokens: 5e5 }), "a thread worked for an hour and a half");
-  check(await worked("wren", "Move the log sinks", "claude-fable-9-9", 30 * 60e3, { input_tokens: 45_000, output_tokens: 0 }), "and another for half an hour");
+  check(await worked("tern", "Book the venue", "claude-opus-5-6", 90 * 60e3, { input_tokens: 1e6, output_tokens: 5e5 }, { steps: 12 }), "a thread worked for an hour and a half");
+  check(await worked("wren", "Move the log sinks", "claude-fable-9-9", 30 * 60e3, { input_tokens: 45_000, output_tokens: 0 }, { agent: "Wren", root: t.project, repo: "harbour" }), "and another for half an hour");
   await t.req("POST", "/api/sessions/tern-0001/messages", { cookie: t.cookie, body: { text: "And the caterer?" } });
 
   // The server reads the threads every five minutes at most, so what they used has to be there before the first look.
@@ -40,7 +41,7 @@ try {
 
   const said = (await t.req("GET", "/api/q/stats?range=7&tz=America/Sao_Paulo", { cookie: t.cookie })) as Json;
   check(said.status === 200 && said.now.worked === 120 * 60e3 && said.now.threads === 3 && said.now.said === 1, `the server's numbers (${JSON.stringify(said.now)})`);
-  check(((await t.req("GET", "/api/q/stats")) as Json).status >= 400, "which someone not signed in doesn't get");
+  check(((await t.req("GET", "/api/q/stats")) as Json).status >= 400 && ((await t.req("GET", "/api/q/stats/rings")) as Json).status >= 400, "which someone not signed in doesn't get");
   check(((await t.req("GET", "/api/q/stats?range=9999&tz=Nowhere", { cookie: t.cookie })) as Json).range === "30", "a range there isn't is 30 days");
 
   const tab = await t.openTab(t.cookie, 1280, 1000);
@@ -61,15 +62,63 @@ try {
   const row = (name: string) => tab.js(`[...document.querySelectorAll("#set-highlights li")].find((r) => r.textContent.includes(${JSON.stringify(name)}))?.textContent || ""`);
   check((await row("Longest thread")).includes("Book the venue") && (await tab.js(`!!document.querySelector('#set-highlights a[href*="tern-0001"]')`)), "the longest thread, which opens");
 
+  // The picture: a day, an agent and a project light their threads, and a thread says what it is.
+  const point = (at: { x: number; y: number }) => tab.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+  const names = () => tab.js("[...document.querySelectorAll('#set-threads .rg-name')].map((x) => x.textContent.trim()).join('; ')");
+  const spotOf = (name: string) => tab.js(`(() => { const e = [...document.querySelectorAll('#set-threads .rg-name')].find((x) => x.textContent.includes(${JSON.stringify(name)})); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const card = (on = tab) => on.js("document.querySelector('.rg-card')?.innerText.replace(/\\n+/g, ' | ') || ''");
+  // Where the circle the card is about is: right under its middle, or over it.
+  const circle = (on = tab) => on.js("(() => { const p = document.querySelector('.rg-pic').getBoundingClientRect(); const c = document.querySelector('.rg-card'); return { x: p.x + (parseFloat(c.style.left) / 100) * p.width, y: p.y + parseFloat(c.style.top) + (c.classList.contains('is-under') ? -2 : 2) }; })()");
+  const lit = () => tab.js("document.querySelector('.rg-pic').className.includes('is-on')");
+  const high = () => tab.js("document.querySelector('.rg-pic').getBoundingClientRect().top + scrollY");
+  check(!!(await until(async () => (await names()) === "Claude 2; Wren 1; No workspace 2; harbour 1")), `the picture of the threads, by agent and by project (${await names()})`);
+  check((await tab.js("document.querySelectorAll('#set-threads .st-col').length")) === 30 && (await tab.js("document.querySelector('.rg-of > span').textContent")) === "Anthropic", "under the days they began on, and who makes the agents");
+  const before = await high();
+  await point(await spotOf("Wren"));
+  check(!!(await until(async () => (await names()) === "Claude 0; Wren 1; No workspace 0; harbour 1")) && (await lit()), `an agent pointed at lights what's of it (${await names()})`);
+  check((await high()) === before, "and nothing moves under the pointer");
+  await point({ x: 5, y: 5 });
+  check(!!(await until(async () => !(await lit()))), "and no more after");
+  const wren = await spotOf("Wren");
+  await tab.clickAt(wren.x, wren.y);
+  await point({ x: 5, y: 5 });
+  check(!!(await until(() => tab.js("document.querySelector('.rg-name[aria-pressed=\"true\"]')?.textContent.includes('Wren')"))) && (await lit()), "a click keeps it lit");
+  await tab.key("Escape");
+  check(!!(await until(async () => !(await lit()))), "until Escape");
+  await tab.js("document.querySelector('.rg-pic').focus()");
+  await tab.key("ArrowLeft");
+  check(!!(await until(async () => /^Move the log sinks \| Wren · harbour \| \w+ \d+$/.test(await card()))), `the arrow keys go to the last thread (${await card()})`);
+  await tab.key("ArrowLeft");
+  check(!!(await until(async () => /^Book the venue \| Claude \| \w+ \d+ · 12 steps$|^Book the venue \| Claude · No workspace \| \w+ \d+ · 12 steps$/.test(await card()))), `and the one before, with its steps (${await card()})`);
+  const venue = await circle();
+  await tab.key("Escape");
+  await point(venue);
+  check(!!(await until(async () => /^Book the venue/.test(await card()))) && !/Open thread/.test(await card()), "so does pointing at its circle");
+  await tab.clickAt(venue.x, venue.y);
+  await point({ x: 5, y: 5 });
+  check(!!(await until(async () => /Open thread$/.test(await card()))) && !!(await tab.js("document.querySelector('.rg-card a').getAttribute('href').includes('tern-0001')")), "a click keeps it, with the way to it");
+  await tab.shot("stats-picture");
+  await tab.key("Escape");
+  check(!!(await until(async () => !(await card()))), "until Escape");
+  const site = await spotOf("harbour");
+  await point(site);
+  check(!!(await until(async () => (await names()) === "Claude 0; Wren 1; No workspace 0; harbour 1")), "a project's name lights its threads");
+  await tab.clickAt(site.x, site.y);
+  await point({ x: 5, y: 5 });
+  check(!!(await until(() => tab.js("document.querySelector('.rg-name[aria-pressed=\"true\"]')?.textContent.includes('harbour')"))) && (await lit()), "and keeps them lit once clicked");
+  await tab.js("document.querySelector('.rg-name[aria-pressed=\"true\"]').focus()");
+  await tab.key("Enter");
+  check(!!(await until(async () => !(await lit()))), "Enter on the name puts them out");
+
   // A bar's number, over the last one, and a step back with the arrow keys.
   const tip = () => tab.js("document.querySelector('.st-tip')?.textContent || ''");
-  const spot = await tab.js("(() => { const p = document.querySelector('.st-cols'); p.scrollIntoView({ block: 'center' }); const r = p.lastElementChild.previousElementSibling.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
+  const spot = await tab.js("(() => { const p = document.querySelector('#set-agent-time .st-cols'); p.scrollIntoView({ block: 'center' }); const r = p.lastElementChild.previousElementSibling.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
   await tab.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...spot });
   check(!!(await until(async () => /^2 h /.test(await tip()))), `a bar says its number when pointed at (${await tip()})`);
   await tab.shot("stats-tip");
   await tab.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
   check(!!(await until(async () => !(await tip()))), "and no more after");
-  await tab.js("document.querySelector('.st-cols').focus()");
+  await tab.js("document.querySelector('#set-agent-time .st-cols').focus()");
   await tab.key("ArrowLeft");
   check(!!(await until(async () => /^2 h /.test(await tip()))), "the arrow keys go to the last one");
   await tab.key("ArrowLeft");
@@ -95,6 +144,17 @@ try {
   await phone.go("#/people/oscar/settings/stats");
   check(!!(await until(() => phone.js("!!document.querySelector('.st-cells')"))), "on a phone");
   check(await phone.js("[...document.querySelectorAll('.st-panel *')].every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })"), "nothing goes past its edge");
+  await phone.js("(document.querySelector('.rg-pic').scrollIntoView({ block: 'center' }), document.querySelector('.rg-pic').focus())");
+  await phone.key("ArrowLeft");
+  await until(() => card(phone));
+  const sinks = await circle(phone);
+  await phone.key("Escape");
+  await until(async () => !(await card(phone)));
+  await phone.cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [sinks] });
+  await phone.cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  check(!!(await until(async () => /^Move the log sinks .*Open thread$/.test(await card(phone)))), `a tap on a circle says which thread, with the way to it (${await card(phone)})`);
+  check(await phone.js("(() => { const r = document.querySelector('.rg-card').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()"), "inside the screen");
+  await phone.shot("stats-picture-phone");
   check(await phone.js("(() => { const r = [...document.querySelectorAll('#set-agent-time .st-x em')].map((e) => e.getBoundingClientRect()).filter((r) => r.width); return r.length > 1 && r.every((x, i) => !i || x.left >= r[i - 1].right + 4); })()"), "the dates under the bars stand apart");
   await phone.js(`[...document.querySelectorAll(".st-panel .seg button")].find((b) => b.textContent === "30 days").click()`);
   check(!!(await until(async () => (await phone.js("document.querySelectorAll('#set-tokens .st-col').length")) === 30)) && (await phone.js("(() => { const r = [...document.querySelectorAll('#set-tokens .st-x em')].map((e) => e.getBoundingClientRect()).filter((r) => r.width); return r.length === 3 && r.every((x, i) => !i || x.left >= r[i - 1].right + 4); })()")), "30 days' dates too");
@@ -103,6 +163,7 @@ try {
   // Someone else, with no threads.
   const pia = ((await t.req("POST", "/api/auth/test-person", { body: { username: "pia", display_name: "Pia" } })) as Json).cookie as string;
   const other = (await t.req("GET", "/api/q/stats?range=all", { cookie: pia })) as Json;
+  check(!((await t.req("GET", "/api/q/stats/rings?range=all", { cookie: pia })) as Json).threads?.length, "nor their picture");
   check(other.status !== 200 || other.now.threads === 0, `another person's stats have none of these threads (${other.status}, ${JSON.stringify(other.now)})`);
   check(!t.errors.length, `nothing broke on the page (${t.errors[0] || ""})`);
 } catch (e) {

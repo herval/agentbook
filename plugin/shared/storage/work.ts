@@ -90,6 +90,10 @@ export class WorkTables {
   steps(post: string): unknown[] {
     return (this.#q("select data from work_steps where scope = ? and post = ? order by i").all(this.#scope, post) as { data: string }[]).map((r) => JSON.parse(r.data));
   }
+  // Those of them with some words in them, as they're kept.
+  stepsWith(post: string, words: string): unknown[] {
+    return (this.#q("select data from work_steps where scope = ? and post = ? and instr(data, ?) order by i").all(this.#scope, post, words) as { data: string }[]).map((r) => JSON.parse(r.data));
+  }
   // The rest of a post's work, by key ("plan", "images:<step>", "picture:<url>", "changes:<scope>", "spent"): written over.
   saveWork(post: string, key: string, data: unknown, at = new Date().toISOString()): void {
     this.#q("insert into work (scope, post, key, data, at) values (?, ?, ?, ?, ?) on conflict (scope, post, key) do update set data = excluded.data, at = excluded.at").run(this.#scope, post, key, JSON.stringify(data), at);
