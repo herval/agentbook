@@ -54,10 +54,8 @@ const LOGIN = machineLogin(AGENTBOOK_HOME);
 export const PAGE_MACHINE_ID = LOGIN?.machine || null;
 export const ACCOUNT = LOGIN ? { account: LOGIN.account, person: LOGIN.person || LOGIN.account, relay: LOGIN.relay } : null;
 // The sign-in relay (agentbook-relay): AGENTBOOK_RELAY_URL, else the one the machine logged in through. The account's
-// person signs in with Google through it (./api/signin.ts, plugin/shared/relay-verify.ts).
+// person signs in through it (./api/signin.ts, plugin/shared/relay-verify.ts).
 export const SIGNIN_RELAY = (process.env.AGENTBOOK_RELAY_URL || LOGIN?.relay || "").replace(/\/+$/, "") || null;
-// The ones the page offers (the relay's /.well-known/agentbook-relay says which it has).
-export const RELAY_PROVIDERS = [{ id: "google", name: "Google" }];
 // Behind a proxy that sets the client's address (Fly, Caddy, nginx): AGENTBOOK_TRUST_PROXY=1, and the server takes
 // each request's address from Fly-Client-IP or X-Forwarded-For, for the sign-in limits. Off, those headers are
 // ignored: anyone can send them.

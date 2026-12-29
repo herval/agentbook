@@ -1,9 +1,10 @@
-// Signing in to the page: with Google, through agentbook-relay (the relay the machine logged in through, or
+// Signing in to the page: through agentbook-relay (the relay the machine logged in through, or
 // AGENTBOOK_RELAY_URL). Only on a page that's an account's (agentbook login, config.ts ACCOUNT), and only that account
 // (the token's `acct`): its person, made at their first sign-in. Anyone else is someone else, and doesn't sign in here.
 // The page sends the browser to the relay with a state and a nonce of its own; the relay signs the person in and sends
 // the browser back to /api/auth/relay/done with a token saying who that is, for this page's origin and that nonce
-// (plugin/shared/relay-verify.ts checks it). What a sign-in in progress needs stays here, in memory, for 10 minutes;
+// (plugin/shared/relay-verify.ts checks it). How they sign in (Google, say) is between them and the relay, which offers
+// what it has: the page names none. What a sign-in in progress needs stays here, in memory, for 10 minutes;
 // the browser holds only its state, in a cookie only these two routes get. Either way it goes back to the page, with
 // ?signin=<what happened> when it didn't work (web/views/auth/SignIn.tsx says it).
 
@@ -69,7 +70,7 @@ route("GET", "/api/auth/relay/start", (req, res, { query }) => {
   const hash = safeHash(query.get("next"));
   pending.set(state, { origin, nonce, ...(hash ? { hash } : {}), at: now });
   const to = new URL(`${SIGNIN_RELAY}/login`);
-  to.search = new URLSearchParams({ provider: query.get("provider") || "google", origin, state, nonce }).toString();
+  to.search = new URLSearchParams({ origin, state, nonce }).toString();
   go(res, to.toString(), [stateCookie(state, PENDING_MS / 1000, origin.startsWith("https:"))]);
 });
 
@@ -96,7 +97,7 @@ route("GET", "/api/auth/relay/done", async (req, res, { query }) => {
     return back("other-account");
   }
   const had = accounts.byId(ACCOUNT.person);
-  const r = had ? { user: had } : accounts.createWith({ sub: who.sub, email: who.email, name: who.name, username: who.username || usernameIn(machineLogin(HOME)?.certificate) }, "admin", ACCOUNT.person);
+  const r = had ? { user: had } : accounts.createWith({ sub: who.sub, email: who.email, name: who.name, email_private: who.email_private, username: who.username || usernameIn(machineLogin(HOME)?.certificate) }, "admin", ACCOUNT.person);
   if (r.error) return back("failed");
   if (r.user.disabled || r.user.deleted) return back("off");
   log(`sign-in: @${r.user.username} with ${who.provider}${had ? "" : ", this machine's account's person, made now"}`);

@@ -441,7 +441,7 @@ extension PageTab: WKNavigationDelegate {
             owner?.newTab(at: url.fragment(), behind: !action.modifierFlags.contains(.shift))
             return .cancel
         }
-        // Signing in, before this Mac is paired: Google's sign-in doesn't work in a web view, and the sheet adds the Mac.
+        // Signing in, before this Mac is paired: the relay's sign-in doesn't work in a web view, and the sheet adds the Mac.
         if hub == nil, isHub(url), url.path().hasPrefix("/api/auth/relay/start") {
             Task { await AddMac.shared.start() }
             return .cancel

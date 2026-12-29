@@ -29,6 +29,8 @@ export interface RelayIdentity {
   provider: string;
   email?: string;
   email_verified?: boolean;
+  /** The provider made this address up to hide theirs (Apple's Hide My Email). */
+  email_private?: boolean;
   name?: string;
   picture?: string;
   hd?: string;
