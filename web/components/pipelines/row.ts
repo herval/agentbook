@@ -87,6 +87,16 @@ export function placed({ start, stages }: Line): Plan {
   return { stops, joins, cols: Math.max(0, ...stops.map((s) => s.c + 1)) };
 }
 
+// With the ways its person sent a run back, which the pipeline itself doesn't have.
+export function withBacks(c: PipelineCourse, plan: Plan): Plan {
+  const joins = new Map(plan.joins.map((j) => [j.key, j]));
+  for (const v of c.visits) v.decisions.forEach(({ to }, i) => {
+    const from = stopKey(v.stage, i);
+    if (to && !joins.has(joinKey(from, to))) joins.set(joinKey(from, to), { key: joinKey(from, to), from, to, when: [], over: true });
+  });
+  return { ...plan, joins: [...joins.values()] };
+}
+
 // How a face stands in a run: still to come, at work, waiting for its person, failed, stopped, done, or done and coming up
 // again since the run went back to a step before it. `n`: how often it had its turn.
 export type Stands = { k: "next" | "now" | "needs" | "bad" | "off" | "done" | "again"; n: number };
@@ -120,7 +130,8 @@ export function ways(c: PipelineCourse): { taken: Set<string>; live: string } {
     if (!s) continue;
     if (v.reported && s.gates.length) taken.add(joinKey(v.stage, stopKey(v.stage, 0)));
     v.decisions.forEach((d, i) => {
-      if (!d.rejected && i + 1 < s.gates.length) taken.add(joinKey(stopKey(v.stage, i), stopKey(v.stage, i + 1)));
+      if (d.to) taken.add((came = joinKey(stopKey(v.stage, i), d.to)));
+      else if (!d.rejected && i + 1 < s.gates.length) taken.add(joinKey(stopKey(v.stage, i), stopKey(v.stage, i + 1)));
     });
     const to = v.edge == null ? "" : s.to[v.edge]?.stage;
     if (to && steps.has(to)) taken.add((came = joinKey(lastKey(s), to)));
@@ -138,10 +149,10 @@ export function spent(c: PipelineCourse, now = Date.now()): { stage: string; ms:
 export const total = (c: PipelineCourse, now = Date.now()) => spent(c, now).reduce((n, x) => n + x.ms, 0);
 
 // What's under a row on a run's thread is one face's: a step's own thread, by that thread's id, as any subthread's tab is;
-// or one with no thread, an approval or a step still to come, by its key.
+// or one with no thread, by its key: an approval, a step still to come, or one starting on another agent than before.
 const PLAIN = "step:";
 export function tabOf(c: PipelineCourse, key: string): string {
-  return c.visits.findLast((v) => v.stage === key && v.post)?.post || `${PLAIN}${key}`;
+  return c.visits.findLast((v) => v.stage === key)?.post || `${PLAIN}${key}`;
 }
 export function keyAt(c: PipelineCourse, tab: string | null | undefined): string {
   if (!tab) return "";

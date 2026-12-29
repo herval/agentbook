@@ -9,11 +9,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { mock } from "node:test";
+import { createFallbacks, type FallbackHost } from "../plugin/cli/fallbacks.ts";
 import { checkout } from "../plugin/cli/pipelines/discover.ts";
 import type { Start } from "../plugin/cli/pipelines/engine.ts";
 import { createPipelines } from "../plugin/cli/pipelines/runner.ts";
 import { agentMayAnswer } from "../plugin/shared/agent-answers.ts";
-import type { Op } from "../plugin/shared/ops.ts";
+import type { Op, OpOf } from "../plugin/shared/ops.ts";
 import { COURSE_BYTES, courseOf, runPart, type PipelineFile, type PipelineRecord } from "../plugin/shared/pipelines.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
@@ -147,9 +148,9 @@ m.sweep();
 assert.equal(m.state.sessions["codex-1"].started_from, m.args.id);
 assert.deepEqual(m.own().pipeline.visits, [{ stage: "draft", agent: "codex", post: "codex-1", started: m.run().started, decisions: [] }]);
 assert.deepEqual(m.own().pipeline.stages, [
-  { stage: "draft", name: "Draft", agent: "codex", gates: [], to: [{ stage: "pictures" }] },
-  { stage: "pictures", name: "Pictures", agent: "codex", gates: ["Use these"], to: [{ stage: "send", when: "They fit" }, { stage: "draft", when: "The text has to change" }] },
-  { stage: "send", name: "Send", agent: "claude", gates: ["Publish"], to: [{ stage: "end" }] },
+  { stage: "draft", name: "Draft", agent: "codex", mode: "auto", gates: [], to: [{ stage: "pictures" }] },
+  { stage: "pictures", name: "Pictures", agent: "codex", mode: "auto", gates: ["Use these"], to: [{ stage: "send", when: "They fit" }, { stage: "draft", when: "The text has to change" }] },
+  { stage: "send", name: "Send", agent: "claude", mode: "plan", gates: ["Publish"], to: [{ stage: "end" }] },
 ]);
 assert.ok(!JSON.stringify(m.own()).includes("SECRET ORDERS") && !JSON.stringify(m.own().pipeline).includes("You write"), "what the steps are told isn't on it");
 console.log("PASS  a run is one thread, which carries its steps and says what it was started with");
@@ -166,7 +167,7 @@ const shown = conversationOf(m.state, m.args.id).at(-1);
 assert.deepEqual(shown.files.map((f) => f.id), ["f2-shown", "f3-shown"]);
 assert.deepEqual([runPart(shown.id), runPart(conversationOf(m.state, m.args.id)[0].id), runPart("m12")], [{ what: "step", visit: 1 }, { what: "input" }, null]);
 const asked = m.asks();
-assert.deepEqual([asked.title, asked.kind, asked.options.map((o) => o.label)], ["Use these pictures?", "choice", ["They fit", "The text has to change", "Reject"]]);
+assert.deepEqual([asked.title, asked.kind, asked.options.map((o) => o.label)], ["Use these pictures?", "choice", ["They fit", "The text has to change", "Send back to Pictures"]]);
 assert.deepEqual([m.own().state, m.own().busy, m.seen().effective], ["waiting", false, "needs"]);
 assert.deepEqual([agentMayAnswer(asked), agentMayAnswer({ ...asked, key: "theme" })], [false, true], "an agent answers a question of its person's, and never an approval");
 m.sweep();
@@ -196,7 +197,7 @@ await m.api().answered(m.args.id, asked, "owner");
 assert.equal(m.run().stage, "send", "an answer to an earlier question says nothing now");
 m.up("claude-1", m.started[2].lid);
 m.step("claude-1", "Sent to the test list.");
-assert.deepEqual([m.asks().title, m.asks().detail, m.asks().kind, m.asks().options.map((o) => o.label)], ["Publish", "Send to 4,210 readers?\nThe test list has the issue already.", "approve", ["Approve", "Reject"]]);
+assert.deepEqual([m.asks().title, m.asks().detail, m.asks().kind, m.asks().options.map((o) => o.label)], ["Publish", "Send to 4,210 readers?\nThe test list has the issue already.", "approve", ["Approve", "Send back to Send"]]);
 assert.equal(m.seen().finished, undefined);
 await m.answer("Approve");
 assert.deepEqual([m.run().status, m.own().state, m.own().busy, m.seen().effective, m.seen().finished], ["succeeded", "idle", false, "idle", true]);
@@ -220,10 +221,43 @@ bad.step("codex-2", "Three.");
 bad.state.agents.claude.hidden = true;
 await bad.answer("They fit");
 assert.deepEqual([bad.run().status, bad.run().visits.at(-1).stage, bad.run().visits[2].decisions.length], ["failed", "send", 1]);
-assert.deepEqual([bad.own().failed.text, bad.asks()], ["Send: Choose an active agent with the matching harness.", undefined], "the answer stands, and the step says why it can't start");
+assert.deepEqual([bad.own().failed.text, bad.asks()], ["Send: Claude isn't active on this machine.", undefined], "the answer stands, and the step says why it can't start");
 await bad.act("stop");
 assert.deepEqual([bad.run().status, bad.own().failed, bad.seen().effective, bad.seen().finished], ["stopped", null, "idle", undefined]);
 console.log("PASS  a failure is on the run's thread, with the way on");
+
+// An agent out of usage on a step. The run is what needs its person, and the step's thread stays with that agent, which
+// would otherwise hand over to another whose word on the step the run doesn't take.
+const out = scenario();
+out.state.agents.codex.fallbacks = { auto: true, list: [{ agent: "claude" }] };
+const taken: string[] = [];
+const fallbacks = createFallbacks({
+  state: out.state, commit: (op) => (op.t === "session.fallback" && taken.push((op as OpOf<"session.fallback">).post), out.say(op as Op)), log: () => {}, launchId: randomUUID, person: () => "Oscar",
+  ready: () => true, limits: async () => null, switches: () => false, start: async () => ({}), stop: async () => ({}), live: () => null, helpers: () => false, settle: () => {}, release: () => {},
+} satisfies FallbackHost);
+const cutShort = (post: string) => {
+  const op = { t: "session.status", post, state: "idle", turn: "end", failed: "rate_limit", text: "Codex is out of usage until 21:00." } as const;
+  out.say(op);
+  fallbacks.heard(op);
+};
+await out.api().command(out.args, "owner");
+out.up("codex-1", out.started[0].lid);
+out.sweep();
+cutShort("codex-1");
+const on1 = () => publicState(out.state).sessions.find((s) => s.id === "codex-1");
+assert.deepEqual([on1().effective, on1().failed.text, taken], ["idle", "Codex is out of usage until 21:00.", []]);
+out.sweep();
+assert.deepEqual([out.run().status, out.seen().effective, out.seen().asking.line], ["failed", "needs", "Draft: Codex is out of usage until 21:00."]);
+assert.match(String((await fallbacks.go("codex-1")).error), /on the run's thread/);
+// What its person asks of that agent afterwards is a turn like any other's.
+out.say({ t: "message.add", post: "codex-1", from: "human", via: "dash", text: "What do you have so far?" } as Op);
+out.up("codex-1");
+out.say({ t: "session.status", post: "codex-1", state: "idle", turn: "end", failed: "rate_limit", text: "Still out." });
+assert.equal(on1().effective, "needs");
+out.say({ t: "session.hello", proc: "codex:other", agent: "codex", label: "other", session_id: "other" } as Op);
+cutShort("other");
+assert.deepEqual(taken, ["other"], "a thread that's no step is handed over");
+console.log("PASS  a step's agent that can't go on leaves that to the run");
 
 // Stop and Archive, as on any thread.
 const halt = scenario("");
@@ -252,6 +286,108 @@ put.say({ t: "session.flag", post: put.args.id, archived: true });
 put.sweep();
 assert.deepEqual([put.run().status, put.run().error], ["stopped", undefined], "archived with its steps' threads, it's stopped rather than failed");
 console.log("PASS  Stop ends the turn of the step at work, and an archived run doesn't go on");
+
+// Stop keeps the run's place, at work and at an approval, and Go on takes it up from there.
+const on = scenario();
+await on.api().command(on.args, "owner");
+await on.api().stopped(on.args.id);
+await assert.rejects(on.act("retry"), /Draft is still starting/, "its first thread isn't there yet, and a second would do the same work");
+on.up("codex-1", on.started[0].lid);
+on.sweep();
+assert.deepEqual(on.stopped, ["codex-1"], "the turn that was still to come is stopped as it starts");
+on.done("codex-1");
+await on.act("retry");
+assert.deepEqual([on.sent[0].post, on.sent[0].text, on.started.length, on.run().status, on.own().doing], ["codex-1", "Go on with Draft", 1, "running", "Draft"]);
+assert.ok(on.sent[0].note.includes(`"version":${on.run().version}`));
+on.up("codex-1");
+on.step("codex-1", "Five hundred words.");
+on.up("codex-2", on.started[1].lid);
+on.step("codex-2", "Three.");
+await on.act("stop");
+assert.deepEqual([on.run().status, on.asks(), on.own().pipeline.visits.at(-1).finished], ["stopped", undefined, undefined]);
+await on.act("retry");
+assert.deepEqual([on.run().status, on.asks().title, on.seen().effective, on.run().visits.length, on.sent.length], ["waiting", "Use these pictures?", "needs", 3, 1], "it asks again, and nobody works for that");
+console.log("PASS  Stop keeps the run's place, and Go on takes it up from there");
+
+// Sent back to the step it's about, from the question, then to an earlier one with a note.
+await on.answer("Send back to Pictures");
+assert.deepEqual([on.sent[1].post, on.sent[1].text], ["codex-2", "Sent back to Pictures at Use these"]);
+on.up("codex-2");
+on.step("codex-2", "Three more.");
+await assert.rejects(on.act("back", { to: "send" }), /ran already/);
+await on.act("back", { to: "draft", answer: "The oven is from 1974." });
+assert.deepEqual([on.state.questions.at(-1).value, on.state.questions.at(-1).by], ["Send back to Draft", "human"]);
+assert.deepEqual([on.sent[2].post, on.sent[2].text], ["codex-1", "Sent back to Draft at Use these\n\nThe oven is from 1974."]);
+assert.deepEqual(on.said().at(-1), ["human", "The oven is from 1974."]);
+assert.deepEqual(on.own().pipeline.visits.map((v) => [v.stage, v.decisions[0]?.to]), [["draft", undefined], ["draft", undefined], ["pictures", "pictures"], ["pictures", "draft"], ["draft", undefined]]);
+assert.deepEqual([on.own().pipeline.visits[3].edge, !!on.own().pipeline.visits[3].finished], [undefined, true]);
+on.up("codex-1");
+on.step("codex-1", "Six hundred words.");
+assert.ok(!on.sent[3].note.includes("Three more.") && on.sent[3].note.includes("Six hundred words."));
+on.up("codex-2");
+on.step("codex-2", "Three, with the oven lit.");
+await on.act("approve", { edge: 1 });
+const heard = on.started[2].note.split("\n").filter((x: string) => x.startsWith("{")).map((x: string) => JSON.parse(x));
+assert.deepEqual(heard.filter((x) => x.sent_back).map((x) => [x.result, x.sent_back]), [["Three more.", { to: "Draft", answer: "The oven is from 1974." }], ["Three.", { to: "Pictures" }]], "a new thread hears what was sent back, and why");
+console.log("PASS  an approval sends the work back to any step that ran, with a note or without");
+
+// Another agent, model, effort or access, for this run: of a step that's still to come, then of one that failed.
+const other = scenario();
+await other.api().command(other.args, "owner");
+other.up("codex-1", other.started[0].lid);
+other.sweep();
+const { version } = other.run();
+const change = (to: string, how: Start["how"]) => other.act("change", { to, how });
+await assert.rejects(change("draft", { agent: "claude", mode: "auto" }), /Draft has started already/);
+await assert.rejects(change("pictures", { agent: "wren", mode: "auto" }), /active agent/);
+await assert.rejects(change("pictures", { agent: "claude", mode: "anything" }), /how much Claude may do/);
+await change("pictures", { agent: "claude", model: "opus", effort: "high", mode: "full" });
+assert.equal(other.run().version, version, "a step at work reports as it was told");
+assert.deepEqual(other.own().pipeline.stages.map((s) => [s.agent, s.model, s.effort, s.mode]), [["codex", undefined, undefined, "auto"], ["claude", "opus", "high", "full"], ["claude", undefined, undefined, "plan"]]);
+other.step("codex-1", "Five hundred words.");
+const { agent, model, effort, mode, locked } = other.started[1];
+assert.deepEqual([agent, model, effort, mode, locked], ["claude", "opus", "high", "full", undefined]);
+other.up("claude-1", other.started[1].lid);
+other.step("claude-1", "Out of usage until 21:00.", { status: "failed" });
+await change("pictures", { agent: "codex", mode: "plan" });
+assert.deepEqual([other.own().pipeline.stages[1].agent, other.own().pipeline.visits.at(-1).agent, other.run().status], ["codex", "claude", "failed"]);
+await other.act("retry", { agent: "codex" });
+assert.deepEqual([other.started[2].agent, other.started[2].model, other.started[2].mode, other.started[2].locked, other.sent.length], ["codex", undefined, "plan", true, 0], "on another agent, it has another thread");
+assert.ok(other.started[2].note.includes(JSON.stringify({ step: "Pictures", failed: "Out of usage until 21:00." })));
+other.up("codex-2", other.started[2].lid);
+assert.match(other.step("codex-2", "Three."), /Recorded/);
+// The same as its pipeline has it: nothing to keep, and the thread it had before goes on.
+await other.answer("The text has to change");
+other.up("codex-1");
+other.step("codex-1", "Four hundred words.");
+other.up("codex-2");
+other.step("codex-2", "Nothing here.", { status: "failed" });
+await change("pictures", { agent: "claude", model: "opus", effort: "high", mode: "full" });
+await other.act("retry", { agent: "claude" });
+assert.deepEqual([other.sent.at(-1).post, other.sent.at(-1).text], ["claude-1", "Retry Pictures"]);
+await assert.rejects(other.act("retry"), /no longer accepts|now/);
+console.log("PASS  a step takes another agent, model, effort or access for one run");
+
+// At its limit there's no way back, only on or out.
+const full = scenario();
+await full.api().command(full.args, "owner");
+full.up("codex-1", full.started[0].lid);
+full.step("codex-1", "Draft 1.");
+full.up("codex-2", full.started[1].lid);
+full.step("codex-2", "Pictures 1.");
+for (let i = 2; i <= 12; i++) {
+  await full.answer("The text has to change");
+  full.up("codex-1");
+  full.step("codex-1", `Draft ${i}.`);
+  full.up("codex-2");
+  full.step("codex-2", `Pictures ${i}.`);
+}
+assert.deepEqual([full.run().visits.length, full.asks().options.map((o) => o.label)], [24, ["They fit", "The text has to change", "Stop the run"]]);
+await assert.rejects(full.act("back", { to: "draft" }), /limit of 24 steps/);
+await full.answer("They fit");
+assert.deepEqual([full.run().status, full.run().error], ["stopped", "Reached the limit of 24 steps."]);
+await assert.rejects(full.act("retry", { agent: "codex" }), /limit of 24 steps/);
+console.log("PASS  a run has 24 steps, the ones sent back included");
 
 // The machine stops between a run's change and the word of it on its thread.
 const cut = scenario();

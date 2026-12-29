@@ -6,7 +6,7 @@
 import { folderId } from "../../shared/hash.ts";
 import type { Op } from "../../shared/ops.ts";
 import type { PipelineFile, PipelineRecord as Run } from "../../shared/pipelines.ts";
-import { PIPELINE_AGENT, courseOf, pendingGate, RUN_ASKS, runAsks, runChoices, runMessage, runStage, stepName, title } from "../../shared/pipelines.ts";
+import { PIPELINE_AGENT, courseOf, pendingGate, RUN_ASKS, runAsks, runChoices, runMessage, runStage, sendBack, stepName, title } from "../../shared/pipelines.ts";
 import { RUNTIMES } from "../../shared/runtimes.ts";
 import { conversationOf } from "../../shared/store.ts";
 import type { State } from "../../shared/types.ts";
@@ -58,7 +58,7 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
     const v = r.visits.findLast((x) => x.decisions.length);
     const d = v?.decisions.at(-1);
     if (!d || d.at < asked) return null;
-    return d.rejected ? "Reject" : (v.edge != null && runStage(r, v.stage).to[v.edge].when) || "Approve";
+    return d.rejected ? "Reject" : d.to ? sendBack(r, d.to) : (v.edge != null && runStage(r, v.stage).to[v.edge].when) || "Approve";
   }
 
   // The question at an approval, open for as long as the run waits there.

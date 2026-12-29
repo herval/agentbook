@@ -4,7 +4,8 @@
 /* The band a pipeline is drawn on: dotted, on the feed card, the thread and the editor alike. */
 .pw-band { position: relative; border-block: 1px solid var(--ink); background: radial-gradient(circle, var(--line-2) 1px, transparent 1.2px) center / 14px 14px, var(--pw-bg); }
 .pw-top { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 10px 0 16px; font-size: .84rem; }
-.pw-top time, .pw-where time { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pw-top time, .pw-where time { flex: none; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pw-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pw-acts { display: flex; flex: none; align-items: center; gap: 6px; margin-left: auto; }
 .pw-line { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
 .pw-line::-webkit-scrollbar { display: none; }
@@ -114,3 +115,20 @@
 .pw-time > div > span:last-child { justify-self: end; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 /* Where what you say has no name over it, what you decided still says so. */
 .wb-chat .pw-convo .cmt:has(> .av.you) .cmt-bub > b:has(.via) { display: block; }
+
+/* ---------- what you do on one ---------- */
+.pw-ask .cmt-form { margin: 10px 0 0; padding: 0; border: 0; }
+.pw-ask .text-box { background: var(--card) !important; }
+.pw-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.pw-ways .btn { min-height: 38px; }
+.pw-chip { min-width: 0; }
+.pw-how summary { width: max-content; font-weight: 650; cursor: pointer; }
+.pw-how .md { margin-top: 6px; }
+.pw-chip.launch-opts .opt { height: 38px; padding: 0 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--stroke, var(--line-2)); }
+:root[data-edition="cutout"] .pw-chip.launch-opts .opt { box-shadow: inset 0 0 0 1px var(--ink); }
+.pw-chip.launch-opts .opt:hover, .pw-chip.launch-opts .opt[aria-expanded="true"] { background: var(--well); }
+@media (max-width: 640px) {
+  .pw-top:has(.pw-why) { flex-wrap: wrap; }
+  .pw-why { order: 1; flex: 1 0 100%; white-space: normal; }
+  .pw-ways .btn, .pw-chip.launch-opts .opt { height: 44px; min-height: 44px; }
+}

@@ -1,5 +1,6 @@
 import { foldedInto } from "../../plugin/shared/store.ts";
 import { machineName, wholeName } from "../../plugin/shared/ids.ts";
+import { stepTurn as inStep } from "../../plugin/shared/pipelines.ts";
 import { quietRun, runsPost } from "../../plugin/shared/routine-feed.ts";
 import { isListed } from "../../plugin/shared/runtimes.ts";
 import type { User } from "../accounts.ts";
@@ -95,14 +96,8 @@ export const firstMachine = (list) => list.filter((D) => relay.online(D)).sort((
 
 // Whether a thread of a person's is off their lists while Private terminals is on (withoutKeptOff).
 export const keptOff = (uid: string, id: string) => !!state.prefs?.[uid]?.private_terminals && state.private_off?.[id] === uid;
-// Whether a thread's latest turn was a step of a pipeline's run (cli/pipelines/thread.ts), whose own thread says what came
-// of that. What you ask the step's agent once the step is over is a turn like any other.
-export const stepTurn = (D: Device | undefined, s: Session | null | undefined): boolean => {
-  const run = D && s?.started_from ? D.store.state.sessions[s.started_from]?.pipeline : null;
-  const v = run?.visits.findLast((x) => x.post === s.id);
-  const over = v?.reported || v?.finished;
-  return !!v && (!over || (s.turn_started || "") <= over);
-};
+// Whether a thread's latest turn was a step of a pipeline's run.
+export const stepTurn = (D: Device | undefined, s: Session | null | undefined): boolean => !!D && !!s && inStep(D.store.state, s);
 // Whether a thread is a run of a routine whose runs stay off the feed (routine-feed.ts), whatever it's doing now.
 export const quietThread = (D: Device | undefined, s: Session | null | undefined): boolean => !!D && quietRun(s, D.store.state, state.routines);
 // The routine it's a run of (one of agentbook's; an agent's own job is on the thread already, `cron`), and whether its

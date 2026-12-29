@@ -1,6 +1,7 @@
 // Plain data across the machine boundary. Identifiers come from the OFS tree. A run
 // carries a snapshot so an old map never borrows labels or edges from a new revision.
 import { nextUtc } from "./cron.ts";
+import type { Mode } from "./runtimes.ts";
 
 export type PipelineEdge = { stage: string; when?: string };
 export type PipelineGate = { name: string; prompt: string; outputs: string; when?: string };
@@ -27,12 +28,19 @@ export type PipelineWorker = {
   spawnableBy?: string[];
   harness: string;
   model: string;
+  // How hard that thinks, where it isn't the agent's own default.
+  effort?: string;
   // Whether its steps change files and run commands (`x-agentbook-mode: auto`): its thread runs in Auto. Without it they
-  // read and report, in Plan mode.
+  // read and report, in Plan mode. `mode`: which of the four, where someone picked one for a run.
   edits?: true;
+  mode?: Mode;
   runner?: string;
   secrets: string[];
 };
+// What a step runs on: an agent's app, its model, how hard that thinks and what the step may do without asking.
+export type PipelineHow = { harness: string; model: string; effort?: string; mode: Mode };
+export const modeOf = (w: Pick<PipelineWorker, "edits" | "mode">): Mode => w.mode || (w.edits ? "auto" : "plan");
+export const howOf = (w: PipelineWorker): PipelineHow => ({ harness: w.harness, model: w.model, ...(w.effort ? { effort: w.effort } : {}), mode: modeOf(w) });
 // What starts a workflow by itself: an automation with a schedule, and the input it gives. `name`: when it has one of its
 // own. `needs`: what keeps it from being turned on here.
 export type PipelineAutomation = { id: string; name?: string; file: string; crons: string[]; input: string; needs: string[] };
@@ -98,12 +106,15 @@ export type PipelineStatus = "running" | "waiting" | "failed" | "stopped" | "rej
 // A file a step hands over with its result, on its thread too: a picture to approve, a video. `path`: where the step has
 // it on its machine, which only that machine is told.
 export type PipelineFile = { id: string; name: string; path?: string };
-export type PipelineDecision = { gate: string; rejected?: boolean; answer: string; by: string; at: string };
+// `to`: the step it was sent back to, rather than on. `rejected`: it ended the run, as a no did before there was a way back.
+export type PipelineDecision = { gate: string; to?: string; rejected?: boolean; answer: string; by: string; at: string };
 export type PipelineVisit = {
   stage: string;
   // Who had the step, and the thread: none before a thread registers, nor on a run from before each step had an agent.
   agent?: string;
   post?: string;
+  // What it ran on, where that had been changed for this run.
+  how?: PipelineHow;
   started: string;
   reported?: string;
   finished?: string;
@@ -139,6 +150,8 @@ export type PipelineRun = PipelineSummary & {
   // The agent each step runs as, by the step's id. On a run with no thread of its own it's each worker's, by that one's
   // id, and on one from before that there are none: one agent has all of them.
   agents?: Record<string, string>;
+  // What a step runs on in this run alone, by the step's id, where its person changed that.
+  changed?: Record<string, PipelineHow>;
   visits: PipelineVisit[];
   error?: string;
 };
@@ -152,10 +165,11 @@ export type PipelineScheduleRecord = PipelineSchedule & {
   id: string; root: string; workspace: string; path: string; automation: string;
   name: string; revision: string; agent: string; by: string; since: string;
 };
-export function summary({ definition, agents, visits, lid, root, workspace, turnRequested, message, released, error, ...s }: PipelineRecord): PipelineSummary {
+export function summary({ definition, agents, changed, visits, lid, root, workspace, turnRequested, message, released, error, ...s }: PipelineRecord): PipelineSummary {
   return { ...s, step: stageTitle(definition.graph, s.stage), input: s.input.slice(0, 220) };
 }
-export type PipelineAction = "approve" | "reject" | "retry" | "stop";
+// "back": to a step that ran before, from an approval. "change": what a step runs on, for this run.
+export type PipelineAction = "approve" | "reject" | "back" | "retry" | "stop" | "change";
 export type PipelineCheckout = {
   machine: string;
   folder: string;
@@ -169,7 +183,7 @@ export type PipelineCheckout = {
 export const PIPELINE_AGENT = "pipeline";
 // A run as its thread carries it, so the thread shows it wherever it does, with its machine off too. Whoever sees the
 // thread sees this, so it doesn't have what the steps are told, nor where they work.
-export type CourseStep = { stage: string; name: string; agent: string | null; gates: string[]; to: PipelineEdge[] };
+export type CourseStep = { stage: string; name: string; agent: string | null; model?: string; effort?: string; mode?: Mode; gates: string[]; to: PipelineEdge[] };
 export type CourseVisit = {
   stage: string;
   agent?: string | null;
@@ -180,7 +194,7 @@ export type CourseVisit = {
   edge?: number;
   error?: string;
   // Its approvals' answers. What a person wrote with one is a message of the thread's (runMessage).
-  decisions: { gate: string; by: string; at: string; rejected?: true }[];
+  decisions: { gate: string; by: string; at: string; to?: string; rejected?: true }[];
 };
 export type PipelineCourse = {
   // The run, and what it's one of, as its machine and its workspace know them: only its owner's page has these.
@@ -206,14 +220,18 @@ export function courseOf(r: PipelineRun & { workspace: string }, folder?: string
     run: r.id, workspace: r.workspace, ...(folder ? { folder } : {}), path: r.path, revision: r.revision,
     name: r.name, ...(r.automation ? { automation: r.automation } : {}), status: r.status, version: r.version,
     stage: r.stage, start: firstStage(r.definition)!.id, ...(r.error ? { error: r.error.slice(0, 400) } : {}),
-    stages: r.definition.graph!.stages.map((s) => ({
-      stage: s.id, name: stepName(r, s.id).slice(0, 80), agent: stepAgent(r, s.id) || null, gates: s.gates.map((g) => title(g.name).slice(0, 80)),
-      to: s.to.map((e) => ({ stage: e.stage, ...(e.when ? { when: e.when.trim().slice(0, 160) } : {}) })),
-    })),
+    stages: r.definition.graph!.stages.map((s) => {
+      const { model, effort, mode } = howOf(workerOf(r, s.id));
+      return {
+        stage: s.id, name: stepName(r, s.id).slice(0, 80), agent: stepAgent(r, s.id) || null, ...(model ? { model } : {}), ...(effort ? { effort } : {}), mode,
+        gates: s.gates.map((g) => title(g.name).slice(0, 80)),
+        to: s.to.map((e) => ({ stage: e.stage, ...(e.when ? { when: e.when.trim().slice(0, 160) } : {}) })),
+      };
+    }),
     visits: r.visits.map(({ stage, agent, post, started, reported, finished, edge, error, decisions }) => ({
       stage, ...(agent ? { agent } : {}), ...(post ? { post } : {}), started, ...(reported ? { reported } : {}), ...(finished ? { finished } : {}),
       ...(edge != null ? { edge } : {}), ...(error ? { error: error.slice(0, 200) } : {}),
-      decisions: decisions.map(({ gate, by, at, rejected }) => ({ gate: title(gate).slice(0, 80), by, at, ...(rejected ? { rejected } : {}) })),
+      decisions: decisions.map(({ gate, by, at, to, rejected }) => ({ gate: title(gate).slice(0, 80), by, at, ...(to ? { to } : {}), ...(rejected ? { rejected } : {}) })),
     })),
   };
   // Many steps with many routes: the routes go without their conditions, which the row has no room for then.
@@ -231,14 +249,18 @@ export function runPart(message: string): RunPart | null {
 // The question a run asks at an approval, under a key of the run as it is then: an answer to an earlier one shows as that.
 export const RUN_ASKS = "pipeline:";
 export const runAsks = (r: Pick<PipelineRun, "id" | "version">) => `${RUN_ASKS}${r.id}:${r.version}`;
-export type RunChoice = { label: string; action: "approve" | "reject"; edge?: number };
-// Its answers: yes, one for each way on where the step has several and this is its last approval, or no.
+export type RunChoice = { label: string; action: "approve" | "back" | "stop"; edge?: number; to?: string };
+export const sendBack = (r: PipelineRun, to: string) => `Send back to ${stepName(r, to)}`;
+// Its answers, wherever that question shows: yes, one for each way on where the step has several and this is its last
+// approval; or no, back to the step it's about. The run's own thread has every step to send it back to, and every way on
+// where they're more than a question takes.
+const QUESTION_TAKES = 8;
 export function runChoices(r: PipelineRun): RunChoice[] {
   const { gates, to } = runStage(r);
   const picks = to[0].when && lastVisit(r).decisions.length + 1 === gates.length;
   return [
-    ...(picks ? to.map((e, i): RunChoice => ({ label: e.when!.trim().slice(0, 200), action: "approve", edge: i + 1 })) : [{ label: "Approve", action: "approve" } as const]),
-    { label: "Reject", action: "reject" },
+    ...(picks ? to.map((e, i): RunChoice => ({ label: e.when!.trim().slice(0, 200), action: "approve", edge: i + 1 })) : [{ label: "Approve", action: "approve" } as const]).slice(0, QUESTION_TAKES - 1),
+    r.visits.length < PIPELINE_LIMIT ? { label: sendBack(r, r.stage), action: "back", to: r.stage } : { label: "Stop the run", action: "stop" },
   ];
 }
 
@@ -264,7 +286,12 @@ export const firstStage = ({ graph }: Pipeline) => graph?.stages.find((s) => s.i
 export const lastVisit = (run: PipelineRun) => run.visits.at(-1)!;
 export const stepName = (run: PipelineRun, id = run.stage) => stageTitle(run.definition.graph, id);
 export const runStage = (run: PipelineRun, id = run.stage) => run.definition.graph!.stages.find((s) => s.id === id)!;
-export const workerOf = (run: PipelineRun, stage = run.stage) => run.definition.team.find((w) => w.id === runStage(run, stage).worker)!;
+// The worker that has a step, as it is in this run.
+export function workerOf(run: PipelineRun, stage = run.stage): PipelineWorker {
+  const w = run.definition.team.find((x) => x.id === runStage(run, stage).worker)!;
+  const how = run.changed?.[stage];
+  return how ? { ...w, effort: undefined, ...how, edits: how.mode === "plan" ? undefined : true } : w;
+}
 // The agent that has a step of a run.
 export const stepAgent = (run: PipelineRun, stage = run.stage) => !run.agents ? run.agent : run.agents[run.thread ? stage : runStage(run, stage).worker];
 // Where to say something about a run with no thread of its own: the current step's, or the last one with a step while the
@@ -299,4 +326,12 @@ export function nextStart(crons: string[], from = Date.now()): string | null {
     return "everyMs" in cron ? new Date(from + cron.everyMs).toISOString() : nextUtc(cron.expr, from);
   });
   return times.filter(Boolean).sort()[0] || null;
+}
+
+// Whether a thread's latest turn was a step of a run, whose own thread says what came of that. What you ask the step's
+// agent once the step is over is a turn like any other. `sessions`: its machine's threads.
+export function stepTurn({ sessions }: { sessions: Record<string, { pipeline?: PipelineCourse | null }> }, s: { id: string; started_from?: string | null; turn_started?: string | null }): boolean {
+  const v = s.started_from ? sessions[s.started_from]?.pipeline?.visits.findLast((x) => x.post === s.id) : null;
+  const over = v?.reported || v?.finished;
+  return !!v && (!over || (s.turn_started || "") <= over);
 }

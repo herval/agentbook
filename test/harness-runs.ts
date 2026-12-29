@@ -1,6 +1,8 @@
 // Pipelines' runs that a machine had before it starts, for the demo and for tests that look at the page: each as a thread,
 // with one under it for each step, in that machine's store and with nothing at work behind them. Any agent can have a
-// step, there or not. Run in a process of its own, with the machine's AGENTBOOK_HOME, before the machine starts:
+// step, there or not. What's told to the steps and asked at their approvals is in the machine's own record of a run, for
+// all but one still at work, which that machine would find nobody working on. Run in a process of its own, with the
+// machine's AGENTBOOK_HOME, before the machine starts:
 //   node test/harness-runs.ts <folder the projects go in>
 import { mock } from "node:test";
 import fs from "node:fs";
@@ -8,6 +10,8 @@ import path from "node:path";
 import { createRunThreads } from "../plugin/cli/pipelines/thread.ts";
 import type { Op } from "../plugin/shared/ops.ts";
 import type { PipelineFile, PipelineRecord, PipelineStatus } from "../plugin/shared/pipelines.ts";
+import type { Mode } from "../plugin/shared/runtimes.ts";
+import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
 import { createStore, FILES_DIR } from "../plugin/shared/store.ts";
 import { board, phone } from "./demo-shots.ts";
 
@@ -15,6 +19,8 @@ interface Step {
   id: string;
   name: string;
   agent: string;
+  runs: [model: string, effort: string, mode: Mode];
+  told: string;
   gates?: { name: string; prompt: string }[];
   to?: { stage: string; when?: string }[];
 }
@@ -52,22 +58,22 @@ const AGENTS: Record<string, [name: string, kind: string]> = {
 };
 
 const issue: Step[] = [
-  { id: "repro", name: "Reproduce", agent: "claude", to: [{ stage: "fix", when: "Reproduced" }, { stage: "reply", when: "Can't reproduce" }] },
-  { id: "reply", name: "Reply", agent: "claude", to: [{ stage: "end" }] },
-  { id: "fix", name: "Fix", agent: "codex", to: [{ stage: "check" }] },
-  { id: "check", name: "Check", agent: "grok", gates: [{ name: "approval", prompt: "Open the pull request?" }], to: [{ stage: "pr", when: "All good" }, { stage: "fix", when: "Something's wrong" }] },
-  { id: "pr", name: "Pull request", agent: "dsh", to: [{ stage: "end" }] },
+  { id: "repro", name: "Reproduce", agent: "claude", runs: ["opus", "high", "auto"], told: "Read the report and find the code behind the problem. Write one test that fails because of the problem, and change nothing else.\n\nName the cause in one sentence: the file, the function, and why.", to: [{ stage: "fix", when: "Reproduced" }, { stage: "reply", when: "Can't reproduce" }] },
+  { id: "reply", name: "Reply", agent: "claude", runs: ["haiku", "low", "plan"], told: "Write a reply to the person who reported the problem. Ask for the one detail that's missing.", to: [{ stage: "end" }] },
+  { id: "fix", name: "Fix", agent: "codex", runs: ["", "xhigh", "auto"], told: "Make the failing test pass with the smallest change that fixes the cause. Then look for every other caller with the same problem.\n\nKeep public names and types as they are.", to: [{ stage: "check" }] },
+  { id: "check", name: "Check", agent: "grok", runs: ["", "high", "ask"], told: "Try to prove the fix wrong. Run every test, then try what the tests leave out: other time zones, an empty shop, the last minute of a day.\n\nTake a picture of every screen the change touches, before and after.", gates: [{ name: "approval", prompt: "Open the pull request?" }], to: [{ stage: "pr", when: "All good" }, { stage: "fix", when: "Something's wrong" }] },
+  { id: "pr", name: "Pull request", agent: "dsh", runs: ["", "low", "full"], told: "Commit on a new branch and open a pull request. Say what was wrong, what changed and how to try the change, in under 120 words.", to: [{ stage: "end" }] },
 ];
 const news: Step[] = [
-  { id: "topics", name: "Topics", agent: "grok", gates: [{ name: "approval", prompt: "Which topic?" }], to: [{ stage: "draft" }] },
-  { id: "draft", name: "Draft", agent: "claude", to: [{ stage: "facts" }] },
-  { id: "facts", name: "Fact check", agent: "codex", to: [{ stage: "pics" }] },
-  { id: "pics", name: "Pictures", agent: "antigravity", gates: [{ name: "approval", prompt: "Use these pictures?" }], to: [{ stage: "layout" }] },
-  { id: "layout", name: "Layout", agent: "claude", to: [{ stage: "lang" }] },
-  { id: "lang", name: "Translate", agent: "dsh", to: [{ stage: "test" }] },
-  { id: "test", name: "Test email", agent: "hermes", gates: [{ name: "approval", prompt: "Send to 4,210 readers?" }], to: [{ stage: "send" }] },
-  { id: "send", name: "Send", agent: "hermes", to: [{ stage: "post" }] },
-  { id: "post", name: "Post", agent: "grok", to: [{ stage: "end" }] },
+  { id: "topics", name: "Topics", agent: "grok", runs: ["", "low", "ask"], told: "Find three topics for this week's issue.", gates: [{ name: "approval", prompt: "Which topic?" }], to: [{ stage: "draft" }] },
+  { id: "draft", name: "Draft", agent: "claude", runs: ["opus", "max", "plan"], told: "Write the issue in 600 words.", to: [{ stage: "facts" }] },
+  { id: "facts", name: "Fact check", agent: "codex", runs: ["", "high", "auto"], told: "Check every fact against the interview, and fix the draft.", to: [{ stage: "pics" }] },
+  { id: "pics", name: "Pictures", agent: "antigravity", runs: ["", "medium", "auto"], told: "Make three pictures for the top of the issue, 1600 × 900.", gates: [{ name: "approval", prompt: "Use these pictures?" }], to: [{ stage: "layout" }] },
+  { id: "layout", name: "Layout", agent: "claude", runs: ["sonnet", "medium", "auto"], told: "Lay the issue out as an email.", to: [{ stage: "lang" }] },
+  { id: "lang", name: "Translate", agent: "dsh", runs: ["", "high", "auto"], told: "Translate the issue into Portuguese and German.", to: [{ stage: "test" }] },
+  { id: "test", name: "Test email", agent: "hermes", runs: ["", "", "auto"], told: "Send the issue to the test list, and check every link.", gates: [{ name: "approval", prompt: "Send to 4,210 readers?" }], to: [{ stage: "send" }] },
+  { id: "send", name: "Send", agent: "hermes", runs: ["", "", "auto"], told: "Send the issue to every reader.", to: [{ stage: "post" }] },
+  { id: "post", name: "Post", agent: "grok", runs: ["", "", "auto"], told: "Post the issue's first line, with a link.", to: [{ stage: "end" }] },
 ];
 const tinyshop = { name: "Issue to PR", path: ".agents/pipelines/issue-to-pr/factory.yaml", folder: "tinyshop", steps: issue };
 export const RUNS: Ran[] = [
@@ -148,7 +154,7 @@ export function makeRuns(dev: string, runs = RUNS) {
       id: run.id, thread: run.id, name: run.name, path: run.path, revision: "0".repeat(40), root, workspace: "", agent: "", input: run.input, status: "running", stage: run.steps[0].id,
       started: new Date(time).toISOString(), updated: "", version: 0, lid: "", turnRequested: "", visits: [], agents: Object.fromEntries(run.steps.map((s) => [s.id, s.agent])),
       ...(run.automation ? { automation: run.automation } : {}),
-      definition: { graph: { worker: "lead", start: [{ stage: run.steps[0].id }], stages: run.steps.map((s) => ({ id: s.id, name: s.name, worker: s.id, gates: (s.gates || []).map((g) => ({ ...g, outputs: "Your OK" })), to: s.to || [{ stage: "end" }] })) }, team: [] },
+      definition: { graph: { worker: "lead", start: [{ stage: run.steps[0].id }], stages: run.steps.map((s) => ({ id: s.id, name: s.name, worker: s.id, gates: (s.gates || []).map((g) => ({ ...g, outputs: "Your OK" })), to: s.to || [{ stage: "end" }] })) }, team: run.steps.map(({ id, agent, told, runs: [model, effort, mode] }) => ({ id, harness: AGENTS[agent][1], model, effort, mode, instructions: told, secrets: [] })) },
     } as unknown as PipelineRecord;
     const iso = () => new Date(Date.now()).toISOString();
     const show = () => {
@@ -186,7 +192,7 @@ export function makeRuns(dev: string, runs = RUNS) {
       for (const f of d.files || []) files.push(file(post, f, `${f}\n`));
       for (const [f, png] of d.pics || []) files.push(file(post, f, png));
       if (d.result) say("out", "agent", d.result);
-      commit({ t: "session.status", post, state: "idle", turn: "end" } as Op);
+      commit({ t: "session.status", post, state: "idle", turn: "end", ...(d.error ? { failed: "rate_limit", text: d.error } : {}) } as Op);
       if (d.error) {
         Object.assign(visit, { error: d.error, finished: iso() });
         Object.assign(r, { status: "failed", error: d.error });
@@ -207,6 +213,9 @@ export function makeRuns(dev: string, runs = RUNS) {
       if (last || (s.to?.[visit.edge]?.stage || "end") === "end") show();
     });
     at(now);
+    if (r.status === "running") continue;
+    const version = r.version;
+    for (r.version = 1; r.version <= version; r.version++) store.storage.use(PipelineHistory).save(r);
   }
   mock.timers.reset();
   store.close();

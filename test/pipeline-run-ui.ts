@@ -1,0 +1,185 @@
+#!/usr/bin/env node
+// A pipeline's run, steered from its own thread and its card: Stop and Go on, an approval with a note or without, the work
+// sent back, and a step that failed or hasn't started given to another agent.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { spawnTied } from "./harness.ts";
+import { check, sleep, start, until } from "./harness-chrome.ts";
+import { reviewCheckout } from "./harness-pipelines.ts";
+
+let fake: string;
+const app = await start("pipeline-run-ui", 6860, 20, (home) => {
+  fs.mkdirSync((fake = path.join(home, "fake-claude")));
+  const sock = path.join(home, "codex.sock");
+  const log = path.join(home, "codex.log");
+  const project = path.join(home, "dev", "app");
+  // Each step's turn goes on until the test reports for that step.
+  const git = reviewCheckout(project);
+  const factory = path.join(project, ".agents/pipelines/review-change/factory.yaml");
+  fs.writeFileSync(factory, fs.readFileSync(factory, "utf8").replaceAll("prompt: >\n", "prompt: >\n        Go slow.\n"));
+  git("commit", "-qam", "Slower");
+  spawnTied(process.execPath, [path.join(import.meta.dirname, "fake-codex.ts"), sock, log, project], { stdio: "ignore" });
+  return {
+    AGENTBOOK_MACHINE: "work", AGENTBOOK_CODEX: "1", AGENTBOOK_CODEX_SOCK: sock,
+    AGENTBOOK_CODEX_BIN: path.join(import.meta.dirname, "fake-codex-cli.ts"),
+    FAKE_CODEX_CLI_LOG: path.join(home, "cli.log"), AGENTBOOK_CODEX_SYNC_MS: "500", AGENTBOOK_PIPELINES_TICK_MS: "300",
+    AGENTBOOK_CLAUDE: path.join(import.meta.dirname, "fake-claude.ts"), FAKE_CLAUDE_DIR: fake, CLAUDE_CONFIG_DIR: path.join(home, "claude"),
+  };
+});
+const { project, req, hello, cookie, openTab, errors, end } = app;
+try {
+  const ws = await req("POST", "/api/workspaces", { cookie, body: { name: "Review", folder: { machine: "work", path: project } } });
+  const endpoint = `/api/workspaces/${ws.id}/pipelines`;
+  const source = await until(async () => (await req("GET", endpoint, { cookie })).checkouts?.find((s) => s.online && s.agents.length > 1));
+  assert.ok(source, "Machine registered, with Codex and Claude");
+  const where = `machine=${source.machine}&folder=${source.folder}`;
+  const [pipeline] = (await req("GET", `${endpoint}?view=catalog&${where}`, { cookie })).pipelines;
+  const id = randomUUID();
+  const begin = await req("POST", endpoint, { cookie, body: { machine: source.machine, folder: source.folder, id, action: "run", version: 0, revision: pipeline.revision, path: pipeline.path, agent: "codex", input: "Is the focus kept?" } });
+  assert.equal(begin.status, 200, JSON.stringify(begin));
+
+  const mine = String(await until(async () => (await req("GET", `${endpoint}?view=run&${where}&id=${id}`, { cookie })).run?.thread));
+  const run = async () => (await req("GET", `/api/sessions/${encodeURIComponent(mine)}`, { cookie })).pipeline;
+  const visits = async () => (await run()).visits.map((v) => v.stage).join();
+  const procOf = (post: string) => encodeURIComponent("codex:" + post.split("~").at(-1));
+  // What the step at work says as it's done, once its thread is on it, and then that turn ends.
+  const report = async (result: string, extra: object = {}) => {
+    const at = await until(async () => {
+      const { status, stage, version, visits } = await run();
+      const thread = `/api/sessions/${encodeURIComponent(visits.at(-1).post || "")}`;
+      return status === "running" && visits.at(-1).post && (await req("GET", thread, { cookie })).busy && { thread, stage, version, post: visits.at(-1).post };
+    });
+    assert.ok(at, `No thread at work · ${JSON.stringify((await run()).visits.at(-1))}`);
+    const said = await req("POST", `/api/procs/${procOf(at.post)}/pipeline-step`, { body: { run: id, stage: at.stage, version: at.version, result, status: "done", ...extra } });
+    assert.equal(said.status, 200, JSON.stringify(said));
+    await req("POST", `${at.thread}/stop`, { cookie, body: {} });
+    assert.ok(await until(async () => !(await req("GET", at.thread, { cookie })).busy), "The turn never ended");
+  };
+  const tab = await openTab();
+  const text = (sel: string) => tab.js(`document.querySelector(${JSON.stringify(sel)})?.innerText.replace(/\\s+/g, " ").trim() ?? null`) as Promise<string | null>;
+  const all = (sel: string) => tab.js(`[...document.querySelectorAll(${JSON.stringify(sel)})].map((n) => n.innerText.replace(/\\s+/g, " ").trim())`) as Promise<string[]>;
+  const press = (sel: string, says: string) => tab.js(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(sel)})].find((n) => n.innerText.trim() === ${JSON.stringify(says)} && !n.disabled); b?.click(); return !!b; })()`);
+  const pressed = async (sel: string, says: string) => assert.ok(await until(() => press(sel, says), 8000), `${says} · ${JSON.stringify(await all(sel))}`);
+  const is = (f: () => Promise<unknown>, want: unknown) => until(async () => JSON.stringify(await f()) === JSON.stringify(want), 8000);
+  const page = `#/threads/${encodeURIComponent(mine)}?page=1`;
+  const stepAt = (stage: string) => `${page}&tab=${encodeURIComponent("step:" + stage)}`;
+
+  // A step still to come: what it's told, and what it runs on, which its person changes for this run.
+  await until(async () => (await run()).visits[0].post);
+  await tab.go(stepAt("report"));
+  check(await until(async () => /^Instructions .*Go slow\. Return a short review/.test(String(await text(".pw-how[open]")))), "a step that hasn't started shows its instructions", String(await text(".pw-how")));
+  const chip = ".pw-chip .opt";
+  check((await text(chip)) === "Codex GPT-6.1-Sol", "and what it runs on", String(await text(chip)));
+  // Picks in the chip's panel: a list's row, or a switch.
+  const settings = () => tab.js(`[...document.querySelectorAll(".run-menu .run-row")].map((r) => r.querySelector(".run-lbl").innerText + ": " + (r.querySelector(".seg .is-on") || r.querySelector(".run-val"))?.innerText.trim())`) as Promise<string[]>;
+  const pick = async (key: string, says: string) => {
+    if (!(await tab.js(`!!document.querySelector('.run-menu')`))) assert.ok(await tab.click(chip), "The chip");
+    if (await tab.js(`!!document.querySelector('.run-menu .run-row[data-set="${key}"]')`)) {
+      await tab.click(`.run-menu .run-row[data-set="${key}"]`);
+      await pressed(".pk-menu.run-list .fb-row", says);
+    } else await pressed(`.run-menu .seg[data-set="${key}"] button`, says);
+  };
+  assert.ok(await tab.click(chip), "The chip");
+  check(await is(settings, ["Agent: Codex", "Model: GPT-6.1-Sol", "Effort: Med", "Access: Plan"]), "its chip sets the agent, model, effort and access", JSON.stringify(await settings()));
+  await tab.shot("run-chip");
+  await pick("agent", "Claude");
+  check(await until(async () => (await run()).stages[2].agent.endsWith("claude"), 8000), "a pick goes to the run at once");
+  await pick("model", "Opus");
+  await pick("effort", "Max");
+  await pick("mode", "Auto");
+  check(await is(async () => { const { model, effort, mode } = (await run()).stages[2]; return [model, effort, mode]; }, ["opus", "max", "auto"]), "and so does each after that", JSON.stringify((await run()).stages[2]));
+  await tab.key("Escape");
+  check(await is(() => text(chip), "Claude Opus"), "the chip says so", String(await text(chip)));
+  check((await tab.js(`[...document.querySelectorAll(".pw-band .pw-name")].at(-1).parentElement.innerText.replace(/\\s+/g, " ")`)).includes("Claude"), "and so does the row");
+  await tab.shot("run-step-to-come");
+
+  // Stop, and Go on from there.
+  await tab.go(page);
+  await pressed(".pw-band button", "Stop");
+  check(await is(() => text(".pw-note"), "You stopped the run on Inspect the diff."), "Stop says where the run stopped", String(await text(".pw-note")));
+  check(!(await all(".pw-band button")).includes("Stop"), "and Go on is where Stop was", JSON.stringify(await all(".pw-band button")));
+  await tab.shot("run-stopped");
+  await pressed(".pw-band button", "Go on");
+  check(await until(async () => (await all(".pw-band button")).includes("Stop") && !(await text(".pw-note")), 8000), "Go on starts the step again");
+  check((await visits()) === "inspect,inspect", "as another try of the same step", await visits());
+  await report("Lost focus in Search.", { edge: 1, reason: "Check that" });
+  await report("Verified: the focus is lost after Escape.");
+
+  // An approval: a note is up to its person, and only a button decides.
+  check(await is(() => text(".pw-ask .ask-q"), "Review the evidence before the final report."), "an approval asks on the run's thread", String(await text(".pw-ask")));
+  assert.ok(await tab.click(".pw-ask ab-box"), "The note");
+  await tab.type("Try Firefox too");
+  await tab.key("Enter");
+  await sleep(500);
+  check((await run()).status === "waiting" && /^Try Firefox too\n/.test(String(await tab.js(`document.querySelector(".pw-ask ab-box")?.value`))), "Enter starts a line and decides nothing");
+  await pressed(".pw-ask .pw-ways button", "Send back");
+  check(await is(() => all(".pk-menu.run-list .fb-row"), ["Verify findings", "Inspect the diff"]), "Send back goes to any step that ran, the latest first", JSON.stringify(await all(".pk-menu.run-list .fb-row")));
+  await tab.shot("run-send-back");
+  await pressed(".pk-menu.run-list .fb-row", "Inspect the diff");
+  check(await until(async () => (await run()).stage === "inspect", 8000), "the run goes back to that step");
+  const said = () => tab.js(`[...document.querySelectorAll(".pw-convo .cmt")].at(-1).innerText.replace(/\\s+/g, " ")`) as Promise<string>;
+  check(await until(async () => (await said()).includes("You sent back to Inspect the diff Try Firefox too"), 8000), "with the note, which the conversation has", await said());
+  await tab.shot("run-sent-back");
+  await report("Firefox keeps the focus.", { edge: 1, reason: "Check that" });
+  await report("Only Chrome loses the focus.");
+
+  // The same approval from the feed's card, where Approve needs no more than a press.
+  await tab.go("#/?status=needs");
+  assert.ok(await until(() => tab.js("!!document.querySelector('.pw-card .pw-ask')")), "The run's card");
+  const back = await tab.js(`document.querySelector(".pw-card .pw-ways a")?.getAttribute("href")`);
+  check((await all(".pw-card .pw-ways > *")).join() === "Approve,Send back" && String(back).startsWith("#/threads/") && !(await text(".pw-card ab-box")), "a card has Approve, and Send back opens the run", JSON.stringify([await all(".pw-card .pw-ways > *"), back]));
+  await tab.shot("run-card");
+  fs.writeFileSync(path.join(fake, "next.txt"), "sess-report");
+  await pressed(".pw-card .pw-ways button", "Approve");
+  const begun = await until(async () => (fs.existsSync(path.join(fake, "calls.jsonl")) ? fs.readFileSync(path.join(fake, "calls.jsonl"), "utf8") : "").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((c) => c.args.includes("--bg")));
+  const flag = (name: string) => begun.args[begun.args.indexOf(name) + 1];
+  check(begun && flag("--effort") === "max" && /opus/.test(flag("--model")) && flag("--permission-mode") !== "plan", "the changed step starts on what was picked", JSON.stringify(begun?.args.slice(1)));
+
+  // A step that failed: again, on another agent.
+  await hello({ proc: "box-report", label: "heron", session_id: "sess-report", launch: begun.env.AGENTBOOK_LAUNCH_ID });
+  await req("POST", "/api/procs/box-report/status", { body: { state: "working", turn: "start" } });
+  await until(async () => (await run()).visits.at(-1).post);
+  assert.equal((await req("POST", "/api/procs/box-report/pipeline-step", { body: { run: id, stage: "report", version: (await run()).version, result: "Claude is out of usage until 21:00.", status: "failed" } })).status, 200);
+  await tab.go(page);
+  check(await until(async () => /^Write the report failed Claude is out of usage until 21:00\. Retry Claude Opus$/.test(String(await text(".pw-bad"))), 8000), "a failure says what happened, with Retry and the step's chip", String(await text(".pw-bad")));
+  await tab.shot("run-failed");
+  await pick("agent", "Codex");
+  await tab.key("Escape");
+  check(await until(async () => (await run()).stages[2].agent.endsWith("codex"), 8000) && (await run()).status === "failed", "another agent waits for Retry");
+  await pressed(".pw-bad button", "Retry");
+  await report("One finding: Escape loses the focus in Chrome.");
+  check(await until(async () => (await run()).status === "succeeded" && (await text(".pw-band .pw-state")) === "Completed", 8000), "which finishes the run", String(await text(".pw-band .pw-state")));
+  check(!(await all(".pw-band button, .pw-convo button")).some((x) => /Stop|Go on|Retry|Approve|Send back/.test(x)), "a run that's over has nothing to press", JSON.stringify(await all(".pw-band button, .pw-convo button")));
+  await tab.go(stepAt("report"));
+  await tab.shot("run-done");
+
+  // On a phone, with a thumb.
+  const again = randomUUID();
+  assert.equal((await req("POST", endpoint, { cookie, body: { machine: source.machine, folder: source.folder, id: again, action: "run", version: 0, revision: pipeline.revision, path: pipeline.path, agent: "codex", input: "Does the menu open?" } })).status, 200);
+  const thread = String(await until(async () => (await req("GET", `${endpoint}?view=run&${where}&id=${again}`, { cookie })).run?.thread));
+  const phone = await openTab(cookie, 390, 844);
+  await phone.go(`#/threads/${encodeURIComponent(thread)}?page=1&tab=${encodeURIComponent("step:verify")}`);
+  assert.ok(await until(() => phone.js(`!!document.querySelector(".pw-chip .opt")`)), "The chip on a phone");
+  check(await phone.js(`document.documentElement.scrollWidth <= innerWidth && document.querySelector(".pw-chip .opt").getBoundingClientRect().height >= 44`), "on a phone the chip is a thumb high, and nothing scrolls sideways");
+  await phone.shot("run-phone");
+
+  // Someone who sees the run steers nothing on it.
+  const guest = (await req("POST", "/api/auth/test-person", { body: { username: "alice", display_name: "Alice" } })).cookie as string;
+  await req("POST", "/api/people/oscar/contact", { cookie: guest, body: { act: "ask" } });
+  await req("POST", "/api/people/alice/contact", { cookie, body: { act: "yes" } });
+  await req("POST", `/api/threads/${encodeURIComponent(thread)}/people`, { cookie, body: { user: "alice" } });
+  const theirs = await openTab(guest);
+  await theirs.go(`#/threads/${encodeURIComponent(thread)}?page=1`);
+  assert.ok(await until(() => theirs.js(`!!document.querySelector(".pw-band .pw-node")`)), "The run, for someone else");
+  check(await theirs.js(`!document.querySelector(".pw-band button:is(.btn, .pw-stop), .pw-ways, .pw-how, .pw-chip")`), "someone else's view of a run has no controls and no instructions");
+  await theirs.shot("run-theirs");
+  for (const [method, body] of [["GET", undefined], ["POST", { action: "retry", version: 1 }]] as const)
+    check((await req(method, `/api/sessions/${encodeURIComponent(thread)}/pipeline`, { cookie: guest, body })).status === 403, `and ${method} on the run's route is refused`);
+  check(!errors.length, "no errors on the page", errors.join("\n"));
+} catch (err) {
+  check(false, String(err.message || err).slice(0, 600));
+} finally {
+  await end();
+}

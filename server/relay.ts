@@ -993,6 +993,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
       }
     }
     if (kind === "post.start" || opens || (kind === "post.pipeline" && args?.action === "retry") || (kind === "routine.do" && (args?.action === "run" || args?.action === "resume"))) agent = args?.agent;
+    else if (kind === "post.pipeline" && args?.action === "change") agent = (args.how as { agent?: string } | undefined)?.agent;
     else if (kind === "post.side" && typeof args?.post === "string") agent = D.store.state.sessions[args.post]?.agent;
     else if (kind === "cloud.pull") agent = codexTaskId(args?.ref) ? "codex" : cloudSessionId(args?.ref) ? "claude" : null;
     const a = typeof agent === "string" ? D.store.state.agents[agent] : null;

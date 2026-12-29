@@ -22,8 +22,9 @@ export function backTo(c: PipelineCourse, v: CourseVisit) {
 }
 // What you did at an approval, after "You".
 export const decided = (c: PipelineCourse, v: CourseVisit, n: number) => {
-  const back = n === v.decisions.length - 1 ? backTo(c, v) : null;
-  return v.decisions[n].rejected ? "rejected" : back ? `sent back to ${back.name}` : "approved";
+  const { rejected, to } = v.decisions[n];
+  const back = to ? stepOf(c, to) : n === v.decisions.length - 1 ? backTo(c, v) : null;
+  return rejected ? "rejected" : back ? `sent back to ${back.name}` : "approved";
 };
 
 export interface RunSaid {

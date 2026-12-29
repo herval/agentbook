@@ -224,16 +224,16 @@ console.log("PASS  a turn an overloaded API cut off goes on, one out of usage fa
 
 const gone = scenario();
 gone.state.agents.claude.hidden = true;
-await assert.rejects(gone.api().command(gone.args, "owner"), /active agent/);
+await assert.rejects(gone.api().command(gone.args, "owner"), /Claude isn't active on this machine/);
 gone.state.agents.claude.hidden = false;
 await gone.api().command(gone.args, "owner");
 gone.up("codex-1", String(gone.started[0].lid));
 gone.state.agents.claude.hidden = true;
 assert.match(gone.step("codex-1", "Rayleigh"), /failed\. End your turn/);
-assert.match(gone.now(), /^check · claude · failed · Choose an active agent/);
+assert.match(gone.now(), /^check · claude · failed · Claude isn't active on this machine/);
 assert.deepEqual([gone.read().visits[0].result, gone.read().visits.length], ["Rayleigh", 2], "the result stands");
-assert.deepEqual([gone.run().failed.text, gone.run().busy, gone.notes], ["Doubt: Choose an active agent with the matching harness.", false, []], "the run's thread says so, while the step has none");
-await assert.rejects(gone.act("retry"), /active agent/);
+assert.deepEqual([gone.run().failed.text, gone.run().busy, gone.notes], ["Doubt: Claude isn't active on this machine.", false, []], "the run's thread says so, while the step has none");
+await assert.rejects(gone.act("retry"), /Claude isn't active on this machine/);
 gone.state.agents.claude.hidden = false;
 gone.wrong.start = "Claude Code isn't installed here";
 await gone.act("retry");

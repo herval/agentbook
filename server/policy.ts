@@ -154,10 +154,10 @@ const liveForOthers = (live: LiveLine | null | undefined): LiveLine | null => {
 // routines, or why agentbook can't reach it.
 const AGENT: (keyof AgentView)[] = ["id", "name", "kind", "runtime", "glyph", "created", "bio", "avatar", "avatar_default", "machine", "host", "offline", "inactive"];
 // A pipeline's run on its thread: its steps, by name, and how it went. Not the pipeline's file, the threads its steps ran
-// in, which are their own to share, or which agents did them, but for those they see.
+// in, which are their own to share, what they ran on, or which agents did them, but for those they see.
 const courseForOthers = ({ run, workspace, folder, path, revision, ...c }: PipelineCourse, shown: Shown): PipelineCourse => ({
   ...c,
-  stages: c.stages.map((s) => ({ ...s, agent: s.agent && shown(s.agent) ? s.agent : null })),
+  stages: c.stages.map(({ model, effort, mode, ...s }) => ({ ...s, agent: s.agent && shown(s.agent) ? s.agent : null })),
   visits: c.visits.map(({ post, agent, ...v }) => ({ ...v, ...(agent && shown(agent) ? { agent } : {}) })),
 });
 // A post as someone other than its owner sees it: by its owner, and by its agent when they know it too. `work`:

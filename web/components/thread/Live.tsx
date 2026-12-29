@@ -77,7 +77,9 @@ export function StopButton({ s, className = "btn btn--line btn--sm" }: { s: Thre
           un.delete(s.id);
           useLiveUi.setState({ unstopped: un });
           const on = s.left?.length ? " What the turn left running goes on: stop that below." : "";
-          toast(r.data.queued ? waits(r.data, "the turn stops") : s.pipeline ? "Stopped." : force ? `Stopped. Write to the thread to go on.${on}` : `Stopped.${on}`);
+          // A run says so itself.
+          if (r.data.queued) toast(waits(r.data, "the turn stops"));
+          else if (!s.pipeline) toast(force ? `Stopped. Write to the thread to go on.${on}` : `Stopped.${on}`);
         } else {
           b.disabled = false;
           if (r.data?.force) useLiveUi.setState({ unstopped: un.add(s.id) });

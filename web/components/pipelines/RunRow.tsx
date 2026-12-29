@@ -14,10 +14,11 @@ import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { StopButton } from "../thread/Live.tsx";
 import { Since } from "../Time.tsx";
+import { GoOn, roomy } from "./control.tsx";
 import { labels } from "./data.ts";
 import { Row } from "./Row.tsx";
 import type { Face } from "./Row.tsx";
-import { brief, placed, standing, total, ways } from "./row.ts";
+import { brief, placed, standing, total, ways, withBacks } from "./row.ts";
 import type { Size, Stop } from "./row.ts";
 
 export type Run = Thread & { pipeline: PipelineCourse };
@@ -42,7 +43,7 @@ interface Open {
 }
 export function RunRow({ s, size, tip, ...open }: Open & { s: Run; size: Exclude<Size, "edit">; tip?: boolean }) {
   const c = s.pipeline;
-  const whole = placed(c);
+  const whole = withBacks(c, placed(c));
   const how = standing(c, whole);
   const now = c.status === "succeeded" ? "" : [...how].find(([, { k }]) => k === "now" || k === "needs" || k === "bad" || k === "off")?.[0];
   const mine = s.mine !== false;
@@ -86,6 +87,10 @@ export function RunTime({ c }: { c: PipelineCourse }) {
   return <time>{dur(total(c, now))}</time>;
 }
 export const going = (c: PipelineCourse) => c.status === "running" || c.status === "waiting";
+// Whether a run of yours that you stopped can go on. One that stopped at its limit can't.
+export const goesOn = (s: Run) => s.mine !== false && s.pipeline.status === "stopped" && (roomy(s.pipeline) || !s.pipeline.visits.at(-1).finished);
+// On a step's own page the run's conversation isn't there to say why the run failed, nor to try the step again.
+const failedAt = ({ status, visits, error }: PipelineCourse, href: unknown) => (href && status === "failed" ? visits.at(-1).error || error : null);
 
 // The row over a run's conversation. `stick`: with the strip that takes its place once it's scrolled away.
 export function RunBand({ s, stick = false, ...open }: Open & { s: Run; stick?: boolean }) {
@@ -101,14 +106,17 @@ export function RunBand({ s, stick = false, ...open }: Open & { s: Run; stick?: 
   }, [stick]);
   const edit = pipelineHref(s, { edit: true });
   const stop = s.mine !== false && going(c);
+  const why = failedAt(c, open.href);
   return (
     <>
       <section className="pw-band" aria-label={c.name} ref={band} data-tabs-of={s.id}>
         <header className="pw-top">
           <RunState s={s} />
           <RunTime c={c} />
+          {why && <span className="pw-why" title={why}>{why}</span>}
           <span className="pw-acts">
             {stop && <StopButton s={s} />}
+            {(goesOn(s) || (why && s.mine !== false && roomy(c))) && <GoOn s={s} />}
             {edit && (
               <a className="btn btn--line btn--sm" href={edit}>
                 <Icon name="pencil" />

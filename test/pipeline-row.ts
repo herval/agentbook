@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import type { CourseStep, CourseVisit, PipelineCourse, PipelineStatus } from "../plugin/shared/pipelines.ts";
-import { SIZES, brief, drawn, keyAt, placed, spent, standing, tabOf, total, ways, type Line, type Size } from "../web/components/pipelines/row.ts";
+import { SIZES, brief, drawn, keyAt, placed, spent, standing, tabOf, total, ways, withBacks, type Line, type Size } from "../web/components/pipelines/row.ts";
 
 const pass = (what: string) => console.log(`PASS  ${what}`);
 // "draft > check; check > draft, send(ok)": a step's ways on, and its approvals in brackets after its name.
@@ -118,6 +118,14 @@ assert.equal(ways(run("running", first.slice(0, 1).map((v) => ({ stage: v.stage,
 assert.equal(ways(run("waiting", [...first, checked])).live, "");
 pass("the lines a run took, and the one it's on now");
 
+// Its person sent the work back from the approval, to a step the pipeline has no way to from there.
+const sent = run("running", [...first, { ...checked, finished: T(9), decisions: [{ ...yes, to: "repro" }] }, { stage: "repro", started: T(9), post: "p1" }]);
+assert.deepEqual(withBacks(sent, placed(loop)).joins.filter((j) => j.over).map((j) => j.key).sort(), ["check/0>fix", "check/0>repro"]);
+assert.deepEqual(withBacks(run("running", again), placed(loop)), placed(loop));
+assert.deepEqual(stands(sent), { repro: "now 2", fix: "again", check: "again", "check/0": "again", pr: "next" });
+assert.deepEqual([[...ways(sent).taken].sort(), ways(sent).live], [[">repro", "check/0>repro", "check>check/0", "fix>check", "repro>fix"], "check/0>repro"]);
+pass("work its person sent back has a line of its own, over the row");
+
 assert.deepEqual(spent(run("running", again), Date.parse(T(12))), [{ stage: "repro", ms: 120e3 }, { stage: "fix", ms: 360e3 }, { stage: "check", ms: 60e3 }]);
 assert.equal(total(run("succeeded", over2)), 9 * 60e3);
 pass("the time each step was at work, without the time its person took to answer");
@@ -127,6 +135,9 @@ assert.equal(tabOf(c, "fix"), "p2");
 assert.equal(tabOf(c, "pr"), "step:pr");
 assert.equal(tabOf(c, "check/0"), "step:check/0");
 assert.deepEqual(["p2", "step:pr", "step:check/0", "step:nope", "someone-else", "", null].map((x) => keyAt(c, x)), ["fix", "pr", "check/0", "", "", "", ""]);
+// On another agent than before, a step has no thread until that one starts.
+const other = run("running", [...first, { stage: "fix", started: T(5) }]);
+assert.deepEqual([tabOf(other, "fix"), keyAt(other, "step:fix"), keyAt(other, "p2")], ["step:fix", "fix", "fix"]);
 pass("a step is picked by its thread, and one with no thread yet, or an approval, by its name");
 
 const small = brief(placed(split), standing(run("running", [{ stage: "triage", started: T(0) }], split), placed(split)));

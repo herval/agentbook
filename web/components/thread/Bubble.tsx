@@ -159,7 +159,7 @@ function codexError(m: SaidMsg, s: Thread) {
 }
 // Whether Retry has a turn to pick up: that error is the last thing said in its thread, which isn't at work. A Codex
 // thread its limit stopped has ended, and goes on with what you send.
-const ownRetry = (m: SaidMsg, s: Thread) => !held(s.fallback) && (s.state === "idle" || s.state === "done") && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
+const ownRetry = (m: SaidMsg, s: Thread) => !held(s.fallback) && !startedFrom(s)?.pipeline && (s.state === "idle" || s.state === "done") && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
 function guestRetry(m: SaidMsg, s: Thread, g: Guest) {
   const row = threadRow(g.id);
   if (s.mine === false || g.removed || row?.offline || row?.archived || row?.off || (g.effective !== "idle" && g.effective !== "done")) return false;

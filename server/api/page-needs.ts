@@ -9,7 +9,7 @@ import { endedAsking, stateOf } from "../../plugin/shared/store.ts";
 import type { Message, Question, Session, TurnShape, WebPage, WorkPage } from "../../plugin/shared/types.ts";
 import { sameWebPage, webPageOf } from "../../plugin/shared/web-page.ts";
 import type { Req } from "../core/http.ts";
-import { keptOff, ownerOf } from "../core/refs.ts";
+import { keptOff, ownerOf, stepTurn } from "../core/refs.ts";
 import { relay } from "../core/state.ts";
 import type { Device } from "../relay.ts";
 import { booksOf, privateThreadOf } from "./browser.ts";
@@ -77,7 +77,7 @@ export function pageNeedsOf(req: Req): PageNeeds {
       const pages = reply ? pagesOf(reply.shape) : [];
       if (pages.length) {
         const going = s.state !== "done" && !s.asleep ? now?.going?.length || 0 : 0;
-        const { asking } = stateOf(s, 0, going, past, s.busy ? [] : Object.values(state.launches).filter((l) => l.post === s.id));
+        const { asking } = stateOf(s, 0, going, past, s.busy ? [] : Object.values(state.launches).filter((l) => l.post === s.id), stepTurn(D, s));
         if (asking?.at === end.at) own.push({ key: `t:${id}:${reply.at}`, at: reply.at, pages, what: { reply } });
       }
       const shown = own.map((x) => ({ ...x, pages: x.pages.filter(elsewhere) })).filter((x) => x.pages.length);

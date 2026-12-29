@@ -13,7 +13,7 @@ import { threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import { agentOf, threadRow, useThreadRecord } from "../../lib/store.ts";
 import type { Message, Question, Thread } from "../../lib/types.ts";
-import { seen } from "./util.tsx";
+import { seen, startedFrom } from "./util.tsx";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { WordsBox } from "../WordsBox.tsx";
@@ -421,7 +421,8 @@ export const waitsElsewhere = (s: Thread) => s.mine !== false && (s.effective !=
 const ACCOUNT_ERRORS = new Set(["oauth_org_not_allowed", "account_on_hold", "verification_required", "billing_error"]);
 // Codex says so in its reply, whose box has the same buttons (Bubble.tsx).
 const inReply = (s: Thread) => agentOf(s.agent).kind === "codex" && ["rate_limit", "authentication_failed"].includes(s.failed?.error);
-const cutsOff = (s: Thread) => !(!s.failed || held(s.fallback) || inReply(s) || s.busy || s.state === "done" || s.offline || s.effective === "working");
+// A step of a pipeline's run says so on the run, where the way on is.
+const cutsOff = (s: Thread) => !(!s.failed || held(s.fallback) || inReply(s) || s.busy || s.state === "done" || s.offline || s.effective === "working" || startedFrom(s)?.pipeline);
 export function CutOffLine({ thread: s }: { thread: Thread }) {
   if (!cutsOff(s)) return null;
   const why = s.failed.text || "An API error ended its turn";

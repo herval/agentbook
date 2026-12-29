@@ -9,7 +9,7 @@ import { threadCapsOf } from "../../plugin/shared/runtimes.ts";
 import type { Question } from "../../plugin/shared/types.ts";
 import type { Want } from "../phone-push.ts";
 import { accounts, relay, state } from "../core/state.ts";
-import { allPosts, keptOff, ownerOf, threadNameOf } from "../core/refs.ts";
+import { allPosts, keptOff, ownerOf, stepTurn, threadNameOf } from "../core/refs.ts";
 import type { PostRef } from "../core/types.ts";
 import { titleOf } from "./cli.ts";
 import { addedFor } from "./views.ts";
@@ -66,7 +66,7 @@ export function wantsOf(uid: string, up: Set<string> = new Set(), recentMs = REC
     if (open.length) continue;
     const ended = p.s.failed?.at || p.s.turn_ended;
     if (!ended || (Date.parse(ended) < since && !about.has(p.id))) continue;
-    const { effective, asking } = stateOf(p.s, 0, 0, conversationOf(p.D.store.state, p.local).filter((m) => !m.queued));
+    const { effective, asking } = stateOf(p.s, 0, 0, conversationOf(p.D.store.state, p.local).filter((m) => !m.queued), [], stepTurn(p.D, p.s));
     if (effective !== "needs" || !asking) continue;
     needy.add(p.id);
     wants.push({ kind: "needs", key: `needs:${p.id}:${asking.at}`, ...thread(p), body: cut(asking.line, 400) || "Needs you", reply: !!threadCapsOf(p.s).replies, at: asking.at });

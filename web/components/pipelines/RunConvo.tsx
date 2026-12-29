@@ -13,13 +13,14 @@ import { loadOlder } from "../../lib/thread.ts";
 import type { Message, Question, ThreadDetail } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
-import { AskBlock, InConvo } from "../post/Ask.tsx";
+import { InConvo } from "../post/Ask.tsx";
 import { Bubble } from "../thread/Bubble.tsx";
 import { nowOf } from "../thread/Live.tsx";
 import { StepWords } from "../thread/StepName.tsx";
 import { SideBox, SubBody, SubFoot } from "../thread/SubPane.tsx";
 import { useSubs } from "../thread/Subs.tsx";
 import type { TabsOn } from "../thread/SubTabs.tsx";
+import { RunAsk, RunFailed, StepChip, StepTold, roomy } from "./control.tsx";
 import { ApproverAvatar, approver, doer, going } from "./RunRow.tsx";
 import type { Run } from "./RunRow.tsx";
 import { keyAt, spent, tabOf } from "./row.ts";
@@ -49,29 +50,17 @@ export function RunLive({ s, pick }: { s: Run; pick?: (stage: string) => void })
   return <button className="live pw-live" type="button" onClick={() => pick(step.stage)}>{line}<Icon name="next" /></button>;
 }
 
-// Where it is now. `qs`: what it asks.
-export function RunNow({ s, qs, pick }: { s: Run; qs: Question[]; pick?: (stage: string) => void }) {
+// Where it is now. `qs`: what it asks. `href`: on a card, the run's own page, for what the card has no room for.
+export function RunNow({ s, qs, pick, href }: { s: Run; qs: Question[]; pick?: (stage: string) => void; href?: string }) {
   const { status, error } = s.pipeline;
-  const step = nowStep(s);
   if (status === "running") return <RunLive s={s} pick={pick} />;
-  if (status === "waiting") return <>{qs.filter((q) => q.post === s.id && !q.answered).map((q) => <InConvo key={q.id} thread={s}><AskBlock q={q} /></InConvo>)}</>;
-  if (status === "failed")
-    return (
-      <InConvo thread={s}>
-        <div className="ask pw-bad">
-          <p className="ask-flag">
-            <Icon name="alert" />
-            {step?.name} failed
-          </p>
-          <p className="ask-q">{lastOf(s).error || error}</p>
-        </div>
-      </InConvo>
-    );
+  if (status === "waiting") return <>{qs.filter((q) => q.post === s.id && !q.answered).map((q) => <InConvo key={q.id} thread={s}><RunAsk s={s} q={q} href={href} /></InConvo>)}</>;
+  if (status === "failed") return <InConvo thread={s}><RunFailed s={s} error={lastOf(s).error || error} card={!!href} /></InConvo>;
   if (status === "stopped")
     return (
       <p className="pw-note">
         <Icon name="stop" />
-        {approver(s)} stopped the run on {step?.name}.
+        {error || `${approver(s)} stopped the run on ${nowStep(s)?.name}.`}
       </p>
     );
   return null;
@@ -165,6 +154,7 @@ function RunPane({ s, at, x, messages, qs }: { s: Run; at: string; x: Sub | null
   const [stage, gate] = at.split("/");
   const last = c.visits.length - 1;
   const here = c.visits[last]?.stage === stage && c.status !== "succeeded";
+  const mine = s.mine !== false;
   if (x)
     return (
       <>
@@ -174,17 +164,23 @@ function RunPane({ s, at, x, messages, qs }: { s: Run; at: string; x: Sub | null
             <Icon name="next" />
           </a>
         </p>
+        {mine && <StepTold key={stage} s={s} stage={stage} open={false} />}
         <SubBody parent={s} x={x} />
         {here && (c.status === "failed" || c.status === "stopped") && <RunNow s={s} qs={qs} />}
       </>
     );
   const rows = told(s, messages, (visit, n) => c.visits[visit]?.stage === stage && String(n ?? "") === (gate ?? ""));
   const now = here && (gate == null ? !c.visits[last].reported : c.visits[last].decisions.length === Number(gate) && !!c.visits[last].reported);
-  if (!rows.length && !now) return <p className="pw-empty">{going(c) ? "Not started." : "Skipped."}</p>;
+  const come = c.visits.some((v) => v.stage === stage);
+  // A stopped or a failed run can go on, so what's after that is still to come.
+  const over = c.status === "succeeded" || c.status === "rejected" || (!going(c) && !roomy(c));
   return (
     <>
+      {mine && <StepTold key={at} s={s} stage={stage} gate={gate == null ? undefined : Number(gate)} open={!rows.length} />}
       <Rows rows={rows} />
       {now && <RunNow s={s} qs={qs} />}
+      {!rows.length && !now && (over || !mine) && <p className="pw-empty">{over ? "Skipped." : "Not started."}</p>}
+      {mine && gate == null && !come && !over && <div className="pw-ways"><StepChip s={s} stage={stage} /></div>}
     </>
   );
 }

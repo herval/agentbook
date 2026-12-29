@@ -29,7 +29,7 @@ export function RunGist({ s }: { s: Run }) {
       </section>
       <div className="comments pw-convo">
         {last && <Bubble m={last} s={s} card />}
-        <RunNow s={s} qs={qs} />
+        <RunNow s={s} qs={qs} href={threadHref(s.id)} />
       </div>
     </>
   );

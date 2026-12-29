@@ -496,9 +496,12 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // run a workflow with more than one. `id`: the run's, or, to turn a schedule on or off, the automation's. "save" commits
   // `draft` (pipeline-draft.ts) over the workflow at `path` that was read as `digest`, or as a new one where `path` is "".
   // "ask" has `agent` change `draft` as `input` says, on the thread that had the request `after`, if any. "stop" ends one too.
+  // On a run with a thread of its own, "back" sends an approval's step back to the step `to`, and "change" has the step
+  // `to` run on `how` from now on, in that run alone.
   "post.pipeline": { steer: true, now: true, expires: 120e3, fields: {
     root: S(2000), workspace: ID, path: S(1200), revision: S(64), agent: ID, "agents?": { type: "object", values: ID, bytes: 8 * 1024 }, id: ID, version: N,
-    action: { type: "string", enum: ["run", "retry", "approve", "reject", "stop", "schedule", "unschedule", "save", "ask"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
+    action: { type: "string", enum: ["run", "retry", "approve", "reject", "back", "change", "stop", "schedule", "unschedule", "save", "ask"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
+    "to?": S(200), "how?": { type: "object", fields: { agent: ID, "model?": S(80), "effort?": S(20), mode: S(10) } },
     "draft?": OBJ(DRAFT_BYTES), "digest?": S(80), "after?": ID, "zone?": S(80),
   } },
   "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(MESSAGE_MAX), "own?": S(MESSAGE_MAX), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "gateway?": B, "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "bird?": S(40), "again?": B, "started_from?": ID, "admin?": B, "where?": S(1000), "ok?": OK, "wrote?": B } },

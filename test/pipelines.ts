@@ -263,13 +263,32 @@ try {
   await until(() => calls("turn/interrupt").some((c) => c.params.threadId === last.slice(6)), "The step's turn went on");
   assert.deepEqual([(await own()).pipeline.status, (await own()).effective], ["stopped", "idle"]);
   await sent(at + "/messages", { text: "Are you there?" }, 409);
+  // The step it stopped on goes on as its person sets that now, and only as they signed for.
+  const steer = at + "/pipeline";
+  const steps = (await request(steer)).told;
+  assert.deepEqual(steps.map((x) => [x.stage, x.gates]), [["inspect", []], ["verify", [ask.title]], ["report", []]]);
+  assert.match(steps[2].text, /^Treat the diff[^]*\n\nReturn a short review/);
+  const { version, stages } = (await own()).pipeline;
+  const change = { action: "change", version, to: "report", how: { agent: stages[2].agent, effort: "high", mode: "auto" } };
+  const { sign: changing } = await request(steer, change, 428);
+  assert.deepEqual([changing.kind, changing.args.to, changing.args.how], ["post.pipeline", "report", { agent: "codex", effort: "high", mode: "auto" }]);
+  await request(steer, { ...change, how: { ...change.how, mode: "full" }, signed: { envelope: changing, sig: phone.sign(changing, site) } }, 409);
+  await sent(steer, change);
+  assert.deepEqual([stages[2].mode, (await own()).pipeline.stages[2].effort, (await own()).pipeline.stages[2].mode], ["plan", "high", "auto"]);
+  await request(steer, { action: "reject", version }, 400);
+  await sent(steer, { action: "retry", version });
+  const anew = await doing(asked.id);
+  const fresh = calls("turn/start").find((c) => c.params.threadId === anew.slice(6)).params;
+  assert.ok(anew !== last && fresh.effort === "high", "the step didn't start over in a thread of its own, on what it was given");
+  await request(at + "/stop", {});
+  await until(async () => (await detail(asked.id)).status === "stopped", "Stop never reached the run");
   const everyone = await stateOf(request);
   assert.deepEqual(everyone.sessions.find((s) => s.id === asking.thread).pipeline.stages.map((s) => s.name), ["Inspect the diff", "Verify findings", "Write the report"]);
   // A run that's over is new to its person, and its steps aren't.
   const over = await detail(held.id);
   const isNew = (id: string) => !!everyone.sessions.find((s) => s.id.split("~").at(-1) === id.split("~").at(-1)).unread;
   assert.deepEqual([over.thread, ...over.visits.map((v) => v.post)].map(isNew), [true, false, false]);
-  console.log("PASS  a run is answered, written to and stopped from its own thread");
+  console.log("PASS  a run is answered, written to, stopped and set going again from its own thread");
 
   // agentbook's own agent, which runs belong to, is on none of the lists people and agents pick from.
   const its = (x: unknown): boolean => {

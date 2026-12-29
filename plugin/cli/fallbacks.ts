@@ -58,7 +58,9 @@ export function createFallbacks(h: FallbackHost) {
   const unwanted = new Set<string>();
 
   const listOf = (s: Session) => state.agents[s.agent]?.fallbacks || null;
-  const able = (s: Session | undefined): s is Session => !!s && !s.cloud && !s.off && !s.archived;
+  // Nor a step of a pipeline's run: only that thread can say what came of the step, and the run gives it to another agent.
+  const inRun = (s: Session): boolean => !!state.sessions[s.started_from]?.pipeline;
+  const able = (s: Session | undefined): s is Session => !!s && !s.cloud && !s.off && !s.archived && !inRun(s);
   const postOf = (f: Fallback | null | undefined): string | null => {
     if (!elsewhere(f)) return null;
     const id = f.post || state.launches[f.lid]?.post || Object.values(state.sessions).find((s) => s.launch === f.lid)?.id;
@@ -246,7 +248,7 @@ export function createFallbacks(h: FallbackHost) {
   // Continue: the first fallback that can takes it now, whether or not they switch by themselves.
   async function go(post: string): Promise<Answer> {
     const s = state.sessions[post];
-    if (!able(s)) return no(404, "No such thread here.");
+    if (!able(s)) return s && inRun(s) ? no(409, "Retry the step on the run's thread.") : no(404, "No such thread here.");
     if (holding(post)) return {};
     if (s.busy || !s.failed) return no(409, "This thread can go on by itself.");
     if (!listOf(s)?.list.length) return no(409, `${state.agents[s.agent]?.name || "This agent"} has no fallbacks.`);
