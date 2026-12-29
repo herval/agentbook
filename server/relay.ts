@@ -28,6 +28,7 @@ import { COMMANDS, INFO, MIN_PROTOCOL, READS, check, infoKind, opFrom, OPS, PROT
 import { machineName } from "../plugin/shared/ids.ts";
 import { cloudSessionId, codexTaskId } from "../plugin/shared/cloud-refs.ts";
 import { turnsOn } from "../plugin/shared/pipeline-draft.ts";
+import { markRuns } from "../plugin/shared/routine-feed.ts";
 import { createStore, FAILED_START_KEPT_MS, liveNow, publicState, type Store } from "../plugin/shared/store.ts";
 import type { MachineState, OpSpec } from "../plugin/shared/protocol.ts";
 import type { Avatar, CodeRun, Iso, Loop, RoutineRef } from "../plugin/shared/types.ts";
@@ -48,7 +49,7 @@ const EXPIRES_SCALE = Number(process.env.AGENTBOOK_EXPIRES_SCALE || 1);
 
 // The ids in a view, by the fields they're in (as the page reads them), and what's left as it is: data an agent
 // wrote, and what a driver says about itself.
-const ID_KEYS = new Set(["id", "post", "file_id", "question_id", "lid", "launch", "agent", "done_post", "started_from", "side_of"]);
+const ID_KEYS = new Set(["id", "post", "file_id", "question_id", "lid", "launch", "agent", "done_post", "started_from", "side_of", "over"]);
 const SKIP = new Set(["steps", "plan", "rt", "skills", "live", "diffs", "changes", "widgets", "snapshot", "attachments", "data", "loops", "prs", "stats", "context", "skill_uses", "mcps", "mcp_uses", "routines", "pipelines", "workspace", "models", "link", "drivers", "updates", "runs"]);
 
 // `work`: where a post's work goes (server/work.ts), kept apart from the machine's store. `blobOk(D, sha)`: whether
@@ -845,6 +846,8 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
       if (!Array.isArray(x.updates)) x.updates = [];
       for (const k of ["attachments", "prs"] as const) if (!x[k]) x[k] = {};
     }
+    // Which of them are routines' runs, which isn't taken from it (STATE).
+    markRuns(s);
     // Which process is which post, so a session that's cleared later ends the post it had.
     if (!s.procs || typeof s.procs !== "object") s.procs = {};
     s.seq = Math.max(s.seq, 0);
@@ -962,9 +965,9 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
       s.workers = (online(D) && p?.workers) || undefined;
       // When its machine next tries to pick up a turn an API error cut off.
       if (p?.pickup && online(D)) s.pickup = p.pickup;
-      // A routine's run: the routine it started from ({ id, name }).
+      // A routine's run: the routine it started from ({ id, name }), whatever woke it since.
       const l = s.launch && D.store.state.launches[s.launch];
-      if (l?.routine) s.routine = l.routine;
+      if (l?.routine || s.run) s.routine = l?.routine || s.run;
     }
     for (const a of agents) Object.assign(a, info[`agent:${a.id}`] || {}, { machine: D.name, inactive: !!a.hidden });
     const folders = info.folders || {};

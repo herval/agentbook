@@ -1,4 +1,5 @@
 import type { LaunchOp } from "../ops.ts";
+import { isRun, startedWith } from "../routine-feed.ts";
 import type { Iso, Launch, Session, State } from "../types.ts";
 import { linkPost } from "./tasks.ts";
 
@@ -31,7 +32,9 @@ export const wakesNow = (launches: Record<string, Launch>, now = Date.now()): La
 // group joins it on the server, which keeps groups.)
 export function adopt(state: State, l: Launch, key: string): void {
   Object.assign(l, { post: key, arrived: true });
+  delete l.note;
   if (state.sessions[key]) state.sessions[key].launch = l.id;
+  if (state.sessions[key] && isRun(l)) state.sessions[key].run = { id: l.routine.id, name: l.routine.name };
   // A side thread: started from the thread it forked, and its own from when it was made (its transcript has that
   // thread's conversation before it: transcript.ts).
   if (l.side_of && state.sessions[key] && l.side_of !== key) Object.assign(state.sessions[key], { started_from: l.side_of, side_at: l.at });
@@ -59,6 +62,16 @@ export function adopt(state: State, l: Launch, key: string): void {
   }
 }
 
+// What a thread says first, when that's what its start gave it: posted there by its person on agentbook, not typed in a
+// terminal, and without what agentbook told its agent with it (`noted`: a note's comment, a thread it's a guest in). `own`:
+// of it, what its person wrote: nothing of a routine's prompt, nor of one an agent wrote. Null for anything else.
+export function openingOf(l: Launch, text: string): { text: string; own?: string } | null {
+  const prompt = l.prompt.trim();
+  if (!text.startsWith(prompt)) return null;
+  const own = l.own ?? (l.routine ? "" : undefined);
+  return { text: l.noted ? prompt : text, ...(own === undefined ? {} : { own }) };
+}
+
 export function applyLaunch(state: State, op: LaunchOp, now: Iso): void {
   switch (op.t) {
     case "launch.add": {
@@ -71,7 +84,8 @@ export function applyLaunch(state: State, op: LaunchOp, now: Iso): void {
       // ({ id, name }, routines.ts). `user`: who started it, when that wasn't the machine's owner (back when an owner could
       // let others operate an agent). `side_of`: a side thread's, the thread whose conversation it goes on from (claude --fork-session).
       // `started_from`: the thread on Admin that started it (../admin.ts). `admin`: its person started it on Admin.
-      state.launches[op.lid] = { id: op.lid, agent: op.agent, root: op.root, cwd: op.cwd || null, branch: op.branch || null, prompt: op.prompt, files: op.files || [], at: now, post: op.post || null, resume: !!op.resume, named: !!op.named, teleport: op.teleport || null, mirrored: !!op.teleport, visibility: op.visibility || null, cloning: op.cloning || null, step: op.step || null, task: op.task || null, page: op.page || null, group: op.group || null, model: op.model || null, effort: op.effort || null, mode: op.mode || null, routine: op.routine || null, ...(op.noted ? { noted: true } : {}), ...(typeof op.own === "string" ? { own: op.own } : {}), ...(op.user ? { user: op.user } : {}), ...(op.side_of ? { side_of: op.side_of } : {}), ...(op.started_from ? { started_from: op.started_from } : {}), ...(op.admin ? { admin: true, ...(op.admin_in ? { admin_in: true } : {}) } : {}), ...(op.bird ? { bird: op.bird } : {}), error: null };
+      // `over`: the thread it takes over (../fallbacks.ts).
+      state.launches[op.lid] = { id: op.lid, agent: op.agent, root: op.root, cwd: op.cwd || null, branch: op.branch || null, prompt: op.prompt, files: op.files || [], at: now, post: op.post || null, resume: !!op.resume, named: !!op.named, teleport: op.teleport || null, mirrored: !!op.teleport, visibility: op.visibility || null, cloning: op.cloning || null, step: op.step || null, task: op.task || null, page: op.page || null, group: op.group || null, model: op.model || null, effort: op.effort || null, mode: op.mode || null, routine: op.routine || null, ...(op.noted ? { noted: true } : {}), ...(op.note ? { note: op.note } : {}), ...(typeof op.own === "string" ? { own: op.own } : {}), ...(op.user ? { user: op.user } : {}), ...(op.side_of ? { side_of: op.side_of } : {}), ...(op.started_from ? { started_from: op.started_from } : {}), ...(op.over ? { over: op.over } : {}), ...(op.admin ? { admin: true, ...(op.admin_in ? { admin_in: true } : {}) } : {}), ...(op.bird ? { bird: op.bird } : {}), error: null };
       break;
     }
     case "launch.cloned": {
@@ -88,9 +102,17 @@ export function applyLaunch(state: State, op: LaunchOp, now: Iso): void {
       const l = state.launches[op.lid];
       if (!l) break;
       l.session = op.session;
-      delete l.note;
       const s = !l.post && Object.values(state.sessions).find((x) => x.session_id?.startsWith(op.session));
-      if (s) adopt(state, l, s.id);
+      if (!s) break;
+      adopt(state, l, s.id);
+      // What it was started with came before this said whose it was, and was taken for something typed in a terminal.
+      const m = l.mirrored ? null : state.messages.find((x) => x.post === s.id && x.from === "human");
+      const opening = m?.via === "terminal" ? openingOf(l, m.text) : null;
+      if (!m || !opening) break;
+      l.mirrored = true;
+      if (s.prompt === m.text) s.prompt = opening.text;
+      Object.assign(m, { via: "dash", ...opening });
+      if (s.wrote === m.at && startedWith(l, m.text)) delete s.wrote;
       break;
     }
     case "launch.fail": {
@@ -100,7 +122,7 @@ export function applyLaunch(state: State, op: LaunchOp, now: Iso): void {
     case "launch.retry": {
       // A start that failed, starting again (its folder trusted since).
       const l = state.launches[op.lid];
-      if (l) Object.assign(l, { error: null, at: now });
+      if (l) Object.assign(l, { error: null, at: now, ...(op.mode === undefined ? {} : { mode: op.mode }) });
       break;
     }
     case "launch.archive": {

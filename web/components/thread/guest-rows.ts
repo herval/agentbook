@@ -8,7 +8,7 @@ import { agentOf, allRows, getApp, threadRecord, threadRow, type AppState } from
 import type { AgentSeen, Message, Thread } from "../../lib/types.ts";
 import type { Preset } from "../../../plugin/shared/types.ts";
 import type { SaidMsg } from "./types.ts";
-import { guestHostId, guestsOn, guestWords, together } from "../post/PostHead.tsx";
+import { guestHostId, guestHref, guestsOn, guestWords, together } from "../post/PostHead.tsx";
 import { reEsc } from "../../lib/format.ts";
 import { parentOf } from "../../lib/subs.ts";
 import { addressedIn, agentById, mentionedIn, mentionsAsTokens, namesIn } from "../../../plugin/shared/mentions.ts";
@@ -19,7 +19,7 @@ import { composeAgents } from "../bar/compose-state.ts";
 import { useSides } from "./side-read.ts";
 
 // Who's in a thread, and how each is doing: the core area's (post/PostHead.tsx), as the thread's head shows them.
-export { guestsOn, guestWords, together };
+export { guestHref, guestsOn, guestWords, together };
 
 // A guest of a thread: a thread of its own, and when it was taken out (`removed`).
 export type Guest = Thread & { removed?: string | null };

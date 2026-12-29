@@ -43,8 +43,9 @@ export const toggleOpen = (k: string) =>
 const useIsOpen = (k: string) => useLiveUi((s) => s.open.has(k));
 const putIn = <K extends "gout" | "wsteps" | "lsteps">(k: K, key: string, v: LiveUi[K][string]) => useLiveUi.setState((s) => ({ [k]: { ...s[k], [key]: v } }) as Partial<LiveUi>);
 
-// What a thread is doing now, as the page has it: a card's on the list on screen, the open thread's.
-export const nowOf = (id: string, s = getApp()): Live | null => (s.feed?.records[`thread:${id}`] ? s.feed.live[id] || null : s.open?.detail?.id === id ? s.open.detail.live || null : null);
+// What a thread is doing now, as the page has it: a card's on the list on screen, the open thread's, or that of the
+// thread behind the post whose page is open.
+export const nowOf = (id: string, s = getApp()): Live | null => (s.feed?.records[`thread:${id}`] ? s.feed.live[id] || null : s.open?.detail?.id === id ? s.open.detail.live || null : s.behind?.id === id ? s.behind.live || null : null);
 const useNowOf = (id: string) => useApp((s) => nowOf(id, s));
 // The same for the open thread, by its steps: those come as they happen, what its machine says of it once a second. The
 // step it's on, as its machine picks it (liveOf): a tool still running, or the last of its turn.

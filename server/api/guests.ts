@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import { workspacesOf } from "../feed.ts";
 import { AGENT_MENTION, expandMentions, mentionNote, THREAD_MENTION } from "../../plugin/shared/mentions.ts";
 import { guestsOf, NEWS_LINES, newsQuote, newsText, PING_HEAD, PING_MAX_HOPS, READ_FILES, pingHeader, saidWith } from "../../plugin/shared/guests.ts";
-import { elsewhere } from "../../plugin/shared/fallbacks.ts";
+import { elsewhere, tookOver } from "../../plugin/shared/fallbacks.ts";
 import { talkTitle } from "../../plugin/shared/talks.ts";
 import { postForGroup } from "../../plugin/shared/groups.ts";
 import { conversationOf, effectiveOf, fileOf } from "../../plugin/shared/store.ts";
@@ -20,7 +20,7 @@ import { modelsOf, pickRun, runningOn, runWords, startedOn, switchFor, type Runs
 import { bookOf, placeRequest, presetHomeIn, presetNameFrom, samePresetName } from "../../plugin/shared/presets.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { AgentRef, Answer, Asker, PostRef, ReadAnswer, StepsAnswer } from "../core/types.ts";
-import { agentRef, isOwner, namedAgentRef, ownerOf, pingName, postRef, takesFolders, threadNameOf, viewerName } from "../core/refs.ts";
+import { agentRef, guestPost, isOwner, markHere, namedAgentRef, ownerOf, pingName, postRef, takesFolders, threadNameOf, tookOver as standIns, viewerName } from "../core/refs.ts";
 import { fileForOthers } from "../policy.ts";
 import { postOr404, seesPost, sharedOf, threadPeople } from "../core/follows.ts";
 import { canStart, linkedHere, needsKeys, signedOnly, signingOf, steer } from "../core/commands.ts";
@@ -96,13 +96,7 @@ export function presetPlace(p: PostRef | null, known: AgentRef, b: { root?: stri
 // That place in words, for the agent told of it.
 export const presetPlaceWords = (place: { root?: string | null; clone?: string; tree?: boolean; branch?: string }) =>
   place.clone ? `in a clone of ${place.clone}` : `in ${place.root}${place.tree ? `, in a worktree of its own${place.branch ? ` on ${place.branch}` : ""}` : ""}`;
-// The thread a guest is: its post, or, while it starts, the post its launch became.
-export function guestPost(g: ThreadGuest) {
-  if (g.post) return g.post;
-  const r = g.launch && relay.resolve(g.launch);
-  const l = r && r.D.store.state.launches[r.local];
-  return l?.post ? relay.idOf(r.D, l.post) : null;
-}
+export { guestPost };
 // Thread `post` as a guest: the record of the thread it's a guest in, when it hasn't left; else null.
 export const guestRecord = (post: string) => (post && Object.values(state.thread_guests || {}).find((g) => !g.removed && guestPost(g) === post)) || null;
 // Who's in thread `post`'s conversation: the thread itself first, then its guests that haven't left, by the page's ids.
@@ -290,10 +284,14 @@ export function guestsSeen(host) {
     const id = guestPost(g);
     const p = id && postRef(id);
     // One still starting: how its start went, when its machine said it couldn't.
-    const r = !p && g.launch && relay.resolve(g.launch);
-    const failed = (r && r.D.store.state.launches[r.local]?.error) || null;
+    const r = !p && g.launch ? relay.resolve(g.launch) : null;
+    const l = r?.D.store.state.launches[r.local];
+    const failed = l?.error || null;
+    // One that was to take this thread over and couldn't is in the box that says what stopped it (Fallback.tsx's
+    // FallbacksRefused). One that was for another that's in here shows as any guest that couldn't start does.
+    const over = g.over && !(failed && l!.over && relay.idOf(r!.D, l!.over) !== host);
     const now = p && p.s.state !== "done" && relay.online(p.D) ? relay.infoOf(p.D)[`post:${p.local}`]?.live ?? null : null;
-    return { id: id || g.launch, agent: g.agent, label: p?.s.label || null, title: p ? titleOf(p.s) : null, effective: p ? effectiveOf(p.D.store.state, p.local) : failed ? "failed" : "starting", ...(failed ? { error: failed } : {}), live: g.removed ? null : now, ...(g.over ? { over: true } : {}), at: g.at, removed: g.removed || null };
+    return { id: id || g.launch, agent: g.agent, label: p?.s.label || null, title: p ? titleOf(p.s) : null, effective: p ? effectiveOf(p.D.store.state, p.local) : failed ? "failed" : "starting", ...(failed ? { error: failed } : {}), live: g.removed ? null : now, ...(over ? { over: true } : {}), at: g.at, removed: g.removed || null };
   });
 }
 // A change on a guest's thread is one on the thread it's a guest in, which shows what it says and does.
@@ -504,18 +502,19 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
     noteRefs(notes, { post: gp.id });
     const note = [mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, gp.id, { ping: true }), presets: presetsNamed(req.user, text), people: peopleNamed(req.user, text) }), joinBrief(p, gp, req.user), under?.note(relay.idOf(gp.D, gp.s.agent))].filter(Boolean).join("\n\n");
     const busy = effectiveOf(gp.D.store.state, gp.local) === "working";
-    await steer(req, res, gp.D, "post.deliver", { post: gp.local, text, files, note, ...(busy ? { queue: true } : {}) }, { after: () => { under?.keep(); backFor(p); }, done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
+    await steer(req, res, gp.D, "post.deliver", { post: gp.local, text, files, note, ...(busy ? { queue: true } : {}) }, { after: () => { under?.keep(gp.id); backFor(p); }, done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
     // Its machine wouldn't take it (or wants it signed first, and the page asks again): it isn't in it.
     if (res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });
     return;
   }
   const known = agentRef(str(b.agent, 200));
   if (!known || !isOwner(req, known.D)) return fail(res, 403, "Only an agent's owner can give it work.");
-  return bringIn(req, res, p, known, b, { also: under?.note(known.id), after: () => under?.keep() });
+  return bringIn(req, res, p, known, b, { also: under?.note(known.id), after: (gid) => under?.keep(gid) });
 });
 // Agent `known` brought into thread `p` with what its person wrote (`b.text`, `b.files`) and what they picked for it.
-// `also`: what else its note says. `own`: of the text, what they wrote, when that isn't all of it. `sending`, `after`: steer's.
-export async function bringIn(req: Req, res: Res, p: PostRef, known: AgentRef, b: Bring, { also = null, own, sending: kept = null, after = null }: { also?: string | null; own?: string; sending?: ((args: Record<string, unknown>) => void) | null; after?: ((out: object) => void) | null } = {}) {
+// `also`: what else its note says. `own`: of the text, what they wrote, when that isn't all of it. `sending`, `after`: steer's,
+// with the start it joins by (the page's id).
+export async function bringIn(req: Req, res: Res, p: PostRef, known: AgentRef, b: Bring, { also = null, own, sending: kept = null, after = null }: { also?: string | null; own?: string; sending?: ((gid: string) => void) | null; after?: ((gid: string | null) => void) | null } = {}) {
   if (!canStart(res, known.D, known.local)) return;
   if (!guestKind(known.a)) return fail(res, 400, NOT_A_GUEST(known.a));
   const mode = modeFor(b, known.a);
@@ -539,24 +538,49 @@ export async function bringIn(req: Req, res: Res, p: PostRef, known: AgentRef, b
     gid = relay.idOf(known.D, String(a.lid || lid));
     commit({ t: "thread.guest", gid, host: p.id, agent: known.id, launch: gid, by: { user: viewerName(req) } });
     noteRefs(notes, { launch: gid });
-    kept?.(a);
+    kept?.(gid);
   };
-  await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: text, files, ...place.args, note, ...(mode ? { mode } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(bird ? { bird } : {}), ...(own === undefined ? {} : { own }) }, { wait: 60e3, sending, after: (out) => { after?.(out); backFor(p); }, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
+  await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: text, files, ...place.args, note, ...(mode ? { mode } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(bird ? { bird } : {}), ...(own === undefined ? {} : { own }) }, { wait: 60e3, sending, after: () => { after?.(gid); backFor(p); }, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
   if (gid && res.statusCode >= 400) guestRefused(gid);
 }
 // A thread's machine had a fallback take it over (session.fallback, plugin/cli/fallbacks.ts): the thread that one works in
 // shows in it as a guest's, from its start. Its machine says so of its own threads and agents, whose person allowed it.
-export function fallbackHears(D: Device, op: { t?: string; post?: string } | null | undefined): void {
-  if (op?.t !== "session.fallback" || !op.post) return;
+// One that couldn't start stays in it, with why and what starts it again, while nobody has the thread. It's put away once
+// someone does, its own agent goes on, or the thread is archived: it said nothing, so it's never a card of its own.
+export function fallbackHears(D: Device, op: { t?: string; post?: string; turn?: string; archived?: boolean } | null | undefined): void {
+  const over = (op?.t === "session.status" && op.turn === "start") || (op?.t === "session.flag" && op.archived === true);
+  if (!op?.post || !(over || op.t === "session.fallback")) return;
   const f = D.store.state.sessions[op.post]?.fallback;
   const id = relay.idOf(D, op.post);
   // One that's a guest itself: in the thread that one is in.
   const host = guestRecord(id)?.host || id;
-  const gid = elsewhere(f) ? relay.idOf(D, f.lid) : null;
-  // One before it that couldn't start has said nothing here.
-  for (const g of guestsOf(state, host)) if (g.over && !g.removed && g.id !== gid && guestFailed(g)) commit({ t: "thread.guest", gid: g.id, remove: true });
-  if (!elsewhere(f) || !gid || state.thread_guests?.[gid]) return;
-  commit({ t: "thread.guest", gid, host, agent: relay.idOf(D, f.agent), launch: gid, over: true, by: null });
+  const gid = !over && elsewhere(f) ? relay.idOf(D, f.lid) : null;
+  const agent = gid && relay.idOf(D, f!.agent);
+  const has = over || !f || (tookOver(f) && (!f.lid || !!f.post));
+  for (const g of guestsOf(state, host).filter((x) => x.over && !x.removed && x.id !== gid && !guestPost(x))) {
+    const l = startOf(g);
+    // Still starting, or another thread's that's in the same one.
+    if (l && (!l.error || (l.over && l.over !== op.post))) continue;
+    // None: its machine never made that start, so there's nothing to start again. Same agent: it's tried again (`gid`).
+    if (!l || has || g.agent === agent) putAway(g);
+  }
+  // One that had it and stopped (out of usage too) needs nobody: another goes on with the thread, or the thread says that
+  // none can. Off Needs you, as Dismiss has it.
+  const now = elsewhere(f) ? f.post || D.store.state.launches[f.lid]?.post : null;
+  for (const [stood, of] of op.t === "session.fallback" ? standIns() : []) {
+    const x = of === id && stood !== (now && relay.idOf(D, now)) ? postRef(stood) : null;
+    if (x?.s.failed && !((x.s.dismissed || "") >= x.s.failed.at)) markHere(x, "post", { t: "session.flag", dismissed: x.s.failed.at });
+  }
+  const was = gid ? state.thread_guests?.[gid] : null;
+  // Started again after it was put away: it's back. Not one its person took out.
+  if (!gid || (was && (!was.removed || was.removed_by))) return;
+  commit({ t: "thread.guest", gid, host, agent, launch: gid, over: true, by: null });
+}
+// A guest that couldn't start, out of its thread, and its start off the feed.
+function putAway(g: ThreadGuest) {
+  const r = g.launch ? relay.resolve(g.launch) : null;
+  if (r?.D.store.state.launches[r.local]?.error) r.D.store.commit({ t: "launch.archive", lid: r.local });
+  commit({ t: "thread.guest", gid: g.id, remove: true });
 }
 // The thread that has what's written to `p`: the one that took it over, once that's there.
 export function hasIt(p: PostRef): PostRef {

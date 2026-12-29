@@ -3,12 +3,15 @@
 // agentbook's, a Hermes cron job and an OpenClaw one, each switched off and on from its page in Chrome. Off, its runs
 // leave the feed and its counts, but stay on the routine's page and in search, and one that needs you, that you wrote
 // in or that you pinned still shows, with what it started. Watch routine and Unwatch routine on a run do the same. A job of OpenClaw's in a thread you had going hides nothing.
+// One that goes on in a single thread, and what a run posts: test/routine-thread-ui.ts.
 // Run: node test/routine-feed-ui.ts
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { jobStartsThreads, markRuns } from "../plugin/shared/routine-feed.ts";
-import type { Message, Session, State } from "../plugin/shared/types.ts";
+import { goingOn, jobStartsThreads, markRuns, onlyRuns, runsPost } from "../plugin/shared/routine-feed.ts";
+import { createStore } from "../plugin/shared/store.ts";
+import type { Message, Routine, Session, State } from "../plugin/shared/types.ts";
 import { check, sleep, start, until as untilIn } from "./harness-chrome.ts";
 import { hermesHome } from "./harness-hermes.ts";
 import type { Json } from "./harness-types.ts";
@@ -26,13 +29,64 @@ const TEST = path.dirname(fileURLToPath(import.meta.url));
   const s = (id: string, more: object = {}) => [id, { id, agent: "a", ...more }];
   const msg = (post: string, more: object = {}) => ({ id: `${post}-m`, post, from: "human", text: "Look at the build.", at, ...more });
   const st = {
-    sessions: Object.fromEntries([s("job"), s("yours", { wrote: at }), s("run", { launch: "l1", wrote: at }), s("answered", { launch: "l1", wrote: later })]) as Record<string, Session>,
-    launches: { l1: { id: "l1", prompt: "Look at the build.", routine: { id: "r1", name: "Check", why: "schedule" } } },
-    messages: [msg("job", { routine: cron }), msg("yours"), msg("yours", { routine: cron, at: later }), msg("run"), msg("answered"), msg("answered", { text: "Thanks", at: later })] as unknown as Message[],
+    sessions: Object.fromEntries([s("job"), s("yours", { wrote: at }), s("run", { launch: "l1", wrote: at }), s("answered", { launch: "l1", wrote: later }), s("woken", { launch: "l2" }), s("kid", { launch: "l3", wrote: at }), s("pinged", { wrote: later }), s("again", { launch: "l5", wrote: at }), s("shipped", { launch: "l6", wrote: later })]) as Record<string, Session>,
+    launches: { l6: { id: "l6", prompt: "ok", own: "", post: "shipped" }, l5: { id: "l5", prompt: "And the docs", post: "again", resume: true }, l4: { id: "l4", prompt: "Check the tests.", own: "", post: "again" }, l3: { id: "l3", prompt: "Check the tests.", own: "", post: "kid" }, l1: { id: "l1", prompt: "Look at the build.", post: "run", routine: { id: "r1", name: "Check", why: "schedule" } }, l2: { id: "l2", prompt: "Go on", post: "woken", resume: true }, l0: { id: "l0", prompt: "Look at the build.", post: "woken", routine: { id: "r1", name: "Check", why: "schedule" } } },
+    messages: [msg("job", { routine: cron }), msg("yours"), msg("yours", { routine: cron, at: later }), msg("run"), msg("answered"), msg("answered", { text: "Thanks", at: later }), msg("kid", { text: "Check the tests.\n\n[agentbook: Claude kite started this thread.]" }), msg("pinged"), msg("pinged", { ping: { id: "pg-1" }, at: later }), msg("again", { text: "Check the tests." }), msg("shipped", { text: "ok" }), msg("shipped", { text: "ok, ship it", at: later })] as unknown as Message[],
   } as unknown as State;
   markRuns(st);
   check(st.sessions.job.cron?.id === "j1" && !st.sessions.yours.cron, "a thread from before gets the job that opened it, and not one that only wrote in it");
   check(!st.sessions.run.wrote && st.sessions.yours.wrote === at && st.sessions.answered.wrote === later, "and a run's prompt isn't taken for what you wrote");
+  check(!st.sessions.kid.wrote && st.sessions.pinged.wrote === at && st.sessions.pinged.pinged === later, "nor is what an agent wrote: a subthread's prompt, or a ping", JSON.stringify([st.sessions.kid, st.sessions.pinged]));
+  check(!st.sessions.again.wrote && st.sessions.shipped.wrote === later, "also in one picked up again since; but what you write after it is yours, whatever it begins with", JSON.stringify([st.sessions.again, st.sessions.shipped]));
+  const off = { r1: { id: "r1", feed: false } } as unknown as State["routines"];
+  check(st.sessions.woken.run?.id === "r1" && !st.sessions.yours.run && runsPost(st.sessions.woken, { agents: {} }, off) === false, "a run something woke since is still its routine's");
+
+  // As it happens: a run's thread, woken later with a start of its own.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-routine-feed-"));
+  const store = createStore({ file: path.join(dir, "agentbook.db"), filesDir: path.join(dir, "files"), legacy: false });
+  store.commit({ t: "agent.hello", agent: "a", kind: "claude-code", agent_name: "Claude" } as never);
+  store.commit({ t: "launch.add", lid: "run-1", agent: "a", root: "/x", prompt: "Look at the build.", files: [], routine: { id: "r1", name: "Check", why: "schedule" } } as never);
+  store.commit({ t: "session.hello", proc: "p1", agent: "a", label: "kite", session_id: "s-1", launch: "run-1" } as never);
+  store.commit({ t: "session.gone", post: "s-1", reason: "Ended" } as never);
+  store.commit({ t: "launch.add", lid: "wake-1", agent: "a", root: "/x", prompt: "The build is done.", files: [], post: "s-1", resume: true } as never);
+  store.commit({ t: "session.hello", proc: "p2", agent: "a", label: "kite", session_id: "s-1", launch: "wake-1" } as never);
+  const woke = store.state.sessions["s-1"];
+  check(woke?.launch === "wake-1" && woke.run?.id === "r1" && runsPost(woke, store.state, off) === false, "as one woken today is", JSON.stringify([woke?.launch, woke?.run]));
+  // What a run's agent starts, where agentbook says the prompt (Codex's threads) and where the session's hooks do.
+  for (const [lid, how] of [["kid-1", { via: "dash", resume: "kid-1" }], ["kid-2", { via: "terminal" }]] as const) {
+    store.commit({ t: "launch.add", lid, agent: "a", root: "/x", prompt: "Check the tests.", own: "", files: [], started_from: "s-1" } as never);
+    store.commit({ t: "session.hello", proc: `p-${lid}`, agent: "a", label: lid, session_id: `s-${lid}`, launch: lid } as never);
+    store.commit({ t: "message.add", post: `s-${lid}`, from: "human", text: "Check the tests.", ...how } as never);
+  }
+  const kid = () => store.state.sessions["s-kid-1"];
+  check(kid() && !kid().wrote && !store.state.sessions["s-kid-2"].wrote, "what an agent starts a subthread with isn't your writing in it", JSON.stringify([kid()?.wrote, store.state.sessions["s-kid-2"]?.wrote]));
+  store.commit({ t: "session.flag", post: "s-kid-1", archived: true } as never);
+  store.commit({ t: "message.add", post: "s-kid-1", from: "human", via: "ping", text: "And the docs.", ping: { id: "pg-1", from_post: "s-1" } } as never);
+  check(!!kid().pinged && !kid().wrote && !kid().archived, "nor is a ping, which brings back one you archived", JSON.stringify([kid().pinged, kid().wrote, kid().archived]));
+  store.commit({ t: "message.add", post: "s-kid-1", from: "human", via: "dash", text: "Only the API's" } as never);
+  check(!!kid().wrote, "and what you write there is");
+  store.commit({ t: "message.add", post: "s-kid-2", from: "human", via: "dash", text: "Check the tests. All of them" } as never);
+  check(!!store.state.sessions["s-kid-2"].wrote, "also when it begins with what the thread was started with");
+  // One whose session said hello, with its prompt, before its start knew it (agentbook-cli stopped in between).
+  const told = "[agentbook: you're taking over this thread from Claude.]";
+  store.commit({ t: "launch.add", lid: "late", agent: "a", root: "/x", prompt: "Look at the build.", note: told, noted: true, own: "", files: [], named: true } as never);
+  store.commit({ t: "session.hello", proc: "p-late", agent: "a", label: "late", session_id: "s-late" } as never);
+  store.commit({ t: "message.add", post: "s-late", from: "human", via: "terminal", text: `Look at the build.\n\n${told}` } as never);
+  const late = () => [store.state.sessions["s-late"], store.state.messages.find((m) => m.post === "s-late"), store.state.launches.late] as const;
+  check(!!late()[0].wrote && late()[1]?.via === "terminal" && late()[2].note === told, "a session nobody knows is somebody's in a terminal, and its start keeps what it was told");
+  store.commit({ t: "launch.started", lid: "late", session: "s-late" } as never);
+  const [thread, first, start] = late();
+  check(start.post === "s-late" && start.arrived && !start.note && thread.launch === "late" && !thread.wrote && thread.prompt === "Look at the build." && first?.via === "dash" && first.text === "Look at the build." && first.own === "", "found to be a start of agentbook's, it's that thread, and its prompt is what the start gave it", JSON.stringify(late()));
+  store.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+
+  // A routine that goes on in a thread: that's a run from when it wrote there until you do.
+  const run = (o: object) => ({ id: "x", routine: "r2", page: null, at, ms: 1, ok: true, why: "schedule", v: 1, post: "mine", ...o });
+  const r2 = (o: object = {}) => ({ id: "r2", kind: "agent", thread: "mine", on: true, last: run({}), ...o }) as unknown as Routine;
+  const where = (r: Routine, runs: object[] = []) => goingOn({ routines: { r2: r }, routine_runs: runs as never }).get("mine");
+  check(where(r2())?.at === at && !where(r2({ last: null })) && !where(r2({ archived: { at } })) && !where(r2({ kind: "code" })), "a routine goes on in its thread once it ran there, until it's archived");
+  check(where(r2({ last: run({ at: later, skipped: "working" }) }), [run({})])?.at === at && !where(r2({ last: run({ post: "elsewhere" }) }), [run({ post: "elsewhere" })]), "a run that was skipped didn't write there, and nor did one in another thread");
+  check(onlyRuns({}, { at }) && onlyRuns({ wrote: at }, { at: later }) && !onlyRuns({ wrote: later }, { at }) && !onlyRuns({}, undefined), "it's a run's until you write there after it");
 }
 
 // ---------- three schedulers, one agentbook ----------
