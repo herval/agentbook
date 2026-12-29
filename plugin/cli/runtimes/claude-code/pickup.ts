@@ -14,9 +14,9 @@ import type { ClaudeHost } from "./host.ts";
 import type { Supervisor } from "./supervisor.ts";
 
 export type Pickup = ReturnType<typeof createPickup>;
-export function createPickup(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "sleeping" | "starting" | "resumed" | "picksOf">) {
+export function createPickup(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "wakeBegins" | "sleeping" | "starting" | "resumed" | "picksOf">) {
   const { machine: MACHINE, state, store, commit, log, claude, pageChanged, resumeDir, extraDirs, launchId } = h;
-  const { waking, sleeping, starting, resumed, picksOf } = cc;
+  const { waking, wakeBegins, sleeping, starting, resumed, picksOf } = cc;
 
   // A background session whose turn an API error cut off (the network dropped, the computer slept mid-reply, the API
   // was overloaded: its StopFailure hook says which) is picked up again once Claude's API answers: agentbook resumes
@@ -156,16 +156,18 @@ export function createPickup(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "sle
   // Resume it, told why. Its turn starting says it's no longer cut off.
   async function carryOn(s: Session, c, prompt) {
     const post = s.id;
-    waking.set(post, Date.now());
+    const wakeSaid = wakeBegins(post);
     const lid = launchId();
     const cwd = resumeDir(s);
     commit({ t: "launch.add", lid, agent: s.agent, root: cwd, prompt, post, resume: true });
     try {
       resumed(s, await claude.resume({ sessionId: s.session_id, cwd, prompt, lid, label: s.label, ...picksOf(s), dirs: extraDirs(s) }));
+      wakeSaid(true);
       log(`picked up ${s.label} after an API error (${s.failed.error})`);
       c.at = new Date().toISOString(); // now: its turn starting says it's no longer cut off
       pageChanged();
     } catch (e) {
+      wakeSaid(false);
       waking.delete(post);
       commit({ t: "launch.fail", lid, error: e.message });
       log(`couldn't pick up ${s.label}: ${e.message}`);

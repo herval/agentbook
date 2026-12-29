@@ -1423,7 +1423,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
 
   function deliverQueued() {
-    for (const [post, since] of waking) if (Date.now() - since > 90e3) waking.delete(post);
+    for (const [post, { since }] of waking) if (Date.now() - since > RESUME_WAIT_MS) waking.delete(post);
     const posts = new Set(state.outbox.filter(queued).map((o) => o.post));
     for (const id of posts) {
       const s = state.sessions[id];
