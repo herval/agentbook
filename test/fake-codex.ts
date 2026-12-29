@@ -73,6 +73,11 @@ interface Params {
   mergeStrategy?: string;
   // What config/value/write writes: any value config.toml can hold.
   value?: Json;
+  // A page of a thread's turns or items.
+  cursor?: string;
+  limit?: number;
+  sortDirection?: string;
+  itemsView?: string;
   includeLayers?: boolean;
 }
 // A JSON-RPC message from a client: a request, or its answer to one of ours.
@@ -134,7 +139,42 @@ const config: Record<string, Json> = {}; // what config/value/write wrote
 const clients = new Set<Client>();
 const send = (c: Client, msg: object) => c.frame(JSON.stringify(msg));
 const broadcast = (method: string, params: object) => {
+  record(method, params as Said);
   for (const c of clients) send(c, { method, params });
+};
+// What it says of a turn goes in its thread's history too, as Codex keeps it: each item once, as it last was, with when
+// it started and ended.
+interface Said {
+  threadId?: string;
+  turnId?: string;
+  turn?: Turn;
+  item?: { id: string };
+  startedAtMs?: number;
+  completedAtMs?: number;
+}
+const times = new Map<object, { startedAtMs: number | null; completedAtMs: number | null }>();
+function record(method: string, p: Said) {
+  const t = threads.get(p.threadId);
+  if (!t) return;
+  if (method === "turn/started") t.turns = [...t.turns, { id: p.turn.id, status: "inProgress", startedAt: now(), items: [] }];
+  const turn = t.turns.find((x) => x.id === (p.turnId || p.turn?.id));
+  if (!turn) return;
+  if (method === "turn/completed") Object.assign(turn, { status: p.turn.status, completedAt: now(), durationMs: p.turn.durationMs });
+  if (method !== "item/started" && method !== "item/completed") return;
+  const items = turn.items as { id: string }[];
+  const i = items.findIndex((x) => x.id === p.item.id);
+  const was = times.get(items[i]);
+  items[i < 0 ? items.length : i] = p.item;
+  times.set(p.item, { startedAtMs: p.startedAtMs ?? was?.startedAtMs ?? p.completedAtMs, completedAtMs: p.completedAtMs ?? null });
+}
+// FAKE_CODEX_HISTORY_MS: how long it takes to say a thread's history, in which its threads go on: a page of items is as
+// they were when it was asked for, a whole thread as it is when it answers.
+const HISTORY_MS = Number(process.env.FAKE_CODEX_HISTORY_MS || 0);
+// A page of a list, from its cursor on.
+const page = <T>(all: T[], p: Params) => {
+  const from = Number(p.cursor || 0);
+  const to = from + (p.limit || 25);
+  return { data: all.slice(from, to), nextCursor: to < all.length ? String(to) : null };
 };
 const plain = (t: CodexThread) => ({ ...t, turns: [] as Turn[] });
 
@@ -322,13 +362,26 @@ async function handle(c: Client, m: RpcMessage) {
       return;
     case "thread/loaded/list":
       return reply({ data: [...threads.values()].filter((x) => x.status.type !== "notLoaded").map((x) => x.id), nextCursor: null });
-    case "thread/read":
-      return t ? reply({ thread: p.includeTurns ? t : plain(t) }) : send(c, { id: m.id, error: { code: -1, message: "no thread" } });
-    case "thread/turns/list": {
-      const live = turns.get(p.threadId);
-      const latest = live ? { id: live.id, status: "inProgress", items: [] } : t?.turns.at(-1);
-      return reply({ data: latest ? [latest] : [], nextCursor: null });
+    case "thread/read": {
+      if (!t) return send(c, { id: m.id, error: { code: -1, message: "no thread" } });
+      if (p.includeTurns) await sleep(HISTORY_MS);
+      let n = 0;
+      const numbered = (x: Turn) => ({ ...x, items: (x.items as object[]).map((item) => ({ ...item, id: `item-${++n}` })) });
+      return reply({ thread: p.includeTurns ? { ...t, ...(process.env.FAKE_CODEX_NO_PAGES ? { turns: t.turns.map(numbered) } : {}) } : plain(t) });
     }
+    case "thread/turns/list": {
+      const all = (t?.turns || []).map((x) => ({ ...x, items: p.itemsView === "full" ? x.items : [] }));
+      return reply(page(p.sortDirection === "asc" ? all : all.reverse(), p));
+    }
+    // FAKE_CODEX_NO_PAGES: a thread it can't page the items of, as Codex says of some from an older version (whose items it
+    // numbers, in thread/read).
+    case "thread/items/list":
+      if (!t || process.env.FAKE_CODEX_NO_PAGES) return send(c, { id: m.id, error: { code: -32601, message: "thread/items/list is not supported yet" } });
+      {
+        const items = page(t.turns.flatMap((x) => x.items.map((item) => ({ turnId: x.id, item, ...(times.get(item) || { startedAtMs: (x.startedAt || 0) * 1000, completedAtMs: (x.completedAt || 0) * 1000 || null }) }))), p);
+        await sleep(HISTORY_MS);
+        return reply(items);
+      }
     case "thread/resume":
       if (!t) return send(c, { id: m.id, error: { code: -1, message: "no thread" } });
       if (t.status.type === "notLoaded") t.status = { type: "idle" };

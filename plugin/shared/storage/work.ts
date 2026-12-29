@@ -5,6 +5,7 @@
 import { scoped, transaction } from "./sqlite.ts";
 import type { DatabaseSync } from "./sqlite.ts";
 import type { SpentKept } from "../tokens.ts";
+import type { Tally } from "../tally.ts";
 
 // What agentbook-cli sent its server of a post's work (plugin/cli/work.ts): its steps, its plan, its turn, its
 // pictures and its changes, each as it was sent, so only what changed goes next time.
@@ -15,6 +16,14 @@ export interface WorkSent {
   images: Record<string, number>;
   changes: Record<string, string>;
   changesAt?: string;
+}
+
+// What a thread came to before the part of it agentbook-cli follows, as it last counted that (plugin/cli/counts.ts): of a
+// Claude Code thread, the lines of its transcript (`file`, its name) that begin before byte `to`.
+export interface Counted {
+  tally: Tally;
+  file?: string;
+  to?: number;
 }
 
 export class WorkTables {
@@ -73,6 +82,15 @@ export class WorkTables {
     const had = this.work("", "counting")?.data as { since: string } | undefined;
     if (!had) this.saveWork("", "counting", { since: now });
     return had?.since || now;
+  }
+
+  /* ---------- the steps agentbook-cli counted (work, under its own scope) ---------- */
+
+  counted(post: string): Counted | null {
+    return (this.work(post, "counted")?.data as Counted | undefined) || null;
+  }
+  keepCounted(post: string, counted: Counted): void {
+    this.saveWork(post, "counted", counted);
   }
 
   /* ---------- what the page keeps of a post's work (work_steps, work) ---------- */

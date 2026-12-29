@@ -47,6 +47,7 @@ node test/changes.ts  # what a session changed: diffs, edits rebuilt from the fi
 node test/stats.ts    # the numbers on Settings › Stats, from made-up threads; stats-ui.ts (the page, in a real browser), tokens.ts (what fills them in, from the agents' logs too)
 node test/one-gateway.ts # an OpenClaw thread two of your machines have is one thread; twins.ts (the ids they share)
 node test/tokens.ts   # the tokens a thread used: from Claude Code's transcripts and Codex's running total, their list prices, kept across a restart
+node test/step-counts.ts # how many steps a long thread took: what's before the part agentbook-cli follows, counted from its transcript or Codex's history, across restarts
 node test/said.ts     # a comment on diff lines, and marks on a picture, as a message: what the agent reads, read back
 node test/hub.ts      # a server and a laptop's CLI: threads, messages that wait, the gate's log
 node test/forms.ts    # a form an agent asks you to fill in (ab_form): its fields, the answers and the file it gets; forms-ui.ts (on a thread and in Compact, in a real browser)

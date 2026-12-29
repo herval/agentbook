@@ -35,7 +35,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { COMMITS, codexEdits, noteEdit, shaIn } from "../../changes.ts";
+import { COMMITS, codexEdits, filesChanged, noteEdit, shaIn } from "../../changes.ts";
 import { notePrs } from "../../../shared/prs.ts";
 import { RUNTIMES } from "../../../shared/runtimes.ts";
 import { codexFailed, codexWhy } from "../../../shared/whynot.ts";
@@ -55,6 +55,8 @@ import { noteWeb, webAsked } from "../../web-pages.ts";
 import { countMcp, mcpKey, mcpSorted } from "../../../shared/mcps.ts";
 import { addTokens, chargedAs, codexTokens, hourOf, sum, usedSince } from "../../../shared/tokens.ts";
 import type { CodexUsage } from "../../../shared/tokens.ts";
+import { beyond, NONE, plus, saidOf, tallyOf } from "../../../shared/tally.ts";
+import type { Tally } from "../../../shared/tally.ts";
 import type { Digest, Step } from "../kit/steps.ts";
 import type { CodexFileChange } from "../../../shared/diff.ts";
 import { codexRoutines } from "./automations.ts";
@@ -65,7 +67,7 @@ import { AppError } from "../../../shared/mcp-app-resource.ts";
 import { codexApps, mcpToolApproval } from "./mcp-apps.ts";
 import { equip, modeSettings, offerTools, turnModeSettings } from "./tools.ts";
 import { cwdOf, errorOf, failed, heartbeatOf, iso, ownTurns, PLAN, serverIn, settingsOf, stepOf, unwrap } from "./items.ts";
-import type { CodexConfigRead, CodexInput, CodexItem, CodexList, CodexMcpStatus, CodexModel, CodexSettings, CodexSkill, CodexThread, CodexThreadReply, CodexTurn } from "./items.ts";
+import type { CodexConfigRead, CodexInput, CodexItem, CodexItemEntry, CodexList, CodexMcpStatus, CodexModel, CodexSettings, CodexSkill, CodexThread, CodexThreadReply, CodexTurn } from "./items.ts";
 import type { AnswerEvent, McpServerSeen, McpState, OutboxEvent, PermissionEvent, Session } from "../../../shared/types.ts";
 import type { Worker } from "../../workers.ts";
 import type { Hosted, PastSession, Runtime, RuntimeContext, RuntimeId, SideRequest, StartRequest } from "../runtime.ts";
@@ -85,20 +87,24 @@ const APPS = new Map<string, RuntimeId>([["hermes", "hermes"], ["openclaw", "ope
 
 const userFacing = (t: CodexThread) => (typeof t.source === "string" ? SOURCES.has(t.source) : !!t.source?.custom) && !t.ephemeral && t.threadSource !== "automation" && !APPS.has(t.originator);
 
-// A thread's digest: its steps and stats (kit/steps.ts), and the items already counted in its edits and commits
-// (`noted`).
+// A thread's digest: its steps and stats (kit/steps.ts), and what's already counted in them (`noted`, by id): your
+// messages, how long each turn took, and the items in its edits and commits.
 interface CodexDigest extends Digest {
   byId: Map<string, Step>;
   noted: Set<string>;
 }
 const blank = (): CodexDigest => Object.assign(blankDigest(), { noted: new Set<string>() });
+// A call Codex didn't answer, which it may another time, unlike one it refused.
+const UNANSWERED = /didn't answer|Not connected|disconnected/;
+// As much of what it hears of a thread as is kept until its history is read: that has the rest.
+const HEARD = 2000;
 
 // How long Stop waits for Codex to say which turn a message started.
 const STARTING_MS = 10_000;
 // What agentbook keeps of a thread it follows: its folder, whether it's subscribed to its events, the turn it's running
 // (how many turns it heard start or end, `turnsHeard`, and how many messages are on their way to start one, `starting`),
-// the messages agentbook sent it (by their client ids), what it last said in this turn, its digest, when it was last read
-// whole (ms), what it runs with, its subagents as workers, its fileChange items' changes by item, and whether a
+// the messages agentbook sent it (by their client ids), what it last said in this turn, its digest, when its history was
+// last read (ms), what it runs with, its subagents as workers, its fileChange items' changes by item, and whether a
 // compaction it started is running.
 interface ThreadState {
   cwd: string;
@@ -112,7 +118,14 @@ interface ThreadState {
   // The message it's writing now, as far as it got.
   saying?: { id: string; text: string } | null;
   digest: CodexDigest;
+  // Whether its digest has the thread from its start: it began here, or its history was read since it's been followed
+  // (catchUp). Until then, `before`: what the thread said it came to beyond that digest as it was followed, and `heard`:
+  // what was folded into that digest as it happened, for the one its history makes.
+  whole: boolean;
+  before: Tally | null;
+  heard: ((d: CodexDigest) => void)[];
   read: number;
+  reading: Promise<void> | null;
   settings?: CodexSettings | null;
   workers?: Map<string, Worker>;
   changes?: Record<string, { path: string }[]>;
@@ -263,7 +276,7 @@ export function createCodex(): Runtime {
     return hosting.get(id);
   }
   const thread = (id: string) => {
-    if (!threads.has(id)) threads.set(id, { cwd: "", subscribed: false, turn: null, turnsHeard: 0, starting: 0, sent: new Set(), lastSay: null, digest: blank(), read: 0 });
+    if (!threads.has(id)) threads.set(id, { cwd: "", subscribed: false, turn: null, turnsHeard: 0, starting: 0, sent: new Set(), lastSay: null, digest: blank(), whole: false, before: null, heard: [], read: 0, reading: null });
     return threads.get(id);
   };
 
@@ -473,7 +486,9 @@ export function createCodex(): Runtime {
     const th = thread(id);
     if (th.subscribed) return th;
     const r = await loading("thread/resume", { threadId: id, excludeTurns: true, ...modeSettings(post(id)?.mode) }, equip(ctx, `codex:${id}`, th.cwd || post(id)?.cwd));
-    th.subscribed = true;
+    // From here on: what it did before is in its history, read once there's something to say of it (read).
+    const s = post(id);
+    Object.assign(th, { subscribed: true, whole: false, heard: [], read: 0, before: s ? beyond(saidOf(s), tallyOf(th.digest)) : NONE });
     th.settings = settingsOf(r) || th.settings;
     // Subagents' threads stay off agentbook; their parent's post shows their work.
     if (r?.thread && userFacing(r.thread)) {
@@ -609,6 +624,7 @@ export function createCodex(): Runtime {
         return snapshot(id);
       case "thread/closed":
         th.subscribed = false;
+        if (th.whole) th.read = Date.now(); // it has all of it until now
         return setStatus(id, { type: "notLoaded" });
       case "turn/started":
         th.turn = p.turn?.id || null;
@@ -617,7 +633,8 @@ export function createCodex(): Runtime {
         ctx.emit({ e: "turn.start", thread: id });
         return changed(id);
       case "turn/completed": {
-        d.worked += Number(p.turn?.durationMs) || 0;
+        worked(d, p.turn);
+        hear(th, (into) => worked(into, p.turn));
         // A late completion must not end the next turn or take its reply.
         const finished = p.turn?.id;
         if (finished && (finished === th.endedByPoll || (th.turn && finished !== th.turn))) return snapshot(id);
@@ -677,13 +694,30 @@ export function createCodex(): Runtime {
     d.byId.set(itemId, now);
   }
 
-  // Fold an item into a thread's steps. `live`: it happened now (mirror what someone typed elsewhere).
-  function take(id: string, item: CodexItem, ms: number, completed: boolean, live = true) {
+  // How long a turn took, once.
+  function worked(d: CodexDigest, turn: CodexTurn | null | undefined) {
+    if (!turn?.durationMs || d.noted.has(turn.id)) return;
+    d.noted.add(turn.id);
+    d.worked += Number(turn.durationMs) || 0;
+  }
+  // What it heard of a thread whose history isn't read yet, to go in that too.
+  function hear(th: ThreadState, fold: (d: CodexDigest) => void) {
+    if (th.whole) return;
+    th.heard.push(fold);
+    if (th.heard.length > HEARD) th.heard.splice(0, HEARD / 2);
+  }
+
+  // Fold an item into a thread's steps, once however often it's said: as it happens (mirroring what someone typed
+  // elsewhere), or into a digest of its history (`into`).
+  function take(id: string, item: CodexItem, ms: number, completed: boolean, into?: CodexDigest) {
     const th = thread(id);
-    const d = th.digest;
+    const live = !into;
+    const d = into || th.digest;
     const at = ms ? new Date(ms).toISOString() : new Date().toISOString();
+    if (live) hear(th, (into) => take(id, item, Date.parse(at), completed, into));
     if (item.type === "userMessage") {
-      if (completed) return;
+      if (completed || d.noted.has(item.id)) return;
+      d.noted.add(item.id);
       d.turn++;
       // What agentbook sent comes back with the id it was sent with: it's on the thread already.
       if (live && !(item.clientId && th.sent.has(item.clientId as string))) {
@@ -699,10 +733,10 @@ export function createCodex(): Runtime {
       if (!completed || !text?.trim()) return;
       saying(d, item.id, at, text);
       if (live) th.lastSay = text;
-      if (th.saying?.id === item.id) th.saying = null;
+      if (live && th.saying?.id === item.id) th.saying = null;
     } else {
       if (item.type === "contextCompaction" && completed && live) commands.compacted(id, th);
-      noteAgents(id, item, at);
+      if (live) noteAgents(id, item, at);
       const title = stepOf(item, th.cwd);
       if (!title) return;
       let step = d.byId.get(item.id);
@@ -713,15 +747,15 @@ export function createCodex(): Runtime {
         d.tools++;
         if (item.type === "mcpToolCall") countMcp((d.mcp_uses ||= {}), `mcp__${mcpKey(item.server)}__${item.tool}`, item.arguments);
       } else step.title = title;
-      if (item.type === "fileChange") th.changes = { ...(th.changes || {}), [item.id]: item.changes as { path: string }[] };
+      if (item.type === "fileChange" && (live || item.status === "inProgress")) th.changes = { ...(th.changes || {}), [item.id]: item.changes as { path: string }[] };
       const call = item.type === "mcpToolCall" && { turn: d.turn, n: d.tools, tool: `mcp__${item.server}__${item.tool}`, input: item.arguments };
       if (call && !completed) webAsked(d, call);
       if (completed) {
         step.done = at;
         if (call) noteWeb(d, { ...call, text: textOf((item.result as { content?: unknown } | null)?.content) || (item.error as { message?: string } | null)?.message });
         if (failed(item)) {
+          if (!step.error) d.errors++;
           step.error = errorOf(item);
-          d.errors++;
         } else if (!d.noted.has(item.id)) {
           if (item.type === "mcpToolCall") {
             const app = apps.remember(id, item);
@@ -899,7 +933,7 @@ export function createCodex(): Runtime {
     const r = await loading("thread/start", { cwd, model: model || undefined, ...modeSettings(mode) }, { ...extra, ...(context ? { developerInstructions: context } : {}) });
     const t = r.thread;
     const th = thread(t.id);
-    th.subscribed = true;
+    Object.assign(th, { subscribed: true, whole: true });
     th.settings = settingsOf(r);
     ensurePost(t, { lid });
     ctx.emit({ e: "message", thread: t.id, from: "human", via: "dash", text: shown, resume: lid });
@@ -923,7 +957,7 @@ export function createCodex(): Runtime {
       const name = short(String(shown).split("\n")[0], 80) || "Side thread";
       t = { ...r.thread, name, preview: shown };
       const th = thread(t.id);
-      th.subscribed = true;
+      Object.assign(th, { subscribed: true, whole: true });
       th.settings = settingsOf(r);
       await call("thread/name/set", { threadId: t.id, name }).catch((e) => log(`codex: couldn't name side thread ${t.id}: ${e.message}`));
       ensurePost(t, { lid });
@@ -954,28 +988,112 @@ export function createCodex(): Runtime {
     await call("turn/interrupt", { threadId: id, turnId });
   }
 
-  // Every step of a thread. Followed threads have them already; others are read once from Codex.
-  async function read(id: string) {
-    const th = thread(id);
+  /* ---------- its history ---------- */
+
+  // A list of Codex's, a page at a time.
+  async function* pages<T>(method: string, params: Record<string, unknown>): AsyncGenerator<T> {
+    let cursor: string | null = null;
+    do {
+      const r: CodexList<T> = await call(method, { ...params, limit: 100, ...(cursor ? { cursor } : {}) });
+      yield* r?.data || [];
+      cursor = r?.nextCursor || null;
+    } while (cursor);
+  }
+  // What Codex's history says a thread did, as a digest: its turns, then their items a page at a time, each at its own
+  // times and with the id it's heard under. One Codex has no pages of (an older version's) comes whole, its items at their
+  // turn's times and numbered. `each`: hears of every item too.
+  async function fromHistory(id: string, each: (item: CodexItem, at: string) => void = () => {}): Promise<CodexDigest> {
     const s = post(id);
-    if (!th.subscribed && conn && Date.now() - th.read > 10000) {
-      th.read = Date.now();
-      const r = await call<CodexThreadReply>("thread/read", { threadId: id, includeTurns: true }).catch(() => null);
-      if (r?.thread) {
-        // What it used isn't in its turns: that goes on.
-        const { model, ai_title, spent, totals } = th.digest;
-        const d = (th.digest = Object.assign(blank(), { model, ai_title, spent, totals }));
-        th.cwd = cwdOf(r.thread) || th.cwd || s?.cwd || "";
-        for (const turn of ownTurns(r.thread.turns, s?.side_at)) {
-          for (const item of turn.items || []) {
-            take(id, item, (turn.startedAt || 0) * 1000, false, false);
-            take(id, item, (turn.completedAt || turn.startedAt || 0) * 1000, true, false);
-          }
-          d.worked += Number(turn.durationMs) || 0;
-        }
+    const th = thread(id);
+    th.cwd ||= s?.cwd || "";
+    let d: CodexDigest;
+    const put = (turn: CodexTurn, item: CodexItem, from?: number | null, to?: number | null) => {
+      const start = from || (turn.startedAt || 0) * 1000;
+      const end = to || (turn.completedAt || turn.startedAt || 0) * 1000;
+      take(id, item, start, false, d);
+      each(item, iso(start / 1000));
+      if (item.status === "inProgress" && turn.status === "inProgress") return;
+      take(id, item, end, true, d);
+      each(item, iso(end / 1000));
+    };
+    try {
+      d = blank();
+      const turns = new Map<string, CodexTurn>();
+      for await (const t of pages<CodexTurn>("thread/turns/list", { threadId: id, sortDirection: "asc", itemsView: "notLoaded" })) turns.set(t.id, t);
+      const own = new Set<CodexTurn>(ownTurns([...turns.values()], s?.side_at));
+      // One of a turn that began meanwhile is heard as it happens.
+      for await (const x of pages<CodexItemEntry>("thread/items/list", { threadId: id })) if (own.has(turns.get(x.turnId))) put(turns.get(x.turnId), x.item, x.startedAtMs, x.completedAtMs);
+      for (const t of own) worked(d, t);
+    } catch (e) {
+      if (UNANSWERED.test(e.message)) throw e;
+      d = blank();
+      const t = (await call<CodexThreadReply>("thread/read", { threadId: id, includeTurns: true }))?.thread;
+      th.heard = []; // it's in there, under other ids
+      for (const turn of ownTurns(t?.turns, s?.side_at) as CodexTurn[]) {
+        for (const item of turn.items || []) put(turn, item);
+        worked(d, turn);
       }
     }
-    return th.digest;
+    return Object.assign(d, { whole: true });
+  }
+  const counted = (id: string, d: CodexDigest) => void (post(id) && ctx.emit({ e: "counted", thread: id, tally: tallyOf(d), files: filesChanged(d.edits, post(id)) }));
+
+  // A thread's digest made whole. agentbook hears of a thread only while it's subscribed to it, so what happened before
+  // that, or as agentbook or Codex's daemon started again, is only in Codex's history.
+  async function catchUp(id: string): Promise<void> {
+    const th = thread(id);
+    th.read = Date.now();
+    let d: CodexDigest;
+    try {
+      d = await fromHistory(id, (item, at) => noteAgents(id, item, at));
+    } catch (e) {
+      log(`codex: couldn't read the history of ${id}: ${e.message}`);
+      // Codex has none of it, and what it hears is all there is; or it didn't answer, and is asked again.
+      if (th.subscribed && !UNANSWERED.test(e.message)) Object.assign(th, { whole: true, heard: [] });
+      return;
+    } finally {
+      th.read = Date.now();
+    }
+    // What the history doesn't say goes on.
+    const { model, ai_title, spent, totals, context, plan } = th.digest;
+    Object.assign(d, { model, ai_title, spent, totals, context, plan });
+    for (const fold of th.heard) fold(d);
+    Object.assign(th, { digest: d, whole: true, before: null, heard: [] });
+    counted(id, d);
+    for (const w of [...(th.workers?.values() || [])].filter(workerGoing)) void stillGoing(id, w);
+  }
+  // An agent it spawned that its history leaves at work may have ended unheard: its own thread's latest turn says.
+  async function stillGoing(id: string, w: Worker) {
+    const turn = (await call<CodexList<CodexTurn>>("thread/turns/list", { threadId: w.id, limit: 1, sortDirection: "desc", itemsView: "notLoaded" }).catch(() => null))?.data?.[0];
+    const state = stateOf(turn?.status);
+    if (!state || state === "running" || !workerGoing(w)) return;
+    settle(w, state, iso(turn.completedAt) || new Date().toISOString());
+    changed(id);
+  }
+
+  // Every step of a thread. One it follows has them from its history and what it heard since; any other is read again,
+  // at most every 10 seconds. Null while Codex can't say: a digest of only its latest would take the rest off its page.
+  async function read(id: string) {
+    const th = thread(id);
+    if (conn && !(th.subscribed && th.whole) && Date.now() - th.read > 10000) th.reading ||= catchUp(id).finally(() => (th.reading = null));
+    await th.reading;
+    return th.whole ? th.digest : null;
+  }
+
+  // What a thread came to, by its history (counts.ts). There can be hundreds: one nobody follows isn't kept. False when
+  // Codex can't be asked now.
+  async function recount(id: string): Promise<boolean> {
+    if (!(await connect().catch(() => null))) return false;
+    const th = thread(id);
+    try {
+      const d = th.subscribed ? null : await fromHistory(id);
+      if (d && !th.subscribed) counted(id, d);
+      else if (!(await read(id))) return false; // it's followed: its own digest counts from there too
+    } catch (e) {
+      if (UNANSWERED.test(e.message)) return false;
+      log(`codex: couldn't read the history of ${id}: ${e.message}`);
+    }
+    return true;
   }
 
   // A thread's MCP servers, as Codex has them (mcpServerStatus/list): for a thread loaded in its daemon, how each one
@@ -1109,7 +1227,17 @@ export function createCodex(): Runtime {
     read,
     live: (s) => liveOf(digest(s)),
     spentInLogs: (s) => logs(s.id),
-    summary: (s) => summaryOf(digest(s), s),
+    recount,
+    summary(s) {
+      const th = threads.get(s.id);
+      const sum = summaryOf(th?.digest, s);
+      if (!sum || (th.whole && !th.before)) return sum;
+      // Its digest has only the latest of it, or, while nobody follows it, nothing.
+      const own = tallyOf(th.digest);
+      const all = plus(th.before || beyond(saidOf(s), own), own);
+      const files = Math.max(sum.stats.files || 0, s.stats?.files || 0);
+      return { ...sum, ...(Object.keys(all.mcps).length ? { mcp_uses: all.mcps } : {}), stats: { steps: all.steps, errors: all.errors, worked_ms: all.worked, ...(files ? { files } : {}) } };
+    },
     mcps,
     async mcpApp(s, step, request) {
       try {
