@@ -266,6 +266,34 @@ try {
   check(JSON.stringify([await inbox("unread"), (await inbox("needs")).length]) === "[[],1]", "and reading the run is reading that", JSON.stringify([await inbox("unread"), await inbox("needs")]));
   check(await until(async () => /Review a change needs you in Inspect the diff/.test(String(await at(".pw-card .post-head, .pw-card"))) && phone.js(`!!document.querySelector(".pw-card .ask .ask-acts")`), 8000), "and its card, with the question", String(await at(".pw-card")));
   await phone.shot("run-step-asks-card");
+  // In Compact a run opens over the list, as any thread does. With a phone's keyboard up there's half a screen (409px of
+  // an iPhone 17), which the box and the conversation get: the run's row is back once the keyboard is down.
+  await phone.js(`localStorage.setItem("agentbook.feedView", "compact")`);
+  await phone.go(`#/?open=${encodeURIComponent(thread)}`);
+  const sheet = () =>
+    phone.js(`(() => {
+      const r = (s) => document.querySelector(s)?.getBoundingClientRect(), box = r(".tsheet .wb-replycard ab-box") && r(".tsheet .wb-replycard");
+      return box ? { tall: r(".tsheet").height, row: r(".tsheet .pw-band").height > 0, under: Math.round(r(".tsheet").bottom - box.bottom), chat: Math.round(r(".tsheet .wb-chat").height) } : null;
+    })()`);
+  const keys = async (height: string) => {
+    await phone.js(`(() => { Object.defineProperty(visualViewport, "height", { get: () => ${height}, configurable: true }); visualViewport.dispatchEvent(new Event("resize")); })()`);
+    await sleep(150);
+  };
+  const typed = async (lines: number) => {
+    await phone.js(`document.execCommand("selectAll"); document.execCommand(${lines ? `"insertText", false, ${JSON.stringify(Array.from({ length: lines }, (_, i) => `Line ${i + 1}`).join("\n"))}` : `"delete"`})`);
+    await sleep(150);
+    return sheet();
+  };
+  const down = await until(sheet, 8000);
+  await phone.click(".tsheet .wb-replycard ab-box");
+  await keys("409");
+  const long = await typed(14);
+  await phone.shot("run-sheet-keyboard");
+  await typed(0);
+  await keys("innerHeight");
+  const closed = await sheet();
+  check(down?.row && long.tall === 409 && !long.row && long.under >= 0 && long.chat > 60 && closed.row && closed.tall === down.tall, "with a phone's keyboard up its row makes way for a long message, and is back after", JSON.stringify({ down, long, closed }));
+  await phone.js(`localStorage.removeItem("agentbook.feedView")`);
   // The sidebar has the step under its agent too, unless you hid the run.
   const sidebar = async () => String(await text(".nav--top"));
   await tab.go("#/");
