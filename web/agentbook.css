@@ -1453,6 +1453,14 @@ body.compose-sheet-open { overflow: hidden; }
 .ask-secret input[type=password] { font-family: var(--mono); letter-spacing: 0.04em; min-width: 12em; }
 .ask-secret input[type=password]::placeholder { font-family: var(--font); letter-spacing: normal; }
 @media (hover: none) { .ask-secret input[type=password] { font-size: 1rem; } }
+/* A change to your Vault an agent asks for (VaultAsk.tsx): each key, its hint, and when it was last used. */
+.ask-keys { display: grid; gap: 1px; margin: 10px 0 0; padding: 0; border-radius: var(--ab-mini, 10px); background: light-dark(#fffef7, rgb(0 0 0 / 0.22)); font-size: 0.8125rem; list-style: none; }
+.ask-keys li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 9px 14px; }
+.ask-keys code { min-width: 0; font-family: var(--mono); overflow-wrap: anywhere; }
+.ask-keys .ask-key-hint, .ask-keys span { color: var(--ink-2); }
+.ask-keys span { margin-left: auto; }
+.cm-words .ask-keys { background: var(--well); }
+@media (max-width: 560px) { .ask-keys span { flex-basis: 100%; margin-left: 0; } }
 /* Several questions in one card (.ask), sent together. Short fields sit side by side where there's room. */
 .ask-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 14px 12px; margin-top: 12px; }
 .ask-field { display: grid; align-content: start; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }

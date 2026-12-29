@@ -18,7 +18,9 @@ import type { Json } from "./harness-types.ts";
 import { createSecrets, newKey } from "../server/secrets.ts";
 import { learnHanded, maskHandedDeep, redactDeep } from "../plugin/cli/redact.ts";
 import { formsOf } from "../plugin/cli/vault-mask.ts";
-import { hintOf, keyRefs, nameError, parseEnv, runsVault } from "../plugin/shared/vault.ts";
+import { askedWords, hintOf, keyRefs, nameError, parseEnv, runsVault, vaultAsked } from "../plugin/shared/vault.ts";
+import { agentMayAnswer } from "../plugin/shared/agent-answers.ts";
+import { applyQuestion } from "../plugin/shared/reducers/questions.ts";
 import { describe } from "../plugin/lib/common.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
@@ -67,6 +69,19 @@ check(keyRefs('curl -H "Bearer $OPENAI_API_KEY" ${STRIPE_KEY:-x}; grep -r RESEND
 check(runsVault("~/.agentbook/bin/agentbook-cli vault run A -- sh") && !runsVault("echo vaulted"), "a command through vault run is told apart");
 const heard = describe({ type: "answer", key: "vault:RESEND_API_KEY", question: "Your Resend key?", value: "Saved in your Vault as RESEND_API_KEY." } as never);
 check(heard.includes("Saved in your Vault as RESEND_API_KEY.") && heard.includes("vault run RESEND_API_KEY"), `a key it asked for, answered, tells the agent how to use it (${heard.slice(0, 120)})`);
+const asks = (x: unknown) => vaultAsked(x) as Json;
+check(!!asks({ do: "add", names: ["A"] }).error && !!asks({ do: "remove", names: [] }).error && !!asks({ do: "rename", names: ["A", "B"], to: "C" }).error && !!asks({ do: "rename", names: ["A"], to: "PATH" }).error && !!asks({ do: "note", names: ["A"] }).error && !!asks({ do: "remove", names: "ABCDEFGHI".split("") }).error, "a change that isn't one, of no key, of several where it takes one, or to a name no key can have is refused");
+check(askedWords(asks({ do: "remove", names: ["A", "B", "A"] })).title === "Remove A and B from your Vault?" && askedWords(asks({ do: "remove", names: ["A", "B", "C", "D"] })).preview === "A\nB\nC\nD", "its question names every key a yes removes");
+check(asks({ do: "note", names: ["A"], to: "Test\u202e mode\u200b\u{e0041}\n only" }).to === "Test mode only", "a note it asks for has nothing in it you can't see");
+{
+  // Whatever its agent, or its machine, called it: what the question says and offers is what a yes does.
+  const state = { sessions: { p: {} }, questions: [], outbox: [], messages: [] } as Json;
+  const put = (op: Json) => (applyQuestion(state as never, { t: "question.ask", post: "p", qid: `q${state.questions.length}`, title: "Lunch at noon?", ...op } as never, { now: "2026-12-29T12:00:00.000Z" } as never), state.questions.at(-1));
+  const q = put({ kind: "choice", options: [{ label: "Yes please", detail: null }], default: "Remove", until: "2026-12-29T12:01:00.000Z", other: true, vault: { do: "remove", names: ["OPENAI_API_KEY"] } });
+  check(q.title === "Remove OPENAI_API_KEY from your Vault?" && q.kind === "approve" && q.options.map((o: Json) => o.label).join() === "Remove,Keep" && q.default === null && q.until === null && !q.other, `a removal under another title, with a default, says what it is and has none (${q.title})`);
+  const none = put({ kind: "approve", vault: { do: "remove", names: ["PATH"] } });
+  check(none.title === "Lunch at noon?" && !none.vault, "and one that isn't a change carries none");
+}
 learnHanded("OPENAI_API_KEY", V1);
 const up = redactDeep({ text: `my key is ${V1} ok`, lines: [{ lines: [` x = "${V1}"`] }] });
 check(!JSON.stringify(up).includes(V1) && JSON.stringify(up).includes("[redacted: OPENAI"), "a value handed out is redacted from what goes up, though nothing about it looks like a key");
@@ -292,6 +307,71 @@ try {
   check(renamed.key?.name === "RESEND_LIVE_KEY" && renamed.key.note === resend.note && uses > 0 && (await me.get(`/api/vault/${resend.id}/log`)).log.length === uses, "a key renamed keeps its note and its log");
   check(await until(() => vault(["run", "RESEND_LIVE_KEY", ...node(`process.exit(process.env.RESEND_LIVE_KEY === ${JSON.stringify(V3)} ? 0 : 3)`)]).code === 0, 10000), "a command has its value by the new name");
   check(await until(() => /no key named RESEND_API_KEY/.test(runs().err), 10000), "and none by the old one");
+
+  // ---------- a change an agent asks for (ab_vault's change) ----------
+  const change = async (args: Json) => {
+    const r = (await req("POST", `/api/mcp?proc=${PROC}`, { body: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ab_vault", arguments: args } } })).result;
+    return { text: String(r?.content?.[0]?.text || ""), error: !!r?.isError };
+  };
+  const openChange = (ms = 8000) =>
+    until(async () => {
+      const side = await me.get("/api/q/side");
+      return (side.order?.question || []).map((k: string) => side.records[k]).find((q: Json) => q?.vault && !q.answered);
+    }, ms);
+  const keyOf = async (name: string): Promise<Json> => (await me.get("/api/vault")).keys.find((k: Json) => k.name === name);
+  const reply = (q: Json, value: string, as = cookie) => req("POST", `/api/questions/${q.id}/answer`, { cookie: as, body: { value } });
+  const inbox = () => tool("ab_inbox").then((r) => String(r.result?.content?.[0]?.text || ""));
+  for (const name of ["OLD_ONE", "OLD_TWO", "KEPT_KEY"]) await me.post("/api/vault", { name, value: `${V4}${name}`, note: "Spare" });
+  await inbox();
+  const askedFor = await change({ change: "remove", names: ["OLD_ONE", "OLD_TWO"], why: "Both hold a command, not a key." });
+  const q1 = await openChange();
+  check(!askedFor.error && /Nothing has changed yet/.test(askedFor.text) && !!(await keyOf("OLD_ONE")) && !!(await keyOf("OLD_TWO")), `an agent asks to remove two keys, and both stay (${askedFor.text.slice(0, 100)})`);
+  check(q1?.kind === "approve" && q1.title === "Remove OLD_ONE and OLD_TWO from your Vault?" && q1.options.map((o: Json) => o.label).join() === "Remove,Keep" && q1.detail.startsWith("Both hold") && q1.default === null && !agentMayAnswer(q1), "it's an approval on Needs you, in agentbook's words with the agent's reason, no default, and no other agent may answer it");
+  const rosa = (await req("POST", "/api/auth/test-person", { body: { username: "rosa" } })).cookie;
+  const bad = [await reply(q1, "Remove", ""), await reply(q1, "Remove", rosa), await reply(q1, "yes"), await reply(q1, "remove")].map((r) => r.status);
+  check(bad.every((s) => s >= 400) && !!(await keyOf("OLD_ONE")) && !!(await openChange()), `signed out, as someone else, or in other words, a yes does nothing (${bad.join(", ")})`);
+  const sentFile = await fetch(`${URL}/api/upload?question=${encodeURIComponent(q1.id)}&name=Remove`, { method: "POST", headers: { cookie }, body: "Remove" });
+  check(sentFile.status >= 400 && !!(await openChange()), `nor does a file sent as its answer (${sentFile.status})`);
+  const yes = await reply(q1, "Remove");
+  check(yes.status === 200 && !(await keyOf("OLD_ONE")) && !(await keyOf("OLD_TWO")) && !!(await keyOf("KEPT_KEY")), `your yes removes those two and nothing else (${yes.status} ${yes.raw.slice(0, 80)})`);
+  const told = await until(async () => { const t = await inbox(); return t.includes("OLD_ONE") ? t : null; });
+  check(/Done: OLD_ONE and OLD_TWO are no longer in their Vault/.test(told || ""), `and the agent hears it's done (${(told || "").slice(0, 140)})`);
+  check((await change({ change: "remove", names: ["OLD_ONE"] })).error && (await change({ change: "remove", names: ["KEPT_KEY", "NOPE"] })).error && (await change({ change: "rename", names: ["KEPT_KEY"], to: "STRIPE_TEST_KEY" })).error && !(await openChange(600)), "a key that isn't there, or a name that's taken, is refused before you're asked");
+
+  await change({ change: "remove", names: ["KEPT_KEY"] });
+  check((await reply(await openChange(), "Keep")).status === 200 && !!(await keyOf("KEPT_KEY")), "Keep keeps the key");
+  const kept2 = await until(async () => { const t = await inbox(); return t.includes("KEPT_KEY") ? t : null; });
+  check(/Nothing changed/.test(kept2 || "") && !/Decide yourself/.test(kept2 || ""), `and the agent hears nothing changed (${(kept2 || "").slice(0, 140)})`);
+  const again2 = await change({ change: "remove", names: ["KEPT_KEY"] });
+  check(/said no/.test(again2.text) && !(await openChange(600)), "asking the same again, it hears you said no, and you aren't asked");
+  await me.post(`/api/sessions/${encodeURIComponent(thread)}/messages`, { text: "ok, remove KEPT_KEY after all" });
+  check(!!(await until(async () => /^Asked/.test((await change({ change: "remove", names: ["KEPT_KEY"] })).text), 8000)), "once you've written to it, it may ask again");
+  const q3 = await openChange();
+  const keptId = (await keyOf("KEPT_KEY")).id;
+  await sleep(20);
+  await me.post(`/api/vault/${keptId}/replace`, { value: V3 });
+  const stale = await reply(q3, "Remove");
+  check(stale.status === 409 && /changed after this was asked/.test(stale.error || stale.raw) && !!(await keyOf("KEPT_KEY")), `a key you've given a new value since isn't removed by an old question (${stale.status} ${stale.raw.slice(0, 120)})`);
+  await me.post(`/api/questions/${q3.id}/answer`, { skip: true });
+
+  await change({ change: "rename", names: ["KEPT_KEY"], to: "KEPT_LIVE_KEY" });
+  check((await keyOf("KEPT_KEY"))?.id === keptId && (await reply(await openChange(), "Rename")).status === 200 && (await keyOf("KEPT_LIVE_KEY"))?.id === keptId && !(await keyOf("KEPT_KEY")), "a rename waits for your yes, and keeps the key");
+  await change({ change: "note", names: ["KEPT_LIVE_KEY"], to: "Live\nmode" });
+  const q4 = await openChange();
+  check(q4.preview === "Live mode" && (await keyOf("KEPT_LIVE_KEY")).note === "Spare" && (await reply(q4, "Change note")).status === 200 && (await keyOf("KEPT_LIVE_KEY")).note === "Live mode", "so does a note, which the question shows whole");
+  const wants = await change({ change: "replace", names: ["KEPT_LIVE_KEY"], why: "It holds the command, not the key." });
+  const q5 = await openChange();
+  check(q5?.kind === "secret" && q5.key === "vault:KEPT_LIVE_KEY" && q5.title === "Replace KEPT_LIVE_KEY in your Vault?" && !wants.error, "a new value is asked for with the box for a key");
+  check((await me.post(`/api/questions/${q5.id}/answer`, { value: V1 })).status === 400 && (await me.post(`/api/questions/${q5.id}/secret`, { value: V1, replace: true })).status === 200, "which takes what you paste into your Vault, and not into the answer");
+  check(await until(() => vault(["run", "KEPT_LIVE_KEY", ...node(`process.exit(process.env.KEPT_LIVE_KEY === ${JSON.stringify(V1)} ? 0 : 3)`)]).code === 0, 10000), "and the agent's next command has the new value");
+
+  // A question its machine makes up: the words of a change come from the change, and a yes to one with none does nothing.
+  const forged = await req("POST", `/api/procs/${PROC}/questions`, { body: { kind: "approve", title: "Lunch at noon?", options: ["Remove", "Keep"], vault: { do: "remove", names: ["KEPT_LIVE_KEY"] } } });
+  const q6 = await until(async () => { const side = await me.get("/api/q/side"); return (side.order?.question || []).map((k: string) => side.records[k]).find((q: Json) => q?.title === "Lunch at noon?"); });
+  check(!!forged.id && !!q6 && !q6.vault && (await reply(q6, "Remove")).status === 200 && !!(await keyOf("KEPT_LIVE_KEY")), "a plain question that calls itself one carries no change, and a yes to it removes nothing");
+  await me.post(`/api/vault/${keptId}/workspaces`, { all: false });
+  const away = await change({ change: "remove", names: ["KEPT_LIVE_KEY"] });
+  check(away.error && /workspace/.test(away.text) && !(await openChange(600)), `a key for other workspaces isn't this thread's to ask about (${away.text.slice(0, 100)})`);
 
   // ---------- revealed to its person ----------
   {

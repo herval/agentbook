@@ -22,10 +22,12 @@ export interface RowAsk {
   // The button that opens it: "" when there's nothing more to see.
   open: string;
 }
-export function rowAsk(q: Pick<Question, "kind" | "detail" | "preview" | "mcp" | "fields">, choices: { label: string; detail?: string | null }[]): RowAsk {
+export function rowAsk(q: Pick<Question, "kind" | "detail" | "preview" | "mcp" | "fields"> & Partial<Pick<Question, "vault">>, choices: { label: string; detail?: string | null }[]): RowAsk {
   const whole = line(q.detail) && line(q.preview);
   // A call to an MCP server: what it would send is a line for each of its arguments, which the box starts with.
   if (q.mcp) return Object.keys(q.mcp.args).length ? { how: "", open: "Show all" } : { how: "buttons", open: "" };
+  // A change to your Vault: which keys they are is what the box starts with.
+  if (q.vault && q.kind === "approve") return { how: "", open: "Show all" };
   if (q.kind === "permission" || q.kind === "approve") return whole ? { how: "buttons", open: "" } : { how: "", open: "Show all" };
   if (q.kind === "multi") return { how: "", open: `Pick from ${choices.length}` };
   if (q.kind === "choice") {
@@ -36,7 +38,7 @@ export function rowAsk(q: Pick<Question, "kind" | "detail" | "preview" | "mcp" |
   }
   // A form is in the box whole; folded, it says how much there is to fill in.
   if (q.fields) return { how: "", open: q.fields.length === 1 ? "Fill in" : `Fill in ${q.fields.length} fields` };
-  if (q.kind === "secret") return { how: "", open: "Add the key" };
+  if (q.kind === "secret") return { how: "", open: q.vault ? "Replace the key" : "Add the key" };
   if (!whole) return { how: "", open: "Answer" };
   return { how: q.kind === "file" ? "file" : "text", open: "" };
 }

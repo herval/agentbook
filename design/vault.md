@@ -358,3 +358,25 @@ key's own person. With a passkey on the account it answers 428 first with what t
 `vault.reveal`), which names the key and works once, for 5 minutes. What's signed has a command's fields too, since the
 Mac app signs a kind it doesn't know only in that shape. A reveal goes in the key's log as `how: "reveal"`, and doesn't
 count as a use. The page keeps the value only while the key's panel shows it.
+
+### Changes an agent asks for, 2026-12-29
+
+Asked to delete two keys, an agent could only say where the button is. And a key saved with a wrong value couldn't be asked for again under its own name.
+
+- **`ab_vault` with `change`** (remove, rename, note, replace) makes a question, never a change. `VaultAsked` in
+  `plugin/shared/vault.ts` is what it carries, as `vault` on the question.
+- **agentbook's words.** The question reducer writes the title, the options and the kind from `vault` (`askedWords`),
+  over whatever the op said, and gives it no default. So an agent, or a machine, can't put another title on a removal.
+- **Asked of the server first** (`vault/change` in server/api/cli.ts): the keys are there, are for the thread's workspace,
+  and the new name is free. An older server doesn't answer that, so its page never gets a question it can't act on.
+- **One place takes the yes**: `/api/questions/:id/answer`, from the question's owner, signed in (`changeAnswered` in
+  server/api/vault.ts). It makes the change as the answer goes, so a passkey's 428 and resend makes it once, and sends
+  `post.answer` with `vault: true`. The machine refuses a yes without that, a file as the answer, and another agent's
+  answer. The Chrome extension's answers and a phone's notification leave it to the page.
+- **An old question can't remove a new value.** A key whose `changed` is later than the question's `asked` isn't removed.
+  One that's gone already is nothing to refuse for: the answer may be on its way again.
+- **Replace is kind `secret`** with `vault`, on the same card and the same `/secret` route as a key an agent asks for,
+  which writes over the old value from the first press.
+- **A no holds for an hour** in that thread for the same change, until its person writes to it.
+- **Left out**: which workspaces a key is for. A yes to that hands a key to more threads, which is worth its own card.
+- **Tests.** `test/vault.ts` (each change, and each way round a yes) and `test/vault-ui.ts` (the cards, wide and on a phone).

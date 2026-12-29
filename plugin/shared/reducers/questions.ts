@@ -4,6 +4,7 @@ import { formText } from "../forms.ts";
 import { applyRoutine } from "../routines.ts";
 import type { FileOp, QuestionOp, TodoOp } from "../ops.ts";
 import type { State } from "../types.ts";
+import { askedWords, secretKey, vaultAsked } from "../vault.ts";
 import { deliver, opId, tick, touch, unarchive } from "./common.ts";
 import type { ApplyContext } from "./common.ts";
 
@@ -13,6 +14,11 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
     case "question.ask": {
       const post = state.sessions[op.post];
       if (!post) break;
+      // A change to their Vault says what it does itself, here, whatever its agent or its machine called it: what they
+      // read is what a yes makes.
+      const asked = op.vault ? vaultAsked(op.vault) : null;
+      const change = asked && !("error" in asked) ? asked : null;
+      if (change) op = { ...op, ...askedWords(change), options: askedWords(change).options.map((label) => ({ label, detail: null })), kind: change.do === "replace" ? "secret" : "approve", default: null, until: null, other: false, hook: false, routine: null, mcp: null, fields: undefined, ...(change.do === "replace" ? { key: secretKey(change.names[0]) } : {}) };
       // Asking again with the same key replaces the open question.
       if (op.key) for (const q of state.questions) if (q.post === op.post && q.key === op.key && !q.answered) Object.assign(q, { answered: now, value: null, by: "replaced" });
       state.questions.push({
@@ -34,6 +40,7 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
         ...(op.always ? { always: op.always } : {}), // a permission its agent can keep: what "always" covers (Hermes's gateway's)
         routine: op.routine || null, // the OK for a page routine's version: { rid, v, yes } (routines.ts)
         ...(op.mcp ? { mcp: op.mcp } : {}), // a call to an MCP server's tool that asks first (ab_mcp)
+        ...(change ? { vault: change } : {}), // a change to their Vault (ab_vault)
         ...(op.sub?.id ? { sub: { id: String(op.sub.id), title: String(op.sub.title || "") } } : {}), // a subagent of its agent asked it
         ...(op.fields?.length ? { fields: op.fields } : {}), // a form's (../forms.ts)
         ...(op.web ? { web: op.web } : {}), // the web page it's about
@@ -59,7 +66,7 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
         if (op.by !== "terminal" && op.value) deliver(state, ctx, q.post, { type: "permission", request_id: q.request_id, behavior: op.value === "allow" || always ? "allow" : "deny", ...(always ? { always } : {}) });
       } else if (op.by !== "terminal" && op.by !== "gone") {
         // Closed unanswered: skipped, archived, or set aside by a reply of yours (`comment`), which comes right after.
-        deliver(state, ctx, q.post, { type: "answer", question_id: q.id, key: q.key, question: q.title, value: q.fields && op.answers ? `\n${formText(q.fields, op.answers, op.files || [])}` : op.value, by: q.by, ...(q.agent ? { agent: q.agent } : {}), skipped: op.by === "skipped" || op.by === "archived" || op.by === "comment", file: op.file || null });
+        deliver(state, ctx, q.post, { type: "answer", question_id: q.id, key: q.key, question: q.title, value: q.fields && op.answers ? `\n${formText(q.fields, op.answers, op.files || [])}` : op.value, by: q.by, ...(q.agent ? { agent: q.agent } : {}), ...(q.vault ? { vault: q.vault } : {}), skipped: op.by === "skipped" || op.by === "archived" || op.by === "comment", file: op.file || null });
       }
       const s = state.sessions[q.post];
       // Its last open question answered, a session that was waiting on you carries on.
