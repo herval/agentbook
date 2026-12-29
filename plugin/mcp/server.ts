@@ -152,7 +152,7 @@ function channelEvent(e: OutboxEvent): { content: string; meta: Record<string, s
     if (e.by === "default") meta.by = "default";
     if (e.by === "agent") {
       meta.by = "agent";
-      return { content: `${e.value} (${e.agent || "another agent"} answered for the person, who named this thread)`, meta };
+      return { content: `${e.value} (${e.agent || "another agent"} answered for the person, who allowed that)`, meta };
     }
     if (e.skipped) {
       meta.skipped = "true";

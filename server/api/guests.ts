@@ -41,6 +41,7 @@ import { noteRefs, notesNamed } from "./notes.ts";
 import { groupState, whoOf } from "./groups.ts";
 import { foundThreadRead, keptOutFrom, threadFileFor } from "./thread-search.ts";
 import { openQuestions } from "./answers.ts";
+import { askToPing, yesTo, type ThreadAsk } from "./thread-yes.ts";
 import { namesIn, namesNear } from "../names.ts";
 import { sentTexts, sentTo, talkOf, talkReadText } from "./talks.ts";
 import { launchId, modeFor } from "./launch.ts";
@@ -791,26 +792,23 @@ function pingedFrom(all: string[], to: string): PostRef | null {
   }
   return best?.p || null;
 }
-// ab_ping to a thread of its person's outside this conversation: one they named in it (`said`, what they wrote), or
-// one whose ping it answers (`said` null). It goes into that thread's own conversation, as a peer's, saying where it's
-// from and what they wrote, which the thread can check there; the thread doesn't join this one. The hop count is both
-// conversations', so the two can't keep each other going.
+// ab_ping to a thread of its person's outside this conversation: one they named in it (`said`, what they wrote), one
+// they let it message when it asked (`allowed`), or one whose ping it answers (neither). It goes into that thread's own
+// conversation, as a peer's, saying where it's from and what they wrote, which the thread can check there; the thread
+// doesn't join this one. The hop count is both conversations', so the two can't keep each other going.
 // Into one on Admin, only this conversation's count: that one hears from many threads, each held to its own.
 // A thread and the subthreads it started reach each other the same way, unnamed: its machine says in the line the message
 // goes in under that it's from the one that started it (gate.ts), so it's more of that work and not a stranger's words.
-async function crossPing(host: string, sender: PostRef, target: PostRef, said: string | null, text: string, o: User) {
+async function crossPing(host: string, sender: PostRef, target: PostRef, said: string | null, text: string, o: User, allowed = false) {
   const person = o.display_name || o.username || "your person";
-  if (ownerOf(target.D)?.id !== o.id) return { error: `${threadNameOf(target)} is someone else's thread: a ping reaches only your person's.`, status: 403 };
-  if (signingOf(target.D) || linkedHere(target.D) || needsKeys(target.D)) return { error: `${threadNameOf(target)} is on ${target.D.name}, which runs only what ${person} signs with their passkey, so a ping can't reach it: ${person} can write to it themselves.`, status: 403 };
-  const there = together(target.id)[0] || target.id;
-  const admin = onAdmin(target);
-  const was = { host: pingHops(host), there: admin ? 0 : pingHops(there) };
+  const no = crossRefusal(host, target, o);
+  if (no) return no;
+  const { there, admin, was } = crossHops(host, target);
   const prevHops = Math.max(was.host, was.there);
-  if (prevHops >= PING_MAX_HOPS) return { error: `Reached the peer-ping limit (${PING_MAX_HOPS}/${PING_MAX_HOPS}) since the person's last message. Wait for them to reply.`, status: 429 };
   const mine = startedThread(sender, target);
   const ping: PingRef = { id: `pg-${crypto.randomBytes(8).toString("hex")}`, from_post: sender.id, from_label: sender.s.label || sender.agent?.name || "peer", from_agent: sender.agent?.name || "agent", hop: prevHops + 1, max_hops: PING_MAX_HOPS, ...(mine ? { starter: sender.local } : {}) };
   const h = postRef(host);
-  const why = said ? `where ${person} named your thread: ${newsQuote(said)}` : mine ? "which started yours" : starterOf(sender)?.id === target.id ? "which you started" : "answering your ping";
+  const why = said ? `where ${person} named your thread: ${newsQuote(said)}` : allowed ? `which ${person} allowed to message yours` : mine ? "which started yours" : starterOf(sender)?.id === target.id ? "which you started" : "answering your ping";
   const body = `From ${person}'s thread "${h ? titleOf(h.s) : "another thread"}" (@thread:${host}), ${why}. ab_ping({ to: "${pingName(ping)}", text }) answers it; ab_thread_read({ thread: "${host}" }) reads that thread.\n\n${text}`;
   commit({ t: "thread.ping_hops", host, hops: ping.hop });
   if (there !== host && !admin) commit({ t: "thread.ping_hops", host: there, hops: ping.hop });
@@ -823,11 +821,51 @@ async function crossPing(host: string, sender: PostRef, target: PostRef, said: s
   live.mark({ thread: there });
   live.mark({ thread: host });
   return {
-    text: `Passed it to ${threadNameOf(target, target.id)} in its own thread, "${titleOf(target.s)}"${said ? `, which ${person} named here` : mine ? ", which this one started" : ""} — hop ${ping.hop}/${PING_MAX_HOPS}${r?.held ? " (queued for after its current turn)" : ""}. It isn't in this thread: it answers in its own, and can ping you back.`,
+    text: `Passed it to ${threadNameOf(target, target.id)} in its own thread, "${titleOf(target.s)}"${said ? `, which ${person} named here` : allowed ? `, which ${person} let you message` : mine ? ", which this one started" : ""} — hop ${ping.hop}/${PING_MAX_HOPS}${r?.held ? " (queued for after its current turn)" : ""}. It isn't in this thread: it answers in its own, and can ping you back.`,
     hop: ping.hop,
     max_hops: PING_MAX_HOPS,
     thread: target.id,
   };
+}
+
+// Where a ping from conversation `host` to a thread outside it stands with the hops: the conversation that one is in
+// (`there`), whether it's on Admin, and both counts before this ping.
+function crossHops(host: string, target: PostRef) {
+  const there = together(target.id)[0] || target.id;
+  const admin = onAdmin(target);
+  return { there, admin, was: { host: pingHops(host), there: admin ? 0 : pingHops(there) } };
+}
+// Why such a ping can't go, whatever its person says of it; null when it can.
+function crossRefusal(host: string, target: PostRef, o: User): { error: string; status: number } | null {
+  const person = o.display_name || o.username || "your person";
+  if (ownerOf(target.D)?.id !== o.id) return { error: `${threadNameOf(target)} is someone else's thread: a ping reaches only your person's.`, status: 403 };
+  if (signingOf(target.D) || linkedHere(target.D) || needsKeys(target.D)) return { error: `${threadNameOf(target)} is on ${target.D.name}, which runs only what ${person} signs with their passkey, so a ping can't reach it: ${person} can write to it themselves.`, status: 403 };
+  const { was } = crossHops(host, target);
+  if (Math.max(was.host, was.there) >= PING_MAX_HOPS) return { error: `Reached the peer-ping limit (${PING_MAX_HOPS}/${PING_MAX_HOPS}) since the person's last message. Wait for them to reply.`, status: 429 };
+  return null;
+}
+// ab_ping to another thread of its person's that they neither named here nor had message this one: they're asked, on
+// Needs you, whether it may (thread-yes.ts), and once they allow it, the same ping goes. Any thread of theirs, whether or
+// not its agent sees it: what this answers says no more than that thread's name. One whose workspace is kept out of
+// agents' search isn't there for it. Null when `to` names no thread of theirs.
+async function askedPing(D: Device, host: string, sender: PostRef, me: Asker, to: string, text: string, o: User, notToSwitch: (p: PostRef) => string | null): Promise<{ ask: ThreadAsk } | { error: string; status: number } | Awaited<ReturnType<typeof crossPing>> | null> {
+  const all = together(sender.id);
+  const t = namedThread(D, personOf(o), me, to.replace(/^@/, "").replace(/^thread:/, "").trim(), (p) => !all.includes(p.id) && !p.s.off);
+  if (!t.p || t.p.id === sender.id) return t.status === 400 ? { error: t.error!, status: 400 } : null;
+  const target = t.p;
+  const name = threadNameOf(target);
+  const person = o.display_name || o.username || "your person";
+  const switching = notToSwitch(target);
+  if (switching) return { error: switching, status: 409 };
+  const who = { user: o.id, post: sender.id, target: target.id };
+  const said = yesTo({ ...who, act: "ping" });
+  if (said === "yes") return crossPing(host, sender, target, null, text, o, true);
+  if (said === "no") return { error: `${person} didn't allow a message to ${name}. Don't reach it another way, and don't ask again unless they bring it up.`, status: 403 };
+  // What would stop the ping even with their yes is said now, and they aren't asked.
+  const no = crossRefusal(host, target, o);
+  if (no) return no;
+  if (relay.infoOf(target.D)[`post:${target.local}`]?.rt?.blocked) return { error: `${name} takes no messages, so a ping can't reach it.`, status: 409 };
+  return { ask: askToPing(who, name, titleOf(target.s), text) };
 }
 
 // The thread that started a thread (./admin-threads.ts), which it can message as one that messaged it.
@@ -899,9 +937,10 @@ async function switchRun(p: PostRef, to: RunsOn, by: string | null): Promise<{ e
 
 // ab_ping: an agent messages another in its thread's conversation, up to PING_MAX_HOPS between its person's messages,
 // brings in another agent of its person's (pingIn): one they named there, or any of theirs by its id or its name, or
-// passes a message to a thread it started, or another of theirs they named there, or that pinged it (crossPing). Not one
-// on a machine that runs only what its person signed with their passkey: nothing they signed covers a ping.
-export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unknown; text?: unknown; model?: unknown; effort?: unknown }) {
+// passes a message to a thread it started, or another of theirs they named there, or that pinged it (crossPing). For any
+// other of theirs, they're asked (askedPing), where its machine can put that question (`asks`). Not one on a machine
+// that runs only what its person signed with their passkey: nothing they signed covers a ping.
+export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unknown; text?: unknown; model?: unknown; effort?: unknown; asks?: unknown }) {
   if (!me.post) return { error: "ab_ping works from a thread.", status: 400 };
   const all = together(me.post);
   const host = all[0];
@@ -990,11 +1029,13 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
     const no = there && notToSwitch(there);
     if (no) return { error: no, status: 409 };
     if (there) return crossPing(host, sender, there, thread?.said ?? null, text, o);
+    const asked = b.asks === true ? await askedPing(D, host, sender, me, to, text, o, notToSwitch) : null;
+    if (asked) return asked;
     const names = peers.map((p) => threadNameOf(p)).join(", ");
     const theirs = talkOf(host) ? [] : handoverAgents(o).filter((a) => !(a.D === sender.D && a.local === sender.s.agent)).map((a) => `${a.a.name} (agent:${agentByMachine(o?.id, a) || a.id}, on ${a.D.name})`);
     const bring = theirs.length ? ` Any agent of your person's joins it as a guest when you ping it by its name or id: ${theirs.join("; ")}.` : "";
-    const reach = " A thread this one started, or another of theirs they named in it (@thread:<id>, or its name), gets your ping in its own. For new work, start a subthread: ab_threads({ do: \"start\", prompt }).";
-    return { error: `${peers.length ? `No peer "${to}" in this thread. Its peers: ${names}.` : `This thread has no other agents in it, and "${to}" isn't one of your person's agents or a thread they named in it.`}${bring}${reach}`, status: 404 };
+    const reach = " A thread this one started, or another of theirs (by its name or id), gets your ping in its own: one they didn't name here, once they allow it. For new work, start a subthread: ab_threads({ do: \"start\", prompt }).";
+    return { error: `${peers.length ? `No peer "${to}" in this thread. Its peers: ${names}.` : `This thread has no other agents in it, and "${to}" isn't one of your person's agents or threads.`}${bring}${reach}`, status: 404 };
   }
   if (ownerOf(target.D)?.id !== o?.id) return { error: `${threadNameOf(target)} is someone else's agent: a ping reaches only your person's.`, status: 403 };
   if (signingOf(target.D) || linkedHere(target.D) || needsKeys(target.D)) {

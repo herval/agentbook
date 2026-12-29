@@ -630,7 +630,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     case "thread/ping":
       return threadPingFor(D, o, me, b);
     case "thread/answer":
-      return threadAnswerFor(o, me, b);
+      return threadAnswerFor(D, o, me, b);
     // ab_when: what a thread waits for, found (hooks.ts).
     case "thread/when":
       return whenFor(D, o, me, b);

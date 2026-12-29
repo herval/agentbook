@@ -1,6 +1,7 @@
 import { formAnswers } from "../../plugin/shared/forms.ts";
 import type { ScopeChanges } from "../work.ts";
 import { browserAnswered, endBrowsing } from "./browser-yes.ts";
+import { yesAnswered } from "./thread-yes.ts";
 import { browserNote } from "../../plugin/shared/browser.ts";
 import { privateBrowserThread } from "./browser.ts";
 import { NO_TOKEN as NO_GITHUB, findPulls, prOfUrl, prUrl } from "../integrations/pulls.ts";
@@ -642,5 +643,12 @@ route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {
     if ("error" in a) return fail(res, 400, `${q.fields[a.at].label}: ${a.error}`);
     return steer(req, res, r.D, "post.answer", { post: q.post, qid: q.id, answers: a.answers, files, user: viewerName(req) });
   }
-  await steer(req, res, r.D, "post.answer", { post: q.post, qid: q.id, ...(b.skip ? { skip: true } : { value: str(b.value, 2000) }), user: viewerName(req), ...(mode ? { mode } : {}) }, { sending: () => { if (q.post && !b.skip) browserAnswered(req.user.id, relay.idOf(r.D, q.post), q, str(b.value, 2000)); } });
+  // What it lets its thread do counts before the thread hears the answer, which may do it at once.
+  const sending = () => {
+    if (!q.post) return;
+    const post = relay.idOf(r.D, q.post);
+    if (!b.skip) browserAnswered(req.user.id, post, q, str(b.value, 2000));
+    yesAnswered(req.user.id, post, q, b.skip ? null : str(b.value, 2000));
+  };
+  await steer(req, res, r.D, "post.answer", { post: q.post, qid: q.id, ...(b.skip ? { skip: true } : { value: str(b.value, 2000) }), user: viewerName(req), ...(mode ? { mode } : {}) }, { sending });
 });

@@ -242,8 +242,6 @@ try {
   const x1 = agent("p-x1");
   const x2 = agent("p-x2");
   const x3 = agent("p-x3");
-  const unnamedThread = await x1.post("/thread/ping", { to: "osprey", text: "rebase first" });
-  check(unnamedThread.status === 404 && /named in it/.test(unnamedThread.error), "a ping to a thread the person didn't name here is refused", unnamedThread.error);
   const askedX = "Tell osprey to rebase on main before deploying";
   await owner.post("/api/sessions/sess-x1/messages", { text: askedX });
   await x1.get("/events?ack=1");
@@ -262,7 +260,7 @@ try {
   const byWhole = await x2.post("/thread/ping", { to: "Claude petrel", text: "and by its whole name" });
   check(byWhole.status === 200 && byWhole.hop === 3, "an answer by the thread's whole name reaches it too", JSON.stringify(byWhole));
   const x3Unnamed = await x2.post("/thread/ping", { to: "plover", text: "hi" });
-  check(x3Unnamed.status === 404, "the thread it reached can't ping a thread the person never named to it", x3Unnamed.error);
+  check(!!x3Unnamed.asked && !(await x3.get("/events?ack=1")).events?.length, "the thread it reached can't ping a thread the person never named to it without asking them", JSON.stringify(x3Unnamed));
   const x3Id = (await owner.get("/api/sessions/sess-x3")).id;
   await owner.post("/api/sessions/sess-x1/messages", { text: `Ask @thread:${x3Id} what it's waiting on` });
   await x1.get("/events?ack=1");
@@ -272,6 +270,48 @@ try {
   for (let i = byMention.hop + 1; i <= PING_MAX_HOPS; i++) await x1.post("/thread/ping", { to: "osprey", text: `nudge ${i}` });
   const crossOver = await x2.post("/thread/ping", { to: "petrel", text: "one more" });
   check(crossOver.status === 429, "the two threads share the hop budget", JSON.stringify(crossOver));
+
+  // A thread they didn't name there: nothing goes until they allow it, on Needs you.
+  await req("POST", "/api/hello", { body: { proc: "p-y1", label: "curlew", agent: "Claude", session_id: "sess-y1", cwd: project } });
+  await req("POST", "/api/hello", { body: { proc: "p-y2", label: "dunlin", agent: "Claude", session_id: "sess-y2", cwd: project } });
+  await req("POST", "/api/hello", { body: { proc: "p-y3", label: "siskin", agent: "Claude", session_id: "sess-y3", cwd: project } });
+  const y1 = agent("p-y1");
+  const y2 = agent("p-y2");
+  const y3 = agent("p-y3");
+  const heard = async (a: ReturnType<typeof agent>) => JSON.stringify((await a.get("/events?ack=1")).events || []);
+  const openOn = async (id: string): Promise<Json[]> => ((await owner.get(`/api/sessions/${id}`)).questions || []).filter((q: Json) => !q.answered);
+  const nobodyHere = await y1.post("/thread/ping", { to: "phoenix", text: "hi" });
+  check(nobodyHere.status === 404 && !(await openOn("sess-y1")).length, "a ping to no thread of theirs still says so, and asks nothing", JSON.stringify(nobodyHere));
+  const first = await y1.post("/thread/ping", { to: "dunlin", text: "take the lost calls" });
+  check(first.status === 200 && !!first.asked?.question && !first.hop, "a ping to a thread the person didn't name asks them", JSON.stringify(first));
+  check(!(await heard(y2)).includes("take the lost calls"), "and nothing reaches that thread yet");
+  const [q1] = await openOn("sess-y1");
+  check(q1?.kind === "approve" && q1.title === "Message Claude dunlin?" && q1.preview === "take the lost calls" && q1.options.map((x: Json) => x.label).join() === "Allow,Don't allow", "the question names the thread and shows the message", JSON.stringify(q1));
+  check((await y1.post("/thread/ping", { to: "Claude dunlin", text: "take the lost calls, please" })).asked && (await openOn("sess-y1")).length === 1, "pinged again while it's open, there's one question");
+  const [q2] = await openOn("sess-y1");
+  check(q2.preview === "take the lost calls, please" && q2.key === q1.key, "with the latest message", JSON.stringify(q2));
+  // An agent's own question by that key, and its own answer to it, allow nothing.
+  await y3.post("/questions", { title: "Shall I go on?", kind: "approve", key: q2.key, options: ["Allow", "No"] });
+  const [forged] = await openOn("sess-y3");
+  await owner.post(`/api/questions/${forged.id}/answer`, { value: "Allow" });
+  check(!!(await y3.post("/thread/ping", { to: "dunlin", text: "hi" })).asked, "a yes to another question, by the same key, lets nothing through");
+  await owner.post(`/api/questions/${(await openOn("sess-y3"))[0].id}/answer`, { value: "Don't allow" });
+  const denied = await y3.post("/thread/ping", { to: "dunlin", text: "hi" });
+  check(denied.status === 403 && /didn.t allow/.test(denied.error) && !(await openOn("sess-y3")).length, "a no stands: the next ping is refused, and asks nothing", JSON.stringify(denied));
+  await stop();
+  await start();
+  for (const [proc, label] of [["p-y1", "curlew"], ["p-y2", "dunlin"], ["p-y3", "siskin"]]) await req("POST", "/api/hello", { body: { proc, label, agent: "Claude", session_id: proc.replace("p-", "sess-"), cwd: project } });
+  const yes = await owner.post(`/api/questions/${q2.id}/answer`, { value: "Allow" });
+  check(yes.status === 200 && /Allow/.test(await heard(y1)), "Allow, pressed after a restart, reaches the thread that asked", JSON.stringify(yes));
+  const sent = await y1.post("/thread/ping", { to: "dunlin", text: "take the lost calls, please" });
+  check(sent.status === 200 && sent.hop === 1 && /owner let you message/.test(sent.text), "and the same ping goes", JSON.stringify(sent));
+  const y2Heard = await heard(y2);
+  check(y2Heard.includes("take the lost calls, please") && y2Heard.includes("which owner allowed to message yours"), "that thread hears it, and that the person allowed it", y2Heard.slice(0, 600));
+  check((await y1.post("/thread/ping", { to: "dunlin", text: "and the logs" })).hop === 2 && !(await openOn("sess-y1")).length, "a later one goes without asking");
+  check((await y2.post("/thread/ping", { to: "curlew", text: "on it" })).hop === 3, "and that thread can answer");
+  check(!!(await y2.post("/thread/ping", { to: "siskin", text: "hi" })).asked, "the yes is for the one thread that asked");
+  await owner.post("/api/sessions/sess-y3/messages", { text: "Tell dunlin the build is green" });
+  check((await y3.post("/thread/ping", { to: "dunlin", text: "the build is green" })).status === 200, "naming the thread lets it through, whatever was said before");
 
   // Talk (a thread of the person's own) with two guests.
   const talk = await owner.post("/api/talks", { text: "Compare two approaches" });

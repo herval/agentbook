@@ -178,7 +178,7 @@ try {
   check(no.status === 200 && /Threads this one started: 0 open/.test(no.text) && !/ibis|barbet/.test(no.text), "a thread that isn't on Admin lists only those it started", JSON.stringify(no));
   const notMine = await chief.post("/threads", { do: "stop", thread: "ibis" });
   check(notMine.status === 403 && /Only owner turns Admin on/.test(notMine.error), "and stops no other, hearing who turns Admin on", JSON.stringify(notMine));
-  check((await chief.post("/thread/ping", { to: "ibis", text: "hi" })).status !== 200, "nor messages one its person didn't name");
+  check(!!(await chief.post("/thread/ping", { to: "ibis", text: "hi" })).asked, "nor messages one its person didn't name without asking them");
   check((await chief.post("/archive", { thread: "ibis" })).status !== 200 && !(await thread("sess-work")).archived, "nor archives one it didn't start");
   const stranger = as((await req("POST", "/api/auth/test-person", { body: { username: "stranger" } })).cookie);
   check((await stranger.post("/api/sessions/sess-chief/mode", { mode: "admin" })).status >= 400 && !(await thread("sess-chief")).admin, "nobody else puts it on Admin");
@@ -260,7 +260,7 @@ try {
   const s2 = await thread("sess-chief");
   check(off.status === 200 && !s2.admin && (s2.mode_pick || s2.mode) !== "full", "another mode takes it off Admin", JSON.stringify({ off, admin: s2.admin, mode: s2.mode, pick: s2.mode_pick }));
   const after = await chief.post("/threads", {});
-  check(/kite/.test(after.text) && !/barbet/.test(after.text) && (await chief.post("/thread/ping", { to: "barbet", text: "hi" })).status !== 200, "and its reach with it, but for those it started", JSON.stringify(after));
+  check(/kite/.test(after.text) && !/barbet/.test(after.text) && !!(await chief.post("/thread/ping", { to: "barbet", text: "hi" })).asked, "and its reach with it, but for those it started", JSON.stringify(after));
 } catch (e) {
   check(false, "ran to its end", (e as Error).stack);
 } finally {

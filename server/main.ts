@@ -33,6 +33,7 @@ import { archiveHear, offHear } from "./api/archive.ts";
 import { hear as marksHear, startMarks } from "./api/marks.ts";
 import { hooksHear, startHooks } from "./api/hooks.ts";
 import { pollsHear, startPolls } from "./api/polls.ts";
+import { yesHears } from "./api/thread-yes.ts";
 import { onPreviewName } from "./api/files.ts";
 import { noteSharesMemo, pageSharesMemo } from "./api/tasks.ts";
 import { archivePagesRoutines, routines, unremoveRoutines, watchHooks } from "./api/routines.ts";
@@ -152,6 +153,7 @@ whenRelay({
     marksHear(D, op);
     hooksHear(D, op);
     pollsHear(D, op);
+    yesHears(D, op);
     news?.hear(D, op);
     needsHeard(D);
     if (!steps) phonePush?.poke(relay.ownerOf(D)?.id);

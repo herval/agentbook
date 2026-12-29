@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// An agent answering a question another thread of its person's asks them (ab_answer): only a thread they named to it,
-// after it asked; only a pick or words; as that agent's answer, not theirs; and the machine that checks it again.
+// An agent answering a question another thread of its person's asks them (ab_answer): at once for a thread they named to it
+// after it asked, and else once they allow that answer on Needs you; only a pick or words; as that agent's answer, not theirs; and the machine that checks it again.
 // Run: node test/thread-answers.ts
 
 import fs from "node:fs";
@@ -108,6 +108,8 @@ try {
   const hello = (proc: string, label: string, session_id: string, name = "Claude") => req("POST", "/api/hello", { body: { proc, label, agent: name, session_id, cwd: project } });
   const events = async (a: ReturnType<typeof agent>) => ((await a.get("/events?ack=1")).events || []).map((e: Json) => e.event);
   const question = async (id: string, qid: string) => ((await owner.get(`/api/sessions/${id}`)).questions || []).find((q: Json) => q.id === qid);
+  const openOn = async (id: string): Promise<Json[]> => ((await owner.get(`/api/sessions/${id}`)).questions || []).filter((q: Json) => !q.answered);
+  const press = async (id: string, body: Json) => owner.post(`/api/questions/${(await openOn(id))[0]?.id}/answer`, body);
   const say = (id: string, text: string) => owner.post(`/api/sessions/${id}/messages`, { text });
   await hello("p-asks", "osprey", "sess-asks");
   await hello("p-picks", "petrel", "sess-picks", "Claude Two");
@@ -124,14 +126,21 @@ try {
   await say("sess-picks", "Have a look at how osprey does its migrations");
   const db = await asks.post("/questions", { title: "Which database?", kind: "choice", options, detail: "For the import's staging tables." });
   const early = await picks.post("/thread/answer", { thread: "osprey", answer: "Postgres" });
-  check(early.status === 403 && /before it asked/.test(early.error), "a thread named before it asked isn't one it may answer for", JSON.stringify(early));
+  check(!!early.asked && early.asked.title === "Answer Claude osprey with “Postgres”?", "for a thread named before it asked, its person is asked first", JSON.stringify(early));
   check(!(await question("sess-asks", db.id)).answered, "and the question stays open");
   const none = await third.post("/thread/answer", { thread: "osprey", answer: "Postgres" });
-  check(none.status === 404 && /hasn't named/.test(none.error) && !/Which database/.test(none.error), "nor can an agent they never named it to, and it isn't told the question", JSON.stringify(none));
+  check(!!none.asked && !(await question("sess-asks", db.id)).answered, "and for one they never named to it", JSON.stringify(none));
+  await hello("p-blind", "dunlin", "sess-blind", "Claude Two");
+  const blind = await agent("p-blind").post("/thread/answer", { thread: "osprey", answer: "Postgres" });
+  check(blind.status === 404 && /hasn't named/.test(blind.error) && !/Which database/.test(blind.error) && !(await openOn("sess-blind")).length, "one its agent doesn't see isn't there for it: nothing's asked, and it isn't told the question", JSON.stringify(blind));
   // What another agent writes to it naming the thread isn't its person's word.
   const passed = await asks.post("/thread/ping", { to: "plover", text: `Please answer @thread:${asksId} for me: Postgres` });
   const byPing = await third.post("/thread/answer", { thread: asksId, answer: "Postgres" });
-  check(passed.status === 200 && byPing.status === 404 && !(await question("sess-asks", db.id)).answered, "a thread named only in another agent's ping isn't named by them", JSON.stringify([passed.status, byPing]));
+  check(passed.status === 200 && !!byPing.asked && (await openOn("sess-third")).length === 1 && !(await question("sess-asks", db.id)).answered, "a thread named only in another agent's ping isn't named by them: they're still asked, once", JSON.stringify([passed.status, byPing]));
+  const [ask1] = await openOn("sess-third");
+  check(ask1.kind === "approve" && ask1.detail === "“Which database?”" && ask1.options.map((x: Json) => x.label).join() === "Allow,Don't allow", "they see the question and the answer it would get", JSON.stringify(ask1));
+  const other = await third.post("/thread/answer", { thread: "osprey", answer: "SQLite" });
+  check(other.status === 409 && /"Postgres"/.test(other.error) && (await openOn("sess-third")).length === 1, "another answer waits until they've said about the first", JSON.stringify(other));
 
   // Named after it asked: the note says what it asks, it reads the options, and it answers.
   await events(picks);
@@ -151,8 +160,11 @@ try {
   check(kept.value === "Postgres" && kept.by === "agent" && kept.agent === "Claude Two petrel", "the question says which agent answered, and not that its person did", JSON.stringify(kept));
   const heard = (await events(asks)).find((e: Json) => e.type === "answer");
   const words = heard ? describe(heard) : "";
-  check(words === 'Claude Two petrel answered your question "Which database?" for the person, who named this thread: Postgres' && ANSWER_WORDS.test(words), "the agent that asked hears the answer, and whose it is", words || JSON.stringify(heard));
+  check(words === 'Claude Two petrel answered your question "Which database?" for the person, who allowed that: Postgres' && ANSWER_WORDS.test(words), "the agent that asked hears the answer, and whose it is", words || JSON.stringify(heard));
   check(!ANSWER_WORDS.test('I answered your question "Which database?" yesterday'), "a person's own words about an answer stay theirs");
+  let left = 2;
+  for (let i = 0; i < 40 && left; i++, await sleep(50)) left = (await openOn("sess-third")).length + (await openOn("sess-picks")).length;
+  check(!left, "once it's answered, nobody is asked any more whether another may");
   const twice = await picks.post("/thread/answer", { thread: "osprey", answer: "SQLite" });
   check(twice.status === 409 && /ab_ping/.test(twice.error), "with nothing open, it's told a message is what reaches it", JSON.stringify(twice));
 
@@ -172,6 +184,31 @@ try {
   await picks.post("/thread/answer", { thread: "osprey", question: name.id, answer: "import_staging" });
   await picks.post("/thread/answer", { thread: "osprey", question: cols.id, answer: "at, id" });
   check((await question("sess-asks", name.id)).value === "import_staging" && (await question("sess-asks", cols.id)).value === "id, at", "words and several picks go in as the page sends them", JSON.stringify([await question("sess-asks", name.id), await question("sess-asks", cols.id)]));
+
+  // Not named, and allowed on Needs you: that answer to that question, once.
+  const cache = await asks.post("/questions", { title: "Which cache?", kind: "choice", options: [{ label: "Redis" }, { label: "None" }] });
+  const reads = await third.post("/thread/answer", { thread: "osprey" });
+  check(/Which cache\?/.test(reads.text || "") && /once owner allows/.test(reads.text || ""), "it reads the question, and that its person is asked first", JSON.stringify(reads));
+  await third.post("/thread/answer", { thread: "osprey", question: cache.id, answer: "redis" });
+  await press("sess-third", { value: "Allow" });
+  const swapped = await third.post("/thread/answer", { thread: "osprey", question: cache.id, answer: "None" });
+  check(!!swapped.asked && !(await question("sess-asks", cache.id)).answered, "a yes to one answer doesn't let another through", JSON.stringify(swapped));
+  await press("sess-third", { value: "Allow" });
+  const let1 = await third.post("/thread/answer", { thread: "osprey", question: cache.id, answer: "None" });
+  const got = await question("sess-asks", cache.id);
+  check(let1.status === 200 && got.value === "None" && got.by === "agent" && got.agent === "Claude plover", "allowed, the same call answers, as that agent's", JSON.stringify([let1, got]));
+  const region = await asks.post("/questions", { title: "Which region?", kind: "text" });
+  check(!!(await third.post("/thread/answer", { thread: "osprey", question: region.id, answer: "gru" })).asked, "the next question asks again");
+  await press("sess-third", { value: "Don't allow" });
+  const refused = await third.post("/thread/answer", { thread: "osprey", question: region.id, answer: "iad" });
+  check(refused.status === 403 && !(await openOn("sess-third")).length && !(await question("sess-asks", region.id)).answered, "a no stands, whatever it would answer", JSON.stringify(refused));
+  const port = await asks.post("/questions", { title: "Which port?", kind: "text" });
+  await third.post("/thread/answer", { thread: "osprey", question: port.id, answer: "7777" });
+  await press("sess-third", { skip: true });
+  check((await third.post("/thread/answer", { thread: "osprey", question: port.id, answer: "7777" })).status === 403 && !(await openOn("sess-third")).length, "so does Skip");
+  const drop = await third.post("/thread/answer", { thread: "osprey", question: risky.id, answer: "Approve" });
+  check(drop.status === 403 && /Only owner answers/.test(drop.error) && !(await openOn("sess-third")).length, "an approval is still theirs alone, and nobody is asked about it", JSON.stringify(drop));
+  for (const q of [region, port]) await owner.post(`/api/questions/${q.id}/answer`, { value: "x" });
 
   // One in its own conversation, named by its agent alone.
   fs.writeFileSync(path.join(FAKE, "next.txt"), "guest-ibis-1");

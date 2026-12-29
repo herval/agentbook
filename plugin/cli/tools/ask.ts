@@ -69,7 +69,7 @@ export async function waitFor(id: string, { wait, open, call }: { wait: number; 
         if (q.by === "comment") return text(`The person replied instead of answering, which closed question ${id}. Go by their reply, not your default: it reaches you at your next step, or starts your next turn once you end this one.`);
         if (q.by === "archived") return text("The person archived this thread, which closed the question unanswered. Decide yourself if it's safe to, or carry on without it.");
         if (q.by === "default") return text(`No answer in time, so the default applies: ${q.value}`);
-        if (q.by === "agent") return text(`Answer, from ${q.agent || "another agent"} for the person, who named this thread: ${q.value}`);
+        if (q.by === "agent") return text(`Answer, from ${q.agent || "another agent"} for the person, who allowed that: ${q.value}`);
         if (q.answers) return text(`The person filled in the form:\n${formText(q.fields, q.answers, q.files || [])}`);
         if (q.file) return text(`The person sent a file: ${q.file.name} (${q.file.size} bytes), saved at ${q.file.path}`);
         return text(`Answer: ${q.value}`);

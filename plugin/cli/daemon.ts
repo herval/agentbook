@@ -3334,22 +3334,30 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     ok(res, hosted() ? { ...r, from_server: "thread" } : r);
   });
-  // ab_ping: send a message to another agent sharing this thread.
+  // What a thread does to another its person didn't name to it (ab_ping, ab_answer): they're asked, in the server's
+  // words, and it takes the yes from them (server/api/thread-yes.ts).
+  function askFirst(post: string, a: { key: string; title: string; detail: string; preview: string; options: string[] }, sub: unknown) {
+    const op = commit({ t: "question.ask", post, kind: "approve", title: String(a.title), detail: String(a.detail), preview: String(a.preview), options: options(a.options), default: null, until: null, key: String(a.key), web: null, ...(subRef(sub) ? { sub: subRef(sub) } : {}) });
+    return { asked: { question: op.qid, title: a.title } };
+  }
+  // ab_ping: send a message to another agent sharing this thread, or to another thread of its person's.
   route("POST", "/api/procs/:proc/thread/ping", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
     const b = await readBody(req);
-    const r = await ask("POST", "/thread/ping", { post, agent: state.sessions[post].agent, to: b.to, text: b.text, model: b.model, effort: b.effort });
+    const r = await ask("POST", "/thread/ping", { post, agent: state.sessions[post].agent, to: b.to, text: b.text, model: b.model, effort: b.effort, asks: true });
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    if (r.ask) return ok(res, askFirst(post, r.ask, b.sub));
     ok(res, r);
   });
-  // ab_answer: answer a question open on another thread of its person's, which they named to this one.
+  // ab_answer: answer a question open on another thread of its person's.
   route("POST", "/api/procs/:proc/thread/answer", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
     const b = await readBody(req);
-    const r = await ask("POST", "/thread/answer", { post, agent: state.sessions[post].agent, thread: b.thread, question: b.question, answer: b.answer });
+    const r = await ask("POST", "/thread/answer", { post, agent: state.sessions[post].agent, thread: b.thread, question: b.question, answer: b.answer, asks: true });
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    if (r.ask) return ok(res, askFirst(post, r.ask, b.sub));
     ok(res, r);
   });
   // ab_when: what this thread waits for (plugin/shared/hooks.ts). The server finds what it names and says whether it's so
@@ -4643,7 +4651,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const was = !!s.admin;
     if (was) {
       commit({ t: "session.mode", post, admin: false });
-      tellAdmin(post, `agentbook: this thread is off Admin now: it no longer runs ${personNamed()}'s other threads, and ab_threads, and ab_ping to a thread they didn't name here, answer that.`);
+      tellAdmin(post, `agentbook: this thread is off Admin now: it no longer runs ${personNamed()}'s other threads. ab_threads has only those it started, and ab_ping to another they didn't name here asks them first.`);
     }
     if (was && !mode && !s.mode_pick) return { mode: null };
     return switchMode(s, mode || null);

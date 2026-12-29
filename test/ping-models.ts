@@ -93,8 +93,11 @@ const claudes = () => lines(path.join(FAKE, "calls.jsonl")).filter((c) => (c.arg
 {
   let sent: Json = {};
   const call = async (_m: string, _r: string, body: Json) => ((sent = body), { text: "It runs on Sonnet at low effort." });
-  const said = await ping.run({ to: "Claude", text: "hi", model: "sonnet", effort: "low" }, { call } as unknown as Parameters<typeof ping.run>[1]);
+  const said = await ping.run({ to: "Claude", text: "hi", model: "sonnet", effort: "low" }, { call, who: {} } as unknown as Parameters<typeof ping.run>[1]);
   check(sent.model === "sonnet" && sent.effort === "low" && JSON.stringify(said).includes("runs on Sonnet"), "ab_ping sends the model and effort, and says what the answer says", { sent, said });
+  const asks = async () => ({ asked: { question: "q-1", title: "Message Claude ibis?" } });
+  const waits = JSON.stringify(await ping.run({ to: "ibis", text: "hi" }, { call: asks, who: {} } as unknown as Parameters<typeof ping.run>[1]));
+  check(/Not sent yet/.test(waits) && /Message Claude ibis\?/.test(waits) && /same to and text/.test(waits), "a ping its person has to allow says so, and how to send it once they do", waits);
 }
 
 const codex = spawnTied(process.execPath, [path.join(TEST, "fake-codex.ts"), SOCK, LOG, project], { stdio: "ignore" });

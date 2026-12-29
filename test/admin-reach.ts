@@ -114,7 +114,7 @@ try {
   check(/Claude ibis/.test(grouped) && !/barbet/.test(grouped) && /in the group "Launch"/.test(grouped), "it lists the group's threads, and no other", grouped);
   check((await chief.post("/thread/ping", { to: "ibis", text: "Rebase" })).status === 200 && (await heard(work)).some((m) => m.text.includes("Rebase")), "and messages them");
   const solo = agent("p-solo");
-  check((await chief.post("/thread/ping", { to: "barbet", text: "Rebase" })).status !== 200 && !(await heard(solo)).length, "but none outside it");
+  check(!!(await chief.post("/thread/ping", { to: "barbet", text: "Rebase" })).asked && !(await heard(solo)).length, "but none outside it: its person is asked first, as for any thread");
   const stop = await chief.post("/threads", { do: "stop", thread: "sess-solo" });
   check(stop.status >= 400, "nor stops one", JSON.stringify(stop));
   const arch = await chief.post("/archive", { thread: "sess-solo" });
@@ -241,7 +241,7 @@ try {
   check(inCrew.row.admin === true && over(inCrew.row) === "group:Crew", "started in a group, it's for that one", JSON.stringify([inCrew.r, inCrew.row.admin, over(inCrew.row)]));
   check(/on Admin, for the threads in the group "Crew"/.test(inCrew.first) && /ibis/.test(inCrew.listed) && !/barbet/.test(inCrew.listed), "from its first words on", `${inCrew.first.slice(-500)} | ${inCrew.listed}`);
   const far = await agent("p-egret").post("/thread/ping", { to: "barbet", text: "Stop" });
-  check(far.status !== 200 && !(await heard(solo)).some((m) => m.text.includes("Stop")), "and it reaches no thread outside", JSON.stringify(far));
+  check(!!far.asked && !(await heard(solo)).some((m) => m.text.includes("Stop")), "and it reaches no thread outside without asking", JSON.stringify(far));
   check((await agent("p-egret").post("/thread/ping", { to: "ibis", text: "Tidy up" })).status === 200 && (await heard(mate)).some((m) => m.text.includes("Tidy up")), "only the ones there");
   await owner.post(`/api/groups/${crew}/threads`, { post: "new-crew", remove: true });
   check(!!(await until(async () => !(await thread("new-crew")).admin)), "taken out of the group, it's off");

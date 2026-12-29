@@ -178,8 +178,11 @@ try {
   const back = await agent("p-kite").post("/thread/ping", { to: "swallow", text: "Which take?" });
   check(back.status === 200 && (await heard(boss)).some((m) => m.text.includes("Which take?") && /peer data/.test(m.text)), "and one it started asks back", JSON.stringify(back));
   const cold = await boss.post("/thread/ping", { to: "ibis", text: "New job for you" });
-  check(cold.status === 404 && /start a subthread/.test(cold.error) && !(await heard(work)).length, "a thread it didn't start hears nothing, and it's told to start one instead", JSON.stringify(cold));
-  check((await agent("p-kite").post("/thread/ping", { to: "heron", text: "hi" })).status === 404, "nor do two it started reach each other");
+  check(!!cold.asked && !(await heard(work)).length, "a thread it didn't start hears nothing until its person allows it", JSON.stringify(cold));
+  const nobody = await boss.post("/thread/ping", { to: "nobody", text: "New job for you" });
+  check(nobody.status === 404 && /start a subthread/.test(nobody.error), "and for a name nobody has, it's told to start one instead", JSON.stringify(nobody));
+  const across = await agent("p-kite").post("/thread/ping", { to: "heron", text: "hi" });
+  check(!!across.asked && !(await heard(agent("p-heron"))).some((m) => m.text.includes("hi")), "nor do two it started reach each other without that", JSON.stringify(across));
 
   // Six between the two, until their person writes in the one that started it.
   let hops: Json = {};
