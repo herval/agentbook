@@ -83,11 +83,11 @@ export function FallbackLive({ s }: { s: Thread }) {
 }
 
 // In the box that says what stopped it: its agent's fallbacks take it on. By name, where there's one.
-export function ContinueWith({ s }: { s: Thread }) {
+export function ContinueWith({ s, className = "btn--dark" }: { s: Thread; className?: string }) {
   const list = agentOf(s.agent).fallbacks?.list || [];
   if (s.mine === false || !list.length || held(s.fallback) || !whyStopped(s.failed?.error)) return null;
   const [one] = list;
-  return <Act s={s} what="go" label={list.length > 1 ? "Continue with a fallback" : `Continue with ${named(one.agent, one.agent === s.agent ? one.model : null)}`} className="btn--dark" />;
+  return <Act s={s} what="go" label={list.length > 1 ? "Continue with a fallback" : `Continue with ${named(one.agent, one.agent === s.agent ? one.model : null)}`} className={className} />;
 }
 // None of them could take it, and when the first can.
 export const noneLeft = (s: Thread): string => (s.fallback?.out ? ` Every fallback is out${s.fallback.resets ? ` until ${whenBack(s.fallback.resets)}` : ""}.` : "");

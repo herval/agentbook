@@ -2,8 +2,8 @@
 // Fallbacks (plugin/shared/fallbacks.ts, plugin/cli/fallbacks.ts): who takes a thread over when its agent can't go on.
 // First the parts that need no server: why an agent can't go on, whether it's out of usage for a model, and a list as the
 // page sends it. Then end to end, a real agentbook in a temp folder with stand-ins for Claude Code, claude.ai and Codex:
-// a usage limit, an expired login, an API that stays down, a turn that's stuck, every fallback out, a restart while one
-// starts, Continue with the switch off, what's written meanwhile, and Switch back.
+// a usage limit, an expired login (which waits for you to sign in again), an API that stays down, a turn that's stuck,
+// every fallback out, a restart while one starts, Continue with the switch off, what's written meanwhile, and Switch back.
 // Run: node test/fallbacks.ts
 
 import { spawnSync } from "node:child_process";
@@ -136,7 +136,7 @@ const LIMIT = "You've hit your 5-hour limit · resets 3pm";
 const stop = (id: string, error: string, said: string) => hook("StopFailure", id, { error, last_assistant_message: said });
 
 // Claude Code's threads, each in the background, as `claude agents` lists them.
-const names = ["usage", "chain", "login", "model", "manual", "stuck", "down", "queue", "restart"].map((x) => `fb-${x}`);
+const names = ["usage", "chain", "login", "signin", "model", "manual", "stuck", "down", "queue", "restart"].map((x) => `fb-${x}`);
 fs.writeFileSync(path.join(FAKE, "agents.json"), JSON.stringify(names.map((id, i) => ({ id, sessionId: id, kind: "background", state: "working", status: "idle", cwd: project, pid: 5000 + i, name: id }))));
 for (const id of names) {
   const dir = path.join(HOME, "claude", "jobs", id);
@@ -206,13 +206,29 @@ try {
   check(/Go on, Claude/.test(JSON.stringify(woke?.args || "")) && /Done:/.test(JSON.stringify(woke?.args || "")) && !/tester to Codex [^:]*: .{0,2}Tidy/.test(JSON.stringify(woke.args)), "what you write then goes to Claude, with what Codex said meanwhile", JSON.stringify(woke?.args || "").slice(0, 300));
 
   /* ---------- an expired login ---------- */
-  await work("fb-login");
-  stop("fb-login", "authentication_failed", "Login expired · Please run /login");
+  for (const id of ["fb-login", "fb-signin"]) {
+    await work(id);
+    stop(id, "authentication_failed", "Login expired · Please run /login");
+  }
+  const starts = () => codexLog().filter((x) => x.method === "thread/start").length;
+  const started = starts();
+  const expired = await until(async () => {
+    const d = await detail("fb-login");
+    return d.effective === "needs" && d.pickup === "login" && d;
+  });
+  await sleep(1500);
+  check(expired && !(await detail("fb-login")).fallback && starts() === started, "signed out, it needs you to sign in again, and Codex isn't started, though the switch is on", (await detail("fb-login")).fallback);
+  const onward = await post("/api/sessions/fb-login/fallback", { do: "go" });
   const signedOut = await until(async () => {
     const d = await detail("fb-login");
     return d.fallback?.post && d;
   });
-  check(signedOut?.fallback?.why === "login" && !signedOut.pickup, "signed out, Codex takes over, and signing in again won't start Claude on it too", signedOut?.fallback);
+  check(onward.status === 200 && signedOut?.fallback?.why === "login" && !signedOut.pickup, "Continue has Codex take it all the same", signedOut?.fallback || onward);
+  fs.writeFileSync(path.join(HOME, "claude", ".credentials.json"), JSON.stringify({ claudeAiOauth: {} }));
+  const again = await until(() => resumes("fb-signin")[0]);
+  check(/You're signed in again/.test(JSON.stringify(again?.args || "")) && !(await detail("fb-signin")).fallback, "signed in again, Claude goes on with its thread by itself", again?.args);
+  await sleep(2500);
+  check(resumes("fb-login").length === 0, "but not with the one Codex has");
 
   /* ---------- the same agent on another model ---------- */
   claudeApi.usage = { five_hour: { utilization: 20, resets_at: soon }, seven_day: { utilization: 60, resets_at: later }, seven_day_opus: { utilization: 100, resets_at: later }, extra_usage: { is_enabled: false } };

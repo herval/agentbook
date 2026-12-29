@@ -1,6 +1,7 @@
 // An agent's fallbacks: the agents and models that take over its threads, in order, when it can't go on: it's out of
 // usage, signed out, its API stays down, or it's stuck. The list is the agent's, on its machine (agent.fallbacks), and
-// with `auto` its machine switches by itself (cli/fallbacks.ts); without, its thread's Continue button does.
+// with `auto` its machine switches by itself (cli/fallbacks.ts), except when it's signed out: signing in again is what
+// that needs. Then, and without `auto`, its thread's Continue button does.
 //
 // A thread keeps who took it over (`fallback`, session.fallback) until its person switches it back:
 // - the same agent on another model: the thread goes on in its own session, with all of its context;

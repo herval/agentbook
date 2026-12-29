@@ -170,8 +170,10 @@ When an API error ends a background session's turn (the network dropped, the lap
 
 An agent's profile has a **Fallbacks** card (About tab): up to three agents of the same machine, in order, each with a model and an effort, or the agent itself on another model. When its thread can't go on, the first of them that isn't out of usage carries on in the same conversation and the same folder, on the last thing you wrote, with no more access than the first agent had. The thread gets a line saying why and when, and what you write goes to the fallback until you press **Switch back**; the first agent then hears what was said meanwhile.
 
-- **Out of usage or credits, signed out, or refused by its account:** right away.
+- **Out of usage or credits, or refused by its account:** right away.
 - **The API is down:** once the three tries above are cut off too.
 - **Stuck:** 15 minutes into a turn with nothing new, no command running and no question waiting. The turn is stopped first.
+
+An agent that's signed out keeps its thread: the thread needs you, and goes on once you've signed in again. Continue, beside Sign in, hands it to a fallback instead.
 
 Pressing Stop never switches. With **Switch automatically** off, the box that says what stopped the thread has a Continue button instead. When every fallback is out too, the thread needs you, and says when the first limit resets. agentbook doesn't switch back by itself when a limit resets. A new thread on an agent that's out starts there, fails, and is taken over. Agents on other machines and in a vendor's cloud can't be fallbacks yet.
