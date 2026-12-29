@@ -18,7 +18,7 @@ import { useChrome } from "../../lib/chrome.ts";
 import { nowOf } from "../../lib/feed.ts";
 import { ago, hueVars, plural } from "../../lib/format.ts";
 import { go, openHref, openOn, parseRoute, pushHash, scopeHref, taskOn, threadHref, useRoute } from "../../lib/route.ts";
-import { useDraft, setDraft } from "../../lib/hooks.ts";
+import { useDraft } from "../../lib/hooks.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import type { AppState } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
@@ -29,6 +29,7 @@ import type { FeedList, LaunchRow as Launch, Question, Scope, TaskRow, Thread } 
 import { Avatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { useBarSet } from "../../components/ScopeBar.tsx";
+import { dropBoxPicks } from "../../components/bar/compose.ts";
 import { narrowHere } from "../../components/bar/scope.ts";
 import type { HereName } from "../../components/bar/scope.ts";
 import { FeedMore } from "../../components/ThreadCard.tsx";
@@ -193,7 +194,7 @@ function TodoColumn({ tasks, theirs, scope }: ReturnType<typeof useTodo> & { sco
   const hidden = n - mine.length - others.length;
   // The + opens the box for a new task, or closes the box when nothing is in it.
   const plus = () => {
-    if (!adding) for (const k of ["task-new-ws", "task-new-agent", "task-new-group"]) setDraft(k, "");
+    if (!adding) dropBoxPicks("task-new");
     setUi({ taskNew: !adding || !!draft });
   };
   const group = oneOf(scope, "group");

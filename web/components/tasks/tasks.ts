@@ -13,6 +13,8 @@ import { roleOf } from "../../../plugin/shared/roles.ts";
 import { sharedIn } from "../../lib/shared.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, LaunchRow, PageRow, Scope, TaskRow, Thread } from "../../lib/types.ts";
+import type { Preset } from "../../../plugin/shared/types.ts";
+import { dropBoxPicks, GATEWAY_WS } from "../bar/compose.ts";
 import { sessionById } from "../worktrees/wips.ts";
 
 // What the Tasks page and its rows keep while you're on them (the old S.justDone, S.taskOpen, S.taskEdit, …).
@@ -40,8 +42,10 @@ export const forgetTicked = () => setUi({ justDone: new Set() });
 
 // Sending a task to an agent fills the composer (sendTask): the task it's for, and the workspace, agent and group
 // (pagePick, "group:<id>") it picks. The composer (core's) reads these, shows "For task" (ForTaskChip) and, once it
-// starts the thread, tells the task (POST /api/tasks/:id/send { launch, agent }).
-export const useSendTask = create<{ forTask: string | null; wsPick: string | null; agentPick: string | null; pagePick: string | null }>(() => ({ forTask: null, wsPick: null, agentPick: null, pagePick: null }));
+// starts the thread, tells the task (POST /api/tasks/:id/send { launch, agent }). One that says how it starts picks all
+// of that at once instead (picks.tsx), in `box`: the composer it goes to, by its draft, whether the task's group is one it
+// can start in, and the workspace the feed there is narrowed to.
+export const useSendTask = create<{ forTask: string | null; wsPick: string | null; agentPick: string | null; pagePick: string | null; box: { draft: string; inGroup: boolean; ws: string | null } | null }>(() => ({ forTask: null, wsPick: null, agentPick: null, pagePick: null, box: null }));
 
 const data = () => getApp().data;
 const tasksOf = () => (data()?.tasks || []) as TaskRow[];
@@ -127,16 +131,31 @@ export function taskStatus(t: TaskRow) {
   return { k, word: TASK_WORDS[k][0], icon: TASK_WORDS[k][1] };
 }
 
-// Where and who a task is for, picked under it as you add or edit it. Sending it picks them in the composer.
+// Where and who a task is for, picked under it as you add or edit it (picks.tsx). Sending it picks them in the composer.
 // The agents are the ones you can post to, offline ones too (the task may wait for one), and the one it's for. The groups
-// are yours that aren't archived (and the one it's in, if that is); with none, there's no group to pick.
+// and the pages are yours that aren't archived (and the one it's in, if that is), the pages latest changed first.
 export const taskAgents = (keep: string) => (data()?.agents || []).filter((a) => a.id === keep || (startable(a) && !hiddenAgent(a))).sort((a, b) => seniority(a).localeCompare(seniority(b)));
 export const taskGroups = (keep?: string | null) => (data()?.groups || []).filter((g) => groupMine(g) && (!g.archived || g.id === keep));
-// What putting a task in a group, or taking it out, says.
-export function taskMovedText(t: TaskRow, to: string | null) {
-  const g = to && groupById(to);
-  const was = t.group && groupById(t.group);
-  return g ? `In ${g.name}${was ? `, out of ${was.name}` : ""}.` : `Out of ${was?.name || "the group"}.`;
+export function taskPlaces(keep?: string | null) {
+  const at = (p: PageRow) => p.moved || p.updated || "";
+  return (data()?.pages || []).filter((p) => p.id === keep || (p.mine && !p.archived)).sort((a, b) => at(b).localeCompare(at(a)));
+}
+// Where a task is, as its boxes say it: its group ("group:<id>"), else the first of its pages, else your Tasks ("").
+export const taskPlace = (t: TaskRow) => (t.group && groupById(t.group) ? `group:${t.group}` : taskPagesOf(t)[0]?.id || "");
+// What moving a task from one of those to another says, and putting one in a group.
+function movedText(from: string, to: string) {
+  const name = (at: string) => (at.startsWith("group:") ? groupById(at.slice(6))?.name || "the group" : pageById(at)?.title || "the page");
+  return to ? `In ${name(to)}${from ? `, out of ${name(from)}` : ""}.` : `Out of ${name(from)}.`;
+}
+export const taskMovedText = (t: TaskRow, group: string) => movedText(t.group && groupById(t.group) ? `group:${t.group}` : "", `group:${group}`);
+// What's picked in a box, as the task keeps it: its workspace, its agent, and how that one starts.
+export function taskSays(p: Partial<Preset>): Pick<TaskRow, "workspace" | "agent" | "run"> {
+  const how = Object.entries({ model: p.model, effort: p.effort, mode: p.mode, branch: p.branch }).filter(([, v]) => v);
+  return {
+    workspace: p.ws && !p.ws.startsWith("~") ? p.ws : null,
+    agent: p.agent || null,
+    run: p.agent ? { ...Object.fromEntries(how), ...(p.ws === GATEWAY_WS ? { gateway: true as const } : {}) } : null,
+  };
 }
 
 // Connectors: the name of the one a task came in from (its issue's tool).
@@ -170,30 +189,52 @@ export function editTask(t: TaskRow | undefined, at: string | null = null) {
   if (!t || t.done || !canEdit(t)) return;
   setDraft(`task-${t.id}`, t.text);
   setDraft(`task-${t.id}-note`, t.note || "");
-  setDraft(`task-${t.id}-ws`, t.workspace || "");
-  setDraft(`task-${t.id}-agent`, t.agent || "");
-  setDraft(`task-${t.id}-group`, t.group || "");
+  dropBoxPicks(`task-${t.id}`);
   setUi({ taskEdit: t.id, taskEditAt: at });
 }
 // Leaving the edit as it was.
 export function cancelEdit() {
   const id = ui().taskEdit;
-  for (const k of ["", "-ws", "-agent", "-group", "-note"]) setDraft(`task-${id}${k}`, "");
+  for (const k of ["", "-note"]) setDraft(`task-${id}${k}`, "");
+  dropBoxPicks(`task-${id}`);
   setUi({ taskEdit: null, taskEditAt: null });
 }
-// Saving an edited task: only what changed; saving it empty deletes it.
-export async function saveTaskEdit(id: string, { text, note, ws, agent, group }: { text: string; note: string; ws: string | null; agent: string | null; group: string | null | undefined }) {
+// Saving an edited task: only what changed; saving it empty deletes it. `says`: what its chips have, once you picked
+// something there; `place`: where it goes, once you picked that.
+export async function saveTaskEdit(id: string, { text, note, says, place }: { text: string; note: string; says?: Partial<Preset>; place?: string }) {
   if (ui().taskEdit !== id) return;
   const task = taskById(id);
   cancelEdit();
   if (!task) return;
-  // With no group of yours to pick, there's no menu, and its group stays as it is.
-  const g = group === undefined ? (task.group ?? null) : group;
   if (!text) return deleteTask(task);
-  const change = { ...(text !== task.text ? { text } : {}), ...(note !== (task.note || "") ? { note } : {}), ...(ws !== task.workspace ? { workspace: ws } : {}), ...(agent !== (task.agent || null) ? { agent } : {}), ...(g !== (task.group || null) ? { group: g } : {}) };
-  if (!Object.keys(change).length) return;
-  const r = await post(`/api/tasks/${encodeURIComponent(id)}`, change);
-  if (r.ok && "group" in change) toast(taskMovedText(task, g));
+  const from = taskPlace(task);
+  const moves = place !== undefined && place !== from;
+  const inGroup = (at: string) => at.startsWith("group:");
+  const change = {
+    ...(text !== task.text ? { text } : {}),
+    ...(note !== (task.note || "") ? { note } : {}),
+    ...(says ? taskChange(task, says) : {}),
+    ...(moves && (inGroup(from) || inGroup(place)) ? { group: inGroup(place) ? place.slice(6) : null } : {}),
+  };
+  // A page the task's on and one it goes on are links of their own.
+  const pages = moves ? [...(from && !inGroup(from) ? [linkPage(id, from, false)] : []), ...(place && !inGroup(place) ? [linkPage(id, place)] : [])] : [];
+  const sent = await Promise.all([...(Object.keys(change).length ? [post(`/api/tasks/${encodeURIComponent(id)}`, change)] : []), ...pages]);
+  if (moves && sent.every((r) => r.ok)) toast(movedText(from, place));
+}
+// What a task's workspace, agent and how that one starts become with `says`. The post box on the task's own page starts
+// over from them.
+function taskChange(task: TaskRow, says: Partial<Preset>) {
+  const to = taskSays(says);
+  const how = (r: TaskRow["run"]) => JSON.stringify([r?.model, r?.effort, r?.mode, r?.branch, r?.gateway].map((x) => x || ""));
+  const agent = to.agent !== (task.agent || null);
+  const change = { ...(to.workspace !== (task.workspace || null) ? { workspace: to.workspace } : {}), ...(agent ? { agent: to.agent } : {}), ...(to.agent && (agent || !task.run || how(to.run) !== how(task.run)) ? { run: to.run } : {}) };
+  if (Object.keys(change).length) dropBoxPicks(task.id);
+  return change;
+}
+// The same for a task that isn't being edited any more.
+export function saveTaskPicks(task: TaskRow, says: Partial<Preset>) {
+  const change = taskChange(task, says);
+  if (Object.keys(change).length) void post(`/api/tasks/${encodeURIComponent(task.id)}`, change);
 }
 // Alt+↑/↓ while editing: one up or down your list.
 export function moveEditing(up: boolean) {
@@ -213,8 +254,8 @@ export const moveTask = (id: string, before: string | null) => post(`/api/tasks/
 async function undoDelete(task: TaskRow) {
   const back = await post(`/api/tasks/${encodeURIComponent(task.id)}/restore`, {}, { quiet: !task.source });
   if (back.ok || task.source) return;
-  const { text, note, group, rank, workspace, agent, done, sent, posts } = task;
-  const anew = await post<{ id: string }>("/api/tasks", { text, note, group, rank, workspace, agent, done, sent, posts, pages: (task.pages || []).map((e) => e.page) });
+  const { text, note, group, rank, workspace, agent, run, done, sent, posts } = task;
+  const anew = await post<{ id: string }>("/api/tasks", { text, note, group, rank, workspace, agent, run, done, sent, posts, pages: (task.pages || []).map((e) => e.page) });
   if (anew.ok) for (const p of task.people || []) await post(`/api/tasks/${encodeURIComponent(anew.data.id)}/people`, { user: p.user, role: roleOf(p) });
 }
 // Deleting it, with Undo for a few seconds.
@@ -231,9 +272,9 @@ export async function leaveTask(task: TaskRow | undefined, id: string) {
   if (getApp().route.name === "task" && getApp().route.id === task?.id) go("#/tasks");
   toast(task?.text ? `You're off "${task.text}".` : "You're off the task.");
 }
-// A new task, from a box: on top of your list, for a page, a group, a workspace and an agent. What was in the box
-// comes back when it didn't go.
-export async function addTask(key: string, body: { text: string; page?: string | null; group?: string | null; workspace?: string | null; agent?: string | null }) {
+// A new task, from a box: on top of your list, for a page, a group, a workspace and an agent (and how that one starts).
+// What was in the box comes back when it didn't go.
+export async function addTask(key: string, body: { text: string; page?: string | null; group?: string | null } & Partial<Pick<TaskRow, "workspace" | "agent" | "run">>) {
   setDraft(key, "");
   const r = await post("/api/tasks", body);
   if (!r.ok) setDraft(key, body.text);
@@ -271,15 +312,20 @@ export function sendTask(task: TaskRow | undefined) {
   const st = useSendTask.getState();
   setDraft(dk, !draft || draft === taskPrompt(taskById(st.forTask)) ? taskPrompt(task) : `${draft}\n\n${taskPrompt(task)}`);
   const next: Partial<typeof st> = { forTask: task.id };
-  if (task.workspace && workspaces().some((w) => w.id === task.workspace)) next.wsPick = task.workspace;
-  if (inGroup && onFeed) next.pagePick = `group:${g.id}`;
   // Its agent, or the one it last went to. One that can't take it now leaves the composer's pick.
   const agent = task.agent || task.sent?.at(-1)?.agent;
-  if (agent && (data()?.agents || []).some((a) => a.id === agent && startable(a) && !a.offline && !hiddenAgent(a))) next.agentPick = agent;
-  else if (task.agent) toast(`${agentName(task.agent)} ${agentOf(task.agent).offline ? "is offline" : "can't take threads"}: pick another agent.`);
+  const can = !!agent && (data()?.agents || []).some((a) => a.id === agent && startable(a) && !a.offline && !hiddenAgent(a));
+  if (task.agent && !can) toast(`${agentName(task.agent)} ${agentOf(task.agent).offline ? "is offline" : "can't take threads"}: pick another agent.`);
+  const scope = SCOPED[route.name] ? route.scope : NO_SCOPE;
+  if (can && task.agent && task.run) next.box = { draft: dk, inGroup, ws: toGroup ? null : oneOf(scope, "workspace") };
+  else {
+    if (task.workspace && workspaces().some((w) => w.id === task.workspace)) next.wsPick = task.workspace;
+    if (inGroup && onFeed) next.pagePick = `group:${g.id}`;
+    if (can) next.agentPick = agent;
+  }
   useSendTask.setState(next);
   const here = toGroup ? route.name === "group" && route.id === g.id && (route.tab || "group") === "group" : onFeed;
-  if (!here) go(toGroup ? groupHref(g) : scopeHref("feed", SCOPED[route.name] ? route.scope : NO_SCOPE));
+  if (!here) go(toGroup ? groupHref(g) : scopeHref("feed", scope));
   focusBox();
 }
 // Every thread you could link to a task, the newest first.

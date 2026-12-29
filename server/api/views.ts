@@ -633,7 +633,7 @@ function tasksFor(uid: string, v) {
 }
 // A task as someone on it sees it: who's on it, by username, whose it is (`mine`, `owner_name`), who ticked it
 // (`done_user`), and their own place for it on their list (`rank`). Someone it's shared with doesn't get its owner's
-// workspace or agent (theirs alone), nor a page or group of theirs they may not see.
+// workspace or agent, or how that starts (theirs alone), nor a page or group of theirs they may not see.
 // What a task ships, for someone who isn't its owner: their page can't find it as its owner's does, from their
 // workspaces and checkouts. Each pull request with how GitHub last had it, each branch,
 // and the threads on each. For someone not on it (they're in its group), only the threads they see (`shown`), and a branch
@@ -684,7 +684,7 @@ export function taskSeenBy(t: Task, uid: string) {
   const out = { ...rest, posts: by(t.posts), sent: by(t.sent), mine: t.owner === uid, owner_name: name(t.owner), done_user: t.done_user ? name(t.done_user) : null, ...(t.reopened ? { reopened: { ...t.reopened, user: t.reopened.user ? name(t.reopened.user) : null } } : {}), people: (t.people || []).map((x) => ({ user: name(x.user), role: roleOf(x), at: x.at })).filter((x) => x.user), agents: undefined, ...(taskRole(uid, t) ? { role: taskRole(uid, t) } : {}) };
   if (t.owner === uid) return out;
   const o = { user: accounts.byId(uid) };
-  return { ...out, parts: taskParts(t, null, { work: true }), rank: ranks?.[uid] ?? t.rank, workspace: null, agent: null, pages: (t.pages || []).filter((e) => pageSeen(o, e.page)), group: t.group && groupSeen(o, state.groups[t.group]) ? t.group : null };
+  return { ...out, parts: taskParts(t, null, { work: true }), rank: ranks?.[uid] ?? t.rank, workspace: null, agent: null, run: null, pages: (t.pages || []).filter((e) => pageSeen(o, e.page)), group: t.group && groupSeen(o, state.groups[t.group]) ? t.group : null };
 }
 // What the page has of what a task ships (task-ship.ts): what was put in it, how GitHub last had those pull requests
 // (one no thread of yours links shows from it), its landing order, and what happened lately.
