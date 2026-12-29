@@ -1510,6 +1510,25 @@ try {
   const anyone = (await state()).tasks.find((t) => t.id === forCodex.id);
   check(movedOn.agent === "claude" && movedOn.workspace === shopWs.id && movedOn.text === "Bump the SDK" && anyone.agent === null && anyone.workspace === null, "and given to another agent, or to none and no workspace, leaving the rest as it was");
   await post(`/api/tasks/${forCodex.id}/delete`, {});
+  {
+    const planned = (await post("/api/tasks", { text: "Plan the import", agent: "claude", run: { model: "opus", effort: "high", mode: "plan", branch: "tree", gateway: true, root: "/etc" } })).id;
+    const runOf = async () => JSON.stringify((await state()).tasks.find((t) => t.id === planned).run ?? null);
+    const how = JSON.stringify({ model: "opus", effort: "high", mode: "plan", branch: "tree", gateway: true });
+    const added = await runOf();
+    await post(`/api/tasks/${planned}`, { text: "Plan the whole import", agent: "claude" });
+    const reworded = await runOf();
+    await post(`/api/tasks/${planned}/delete`, {});
+    await post(`/api/tasks/${planned}/restore`, {});
+    check(added === how && reworded === how && (await runOf()) === how, `a task keeps how its agent starts: the model, effort, access and branch picked with that one (${added}, ${reworded}, ${await runOf()})`);
+    await post(`/api/tasks/${planned}`, { run: { model: "an opus", effort: "9", mode: "root", branch: "main" } });
+    const wrong = await runOf();
+    await post(`/api/tasks/${planned}`, { run: { effort: "low" } });
+    await post(`/api/tasks/${planned}`, { agent: "codex" });
+    const codex = await runOf();
+    await post(`/api/tasks/${planned}`, { agent: null, run: { effort: "low" } });
+    check(wrong === "{}" && codex === "null" && (await runOf()) === "null", `nothing that isn't a setting, nor for another agent or none (${wrong}, ${codex}, ${await runOf()})`);
+    await post(`/api/tasks/${planned}/delete`, {});
+  }
   check((await post(`/api/tasks/${dentist.id}`, { text: "Book the dentist for Friday" })).status === 200 && (await state()).tasks.find((t) => t.id === dentist.id)?.text === "Book the dentist for Friday" && (await post(`/api/tasks/${dentist.id}`, { text: " " })).status === 400, "a task can be edited, not to nothing");
   await post(`/api/tasks/${flaky.id}/move`, {});
   check(JSON.stringify(await order()) === JSON.stringify(["Write the release notes", "Book the dentist for Friday", "Fix the flaky smoke test"]), "moving a task with nothing after it puts it last");

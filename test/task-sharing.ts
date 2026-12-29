@@ -176,7 +176,10 @@ try {
   await oscar.post(`/api/tasks/${T}/people`, { user: "alice", role: "edit" });
   check((await alice.post(`/api/tasks/${T}`, { text: "Ship the importer v2", note: "By Friday" })).status === 200 && (await taskIn(oscar, T)).note === "By Friday", "made an Editor, she edits it");
   check((await alice.post(`/api/tasks/${T}/done`)).status === 200 && (await taskIn(oscar, T)).done_user === "alice" && (await alice.post(`/api/tasks/${T}/done`, { done: false })).status === 200 && !(await taskIn(oscar, T)).done, "ticks it off, as her, and puts it back");
-  await oscar.post(`/api/tasks/${T}`, { note: "" });
+  await oscar.post(`/api/tasks/${T}`, { note: "", agent: "claude", run: { mode: "full" } });
+  const forHer = await taskIn(alice, T);
+  check((await taskIn(oscar, T)).run?.mode === "full" && !forHer.agent && !forHer.run && (await alice.post(`/api/tasks/${T}`, { run: { mode: "ask" } })).status === 403, "but not who oscar has it for, nor how that agent starts, which she isn't told");
+  await oscar.post(`/api/tasks/${T}`, { agent: null });
   const stillOwners = await Promise.all([alice.post(`/api/tasks/${T}/people`, { user: "bob" }), alice.post(`/api/tasks/${T}/delete`), alice.post(`/api/tasks/${T}/later`), alice.post(`/api/tasks/${T}/landing`, { on: true }), alice.post(`/api/tasks/${T}`, { agent: "claude" })]);
   check(stillOwners.every((r) => r.status === 403), "but not who's on it, Delete, Later, landing it, or who works on it");
   check((await alice.post(`/api/tasks/${T}/link`, { post: "sess-a", linked: false })).status === 403 && (await taskIn(oscar, T)).posts.some((e) => e.post === "sess-a"), "nor takes his thread off it");

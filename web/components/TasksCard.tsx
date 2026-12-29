@@ -2,15 +2,17 @@
 // their tasks, and the ones that aren't in any; narrowed to pages, the ones on them, or from their threads, as Tasks
 // does; a workspace's page (`own`), just its own.
 import { useEffect, useRef } from "react";
-import { setDraft, useDraft } from "../lib/hooks.ts";
+import { useDraft } from "../lib/hooks.ts";
 import { connectorsHref, NO_SCOPE, scopeHref, useRoute } from "../lib/route.ts";
 import { useApp } from "../lib/store.ts";
 import type { TaskRow } from "../lib/types.ts";
+import { dropBoxPicks } from "./bar/compose.ts";
 import { Icon } from "./Icon.tsx";
 import { BrandMark, closeForm, goConnect, taskConnectorsOf } from "./tasks/connectors.tsx";
-import { TaskPicks, TaskRowItem } from "./tasks/TaskRow.tsx";
+import { putIn, startPicks, useTaskChips } from "./tasks/picks.tsx";
+import { TaskRowItem } from "./tasks/TaskRow.tsx";
 import { SharedTaskItem } from "./tasks/SharedTask.tsx";
-import { addTask, doneTasks, oneOf, openTasks, pageById, SCOPED, setUi, taskGroups, tasksLens, theirTasks, useTasksUi } from "./tasks/tasks.ts";
+import { addTask, doneTasks, oneOf, openTasks, pageById, SCOPED, setUi, taskGroups, tasksLens, taskSays, theirTasks, useTasksUi } from "./tasks/tasks.ts";
 import { NewCount } from "./people/SharedAsk.tsx";
 import { sharedAsks } from "../lib/shared.ts";
 
@@ -20,19 +22,16 @@ const TASKS_SHOWN = 8;
 // haven't added. On a feed picked to a workspace, the task starts out as that workspace's; picked to a page, it
 // goes on that page, and to a group, in that group, so it stays in view. Esc, or Enter with nothing in it, closes
 // it; a click away from it, empty, does too.
-export function TaskAdd({ page, ws, agent, group }: { page: { id: string; title: string } | null; ws: string | null; agent: string | null; group: string | null }) {
+export function TaskAdd({ page, ws, agent, group }: { page: { id: string } | null; ws: string | null; agent: string | null; group: string | null }) {
   const [text, setText] = useDraft("task-new");
-  const [wsD, setWs] = useDraft("task-new-ws");
-  const [agentD, setAgent] = useDraft("task-new-agent");
-  const [groupD, setGroup] = useDraft("task-new-group");
+  const picks = useTaskChips("task-new", startPicks({ agent, ws, where: page?.id || (group ? `group:${group}` : "") }), { holdsFocus: true });
   const input = useRef<HTMLInputElement>(null);
-  // A pick of "~" is none, over what the feed is narrowed to.
-  const v = (d: string, fallback: string | null) => (d ? (d === "~" ? "" : d) : fallback || "");
   useEffect(() => input.current?.focus(), []);
   useEffect(() => {
     const away = (e: MouseEvent) => {
-      // By the click's path: a row picked in its agent list is off the page by now.
-      const here = e.composedPath().some((x) => x instanceof Element && x.matches(".task-add, [data-task-new]"));
+      // By the click's path: a row picked in its menus is off the page by now. The dialog a workspace is added in is
+      // over the page, and still the box's.
+      const here = e.composedPath().some((x) => x instanceof Element && x.matches(".task-add, [data-task-new], .modal--add"));
       if (!useTasksUi.getState().taskNew || input.current?.value || here) return;
       setUi({ taskNew: false });
     };
@@ -45,7 +44,8 @@ export function TaskAdd({ page, ws, agent, group }: { page: { id: string; title:
       setUi({ taskNew: false });
       return input.current?.blur();
     }
-    await addTask("task-new", { text: t, page: page?.id || null, group: v(groupD, group) || null, workspace: v(wsD, ws) || null, agent: v(agentD, agent) || null });
+    // On a feed narrowed to a page and a group, it's in both, unless you put it somewhere.
+    await addTask("task-new", { text: t, ...(picks?.placed ? putIn(picks.now.where) : { page: page?.id || null, group }), ...taskSays(picks?.now || {}) });
   };
   return (
     <form className="task-add" onSubmit={(e) => (e.preventDefault(), void submit())}>
@@ -60,12 +60,12 @@ export function TaskAdd({ page, ws, agent, group }: { page: { id: string; title:
           setUi({ taskNew: false });
           e.currentTarget.blur();
         }}
-        placeholder={page ? `New task on ${page.title}` : "New task"}
+        placeholder="New task"
         maxLength={500}
         aria-label="New task"
         autoComplete="off"
       />
-      <TaskPicks box="task-new" ws={v(wsD, ws)} agent={v(agentD, agent)} group={v(groupD, group)} set={(k, x) => ({ ws: setWs, agent: setAgent, group: setGroup })[k](x || "~")} />
+      <div className="task-for">{picks?.chips}</div>
     </form>
   );
 }
@@ -169,7 +169,7 @@ export function TasksCard({ own = null }: { own?: string | null }) {
   const plus = () => {
     const was = adding;
     const on = !(was && !draft);
-    if (on && !was) for (const k of ["task-new-ws", "task-new-agent", "task-new-group"]) setDraft(k, "");
+    if (on && !was) dropBoxPicks("task-new");
     setUi({ taskNew: on });
   };
   return (

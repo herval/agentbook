@@ -7,7 +7,7 @@
 // An op names what it changes by id (`post`, `lid`, `tid`…) and says only what changes. A field the store fills in
 // when it's left out (an id, a default) is optional here. `seq` and `at` are the store's own (Logged).
 
-import type { AnswerFile, FormField, FormFile, FormValue, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, Hook, HookWake, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PollWake, PostPr, Preset, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, SubRef, Task, TaskPage, TaskPost, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, WebPage, Workspace } from "./types.ts";
+import type { AnswerFile, FormField, FormFile, FormValue, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, Hook, HookWake, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PollWake, PostPr, Preset, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, SubRef, Task, TaskPage, TaskPost, TaskRun, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, WebPage, Workspace } from "./types.ts";
 import type { McpAsked } from "./mcp-servers.ts";
 import type { VaultAsked } from "./vault.ts";
 import type { ThemeId } from "./themes.ts";
@@ -193,8 +193,8 @@ interface TaskBy {
 }
 export type TaskOp =
   // One of your tasks, or one put back by Undo as it was (store.ts's apply says what each field is for).
-  | ({ t: "task.add"; tid: string; machine?: string | null; owner: string; text: string; note?: string | null; workspace?: string | null; agent?: string | null; rank?: number; added?: Iso; done?: boolean; done_at?: Iso | null; sent?: TaskSent[]; posts?: TaskPost[]; pages?: (string | (Pick<TaskPage, "page"> & Partial<TaskPage>))[]; page?: string; group?: string | null; from?: string; source?: TaskSource; answers?: Task["answers"]; scope?: "thread" | null; later?: boolean } & TaskBy)
-  | ({ t: "task.edit"; tid: string; text?: string; note?: string | null; workspace?: string | null; agent?: string | null; page?: string | null; group?: string | null } & TaskBy)
+  | ({ t: "task.add"; tid: string; machine?: string | null; owner: string; text: string; note?: string | null; workspace?: string | null; agent?: string | null; run?: TaskRun | null; rank?: number; added?: Iso; done?: boolean; done_at?: Iso | null; sent?: TaskSent[]; posts?: TaskPost[]; pages?: (string | (Pick<TaskPage, "page"> & Partial<TaskPage>))[]; page?: string; group?: string | null; from?: string; source?: TaskSource; answers?: Task["answers"]; scope?: "thread" | null; later?: boolean } & TaskBy)
+  | ({ t: "task.edit"; tid: string; text?: string; note?: string | null; workspace?: string | null; agent?: string | null; run?: TaskRun | null; page?: string | null; group?: string | null } & TaskBy)
   // Ticked off (`done`, true unless false): by `by`, an agent's thread, or by you (`user`).
   | ({ t: "task.done"; tid: string; done?: boolean; user?: string | null } & TaskBy)
   // What a connector learned of its issue.
