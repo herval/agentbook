@@ -145,7 +145,7 @@ import { AUTH_HEADER, AUTH_WINDOW_MS, PROOF_HEADER, checkRequest, proofOf } from
 import type { Bytes } from "./uplink.ts";
 import { BLOB_MAX, mbOf } from "../shared/blob-size.ts";
 import { handedIn, learnHanded, maskHandedDeep, redact, redactDeep, secretFile, secretFileRefusal } from "./redact.ts";
-import { nameError, savedAnswer, secretKey, secretName } from "../shared/vault.ts";
+import { KEEP, askedWords, nameError, savedAnswer, secretKey, secretName, vaultAsked } from "../shared/vault.ts";
 import { writeVaultCli } from "./vault.ts";
 import * as leftRunning from "./left-running.ts";
 import { createDetached } from "./detached.ts";
@@ -2782,6 +2782,26 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
     ok(res, { keys: Array.isArray(r.keys) ? r.keys : [], why: r.why || null, cli: vaultCliShown(), ...(hosted() ? { from_server: "vault" } : {}) });
   });
+  // A key of theirs its agent asks to have removed, renamed, given another note or a new value (ab_vault's `change`): a
+  // question on their Needs you, in agentbook's words, once the server says the change can be made. The server makes it
+  // on their yes, on their page (server/api/threads.ts): nothing here does, whatever mode the thread is in.
+  const NO_AGAIN_MS = 3600e3;
+  route("POST", "/api/procs/:proc/vault", async (req, res, { params }) => {
+    const b = await readBody(req);
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const change = vaultAsked(b.change);
+    if ("error" in change) return fail(res, 400, change.error);
+    const key = change.do === "replace" ? secretKey(change.names[0]) : `vault-${change.do}:${crypto.createHash("sha256").update(JSON.stringify([[...change.names].sort(), change.to ?? null])).digest("hex").slice(0, 24)}`;
+    // They said no to this very change, and nothing since: asking again would only be nagging.
+    const no = state.questions.findLast((q) => q.post === post && q.key === key && q.vault && q.answered && (q.by === "skipped" || (q.by === "human" && q.value === KEEP)));
+    if (no && Date.parse(no.answered) > Date.now() - NO_AGAIN_MS && !state.messages.some((m) => m.post === post && m.from === "human" && m.at > no.answered)) return ok(res, { declined: true });
+    const r = await ask("POST", "/vault/change", { ...agentMe(post), change });
+    if (r.error || r.ok !== true) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error || "agentbook-server didn't say whether that can be changed.");
+    const words = askedWords(change);
+    const op = commit({ t: "question.ask", post, title: words.title, detail: str(b.why, 1000), key, vault: change, web: null, ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}) });
+    ok(res, { id: op.qid, title: words.title, cli: vaultCliShown() });
+  });
   route("GET", "/api/procs/:proc/pages", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (post) await askOr(res, "POST", "/pages/list", { post, agent: state.sessions[post].agent }, undefined, "pages");
@@ -4600,7 +4620,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
 
   // Your answer to one of its questions: an option, words, a file, or skipping it.
-  commands["post.answer"] = async ({ post, qid, value = null, skip = false, archived = false, user = null, file = null, mode = null, saved = null, answers = null, files: sent = [] }, _c = null, from = {}) => {
+  commands["post.answer"] = async ({ post, qid, value = null, skip = false, archived = false, user = null, file = null, mode = null, saved = null, vault: changed = false, answers = null, files: sent = [] }, _c = null, from = {}) => {
     const q = state.questions.find((x) => x.id === qid && x.post === post);
     if (!q) return no(404, "No such question");
     if (q.answered) return no(409, "Already answered");
@@ -4612,6 +4632,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     else if (q.kind === "secret") {
       if (!saved || saved !== secretName(q.key)) return no(400, "A key goes into your Vault from its card, never into an answer.");
       commit({ t: "question.answer", qid, value: savedAnswer(saved), by: "human", user });
+    }
+    // A change to their Vault: a yes only from a server that made it (`vault`), so an agent never hears of one that wasn't.
+    else if (q.vault) {
+      if (value !== KEEP && !(changed && value === q.options[0]?.label)) return no(400, "A change to your Vault is answered on agentbook's page.");
+      commit({ t: "question.answer", qid, value, by: "human", user });
     }
     // A form, filled in: checked here too, before its files are fetched. A file's answer is the name of the one sent.
     else if (q.fields && answers) {

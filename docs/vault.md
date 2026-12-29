@@ -40,7 +40,22 @@ Writing a key's name isn't a use (`grep -r OPENAI_API_KEY src` runs as it is), a
 
 ### Keys an agent asks you for
 
-An agent that needs a key you haven't added asks with `ab_ask`, kind `secret`, by the name it'll use (`RESEND_API_KEY`), saying where you get it. Its card on Needs you has a box for the value and **Save to Vault**: the value goes into your Vault under that name, with a note saying which agent asked and why, and the question is answered with only "Saved in your Vault as RESEND_API_KEY." The agent hears that and how to use it. A value never goes into the question or the thread: the plain answer refuses one, and so does the machine. Asking for a name you have already asks nothing, and the agent hears to use it; one you added since it asked is replaced only when you say so (**Replace it**).
+An agent that needs a key you haven't added asks with `ab_ask`, kind `secret`, by the name it'll use (`RESEND_API_KEY`), saying where you get it. Its card on Needs you has a box for the value and **Save to Vault**: the value goes into your Vault under that name, with a note saying which agent asked and why, and the question is answered with only "Saved in your Vault as RESEND_API_KEY." The agent hears that and how to use it. A value never goes into the question or the thread: the plain answer refuses one, and so does the machine. Asking for a name you have already asks nothing, and the agent hears to use it, or to ask for a new value (below); one you added since it asked is replaced only when you say so (**Replace**).
+
+### Changes an agent asks you for
+
+An agent can't change your Vault. It can ask you to, with `ab_vault` and `change`:
+
+| `change` | What it asks | On its card |
+| --- | --- | --- |
+| `remove` | To delete up to 8 keys | **Remove**, **Keep** |
+| `rename` | To give a key another name | **Rename**, **Keep** |
+| `note` | To change or clear a key's note | **Change note** or **Clear note**, **Keep** |
+| `replace` | For a new value | A box you paste it in, and **Replace** |
+
+Each is a question on Needs you, and nothing changes until you answer it on agentbook's page, signed in, whatever mode the thread is in. There's no default, no deadline and no Always allow, no other agent of yours can answer it, and a phone's notification has no buttons for it. The question's words are agentbook's, written from the change itself, so what you read is what a yes does; only the reason under them is the agent's. The card shows each key's hint and when it was last used.
+
+An agent can ask only about keys its thread may use. A key you changed after it asked isn't removed by that question: remove it in Settings › Vault. Once you've picked **Keep** or **Skip**, the same thread can't ask for the same change for an hour, unless you write to it. A key's workspaces are yours alone to change, in its panel.
 
 The values agentbook-cli handed out are masked in everything it sends its server too (messages, steps, diffs), whatever their shape, even on a machine whose gate turns redaction off, so nobody you share a thread with sees one.
 

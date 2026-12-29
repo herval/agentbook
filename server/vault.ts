@@ -18,6 +18,7 @@ import type { Secrets } from "./secrets.ts";
 import { VaultTables } from "./storage/vault.ts";
 import type { VaultRow } from "./storage/vault.ts";
 import { KEYS_MAX, MASK_MIN, NOTE_MAX, hintOf, markOf, nameError, parseEnv, valueError } from "../plugin/shared/vault.ts";
+import type { VaultAsked } from "../plugin/shared/vault.ts";
 
 export const LOG_DAYS = 90;
 const DAY = 86400e3;
@@ -253,6 +254,36 @@ export function createVault({ storage, secrets, log = () => {} }: { storage: Sto
       log(`vault: ${was.name} removed`);
       changed();
       return was.name;
+    },
+    // A change an agent asks for (ab_vault): why it can't be made now, or null. `asked`: when it was, once its person
+    // says yes. A key they changed since isn't the one the question was about (they may have put a good value in place
+    // of the bad one it named), so a yes doesn't remove it. One that's made already is nothing to stop a yes for: the
+    // answer may be on its way a second time.
+    cant(owner: string, a: VaultAsked, asked: string | null = null): string | null {
+      if (!secrets.ready) return secrets.problem || "agentbook-server has no secret key, so it keeps no vault.";
+      const rows = a.names.map((n) => tables.named(owner, n));
+      const [name, row] = [a.names[0], rows[0]];
+      if (a.do === "remove") {
+        const since = asked && rows.find((r) => r && (r.changed || r.updated) > asked);
+        if (since) return `${since.name} changed after this was asked. Remove ${since.name} in Settings › Vault.`;
+        return asked || rows.every(Boolean) ? null : `There's no ${a.names.find((_, i) => !rows[i])} in the Vault.`;
+      }
+      if (a.do === "rename") {
+        const to = tables.named(owner, a.to);
+        if (asked && !row && to?.was === name) return null;
+        if (row && to) return `You have ${a.to} already.`;
+      }
+      return row || (asked && a.do === "replace") ? null : `There's no ${name} in the Vault.`;
+    },
+    // Made, on its person's yes: what's already so is left. A new value isn't: its card takes it (api/vault.ts).
+    make(owner: string, a: VaultAsked): void {
+      for (const name of a.names) {
+        const row = tables.named(owner, name);
+        if (!row) continue;
+        if (a.do === "remove") vault.remove(owner, row.id);
+        else if (a.do === "rename") vault.rename(owner, row.id, a.to);
+        else if (a.do === "note") vault.note(owner, row.id, a.to);
+      }
     },
     // A key's handouts, newest first.
     log(owner: string, id: string): (Handout & { at: string })[] {

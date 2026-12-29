@@ -12,7 +12,8 @@ import { spokeAsking } from "../core/machines.ts";
 import { isOwner, ownerOf, viewerName } from "../core/refs.ts";
 import { vault } from "../core/services.ts";
 import { VaultError } from "../vault.ts";
-import { nameError, secretName, valueError } from "../../plugin/shared/vault.ts";
+import { KEEP, nameError, secretName, valueError } from "../../plugin/shared/vault.ts";
+import type { Question } from "../../plugin/shared/types.ts";
 import { cloudLink } from "./machines.ts";
 
 // Why a machine's agents get no keys from here, or null when they do: hubs only, for now (design/vault.md, step 1).
@@ -137,6 +138,24 @@ route("GET", "/api/vault/:id/log", (req, res, { params }) => {
   if (!me) return;
   answer(res, () => ({ log: vault.log(me, params.id) }));
 });
+
+// Your answer to a change an agent asks for (ab_vault): why it can't be taken, or what makes the change, once the answer
+// goes. Only yours, signed in on your page: this is the one place a yes to one is heard.
+export function changeAnswered(req: Req, D: Device, q: Question, value: string): { error?: string; status?: number; make?: () => void } {
+  const [yes] = q.options.map((o) => o.label);
+  if (value === KEEP) return { make: () => {} };
+  if (value !== yes) return { error: `${yes} or ${KEEP}: pick one.`, status: 400 };
+  if (!req.user) return { error: "Vault is kept where the page is.", status: 403 };
+  if (isSpokePage()) return { error: "This agentbook is a spoke: your keys are on your hubs.", status: 409 };
+  const why = vaultRefusal(D) || vault.cant(req.user.id, q.vault, q.asked);
+  if (why) return { error: why, status: 409 };
+  return {
+    make: () => {
+      vault.make(req.user.id, q.vault);
+      tell(req);
+    },
+  };
+}
 
 // A key an agent asked you for (ab_ask, kind "secret"), from its card on Needs you: into your Vault, under the name it
 // asked for, and the question answered with only that it's there. The value never goes to the machine, the question
