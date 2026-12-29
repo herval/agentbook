@@ -242,6 +242,8 @@ try {
   await press(phone, "Step", ".pe-plus .fb-menu");
   check(await phone.js(`getComputedStyle(document.querySelector(".pipe-map")).display === "none" && !!document.querySelector(".pipe-inspect.show")`) && (await focus(phone)) === "name" && await fits(), "a new step opens as a page of its own");
   await phone.type("Run the tests in your head");
+  assert.ok(await phone.click(".pipe-inspect .pipe-switch"), "The switch");
+  check(await phone.js(`document.querySelector('.pipe-inspect [data-f="edits"]').checked`) && await fits(), "a switch lets a step change files");
   await phone.shot("phone-step");
   await press(phone, "Map", ".pipe-inspect");
   check(await phone.js(`getComputedStyle(document.querySelector(".pipe-map")).display !== "none"`), "Map goes back");

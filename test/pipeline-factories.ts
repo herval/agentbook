@@ -90,6 +90,14 @@ assert.ok((await parse({ ...pair, "workers/checker/worker.md": checker.replace("
 // What a step is told includes its own worker's instructions, nobody else's.
 assert.deepEqual((await parse({ ...pair, "workers/idle/worker.md": "Wait. ".repeat(2000) })).needs, []);
 assert.ok((await parse({ ...pair, "workers/checker/worker.md": checker + " Doubt.".repeat(1200) })).needs.includes("Long stage instructions"));
+// The one thing a worker's file can ask for on top of the format: Auto, and never more. Anywhere else, nothing.
+const moded = (mode: string) => parse({ ...pair, "workers/checker/worker.md": checker.replace("---\n", `---\nx-agentbook-mode: ${mode}\n`) });
+assert.deepEqual((await moded("auto")).team.map((w) => [w.id, w.edits]), [["lead", undefined], ["checker", true]]);
+assert.deepEqual([(await moded("auto")).needs, (await moded("plan")).needs, (await moded("plan")).team[1].edits], [[], [], undefined]);
+assert.deepEqual((await moded("full")).needs, ["Mode · full"]);
+assert.equal((await moded("full")).team[1].edits, undefined);
+assert.ok((await parse({ ...pair, "factory.yaml": pair["factory.yaml"] + "x-agentbook-mode: auto" })).needs.includes("Factory extensions"));
+assert.ok((await moded("auto\nx-other: 1")).needs.includes("Factory extensions"));
 console.log("PASS  YAML, schema selection, ordered gates, graph integrity, permissions and delegated workers");
 
 // What an automation with a schedule needs to be turned on here.

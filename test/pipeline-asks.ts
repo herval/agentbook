@@ -61,6 +61,14 @@ await test("a step that goes to another agent doesn't keep the model", () => {
   assert.deepEqual([inspect.harness, inspect.model], ["claude-code", ""]);
 });
 
+await test("a step can be let change files, and stop", () => {
+  const was = draft();
+  was.steps[2].edits = true;
+  assert.equal(JSON.parse(shown(was, 20000)).steps[2].edits, true);
+  const { steps } = handed(was, { steps: [{ id: "inspect", edits: true }, { id: "verify" }, { id: "report", edits: false }] });
+  assert.deepEqual(steps.map((s) => s.edits), [true, undefined, undefined]);
+});
+
 await test("approvals keep their ids, also on another step, and new ones get their own", () => {
   const { steps } = handed(draft(), { steps: [{ id: "inspect", gates: [] }, { id: "verify", gates: [{ id: "inspect/scope" }, { name: "Findings", prompt: "Are they right?" }] }, { id: "report", gates: [{ id: "inspect/scope", name: "Again" }] }] });
   assert.deepEqual(steps.map((s) => s.gates.map((g) => `${g.id} ${g.name}`)), [[], ["inspect/scope Scope", "gate-1 Findings"], ["gate-2 Again"]]);

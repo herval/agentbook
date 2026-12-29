@@ -12,7 +12,7 @@ import type { State } from "../../shared/types.ts";
 import type { Start } from "./engine.ts";
 
 // What's waited for from a thread: a run's current step, or a change to a workflow.
-export type Work = Pick<Run, "id" | "agent" | "lid" | "post" | "message" | "turnRequested" | "version">;
+export type Work = Pick<Run, "id" | "agent" | "lid" | "post" | "message" | "released" | "turnRequested" | "version">;
 type Session = State["sessions"][string];
 type Reply = { error?: string };
 type Ask = Work & {
@@ -73,7 +73,8 @@ export function brief(id: string, d: Draft, { kind, here, zone, again = false }:
     kind === "claude-code" && "Stay in Plan mode to the end: there is no plan to write or get approved, and Plan mode turns away agentbook's other tools (ab_post, ab_verdict), so leave those out.",
     [
       "A workflow:",
-      "- A step is one agent's work in this checkout: what `prompt` tells it, with `inputs` (what it gets from the steps before) and `outputs` (what it hands on). Steps run in Plan mode, one at a time: an agent reads files, looks things up and reports, but edits and publishes nothing.",
+      "- A step is one agent's work in this checkout: what `prompt` tells it, with `inputs` (what it gets from the steps before) and `outputs` (what it hands on). Steps run one at a time, in Plan mode: an agent reads files, looks things up and reports, but edits nothing.",
+      "- `edits: true` lets a step change files in the checkout and run commands. Set it only on a step whose work the person asked for needs it.",
       `- \`harness\` is the agent: ${here.map((h) => `"${h}"`).join(" or ")}. \`model\` is left out for that agent's usual one.`,
       "- `to` says which step is next, by its id, or \"end\". With several, each has a `when`, and the step's agent takes the first that holds. A loop back is fine.",
       "- `gates` are approvals: after the step, the person answers `prompt` before the workflow goes on. `outputs` says what decides it. Add one only where they ask for one.",
@@ -89,7 +90,7 @@ export function brief(id: string, d: Draft, { kind, here, zone, again = false }:
 
 /* ---------- what comes back ---------- */
 
-const FIELDS = { workflow: ["name", "start", "steps", "schedules"], step: ["id", "name", "harness", "model", "prompt", "inputs", "outputs", "gates", "to"], gate: ["id", "name", "prompt", "outputs"], schedule: ["id", "crons", "input"] };
+const FIELDS = { workflow: ["name", "start", "steps", "schedules"], step: ["id", "name", "harness", "model", "edits", "prompt", "inputs", "outputs", "gates", "to"], gate: ["id", "name", "prompt", "outputs"], schedule: ["id", "crons", "input"] };
 function fields(x: unknown, what: string, kind: keyof typeof FIELDS) {
   if (!x || typeof x !== "object" || Array.isArray(x)) throw Error(`${what} isn't an object.`);
   const odd = Object.keys(x).filter((k) => !FIELDS[kind].includes(k));

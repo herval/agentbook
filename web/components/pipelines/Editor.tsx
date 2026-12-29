@@ -17,7 +17,7 @@ import { request, type Location } from "./data.ts";
 import type { Middle } from "./diagram.ts";
 import { Drawing } from "./Drawing.tsx";
 import { GatePanel, NameBox, StartPanel, StepPanel, type Change } from "./EditPanel.tsx";
-import { runId, useCommand } from "./Run.tsx";
+import { alone, runId, useCommand } from "./Run.tsx";
 import { addGate, addStep, arrows, changes, keyOf, mapOf, marks, picked, same, takesGate, type Edited } from "./steps.ts";
 import { startText } from "./when.ts";
 import { WhoLine, whoOf } from "./who.tsx";
@@ -207,7 +207,6 @@ export function Editor({ loc, pipeline: p, template, revision, schedules = {}, a
   const fixed = (p?.automations || []).filter((a) => !editable(a));
   const starting = startText([...draft.schedules, ...fixed], Object.fromEntries([...draft.schedules.filter((s) => s.on || schedules[s.id]), ...fixed.filter((a) => schedules[a.id])].map((s) => [s.id, s])));
   const props = { loc, draft, was, change };
-  const kinds = [...new Set(draft.steps.map((s) => runtimeInfo(s.harness).name))];
   const n = Math.max(1, changes(draft, base.was));
   return <section className="card pipe-workflow is-edit" ref={card} onFocus={() => (fresh.current = true)} inert={busy}>
     <header className="pipe-heading">
@@ -236,7 +235,7 @@ export function Editor({ loc, pipeline: p, template, revision, schedules = {}, a
       <aside className={`pipe-inspect${sheet ? " show" : ""}`} aria-label="Step details">
         <button type="button" className="btn btn--sm pipe-back" onClick={() => setSheet(false)}><Icon name="back" />Map</button>
         {sel === "start" ? <StartPanel {...props} fixed={fixed} nameOf={(id) => p?.automations?.find((a) => a.id === id)?.name || title(id)}
-            reads={`Starts the newest commit unattended. ${kinds.join(" and ")} can read uncommitted changes and use configured tools.`} />
+            reads={alone(draft.steps)} />
           : gate ? <GatePanel key={sel} {...props} step={step} gate={gate} />
             : <StepPanel key={sel} {...props} step={step} />}
       </aside>

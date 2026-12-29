@@ -102,6 +102,12 @@ a.pipe-select:hover, a.pipe-latest:hover { text-decoration: none; }
 .pipe-info p, .pipe-blank p { margin: 0; }
 .pipe-text { white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
 .pipe-text, .pipe-result { line-height: 1.5; }
+.pipe-files { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.pipe-files video { max-width: 100%; max-height: min(70vh, 640px); border-radius: 12px; background: #000; }
+.pipe-pics { display: grid; align-items: start; gap: 8px; }
+.pipe-pics.is-many { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+.pipe-pics img { display: block; max-width: 100%; max-height: min(70vh, 640px); object-fit: contain; border-radius: 12px; border: 1px solid var(--line); }
+.pipe-result > .pipe-files { margin-bottom: 10px; }
 .pipe-detail { border-top: 1px solid var(--line); padding-top: 13px; }
 .pipe-detail[open], .pipe-evidence { gap: 8px; }
 .pipe-detail code, .pipe-info > code { color: var(--ink-2); }

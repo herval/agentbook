@@ -166,6 +166,26 @@ blueprint:
 }
 
 {
+  // A step that changes files is another agent than one that only reads, on the same harness and model.
+  const { edit, said, open } = machine(reviewCheckout);
+  const team = async () => (await open(REVIEW)).definition.team.map((w) => `${w.id}${w.edits ? " edits" : ""}`);
+  await edit(REVIEW, (d) => { d.steps[2].edits = true; });
+  assert.deepEqual(await team(), ["reviewer", "worker-1 edits"]);
+  assert.match(said("show", "HEAD:.agents/pipelines/review-change/workers/worker-1/worker.md"), /\nx-agentbook-mode: auto\n/);
+  assert.deepEqual(draftOf((await open(REVIEW)).definition).steps.map((s) => s.edits), [undefined, undefined, true]);
+  // Every step of a worker: the worker itself, there and back.
+  await edit(REVIEW, (d) => { delete d.steps[2].edits; });
+  assert.deepEqual(await team(), ["reviewer"]);
+  const plain = said("show", "HEAD:.agents/pipelines/review-change/workers/reviewer/worker.md");
+  await edit(REVIEW, (d) => { for (const s of d.steps) s.edits = true; });
+  assert.deepEqual(await team(), ["reviewer edits"]);
+  await edit(REVIEW, (d) => { for (const s of d.steps) delete s.edits; });
+  assert.doesNotMatch(said("show", "HEAD:.agents/pipelines/review-change/workers/reviewer/worker.md"), /x-agentbook/);
+  assert.match(plain, /workerRole: foreman/);
+  console.log("PASS  a step that changes files gets a worker in Auto, and loses that as it stops");
+}
+
+{
   // Someone else's work in the checkout, staged, changed and new.
   const { edit, git, said, write, file, open, save } = machine(reviewCheckout);
   write("notes.md", "one\n");

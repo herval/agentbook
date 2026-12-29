@@ -1,3 +1,5 @@
+import { PIPELINE_FILES } from "../../shared/pipelines.ts";
+import { localDisk, pathOn } from "./disk.ts";
 import { err, text, tool } from "./tool.ts";
 
 export default tool({
@@ -11,17 +13,20 @@ export default tool({
       version: { type: "integer", description: "Version in your latest step instructions." },
       status: { type: "string", enum: ["done", "failed"] },
       result: { type: "string", maxLength: 6000, description: "Evidence and output or a specific blocker." },
+      files: { type: "array", items: { type: "string" }, maxItems: PIPELINE_FILES, description: "Paths of files the person should see with the result, above all where they approve it: a picture, a video, a PDF. They show beside the result and on your thread, so don't send them with ab_file too." },
       edge: { type: "integer", description: "Only on a numbered choice, the first matching route, starting at 1." },
       reason: { type: "string", maxLength: 600, description: "Why that condition holds." },
     },
     required: ["run", "stage", "version", "status", "result"],
   },
-  // Every step runs in Plan mode, where Claude Code turns away a tool without this. It changes nothing the agent works
-  // on: only Agentbook's record of the run its own thread was started for.
+  // A step that only reads runs in Plan mode, where Claude Code turns away a tool without this. It changes nothing the
+  // agent works on: only Agentbook's record of the run its own thread was started for.
   annotations: { readOnlyHint: true },
-  async run(args, { call, who }) {
+  async run({ files, ...args }, { call, who, disk, where }) {
     if (who.sub) return err("Only the assigned thread can report a pipeline step.");
-    const r = await call("POST", "/pipeline-step", args);
+    if (files?.length && disk !== localDisk) return err("Files go with a step only from the machine that runs the pipeline.");
+    const paths = (files || []).map((p: string) => pathOn(disk, where, p));
+    const r = await call("POST", "/pipeline-step", { ...args, ...(paths.length ? { files: paths } : {}) }, { timeout: paths.length ? 600000 : undefined });
     return text(r.instruction);
   },
 });

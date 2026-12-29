@@ -67,6 +67,11 @@ export class PipelineHistory {
     if (!write.changes) throw Error("The run changed. Refresh before trying again.");
   }
 
+  // What the machine learned about a step that's still going, which changes nothing the page has: no new version.
+  note(r: Run) {
+    this.#db.prepare("update pipeline_runs set data = ? where id = ? and version = ?").run(JSON.stringify(r), r.id, r.version);
+  }
+
   schedules(): Schedule[] {
     return this.#db.prepare("select data from pipeline_schedules").all().map((row) => JSON.parse(String(row.data)));
   }

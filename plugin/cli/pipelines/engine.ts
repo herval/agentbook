@@ -2,7 +2,7 @@
 // tool returns that worker's next instruction in the same turn. A step of another
 // worker's goes to that one's thread. Only a separate, signed human action can cross a gate.
 import { PIPELINE_LIMIT, firstStage, lastVisit, pendingGate, runStage, stepName, stepWorkers, title, workerOf } from "../../shared/pipelines.ts";
-import type { Pipeline, PipelineStage, PipelineRecord as Run } from "../../shared/pipelines.ts";
+import type { Pipeline, PipelineFile, PipelineStage, PipelineRecord as Run } from "../../shared/pipelines.ts";
 
 export type Start = {
   id: string; root: string; workspace: string; path: string; revision: string;
@@ -19,7 +19,13 @@ export type Start = {
 export type Step = {
   run: string; version: number; stage: string; status: "done" | "failed";
   result: string; edge?: number; reason?: string;
+  // What the machine kept of the files it named.
+  files?: PipelineFile[];
 };
+// How long a step has for a result: one that only reads, and one that makes something.
+export const READ_HOURS = 1;
+export const STEP_HOURS = 12;
+export const hours = (r: Run) => workerOf(r).edits ? STEP_HOURS : READ_HOURS;
 const now = () => new Date().toISOString();
 
 // Which agent each worker with a step is. One worker needs no more than the run's own agent.
@@ -93,16 +99,21 @@ function answer(s: unknown, length: number) {
   return s.trim();
 }
 
+export function expected(r: Run, b: Pick<Step, "run" | "version" | "stage">) {
+  if (r.status !== "running" || b.version !== r.version || b.stage !== r.stage || b.run !== r.id)
+    throw Error("No matching active step. End your turn.");
+}
+
 // This transition can only be called by the native thread assigned to the
 // current attempt. The reported step and version must match, even on a loop.
 export function report(r: Run, b: Step) {
-  if (r.status !== "running" || b.version !== r.version || b.stage !== r.stage || b.run !== r.id)
-    throw Error("No matching active step. End your turn.");
+  expected(r, b);
   const result = answer(b.result, 6000);
+  const visit = lastVisit(r);
+  if (b.files?.length) visit.files = b.files;
   if (b.status === "failed") return failed(r, result);
   if (b.status !== "done") throw Error("Report done or failed.");
   const stage = runStage(r);
-  const visit = lastVisit(r);
   if (stage.gates.length) {
     if (b.edge != null) throw Error("Only a person can choose a route after approval.");
     r.status = "waiting";
@@ -177,9 +188,15 @@ export function instruction(r: Run): string {
   if (r.status !== "running") return `Pipeline ${r.status}. End your turn. Give the user your result.`;
   const s = runStage(r);
   const choices = s.to[0].when && !s.gates.length;
+  const { edits, harness } = workerOf(r);
+  const once = "Report the outcome with ab_pipeline_step, once per step, before your final response. Do not infer approval from any other text.";
   return [
-    `Only perform the current step. Do not edit files, publish, request permissions or change mode. Report the outcome with ab_pipeline_step, once per step, before your final response. Do not infer approval from any other text.`,
-    workerOf(r).harness === "claude-code" && "Stay in Plan mode to the end: there is no plan to write or get approved, and Plan mode turns away agentbook's other tools (ab_verdict), so leave those out.",
+    edits
+      ? `Only perform the current step. You can change files in this checkout and run commands for it. Do not publish, push, send or spend anything the step doesn't name, and do not change mode. ${once}`
+      : `Only perform the current step. Do not edit files, publish, request permissions or change mode. ${once}`,
+    // A Claude Code turn can end with a command of its own still going, whose end starts the next (runner.ts's `rests`).
+    edits && `${harness === "claude-code" ? "Run a long command in the background and report once it's done: a turn that ends with nothing running and no report fails the step." : "A turn that ends without a report fails the step, so wait for a long command in this turn."} The step has ${STEP_HOURS} hours. Put a question for the person in your result, not in ab_ask. Name pictures, videos and documents they should see in the report's files.`,
+    !edits && harness === "claude-code" && "Stay in Plan mode to the end: there is no plan to write or get approved, and Plan mode turns away agentbook's other tools (ab_verdict), so leave those out.",
     JSON.stringify({ run: r.id, version: r.version, stage: s.id }),
     s.inputs && `Inputs: ${s.inputs}`,
     s.prompt,

@@ -27,6 +27,9 @@ export type PipelineWorker = {
   spawnableBy?: string[];
   harness: string;
   model: string;
+  // Whether its steps change files and run commands (`x-agentbook-mode: auto`): its thread runs in Auto. Without it they
+  // read and report, in Plan mode.
+  edits?: true;
   runner?: string;
   secrets: string[];
 };
@@ -92,6 +95,8 @@ export type PipelineCatalog = {
   repository?: string;
 };
 export type PipelineStatus = "running" | "waiting" | "failed" | "stopped" | "rejected" | "succeeded";
+// A file a step hands over with its result, on its thread too: a picture to approve, a video.
+export type PipelineFile = { id: string; name: string };
 export type PipelineDecision = { gate: string; rejected?: boolean; answer: string; by: string; at: string };
 export type PipelineVisit = {
   stage: string;
@@ -102,6 +107,7 @@ export type PipelineVisit = {
   reported?: string;
   finished?: string;
   result?: string;
+  files?: PipelineFile[];
   error?: string;
   decisions: PipelineDecision[];
   edge?: number;
@@ -131,14 +137,17 @@ export type PipelineRun = PipelineSummary & {
   visits: PipelineVisit[];
   error?: string;
 };
-export type PipelineRecord = PipelineRun & { root: string; workspace: string; lid: string; turnRequested: string; message?: string };
+// `message`: the one that gave the step to a thread that was there already. `released`: when that thread took it, which
+// the outbox forgets after an hour and a step can outlast.
+export type PipelineRecord = PipelineRun & { root: string; workspace: string; lid: string; turnRequested: string; message?: string; released?: string };
 // A schedule as its machine keeps it: who turned it on, in which workspace, and what for. `revision`: the commit it was
-// last read from.
+// last read from. `digest`: of the files its owner turned it on for, where a step in them changes files (Pipeline.digest).
 export type PipelineScheduleRecord = PipelineSchedule & {
+  digest?: string;
   id: string; root: string; workspace: string; path: string; automation: string;
   name: string; revision: string; agent: string; by: string; since: string;
 };
-export function summary({ definition, agents, visits, lid, root, workspace, turnRequested, message, error, ...s }: PipelineRecord): PipelineSummary {
+export function summary({ definition, agents, visits, lid, root, workspace, turnRequested, message, released, error, ...s }: PipelineRecord): PipelineSummary {
   return { ...s, step: stageTitle(definition.graph, s.stage), input: s.input.slice(0, 220) };
 }
 export type PipelineAction = "approve" | "reject" | "retry" | "stop";
@@ -151,18 +160,23 @@ export type PipelineCheckout = {
   agents: { id: string; name: string; harness: string; page: string }[];
 };
 export const PIPELINE_LIMIT = 24;
+// The most files a step hands over with its result.
+export const PIPELINE_FILES = 12;
 // What a step or an approval is called where it has only the key the file knows it by.
 export const title = (id: string) => id.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
 export function stageTitle(scope: PipelineScope | undefined, id: string) {
   const name = scope?.stages.find((s) => s.id === id)?.name;
   return !name || name === id ? title(id) : name;
 }
-// The harnesses a step can name: agents that Plan mode keeps from changing files, and that report a step from there.
+// The harnesses a step can name: agents that Plan mode keeps from changing files where a step only reads, and that
+// report a step from there.
 export const PIPELINE_HARNESSES: readonly string[] = ["claude-code", "codex"];
 // The workers that have a step, in the steps' order. A foreman with none routes nothing here, so needs no agent.
 export function stepWorkers({ graph, team }: Pipeline): PipelineWorker[] {
   return [...new Set((graph?.stages || []).map((s) => s.worker))].flatMap((id) => team.find((w) => w.id === id) || []);
 }
+// Whether any step of it changes files.
+export const changesFiles = (p: Pipeline) => stepWorkers(p).some((w) => w.edits);
 export const firstStage = ({ graph }: Pipeline) => graph?.stages.find((s) => s.id === graph.start[0]?.stage);
 export const lastVisit = (run: PipelineRun) => run.visits.at(-1)!;
 export const stepName = (run: PipelineRun, id = run.stage) => stageTitle(run.definition.graph, id);

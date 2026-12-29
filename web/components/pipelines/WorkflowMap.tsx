@@ -9,6 +9,7 @@ import { Icon } from "../Icon.tsx";
 import { labels, type Location } from "./data.ts";
 import { attemptStatus, diagram, stageTitle, title, type Point } from "./diagram.ts";
 import { Drawing, stateOf } from "./Drawing.tsx";
+import { StepFiles } from "./StepFiles.tsx";
 import { WhoLine, whoDid, whoOf, type Who } from "./who.tsx";
 
 function Worker({ worker: w }: { worker: PipelineWorker }) {
@@ -17,6 +18,7 @@ function Worker({ worker: w }: { worker: PipelineWorker }) {
     <dl className="pipe-pairs">
       <dt>Harness</dt><dd>{w.harness || "Default"}</dd>
       <dt>Model</dt><dd>{w.model || "Agent default"}</dd>
+      <dt>Mode</dt><dd>{w.edits ? "Auto" : "Plan"}</dd>
       {w.runner && <><dt>Runner</dt><dd>{w.runner}</dd></>}
       {w.secrets.length > 0 && <><dt>Secret names</dt><dd>{w.secrets.join(", ")}</dd></>}
       {w.spawnableBy && <><dt>Delegated by</dt><dd>{w.spawnableBy.join(", ") || "Nobody"}</dd></>}
@@ -32,6 +34,7 @@ function Visit({ visit: v, summarized }: { visit: PipelineVisit; summarized: boo
   return <div className="pipe-evidence">
     <div className="pipe-meta"><span>{clock(v.started)}</span>{end && <span>{dur(Date.parse(end) - Date.parse(v.started))}</span>}</div>
     {v.error && !summarized && <div className="pipe-error">{v.error}</div>}
+    {!summarized && <StepFiles files={v.files} post={v.post} />}
     {v.result && !summarized && <div className="pipe-text">{v.result}</div>}
     {v.reason && <p>{v.reason}</p>}
     {v.decisions.map((d) => <div key={d.gate}><strong>{title(d.gate)} · {d.rejected ? "Rejected" : "Approved"} · {d.by} · {clock(d.at)}</strong><div className="pipe-text">{plainMentions(d.answer)}</div></div>)}

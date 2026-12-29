@@ -51,7 +51,7 @@ export function addStep(d: Draft, at: Arrow, was: Draft | null, more: Partial<Dr
   const { steps } = draft;
   const from = steps.find((s) => s.id === (at.step ?? d.start));
   const id = nextId("step", ...steps.map((s) => s.id), ...(was?.steps || []).map((s) => s.id));
-  const step: DraftStep = { name: "New step", worker: from.worker, harness: from.harness, model: from.model, prompt: "", inputs: "", outputs: "", ...more, id, gates: [], to: [] };
+  const step: DraftStep = { name: "New step", worker: from.worker, harness: from.harness, model: from.model, ...(from.edits ? { edits: from.edits } : {}), prompt: "", inputs: "", outputs: "", ...more, id, gates: [], to: [] };
   let place = steps.indexOf(from) + 1;
   if (at.step == null) {
     step.to = [{ stage: draft.start, when: "" }];
@@ -162,7 +162,7 @@ export type Mark = "New" | "Changed";
 export function marks(d: Draft, was: Draft): Record<string, Mark> {
   const out: Record<string, Mark> = {};
   const gates = was.steps.flatMap((s) => s.gates);
-  const said = ({ name, harness, model, prompt, inputs, outputs }: DraftStep) => [name, harness, model, prompt, inputs, outputs];
+  const said = ({ name, harness, model, edits, prompt, inputs, outputs }: DraftStep) => [name, harness, model, !!edits, prompt, inputs, outputs];
   if (!same(d.schedules, was.schedules)) out.start = "Changed";
   for (const s of d.steps) {
     const old = was.steps.find((x) => x.id === s.id);

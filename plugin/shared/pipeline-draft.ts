@@ -15,6 +15,8 @@ export type DraftStep = {
   harness: string;
   // "" for the agent's own default.
   model: string;
+  // Changes files and runs commands (PipelineWorker.edits).
+  edits?: true;
   prompt: string;
   inputs: string;
   outputs: string;
@@ -61,9 +63,9 @@ export function draftOf(p: Pipeline): Draft {
     name: p.name,
     start: p.graph.start[0].stage,
     steps: p.graph.stages.map((s) => {
-      const { id: worker, harness, model } = p.team.find((w) => w.id === s.worker);
+      const { id: worker, harness, model, edits } = p.team.find((w) => w.id === s.worker);
       return {
-        id: s.id, name: name(s), worker, harness, model,
+        id: s.id, name: name(s), worker, harness, model, ...(edits ? { edits } : {}),
         prompt: (s.prompt || "").trim(), inputs: (s.inputs || "").trim(), outputs: (s.outputs || "").trim(),
         gates: s.gates.map((g) => ({ id: `${s.id}/${g.name}`, name: title(g.name), prompt: g.prompt.trim(), outputs: g.outputs.trim() })),
         to: s.to.map((e) => ({ stage: e.stage, when: (e.when || "").trim() })),
@@ -112,7 +114,7 @@ export function fault(d: Draft, { soon = false, told = () => d.instructions || "
       names.add(said);
     }
     // As long as the file's own step is (factory.ts).
-    const over = JSON.stringify({ ...s, harness: undefined, model: undefined, gates: s.gates.map(({ id, ...g }) => g) }).length + told(s.worker).length - STEP_MAX;
+    const over = JSON.stringify({ ...s, harness: undefined, model: undefined, edits: undefined, gates: s.gates.map(({ id, ...g }) => g) }).length + told(s.worker).length - STEP_MAX;
     if (over > 0) return at("prompt", `${s.name} is ${over} characters too long.`);
   }
   return null;
@@ -143,7 +145,7 @@ export function readDraft(x: unknown): Draft {
     const id = text(s.id, `steps[${i}].id`, 200);
     const at = (field: string, max: number) => text(s[field] ?? "", `${id}.${field}`, max);
     const step = {
-      id, name: line(s.name ?? "", `${id}.name`), worker: at("worker", 200), harness: at("harness", 40), model: at("model", 80),
+      id, name: line(s.name ?? "", `${id}.name`), worker: at("worker", 200), harness: at("harness", 40), model: at("model", 80), ...(s.edits === true ? { edits: true as const } : {}),
       prompt: at("prompt", STEP_MAX), inputs: at("inputs", STEP_MAX), outputs: at("outputs", STEP_MAX),
       gates: list(s.gates ?? [], `${id}.gates`, 12).map((g, n) => ({
         id: text(g.id ?? "", `${id}.gates[${n}].id`, 400) || `gate-${n + 1}`, name: line(g.name, `${id}.gates[${n}].name`),

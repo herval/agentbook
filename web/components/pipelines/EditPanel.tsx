@@ -80,6 +80,11 @@ export function StepPanel({ loc, draft, was, change, step: s }: Props & { step: 
       {draft.steps.length > 1 && <Act icon="x" name="Remove" run={() => change(removeStep(draft, s.id), { shut: true })} />}
     </Title>
     <Runs loc={loc} step={s} set={set} />
+    <label className="switch switch--flush pipe-switch">
+      Change files and run commands
+      <input type="checkbox" role="switch" data-f="edits" checked={!!s.edits} onChange={(e) => set({ edits: e.target.checked || undefined })} />
+      <span className="track" aria-hidden="true" />
+    </label>
     {words("prompt", "Instructions", "What to do")}
     {words("inputs", "Inputs", "What the step before hands over")}
     {words("outputs", "Output", "What the next step gets")}

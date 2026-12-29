@@ -32,6 +32,9 @@ export function cardOf(p: Pipeline): PipelineCard {
   return harnesses.length ? { ...card, harnesses } : card;
 }
 
+// The one extension agentbook has: what a worker may do. Auto is the most a file can ask for. Full access never asks
+// anyone, and that's a person's to give, on a thread.
+export const MODE = "x-agentbook-mode";
 const extended = (fields: Fields): boolean => !!fields && typeof fields === "object" && Object.entries(fields).some(([key, value]) => key.startsWith("x-") || extended(value));
 
 // Parse each definition independently. A missing capability is different from a
@@ -51,7 +54,9 @@ export async function factory(path: string, revision: string, files: FactoryFile
     try {
       const parsed = resource(kind, file, await files.read(file));
       if (parsed.data.extends) needs("Shared components");
-      if ((kind === "factory" || kind === "worker") && extended(parsed.data)) needs("Factory extensions");
+      const { [MODE]: mode, ...rest } = parsed.data;
+      if ((kind === "factory" || kind === "worker") && extended(kind === "worker" ? rest : parsed.data)) needs("Factory extensions");
+      if (kind === "worker" && mode != null && mode !== "auto" && mode !== "plan") needs(`Mode · ${String(mode).slice(0, 60)}`);
       return parsed;
     } catch (e) {
       problem(e.message);
@@ -104,7 +109,7 @@ export async function factory(path: string, revision: string, files: FactoryFile
     if (h.reasoningLevel || (same && base.reasoningLevel)) needs("Reasoning level");
     if (harness && !PIPELINE_HARNESSES.includes(harness)) needs(`Harness · ${harness.slice(0, 60)}`);
     if (model && (/^router:/.test(model) || !MODEL.test(model))) needs("Model mapping");
-    p.team.push({ id, description: w.description, lead: w.workerRole === "foreman", instructions: worker.body, harness, model, runner, secrets, spawnableBy: w.spawnableBy });
+    p.team.push({ id, description: w.description, lead: w.workerRole === "foreman", instructions: worker.body, harness, model, ...(w[MODE] === "auto" ? { edits: true as const } : {}), runner, secrets, spawnableBy: w.spawnableBy });
   }
   p.workers = p.team.length;
   const leads = p.team.filter((w) => w.lead);

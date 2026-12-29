@@ -4,7 +4,7 @@ import { dayTime } from "../../lib/format.ts";
 import { Icon } from "../Icon.tsx";
 import { href, type Location } from "./data.ts";
 import { title } from "./diagram.ts";
-import { useCommand, useTeam } from "./Run.tsx";
+import { alone, useCommand, useTeam } from "./Run.tsx";
 import { whenText } from "./when.ts";
 
 type On = Record<string, PipelineSchedule>;
@@ -44,7 +44,7 @@ function Turn({ words, on, busy, turn }: { words: string; on: boolean; busy: boo
 
 function Schedule({ loc, pipeline: p, automation: a, schedule: s, named, refresh }: Props & { pipeline: Pipeline; automation: PipelineAutomation; schedule?: PipelineSchedule; named: boolean }) {
   const { send, busy, error } = useCommand(loc);
-  const { team, called, missing, args, reads, picks } = useTeam(loc, p);
+  const { team, called, missing, args, picks } = useTeam(loc, p);
   const words = whenText(a.crons);
   const runs = !p.problems.length && !p.needs.length && !a.needs.length;
   async function turn() {
@@ -65,7 +65,7 @@ function Schedule({ loc, pipeline: p, automation: a, schedule: s, named, refresh
       {team.map((w) => w.agents.length > 1 && s.agents[w.id] && <Fragment key={w.id}><dt>{called(w.id)}</dt><dd>{nameOf(s.agents[w.id])}</dd></Fragment>)}
     </dl> : runs && !missing && <>
       {picks}
-      <div className="pipe-caution">Starts the newest commit unattended. {reads}</div>
+      <div className="pipe-caution">{alone(team)}</div>
     </>}
     {a.input && <div><h4>Input</h4><div className="pipe-text">{a.input}</div></div>}
     <code>{a.file}</code>

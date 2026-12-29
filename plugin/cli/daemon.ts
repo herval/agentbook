@@ -25,7 +25,7 @@ import { createPipelines } from "./pipelines/runner.ts";
 import { createFallbacks } from "./fallbacks.ts";
 import { fallbacksFrom } from "../shared/fallbacks.ts";
 import type { Limit } from "../shared/fallbacks.ts";
-import { pipelineLink, runPost } from "../shared/pipelines.ts";
+import { PIPELINE_FILES, pipelineLink, runPost } from "../shared/pipelines.ts";
 import type { AgentRow } from "../shared/api.ts";
 import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
@@ -2560,15 +2560,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     let buf: Buffer | null = null;
     let size: number;
     if (byPath) {
-      // Only for an agent that works on this machine's files: one in a sandbox, or on another machine, names its own.
-      const rt = rtOf(state.sessions[post]);
-      if ((rt && !rt.info.caps.localFiles) || !path.isAbsolute(byPath)) return fail(res, 400, "Send this file's bytes (content_base64): its path isn't one on this machine.");
-      const secret = secretFileRefusal(byPath);
-      if (secret) return fail(res, 400, secret);
-      const st = fs.statSync(byPath, { throwIfNoEntry: false });
-      if (!st?.isFile()) return fail(res, 404, `No file at ${byPath}`);
-      if (st.size > BLOB_MAX) return fail(res, 413, `That file is over ${mbOf(BLOB_MAX)}.`);
-      size = st.size;
+      const here = fileHere(post, byPath);
+      if (here.error) return fail(res, here.status, here.error);
+      size = here.size;
     } else {
       buf = Buffer.from(b.content_base64, "base64");
       size = buf.length;
@@ -2576,6 +2570,18 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const fid = await addFile(post, { name: b.name, title: b.title, buf, path: byPath, size, draft: !!b.draft, embedded: !!b.embedded, artifact: b.artifact });
     ok(res, { id: fid, url: `/api/files/${fid}` });
   });
+  // A file on this machine that a thread's agent names by its path: its size, or why it can't be taken. Only for an agent
+  // that works on this machine's files: one in a sandbox, or on another machine, names its own.
+  function fileHere(post: string, p: unknown): { size?: number; error?: string; status?: number } {
+    const rt = rtOf(state.sessions[post]);
+    if (typeof p !== "string" || (rt && !rt.info.caps.localFiles) || !path.isAbsolute(p)) return { error: "Send this file's bytes (content_base64): its path isn't one on this machine.", status: 400 };
+    const secret = secretFileRefusal(p);
+    if (secret) return { error: secret, status: 400 };
+    const st = fs.statSync(p, { throwIfNoEntry: false });
+    if (!st?.isFile()) return { error: `No file at ${p}`, status: 404 };
+    if (st.size > BLOB_MAX) return { error: `That file is over ${mbOf(BLOB_MAX)}.`, status: 413 };
+    return { size: st.size };
+  }
   // A file of an agent's on its thread: its bytes, or a file here by its path (copied).
   async function addFile(post: string, f: { name: string; title?: string; buf?: Buffer | null; path?: string | null; size?: number; draft?: boolean; embedded?: boolean; artifact?: unknown }) {
     const { buf = null, embedded = false } = f;
@@ -3497,7 +3503,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (!post) return;
     const b = await readBody(req);
     try {
-      ok(res, pipelines.step(post, b as Parameters<typeof pipelines.step>[1]));
+      const { files: paths, ...step } = b as Omit<Parameters<typeof pipelines.step>[1], "files"> & { files?: unknown };
+      const files = [];
+      if (Array.isArray(paths) && paths.length) {
+        pipelines.claimed(post, step);
+        const found = paths.slice(0, PIPELINE_FILES).map((p) => ({ path: p, ...fileHere(post, p) }));
+        const wrong = found.find((f) => f.error);
+        if (wrong) return fail(res, wrong.status, wrong.error);
+        for (const f of found) files.push({ id: await addFile(post, { name: path.basename(f.path), path: f.path, size: f.size }), name: safeName(path.basename(f.path)) });
+      }
+      ok(res, pipelines.step(post, { ...step, files }));
     } catch (e) {
       fail(res, 409, e.message);
     }

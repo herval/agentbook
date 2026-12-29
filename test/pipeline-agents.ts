@@ -16,6 +16,7 @@ import { applyLaunch } from "../plugin/shared/reducers/launches.ts";
 import { applyMessage } from "../plugin/shared/reducers/messages.ts";
 import { applySession } from "../plugin/shared/reducers/sessions.ts";
 import type { LaunchOp, MessageOp, SessionOp } from "../plugin/shared/ops.ts";
+import type { PipelineFile } from "../plugin/shared/pipelines.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
 import { emptyState } from "../plugin/shared/store.ts";
@@ -28,7 +29,8 @@ const { revision, pipelines: [{ path: file, needs, problems }] } = await checkou
 assert.deepEqual([...problems, ...needs], []);
 
 let files = 0;
-function scenario() {
+function scenario(sample: { root: string; revision: string; file: string } = { root, revision, file }) {
+  const { root, revision, file } = sample;
   let storage = new Storage(path.join(root, "..", `machine-${files++}.db`));
   const state: State = emptyState();
   Object.assign(state.agents, { codex: { id: "codex", name: "Codex", kind: "codex" }, claude: { id: "claude", name: "Claude", kind: "claude-code" } });
@@ -52,7 +54,7 @@ function scenario() {
     state, storage,
     start: async (args) => {
       started.push(args);
-      say({ t: "launch.add", lid: String(args.lid), agent: String(args.agent), root, prompt: String(args.prompt), noted: true, mode: "plan" } as LaunchOp);
+      say({ t: "launch.add", lid: String(args.lid), agent: String(args.agent), root, prompt: String(args.prompt), noted: true, mode: String(args.mode) } as LaunchOp);
       return wrong.start ? { error: wrong.start } : {};
     },
     deliver: async (args, ticket) => {
@@ -107,9 +109,9 @@ function scenario() {
     assert.match(sweep(), /running/, "a thread that says it's idle as it starts hasn't ended its turn");
     turn(post);
   }
-  const step = (post: string, result: string, edge?: number, status: "done" | "failed" = "done") => {
+  const step = (post: string, result: string, edge?: number, status: "done" | "failed" = "done", files?: PipelineFile[]) => {
     const { id, version, stage } = read();
-    return api.step(post, { run: id, version, stage, status, result, edge, reason: edge && `Because ${result}` }).instruction;
+    return api.step(post, { run: id, version, stage, status, result, edge, reason: edge && `Because ${result}`, files }).instruction;
   };
   return {
     api: () => api, state, say, started, sent, stopped, notes, wrong, working, args, read, now, sweep, turn, hello, up, step,
@@ -380,4 +382,64 @@ await failing.act("stop");
 failing.sweep();
 assert.deepEqual([theirs.stopped, spent.stopped, failing.stopped], [[], [], []]);
 console.log("PASS  a turn that's someone else's is never interrupted");
+
+// The writer changes files, the checker only reads.
+const made = path.join(root, "..", "works");
+const sources = opinion();
+commitFactory(made, "opinion", { ...sources, "workers/writer/worker.md": sources["workers/writer/worker.md"].replace("---\n", "---\nx-agentbook-mode: auto\n") });
+const works = await checkout(made).then((r) => r.catalog()).then(({ revision, pipelines: [p] }) => {
+  assert.deepEqual([...p.problems, ...p.needs], []);
+  return { root: made, revision, file: p.path };
+});
+const HOUR = 3600e3;
+const maker = scenario(works);
+await maker.api().command(maker.args, "owner");
+assert.deepEqual([maker.started[0].mode, maker.started[0].locked], ["auto", undefined]);
+assert.match(maker.started[0].note, /You can change files in this checkout and run commands for it\. Do not publish, push/);
+assert.match(maker.started[0].note, /The step has 12 hours/);
+assert.doesNotMatch(maker.started[0].note, /Plan mode|Do not edit files/);
+maker.up("codex-1", String(maker.started[0].lid));
+assert.match(maker.sweep(5 * HOUR), /running/, "a render goes on past the hour a step that reads has");
+const picture = { id: "file-1", name: "storyboard.png" };
+maker.step("codex-1", "Drawn", undefined, "done", [picture]);
+assert.deepEqual(maker.read().visits[0].files, [picture]);
+assert.deepEqual([maker.started[1].mode, maker.started[1].locked], ["plan", true], "the one that reads stays in Plan mode");
+assert.match(maker.started[1].note, /Do not edit files/);
+maker.up("claude-1", String(maker.started[1].lid));
+assert.match(maker.sweep(HOUR), /failed · No result within one hour/);
+await maker.act("retry");
+maker.ack();
+maker.turn("claude-1", true);
+maker.turn("claude-1");
+maker.step("claude-1", "It is too dark", 1);
+// Its second step reaches a thread that's there, by a message the machine forgets an hour after it was taken.
+maker.ack();
+maker.turn("codex-1", true);
+maker.turn("codex-1");
+assert.match(maker.sweep(), /^draft · codex · running$/);
+const { version: before, message } = maker.read();
+maker.sweep(3 * HOUR);
+maker.ack();
+assert.ok(message && !maker.state.outbox.some((o) => o.mid === message), "the message is forgotten");
+assert.match(maker.sweep(HOUR), /^draft · codex · running$/);
+maker.restart();
+assert.deepEqual([maker.now(), maker.read().version], ["draft · codex · running", before]);
+maker.step("codex-1", "Lighter");
+assert.match(maker.now(), /^check · claude/);
+console.log("PASS  a step that changes files runs in Auto for hours, and still reports once its message is forgotten");
+
+// Its thread is its owner's to steer. One that only reads never leaves Plan mode.
+const steered = scenario(works);
+await steered.api().command(steered.args, "owner");
+steered.up("codex-1", String(steered.started[0].lid));
+steered.state.sessions["codex-1"].mode = "ask";
+steered.step("codex-1", "Drawn");
+steered.up("claude-1", String(steered.started[1].lid));
+steered.state.sessions["claude-1"].mode = "auto";
+assert.throws(() => steered.step("claude-1", "Nothing", 2), /active in Plan mode/);
+const silent = scenario(works);
+await silent.api().command(silent.args, "owner");
+silent.up("codex-1", String(silent.started[0].lid));
+assert.match(silent.sweep(12 * HOUR), /failed · No result within 12 hours/);
+console.log("PASS  its mode is its owner's to change, and half a day is the most a step takes");
 mock.timers.reset();

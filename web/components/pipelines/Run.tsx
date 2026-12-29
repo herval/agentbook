@@ -14,6 +14,7 @@ import { Loading } from "../Loading.tsx";
 import { SendBox, SendButton } from "../SendBox.tsx";
 import { address, endpoint, href, labels, request, useRead, type Location } from "./data.ts";
 import { stageTitle, title } from "./diagram.ts";
+import { StepFiles } from "./StepFiles.tsx";
 import { WorkflowMap } from "./WorkflowMap.tsx";
 
 export function Issue({ error, refresh }: { error?: string; refresh: () => void }) {
@@ -56,6 +57,11 @@ export function useCommand(loc: Location) {
   return { send, busy, error, setError };
 }
 
+// What the agents of these steps can get at, and in a run nobody is there for.
+const reach = (steps: { harness: string; edits?: true }[]) =>
+  `${[...new Set(steps.map((s) => runtimeInfo(s.harness).name))].join(" and ")} can ${steps.some((s) => s.edits) ? "change files, run commands" : "read uncommitted changes"} and use configured tools.`;
+export const alone = (steps: Parameters<typeof reach>[0]) => `Starts ${steps.some((s) => s.edits) ? "this version" : "the newest commit"} unattended. ${reach(steps)}`;
+
 // Each worker with a step, and the agents on the machine that can be that
 // worker. `agents`: which one each is, `agent` the first step's.
 export function useTeam(loc: Location, p: Pipeline) {
@@ -70,13 +76,16 @@ export function useTeam(loc: Location, p: Pipeline) {
   const without = team.find((w) => !w.agent);
   const first = firstStage(p);
   const agents = without ? {} : Object.fromEntries(team.map((w) => [w.id, w.agent.id]));
+  // The steps that change files, by name.
+  const edits = p.graph.stages.filter((s) => team.some((w) => w.edits && w.id === s.worker)).map((s) => stageTitle(p.graph, s.id));
   return {
     team, called, first,
     // Those there's no choice of.
     names: [...new Set(team.filter((w) => w.agents.length === 1).map((w) => w.agent.name))].join(", "),
     missing: without && `No active ${runtimeInfo(without.harness).name} agent on ${loc.source.machine}.`,
     args: { agent: agents[first?.worker], ...(several ? { agents } : {}) },
-    reads: `${[...new Set(team.map((w) => runtimeInfo(w.harness).name))].join(" and ")} can read uncommitted changes and use configured tools.`,
+    edits,
+    reads: reach(team),
     picks: team.map((w) => w.agents.length > 1 && <label key={w.id} className="field">{called(w.id)}
       <select value={w.agent.id} onChange={(e) => pick({ ...picked, [w.id]: e.target.value })}>{w.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
     </label>),
@@ -84,7 +93,7 @@ export function useTeam(loc: Location, p: Pipeline) {
 }
 
 export function Launch({ loc, pipeline: p }: { loc: Location; pipeline: Pipeline }) {
-  const { names, first, missing, args, reads, picks } = useTeam(loc, p);
+  const { names, first, missing, args, edits, reads, picks } = useTeam(loc, p);
   const [input, setInput] = useState("");
   const [id, setId] = useState("");
   const { send, busy, error } = useCommand(loc);
@@ -105,7 +114,8 @@ export function Launch({ loc, pipeline: p }: { loc: Location; pipeline: Pipeline
           <dt>Workflow</dt><dd><code>{p.path}</code></dd>
           <dt>Commit</dt><dd><code>{p.revision.slice(0, 12)}</code></dd>
           <dt>Checkout</dt><dd>{loc.source.machine} · {loc.source.root}</dd>
-          {names ? <><dt>Agents</dt><dd>{names} · Plan mode</dd></> : <><dt>Mode</dt><dd>Plan</dd></>}
+          {names && <><dt>Agents</dt><dd>{names}{!edits.length && " · Plan mode"}</dd></>}
+          {edits.length ? <><dt>Changes files</dt><dd>{edits.join(", ")}</dd></> : !names && <><dt>Mode</dt><dd>Plan</dd></>}
         </dl>
         {picks}
         <label className="field">Input
@@ -132,7 +142,7 @@ export function RunPage({ loc, id }: { loc: Location; id: string }) {
     return sent;
   };
   const gate = pendingGate(r);
-  const result = lastVisit(r).result;
+  const { result, files } = lastVisit(r);
   // With several agents, each step on the map says which, and links its thread.
   const several = stepWorkers(r.definition).length > 1;
   const elapsed = (r.status === "running" || r.status === "waiting" ? Date.now() : Date.parse(r.updated)) - Date.parse(r.started);
@@ -159,7 +169,7 @@ export function RunPage({ loc, id }: { loc: Location; id: string }) {
       {r.error && <div className="pipe-issue" role="alert"><Icon name="alert" />{r.error}</div>}
       {error && <div className="pipe-issue" role="alert">{error}</div>}
       {gate && <Decision key={version} run={r} busy={busy} act={act} />}
-      {r.status === "succeeded" && <details className="pipe-result" open><summary>Result</summary><div className="pipe-text">{result}</div></details>}
+      {r.status === "succeeded" && <details className="pipe-result" open><summary>Result</summary><StepFiles files={files} post={lastVisit(r).post} /><div className="pipe-text">{result}</div></details>}
       <WorkflowMap loc={loc} pipeline={r.definition} run={r} />
     </section>
   </>;
@@ -186,6 +196,7 @@ function Decision({ run, busy, act }: {
   return (
     <section className="pipe-decision" aria-label="Approval">
       <h3><Icon name="hand" />{gate.prompt}</h3>
+      <StepFiles files={visit.files} post={visit.post} />
       <div className="pipe-text">{visit.result}</div>
       {visit.decisions.map((decision) => <div key={decision.gate}>{title(decision.gate)} · {plainMentions(decision.answer)}</div>)}
       {choose && <fieldset>

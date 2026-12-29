@@ -11,6 +11,7 @@ import { mock } from "node:test";
 import { createGate } from "../plugin/cli/gate.ts";
 import type { Start } from "../plugin/cli/pipelines/engine.ts";
 import { createPipelines } from "../plugin/cli/pipelines/runner.ts";
+import { draftOf } from "../plugin/shared/pipeline-draft.ts";
 import type { LaunchOp, SessionOp } from "../plugin/shared/ops.ts";
 import type { Pipeline, PipelineCatalog, PipelineSchedule, PipelineSummary } from "../plugin/shared/pipelines.ts";
 import { applyLaunch } from "../plugin/shared/reducers/launches.ts";
@@ -95,6 +96,45 @@ function machine() {
   };
 }
 
+// A workflow that changes files starts only as its owner turned it on, or saved it since.
+{
+  const w = machine();
+  const works = (more: Record<string, string> = {}) => ({ ...digest(), "workers/writer/worker.md": "---\nworkerRole: foreman\nx-agentbook-mode: auto\n---\nYou write.", ...more });
+  const done = async () => { w.report(); await w.approve(); };
+  const why = () => w.api().failing().map((s) => s.last.error);
+  const again = "The workflow changes files and has a new version. Turn the schedule off and on again.";
+  await w.turn("schedule");
+  at(MONDAY);
+  await w.tick();
+  assert.equal(w.started.length, 1);
+  await done();
+  // What was turned on only read. Now a step changes files.
+  w.commit(works());
+  at(TUESDAY);
+  await w.tick();
+  assert.deepEqual([w.started.length, why()], [1, [again]]);
+  await w.turn("unschedule");
+  await w.turn("schedule");
+  at(WEDNESDAY);
+  await w.tick();
+  assert.deepEqual([w.started.length, w.started[1].mode, w.started[1].locked, why()], [2, "auto", undefined, []]);
+  await done();
+  w.commit(works({ "workers/writer/worker.md": works()["workers/writer/worker.md"] + " Then post it." }));
+  at("2026-12-31T09:00:00.000Z");
+  await w.tick();
+  assert.deepEqual([w.started.length, why()], [2, [again]], "someone's commit isn't the owner's word");
+  await w.turn("unschedule");
+  await w.turn("schedule");
+  // Their own Save is.
+  const { definition } = await w.read();
+  await w.api().command({ action: "save", id: "save", version: 0, root: w.root, workspace: "app", path: FILE, revision: "", agent: "", draft: { ...draftOf(definition), name: "Digest" }, digest: definition.digest } as Start, "owner");
+  at("2027-01-01T09:00:00.000Z");
+  await w.tick();
+  assert.deepEqual([w.started.length, why()], [3, []]);
+  console.log("PASS  a schedule of a workflow that changes files stops at a version its owner hasn't turned on or saved");
+}
+
+mock.timers.setTime(Date.parse("2026-12-24T12:00:00Z"));
 const m = machine();
 at(FRIDAY);
 await m.tick();

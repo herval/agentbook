@@ -4,9 +4,11 @@
 // keeps that. From then on every start is of the commit the checkout has at
 // that moment: the times, the input, the steps and who does them. While that
 // commit has no such schedule, or can't run, it stays on and starts nothing.
+// Where a step changes files, it starts only the workflow its owner turned it on
+// for or saved since: another commit may be anyone's.
 import fs from "node:fs";
 import { uuidv7 } from "../../shared/ids.ts";
-import { firstStage, nextStart } from "../../shared/pipelines.ts";
+import { changesFiles, firstStage, nextStart } from "../../shared/pipelines.ts";
 import type { Pipeline, PipelineAutomation, PipelineRecord as Run, PipelineSchedule, PipelineScheduleRecord as Schedule } from "../../shared/pipelines.ts";
 import type { PipelineHistory } from "../../shared/storage/pipelines.ts";
 import type { Start } from "./engine.ts";
@@ -64,6 +66,7 @@ export function createSchedules({ db, newest, definition, staff, ready, launch, 
     return {
       id: uuidv7(), root, workspace, path, automation: a.id, name: def.name, revision, crons: automation.crons,
       agent, agents, by, since: new Date().toISOString(), next: nextStart(automation.crons),
+      ...(changesFiles(def) ? { digest: def.digest } : {}),
     };
   }
   const drop = (root: string, path: string, automation: string) => write((t) => t.drop(root, path, automation));
@@ -90,7 +93,7 @@ export function createSchedules({ db, newest, definition, staff, ready, launch, 
       const next = nextStart(automation.crons, Math.min(Date.now(), Date.parse(s.next) - 1));
       if (next && automation.crons.join() !== s.crons.join()) Object.assign(change, { crons: automation.crons, next });
     }
-    let why = lacks(def, automation);
+    let why = lacks(def, automation) || (changesFiles(def) && def.digest !== s.digest ? "The workflow changes files and has a new version. Turn the schedule off and on again." : "");
     if (!why) {
       const { agents, missing } = staff(def, s.agents);
       why = missing;
@@ -176,6 +179,11 @@ export function createSchedules({ db, newest, definition, staff, ready, launch, 
   return {
     turn, tick, on, drop,
     keep: (s: Schedule) => write((t) => t.keep(s)),
+    // Its owner saved the workflow in the editor: a schedule that ran the one before runs this one.
+    saved(root: string, was: Pipeline, def: Pipeline) {
+      if (!changesFiles(def)) return;
+      for (const s of all()) if (s.root === root && s.path === def.path && (!changesFiles(was) || s.digest === was.digest)) mark(s, { digest: def.digest });
+    },
     // A run it started that failed before it had a thread, which would have said so.
     failed(r: Run) {
       const s = all().find((s) => s.last?.run === r.id);

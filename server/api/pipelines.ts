@@ -3,7 +3,7 @@ import { canonical } from "../../plugin/shared/signed.ts";
 import { turnsOn } from "../../plugin/shared/pipeline-draft.ts";
 import type { PipelineAsk } from "../../plugin/shared/pipeline-draft.ts";
 import { PIPELINE_HARNESSES } from "../../plugin/shared/pipelines.ts";
-import type { PipelineCheckout, PipelineRun, PipelineSummary } from "../../plugin/shared/pipelines.ts";
+import type { PipelineCheckout, PipelineFile, PipelineRun, PipelineSummary } from "../../plugin/shared/pipelines.ts";
 import type { Workspace } from "../../plugin/shared/types.ts";
 import { readOf, steer } from "../core/commands.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
@@ -41,7 +41,10 @@ route("GET", "/api/workspaces/:id/pipelines", async (req, res, { params, query }
   const { D, source } = chosen;
   const args = { root: source.root, workspace: params.id, view };
   for (const k of ["id", "path", "revision", "before", "filter"]) if (query.get(k)) args[k] = query.get(k);
-  const threadOf = <T extends { post?: string }>(r: T) => r.post ? { ...r, post: relay.idOf(D, r.post) } : r;
+  // A thread and the files on it, as the page knows them.
+  const threadOf = <T extends { post?: string; files?: PipelineFile[] }>(r: T) => ({
+    ...r, ...(r.post ? { post: relay.idOf(D, r.post) } : {}), ...(r.files ? { files: r.files.map((f) => ({ ...f, id: relay.idOf(D, f.id) })) } : {}),
+  });
   const qualify = <T extends PipelineSummary & Partial<PipelineRun>>(r: T) => ({ ...threadOf(r), ...(r.visits ? { visits: r.visits.map(threadOf) } : {}) });
   await readOf<Answer & { run?: PipelineRun; ask?: PipelineAsk; runs?: PipelineSummary[]; next?: string }>(res, D, "read.pipelines", args, {
     as: (v) => v.run ? { run: qualify(v.run) } : v.ask ? { ask: threadOf(v.ask) } : v.runs ? { runs: v.runs.map(qualify), next: v.next } : v,

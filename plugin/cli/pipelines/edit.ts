@@ -5,6 +5,7 @@ import { YAMLMap, YAMLSeq, isMap, isSeq, Pair, Scalar } from "yaml";
 import { GATE_ASKS, GATE_TAKES, draftOf, editable, nextId } from "../../shared/pipeline-draft.ts";
 import type { Draft, DraftEdge, DraftStep } from "../../shared/pipeline-draft.ts";
 import type { Pipeline } from "../../shared/pipelines.ts";
+import { MODE } from "./factory.ts";
 import { parts, resource } from "./schema.ts";
 import { drop, keyOf, mapAt, node, put, say, yamlFile, yamlOf } from "./yaml.ts";
 
@@ -14,22 +15,23 @@ export type Changes = Record<string, string | null>;
 // `on`: the automations it made that are to be turned on.
 export type Edit = { changes: Changes; on: string[] };
 
-type Worker = { id: string; harness: string; model: string; instructions: string; lead: boolean; made?: boolean; changed?: boolean };
+type Worker = { id: string; harness: string; model: string; edits?: true; instructions: string; lead: boolean; made?: boolean; changed?: boolean };
 
 const STAGE = ["displayName", "description", "worker", "inputs", "prompt", "outputs", "gates", "to"];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 // Who does each step. A worker all of whose steps go to another agent becomes that agent. One that keeps some gets a
-// second beside it, told the same, and one that's there already is taken before either.
+// second beside it, told the same, and one that's there already is taken before either. A step that changes files and one
+// that only reads are two agents too: a thread is in one mode for the whole run.
 export function staff(d: Draft, team: Omit<Worker, "made" | "changed">[]) {
-  const workers: Worker[] = team.map(({ id, harness, model, instructions, lead }) => ({ id, harness, model, instructions, lead }));
-  const fits = (w: Worker, s: DraftStep) => w.harness === s.harness && w.model === s.model;
+  const workers: Worker[] = team.map(({ id, harness, model, edits, instructions, lead }) => ({ id, harness, model, edits, instructions, lead }));
+  const fits = (w: Pick<Worker, "harness" | "model" | "edits">, s: DraftStep) => w.harness === s.harness && w.model === s.model && !w.edits === !s.edits;
   const twin = (s: DraftStep, told: string) => workers.find((w) => fits(w, s) && w.instructions === told);
   for (const w of workers) {
     const steps = d.steps.filter((s) => s.worker === w.id);
     const [first] = steps;
-    if (!first || fits(w, first) || !steps.every((s) => s.harness === first.harness && s.model === first.model) || twin(first, w.instructions)) continue;
-    Object.assign(w, { harness: first.harness, model: first.model, changed: true });
+    if (!first || fits(w, first) || !steps.every((s) => fits(first, s)) || twin(first, w.instructions)) continue;
+    Object.assign(w, { harness: first.harness, model: first.model, edits: first.edits, changed: true });
   }
   const of: Record<string, string> = {};
   for (const s of d.steps) {
@@ -37,7 +39,7 @@ export function staff(d: Draft, team: Omit<Worker, "made" | "changed">[]) {
     const told = own?.instructions ?? d.instructions ?? "";
     let w = own && fits(own, s) ? own : twin(s, told);
     if (!w) {
-      w = { id: nextId("worker", ...workers.map((x) => x.id)), harness: s.harness, model: s.model, instructions: told, lead: !workers.length, made: true };
+      w = { id: nextId("worker", ...workers.map((x) => x.id)), harness: s.harness, model: s.model, edits: s.edits, instructions: told, lead: !workers.length, made: true };
       workers.push(w);
     }
     of[s.id] = w.id;
@@ -189,11 +191,13 @@ export function edited(d: Draft, was: Pipeline | null, files: Files = {}, reposi
   for (const w of workers) {
     const file = `workers/${w.id}/worker.md`;
     const harness = { type: w.harness, model: w.model };
-    if (w.made) changes[file] = markdownOf({ workerRole: w.lead ? "foreman" : undefined, harness: was || !w.lead ? harness : undefined }, w.instructions);
+    if (w.made) changes[file] = markdownOf({ workerRole: w.lead ? "foreman" : undefined, harness: was || !w.lead ? harness : undefined, [MODE]: w.edits && "auto" }, w.instructions);
     else if (w.changed) {
       const { map, text } = markdown(file, files[file]);
       drop(map, "model");
       put(map, "harness", harness);
+      if (w.edits) put(map, MODE, "auto");
+      else drop(map, MODE);
       changes[file] = text();
     }
   }

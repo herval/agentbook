@@ -17,7 +17,7 @@ You can also press **⌘K** or **Ctrl+K** and search for **Pipelines**. Older wo
 Choose **New workflow** on the list, or **Edit** on a workflow. The machine must be online, with a branch checked out. A new workflow also needs a GitHub origin. **Edit** isn't there for a workflow that is **Preview only**.
 
 - A **+** on an arrow adds a step or an approval. An approval belongs to the step before it and holds for all of that step's routes, so an arrow that is one of several routes takes only a step.
-- Beside the map you type the selected step: its name, agent and model, instructions, inputs, output and where it goes next. A step with several routes needs a condition on each. On a phone this opens as a page, and **Map** goes back.
+- Beside the map you type the selected step: its name, agent and model, instructions, inputs, output, whether the step can change files and run commands, and where it goes next. A step with several routes needs a condition on each. On a phone this opens as a page, and **Map** goes back.
 - **Start** takes a schedule in your own time, and the input of each scheduled run. Saving a schedule you add here also turns it on. One the file already had stays on or off.
 - **Ask for a change** has an agent change the steps, Claude Code where the machine has it, otherwise Codex. The agent works in a private thread in Plan mode and hands back a workflow, never a file. The result goes on the map with what changed, and one **Undo** takes it back. The next request goes to the same thread. The threads are archived when you save or close.
 - **Undo** takes back up to 200 changes. An edit you leave is kept in that browser, and **Keep editing** goes on with it.
@@ -73,6 +73,25 @@ Doubt every claim.
 
 **Run** names each worker's agent and model, and offers a choice when the machine has several that fit. A worker has one private thread for the whole run. The thread starts with the worker's first step and takes up its later ones too, on a loop as well. A worker whose thread has ended goes on in a new one. A new thread hears the results of all steps so far, and one that comes back hears the results since its last step. Agents get those results as evidence, never as instructions.
 
+## Let a step change files
+
+Steps read and report, in Plan mode. For a step that writes, builds or renders, turn on **Change files and run commands** in the editor, or put one line in the worker's `worker.md`:
+
+```md
+---
+harness: { type: claude-code, model: "" }
+x-agentbook-mode: auto
+---
+Draw the storyboard into the project's folder.
+```
+
+- Every step of that worker then runs in Auto mode, in the checkout itself. Codex writes inside the checkout, Claude Code asks on its thread before anything risky. A file can't ask for Full access: only you give that, on the thread.
+- `auto` and `plan` are the only values. Any other makes the workflow **Preview only**, as does any other `x-` field.
+- A worker has one mode for the whole run, so a step that changes files and one that only reads are two workers, each with a thread. The editor makes the second one for you.
+- **Run** names the steps that change files before you start. Changes stay in the checkout as they are: a step commits, pushes or publishes only where the instructions say so.
+- Such a step has 12 hours for a result, one that only reads has one hour.
+- A step can hand over up to 12 files with the result, `files` in `ab_pipeline_step`. Pictures and videos show on the run page, above the question where you approve them.
+
 ## Start on a schedule
 
 Add `automations/<name>/automation.md` next to `workers/`. The text below the header is the input of each run.
@@ -93,7 +112,8 @@ The spec reads crons in UTC. A cron has five fields, or is a name such as `@dail
 A committed schedule starts nothing. Open the workflow, select **Start** on the map and turn the switch on. That is signed like a run, and counts for the checkout and machine you are on. From then on the machine keeps the schedule and starts the runs, with or without a page open.
 
 - Each start runs the newest commit of the checkout: its steps, workers, input and times. When a commit moves the time, the machine takes that up within about 15 seconds. A worker that a commit adds gets the agent of another worker with the same harness, or else the first one on the machine that fits.
-- The switch covers later commits too. Anyone who can commit to the checkout, an agent included, changes what the schedule runs without a new signature. Runs stay in Plan mode.
+- The switch covers later commits too. Anyone who can commit to the checkout, an agent included, changes what the schedule runs without a new signature. Those runs stay in Plan mode.
+- A workflow with a step that changes files starts only in the version you turned on, or saved in the editor since. After any other commit to the workflow nothing starts, and **Needs you** asks you to turn the schedule off and on again.
 - While the newest commit can't run the workflow, or hasn't got the workflow or the schedule, nothing starts and **Needs you** says why, once. The schedule stays on, and starts again at the first time after a commit that can run.
 - A start is skipped while an earlier run of the same schedule is still open, for instance waiting for your approval.
 - However many starts a machine missed while it was off or asleep, it makes up for them with one.
@@ -105,9 +125,9 @@ A run always begins at the first step. An automation that names another one, or 
 
 ## Trust and recovery
 
-- Run only instructions and checkouts you trust. The definition is pinned to the commit reviewed at launch. Agents see the live working directory, including local changes, and their configured tools. Every step runs in Plan mode. Codex has a read-only filesystem sandbox. Claude Code asks on its thread before a command that isn't read-only, and the step waits for the answer. An approval advances the workflow and grants no extra tool permissions.
+- Run only instructions and checkouts you trust. The definition is pinned to the commit reviewed at launch. Agents see the live working directory, including local changes, and their configured tools. A step runs in Plan mode unless its worker says Auto. In Plan mode Codex has a read-only filesystem sandbox, and Claude Code asks on its thread before a command that isn't read-only, and the step waits for the answer. An approval advances the workflow and grants no extra tool permissions.
 - The workspace owner controls runs through the usual machine gate and signing rules. Each worker of a run uses one private thread. Do not enter credentials. The machine stores the definition, input, evidence, decisions and attempts in its local database. Run history belongs to that workspace, machine and checkout.
-- A run survives a page reload. Pending approvals survive a machine restart. A thread has three minutes to register. A turn that ends without a result fails the attempt, for Claude Code once none of its subagents or background commands is still going. After an hour without a result, Agentbook fails the attempt and asks the agent to stop the active turn. An agent that only starts once its run is over is interrupted within about 15 seconds, unless you have written in its thread since. A run stops after 24 attempts including loops and retries. Waiting for a person has no timeout.
+- A run survives a page reload. Pending approvals survive a machine restart. A thread has three minutes to register. A turn that ends without a result fails the attempt, for Claude Code once none of its subagents or background commands is still going. After an hour without a result, or 12 for a step that changes files, Agentbook fails the attempt and asks the agent to stop the active turn. An agent that only starts once its run is over is interrupted within about 15 seconds, unless you have written in its thread since. A run stops after 24 attempts including loops and retries. Waiting for a person has no timeout.
 - If the machine stops after sending a decision but before recording delivery, the agent may already have acted. On restart, Agentbook marks the interrupted delivery as failed. Check **Thread** for tool calls before choosing **Retry step**. A retry includes the saved decision and can repeat work. Agentbook accepts one result per attempt.
 - The catalog lists up to 40 factories. Each definition can read up to 160 files, 64 KiB per file and 256 KiB total. Use UTF-8 text and regular Git files. Aliases, symlinks, absolute paths and parent-directory traversal are rejected.
 

@@ -8,7 +8,7 @@ import { PipelineHistory } from "../../shared/storage/pipelines.ts";
 import { PASSING_ERRORS, conversationOf } from "../../shared/store.ts";
 import type { Storage } from "../../shared/storage.ts";
 import { createAsks, type Work } from "./asks.ts";
-import { action, begin, evidence, failed, instruction, report, type Start, type Step } from "./engine.ts";
+import { action, begin, evidence, expected, failed, hours, instruction, report, type Start, type Step } from "./engine.ts";
 import { createSchedules } from "./schedules.ts";
 
 const HOUR = 3600e3;
@@ -73,8 +73,17 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   // version only that message has (`reporting`) needs no more than the release.
   function received(r: Work, s: State["sessions"][string], reporting = false) {
     const message = delivery(r);
-    if (r.message && !message?.delivered && !(reporting && message && !message.held && !message.failed)) return false;
-    return Date.parse(s.turn_started) >= Date.parse(message?.at || r.turnRequested);
+    if (r.message && !r.released && !message?.delivered && !(reporting && message && !message.held && !message.failed)) return false;
+    return Date.parse(s.turn_started) >= Date.parse(message?.at || r.released || r.turnRequested);
+  }
+
+  // The outbox forgets a delivered message after an hour, and a step that makes something can take longer. The run keeps
+  // when its message was taken, so its thread can still report then.
+  function keepReceipt(r: Run) {
+    const message = delivery(r);
+    if (!message?.delivered || r.released === message.at) return;
+    r.released = message.at;
+    db().note(r);
   }
 
   // A newer turn can start before the next sweep. The preceding one still
@@ -105,7 +114,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   }
 
   // The turn it was given is over, and no other comes by itself.
-  const over = (w: Work, s: State["sessions"][string]) => !cutOff(s) && received(w, s) && ended(s, delivery(w)?.at || w.turnRequested) && rests(w, s);
+  const over = (w: Work, s: State["sessions"][string]) => !cutOff(s) && received(w, s) && ended(s, delivery(w)?.at || w.released || w.turnRequested) && rests(w, s);
 
   // Why nothing more can come from its thread, if so.
   function lost(w: Work, s: State["sessions"][string] | null) {
@@ -172,6 +181,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     if (!r || r.root !== root || r.workspace !== workspace) throw Error("No matching run.");
     const s = assigned(r);
     if (r.status !== "running") return r;
+    keepReceipt(r);
     const message = delivery(r);
     const why = lost(r, s);
     if (why) saveFailure(r, why);
@@ -179,15 +189,15 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       saveFailure(r, "Delivery was interrupted. Check the thread before retrying.");
     else if (s && over(r, s))
       saveFailure(r, s.failed?.error || "The turn ended without a step result.");
-    else if (Date.now() - Date.parse(lastVisit(r).started) >= HOUR) {
+    else if (Date.now() - Date.parse(lastVisit(r).started) >= hours(r) * HOUR) {
       const active = s?.busy && (received(r, s) || (r.message && !message && expiredReceipt(r, s)));
-      saveFailure(r, "No result within one hour.");
+      saveFailure(r, hours(r) === 1 ? "No result within one hour." : `No result within ${hours(r)} hours.`);
       if (active) void interrupt(r);
-    } else if (r.message && !message && !sending.has(r.message)) saveFailure(r, "The next step was never queued. Retry the step.");
+    } else if (r.message && !r.released && !message && !sending.has(r.message)) saveFailure(r, "The next step was never queued. Retry the step.");
     return r;
   }
 
-  function detail({ root, workspace, lid, turnRequested, message, ...run }: Run): PipelineRun {
+  function detail({ root, workspace, lid, turnRequested, message, released, ...run }: Run): PipelineRun {
     return run;
   }
 
@@ -234,10 +244,14 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       throw Error("Choose an active agent with the matching harness.");
   }
 
-  function requirePlan(r: Run) {
+  // A step that only reads stays in Plan mode. One that changes files is in the mode its owner has the thread in: they
+  // can take Auto back, or give Full access, as on any thread.
+  function requireThread(r: Run) {
     const s = assigned(r);
-    if (!s || s.off || s.archived || s.mode !== "plan" || (s.mode_pick && s.mode_pick !== "plan") || s.model_pick)
-      throw Error("The assigned thread must be active in Plan mode with the original model.");
+    const { edits } = workerOf(r);
+    const strayed = !edits && (s?.mode !== "plan" || (s.mode_pick && s.mode_pick !== "plan"));
+    if (!s || s.off || s.archived || strayed || s.model_pick)
+      throw Error(`The assigned thread must be active${edits ? "" : " in Plan mode"} with the original model.`);
     return s;
   }
 
@@ -245,6 +259,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   // message to the thread its worker has, or the launch of one.
   function prepare(r: Run) {
     agent(r);
+    delete r.released;
     const s = r.post && assigned(r);
     // A message to an ended Claude Code thread goes in with a launch of its
     // own, which has no ticket. Its worker goes on in a new thread instead.
@@ -254,7 +269,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       delete lastVisit(r).post;
       r.lid = randomUUID();
     } else {
-      requirePlan(r);
+      requireThread(r);
       r.message = randomUUID();
     }
     r.turnRequested = new Date().toISOString();
@@ -265,7 +280,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     const { version } = r;
     const fresh = !r.post;
     try {
-      const { id, model, instructions } = workerOf(r);
+      const { id, model, instructions, edits } = workerOf(r);
       const several = stepWorkers(r.definition).length > 1;
       // A retry after lost delivery still needs the owner's answers.
       const decisions = r.visits.findLast((v) => v.edge != null)?.decisions || [];
@@ -280,7 +295,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       if (prompt.length > PROMPT || note.length > NOTE) throw Error("The prompt exceeds the Agentbook message limit.");
       let outcome: Reply;
       if (fresh) {
-        outcome = await start({ agent: r.agent, root: r.root, lid: r.lid, worktree: false, mode: "plan", locked: true, visibility: "private", prompt, note, model: model || undefined });
+        outcome = await start({ agent: r.agent, root: r.root, lid: r.lid, worktree: false, ...(edits ? { mode: "auto" } : { mode: "plan", locked: true }), visibility: "private", prompt, note, model: model || undefined });
       } else {
         sending.add(r.message);
         try {
@@ -354,6 +369,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     const { revision, branch, was, definition: def, on } = saved;
     for (const { id } of was?.automations || []) if (!def.automations?.some((x) => x.id === id)) schedules.drop(root, def.path, id);
     if (on.length) on.map(starting(def)).forEach(schedules.keep);
+    if (was) schedules.saved(root, was, def);
     return { revision, branch, path: def.path, digest: def.digest };
   }
 
@@ -402,18 +418,26 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     return { id: r.id };
   }
 
-  function step(post: string, b: Step) {
+  // The run a thread reports on, once it's sure the report is that thread's to make now.
+  function claimed(post: string, b: Pick<Step, "run" | "version" | "stage">) {
     const saved = typeof b.run === "string" && db().get(b.run);
     if (!saved || assigned(saved)?.id !== post) throw Error("No matching step for the current thread.");
     const r = current(saved.root, saved.workspace, saved.id);
-    const s = requirePlan(r);
+    const s = requireThread(r);
     if (s.state === "done" || !received(r, s, true)) throw Error("No active turn for the assigned step.");
+    expected(r, b);
+    return { r, s };
+  }
+
+  function step(post: string, b: Step) {
+    const { r, s } = claimed(post, b);
     report(r, b);
     idle.delete(r.id);
     // Later stages can share the same turn. Keep its start as the
     // boundary, since the request may have waited through an earlier turn.
     r.turnRequested = s.turn_started;
     delete r.message;
+    delete r.released;
     if (r.status !== "running" || r.post === post) {
       db().save(r);
       if (r.status !== "running") notice(r, r.status === "waiting" ? `Approval needed · ${title(pendingGate(r).name)}` : `Pipeline ${r.status} · ${r.name}`);
@@ -444,5 +468,5 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   }
 
   const { tick, forget, failing } = schedules;
-  return { read, command, step, edit: asks.edit, reconcile, tick, forget, failing };
+  return { read, command, step, claimed, edit: asks.edit, reconcile, tick, forget, failing };
 }
