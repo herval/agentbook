@@ -57,6 +57,9 @@ try {
   const home = path.join(root, "accounts", account);
   write(path.join(home, "machine.json"), JSON.stringify({ account }));
   write(path.join(root, "accounts", "accounts.json"), JSON.stringify({ default: account }));
+  fs.mkdirSync(path.join(home, "cli", "off"), { recursive: true });
+  check(where({ AGENTBOOK_ROOT: root }).off === false, "a folder there (threads an older agentbook kept off) isn't agentbook off");
+  fs.rmdirSync(path.join(home, "cli", "off"));
   write(path.join(home, "cli", "off"), "");
   check(JSON.stringify(where({ AGENTBOOK_ROOT: root })) === JSON.stringify({ log: path.join(home, "cli", "cli.log"), off: true }), "and of its account, where someone turned agentbook off");
   check(where({ AGENTBOOK_ROOT: root, AGENTBOOK_HOME: path.join(HOME, "other") }).log === path.join(HOME, "other", "cli", "cli.log"), "or of the folder AGENTBOOK_HOME names");

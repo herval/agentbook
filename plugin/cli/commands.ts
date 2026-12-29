@@ -24,6 +24,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
+import { moveMarks } from "../shared/off.ts";
 import { CLI_LOG, NOT_AGENTBOOK, OFF_FILE, PLUGIN_ROOT, PORT, VERSION, cleanEnv, localFetch, openLog, outdated, startRoot, stopCli, stopUnproved, updateUnderWay } from "../lib/common.ts";
 import { machineName } from "../shared/ids.ts";
 import { RUNTIMES, type RuntimeId } from "../shared/runtimes.ts";
@@ -961,6 +962,7 @@ async function machines(args: string[]) {
 // (common.ts, OFF_FILE). The file first, so a session that starts meanwhile doesn't bring it back.
 async function off() {
   fs.mkdirSync(path.dirname(OFF_FILE), { recursive: true });
+  moveMarks();
   fs.writeFileSync(OFF_FILE, `${new Date().toISOString()}\n`);
   await stopDaemon();
   return "agentbook is off on this machine, and no agent starts it again. agentbook webui turns it on.";

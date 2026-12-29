@@ -45,6 +45,7 @@ import { capsOf, isDrivenProc, isMode, RETIRED, RUNTIMES } from "../shared/runti
 import { ADMIN, adminFacts, takesAdmin } from "../shared/admin.ts";
 import { startedBy } from "../shared/subthreads.ts";
 import type { Mode } from "../shared/runtimes.ts";
+import type { Replies } from "./runtimes/claude-code/replies.ts";
 import { createClaudeCode, createClaudeMachinery, createCloudRuntime } from "./runtimes/claude-code/claude-code.ts";
 import { mine as claudeThread } from "./runtimes/claude-code/host.ts";
 import type { ClaudeHost } from "./runtimes/claude-code/host.ts";
@@ -249,6 +250,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
   // Every new thread goes through here: a driver's session (an OpenClaw chat, a Codex thread) agentbook didn't start
   // isn't one, and nothing else of it (its messages, its status) goes up either.
+  let replies: Replies | null = null; // Claude Code's, once its machinery is made
   const commit = <T extends OpKind>(op: OpOf<T>): Logged<OpOf<T>> | undefined => {
     const o: Op = op;
     // A runtime can still announce an agent from a saved database after uninstall.
@@ -257,8 +259,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = o && "post" in o ? o.post : null;
     if (post && keptOff.has(post) && !state.sessions[post]) return;
     if (isOff(post) && o.t !== "session.off") return;
+    // A reply that never got here goes in before what comes after it (runtimes/claude-code/replies.ts).
+    replies?.before(o);
+    const fresh = !!replies?.isNew(o);
     const logged = store.commit(webPages.on(op as Op) as OpOf<T>);
     heldVerdicts.after(o);
+    replies?.after(o, fresh);
     return logged;
   };
   const heldVerdicts = createHeldVerdicts({ state, commit });
@@ -343,6 +349,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     queueOf: (post) => queueOf(post),
     turnStopped: (post) => turnStopped(post),
     settlePermissions: (post, by) => settlePermissions(post, by),
+    closingWords: (post, text, late) => closingWords(post, text, late),
     undelivered: (post, events, why) => undelivered(post, events, why),
     promptFor: (events) => promptFor(events),
     holdMs: (post) => holdMs(post),
@@ -374,6 +381,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     updateNote: (o) => updateNote(o),
   };
   const claudeCode = createClaudeMachinery(claudeHost);
+  replies = claudeCode.replies;
   const { waking, sleeping, resumes, syncRuntime, asleep, listSoon, failedSince, starting, processGone, turnLost } = claudeCode;
   const { LOGIN, cut, resumable, pickable, cutOff, dropCut, signinFor, apiAnswers, carryOn, pickUpAll } = claudeCode;
   const { STEERS, syncSteer } = claudeCode;
@@ -2388,14 +2396,42 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // Whether the session answered on agentbook since the person last spoke, and did nothing after it. If it did,
   // Claude's closing words in the terminal only narrate that answer, so the mirror leaves them out. One that
   // worked on after it (a reply to a comment mid-turn) has more to say: its closing words are the turn's answer.
-  function answeredOnDash(post: string) {
+  // `late`: closing words from earlier, which only what came before them in their own turn answers for.
+  function answeredOnDash(post: string, late?: { at: string; since?: string | null }) {
     const said = conversationOf(state, post);
     for (let i = said.length - 1; i >= 0; i--) {
       const m = said[i];
+      if (late && m.at > late.at) continue;
+      if (late?.since && m.at < late.since) return false;
       if (m.from === "human") return false;
-      if (m.via === "dash" && m.text) return !(transcripts.digest(state.sessions[post])?.steps || []).some((st) => st.kind === "tool" && st.at > m.at);
+      if (m.via === "dash" && m.text) return !(transcripts.digest(state.sessions[post])?.steps || []).some((st) => st.kind === "tool" && st.at > m.at && !(late && st.at > late.at));
     }
     return false;
+  }
+
+  // The closing words of a turn, from its Stop hook or, when they never got here, from its transcript (`late`,
+  // replies.ts). Why they were left out, or null.
+  // They stay out when it already answered on agentbook, unless they're what its turn's shape (ab_verdict, ab_checks)
+  // goes on.
+  // The next-step box a Claude Desktop session ended its turn on (transcripts.wrapUp), when it said nothing itself of
+  // what's next for it (ab_verdict's open): its buttons are what's next under these closing words, and its question,
+  // which Desktop has it leave out of them, ends them. Not a later turn's box.
+  function closingWords(post: string, words: string, late?: { at: string; ext?: string; since?: string | null }): string | null {
+    let text = str(words, 12000);
+    const s = state.sessions[post];
+    const older = !!late?.since && transcripts.promptedBetween(s, late.since, new Date().toISOString());
+    const box = s && !older && !s.shape?.verdict?.open?.some((o) => o.whose === "me") ? rtOf(s)?.wrapUp?.(s) || null : null;
+    if (box) {
+      // One too long for a line is left out: nobody is there to send it again shorter.
+      const buttons = box.replies.filter((x) => x.trim().length <= SHAPE_LIMITS.reply);
+      const r = buttons.length ? shapeOf({ replies: buttons }) : null;
+      if (r?.shape) commit({ t: "session.shape", post, shape: r.shape });
+      if (box.ask && !text.includes(box.ask)) text = str(`${text}\n\n${box.ask}`, 12000);
+    }
+    if (answeredOnDash(post, late) && !state.sessions[post]?.shape) return "answered on agentbook";
+    commit({ t: "message.add", post, from: "agent", via: "terminal", text, ...(late ? { when: late.at, ...(late.ext ? { ext: late.ext } : {}) } : {}) });
+    keepPictures(post, words);
+    return null;
   }
 
   route("POST", "/api/procs/:proc/messages", async (req, res, { params }) => {
@@ -2405,22 +2441,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (!b.text) return fail(res, 400, "text is required");
     const from = b.from === "human" ? "human" : "agent";
     const via = b.via === "terminal" ? "terminal" : "dash";
-    // Its closing words stay out when it already answered on agentbook, unless they're what its turn's shape
-    // (ab_verdict, ab_checks) goes on.
-    // The next-step box a Claude Desktop session ended its turn on (transcripts.wrapUp), when it said nothing itself of
-    // what's next for it (ab_verdict's open): its buttons are what's next under these closing words, and its question,
-    // which Desktop has it leave out of them, ends them.
-    let text = str(b.text, 12000);
-    const s = state.sessions[post];
-    const box = from === "agent" && via === "terminal" && s && !s.shape?.verdict?.open?.some((o) => o.whose === "me") ? rtOf(s)?.wrapUp?.(s) || null : null;
-    if (box) {
-      // One too long for a line is left out: nobody is there to send it again shorter.
-      const replies = box.replies.filter((x) => x.trim().length <= SHAPE_LIMITS.reply);
-      const r = replies.length ? shapeOf({ replies }) : null;
-      if (r?.shape) commit({ t: "session.shape", post, shape: r.shape });
-      if (box.ask && !text.includes(box.ask)) text = str(`${text}\n\n${box.ask}`, 12000);
+    if (from === "agent" && via === "terminal") {
+      const at = typeof b.at === "string" && Date.parse(b.at) <= Date.now() ? new Date(b.at).toISOString() : undefined;
+      const left = claudeCode.replies.fromHook(post, str(b.text, 12000), at);
+      return ok(res, left ? { skipped: left } : undefined);
     }
-    if (from === "agent" && via === "terminal" && answeredOnDash(post) && !state.sessions[post]?.shape) return ok(res, { skipped: "answered on agentbook" });
+    const text = str(b.text, 12000);
     // Pictures pasted into the prompt in the terminal ("[Image #1]" where each went) aren't in what the hook sends.
     const pasted = from === "human" && via === "terminal" && /\[Image #\d+\]/.test(text) ? `pasted:${crypto.randomUUID()}` : null;
     commit({ t: "message.add", post, from, via, text, ...(pasted ? { ext: pasted } : {}) });

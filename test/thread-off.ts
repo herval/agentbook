@@ -52,7 +52,7 @@ const as = (cookie: string) => ({ get: (p: string) => req("GET", p, { cookie }),
 const hello = (proc: string, session_id: string) => req("POST", "/api/hello", { body: { proc, label: proc, agent: "Claude", session_id, cwd: shop, root: shop } });
 const said = (proc: string, text: string) => req("POST", `/api/procs/${proc}/messages`, { body: { from: "human", via: "terminal", text } });
 const status = (proc: string, state = "working") => req("POST", `/api/procs/${proc}/status`, { body: { state, text: "Working on the cart", turn: state === "working" ? "start" : "end" } });
-const marker = (sid: string) => path.join(HOME, "cli", "off", crypto.createHash("sha256").update(sid).digest("hex").slice(0, 40));
+const marker = (sid: string) => path.join(HOME, "cli", "off-threads", crypto.createHash("sha256").update(sid).digest("hex").slice(0, 40));
 const tool = (proc: string, name: string, args: Json = {}) => req("POST", `/api/mcp?proc=${proc}`, { body: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } } });
 
 // A process of the plugin's (a hook, the MCP server) as a Claude Code session started with AGENTBOOK_OFF=1 runs it.
@@ -141,6 +141,20 @@ try {
   check(answers.find((x) => x.id === 2)?.result?.tools?.length === 0, "and lists no tools");
   mcp.stdin.end();
   check((await until(() => mcp.exitCode !== null, 3000)) && !(await stateOf(me.get)).sessions.some((s: Json) => s.id === "sess-c"), "it ends without a word to agentbook");
+
+  // ---------- agentbook-cli starts again ----------
+  await server.restart("agentbook-cli");
+  check((await hello("box-b", "sess-b")).private === true && (await hello("box-c", "sess-c")).private === true, "agentbook-cli starts again with threads off, and they stay off");
+  // As an older agentbook left them: in cli/off, where the machine's own off switch is a file.
+  const old = path.join(HOME, "cli", "off");
+  fs.renameSync(path.dirname(marker("sess-c")), old);
+  check((await hello("box-c", "sess-c")).private === true, "a mark where an older agentbook left it counts");
+  await server.restart("agentbook-cli");
+  check((await hello("box-c", "sess-c")).private === true && fs.existsSync(marker("sess-c")) && !fs.existsSync(old), "and moves to its own folder as agentbook-cli starts");
+  // Turned off here (agentbook-cli off), a session started with AGENTBOOK_OFF=1 is still marked.
+  fs.writeFileSync(old, "");
+  spawnSync(process.execPath, [path.join(PLUGIN, "hooks", "hook.ts"), "SessionStart"], { input: JSON.stringify({ session_id: "sess-d", cwd: shop, source: "startup" }), env: offEnv, encoding: "utf8", timeout: 10e3 });
+  check(fs.existsSync(marker("sess-d")) && fs.statSync(old).isFile(), "with agentbook off on the machine, a session is marked all the same");
 } finally {
   server.kill();
 }

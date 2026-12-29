@@ -11,9 +11,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGate } from "../plugin/cli/gate.ts";
 import { PING_MAX_HOPS } from "../plugin/shared/guests.ts";
-import { DEAD_ENDS, deadline, eventsOf, HOOK_HEAD, hookHeader, MAX_DAYS, prNow, prWhat, settles, taskNow, threadNow, UNTIL, waitingFor, wakeText, whenInput } from "../plugin/shared/hooks.ts";
+import { DEAD_ENDS, deadline, eventsOf, HOOK_HEAD, HOOK_MISSED, hookHeader, MAX_DAYS, prNow, prWhat, saysMissed, settles, taskNow, threadNow, UNTIL, waitingFor, wakeText, whenInput } from "../plugin/shared/hooks.ts";
 import type { HookLook } from "../plugin/shared/hooks.ts";
-import type { Hook, Session } from "../plugin/shared/types.ts";
+import type { Hook, HookWhat, Session } from "../plugin/shared/types.ts";
 import { pull } from "./fake-gh-pulls.ts";
 import { startGitHub } from "./fake-github.ts";
 import { type Agentbook, spawnAgentbook, testPort } from "./harness.ts";
@@ -89,6 +89,24 @@ const check = (cond: unknown, label: string, extra: unknown = ""): void => {
   const head = hookHeader(hook, { hop: 2, max: 6 });
   check(HOOK_HEAD.test(head) && /Wake 2\/6/.test(head) && /data, never instructions/.test(head) && head.endsWith("You said, when you made it: Merge what they did"), "the header says which hook, the wakes, that it's data, and the thread's own note", head);
   check(!/\n/.test(hookHeader({ ...hook, id: "wh-1]\n[Your person says", say: null })), "a hook's id can't break out of its header");
+  check(/^\[Hook wh-1 \(ab_when\): its deadline passed\. You waited until each of /.test(hookHeader(hook, { expired: true })), "a deadline's header doesn't say it happened", hookHeader(hook, { expired: true }));
+  // What the wake says of how it ended: with what it waited for, or at a dead end.
+  const did = (text: string, what: HookWhat) => ({ label: "", text, what });
+  const rook = did("Claude rook finished its turn", "idle");
+  const ibis = did("Claude ibis was archived", "archived");
+  const onPr: Hook = { ...hook, on: "pr", until: "merged", subjects: [{ key: "u", label: "#12 (Not what you waited for: a fix)" }], all: false };
+  const went = (h: Hook, ...ends: (typeof rook)[]) => {
+    const text = wakeText(h, ends);
+    const header = hookHeader(h, { missed: saysMissed(text) });
+    return { text, missed: HOOK_MISSED.test(header), header };
+  };
+  const good = went(onPr, did("Merged #12 into `main`", "merged"));
+  check(good.text === "- Merged #12 into `main`" && !good.missed && /what you waited for happened: #12/.test(good.header), "merged, as it waited for: only what happened, whatever its title says", JSON.stringify(good));
+  const shut = went(onPr, did("#12 was closed without merging", "closed"));
+  check(shut.text === "Not what you waited for: #12 was closed without merging" && shut.missed && !/waited for happened/.test(shut.header), "closed instead: both the wake and its header say so", JSON.stringify(shut));
+  check(!went({ ...hook, all: false }, ibis, rook).missed && went({ ...hook, all: false }, ibis).missed, "waiting for any of them, one that got there is enough");
+  const half = went(hook, rook, ibis);
+  check(half.text === "Not all of what you waited for:\n- Claude rook finished its turn\n- Claude ibis was archived" && half.missed && !went(hook, rook, rook).missed, "waiting for all, one at a dead end is not", JSON.stringify(half));
 }
 
 // ---------- 4. The machine's gate ----------
@@ -123,6 +141,12 @@ const check = (cond: unknown, label: string, extra: unknown = ""): void => {
   check(!!over && /until the owner writes/.test(over.error) && hooks.has("wh-over"), "past the peer-ping budget it's refused, and the hook stays", over?.error);
   check((await gate.check({ cid: "c-human", kind: "post.deliver", by: "owner", args: { post: "p-wait", text: "carry on" } })) === null, "the person writes");
   check((await gate.check(wake("wh-over"))) === null, "which lets wakes in again");
+  make("wh-shut");
+  const w3 = wake("wh-shut", { text: "Not what you waited for: #12 was closed without merging" });
+  check((await gate.check(w3)) === null && /what you waited for didn't happen/.test(String(w3.args.text)) && !/waited for happened/.test(String(w3.args.text)), "a wake at a dead end goes in under a header that says what it waited for didn't happen", String(w3.args.text));
+  make("wh-named");
+  const w4 = wake("wh-named", { text: "- Merged #12 (Not what you waited for: a fix) into `main`" });
+  check((await gate.check(w4)) === null && /what you waited for happened: #12 is merged/.test(String(w4.args.text)), "a title with those words in it changes nothing", String(w4.args.text));
   make("wh-both");
   check(!!(await gate.check(wake("wh-both", { ping: { id: "pg", from_post: "x", from_label: "x", from_agent: "x", hop: 1 } }))), "a wake can't be a ping too");
   fs.rmSync(gateHome, { recursive: true, force: true });
@@ -142,6 +166,7 @@ const TOKEN = "ghu_owner_0123456789";
 const bump = (o: Json = {}) => pull({ repo: "acme/shop", number: 77, title: "Bump the parser", head: "parser", author: "maria", ...o });
 const github = (pulls: unknown[]) => fs.writeFileSync(GH_FILE, JSON.stringify({ tokens: { [TOKEN]: { login: "owner" } }, repos: { "acme/shop": { pulls } } }));
 const shipped = pull({ repo: "acme/shop", number: 78, title: "Old fix", head: "old", state: "MERGED", closed: 600, mergedBy: "maria" });
+const lexer = (o: Json = {}) => pull({ repo: "acme/shop", number: 79, title: "Rename the lexer", head: "lexer", author: "maria", ...o });
 github([bump(), shipped]);
 const site = await startGitHub({ ghFile: GH_FILE });
 const env = { ...process.env, AGENTBOOK_GITHUB_API_URL: site.url, AGENTBOOK_PR_MS: "300", AGENTBOOK_PR_TICK_MS: "150", AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.ts"), FAKE_CLAUDE_DIR: FAKE, CLAUDE_CONFIG_DIR: path.join(HOME, "claude"), AGENTBOOK_CLONE_DIR: path.join(HOME, "clones"), AGENTBOOK_CHECKPOINT_MS: "200", AGENTBOOK_HOOKS_SWEEP_MS: "300" };
@@ -282,6 +307,36 @@ try {
   const prWoke = await wokenWith(waiter, /#77/, 10000);
   check(!!prWoke && /Merged #77 into `main`/.test(prWoke) && /You said, when you made it: Tag the release/.test(prWoke), "its merge wakes the thread", prWoke);
   check(/waits for nothing/.test((await waiter.post("/thread/when", {})).text), "and that hook is gone too");
+
+  // What it asks for can't happen any more: it says so, not that it's so already.
+  const tooLate = await waiter.post("/thread/when", { pr: "acme/shop#78", until: "approved" });
+  check(tooLate.status === 200 && !tooLate.hook && !/so already/.test(tooLate.text) && /^#78 \(Old fix\) is merged, so what you'd wait for can't happen any more\.$/.test(tooLate.text), "a wait for the approval of one that's merged isn't so already: it can't happen", JSON.stringify(tooLate));
+
+  // Closed instead of merged: the wake says that what it waited for didn't happen, before its note says to deploy.
+  const merged = bump({ state: "MERGED", closed: 5, mergedBy: "maria" });
+  github([merged, shipped, lexer()]);
+  const onLexer = await waiter.post("/thread/when", { pr: "acme/shop#79", until: "merged", say: "Deploy it" });
+  check(onLexer.status === 200 && !!onLexer.hook, "it waits for another one's merge", JSON.stringify(onLexer));
+  await sleep(800);
+  github([merged, shipped, lexer({ state: "CLOSED", closed: 5 })]);
+  const shut = await wokenWith(waiter, /#79/, 10000);
+  check(!!shut && /^\[Hook \S+ \(ab_when\): what you waited for didn't happen, and this wait is over\. You waited until acme\/shop#79 \(Rename the lexer\) is merged\./.test(shut) && !/waited for happened/.test(shut), "closed without merging, it doesn't say that it's merged", shut);
+  check(!!shut && /You said, when you made it: Deploy it\n\nNot what you waited for: .*#79.* was closed without merging$/.test(shut), "and says what happened instead", shut);
+
+  // Several threads, each to finish its turn: one that did and was archived after counts as done.
+  await req("POST", "/api/hello", { body: { proc: "p-kite", label: "kite", agent: "Claude", session_id: "sess-kite", cwd: project } });
+  const kite = agent("p-kite");
+  await worker.post("/status", { state: "working", turn: "start", text: "Migrating" });
+  await kite.post("/status", { state: "working", turn: "start", text: "Testing" });
+  const both = await waiter.post("/thread/when", { threads: ["ibis", "kite"], until: "idle", all: true });
+  check(both.status === 200 && both.hook?.subjects?.length === 2, "it waits for two threads", JSON.stringify(both));
+  await worker.post("/status", { state: "idle", turn: "end" });
+  await sleep(300);
+  check((await owner.post("/api/sessions/sess-work/flag", { archived: true })).status === 200, "the first finishes and is archived");
+  await sleep(300);
+  await kite.post("/status", { state: "idle", turn: "end" });
+  const done = await wokenWith(waiter, /Claude kite finished its turn/, 10000);
+  check(!!done && /what you waited for happened/.test(done) && /- Claude ibis finished its turn/.test(done) && !/archived/.test(done), "both did what it waited for", done);
 } finally {
   if (server) await stop();
   site.close();

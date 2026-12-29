@@ -21,19 +21,22 @@ import { createClaudePast } from "./history.ts";
 import { createHooks } from "./hooks.ts";
 import type { ClaudeHost, Route } from "./host.ts";
 import { claudeApps } from "./mcp-apps.ts";
+import { createReplies } from "./replies.ts";
+import type { Replies } from "./replies.ts";
 import { createPickup } from "./pickup.ts";
 import type { Pickup } from "./pickup.ts";
 import { createSupervisor } from "./supervisor.ts";
 import type { Supervisor } from "./supervisor.ts";
 
 // Claude Code's machinery, its parts sharing what each keeps (the threads being woken or put to sleep, those cut off):
-// the supervisor's (supervisor.ts), the pickups' (pickup.ts) and the transcripts' (follow.ts). Its hooks' routes go
+// the supervisor's (supervisor.ts), the pickups' (pickup.ts), the replies' (replies.ts) and the transcripts' (follow.ts). Its hooks' routes go
 // in where agentbook-cli's other routes are (`hooks`).
-export type ClaudeParts = Supervisor & Pickup & Follow;
+export type ClaudeParts = Supervisor & Pickup & Follow & { replies: Replies };
 export function createClaudeMachinery(h: ClaudeHost) {
   const cc = {} as ClaudeParts;
   Object.assign(cc, createSupervisor(h, cc));
   Object.assign(cc, createPickup(h, cc));
+  cc.replies = createReplies(h);
   Object.assign(cc, createFollow(h, cc));
   return Object.assign(cc, { hooks: (route: Route) => createHooks(h, cc, route) });
 }
