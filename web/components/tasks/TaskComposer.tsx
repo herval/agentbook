@@ -4,17 +4,16 @@
 // workspace. Add task (or Enter) puts it on top of your list, and the box is ready for the next, with the same
 // picks. On Tasks narrowed to a page or a group it starts out going there, and to a workspace or an agent, as theirs.
 import { useState } from "react";
-import { agentName, workspaces } from "../../lib/agents.ts";
+import { workspaces } from "../../lib/agents.ts";
 import { getDraft, useDraft } from "../../lib/hooks.ts";
 import { useApp } from "../../lib/store.ts";
 import type { Scope } from "../../lib/types.ts";
-import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import { MsgBox } from "../MsgBox.tsx";
 import { GrIco, PgIco } from "./Chips.tsx";
-import { TaskPickFace } from "./TaskRow.tsx";
-import { addTask, groupById, oneOf, pageById, taskAgents, taskGroups } from "./tasks.ts";
+import { TaskAgent, TaskPickFace } from "./TaskRow.tsx";
+import { addTask, groupById, oneOf, pageById, taskGroups } from "./tasks.ts";
 
 const pickedGroup = (pick: string) => (String(pick || "").startsWith("group:") ? groupById(pick.slice(6)) : null);
 
@@ -91,15 +90,7 @@ export function TaskComposer({ scope }: { scope: Scope }) {
                 set={!!(pg || gr)}
                 onPick={(v) => setWhere(v || "~")}
               />
-              <MenuPick
-                id="task-compose:agent"
-                label="Agent"
-                title={agent ? `For ${agentName(agent)}: sending it goes to ${agentName(agent)}` : "For any agent: you pick one when you send it"}
-                face={<TaskPickFace kind="agent" id={agent || null} />}
-                rows={[{ value: "", text: "Any agent", face: <Icon name="bot" />, on: !agent }, { divider: "" }, ...taskAgents(agent || null).map((a) => ({ value: a.id, text: agentName(a.id), face: <Avatar agent={a.id} size="av--xs" />, note: a.offline ? "offline" : "", on: a.id === agent }))]}
-                set={!!agent}
-                onPick={(v) => setAgent(v || "~")}
-              />
+              <TaskAgent id="task-compose:agent" agent={agent} onPick={(v) => setAgent(v || "~")} />
               <MenuPick
                 id="task-compose:ws"
                 label="Workspace"

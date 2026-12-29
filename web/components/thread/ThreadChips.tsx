@@ -9,7 +9,7 @@ import { ADMIN } from "../../../plugin/shared/admin.ts";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
 import { ADMIN_ROW, adminOver, effortName, MODE_ROWS, modelName, modelRows as rowsOf } from "../bar/compose-state.ts";
 import { accessSetting, effortSetting, RunFace, runWords, SettingsChip } from "../bar/SettingsChip.tsx";
-import type { RunSays, Setting } from "../bar/SettingsChip.tsx";
+import type { PresetList, RunSays, Setting } from "../bar/SettingsChip.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import type { NewSub } from "./guest-rows.ts";
 import { capsOf, modeSetIn, modesOf, modeWaits, offersAdmin, ranOn, switchesHere, switchTo } from "./switches.ts";
@@ -20,16 +20,18 @@ export interface Run {
   settings: Setting[];
   note?: ReactNode;
 }
-// Who a box writes to: the picture and name its chip has, and the setting that picks another, if there's one to pick.
+// Who a box writes to: the picture and name its chip has, and the setting that picks another and the presets a subthread
+// can start from, if there's one to pick.
 export interface RunWho {
   agent: string;
   name: string;
   setting?: Setting | null;
+  presets?: PresetList;
 }
 
-export const RunChip = ({ id, run }: { id: string; run: Run }) => (
+export const RunChip = ({ id, run, presets }: { id: string; run: Run; presets?: PresetList }) => (
   <>
-    <SettingsChip key="agent" id={`${id}:agent`} says={runWords(run.says)} face={<RunFace {...run.says} />} settings={run.settings} />
+    <SettingsChip key="agent" id={`${id}:agent`} says={runWords(run.says)} face={<RunFace {...run.says} />} settings={run.settings} presets={presets} />
     {run.note && <span className="opts-note">{run.note}</span>}
   </>
 );

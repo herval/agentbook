@@ -128,12 +128,9 @@ export function taskStatus(t: TaskRow) {
 }
 
 // Where and who a task is for, picked under it as you add or edit it. Sending it picks them in the composer.
-// The agents are the ones you can post to, offline ones too: the task may wait for one. The groups are yours that
-// aren't archived (and the one it's in, if that is); with none, there's no group to pick.
-export const taskAgents = (keep: string | null) => {
-  const list = (data()?.agents || []).filter((a) => startable(a) && !hiddenAgent(a)).sort((a, b) => seniority(a).localeCompare(seniority(b)));
-  return keep && !list.some((a) => a.id === keep) ? [...list, agentOf(keep)] : list;
-};
+// The agents are the ones you can post to, offline ones too (the task may wait for one), and the one it's for. The groups
+// are yours that aren't archived (and the one it's in, if that is); with none, there's no group to pick.
+export const taskAgents = (keep: string) => (data()?.agents || []).filter((a) => a.id === keep || (startable(a) && !hiddenAgent(a))).sort((a, b) => seniority(a).localeCompare(seniority(b)));
 export const taskGroups = (keep?: string | null) => (data()?.groups || []).filter((g) => groupMine(g) && (!g.archived || g.id === keep));
 // What putting a task in a group, or taking it out, says.
 export function taskMovedText(t: TaskRow, to: string | null) {

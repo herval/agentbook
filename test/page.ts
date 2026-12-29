@@ -645,9 +645,9 @@ const side = await sendBy("side", "Try it on the side");
 check(side && JSON.parse(side.body).side === true, `Send on the side, from the menu, sends it on the side (${side ? `${side.status} ${side.body}` : "nothing sent"})`);
 
 /* ---------- who a reply goes to, and on which model ---------- */
-// One chip under the box says who a message goes to and how they run, and opens the panel that sets each. Its Agent
-// list has who's in the conversation first, then the other agents. Picking someone there writes to their thread;
-// another agent, or another model, turns the button into New subthread.
+// One chip under the box says who a message goes to and how they run, and opens the panel that sets each: the composer's,
+// with your presets on top and the same Agent list, under who's in the conversation. Picking someone there writes to
+// their thread; a preset, another agent, or another model, turns the button into New subthread.
 const panelOpen = (t: typeof desktop) => t.js<boolean>(`!!document.querySelector('.run-menu')`);
 const shutPanel = async (t = desktop) => {
   await t.js(`document.querySelector('.pk-menu') && document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
@@ -684,17 +684,50 @@ const sendPicked = async (text: string, to: string, stub = false): Promise<Post 
   }
   return undefined;
 };
+// What the panel a box's chip opens has: its presets, each with what it sets and how many of the pencil and × it shows,
+// its Agent list's rows with the headings between them, and how wide the two are.
+interface BoxPanel { presets: string[]; sets: string[]; agents: string[]; texts: string[]; wide: number[] }
+// The Agent list that's open: what each row picks, and what each says. A heading's is "# " and its name.
+const listRows = () => desktop.js<[string[], string[]]>(`(() => { const rows = [...document.querySelectorAll('.pk-menu .pk-div, .pk-menu [data-pk-value]')]; return [rows.map((x) => x.matches('.pk-div') ? '# ' + x.textContent : x.dataset.pkValue), rows.map((x) => x.textContent)]; })()`);
+const panelOf = async (chip: string): Promise<BoxPanel> => {
+  const wide = () => desktop.js<number>(`document.querySelector('.pk-menu')?.offsetWidth || 0`);
+  await desktop.click(`${chip} [data-pk$=":agent"] > button`);
+  const [presets, sets] = await desktop.js<string[][]>(`(() => { const rows = [...document.querySelectorAll('.run-menu [data-pk-value^="preset:"]')]; return [rows.map((r) => r.querySelector('.fb-nm-t').textContent + ' ' + r.querySelectorAll('[data-pk-rename], [data-pk-remove]').length), rows.map((r) => r.querySelector('.fb-sub').textContent)]; })()`);
+  const panel = await wide();
+  await desktop.click('.run-menu [data-set="agent"]');
+  const [agents, texts] = await listRows();
+  const list = await wide();
+  await desktop.click(".pk-menu [data-pk-back]");
+  await shutPanel();
+  return { presets, sets, agents, texts, wide: [panel, list] };
+};
+// A task's box has that list alone, which its chip opens at once.
+const taskList = async (chip: string) => {
+  await desktop.click(`${chip} > button`);
+  const list = await listRows();
+  await shutPanel();
+  return list;
+};
+await desktop.load(`${BASE}/`);
+const post = await panelOf("[data-launch]");
+await desktop.click(".tasks [data-task-new]");
+const forTask = { "the quick line": await taskList('[data-pk="task-new:agent"]') } as Record<string, string[][]>;
+await desktop.load(`${BASE}/#/tasks`);
+forTask["the new task box"] = await taskList('[data-pk="task-compose:agent"]');
+await desktop.click('.task button[aria-label="Edit"]');
+forTask["a task's edit"] = await taskList('.task-edit [data-pk$=":agent"]');
 await desktop.load(`${BASE}/#/threads/${QUAIL}`);
-await desktop.click(`${CHIPS} [data-pk$=":agent"] button`);
-await desktop.click('.run-menu [data-set="agent"]');
-const agentRows = await desktop.js<string[]>(`[...document.querySelectorAll('.pk-menu .pk-div, .pk-menu [data-pk-value]')].map((x) => x.dataset.pkValue || x.textContent)`);
-const agentTexts = await desktop.js<string[]>(`[...document.querySelectorAll('.pk-menu [data-pk-value^="to:"]')].map((x) => x.textContent)`);
-await desktop.click(".pk-menu [data-pk-back]");
-await shutPanel();
-const newAt = agentRows.indexOf("New subthread");
-const savedAt = agentRows.indexOf("Presets");
-check(agentRows[0] === "In this thread" && agentRows[1] === `to:${QUAIL}` && agentRows.slice(1, savedAt).includes(`to:${IBIS}`) && agentRows.slice(1, savedAt).every((x) => x.startsWith("to:")) && agentRows[savedAt + 1] === "preset:gannet" && agentRows.slice(savedAt + 1, newAt).every((x) => x.startsWith("preset:")) && agentRows.slice(newAt + 1).includes("new:codex") && agentRows.slice(newAt + 1).every((x) => x.startsWith("new:")), `the agent menu lists who's in the thread first, then your presets, then the other agents (${agentRows.join(", ")})`);
-check(agentTexts.length > 1 && agentTexts.some((x) => x.startsWith("Claude quail")) && agentTexts.some((x) => x.startsWith("Claude ibis")), `each by its agent's name and its bird (${agentTexts.join(" | ")})`);
+const reply = await panelOf(CHIPS);
+const newAt = reply.agents.findIndex((x) => x.startsWith("# New subthread on "));
+const inThread = reply.agents.slice(1, newAt);
+check(reply.agents[0] === "# In this thread" && inThread[0] === `to:${QUAIL}` && inThread.includes(`to:${IBIS}`) && inThread.every((x) => x.startsWith("to:")) && reply.agents.slice(newAt).includes("new:codex"), `the Agent list under a reply has who's in the thread first, then the agents a subthread can start with (${reply.agents.join(", ")})`);
+const inTexts = reply.texts.slice(1, newAt);
+check(inTexts.length > 1 && inTexts.some((x) => x.startsWith("Claude quail")) && inTexts.some((x) => x.startsWith("Claude ibis")), `each by its agent's name and its bird (${inTexts.join(" | ")})`);
+const asPost = reply.agents.slice(newAt).map((x) => x.replace(/^# New subthread on /, "# ").replace(/^new:/, ""));
+check(post.agents[0] === "~you" && asPost.length > 3 && asPost.join() === post.agents.slice(1).join() && reply.texts.slice(newAt).map((x) => x.replace("New subthread on ", "")).join() === post.texts.slice(1).join(), `those are the new post box's, under the same machines (${asPost.join(", ")}; ${post.agents.join(", ")})`);
+check(post.presets[0] === "gannet 2" && reply.presets.join() === post.presets.join() && reply.sets.every((x, i) => x && post.sets[i].startsWith(x)) && reply.wide.join() === post.wide.join() && reply.wide[0] === reply.wide[1], `and the panel has the same presets on top, with the pencil and ×, as wide (${JSON.stringify([post.presets, post.sets, post.wide])}; ${JSON.stringify([reply.presets, reply.sets, reply.wide])})`);
+for (const [box, [agents, texts]] of Object.entries(forTask))
+  check(agents[0] === "" && texts[0] === "Any agent" && agents.slice(1).join() === post.agents.slice(1).join() && texts.slice(1).join() === post.texts.slice(1).join(), `${box} has the new post box's agents too, under Any agent (${texts.join(", ")})`);
 await pickChip("agent", `to:${IBIS}`);
 check((await buttonSays()) === "Send to Claude ibis" && (await chipSays("agent")) === "Claude ibis", `picking a subthread writes to that subthread (${await buttonSays()})`);
 const toIbis = await sendPicked("Only for ibis", `/api/sessions/${IBIS}/messages`);

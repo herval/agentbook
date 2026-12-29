@@ -1165,6 +1165,9 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
 /* The panel the chip opens: your presets, then a line for each setting. */
 .fb-menu.run-menu { width: min(360px, calc(100vw - 16px)); max-width: none; outline: none; }
 .fb-menu.pk-menu.run-list { min-width: min(360px, calc(100vw - 16px)); max-width: min(680px, calc(100vw - 16px)); }
+/* Its Agent list: as wide as the panel, a thread's title on two lines at most. */
+.fb-menu.pk-menu.who-list { max-width: min(360px, calc(100vw - 16px)); }
+.who-list .fb-sub { display: -webkit-box; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .run-menu > .fb-list { max-height: none; overscroll-behavior: contain; }
 .run-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 2px 6px; width: 100%; min-height: 38px; padding: 0 2px 0 8px; border: 0; border-radius: 9px; background: none; color: var(--ink); font: inherit; font-size: 0.8125rem; text-align: left; }
 button.run-row { cursor: pointer; }
@@ -1332,13 +1335,12 @@ body.compose-sheet-open { overflow: hidden; }
 .compose-sheet-close:hover { background: var(--hover); color: var(--ink); }
 .compose-sheet-close svg.i { width: 15px; height: 15px; }
 
-/* ---------- the feed composer's presets (bar/presets.tsx) ---------- */
+/* ---------- your presets, under a new post and a reply (bar/presets.tsx) ---------- */
 .ps-amber { color: var(--sun-ink); font-weight: 600; }
 .ps-full { display: inline-flex; align-self: center; color: var(--sun-ink); }
 .ps-full svg.i { width: 14px; height: 14px; }
-/* the list of them, and the reply box's Agent list, which has them too: a name, what it sets under it, in the first a pencil to
-   rename it and × to take it out. As wide as the longest line needs; where there's no room (a phone), the line wraps
-   rather than being cut */
+/* the list of them: a name, what it sets under it, a pencil to rename it and × to take it out. As wide as the longest line
+   needs; where there's no room (a phone), the line wraps rather than being cut */
 .fb-menu.ps-menu { max-width: min(680px, calc(100vw - 32px)); }
 .ps-menu .fb-sub { overflow: visible; overflow-wrap: anywhere; white-space: normal; }
 .ps-menu .fb-row > svg.i { margin: 0 2px; }
@@ -3161,8 +3163,8 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .task-add { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px 2px; }
 .task-add .tick-box { border-style: dashed; cursor: default; }
 .task-add .tick-box:hover { border-color: var(--line-2); }
-.task-add input { min-width: 0; padding: 0; border: 0; outline: none; background: none; font: inherit; font-size: 0.875rem; line-height: 1.35; color: var(--ink); }
-.task-add input::placeholder { color: var(--ink-3); }
+.task-add > input { min-width: 0; padding: 0; border: 0; outline: none; background: none; font: inherit; font-size: 0.875rem; line-height: 1.35; color: var(--ink); }
+.task-add > input::placeholder { color: var(--ink-3); }
 .task-add + .task-list > .task:first-child { border-top: 1px solid var(--line); }
 /* a group's find boxes (Add a task, Add a WIP) find yours as you type, in a list under the box as wide as it (placed
    by findPlace) */
@@ -3228,10 +3230,10 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .task-more { margin-left: 2px; padding: 0 5px; border: 0; border-radius: 6px; background: var(--well); color: var(--ink-2); font: inherit; font-size: 0.75rem; line-height: 1.4; vertical-align: 1px; cursor: pointer; }
 .task-more:hover { background: var(--line); color: var(--ink); }
 .task-edit { min-width: 0; margin: -3px 0 -3px -4px; }
-.task-edit :is(input, textarea) { display: block; width: 100%; padding: 2px 4px; border: 0; border-radius: 6px; outline: none; background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ink); font: inherit; font-size: inherit; color: var(--ink); }
+.task-edit > :is(input, textarea) { display: block; width: 100%; padding: 2px 4px; border: 0; border-radius: 6px; outline: none; background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ink); font: inherit; font-size: inherit; color: var(--ink); }
 .task-edit .task-note-in { min-height: 24px; margin-top: 4px; resize: none; color: var(--ink-2); font-size: 0.78125rem; line-height: 1.4; }
 /* the title's outline is dark until you're in its body, and the body's while you are */
-.task-edit:has(.task-note-in:focus) input, .task-edit .task-note-in:not(:focus) { box-shadow: inset 0 0 0 1px var(--line-2); }
+.task-edit:has(.task-note-in:focus) > input, .task-edit .task-note-in:not(:focus) { box-shadow: inset 0 0 0 1px var(--line-2); }
 /* its body, under its title: why or how */
 .task-note { grid-column: 2; min-width: 0; color: var(--ink-3); font-size: 0.78125rem; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; cursor: text; }
 .task-note a { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 2px; }
@@ -4099,7 +4101,7 @@ a.task-text { cursor: pointer; }
 .tk-page.is-done .tk-title { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line-2); cursor: default; }
 .tk-page.is-done .tick-box { border-color: var(--green); background: var(--green-solid); }
 .tk-top .task-edit { flex: 1; margin: 0 0 0 -4px; }
-.tk-top .task-edit input { font-size: 1.375rem; font-weight: 700; letter-spacing: -0.015em; }
+.tk-top .task-edit > input { font-size: 1.375rem; font-weight: 700; letter-spacing: -0.015em; }
 .tk-top .task-edit .task-note-in { margin-top: 8px; font-size: 0.875rem; line-height: 1.5; }
 .tk-body { margin: 8px 0 0 34px; color: var(--ink-2); font-size: 0.90625rem; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; cursor: text; }
 .tk-body.is-empty { color: var(--ink-3); }
