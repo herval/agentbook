@@ -391,6 +391,12 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       touch(post, now);
       break;
     }
+    case "session.pipeline": {
+      if (!post || !op.pipeline) break;
+      post.pipeline = op.pipeline;
+      touch(post, now);
+      break;
+    }
     case "session.from": {
       // The thread it was started from: a Claude Desktop session another one started (cli/desktop.ts), or the one
       // its person picked on its page (`by: "you"`, on the server), which may be none. What they picked stays:

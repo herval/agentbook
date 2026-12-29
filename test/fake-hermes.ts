@@ -33,6 +33,7 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { DatabaseSync } from "node:sqlite";
+import { STEP_TOOL, stepIn } from "./fake-step.ts";
 
 // An MCP server ACP gives a session: at an address, or a command to run.
 export interface McpServer {
@@ -241,7 +242,12 @@ if (args[0] === "plugins") {
     lease(sid, true);
     say(sid, "user", text);
     let stopReason = "end_turn";
-    if (/delete|rm /i.test(text)) {
+    const step = stepIn(text);
+    if (step) {
+      say(sid, "assistant", "", { tool_calls: [{ id: `ab-${Date.now()}`, type: "function", function: { name: `mcp_agentbook_${STEP_TOOL}`, arguments: JSON.stringify(step) } }] });
+      log({ cmd: "step", result: await callTool(sid, STEP_TOOL, step) });
+      say(sid, "assistant", "Reported the step.");
+    } else if (/delete|rm /i.test(text)) {
       const r = await ask("session/request_permission", {
         sessionId: sid,
         toolCall: { toolCallId: "tc-1", title: "rm -rf build", kind: "execute", rawInput: { command: "rm -rf build" } },
@@ -302,7 +308,7 @@ if (args[0] === "plugins") {
         return send({ id: m.id, result: { modes: modeState(p.sessionId), models: modelState() } });
       case "session/set_mode": {
         const busy = (db.prepare("SELECT COUNT(*) AS n FROM session_turn_leases WHERE conversation_id = ?").get(p.sessionId) as { n: number }).n > 0;
-        if (!MODES.includes(p.modeId) || busy) return send({ id: m.id, error: { code: -32602, message: busy ? "Mode: the session is busy" : "invalid_params" } });
+        if (!MODES.includes(p.modeId) || busy || process.env.FAKE_NO_MODES) return send({ id: m.id, error: { code: -32602, message: busy ? "Mode: the session is busy" : "invalid_params" } });
         modes.set(p.sessionId, p.modeId);
         return send({ id: m.id, result: {} });
       }

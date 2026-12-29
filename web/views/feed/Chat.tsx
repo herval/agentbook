@@ -22,7 +22,7 @@ import { openInWorkbench } from "../../lib/feed-view.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { copyShareLink } from "../../lib/links.ts";
-import { markAllRead, markUnread, useReadInView, useUnreadCounts } from "../../lib/read.ts";
+import { markAllRead, markUnread, newOn, useReadInView, useUnreadCounts } from "../../lib/read.ts";
 import { go, NO_SCOPE, openHref, openOn, pushHash, replaceHash, scopeHref, threadHref, threadPageHref, useRoute } from "../../lib/route.ts";
 import { agentOf, getApp, useApp } from "../../lib/store.ts";
 import type { AppState } from "../../lib/store.ts";
@@ -53,6 +53,8 @@ import { archivable, archiveThread, pinnable, pinThread } from "../../components
 import type { ThreadX } from "../../components/thread/types.ts";
 import { DoingNow, Dots, Face } from "./chat-parts.tsx";
 import { ChatConvo, Said, whereIs } from "./ChatConvo.tsx";
+import { OpenConvo } from "./Workbench.tsx";
+import { isRun } from "../../components/pipelines/RunRow.tsx";
 
 const threadsOf = (F: FeedList | null) => (F?.list || []).filter((k) => k.startsWith("thread:")).map((k) => F.records[k] as Thread | undefined).filter((t): t is Thread => !!t);
 const startingOf = (F: FeedList | null) => (F?.list || []).filter((k) => k.startsWith("launch:")).map((k) => F.records[k] as unknown as Launch | undefined).filter((l): l is Launch => !!l && !l.post);
@@ -501,7 +503,7 @@ function HeadActs({ t }: { t: Thread }) {
 function ChatThread({ id }: { id: string }) {
   const o = useOpenThread(id);
   const detail = o?.detail || null;
-  const rowUnread = useApp((s) => !!(s.rows[id]?.unread || s.more[id]?.unread));
+  const rowUnread = useApp((s) => newOn(s, id));
   useReadInView(id, !!(detail?.unread || rowUnread));
   const t = detail as unknown as ThreadX | null;
   const start = startOf.get(id);
@@ -526,7 +528,7 @@ function ChatThread({ id }: { id: string }) {
         </div>
         {t ? <HeadActs t={t} /> : null}
       </header>
-      {t ? <ChatConvo key={id} detail={detail} first={first?.prompt || ""} /> : o?.gone ? null : <Loading />}
+      {isRun(t) ? <OpenConvo key={id} detail={detail} /> : t ? <ChatConvo key={id} detail={detail} first={first?.prompt || ""} /> : o?.gone ? null : <Loading />}
     </section>
   );
 }

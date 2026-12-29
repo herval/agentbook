@@ -3,7 +3,7 @@
 // (bar/invites.tsx), cycling kept-unread items to the back of the deck.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
-import { agentName, threadLabelled } from "../../lib/agents.ts";
+import { agentName, threadLabelled, threadName } from "../../lib/agents.ts";
 import { feedMore } from "../../lib/feed.ts";
 import { ago, agoText, hueVars, plural } from "../../lib/format.ts";
 import { markRead, markUnread, useUnreadCounts } from "../../lib/read.ts";
@@ -17,6 +17,8 @@ import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { Markdown } from "../../components/Markdown.tsx";
 import { FeedMore } from "../../components/ThreadCard.tsx";
+import { RunGist } from "../../components/pipelines/RunCard.tsx";
+import { isRun } from "../../components/pipelines/RunRow.tsx";
 import { AskBlock, threadQs } from "../../components/post/Ask.tsx";
 import { guestsOn } from "../../components/post/PostHead.tsx";
 import { dismiss, failingWords, useBellLists } from "../../components/bar/bell.ts";
@@ -73,7 +75,7 @@ function buildInboxItems(F: FeedList | null, failed: Failing[], invites: BellLin
       (lastMsg?.shape?.verdict?.line ? String(lastMsg.shape.verdict.line) : "") ||
       (lastMsg?.text ? saidShort(lastMsg.text) : "") ||
       t.text ||
-      agentName(t.agent, t.label);
+      threadName(t);
     raw.push({
       kind: "thread",
       key: `thread:${t.id}`,
@@ -322,7 +324,7 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
       : s.mine === false
         ? `@${s.owner}`
         : "Your thread"
-    : agentName(s.agent, s.label);
+    : threadName(s);
   const ageLabel = item.time === "now" ? "just now" : `${item.time} ago`;
   const headSub = [whoLabel, s.repo || "", ageLabel].filter(Boolean).join(" · ");
   const msgCount = typeof s.messages === "number" ? s.messages : Array.isArray(s.messages) ? s.messages.length : 0;
@@ -351,20 +353,21 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
         </a>
       </div>
       <div className="inbox-card-scroll">
-        {qs.length > 0 && (
+        {isRun(s) && <RunGist s={s} />}
+        {!isRun(s) && qs.length > 0 && (
           <div className="inbox-lead-asks">
             {qs.map((q) => (
               <AskBlock key={`q:${q.id}`} q={q} />
             ))}
           </div>
         )}
-        {askingLine && (
+        {askingLine && !isRun(s) && (
           <div className="inbox-asking-note">
             <span className="chip chip--sun">Needs you</span>
             <p>{askingLine}</p>
           </div>
         )}
-        {latestMsg ? (
+        {isRun(s) ? null : latestMsg ? (
           <InboxReplyBody m={latestMsg} s={s} back={back} />
         ) : (
           <>
@@ -373,13 +376,13 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
           </>
         )}
         <PrCards thread={s} feed />
-        {msgCount > 1 && (
+        {msgCount > 1 && !isRun(s) && (
           <a className="inbox-full-link" href={threadHref(s.id)}>
             View full thread ({msgCount} messages) →
           </a>
         )}
       </div>
-      {!back && (
+      {!back && !isRun(s) && (
         <div className="inbox-card-dock">
           <ReplyBox s={s} />
         </div>

@@ -1,8 +1,7 @@
-// What the editor does to a workflow. Each takes the draft as it stands and gives the next one, with what's picked on
-// the map after it. Where an arrow is taken apart, what comes after stays after: nothing on the map is lost by adding.
+// What the editor does to a pipeline. Each takes the draft as it stands and gives the next one, with what's picked on its
+// row after it. Where an arrow is taken apart, what comes after stays after: nothing on the row is lost by adding.
 import { nextId, type Draft, type DraftEdge, type DraftGate, type DraftStep } from "../../../plugin/shared/pipeline-draft.ts";
-import type { PipelineScope } from "../../../plugin/shared/pipelines.ts";
-import { diagram, type Diagram } from "./diagram.ts";
+import { stopKey, type Line, type Plan } from "./row.ts";
 import { whenText } from "./when.ts";
 
 // What's picked is a step by its id, an approval by its step's and its own, or "start".
@@ -15,28 +14,34 @@ export function picked({ steps }: Draft, sel: string): { step?: DraftStep; gate?
   return cut < 0 || gate ? { step, gate } : {};
 }
 
-/* ---------- the map ---------- */
+/* ---------- its row ---------- */
 
-// The arrows, in the order the map draws them: Start's, then each step's, before its approvals and along its routes.
-export type Arrow = { step?: string; gate?: number; to?: number };
-export const arrows = (d: Draft): Arrow[] => [{}, ...d.steps.flatMap(({ id: step, gates, to }) => [...gates.map((_, gate) => ({ step, gate })), ...to.map((_, i) => ({ step, to: i }))])];
+// What the row draws of it, as of a saved one. `agent`: who has a step.
+export const lineOf = (d: Draft, agent: (s: DraftStep) => string | null): Line => ({
+  start: d.start, stages: d.steps.map((s) => ({ stage: s.id, name: s.name.trim(), agent: agent(s), gates: s.gates.map((g) => g.name.trim()), to: s.to })),
+});
+// What's picked, by its key on the row: "" is Start's there.
+export function rowKey(d: Draft, sel: string): string {
+  const { step, gate } = picked(d, sel);
+  return step ? stopKey(step.id, gate && step.gates.indexOf(gate)) : "";
+}
+export function selOf(d: Draft, { stops }: Plan, key: string): string {
+  const at = stops.find((s) => s.key === key);
+  return !at ? "start" : at.gate == null ? at.stage : keyOf(at.stage, d.steps.find((s) => s.id === at.stage).gates[at.gate].id);
+}
+
+// An arrow: Start's, or a step's, before one of its approvals or along one of its routes. `all`: with its other routes to
+// the same place, which the row draws as one way.
+export type Arrow = { step?: string; gate?: number; to?: number; all?: boolean };
+// Which one a way on the row is.
+export function arrowOf(d: Draft, { stops, joins }: Plan, key: string): Arrow {
+  const way = joins.find((j) => j.key === key);
+  if (!way) return {};
+  const [from, to] = [way.from, way.to].map((k) => stops.find((s) => s.key === k));
+  return to.gate != null ? { step: from.stage, gate: to.gate } : { step: from.stage, to: d.steps.find((s) => s.id === from.stage).to.findIndex((e) => e.stage === to.stage), all: true };
+}
 // An approval belongs to the step before and holds for all of its routes, so one of several takes only a step.
 export const takesGate = (d: Draft, { step, gate, to }: Arrow) => gate != null || (to != null && d.steps.find((s) => s.id === step).to.length === 1);
-
-// The same map a saved workflow has, with what's typed on it.
-export function mapOf(d: Draft): Diagram {
-  const graph: PipelineScope = {
-    worker: "", start: [{ stage: d.start }],
-    stages: d.steps.map((s) => ({
-      id: s.id, name: s.name, worker: s.worker, gates: s.gates.map((g) => ({ ...g, name: g.id })),
-      // A route is one that's taken sometimes, before its condition is typed too.
-      to: s.to.map((e) => ({ stage: e.stage, when: e.when || (s.to.length > 1 ? " " : undefined) })),
-    })),
-  };
-  const map = diagram({ team: [] }, graph);
-  for (const p of map.points) if (p.stage) p.title = p.gate ? picked(d, p.key).gate.name : p.stage.name;
-  return map;
-}
 
 /* ---------- changing it ---------- */
 
@@ -45,29 +50,36 @@ const free = (name: string, taken: string[]) => {
   for (let n = 1; ; n++) if (!taken.includes(n > 1 ? `${name} ${n}` : name)) return n > 1 ? `${name} ${n}` : name;
 };
 
-// `was`: the workflow as it's saved, whose ids are never given again.
+// `was`: the pipeline as it's saved, whose ids are never given again.
 export function addStep(d: Draft, at: Arrow, was: Draft | null, more: Partial<DraftStep> = {}): Edited {
   const draft = copy(d);
   const { steps } = draft;
   const from = steps.find((s) => s.id === (at.step ?? d.start));
   const id = nextId("step", ...steps.map((s) => s.id), ...(was?.steps || []).map((s) => s.id));
-  const step: DraftStep = { name: "New step", worker: from.worker, harness: from.harness, model: from.model, ...(from.edits ? { edits: from.edits } : {}), prompt: "", inputs: "", outputs: "", ...more, id, gates: [], to: [] };
+  const { worker, harness, agent, model, effort, mode } = from;
+  // Full access is picked for each step that has that.
+  const step: DraftStep = { name: "New step", worker, harness, ...(agent ? { agent } : {}), model, effort, mode: mode === "full" ? "auto" : mode, prompt: "", inputs: "", outputs: "", ...more, id, gates: [], to: [] };
   let place = steps.indexOf(from) + 1;
   if (at.step == null) {
     step.to = [{ stage: draft.start, when: "" }];
     draft.start = id;
     place = 0;
+    // What a run asks for is still what the first step gets.
+    step.inputs = from.inputs;
+    from.inputs = "";
   } else if (at.gate != null) {
     step.gates = from.gates.splice(at.gate);
     step.to = from.to;
     from.to = [{ stage: id, when: "" }];
   } else {
-    const route = from.to[at.to];
-    const target = steps.findIndex((s) => s.id === route.stage);
-    step.to = [{ stage: route.stage, when: "" }];
-    route.stage = id;
-    // On one of several routes, beside where that one goes.
-    if (from.to.length > 1) place = target < 0 ? steps.length : Math.max(place, target);
+    const { stage } = from.to[at.to];
+    const target = steps.findIndex((s) => s.id === stage);
+    step.to = [{ stage, when: "" }];
+    from.to.forEach((e, n) => {
+      if (n === at.to || (at.all && e.stage === stage)) e.stage = id;
+    });
+    // On one of several ways, beside where that one goes.
+    if (from.to.some((e) => e.stage !== id)) place = target < 0 ? steps.length : Math.max(place, target);
   }
   steps.splice(place, 0, step);
   return { draft, sel: id };
@@ -77,11 +89,11 @@ export function addGate(d: Draft, at: Arrow): Edited {
   const draft = copy(d);
   const { id: step, gates } = draft.steps.find((s) => s.id === at.step);
   const id = nextId("gate", ...draft.steps.flatMap((s) => s.gates.map((g) => g.id)));
-  gates.splice(at.gate ?? gates.length, 0, { id, name: free("Your OK", gates.map((g) => g.name)), prompt: "", outputs: "" });
+  gates.splice(at.gate ?? gates.length, 0, { id, name: free("Approval", gates.map((g) => g.name)), prompt: "", outputs: "" });
   return { draft, sel: keyOf(step, id) };
 }
 
-// What led to a step goes on to where it went. Its approvals stay on the map where the step before can have them: one
+// What led to a step goes on to where it went. Its approvals stay on the row where the step before can have them: one
 // step leads here, and nowhere else.
 export function removeStep(d: Draft, id: string): Edited {
   const draft = copy(d);
@@ -94,7 +106,11 @@ export function removeStep(d: Draft, id: string): Edited {
     for (const g of gone.gates) gates.push({ ...g, name: free(g.name, gates.map((x) => x.name)) });
   }
   for (const s of before) for (const e of s.to) if (e.stage === id) e.stage = next(s.id);
-  if (draft.start === id) draft.start = next() === "end" ? steps[0].id : next();
+  if (draft.start === id) {
+    draft.start = next() === "end" ? steps[0].id : next();
+    const first = steps.find((s) => s.id === draft.start);
+    first.inputs ||= gone.inputs;
+  }
   return { draft, sel: next() === "end" ? steps.at(-1).id : next() };
 }
 
@@ -105,7 +121,7 @@ export function removeGate(d: Draft, step: string, gate: string): Edited {
 // A step like another, right after it.
 export function copyStep(d: Draft, id: string, was: Draft | null): Edited {
   const step = d.steps.find((s) => s.id === id);
-  return addStep(d, step.gates.length ? { step: id, gate: 0 } : { step: id, to: 0 }, was, { ...step, name: `${step.name} copy` });
+  return addStep(d, step.gates.length ? { step: id, gate: 0 } : { step: id, to: 0 }, was, { ...step, name: `${step.name} copy`, ...(d.start === id ? { inputs: "" } : {}) });
 }
 
 export function setStep(d: Draft, id: string, change: Partial<DraftStep> | ((s: DraftStep) => Partial<DraftStep>)): Draft {
@@ -123,7 +139,7 @@ export const removeRoute = (d: Draft, id: string, n: number) =>
     return { to: to.length > 1 ? to : [{ ...to[0], when: "" }] };
   });
 
-// The workflow an agent handed back: what's new in it gets ids as the editor gives them, and a new schedule is turned on
+// The pipeline an agent handed back: what's new in it gets ids as the editor gives them, and a new schedule is turned on
 // as it's saved. `d`: the one it was asked about.
 export function adopt(next: Draft, d: Draft, was: Draft | null): Draft {
   const all = [d, ...(was ? [was] : [])];
@@ -143,11 +159,17 @@ export function adopt(next: Draft, d: Draft, was: Draft | null): Draft {
   };
 }
 
-/* ---------- what's different from the saved one ---------- */
+/* ---------- what's different ---------- */
 
 // Spaces around what's typed are nothing to save.
 const text = (x: unknown) => JSON.stringify(x, (_, v) => (typeof v === "string" ? v.trim() : v));
 export const same = (a: unknown, b: unknown) => text(a) === text(b);
+// Whether two say the same, but for what only a Save gives: a step's worker, an approval's id, a schedule that's on.
+const says = (d: Draft) => [
+  d.name, d.start, d.schedules.map((s) => [s.id, s.crons, s.input]),
+  d.steps.map((s) => [s.id, s.name, s.harness, s.agent || "", s.model, s.effort, s.mode, s.prompt, s.inputs, s.outputs, s.gates.map((g) => [g.name, g.prompt, g.outputs]), s.to.map((e) => [e.stage, e.when])]),
+];
+export const alike = (a: Draft, b: Draft) => same(says(a), says(b));
 
 // Whether a step's routes were changed by hand, rather than by a step that came or went at the end of one.
 function rerouted(to: DraftEdge[], was: DraftEdge[], now: Draft, before: Draft) {
@@ -158,11 +180,11 @@ function rerouted(to: DraftEdge[], was: DraftEdge[], now: Draft, before: Draft) 
 }
 
 export type Mark = "New" | "Changed";
-// What each box on the map says of itself.
+// Of each step and approval, and of Start, by what it's picked by.
 export function marks(d: Draft, was: Draft): Record<string, Mark> {
   const out: Record<string, Mark> = {};
   const gates = was.steps.flatMap((s) => s.gates);
-  const said = ({ name, harness, model, edits, prompt, inputs, outputs }: DraftStep) => [name, harness, model, !!edits, prompt, inputs, outputs];
+  const said = ({ name, harness, agent = "", model, effort, mode, prompt, inputs, outputs }: DraftStep) => [name, harness, agent, model, effort, mode, prompt, inputs, outputs];
   if (!same(d.schedules, was.schedules)) out.start = "Changed";
   for (const s of d.steps) {
     const old = was.steps.find((x) => x.id === s.id);
@@ -177,15 +199,7 @@ export function marks(d: Draft, was: Draft): Record<string, Mark> {
   return out;
 }
 
-// How many places are different, for whoever is about to lose them.
-export function changes(d: Draft, was: Draft): number {
-  const ids = new Set(d.steps.flatMap((s) => [s.id, ...s.gates.map((g) => g.id)]));
-  const gone = was.steps.flatMap((s) => (ids.has(s.id) ? s.gates.filter((g) => !ids.has(g.id)) : [s])).length;
-  const n = Object.keys(marks(d, was)).length + gone + Number(!same(d.name, was.name));
-  return same(d, was) ? 0 : Math.max(1, n);
-}
-
-// What was done to it, for whoever didn't do it: "Added Check the tests after Write". `at`: where that is on the map.
+// What was done to it, for whoever didn't do it: "Added Check the tests after Write". `at`: where that is on the row.
 export type Done = { did: "Added" | "Removed" | "Changed" | "Renamed"; name: string; at?: string; after?: string; to?: string };
 export function done(d: Draft, was: Draft): Done[] {
   const marked = marks(d, was);

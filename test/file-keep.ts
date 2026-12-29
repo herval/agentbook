@@ -83,8 +83,11 @@ try {
 
   // A copy of one its agent made, or of one its driver keeps itself (OpenClaw's), goes as soon as its server and every
   // hub have it, once every page this machine sends threads to keeps their bytes. One someone sent stays its month:
-  // its agent was handed this copy's path.
+  // its agent was handed this copy's path. So does one a pipeline's step handed over: the next step was.
   const made = file("agent-made", { days: 2, blob: true });
+  const passed = file("handed-over", { days: 2, blob: true });
+  const longAgo = file("handed-over-long-ago", { days: 40, blob: true });
+  const handed = ({ id }: { id: string }) => [passed.id, longAgo.id].includes(id);
   const sent = file("sent-to-agent", { days: 2, blob: true, fid: "u_def456" });
   const tb = Buffer.from("openclaw's clip ".repeat(50));
   fs.writeFileSync(path.join(FILES, "openclaw-clip"), tb);
@@ -96,9 +99,10 @@ try {
   check(here(made) && theirsHere(), "while a linked page that isn't a hub opens files by asking this machine, a 2-day-old agent's copy stays");
   await createFileKeep({ store, blobPut, everyPageKeepsBytes: () => true, hubsHave: () => false }).sweep();
   check(here(made) && theirsHere(), "and while a hub lacks it");
-  const early = await createFileKeep({ store, blobPut, everyPageKeepsBytes: () => true }).sweep();
+  const early = await createFileKeep({ store, blobPut, everyPageKeepsBytes: () => true, handed }).sweep();
   check(!here(made) && !theirsHere() && early.kept >= 2, "once every page keeps bytes and every hub has it, the copy of one its agent made goes, and of one OpenClaw keeps");
-  check(here(sent), "one someone sent its agent stays until it's a month old");
+  check(here(sent) && here(passed), "one someone sent its agent stays until it's a month old, and so does one a pipeline's step handed over");
+  check(!here(longAgo), "and then that goes too");
 } catch (e) {
   check(false, `crashed: ${e.stack}`);
 } finally {

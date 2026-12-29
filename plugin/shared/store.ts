@@ -20,6 +20,7 @@ import { HOME } from "./home.ts";
 import { applyRoutine, mergeRoutineOk, routineCodeGains } from "./routines.ts";
 import { plainMentions } from "./mentions.ts";
 import { applyPage, pageSummary, postPages } from "./pages.ts";
+import { stepTurn } from "./pipelines.ts";
 import { applyGroup, groupPostsFrom, groupSummary } from "./groups.ts";
 import { dropTypedOn } from "./notes-hubs.ts";
 import { applyNote } from "./notes.ts";
@@ -41,6 +42,7 @@ import { applyServer } from "./reducers/server.ts";
 import { applySession, foldedInto, freeName, keepsNothing, pinsOf, pinTexts } from "./reducers/sessions.ts";
 import { applyTask, applyWorkspace, linkPost } from "./reducers/tasks.ts";
 import { markRuns } from "./routine-feed.ts";
+import { isListed } from "./runtimes.ts";
 import type { LiveLine } from "./api.ts";
 import type { ApplyContext } from "./reducers/common.ts";
 import type { Logged, Op, OpKind, OpOf, RecordKind, RecordRows } from "./ops.ts";
@@ -301,6 +303,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "session.mcps":
       case "session.paused":
       case "session.from":
+      case "session.pipeline":
       case "session.model":
       case "session.mode":
       case "session.effort":
@@ -928,8 +931,11 @@ export function effective(s: Progress, open: number, going = 0, asking: unknown 
 // bell to list with the questions: the error that stopped it or its last turn's verdict), and whether the planned work
 // is fully done (`finished`: agent declared stage "done" and nothing is running, asking, or archived). `waking`: it's
 // working, but its turn hasn't started: there's nothing to stop or to wait for yet.
-export function stateOf(s: Session, open: number, going: number, said: Message[], launches: Launch[] = []): { effective: ReturnType<typeof effective>; waking?: true; asking?: { kind: string; line: string; at: Iso } | null; finished?: true } {
-  const ended = endedAsking(said);
+// `step`: its latest turn was a step of a pipeline's run (stepTurn), which is where that one's failure and what it asks show.
+export function stateOf(was: Session, open: number, going: number, said: Message[], launches: Launch[] = [], step = false): { effective: ReturnType<typeof effective>; waking?: true; asking?: { kind: string; line: string; at: Iso } | null; finished?: true } {
+  const s = step ? { ...was, failed: null } : was;
+  // A pipeline's run asks at its approvals, and is over when the run is, whatever a step's last words were.
+  const ended = s.pipeline || step ? null : endedAsking(said);
   const asking = ended && !dismissed(s, ended.at) ? ended : null;
   const waking = !s.busy && launches.some((l) => wakes(s, l));
   const e = effective(s, open, going, asking, waking);
@@ -938,7 +944,7 @@ export function stateOf(s: Session, open: number, going: number, said: Message[]
     if (open || s.state === "waiting") return { effective: e };
     return { effective: e, asking: stopped(s) ? { kind: "stopped", line: stopLine(s.failed), at: s.failed.at } : asking };
   }
-  if ((e === "idle" || e === "done") && !s.archived && endedDone(said)) return { effective: e, finished: true };
+  if ((e === "idle" || e === "done") && !s.archived && (s.pipeline ? s.pipeline.status === "succeeded" : endedDone(said))) return { effective: e, finished: true };
   return { effective: e };
 }
 
@@ -974,7 +980,7 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
     const { skills, skill_uses, mcps, mcp_uses, runs, ...rest } = s;
     const work = s.state !== "done" && !s.asleep ? going(s) : null;
     const said = out ? out.last_messages : latestSaid(msgs, filesBy[s.id] || []);
-    const how = stateOf(s, open[s.id], work?.length, out ? said : msgs, resumes);
+    const how = stateOf(s, open[s.id], work?.length, out ? said : msgs, resumes, stepTurn(state, s));
     return {
       ...rest,
       title: titleOf(s, state.pages),
@@ -994,7 +1000,7 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
     };
   });
   sessions.sort((a, b) => b.updated.localeCompare(a.updated));
-  const agents = Object.values(state.agents).map((a) => {
+  const agents = Object.values(state.agents).filter(isListed).map((a) => {
     const mine = sessions.filter((s) => s.agent === a.id);
     // What's live on it counts what's in the feed: an archived or hidden post isn't (unless it needs you).
     const count = (e) => mine.filter((s) => s.effective === e && ((!s.archived && !s.hidden) || e === "needs")).length;
@@ -1031,7 +1037,7 @@ export function effectiveOf(state: State, key: string): ReturnType<typeof effect
   const open = state.questions.reduce((n, q) => n + (q.post === key && !q.answered ? 1 : 0), 0);
   // Only what was started for it can be waking it, and nothing is while its turn runs.
   const launches = s.busy ? [] : Object.values(state.launches).filter((l) => l.post === key);
-  return stateOf(s, open, 0, state.messages.filter((m) => m.post === key && !m.queued), launches).effective;
+  return stateOf(s, open, 0, state.messages.filter((m) => m.post === key && !m.queued), launches, stepTurn(state, s)).effective;
 }
 // One post, in full.
 // `going`: what it has going between its turns, as publicState's.
@@ -1050,7 +1056,7 @@ export function sessionDetail(state: State, key: string, { going = () => null }:
     title: titleOf(s, state.pages),
     own_title: s.title,
     open_questions: open,
-    ...stateOf(s, open, work?.length, messages.filter((m) => !m.queued), Object.values(state.launches)),
+    ...stateOf(s, open, work?.length, messages.filter((m) => !m.queued), Object.values(state.launches), stepTurn(state, s)),
     ...(work?.length ? { going: work } : {}),
     messages,
     files,

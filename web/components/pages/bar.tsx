@@ -31,6 +31,8 @@ import { FallbackLine, FallbackLive, showsFallback } from "../post/Fallback.tsx"
 import { Bubble, ROUTINE_HEAD, startedFrom, typedText } from "../thread/Bubble.tsx";
 import { LiveLine, showsLive } from "../thread/Live.tsx";
 import { BgTasks } from "../thread/BgTasks.tsx";
+import { RunBody, RunFoot } from "../pipelines/RunConvo.tsx";
+import { isRun } from "../pipelines/RunRow.tsx";
 import { SubBody, SubFoot, SubHead } from "../thread/SubPane.tsx";
 import { useSubs } from "../thread/Subs.tsx";
 import { SubLines, SubTabs, leaveTabs, useSubTabs } from "../thread/SubTabs.tsx";
@@ -552,7 +554,11 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
       </Keyed>
       <Keyed k="body" data-bar-body="">
         <div className="bar-body" style={hueVars(s.agent)} ref={body}>
-          {x ? (
+          {isRun(s) ? (
+            <div className="comments pw-convo">
+              <RunBody detail={s} on={tabs} />
+            </div>
+          ) : x ? (
             <div className="comments spane" style={hueVars(x.thread?.agent || s.agent)} data-sub-pane={x.id}>
               <SubHead parent={s as unknown as Thread} x={x} />
               <SubBody parent={s as unknown as Thread} x={x} />
@@ -602,7 +608,9 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
       </Keyed>
       <Keyed k="foot">
         <div className="bar-reply comments" style={hueVars(s.agent)}>
-          {x ? (
+          {isRun(s) ? (
+            <RunFoot detail={s} on={tabs} />
+          ) : x ? (
             <SubFoot parent={s as unknown as Thread} x={x} />
           ) : (
             <>

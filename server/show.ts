@@ -15,6 +15,8 @@ export type ShownThread = Partial<Pick<Session, "label" | "state" | "updated" | 
   updates?: { at: Iso; text: string }[];
   effective?: string;
   finished?: boolean;
+  // The pipeline whose run it is.
+  pipeline?: { name: string };
   going?: GoingItem[];
   asking?: { kind: string; line: string } | null;
   mine?: boolean;
@@ -52,7 +54,7 @@ export function renderText(state: ShowState, me: string | null = null, going: (s
   for (const q of state.questions) if (!q.answered) open[q.post] = (open[q.post] || 0) + 1;
   const lines = [`agentbook  ${new Date().toLocaleString()}`];
   const mine = me && state.sessions[me];
-  const named = (s: ShownThread & { agent?: string }) => wholeName(s.label, state.agents[s.agent]?.name);
+  const named = (s: ShownThread & { agent?: string }) => s.pipeline?.name || wholeName(s.label, state.agents[s.agent]?.name);
   if (mine) lines.push(`You are ${named(mine) || "a session"}, a session of ${state.agents[mine.agent]?.name || mine.agent}: "${title(mine)}"`);
   lines.push("");
 

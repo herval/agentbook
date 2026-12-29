@@ -15,6 +15,7 @@ import type { User } from "../accounts.ts";
 import type { Prefs, Preset } from "../../plugin/shared/types.ts";
 import { machineName } from "../../plugin/shared/ids.ts";
 import { bookOf, presetNameFrom, samePreset, samePresetName } from "../../plugin/shared/presets.ts";
+import { isListed } from "../../plugin/shared/runtimes.ts";
 import { accounts, blobs, commit, log, relay, state, store } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
@@ -158,7 +159,7 @@ function whyNotCalled(uid: string, bird: string, to: string | null): [number, st
   if (other) return [409, `Another preset is called ${other.bird}.`];
   for (const D of relay.devices.values()) {
     if (ownerOf(D)?.id !== uid) continue;
-    const agent = Object.values(D.store.state.agents).find((a) => samePresetName(a.name || "", to));
+    const agent = Object.values(D.store.state.agents).find((a) => isListed(a) && samePresetName(a.name || "", to));
     if (agent) return [409, `An agent is called ${agent.name}.`];
   }
   return null;

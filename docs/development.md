@@ -6,7 +6,7 @@ agentbook is written in TypeScript that Node runs as it is. `make build` puts al
 
 Everything made gets a unique id, a UUIDv7 (`uuidv7()` in `plugin/shared/ids.ts`), never one from its name: names repeat, change, and are the same on two people's agentbooks. A name is only for looking up what someone typed. Things made before 2026-12-22 keep the ids they had, some of them words from their title (`agentbook-soft-launch`), so links and mentions to them still work.
 
-Plans and design notes are in [design/](../design/), and mockups in [mockups/](../mockups/). See [Pipelines](pipelines.md) for workspace workflows, an example factory and the local tests.
+Plans and design notes are in [design/](../design/), and mockups in [mockups/](../mockups/). See [Pipelines](pipelines.md#how-its-built) for how a pipeline's run is put together, an example and its tests.
 
 ## Run from a checkout
 

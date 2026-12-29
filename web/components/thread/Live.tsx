@@ -14,6 +14,8 @@ import type { LiveLine as Live, Printed, Step, Steps, StepsRead, Thread, Worker 
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Since } from "../Time.tsx";
+import { RunLive } from "../pipelines/RunConvo.tsx";
+import { isRun } from "../pipelines/RunRow.tsx";
 import { setThreadUi } from "./page-ui.ts";
 import { unfoldSec } from "./Sec.tsx";
 import { StepThumb, StepWords } from "./StepName.tsx";
@@ -56,7 +58,8 @@ export function stepNow(live: Live | null, got: Pick<Steps, "steps" | "turn"> | 
 
 // Who can stop it from here, and how: a background session stops through Claude Code, a driver's through its driver.
 // While the live line shows, Stop sits on it, next to the step it stops.
-export const stoppable = (s: Thread) => s.mine !== false && !s.asleep && (s.rt?.kind === "background" ? s.busy || ["working", "waiting"].includes(s.state) : !!drivenBy(s) && s.busy);
+// A pipeline's run stops while it waits for you too.
+export const stoppable = (s: Thread) => s.mine !== false && !s.asleep && (s.pipeline ? s.pipeline.status === "running" || s.pipeline.status === "waiting" : s.rt?.kind === "background" ? s.busy || ["working", "waiting"].includes(s.state) : !!drivenBy(s) && s.busy);
 export const showsLive = (s: Thread) => s.effective === "working" && !s.offline;
 export function StopButton({ s, className = "btn btn--line btn--sm" }: { s: Thread; className?: string }) {
   const force = useLiveUi((u) => u.unstopped.has(s.id));
@@ -74,7 +77,9 @@ export function StopButton({ s, className = "btn btn--line btn--sm" }: { s: Thre
           un.delete(s.id);
           useLiveUi.setState({ unstopped: un });
           const on = s.left?.length ? " What the turn left running goes on: stop that below." : "";
-          toast(r.data.queued ? waits(r.data, "the turn stops") : force ? `Stopped. Write to the thread to go on.${on}` : `Stopped.${on}`);
+          // A run says so itself.
+          if (r.data.queued) toast(waits(r.data, "the turn stops"));
+          else if (!s.pipeline) toast(force ? `Stopped. Write to the thread to go on.${on}` : `Stopped.${on}`);
         } else {
           b.disabled = false;
           if (r.data?.force) useLiveUi.setState({ unstopped: un.add(s.id) });
@@ -244,6 +249,7 @@ export function LiveLine({ s, said = false }: { s: Thread; said?: boolean }) {
   const live = useMemo(() => stepNow(now, got), [now, got]);
   const open = useIsOpen(`l:${s.id}`);
   if (!showsLive(s)) return null;
+  if (isRun(s)) return <RunLive s={s} />;
   const stop = stoppable(s) ? (
     <span className="live-acts">
       <StopButton s={s} />

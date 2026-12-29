@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 // A machine that's off: its posts open whole on the server, from what its
 // agentbook-cli sent while it ran (steps, plan, what it changed, the pictures its agent saw, its files); what you
-// send it waits, and reaches it when it's back; a stop runs out of time instead; and what only the machine knows
-// (its folders) shows as it was last read, saying when.
+// send it waits, and reaches it when it's back; a stop runs out of time instead; what only the machine knows (its
+// folders) shows as it was last read, saying when; and a pipeline's run that's archived meanwhile doesn't go on.
 // Run: node test/offline.ts
 
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnAgentbook, testPort, cliKey } from "./harness.ts";
+import { commitFactory, digest } from "./harness-pipelines.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -30,7 +31,8 @@ spawnSync("git", ["-C", project, "init", "-q", "-b", "main"]);
 const common = { ...process.env, AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_TERMINAL: "0", AGENTBOOK_RUNTIME_MS: "300", CLAUDE_CONFIG_DIR: path.join(BASE, "claude"), AGENTBOOK_EXPIRES_SCALE: "0.02" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_HUB_TOKEN", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_LAUNCH_ID"]) delete common[k];
 const hubEnv = { ...common, AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: path.join(BASE, "hub"), AGENTBOOK_MACHINE: "hub" };
-const lapEnv = { ...common, AGENTBOOK_PORT: String(LAP_PORT), AGENTBOOK_HOME: path.join(BASE, "laptop"), AGENTBOOK_MACHINE: "laptop", AGENTBOOK_URL: LAP, AGENTBOOK_HUB: HUB };
+// FAKE_STEPS: its ACP agent does a pipeline's step by itself.
+const lapEnv = { ...common, FAKE_STEPS: "1", AGENTBOOK_PORT: String(LAP_PORT), AGENTBOOK_HOME: path.join(BASE, "laptop"), AGENTBOOK_MACHINE: "laptop", AGENTBOOK_URL: LAP, AGENTBOOK_HUB: HUB };
 
 let failures = 0;
 const check = (cond: unknown, label: string): void => {
@@ -160,6 +162,22 @@ try {
 
   check(beforeBytes.video.equals(VIDEO), "the video opens on the server whole");
 
+  // ---------- a pipeline's run there, waiting for an OK ----------
+  const sample = path.join(BASE, "dev", "sample");
+  commitFactory(sample, "digest", digest(undefined, undefined, undefined, { "workers/writer/worker.md": '---\nworkerRole: foreman\nharness: { type: fake-acp, model: "" }\n---\nYou write.' }));
+  for (const args of [["allow", sample], ["acp", "add", "Fake ACP", "--", process.execPath, path.join(TEST, "fake-acp.ts")]]) execFileSync(path.join(ROOT, "..", "bin", "agentbook-cli"), args, { env: lapEnv });
+  const ws = await post(HUB, "/api/workspaces", { name: "Sample", folder: { machine: "laptop", path: sample } });
+  const pipelines = `/api/workspaces/${ws.id}/pipelines`;
+  const here = await until(async () => (await get(HUB, pipelines)).checkouts?.find((c) => c.agents.some((a) => a.harness === "fake-acp")));
+  let list: Json = {};
+  await until(async () => (list = await get(HUB, `${pipelines}?view=catalog&machine=${here.machine}&folder=${here.folder}`)).pipelines?.length);
+  const { revision, pipelines: [{ path: file }] = [{}] } = list;
+  check(file, `its pipelines are read from it (${list.error || list.status})`);
+  const rid = crypto.randomUUID();
+  await post(HUB, pipelines, { action: "run", version: 0, id: rid, machine: here.machine, folder: here.folder, revision, path: file, agent: here.agents.find((a) => a.harness === "fake-acp").id, input: "What's new?" });
+  const run = async () => (await get(HUB, `/api/sessions/${rid}`)).pipeline?.status;
+  check(await until(async () => (await run()) === "waiting", 15000), `a pipeline's run on it waits for an OK (${await run()})`);
+
   // ---------- the laptop goes off ----------
   lap.kill();
   const off = await until(async () => (await stateOf((p) => get(HUB, p))).machines?.find((m) => m.name === "laptop" && m.online === false), 12000);
@@ -196,6 +214,12 @@ try {
   const left = (await get(HUB, "/api/sessions/off-1")).waiting || [];
   check(left.some((w) => w.kind === "post.deliver") && !left.some((w) => w.kind === "post.stop"), "a stop that waited too long goes: a late one would do harm");
 
+  // The run's thread is archived, and what stops it waits out its hour (here, it's taken back).
+  await post(HUB, `/api/sessions/${rid}/flag`, { archived: true });
+  const held = ((await get(HUB, "/api/machines/laptop")).waiting || []).filter((c) => ["post.sleep", "post.answer"].includes(c.kind));
+  for (const c of held) await post(HUB, `/api/machines/laptop/commands/${c.cid}/cancel`);
+  check(held.some((c) => c.kind === "post.sleep") && !(await get(HUB, "/api/machines/laptop")).waiting.some((c) => held.some((h) => h.cid === c.cid)) && (await run()) === "waiting", "a run archived meanwhile isn't stopped yet");
+
   // ---------- it's back ----------
   lap = serve(lapEnv);
   await healthy(LAP);
@@ -205,6 +229,9 @@ try {
   check(!!delivered && cleared, "back on, it gets the message, and nothing waits any more");
   const cardAfter = (await stateOf((p) => get(HUB, p))).sessions.find((s) => s.id === "off-1");
   check(cardAfter && !cardAfter.waiting, "nor on its card");
+  check(await until(async () => (await run()) === "stopped"), `and the run that was archived stops, rather than waiting on (${await run()})`);
+  const over = await get(HUB, `/api/sessions/${rid}`);
+  check(over.archived && !over.busy && !(over.questions || []).some((q) => !q.answered), "archived still, with nothing left to ask");
 } catch (e) {
   failures++;
   console.error(e);

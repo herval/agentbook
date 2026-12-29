@@ -5,6 +5,7 @@ import type { Avatar } from "./agents.ts";
 import type { Iso, Visibility } from "./common.ts";
 import type { Fallback } from "../fallbacks.ts";
 import type { Hook } from "./hooks.ts";
+import type { PipelineCourse } from "../pipelines.ts";
 import type { TurnShape } from "./shapes.ts";
 import type { WidgetData } from "./widgets.ts";
 
@@ -120,6 +121,8 @@ export interface Session {
   from_by?: "you";
   // A side thread's: when it was made.
   side_at?: Iso;
+  // A pipeline's run this thread stands for, whose steps' threads are the ones started from it.
+  pipeline?: PipelineCourse;
   // The model, effort and mode picked for its next turn (or, for a runtime that switches its mode at once, while it
   // does); null once it's switched.
   model_pick?: string | null;

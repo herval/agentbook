@@ -3,6 +3,7 @@
 // (api/routines.ts), as anything else that runs.
 
 import { githubRepo } from "../../plugin/shared/prs.ts";
+import { isListed } from "../../plugin/shared/runtimes.ts";
 import { PRESETS, watchFrom } from "../../plugin/shared/watch.ts";
 import { relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
@@ -42,7 +43,7 @@ export async function catalogOf(uid: string): Promise<Catalog> {
     workspaces: Object.values(state.workspaces || {})
       .filter((w) => w.owner === uid)
       .map((w) => ({ id: w.id, name: w.name, repo: w.repo || null, folders: [...(w.folders || []), ...checkouts.filter((f) => w.repo && f.remote === w.repo && !(w.folders || []).some((x) => x.machine === f.machine)).map((f) => ({ machine: f.machine, path: f.path }))] })),
-    agents: devices.flatMap((D) => Object.values(D.store.state.agents).filter((a) => !a.hidden && !relay.shadowed(D, a.id)).map((a) => ({ id: relay.idOf(D, a.id), name: a.name, kind: a.kind, machine: D.name, machine_id: D.name, online: relay.online(D), model: (a as { model?: string | null }).model || null }))),
+    agents: devices.flatMap((D) => Object.values(D.store.state.agents).filter((a) => isListed(a) && !a.hidden && !relay.shadowed(D, a.id)).map((a) => ({ id: relay.idOf(D, a.id), name: a.name, kind: a.kind, machine: D.name, machine_id: D.name, online: relay.online(D), model: (a as { model?: string | null }).model || null }))),
     notes: Object.values(state.notes || {}).filter((n) => n.owner === uid && !(n as { archived?: unknown }).archived).map((n) => ({ id: n.id, title: n.title })).slice(0, 300),
     decider: listed.some((a) => a.api.endsWith(".decide") && a.switch === "on"),
     tools: connectors.named(uid),

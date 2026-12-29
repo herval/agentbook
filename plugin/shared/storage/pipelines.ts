@@ -1,7 +1,7 @@
 // Local to the machine responsible for the launch. The transition and the
 // optimistic version check are one write, before any start or message.
 import type { DatabaseSync } from "./sqlite.ts";
-import { summary, type PipelineRecord as Run, type PipelineScheduleRecord as Schedule, type PipelineSummary } from "../pipelines.ts";
+import { summary, type PipelineRecord as Run, type PipelineScheduleRecord as Schedule, type PipelineStatus, type PipelineSummary } from "../pipelines.ts";
 
 export class PipelineHistory {
   static id = "pipelines";
@@ -16,6 +16,13 @@ export class PipelineHistory {
       root text not null, path text not null, automation text not null, workspace text not null, data text not null,
       primary key (root, path, automation)
     );`,
+    // Which agent does a step, where its person picked one of several of its kind. The files don't say: others read those.
+    // And what a file calls each agent that ever had a step: a machine forgets one that's removed.
+    `create table pipeline_picks (
+      root text not null, path text not null, stage text not null, agent text not null,
+      primary key (root, path, stage)
+    );
+    create table pipeline_agents (id text primary key, harness text not null, name text not null);`,
   ];
   #db: DatabaseSync;
   constructor(db: DatabaseSync) {
@@ -39,6 +46,11 @@ export class PipelineHistory {
     return row && String(row.id);
   }
 
+  // The runs with a thread of their own, which has the run's id: how far each is.
+  threads() {
+    return this.#db.prepare("select id, version, json_extract(summary, '$.status') status from pipeline_runs where json_extract(summary, '$.thread') is not null").all() as { id: string; version: number; status: PipelineStatus }[];
+  }
+
   get(id: string): Run | null {
     const row = this.#db.prepare("select data from pipeline_runs where id = ?").get(id);
     return row ? JSON.parse(String(row.data)) : null;
@@ -57,6 +69,13 @@ export class PipelineHistory {
     return { runs, next: rows.length > runs.length ? `${last.updated}/${last.id}` : undefined };
   }
 
+  // A pipeline's newest there.
+  last(root: string, workspace: string, path: string): PipelineSummary | undefined {
+    const row = this.#db.prepare(`select summary from pipeline_runs where root = ? and workspace = ? and json_extract(summary, '$.path') = ?
+      order by updated desc, id desc limit 1`).get(root, workspace, path);
+    return row && JSON.parse(String(row.summary));
+  }
+
   save(r: Run, lookAfter = r.status === "running") {
     const s = JSON.stringify(summary(r));
     const data = JSON.stringify(r);
@@ -70,6 +89,24 @@ export class PipelineHistory {
   // What the machine learned about a step that's still going, which changes nothing the page has: no new version.
   note(r: Run) {
     this.#db.prepare("update pipeline_runs set data = ? where id = ? and version = ?").run(JSON.stringify(r), r.id, r.version);
+  }
+
+  picks(root: string, path: string): Record<string, string> {
+    return Object.fromEntries(this.#db.prepare("select stage, agent from pipeline_picks where root = ? and path = ?").all(root, path).map((row) => [String(row.stage), String(row.agent)]));
+  }
+
+  pick(root: string, path: string, picks: Record<string, string>) {
+    this.#db.prepare("delete from pipeline_picks where root = ? and path = ?").run(root, path);
+    const add = this.#db.prepare("insert into pipeline_picks(root,path,stage,agent) values(?,?,?,?)");
+    for (const [stage, agent] of Object.entries(picks)) add.run(root, path, stage, agent);
+  }
+
+  agent(id: string) {
+    return this.#db.prepare("select harness, name from pipeline_agents where id = ?").get(id) as { harness: string; name: string } | undefined;
+  }
+
+  know(id: string, harness: string, name: string) {
+    this.#db.prepare("insert into pipeline_agents(id,harness,name) values(?,?,?) on conflict(id) do update set harness=excluded.harness, name=excluded.name").run(id, harness, name);
   }
 
   schedules(): Schedule[] {

@@ -29,16 +29,22 @@ route("POST", "/api/bell/dismiss", async (req, res) => {
   commit({ t: "bell.dismiss", user: req.user.id, key, failed: str(b.at, 40) || "" });
   ok(res);
 });
+// What a pipeline's steps ask shows on their run, and is read there with that.
+const withSteps = (v: ReturnType<typeof viewForReq>, ids: string[]): string[] => {
+  const runs = new Set(v.sessions.filter((s) => s.pipeline && ids.includes(s.id)).map((s) => s.id));
+  return runs.size ? [...new Set([...ids, ...v.sessions.filter((s) => s.unread && runs.has(s.under || s.started_from)).map((s) => s.id)])] : ids;
+};
 route("POST", "/api/threads/:id/read", (req, res, { params }) => {
   if (!req.user) return fail(res, 403, "Sign in to mark threads read.");
   const id = str(params.id, 200);
   const v = viewForReq(req);
   const all = [...v.sessions, ...(v.talks || [])] as { id: string; notable_at?: string | null }[];
-  const found = all.find((x) => x.id === id);
-  if (!found) return fail(res, 404, "No such thread");
+  if (!all.some((x) => x.id === id)) return fail(res, 404, "No such thread");
   const now = new Date().toISOString();
-  const at = found.notable_at && found.notable_at > now ? found.notable_at : undefined;
-  commit({ t: "thread.read", user: req.user.id, post: id, ...(at ? { at } : {}) });
+  for (const post of withSteps(v, [id])) {
+    const { notable_at } = all.find((x) => x.id === post);
+    commit({ t: "thread.read", user: req.user.id, post, ...(notable_at && notable_at > now ? { at: notable_at } : {}) });
+  }
   pushLive();
   ok(res);
 });
@@ -57,7 +63,7 @@ route("POST", "/api/feed/read-all", async (req, res) => {
   const v = viewForReq(req);
   const all = [...v.sessions, ...(v.talks || [])] as { id: string; unread?: boolean; effective?: string; notable_at?: string | null }[];
   const posts = Array.isArray(b.posts)
-    ? b.posts.filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, 500)
+    ? withSteps(v, b.posts.filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, 500))
     : all.filter((s) => s.unread && s.effective !== "needs").map((s) => s.id);
   if (posts.length) {
     const postSet = new Set(posts);

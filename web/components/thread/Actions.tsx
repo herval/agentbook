@@ -27,6 +27,8 @@ import { StopButton, showsLive, stoppable } from "./Live.tsx";
 import { Sec } from "./Sec.tsx";
 import { openCloudPull } from "../bar/compose-state.ts";
 import { SureButton } from "../people/Settings.tsx";
+import { GoOn } from "../pipelines/control.tsx";
+import { goesOn, isRun } from "../pipelines/RunRow.tsx";
 
 /* ---------- its files, and what its turn ended with ---------- */
 
@@ -102,6 +104,7 @@ export const archiveThread = (id: string, on: boolean, undo = false) => setFlag(
 // Pin it or take its pin off, as its Pin button does: the chat's menu has one too.
 export const pinnable = (s: Thread) => !s.archived || !!s.pinned;
 export const pinThread = (id: string, on: boolean) => setFlag(id, "pinned", on);
+export const hideThread = (id: string, on: boolean) => setFlag(id, "hidden", on);
 // Whether it has Archive (yours, or one you're an Owner of; one you stopped following comes back by following it again).
 export const archivable = (s: Thread) => isOwner(s) && !s.off;
 // Stop following it, or follow it again: its machine keeps its session off agentbook, and
@@ -201,7 +204,7 @@ export async function applyCloud(e: React.MouseEvent<HTMLButtonElement>, id: str
 // `sub`: a subthread, on its own page under its parent's tabs, so Archive says that's all that goes.
 export function Actions({ thread: s, watch = true, sub = false, opts }: { thread: Thread; watch?: boolean; sub?: boolean; opts?: ReactNode }) {
   const row = `post-acts${opts ? " post-acts--opts" : ""}${sub ? " post-acts--sub" : ""}`;
-  const stop = !s.talk && stoppable(s) && !showsLive(s) ? <StopButton s={s} className="" /> : null;
+  const stop = !s.talk && stoppable(s) && (s.pipeline || !showsLive(s)) ? <StopButton s={s} className="" /> : isRun(s) && goesOn(s) ? <GoOn s={s} className="" /> : null;
   // An archived thread isn't pinned (archiving unpins it), so it has no Pin, as it has no Hide.
   const pin = !pinnable(s) ? null : <Flag s={s} k="pinned" on={!!s.pinned} label={s.pinned ? "Pinned" : "Pin"} icon="pin" />;
   // One you stopped following comes back by following it again, not by Unarchive.

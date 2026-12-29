@@ -25,7 +25,7 @@ import { createPipelines } from "./pipelines/runner.ts";
 import { createFallbacks } from "./fallbacks.ts";
 import { fallbacksFrom } from "../shared/fallbacks.ts";
 import type { Limit } from "../shared/fallbacks.ts";
-import { PIPELINE_FILES, pipelineLink, runPost } from "../shared/pipelines.ts";
+import { PIPELINE_FILES, RUN_ASKS, harnessOf, inRun, pipelineLink, runPost } from "../shared/pipelines.ts";
 import type { AgentRow } from "../shared/api.ts";
 import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
@@ -60,6 +60,8 @@ import type { Told } from "./runtimes/bot/bot.ts";
 import { createPublicAddress } from "./public-address.ts";
 import type { BotView } from "../shared/bots.ts";
 import { createRivet } from "./runtimes/rivet/rivet.ts";
+import { createPipelineRuntime } from "./runtimes/pipeline/pipeline.ts";
+import { createRunThreads } from "./pipelines/thread.ts";
 import { createOpenClaw } from "./runtimes/openclaw/openclaw.ts";
 import { decodeSetupCode } from "./runtimes/openclaw/gateway.ts";
 import { capped, createChanges, parseUnified, sizeOf, sizeText, totals } from "./changes.ts";
@@ -376,7 +378,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const { LOGIN, cut, resumable, pickable, cutOff, dropCut, signinFor, apiAnswers, carryOn, pickUpAll } = claudeCode;
   const { STEERS, syncSteer } = claudeCode;
   // A thread by its whole name, "Claude kite", in what a person is told.
-  const calledIn = (s: Pick<Session, "label" | "agent"> | undefined): string => (s ? wholeName(s.label, state.agents[s.agent]?.name) : "");
+  const calledIn = (s: Pick<Session, "label" | "agent" | "pipeline"> | undefined): string => (s ? s.pipeline?.name || wholeName(s.label, state.agents[s.agent]?.name) : "");
   const gitCache = new Map();
   // A folder's repository, its branch and its checkout, read once per folder.
   const gitInfoOf = (cwd: string) => {
@@ -427,6 +429,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     createRivet(),
     createCloudRuntime("claude-cloud", { state, transcripts, send: (s) => sendToCloud(s) }),
     createCloudRuntime("codex-cloud", { state, transcripts, send: () => {} }),
+    createPipelineRuntime({
+      async answered(post, question) {
+        const q = state.questions.find((x) => x.id === question);
+        if (q?.by === "human") await pipelines.answered(post, q, owner?.username || "");
+      },
+      stopped: (post) => pipelines.stopped(post),
+      live(post) {
+        const step = state.sessions[runThreads.at(post)?.to];
+        return step ? liveOf(step) : null;
+      },
+    }),
   ];
   const customRuntime = (config: AgentConfig): Runtime => withAgentConfig(config, () => bindAgentConfig(config,
     config.kind === "claude-code" ? makeClaudeRuntime() : config.kind === "codex" ? createCodex() : config.kind === "hermes" ? createHermes() : createDsh()));
@@ -544,6 +557,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // The runtime a thread runs on: Claude Code for its own sessions here, a cloud's for one in a cloud, or another's.
   const rtOf = (s: Session | null | undefined): Runtime | null => threads.runtimeOf(s);
   const rtOfAgent = (id: string): Runtime | null => threads.runtimeOfAgent(id);
+  // The modes a thread of an agent can start in, all of its kind's while it hasn't said its own, and those its threads
+  // switch between.
+  const startModesOf = (id: string) => rtOfAgent(id)?.modes?.() ?? capsOf(state.agents[id]?.kind).modes;
+  const modesOf = (rt: Runtime | null | undefined): readonly Mode[] => (rt?.modes ? rt.modes() : rt?.info.caps.modes) || [];
   const claudeAgent = (id: string) => (rtOfAgent(id)?.id ?? "claude-code") === "claude-code";
   // Claude's routines: its routines on claude.ai, and the loops its posts run (/loop). Other agents' come from
   // their drivers (OpenClaw's cron jobs, Codex's automations).
@@ -959,8 +976,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (d && d.info.caps.where !== "folder") x.folders = false; // its sessions work in the agent's own workspace, or on a repo
       if (d?.info.caps.where === "repo") x.repos = true; // or on a repo it clones where it runs (Claude Agent, Devin)
       x.models = rtOfAgent(a.id)?.models?.list(a.id) || null;
-      const dynModes = d?.modes?.();
-      if (dynModes) x.modes = dynModes;
+      if (d?.modes) x.modes = d.modes() || [];
       const acpMeta = d?.acpInfo?.();
       if (acpMeta) x.acp = acpMeta;
       x.routines = (routinesOfAgent(a.id)?.routines?.of(a.id) as AgentInfo["routines"]) || null; // what it does on a schedule (its routines, cron jobs, automations, loops)
@@ -1302,6 +1318,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       setTimeout(() => work.touch(op.post, { changes: true, now: true }), 1500).unref();
     }
     if (op.t === "session.hello") work.hello(state.procs[op.proc]);
+    // The thread of a run's step is there: the run's own says which one.
+    const run = op.t === "session.hello" && state.sessions[state.sessions[state.procs[op.proc]]?.started_from];
+    if (run && run.pipeline) setTimeout(() => pipelines.look(run.id), 0);
     // A session starting here asks main what it has, if it's been a while (update.ts, checkMain).
     if (op.t === "session.hello") checkUpdates();
     if (op.t === "session.hello") pids.saw(state.procs[op.proc], op.pid);
@@ -3473,8 +3492,22 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     release: (post) => releaseNext(post),
   });
 
+  const runThreads = createRunThreads({
+    state, commit, label: bird, where: gitInfoOf,
+    copy(fid, post) {
+      const f = fileOf(state, fid);
+      if (!f) return null;
+      // Its server has the bytes: the same ones. Else a copy, so the sweep of one leaves the other's (file-keep.ts).
+      const here = store.files.path(f.stored);
+      const stored = f.blob || !fs.existsSync(here) ? f.stored : storeFileFrom(here, f.name);
+      const op = commit({ t: "file.add", post, from: "agent", name: f.name, title: f.title, size: f.size, stored, ...(f.blob ? { blob: f.blob } : {}) });
+      if (op && !f.blob) sendUp(op.fid, stored, f.size);
+      return op?.fid || null;
+    },
+  });
   const pipelines = createPipelines({
-    state, storage: store.storage,
+    state, storage: store.storage, threads: runThreads,
+    fileAt: (f) => [fileOf(state, f.id)?.stored && store.files.path(fileOf(state, f.id).stored), f.path].find((p) => p && fs.existsSync(p)) || null,
     start: (args) => commands["post.start"](args),
     deliver: (args, pending) => commands["post.deliver"](args, null, {}, pending),
     withdraw: (post, mid) => {
@@ -3482,6 +3515,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     },
     stop: (post) => commands["post.stop"]({ post }),
     going: (post) => goingNow(state.sessions[post]),
+    // One over ACP goes by the registry's id for it, which is gone from here once that's removed.
+    harness: (id) => (!state.agents[id] || (state.agents[id].kind === "acp" && !rtOfAgent(id)) ? "" : harnessOf({ ...state.agents[id], acp: rtOfAgent(id)?.acpInfo?.() })),
+    modes: startModesOf,
+    accept: (id) => acceptFull(id),
     notice: (r, text) => {
       const post = runPost(r);
       if (!state.sessions[post]) return;
@@ -3518,7 +3555,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         const found = paths.slice(0, PIPELINE_FILES).map((p) => ({ path: p, ...fileHere(post, p) }));
         const wrong = found.find((f) => f.error);
         if (wrong) return fail(res, wrong.status, wrong.error);
-        for (const f of found) files.push({ id: await addFile(post, { name: path.basename(f.path), path: f.path, size: f.size }), name: safeName(path.basename(f.path)) });
+        for (const f of found) files.push({ id: await addFile(post, { name: path.basename(f.path), path: f.path, size: f.size }), name: safeName(path.basename(f.path)), path: f.path });
       }
       ok(res, pipelines.step(post, { ...step, files }));
     } catch (e) {
@@ -4085,7 +4122,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
   // Files a month old that its server has go from here (file-keep.ts): a minute after it connects, and every few
   // hours after that.
-  const fileKeep = createFileKeep({ store, blobPut, hubsHave, everyPageKeepsBytes, log });
+  const fileKeep = createFileKeep({
+    store, blobPut, hubsHave, everyPageKeepsBytes, log,
+    // A step's, and its run's own: those can be the same copy (runThreads).
+    handed({ post }) {
+      const s = state.sessions[post];
+      return !!s?.pipeline || inRun(state, s);
+    },
+  });
   // A linked page that isn't a hub (no hubs signed yet) gets threads without their files' bytes, and asks this machine.
   function everyPageKeepsBytes() {
     return peerUplinks().every((u) => u === uplink || u.status?.().bytes_whole !== undefined);
@@ -4218,6 +4262,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     let { command = null } = args;
     let s = state.sessions[post];
     if (!s) return no(404, "No such thread");
+    // A pipeline's run has nobody to write to but the agent whose step it is.
+    if (s.pipeline) {
+      const at = runThreads.at(post);
+      if (!at) return no(409, "No step is at work.");
+      if (!at.to) return no(409, `${at.step} is still starting. Send again in a moment.`);
+      const sent = await commands["post.deliver"]({ ...args, post: at.to, command: null }, c, from, pending);
+      if (!sent?.error && text && !ping && !hook && !poll) commit({ t: "message.add", post, ext: uuidv7(), from: "human", via: "dash", text });
+      return sent;
+    }
     // Taken over by a fallback, it hears nothing its person writes: that one does, as words.
     if (!ping && !poll) {
       const to = await fallbacks.target(post);
@@ -4509,6 +4562,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (q.answered) return no(409, "Already answered");
     // Its thread was archived: closed unanswered, and its agent hears why, as a skip.
     if (archived) commit({ t: "question.answer", qid, value: null, by: "archived" });
+    else if (skip && String(q.key).startsWith(RUN_ASKS)) return no(409, "The run waits for your answer. Stop the run to leave this open.");
     else if (skip) commit({ t: "question.answer", qid, value: null, by: "skipped" });
     // A key it asked for: answered only with where it went (the server kept it in the Vault), never with a value.
     else if (q.kind === "secret") {
@@ -4662,7 +4716,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const rt = s.cloud ? null : rtOf(s);
     if (!rt) return false;
     const { caps } = rt.info;
-    return !caps.switchesMode || !(rt.modes?.() || caps.modes || []).includes("full") || (!!caps.channel && !!rt.switches?.refuse?.(s, "mode"));
+    return !caps.switchesMode || !modesOf(rt).includes("full") || (!!caps.channel && !!rt.switches?.refuse?.(s, "mode"));
   }
   // Admin (shared/admin.ts): it runs its person's other threads here from now on, and goes to Full access, as any
   // switch of its mode does; one whose mode only its own app sets stays on that. `where`: inside a group, a task, a page
@@ -4689,8 +4743,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (s.cloud) return no(409, "It runs in the cloud. Pick its mode there.");
     const rt = rtOf(s);
     const how = rt?.info.caps.switchesMode;
-    const allowedModes = rt?.modes?.() || rt?.info.caps.modes || [];
-    if (!how || (mode && !allowedModes.includes(mode))) return no(409, `agentbook can't switch ${rt?.info.name || "its"}'s mode.`);
+    if (!how || (mode && !modesOf(rt).includes(mode))) return no(409, `agentbook can't switch ${rt ? `${rt.info.name}'s` : "this thread's"} mode.`);
     const refused = rt.switches?.refuse?.(s, "mode");
     if (refused) return no(409, refused);
     if (!mode || mode === s.mode) {
@@ -4719,8 +4772,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (!s) return no(404, "No such thread");
     const rt = s.cloud ? null : rtOf(s);
     const slept = rt?.sleep ? await rt.sleep(s, reason || "Archived") : false;
-    // Nor does agentbook pick it up after an API error, though it was asleep already.
-    if (s.failed) commit({ t: "session.status", post, failed: null });
+    // Nor does agentbook pick it up after an API error, though it was asleep already. A pipeline's run that failed stays
+    // that: only its person has it go on.
+    if (s.failed && !s.pipeline) commit({ t: "session.status", post, failed: null });
     return { slept };
   };
   // Apply a Codex Cloud task's change in a local checkout of its repository.
@@ -5540,16 +5594,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
   };
   // Claude Code's warning about Full access accepted, for the agent of a start it refused until then (full-access.ts):
-  // a new thread or a side thread starts again, and a thread it wouldn't wake or resume goes on.
+  // a new thread or a side thread starts again, and a thread it wouldn't wake or resume goes on. A pipeline's step does as
+  // its run is told to try that again.
+  function acceptFull(agent: string) {
+    if (withAgentConfig(configOfAgent(agent), () => acceptFullAccess())) log(`${state.agents[agent]?.name || agent}: Full access accepted in Claude Code`);
+  }
   commands["claude.full"] = async ({ lid }) => {
     const l = state.launches[lid];
     if (!l) return no(404, "No such start.");
     const s = l.resume ? state.sessions[l.post] : null;
     if (!unaccepted(l.error) || l.archived || l.teleport || (l.resume ? !s : !l.named)) return no(409, "Full access isn't what stopped that start.");
-    const accept = async () => {
-      const agent = s?.agent || l.agent;
-      if (withAgentConfig(configOfAgent(agent), () => acceptFullAccess())) log(`${state.agents[agent]?.name || agent}: Full access accepted in Claude Code`);
-    };
+    const accept = async () => acceptFull(s?.agent || l.agent);
     return s ? fixAndWake(l, unaccepted, accept) : fixAndStart(l, l.cwd || l.root, accept);
   };
 
@@ -5775,7 +5830,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (effort && !/^[a-z]+$/.test(effort)) return no(400, "That isn't an effort level.");
     // How much it may do without asking: one of the modes its runtime offers, or none for its agent's own default.
     // On Admin (shared/admin.ts), Full access, where agentbook starts it in a mode at all; `where`, as post.mode's.
-    const startModes = rtOfAgent(agent)?.modes?.() ?? capsOf(state.agents[agent]?.kind).modes;
+    const has = startModesOf(agent);
+    // A step of a pipeline (`locked`) on an agent with no modes is in Ask: agentbook asks before what it does for one.
+    const startModes: readonly Mode[] = has.length || !b.locked ? has : ["ask"];
     const admin = b.admin === true;
     if (admin && !(runtime && takesAdmin(runtime.id))) return no(409, `${runtime?.info.name || "This agent"} has none of agentbook's tools, so none of those threads can be on Admin.`);
     const where = admin ? str(b.where, 1000).trim() || null : null;

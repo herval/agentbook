@@ -3,15 +3,16 @@
 // session/set_config_option, session/set_mode, session/set_model, session/prompt, session/cancel,
 // session/request_permission, and client fs/* + terminal/* calls.
 
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
+import { STEP_TOOL, callBook, stepIn } from "./fake-step.ts";
 
 let nextId = 1;
 const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
-const sessions = new Map<string, { cwd: string; mode: string; model: string }>();
-let sessionSeq = 0;
+const sessions = new Map<string, { cwd: string; mode: string; model: string; effort?: string; servers?: { name: string; url?: string }[] }>();
 
 function send(msg: Record<string, unknown>) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
@@ -29,13 +30,14 @@ function update(sessionId: string, u: Record<string, unknown>) {
 
 const VERSION = process.env.FAKE_ACP_VERSION || "1.2.3";
 const USE_LEGACY_MODES = process.env.FAKE_ACP_LEGACY_MODES === "1";
+const NO_MODES = !!process.env.FAKE_NO_MODES;
 
-function sessionShape(s: { mode: string; model: string }) {
+function sessionShape(s: { mode: string; model: string; effort?: string }) {
   const configOptions: any[] = [
     { id: "model", category: "model", currentValue: s.model, options: [{ value: "fake-fast", name: "Fake Fast" }, { value: "fake-pro", name: "Fake Pro" }] },
-    { id: "reasoning_effort", category: "thought_level", currentValue: "medium", options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }, { value: "high", name: "High" }] },
+    { id: "reasoning_effort", category: "thought_level", currentValue: s.effort || "medium", options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }, { value: "high", name: "High" }] },
   ];
-  if (!USE_LEGACY_MODES) {
+  if (!USE_LEGACY_MODES && !NO_MODES) {
     configOptions.push({
       id: "mode",
       category: "mode",
@@ -50,7 +52,7 @@ function sessionShape(s: { mode: string; model: string }) {
   }
   return {
     configOptions,
-    ...(USE_LEGACY_MODES
+    ...(USE_LEGACY_MODES && !NO_MODES
       ? {
           modes: {
             currentModeId: s.mode,
@@ -87,8 +89,8 @@ async function handle(msg: any) {
     return;
   }
   if (method === "session/new") {
-    const sid = `sess_${++sessionSeq}`;
-    const s = { cwd: params.cwd || process.cwd(), mode: USE_LEGACY_MODES ? "auto" : "code", model: "fake-fast" };
+    const sid = `sess_${randomUUID()}`;
+    const s = { cwd: params.cwd || process.cwd(), mode: USE_LEGACY_MODES ? "auto" : "code", model: "fake-fast", servers: params.mcpServers };
     sessions.set(sid, s);
     send({ id, result: { sessionId: sid, ...sessionShape(s) } });
     update(sid, { sessionUpdate: "available_commands_update", availableCommands: [{ name: "review", description: "Review code" }] });
@@ -106,6 +108,7 @@ async function handle(msg: any) {
     if (s) {
       if (params.configId === "model") s.model = params.value;
       if (params.configId === "mode") s.mode = params.value;
+      if (params.configId === "reasoning_effort") s.effort = params.value;
     }
     send({ id, result: s ? sessionShape(s) : {} });
     return;
@@ -126,6 +129,20 @@ async function handle(msg: any) {
     const sid = params.sessionId;
     const text = (params.prompt || []).map((p: any) => p.text || "").join("\n");
     try {
+      const step = stepIn(text);
+      if (step) {
+        if (text.includes("WRITE_FILE")) await call("fs/write_text_file", { sessionId: sid, path: "notes.txt", content: "Written\n" });
+        const ans = await call("session/request_permission", {
+          sessionId: sid,
+          toolCall: { toolCallId: "tc-step", name: `mcp_agentbook_${STEP_TOOL}`, title: `Run mcp_agentbook_${STEP_TOOL}`, kind: "other" },
+          options: [{ optionId: "allow_once", kind: "allow_once", name: "Allow" }, { optionId: "reject_once", kind: "reject_once", name: "Deny" }],
+        });
+        const s = sessions.get(sid);
+        if (ans?.outcome?.optionId === "allow_once") await callBook(s.servers.find((x) => x.name === "agentbook").url, STEP_TOOL, step);
+        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `Reported on ${s.model}, ${s.effort || "medium"}, ${s.mode}.` } });
+        send({ id, result: { stopReason: "end_turn" } });
+        return;
+      }
       if (text.includes("CHECK_ENV")) {
         update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `ENV=${process.env.FAKE_SECRET || "none"}` } });
         send({ id, result: { stopReason: "end_turn" } });

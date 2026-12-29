@@ -77,7 +77,7 @@
   .cm-say.is-you > .cm-bub { border-end-end-radius: min(5px, var(--ab-mini)); }
 
   /* Popovers can live outside #root. The phone's bottom sheet contains flat lists. */
-  :is(.viewer, .edition-dialog, .av-menu, .share-pop, .mark-pop, .nb-pop, .bmodal,
+  :is(.viewer, .edition-dialog, .pipe-dialog, .av-menu, .share-pop, .mark-pop, .nb-pop, .bmodal,
       .fb-menu:not(.sheet *), .mp-list, .compose--sheet) { border-radius: var(--surface); box-shadow: var(--floating); }
   .sheet, .compose.card.compose--sheet { border-radius: var(--ab-corner) var(--ab-corner) 0 0; }
   .sheet .fb-menu { border-radius: 0; box-shadow: none; }

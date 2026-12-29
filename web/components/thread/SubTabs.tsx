@@ -22,8 +22,12 @@ import type { Sub } from "../../lib/subs.ts";
 import type { Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
+import { RunBand, isRun } from "../pipelines/RunRow.tsx";
+import type { Run } from "../pipelines/RunRow.tsx";
+import { keyAt, tabOf } from "../pipelines/row.ts";
 import { BgBody, useBgOpen } from "./BgTasks.tsx";
 import { showsLive } from "./Live.tsx";
+import { useSideRead } from "./side-read.ts";
 import { stagedOf } from "./staged.tsx";
 import { KIND_ICON, useSubs } from "./Subs.tsx";
 
@@ -54,7 +58,8 @@ export interface TabsOn {
 // the one with the latest message then (latestTab). What's open never changes under you.
 export function useSubTabs(s: Thread, all: Sub[]): TabsOn {
   const subs = all.filter((x) => !x.above);
-  const [first] = useState(() => latestTab(s, subs));
+  // A pipeline's run opens on all of it, whichever step is at work.
+  const [first] = useState(() => (s.pipeline ? "" : latestTab(s, subs)));
   return useTabsAt(s, subs, first);
 }
 // Whether a thread's box has something you haven't sent.
@@ -142,6 +147,9 @@ export function ParentTabs({ s, parent, on, className }: { s: Thread; parent: Th
   // One you sent on the side that isn't a thread yet is a line under what you sent, in that conversation.
   const tabs = tabsOf(useSubs(parent), s.id, (x) => x.kind !== "side" || !!x.thread);
   const self = subAt(tabs, s.id);
+  // A pipeline's run's row of faces, whose steps its row in the lists doesn't have.
+  const run = useSideRead(parent.pipeline ? parent : null, 1)?.rec;
+  if (parent.pipeline) return isRun(run) ? <StepOf run={run} step={s.id} /> : null;
   if (!self) return <SubTabs s={s} on={on} className={className} />;
   // Someone may have written on the parent too: this one's go by its id and theirs.
   const here = new Map(on.tabs.map((y) => [`${s.id}/${y.id}`, y]));
@@ -155,7 +163,25 @@ export function ParentTabs({ s, parent, on, className }: { s: Thread; parent: Th
 const Tab = ({ href, onClick, ...p }: HTMLAttributes<HTMLElement> & { href?: string | null }) => (href ? <a role="tab" href={href} {...p} /> : <button type="button" role="tab" onClick={onClick} {...p} />);
 
 // Where one can open from a line or a row (openInTab), something by them carries data-tabs-of, the thread's id.
-export function SubTabs({ s, on: { tabs, x, pick, href }, className = "" }: { s: Thread; on: TabsOn; className?: string }) {
+export function SubTabs(p: { s: Thread; on: TabsOn; className?: string }) {
+  return isRun(p.s) ? <RunTabs s={p.s} on={p.on} /> : <Tabs {...p} />;
+}
+// A pipeline's run has its row of faces for tabs. `stick`: with the strip that stays as you scroll past that.
+export const RunTabs = ({ s, on, stick }: { s: Run; on: TabsOn; stick?: boolean }) => (
+  <RunBand s={s} at={keyAt(s.pipeline, on.picked?.id)} stick={stick} pick={(key) => on.pick(key ? tabOf(s.pipeline, key) : "")} />
+);
+// On a step's own page, that row with its face open: the others with a thread go to that one's page, and the rest to the
+// run's, open on them.
+function StepOf({ run, step }: { run: Run; step: string }) {
+  const c = run.pipeline;
+  const at = keyAt(c, step);
+  const href = (key: string) => {
+    const post = key ? c.visits.findLast((v) => v.stage === key)?.post : null;
+    return key === at ? null : post ? threadPageHref(post) : threadPageHref(run.id, key && tabOf(c, key));
+  };
+  return <RunBand s={run} at={at} href={href} stick />;
+}
+function Tabs({ s, on: { tabs, x, pick, href }, className = "" }: { s: Thread; on: TabsOn; className?: string }) {
   const strip = useRef<HTMLDivElement>(null);
   const at = x?.id || "";
   // The open one whole in the strip, which scrolls sideways.

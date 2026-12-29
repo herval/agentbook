@@ -839,7 +839,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       if (why) return refuse(why);
     }
     if (scheduled) {
-      if (c.kind !== "post.pipeline" || c.args.action !== "run") return refuse("only a workflow starts on a schedule kept here");
+      if (c.kind !== "post.pipeline" || c.args.action !== "run") return refuse("only a pipeline starts on a schedule kept here");
     } else if ((s.keys.length || (elsewhere && s.sites.length)) && needsSignature(c, s.signed)) {
       // A routine's run carries its owner's OK instead of a per-command signature.
       const why = c.args?.ok && !c.sig
@@ -905,7 +905,10 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     // A path is checked as its handler will use it: its handlers trim it.
     for (const k of ["root", "page_root", "path", "url", "clone"]) if (typeof c.args?.[k] === "string") c.args[k] = c.args[k].trim();
     const sw = switchOf(c.kind);
-    if (s.commands[sw] === false) return refuse(`this machine has turned off ${sw} commands (its gate.json)`);
+    // Accept and retry on a pipeline's step is claude.full too, for the step's agent.
+    const accepts = c.kind === "post.pipeline" && c.args.accept;
+    const off = [sw, ...(accepts ? ["claude.full"] : [])].find((k) => s.commands[k] === false);
+    if (off) return refuse(`this machine has turned off ${off} commands (its gate.json)`);
     const spec = COMMANDS[c.kind] || READS[c.kind];
     const steer = !!COMMANDS[c.kind] && spec.steer;
     if (steer) {
@@ -964,13 +967,11 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       if (from && !threadOf(from) && !adminOf(from)) return refuse("it says another thread started it, and no such thread is here");
       // On Admin, a start is its person's own: none an agent or a routine makes.
       if (c.kind === "post.start" && c.args.admin && (from || c.args.routine || c.args.for_note || c.args.for_talk)) return refuse("only its person starts a thread on Admin");
-      // A pipeline's run starts a thread for each worker it names, as their steps come up.
-      const more = launches && c.args.agents ? Math.max(0, Object.keys(c.args.agents).length - 1) : 0;
-      if (by !== "admin" && recent.filter((r) => r.by === by).length + more >= s.starts_per_hour) return refuse(by ? `${by}s here started ${s.starts_per_hour} ${scheduled ? "threads" : "others"} in the last hour, the most this machine takes (gate.json)` : `past this machine's ${s.starts_per_hour} new threads an hour (gate.json)`);
+      // A pipeline's run is one start, however many steps it has: their threads come up one at a time, under its own.
+      if (by !== "admin" && recent.filter((r) => r.by === by).length >= s.starts_per_hour) return refuse(by ? `${by}s here started ${s.starts_per_hour} ${scheduled ? "threads" : "others"} in the last hour, the most this machine takes (gate.json)` : `past this machine's ${s.starts_per_hour} new threads an hour (gate.json)`);
       recent.push({ at: now, key, cid: c.cid, by });
-      for (let i = 0; i < more; i++) recent.push({ at: now, key: null, cid: c.cid, by });
     }
-    if (s.ask_here.some((k) => k === c.kind || k === sw || (c.kind === "post.agent_answer" && k === "post.answer") || (pipeline && ((opens && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
+    if (s.ask_here.some((k) => k === c.kind || k === sw || (accepts && k === "claude.full") || (c.kind === "post.agent_answer" && k === "post.answer") || (pipeline && ((opens && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
       audit(c, "asked");
       try {
         notify(c);

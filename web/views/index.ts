@@ -20,6 +20,7 @@ import { AgentPage } from "./agents/AgentPage.tsx";
 import { SkillPage } from "./agents/SkillPage.tsx";
 import { AgentRoutine } from "./agents/AgentRoutine.tsx";
 import { PersonPage } from "./people/PersonPage.tsx";
+import { PipelinePage } from "./people/PipelinePage.tsx";
 import { People } from "./people/People.tsx";
 import { MachinePage } from "./machines/MachinePage.tsx";
 import { Connect } from "./machines/Connect.tsx";
@@ -51,6 +52,7 @@ export const VIEWS: Record<string, ComponentType> = {
   skill: SkillPage,
   routine: AgentRoutine,
   person: PersonPage,
+  pipeline: PipelinePage,
   people: People,
   machine: MachinePage,
   connect: Connect,

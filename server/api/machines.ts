@@ -3,6 +3,7 @@
 import * as boat from "../integrations/connectors/boat.ts";
 import { MACHINE_KINDS, providerOf } from "../integrations/connectors/machines.ts";
 import { cloudByHome, type RunsOn } from "../../plugin/shared/clouds.ts";
+import { isListed } from "../../plugin/shared/runtimes.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import { cliLatest } from "../config.ts";
 import { isVersion, newestOf } from "../../plugin/shared/versions.ts";
@@ -67,7 +68,7 @@ route("GET", "/api/machines/:name", (req, res, { params }) => {
     // Its agents' past, for the welcome card (plugin/cli/history.ts).
     history: m.history || null,
     posts: Object.keys(st.sessions).length,
-    agents: Object.keys(st.agents).length,
+    agents: Object.values(st.agents).filter(isListed).length,
     waiting: relay.waiting(D).map((c) => ({ cid: c.cid, kind: c.kind, at: c.at, expires: c.expires, post: typeof c.args.post === "string" && c.args.post ? relay.idOf(D, c.args.post) : null, text: c.args.text || c.args.prompt || null })),
     audit: relay.audits(D, 100),
     // The cloud sandbox it runs in, if its owner said (cloud.ts), and their connectors that run machines (boat,

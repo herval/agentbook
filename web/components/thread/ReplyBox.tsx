@@ -508,9 +508,8 @@ export interface BoxPicks {
 // A box's draft key: a thread's own, or the one under a feed post (`under`, the post's id).
 const boxKey = (id: string, under?: string) => (under ? `fp:${under}` : `c:${id}`);
 // `fpost`: the feed post whose box it's written in, which it shows under too.
-async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string, picks: BoxPicks | null = null, fpost?: string) {
+async function sendFrom(s: Thread, key: string, how: "queue" | "now" | "side", typed?: string, picks: BoxPicks | null = null, fpost?: string, onSent?: () => void) {
   const id = s.id;
-  const key = boxKey(id, fpost);
   const under = fpost ? { fpost, rid: uuidv7() } : undefined;
   if (useSending.getState()[key]) return;
   const text = (typed ?? getDraft(key)).trim();
@@ -557,6 +556,7 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
     }
     // Contacts it names who can't see the thread: the bar over the box offers to share it with them.
     if (r.ok && !command) void askToShare(id, text);
+    if (r.ok) onSent?.();
   } catch (err) {
     toast(err.message);
   } finally {
@@ -669,9 +669,11 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[], ho
 // box this is (post/PostReplies.tsx): what's written goes where the thread's own box sends it, and shows under the post too.
 // `reading`: `s` is only its row so far, its record still being read (SubPane.tsx SideBox): the box is there to write in and
 // send from, and says nothing yet that a row doesn't know (how it runs, whether it can be resumed).
-export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks = null, under, reading = false }: { s: Thread; wide?: boolean; plain?: boolean; name?: string; onWords?: (text: string) => Promise<{ ok: boolean }>; picks?: BoxPicks | null; under?: string; reading?: boolean }) {
+// `onSent`: heard as what's written went. `of`: the thread whose box it is, when that isn't the one it writes to: a
+// pipeline's run (pipelines/RunConvo.tsx), whose box stays as one step after another takes what's written there.
+export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks = null, under, reading = false, onSent, of = s.id }: { onSent?: () => void; of?: string; s: Thread; wide?: boolean; plain?: boolean; name?: string; onWords?: (text: string) => Promise<{ ok: boolean }>; picks?: BoxPicks | null; under?: string; reading?: boolean }) {
   const themed = useContext(ThemedThread);
-  const key = boxKey(s.id, under);
+  const key = boxKey(of, under);
   const form = useRef<HTMLFormElement>(null);
   const busy = useSending((x) => !!x[key]);
   const phone = useMedia("(max-width: 600px)");
@@ -746,7 +748,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
     const words = (text ?? getDraft(key)).trim();
     const toIts = !fresh && h !== "side" && (!picked || picked === s.id);
     if (onWords && words && toIts && !stagedOf(key).length) return void sendWords(key, onWords, words);
-    sendFrom(s, h, text, toIts && !words.startsWith("/") && !replyMentions(s.id, words).to.length ? picks : null, under);
+    sendFrom(s, key, h, text, toIts && !words.startsWith("/") && !replyMentions(s.id, words).to.length ? picks : null, under, onSent);
   };
   // A poll asks the agents in the conversation, so a lone one has no button for it.
   const canPoll = !under && !s.archived && guestsOn(s).length > 0;

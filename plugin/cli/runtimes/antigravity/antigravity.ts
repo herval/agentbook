@@ -478,13 +478,18 @@ export function createAntigravity(): Runtime {
   }
 
   // The thread's mode (Auto when none was picked) for a session that offers it and isn't in it: a new one, or one
-  // that came back in another (agy loads a session in Default).
-  async function inMode(a: AcpServer, id: string, r: AcpResult | null | undefined, mode?: Mode | null) {
+  // that came back in another (agy loads a session in Default). `only`: in `mode`, or an error.
+  async function inMode(a: AcpServer, id: string, r: AcpResult | null | undefined, mode?: Mode | null, only = false) {
     const want = AGY_MODES[mode || "auto"];
     const m = (Array.isArray(r?.configOptions) ? r.configOptions : []).find(isMode);
     if (m) conv(id).modeOption = m.id;
-    if (!m || m.currentValue === want || !flat(m.options).some((v) => v.value === want)) return;
-    await setOption(a, id, m.id, want).catch((e) => say(id, `agentbook couldn't put ${NAME} in ${MODE_NAMES[mode || "auto"] || "Auto"} mode, so it carries on in ${m.currentValue}: ${e.message}`));
+    const offered = !!m && flat(m.options).some((v) => v.value === want);
+    // An agy that offers none works in Default.
+    if (only && !offered && want !== "default") throw new Error(`${NAME} has no ${MODE_NAMES[mode]} mode here. Update agy.`);
+    if (!offered || m.currentValue === want) return;
+    const set = setOption(a, id, m.id, want);
+    if (only) return void (await set.catch((e) => Promise.reject(new Error(`${NAME} couldn't start in ${MODE_NAMES[mode]} mode: ${e.message}`))));
+    await set.catch((e) => say(id, `agentbook couldn't put ${NAME} in ${MODE_NAMES[mode || "auto"] || "Auto"} mode, so this thread carries on in ${m.currentValue}: ${e.message}`));
   }
 
   // A prompt as a turn: the thread works until agy answers it, then says the turn's reply. `then`: what goes after
@@ -582,7 +587,7 @@ export function createAntigravity(): Runtime {
     }
   }
 
-  async function start({ cwd, prompt, shown = prompt, lid, model, effort, mode }: StartRequest) {
+  async function start({ cwd, prompt, shown = prompt, lid, model, effort, mode, locked }: StartRequest) {
     startFolder(cwd);
     const context = await ctx.context({ launch: lid, cwd, background: true });
     try {
@@ -595,6 +600,7 @@ export function createAntigravity(): Runtime {
       const c = conv(id);
       a.open.add(id);
       noteModels(id, r, levels);
+      if (locked) await inMode(a, id, r, mode || "auto", true); // before there's a thread, which would go on in another
       ctx.emit({ e: "thread", thread: id, agent: AGENT, agent_name: NAME, cwd, launch: lid, started: new Date().toISOString(), prompt: short(shown, 2000) });
       ctx.emit({ e: "message", thread: id, from: "human", via: "dash", text: shown, resume: lid });
       if (model && model !== c.digest.model) await pick(a, id, model);
@@ -605,7 +611,7 @@ export function createAntigravity(): Runtime {
           (e) => say(id, `agentbook couldn't set the thinking level to ${effort}: ${e.message}`),
         );
       sayLevel(id);
-      await inMode(a, id, r, mode);
+      if (!locked) await inMode(a, id, r, mode);
       changed(id, true);
       turn(a, id, prompt, context);
       return { id, ...(c.effort ? { effort: c.effort } : {}) };

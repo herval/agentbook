@@ -285,12 +285,13 @@ export function archiveHear(D: Device, op, info) {
 }
 // An archived thread doesn't stay up, waiting on you in its own prompt. One that didn't go to sleep when it was
 // archived (Claude Code couldn't stop it, or its machine was off past the command's hour) goes when its machine
-// next connects, if the machine last said its background session was running. One that archived itself waits for its
-// turn to end (sleepSelfArchived).
+// next connects, if the machine last said its background session was running. So does a pipeline's run, which would start
+// its next step. One that archived itself waits for its turn to end (sleepSelfArchived).
 export function sleepArchived(D: Device) {
   for (const s of Object.values(D.store.state.sessions)) {
     const rt = relay.infoOf(D)[`post:${s.id}`]?.rt;
-    if (!s.archived || s.off || s.state === "done" || s.asleep || s.cloud || rt?.kind !== "background" || ["stopped", "failed", "done"].includes(rt.state) || selfArchived.has(relay.idOf(D, s.id))) continue;
+    const up = s.pipeline ? ["running", "waiting"].includes(s.pipeline.status) : rt?.kind === "background" && !["stopped", "failed", "done"].includes(rt.state);
+    if (!s.archived || s.off || s.state === "done" || s.asleep || s.cloud || !up || selfArchived.has(relay.idOf(D, s.id))) continue;
     relay.command(D, "post.sleep", { post: s.id, reason: "Archived" }, { by: ownerOf(D)?.username || null, wait: 15e3 }).catch(() => {});
   }
 }

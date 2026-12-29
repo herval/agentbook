@@ -43,11 +43,20 @@ function FixButton({ fix, at, again }: { fix: Fix; at: string; again: string }) 
   );
 }
 
+// Accept never shows without the warning: what Claude Code says there, and whom accepting covers.
+export function FullWarning({ agent }: { agent: string }) {
+  const { name, machine } = useApp((st) => agentOf(agent, st.data));
+  return (
+    <>
+      Claude Code runs commands without asking you, even dangerous ones. Anthropic says to use Full access only in a sandbox with limited internet that's easy to restore, and you accept all responsibility for what runs. Covers every {name} thread in Full access{machine ? ` on ${machine}` : ""}.
+    </>
+  );
+}
+
 // `at`: what's fixed, a start or a message (`${at}/trust`, `${at}/accept`, `${at}/retry`), when whoever looks may press
 // it. `retry`: whether it can go again as it went. `again`: what happens once a machine that's off is back. `more`: the
 // buttons beside it.
 export function RefusedBox({ error, agent, title, at, retry = false, again = "the thread starts", more, className }: { error: string; agent: string; title: ReactNode; at?: string; retry?: boolean; again?: string; more?: ReactNode; className?: string }) {
-  const { name, machine } = useApp((st) => agentOf(agent, st.data));
   const dir = untrustedIn(error);
   const full = !dir && unaccepted(error);
   const fix: Fix | null = !at ? null : dir ? "trust" : full ? "accept" : retry ? "retry" : null;
@@ -62,10 +71,7 @@ export function RefusedBox({ error, agent, title, at, retry = false, again = "th
             Claude Code doesn't trust <span className="path">{dir}</span>
           </>
         ) : full ? (
-          // Accept never shows without the warning: what Claude Code says there, and whom accepting covers.
-          <>
-            Claude Code runs commands without asking you, even dangerous ones. Anthropic says to use Full access only in a sandbox with limited internet that's easy to restore, and you accept all responsibility for what runs. Covers every {name} thread in Full access{machine ? ` on ${machine}` : ""}.
-          </>
+          <FullWarning agent={agent} />
         ) : (
           error
         )

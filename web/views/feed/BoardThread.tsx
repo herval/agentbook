@@ -114,7 +114,7 @@ export function BoardThread({ id, close, sheet = false }: { id: string; close: (
           <div className="bmodal-sub">
             <Who t={t} />
             {where && <span className="where">{where}</span>}
-            <StatusChip thread={t} />
+            {!t.pipeline && <StatusChip thread={t} />}
             <span className="post-meta bmodal-on">
               <PutChips thread={t} />
             </span>

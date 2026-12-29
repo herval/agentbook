@@ -108,7 +108,7 @@ export const threadChipText = (t: Thread): string => {
 };
 export const threadChipTip = (t: Thread): string => {
   if (t.talk) return `The thread ${t.title || t.id}`;
-  const who = t.agent ? agentName(t.agent, t.label) || t.agent : t.label || "";
+  const who = t.agent ? threadName(t) || t.agent : t.label || "";
   return `The thread ${who ? `${who}: ` : ""}${t.title || t.id}`;
 };
 export const agentChipText = (a: AgentRow): string => {

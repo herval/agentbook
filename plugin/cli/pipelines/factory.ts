@@ -1,5 +1,6 @@
-import { PIPELINE_HARNESSES, nextStart, stepWorkers, type Pipeline, type PipelineAutomation, type PipelineCard, type PipelineEdge, type PipelineScope, type PipelineStage } from "../../shared/pipelines.ts";
-import { MODEL, STEP_MAX } from "../../shared/pipeline-draft.ts";
+import { harnessModes, harnessName, nearMode, nextStart, stepWorkers, takesHarness, type Pipeline, type PipelineAutomation, type PipelineCard, type PipelineEdge, type PipelineScope, type PipelineStage } from "../../shared/pipelines.ts";
+import { EFFORT, MODEL, STEP_MAX } from "../../shared/pipeline-draft.ts";
+import { isMode } from "../../shared/runtimes.ts";
 import { resource, type Kind } from "./schema.ts";
 
 type Fields = Record<string, any>;
@@ -32,8 +33,9 @@ export function cardOf(p: Pipeline): PipelineCard {
   return harnesses.length ? { ...card, harnesses } : card;
 }
 
-// The one extension agentbook has: what a worker may do. Auto is the most a file can ask for. Full access never asks
-// anyone, and that's a person's to give, on a thread.
+// The one extension agentbook has: what a worker may do without asking, one of a thread's modes. With none it has Plan, or
+// the least an agent without that has. Full access never asks anyone, so whoever starts a run sees which steps have it,
+// and a schedule starts only the version its owner turned on or saved (schedules.ts).
 export const MODE = "x-agentbook-mode";
 const extended = (fields: Fields): boolean => !!fields && typeof fields === "object" && Object.entries(fields).some(([key, value]) => key.startsWith("x-") || extended(value));
 
@@ -56,7 +58,7 @@ export async function factory(path: string, revision: string, files: FactoryFile
       if (parsed.data.extends) needs("Shared components");
       const { [MODE]: mode, ...rest } = parsed.data;
       if ((kind === "factory" || kind === "worker") && extended(kind === "worker" ? rest : parsed.data)) needs("Factory extensions");
-      if (kind === "worker" && mode != null && mode !== "auto" && mode !== "plan") needs(`Mode · ${String(mode).slice(0, 60)}`);
+      if (kind === "worker" && mode != null && !isMode(mode)) needs(`Mode · ${String(mode).slice(0, 60)}`);
       return parsed;
     } catch (e) {
       problem(e.message);
@@ -106,10 +108,14 @@ export async function factory(path: string, revision: string, files: FactoryFile
     if ((w.hooks ?? defaults.hooks)?.length) needs("Worker hooks");
     if (w.requiredRepos?.length) needs("Repository provisioning");
     if (h.auth || (same && base.auth)) needs("Harness credentials");
-    if (h.reasoningLevel || (same && base.reasoningLevel)) needs("Reasoning level");
-    if (harness && !PIPELINE_HARNESSES.includes(harness)) needs(`Harness · ${harness.slice(0, 60)}`);
+    // Null or "" clears the one it would inherit.
+    const effort = (shorthand != null ? undefined : "reasoningLevel" in h ? h.reasoningLevel : same ? base.reasoningLevel : undefined) || undefined;
+    if (effort && !EFFORT.test(effort)) needs(`Reasoning level · ${effort.slice(0, 60)}`);
+    if (harness && !takesHarness(harness)) needs(`Harness · ${harnessName(harness).slice(0, 60)}`);
+    if (harness && w[MODE] === "plan" && !harnessModes(harness).includes("plan")) needs(`Plan mode · ${harnessName(harness)}`);
     if (model && (/^router:/.test(model) || !MODEL.test(model))) needs("Model mapping");
-    p.team.push({ id, description: w.description, lead: w.workerRole === "foreman", instructions: worker.body, harness, model, ...(w[MODE] === "auto" ? { edits: true as const } : {}), runner, secrets, spawnableBy: w.spawnableBy });
+    const mode = isMode(w[MODE]) ? w[MODE] : nearMode("plan", harnessModes(harness || ""));
+    p.team.push({ id, description: w.description, lead: w.workerRole === "foreman", instructions: worker.body, harness, model, ...(effort ? { effort } : {}), mode, ...(mode === "plan" ? {} : { edits: true as const }), runner, secrets, spawnableBy: w.spawnableBy });
   }
   p.workers = p.team.length;
   const leads = p.team.filter((w) => w.lead);
@@ -154,7 +160,7 @@ export async function factory(path: string, revision: string, files: FactoryFile
       } else {
         refs.push([id, row.worker, "worker"]);
         if (s.stages) {
-          needs("Nested workflow");
+          needs("Nested pipeline");
           row.scope = await graph(s, [...parents, worker]);
         } else if (typeof s.prompt === "string") row.prompt = s.prompt;
         else {

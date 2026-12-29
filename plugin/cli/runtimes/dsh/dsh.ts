@@ -32,7 +32,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { PLUGIN_ROOT, PORT } from "../../../lib/common.ts";
-import { RUNTIMES } from "../../../shared/runtimes.ts";
+import { MODE_NAMES, RUNTIMES } from "../../../shared/runtimes.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
 import type { AnswerEvent, PermissionEvent } from "../../../shared/types.ts";
@@ -53,7 +53,6 @@ import type { DshDigest } from "./log.ts";
 const MISSING = "DeepSeek Harness isn't installed here (the dsh command).";
 const MODELS_FILE = () => path.join(agentDataHome(CLI_HOME), "dsh-models.json");
 const PATCH_FILE = () => path.join(agentDataHome(CLI_HOME), "dsh-acp.patch.yml");
-const MODE_NAMES: Record<Mode, string> = { ask: "Ask", auto: "Auto", plan: "Plan", full: "Full access" };
 
 // A dsh process with agentbook's plugin (connect): its connection, its profile (web, desktop…), the plugin's version,
 // its pid, what it can do (`can`), when it said hello, its app's models, and the sessions it said.
@@ -491,25 +490,34 @@ export function createDsh(): Runtime {
   }
   // A session agentbook runs over ACP: its questions are asked on its thread, and, as it starts, it's put in the
   // thread's mode (Auto, dsh's default, when none was picked). Back after a restart, its mode is in its log already.
-  async function adopt(id: string, mode?: Mode | null) {
+  // `only`: in `mode`, or an error.
+  async function adopt(id: string, mode?: Mode | null, only = false) {
     const link = await untilOwn();
     if (link) await call(link, { t: "adopt", id }).catch((e) => log(`dsh: ${id}'s questions: ${e.message}`));
     if (mode === undefined) return;
-    if (link?.can?.includes("mode")) return void (await setMode(link, id, mode || "auto"));
+    if (link?.can?.includes("mode")) return void (await setMode(link, id, mode || "auto", only));
+    if (only) unmoded(mode, "agentbook's plugin isn't in dsh's ACP server.");
     if (mode && mode !== "auto") say(id, `agentbook couldn't put DeepSeek in ${MODE_NAMES[mode]} mode: its plugin isn't in dsh's ACP server, so it carries on in Auto.`);
   }
-  async function setMode(link: Link, id: string, mode: Mode) {
-    await call(link, { t: "mode", id, mode }).catch((e) => say(id, `agentbook couldn't put DeepSeek in ${MODE_NAMES[mode]} mode, so it carries on in dsh's default: ${e.message}`));
+  function unmoded(mode: Mode | null, why: string) {
+    if (mode && mode !== "auto") throw new Error(`DeepSeek couldn't start in ${MODE_NAMES[mode]} mode: ${why}`);
+  }
+  async function setMode(link: Link, id: string, mode: Mode, only = false) {
+    const set = call(link, { t: "mode", id, mode });
+    if (only) return void (await set.catch((e) => unmoded(mode, e.message)));
+    await set.catch((e) => say(id, `agentbook couldn't put DeepSeek in ${MODE_NAMES[mode]} mode, so this thread carries on in dsh's default: ${e.message}`));
   }
 
   // A thread you start, in dsh's app: a new session there (its plugin makes it as the app's New Session does), the
   // model you picked, agentbook's tools on it, and then your message, with what agentbook tells the agents it starts
   // as context for the model. The thread is the app's from then on (theirs), so what you write goes there, never to
   // agentbook's ACP server.
-  async function startThere(link: Link, { cwd, prompt, shown = prompt, lid, model, effort, mode }: StartRequest) {
+  async function startThere(link: Link, { cwd, prompt, shown = prompt, lid, model, effort, mode, locked }: StartRequest) {
+    if (locked && !link.can?.includes("mode")) unmoded(mode, `update agentbook's plugin for dsh in ${appOf(link.profile)}.`);
     const made = await call(link, { t: "create", cwd });
     const id = String(made?.id || "");
     if (!id) throw new Error(`${appOf(link.profile)} didn't say which session it made.`);
+    if (locked && link.can?.includes("mode")) await setMode(link, id, mode || "auto", true);
     const c = conv(id);
     c.link = link;
     c.cwd = cwd;
@@ -523,8 +531,8 @@ export function createDsh(): Runtime {
     // What you picked; else the app's own (nothing to set).
     const want = model || (effort ? link.models?.default : null);
     if (want) await call(link, { t: "model", id, model: want, effort: effort || undefined }).catch((e) => say(id, `agentbook couldn't start this thread on ${want}${effort ? ` (${effort} reasoning)` : ""}, so it runs on ${appOf(link.profile)}'s default: ${e.message}`));
-    if (link.can?.includes("mode")) await setMode(link, id, mode || "auto");
-    else if (mode && mode !== "auto") say(id, `agentbook couldn't put DeepSeek in ${MODE_NAMES[mode]} mode: update agentbook's plugin for dsh in ${appOf(link.profile)}, so it carries on in its default.`);
+    if (!locked && link.can?.includes("mode")) await setMode(link, id, mode || "auto");
+    else if (!locked && mode && mode !== "auto") say(id, `agentbook couldn't put DeepSeek in ${MODE_NAMES[mode]} mode: update agentbook's plugin for dsh in ${appOf(link.profile)}. This thread carries on in dsh's default.`);
     // The tools first, so its first step has them.
     await call(link, { t: "equip", id, url: ctx.mcp(`dsh:${id}`, cwd).url }).catch((e) => log(`dsh plugin (${link.profile}): agentbook's tools for ${id}: ${e.message}`));
     await call(link, { t: "message", id, text: prompt, context: typeof context === "string" ? context : undefined }).catch((e) => say(id, `couldn't hand your message to ${appOf(link.profile)}: ${e.message}`));
@@ -913,12 +921,12 @@ export function createDsh(): Runtime {
 
   /* ---------- threads ---------- */
 
-  async function start({ cwd, prompt, shown = prompt, lid, model, effort, mode }: StartRequest) {
+  async function start({ cwd, prompt, shown = prompt, lid, model, effort, mode, locked }: StartRequest) {
     startFolder(cwd);
     const link = appLink();
     if (link) {
       try {
-        return await startThere(link, { cwd, prompt, shown, lid, model, effort, mode });
+        return await startThere(link, { cwd, prompt, shown, lid, model, effort, mode, locked });
       } catch (e) {
         // Its app couldn't make the session: agentbook's own ACP server does.
         log(`dsh: couldn't start a session in ${link.profile} (${e.message}), so it starts in agentbook's ACP server`);
@@ -941,9 +949,11 @@ export function createDsh(): Runtime {
     if (want && want !== now && valueOfId(want)) await setOption(a, id, "model", valueOfId(want), want);
     const how = effort || mine?.effort;
     if (how && models?.efforts?.includes(how) && how !== models.effort) await setOption(a, id, "reasoning_effort", how, `${how} reasoning`);
+    if (locked) await adopt(id, mode || null, true); // before there's a thread, which would go on in another
     ensurePost(id, { cwd, lid, prompt: shown });
     ctx.emit({ e: "message", thread: id, from: "human", via: "dash", text: shown, resume: lid });
-    await adopt(id, mode || null);
+    if (model && !valueOfId(model)) say(id, `agentbook couldn't start this thread on ${model}, which isn't one of DeepSeek's models. ${now} has the work.`);
+    if (!locked) await adopt(id, mode || null);
     turn(a, id, prompt, typeof context === "string" ? context : null);
     return { id };
   }

@@ -2,18 +2,19 @@
 // active feed filter when set); then the connection when it's down, ▥ for the side column, and you. A screen can put its
 // own bar between search and those (the Workbench's filters, so the window has one bar).
 // On a phone (below 860px): you, who open the menu, the wordmark in the middle, and search, with ▥ beside it on a screen
-// with a side column. On a thread: Back, its agent and how it's doing, and ▥ (PhoneBar).
+// with a side column. On a thread: Back, its agent and how it's doing, and ▥ (PhoneBar). On a pipeline's page, Back too.
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { postOwner, threadName } from "../lib/agents.ts";
 import { plural } from "../lib/format.ts";
 import { closeDrawer, MENU, NARROW, openDrawer, setChrome, useChrome, useMedia } from "../lib/chrome.ts";
-import { agentHref, goBack, personHref, threadOwnHref, useRoute } from "../lib/route.ts";
+import { agentHref, goBack, personHref, pipelinesHref, threadOwnHref, useRoute } from "../lib/route.ts";
 import { useUnreadCounts } from "../lib/read.ts";
 import { useApp, useThreadRow } from "../lib/store.ts";
 import { shell } from "../lib/shell.ts";
 import { showsAsLive, showsAsNeeds } from "../lib/sub-status.ts";
+import { labels } from "./pipelines/data.ts";
 import type { Thread } from "../lib/types.ts";
 import { PersonAvatar } from "./Avatar.tsx";
 import { waitingRoutines } from "./bar/bell.ts";
@@ -133,6 +134,8 @@ export function TopBar() {
 
 // How it's doing, as a dot and a word.
 function barWord(s: Thread): [string, string] {
+  if (s.pipeline?.status === "running" && showsAsNeeds(s)) return ["needs", "Needs you"];
+  if (s.pipeline && !s.archived) return [s.pipeline.status === "waiting" ? "needs" : s.pipeline.status === "running" ? "live" : "", s.mine === false && s.pipeline.status === "waiting" ? `Waiting for @${postOwner(s)}` : labels[s.pipeline.status]];
   if (s.offline && s.effective !== "done" && !s.finished) return ["", "Off"];
   if (showsAsNeeds(s)) return ["needs", "Needs you"];
   if (showsAsLive(s)) return ["live", "Working"];
@@ -151,8 +154,8 @@ function PhoneBar({ waits, menuOpen, children }: { waits: number; menuOpen: bool
   return (
     <header className={`top top--phone${thread ? " top--thread" : ""}`}>
       <div className="top-left">
-        {thread ? (
-          <button className="top-back" type="button" aria-label="Back" title="Back" onClick={() => goBack(route.name === "sub" && route.id ? threadOwnHref(route.id) : "#/")}>
+        {thread || route.name === "pipeline" ? (
+          <button className="top-back" type="button" aria-label="Back" title="Back" onClick={() => goBack(!thread ? pipelinesHref() : route.name === "sub" && route.id ? threadOwnHref(route.id) : "#/")}>
             <Icon name="back" />
           </button>
         ) : me ? (
@@ -172,7 +175,7 @@ function PhoneBar({ waits, menuOpen, children }: { waits: number; menuOpen: bool
             <b>@{mine ? me?.username : postOwner(s)}</b>
           </a>
         ) : (
-          <a className="top-thread" href={route.name === "sub" ? threadOwnHref(s.id) : agentHref(s.agent)}>
+          <a className="top-thread" href={route.name === "sub" ? threadOwnHref(s.id) : s.pipeline ? undefined : agentHref(s.agent)}>
             <b>{threadName(s)}</b>
             <small>
               {route.name !== "sub" && dot && <i className={`fb-dot fb-dot--${dot}`} />}

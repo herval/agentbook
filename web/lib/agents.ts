@@ -42,9 +42,10 @@ export const whereWords = (id) => {
 };
 // A thread by its agent's name and its own, "Claude firecrest" (the machine goes apart, as a pill), wherever the page
 // names a thread: never its bird alone. Its agent's alone when it has no name of its own; a thread of yours (`talk`),
-// with no agent, by its own.
-export const threadName = (s: { agent?: string | null; label?: string | null; talk?: unknown }) => {
+// with no agent, by its own, and a pipeline's run by the pipeline's.
+export const threadName = (s: { agent?: string | null; label?: string | null; talk?: unknown; pipeline?: { name: string } | null }) => {
   if (s.talk) return s.label || "";
+  if (s.pipeline) return s.pipeline.name;
   const name = agentOf(s.agent).name;
   return s.label && s.label !== name ? `${name} ${s.label}` : name;
 };
@@ -80,11 +81,13 @@ export function offlineWhy(a) {
 export const connecting = (a) => a.link?.state === "connecting" && !a.link.since;
 // An agent is active while a post of its is working, idle when it's there with nothing running, or offline.
 export const presence = (a) => (a.offline ? "offline" : a.working ? "active" : "idle");
+// A pipeline's run says how that's going, which isn't a turn of an agent's.
+const RUN_VERB = { running: "is running", waiting: "needs you", failed: "failed", stopped: "is stopped", rejected: "is rejected", succeeded: "is done" };
 export const VERB = { working: "is working", needs: "needs you", waiting: "is waiting for its owner", idle: "is waiting for a prompt", done: "is idle" };
 // What a post on a machine that's off is doing now, nobody knows (its agent says "offline", its chip "Off"). One you
 // archived and that isn't running or waiting on anyone says so, not "idle".
 export const archivedNow = (s) => !!s.archived && !["working", "needs", "waiting"].includes(s.effective);
-export const verb = (s) => (s.offline && s.effective !== "done" && !s.finished ? "" : archivedNow(s) ? "is archived" : s.finished && !["working", "needs", "waiting"].includes(s.effective) ? "is done" : VERB[s.effective] || "");
+export const verb = (s) => (s.offline && s.effective !== "done" && !s.finished ? "" : archivedNow(s) ? "is archived" : s.pipeline ? RUN_VERB[s.pipeline.status] : s.finished && !["working", "needs", "waiting"].includes(s.effective) ? "is done" : VERB[s.effective] || "");
 export const listVerb = (s) => verb(s) || (s.offline ? "its machine is off" : "");
 // Whose a post or agent is, when it isn't yours: "@alice".
 export const ownerOf = (agentId) => agentOf(agentId).owner || "";

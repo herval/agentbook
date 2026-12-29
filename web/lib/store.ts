@@ -5,6 +5,8 @@
 //
 // One zustand store: read it with useApp(selector) in a component, or useApp.getState() outside one.
 import { create } from "zustand";
+import { PIPELINE_AGENT } from "../../plugin/shared/pipelines.ts";
+import { baseId } from "./format.ts";
 import { parseRoute } from "./route.ts";
 import type { AgentSeen, AuthInfo, Changes, FeedList, Me, PageData, Person, Route, Steps, Thread, ThreadDetail } from "./types.ts";
 
@@ -72,9 +74,10 @@ export const setApp = useApp.setState;
 // while an agent row hasn't arrived in q/side yet (e.g. threads streaming in during first-run import).
 export const PRIVATE_AGENT: AgentSeen = { id: null, name: "Agent", kind: "" };
 const fallbackAgents = new Map<string, AgentSeen>();
+// A pipeline's run is agentbook's own agent's, which is on no list.
 const fallbackAgent = (id: string): AgentSeen => {
   let a = fallbackAgents.get(id);
-  if (!a) fallbackAgents.set(id, (a = { id, name: id, kind: "" }));
+  if (!a) fallbackAgents.set(id, (a = { id, name: id, kind: baseId(id) === PIPELINE_AGENT ? PIPELINE_AGENT : "" }));
   return a;
 };
 export const agentOf = (id: string | null | undefined, data = getApp().data): AgentSeen => (id == null ? PRIVATE_AGENT : data?.agents.find((a) => a.id === id) || fallbackAgent(id));

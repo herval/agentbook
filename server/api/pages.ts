@@ -36,6 +36,7 @@ import { rowsBack } from "./app-data.ts";
 import { writesPages } from "./launch.ts";
 import { uuidv7, wholeName } from "../../plugin/shared/ids.ts";
 import { atLeast, isRole, roleOf, ROLES_ON } from "../../plugin/shared/roles.ts";
+import { isListed } from "../../plugin/shared/runtimes.ts";
 import type { May } from "../../plugin/shared/roles.ts";
 import { actingAs, agentSees } from "../core/acting.ts";
 import { agentRows, mostFor, putOn } from "./agents-on.ts";
@@ -764,7 +765,7 @@ export function pageTaskRows(owner, page, agent) {
 // An agent of a person's (`owner`), by its page id or its name, among their machines' agents: its page id, or null.
 function agentNamed(f, owner) {
   const want = String(f).toLowerCase();
-  for (const D of relay.devices.values()) if (ownerOf(D)?.id === owner) for (const a of Object.values(D.store.state.agents)) if (!relay.shadowed(D, a.id) && (relay.idOf(D, a.id) === f || a.name?.toLowerCase() === want)) return relay.idOf(D, a.id);
+  for (const D of relay.devices.values()) if (ownerOf(D)?.id === owner) for (const a of Object.values(D.store.state.agents)) if (isListed(a) && !relay.shadowed(D, a.id) && (relay.idOf(D, a.id) === f || a.name?.toLowerCase() === want)) return relay.idOf(D, a.id);
   return null;
 }
 // The pictures on its machine an agent names in a page it writes, by their whole path: its machine sends them up

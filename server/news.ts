@@ -112,7 +112,8 @@ export function turnNews(s: { archived?: boolean; failed?: unknown }, said: Said
 
 // `commit`: the server's store's. `ownerOf(D)`: a machine's person. `idOf(D, local)`: a post's id on the page.
 // `hidden(uid, id)`: whether a thread of theirs is kept off their lists (Private terminals). `quiet(D, local)`: whether
-// it's a run of a routine that doesn't post to the feed, whose turns ending aren't news (what its agent flags is).
+// it's a run of a routine that doesn't post to the feed, or a step of a pipeline's run, whose turns ending aren't news
+// (what its agent flags is).
 // `newsOf(uid)`: what they have already. `turnMs`: how long a turn takes to be news; `waitMs`: how long after a turn ends its reply is waited for.
 export function createNews({ commit, ownerOf, idOf, hidden = () => false, quiet = () => false, newsOf = () => [], turnMs = 600e3, waitMs = 3000, log = () => {} }: NewsHost) {
   const looked = new Map<string, number>(); // "uid|post" -> when a page of theirs last opened the thread

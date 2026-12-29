@@ -32,6 +32,7 @@ import { ThreadShare } from "../people/Share.tsx";
 import { agentRoutineHref } from "../routines/routines.ts";
 import { LoopChip } from "./Loops.tsx";
 import type { BranchWip } from "./parts.ts";
+import { pipelineHref, stepNamed } from "../pipelines/RunRow.tsx";
 import { prMeta, wipHref, wipOfPost, wipWhy } from "../worktrees/wips.ts";
 import { openNewGroup } from "../groups/groups.ts";
 import { addWorkspace } from "../workspaces/addws.ts";
@@ -529,7 +530,7 @@ function ShortMeta({ shown, onAll, children }: { shown: ReactNode; onAll: () => 
   );
 }
 
-export function PostHead({ thread: s, page = false }: { thread: Thread; page?: boolean }) {
+export function PostHead({ thread: s, page = false, tools }: { thread: Thread; page?: boolean; tools?: ReactNode }) {
   const layout = useContext(ThemedThread);
   // Its workspace, as its chip says it (WsChip): a workspace is made anew whenever its folders change, which they do
   // on its threads' turns, and drew every card's head again.
@@ -575,7 +576,8 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
   );
   // The phone bar already names the state. On desktop keep the owner in "Waiting for @…".
   const waiting = s.effective === "waiting";
-  const status = !layout || (layout === "desktop" && !waiting) ? <StatusChip thread={s} /> : null;
+  // A pipeline's run has how it's going over its row.
+  const status = !s.pipeline && (!layout || (layout === "desktop" && !waiting)) ? <StatusChip thread={s} /> : null;
   const after = (
     <>
       <WhereChip thread={s} />
@@ -595,16 +597,19 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
       )}
     </>
   );
+  // A pipeline's run is its pipeline's, which only its owner can open.
+  const home = s.pipeline ? pipelineHref(s) || undefined : agentHref(s.agent);
+  const whose = s.pipeline?.name || agentOf(s.agent).name;
   return (
     <header className="post-head">
-      <a href={agentHref(s.agent)} aria-label={agentOf(s.agent).name} title={agentOf(s.agent).name}>
-        <Avatar agent={s.agent} on={s.effective !== "done"} />
+      <a href={home} aria-label={whose} title={whose}>
+        <Avatar agent={s.agent} on={!s.pipeline && s.effective !== "done"} />
       </a>
       <div className="post-who">
         {/* Its buttons, at the right of its first line: its chips go under them once its words do, rather than in a
             column beside them, one per line on a phone. */}
         <div className="post-tools">
-          {!page && !s.archived && !s.hidden && (
+          {!page && !tools && !s.archived && !s.hidden && (
             <button
               type="button"
               className="read-toggle"
@@ -621,7 +626,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
               )}
             </button>
           )}
-          {!page && <CopyLink kind="thread" id={s.id} />}
+          {tools || (!page && <CopyLink kind="thread" id={s.id} />)}
           <ThreadShare s={s} small={page} />
         </div>
         {s.mine === false && (
@@ -631,7 +636,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
             </a>{" "}
           </>
         )}
-        <a href={agentHref(s.agent)}>
+        <a href={home}>
           <b className={s.agent == null ? "redacted" : undefined}>
             <Hl text={threadName(s)} />
           </b>
@@ -642,7 +647,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
             </>
           )}
         </a>{" "}
-        {(!layout || (layout === "desktop" && waiting)) && <span className="verb">{waiting ? `is waiting for @${owner}` : sub ? statusSubVerb(sub, threadLabelled(sub)) : verb(s)}</span>}
+        {!tools && (!layout || (layout === "desktop" && waiting)) && <span className="verb">{waiting ? `is waiting for @${owner}` : sub ? statusSubVerb(sub, stepNamed(s, sub.id) || threadLabelled(sub)) : verb(s)}</span>}
         {page && phone && !allChips ? (
           <ShortMeta
             shown={

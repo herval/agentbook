@@ -12,6 +12,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import { STEP_TOOL, callBook, stepIn } from "./fake-step.ts";
 
 if (process.argv[2] !== "acp") process.exit(1);
 const dir = process.env.FAKE_AGY_DIR;
@@ -27,7 +28,8 @@ const MODES = ["default", "accept-edits", "auto", "plan"];
 const options = (s) => [
   { id: "model", name: "Model", category: "model", type: "select", currentValue: s.model, options: MODELS.map((value) => ({ value, name: value.replace(/-/g, " ") })) },
   ...(LEVELS[s.model].length ? [{ id: "thought_level", name: "Thinking level", category: "thought_level", type: "select", currentValue: s.level, options: LEVELS[s.model].map((value) => ({ value, name: value })) }] : []),
-  { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: s.mode, options: MODES.map((value) => ({ value, name: value })) },
+  // FAKE_NO_MODES: as an agy from before it could be put in one.
+  ...(process.env.FAKE_NO_MODES ? [] : [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: s.mode, options: MODES.map((value) => ({ value, name: value })) }]),
 ];
 const saved = (id) => path.join(dir, `session-${id}.json`);
 // Its transcript, as agy writes it: one record a step, a tool call's arguments JSON-encoded.
@@ -91,6 +93,16 @@ async function background(id, s, text) {
     if (!slow) reply(id, s, "The build finished: dist/app.js.");
     keep(id, s);
   })();
+  return { stopReason: "end_turn" };
+}
+// A pipeline's step, reported as agy calls an MCP server's tool: once that's allowed.
+async function step(id, s, args) {
+  const call = { toolCallId: crypto.randomUUID(), name: `mcp_agentbook_${STEP_TOOL}`, args, rawInput: args, title: `Run mcp_agentbook_${STEP_TOOL}`, kind: "other", status: "pending" };
+  emit(id, s, { sessionUpdate: "tool_call", ...call });
+  const allowed = (await permission(id, call)).outcome?.optionId === "allow";
+  if (allowed) log({ cmd: "step", result: await callBook(s.servers.find((x) => x.name === "agentbook").url, STEP_TOOL, args) });
+  emit(id, s, { sessionUpdate: "tool_call_update", toolCallId: call.toolCallId, status: allowed ? "completed" : "failed", content: [] });
+  reply(id, s, allowed ? "Reported the step." : "Couldn't report the step.");
   return { stopReason: "end_turn" };
 }
 async function prompt(id, s, text) {
@@ -210,7 +222,8 @@ input.on("line", async (line) => {
         }
         s.busy = true;
         try {
-          result = await prompt(p.sessionId, s, p.prompt[0].text);
+          const args = stepIn(p.prompt.map((x) => x.text).join("\n"));
+          result = args ? await step(p.sessionId, s, args) : await prompt(p.sessionId, s, p.prompt[0].text);
         } finally {
           s.busy = false;
           keep(p.sessionId, s);

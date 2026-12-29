@@ -117,7 +117,7 @@ export function WhereChip({ thread: s }: { thread: Thread }) {
         Cloud
       </span>
     );
-  if (drivenBy(s) || s.channel) return null;
+  if (drivenBy(s) || s.channel || s.pipeline) return null;
   if (appName(s))
     return (
       <span className="chip" title={`Runs in ${s.app === "desktop" ? "Claude Desktop" : appName(s)}: what you send reaches it when its turn ends`}>

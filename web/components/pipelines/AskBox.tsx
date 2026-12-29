@@ -1,34 +1,37 @@
-// "Ask for a change", at the foot of the editor: an agent changes the workflow, in a private thread of its own
-// (plugin/cli/pipelines/asks.ts), and what comes back is one more change on the map, with one Undo. The next words go to
+// "Ask for a change", at the foot of the editor: an agent changes the pipeline, in a private thread of its own
+// (plugin/cli/pipelines/asks.ts), and what comes back is one more change to it, with one Undo. The next words go to
 // the same thread. Its threads are archived once the edit is over.
 import { useEffect, useState } from "react";
 import type { Draft, PipelineAsk } from "../../../plugin/shared/pipeline-draft.ts";
-import { PIPELINE_HARNESSES } from "../../../plugin/shared/pipelines.ts";
+import { ASKED } from "../../../plugin/shared/pipelines.ts";
 import { post } from "../../lib/api.ts";
 import { tooLong } from "../../lib/format.ts";
 import { getDraft, setDraft } from "../../lib/hooks.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
+import { RunFace } from "../bar/SettingsChip.tsx";
 import { Icon } from "../Icon.tsx";
 import { WordsBox } from "../WordsBox.tsx";
-import { request, useReads, type Location } from "./data.ts";
-import { runId, useCommand } from "./Run.tsx";
+import { request, runId, sent, useCommand, useReads, whole, type Location } from "./data.ts";
+import { howSays } from "./how.tsx";
 import { adopt, done, type Done } from "./steps.ts";
 import { Face, whoOf } from "./who.tsx";
 
 // What was asked in an edit, kept with it (Editor.tsx). `now`: the one still to be answered, with its words. `last`: the
 // one whose thread takes the next. `threads`: all of theirs.
 export type Asked = { now?: { id: string; words: string }; last?: string; threads: string[] };
-// How the last one went: the workflow it made, and what it did to it; or the agent's words; or why there's no answer.
+// How the last one went: the pipeline it made, and what it did to it; or the agent's words; or why there's no answer.
 type Told = { draft?: Draft; done?: Done[]; said?: string; error?: string };
 
 const WORDS = 6000;
-// The changes said one by one. More than that, the map shows.
+// The changes said one by one. More than that, the row shows.
 const SAID = 3;
 
+// How its machine starts one (asks.ts there): on its own model, only reading.
+const ASKS = { model: "", effort: "low", mode: "plan" as const };
 // Claude Code where the machine has one, else Codex.
-const asker = (loc: Location) => PIPELINE_HARNESSES.map((h) => loc.source.agents.find((a) => a.harness === h)).find(Boolean);
+const asker = (loc: Location) => ASKED.map((h) => loc.source.agents.find((a) => a.harness === h)).find(Boolean);
 
 type Props = {
   loc: Location; page: string; path: string; revision: string; draft: Draft; was: Draft | null;
@@ -54,7 +57,7 @@ export function useAsk({ loc, page, path, revision, draft, was, asked, keep, app
     if (answer.status === "lost") return over({ error: `agentbook restarted on ${loc.source.machine}. Ask again.` });
     if (answer.error) return over({ error: answer.error });
     if (!answer.draft) return over({ said: answer.said || "Nothing changed." });
-    const next = adopt(answer.draft, draft, was);
+    const next = adopt(whole(answer.draft), draft, was);
     const all = done(next, draft);
     apply(next, all.find((x) => x.at)?.at);
     over({ draft: next, done: all });
@@ -66,7 +69,7 @@ export function useAsk({ loc, page, path, revision, draft, was, asked, keep, app
     if (long) return toast(long), { ok: false };
     const start = async (after?: string) => {
       const id = runId();
-      const r = await send({ action: "ask", id, version: 0, agent: agent.id, path, revision, draft, input, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(after ? { after } : {}) });
+      const r = await send({ action: "ask", id, version: 0, agent: agent.id, path, revision, draft: sent(loc, draft), input, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(after ? { after } : {}) });
       return r && { ...r, id };
     };
     tell({});
@@ -95,8 +98,8 @@ export function useAsk({ loc, page, path, revision, draft, was, asked, keep, app
         : told.said && <span>{told.said}</span>;
   return {
     asking: !!now, end,
-    foot: agent && <div className="pe-ask">
-      {said && <div className="pe-did" role="status">
+    foot: agent && <div className="pw-askbox">
+      {said && <div className="pw-did" role="status">
         {wrong ? <Icon name="alert" /> : <Face who={whoOf(loc, agent.harness)} />}
         {said}
         {now && !wrong && <i className="pulse" />}
@@ -104,7 +107,11 @@ export function useAsk({ loc, page, path, revision, draft, was, asked, keep, app
           : changed && <button className="btn btn--sm" type="button" onClick={undo}><Icon name="undo" />Undo</button>}
       </div>}
       {/* One at a time: another would leave this one's thread to nobody. */}
-      <div inert={!!now}><WordsBox draft={box} placeholder="Ask for a change" label="Ask for a change" send={ask} /></div>
+      <div inert={!!now}>
+        <WordsBox draft={box} placeholder="Ask for a change" label="Ask for a change" send={ask}>
+          <div className="launch-opts chips"><span className="opt opt--static"><RunFace {...howSays({ ...ASKS, agent: agent.page })} /></span></div>
+        </WordsBox>
+      </div>
     </div>,
   };
 }

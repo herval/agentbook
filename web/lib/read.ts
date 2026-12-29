@@ -23,6 +23,12 @@ const REASON_LABELS: Record<string, string> = {
 export const unreadReasonLabel = (reason: string | null | undefined, needs = false): string =>
   (reason && REASON_LABELS[reason]) || (needs ? "Needs you" : "Unread");
 
+// Whether a thread's row has something new, or one of a run's steps does: what a step asks shows on the run.
+export const newOn = ({ rows, more }: ReturnType<typeof getApp>, id: string): boolean => {
+  const s = rows[id] || more[id];
+  return !!s && (!!s.unread || (!!s.pipeline && Object.values(rows).some((r) => r.unread && (r.under || r.started_from) === id)));
+};
+
 // Tracks threads explicitly marked unread on their own page so the 1.2s auto-read timer doesn't undo the click.
 const manuallyKept = new Set<string>();
 export const wasManuallyKept = (id: string) => manuallyKept.has(id);

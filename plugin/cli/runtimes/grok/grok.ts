@@ -38,7 +38,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { RUNTIMES } from "../../../shared/runtimes.ts";
+import { MODE_NAMES, RUNTIMES } from "../../../shared/runtimes.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
 import { runtimeProviders } from "../../runtime-providers.ts";
@@ -79,7 +79,6 @@ const errorText = (s: string) => {
 };
 // A thread's mode (runtimes.ts's Mode) as grok's session `_meta`. Plan isn't one of its caps' modes.
 const META: Record<Mode, Record<string, boolean>> = { ask: { yoloMode: false, autoMode: false }, auto: { yoloMode: false, autoMode: true }, plan: { yoloMode: false, autoMode: false }, full: { yoloMode: true } };
-const MODE_NAMES: Record<Mode, string> = { ask: "Ask", auto: "Auto", plan: "Plan", full: "Full access" };
 // Its slash commands agentbook won't send, and why.
 const NOT_HERE: Record<string, string> = { "always-approve": "This thread's mode is agentbook's: pick Full access instead." };
 

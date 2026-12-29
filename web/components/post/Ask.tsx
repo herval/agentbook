@@ -13,7 +13,7 @@ import { threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import { agentOf, threadRow, useThreadRecord } from "../../lib/store.ts";
 import type { Message, Question, Thread } from "../../lib/types.ts";
-import { seen } from "./util.tsx";
+import { seen, startedFrom } from "./util.tsx";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { WordsBox } from "../WordsBox.tsx";
@@ -28,6 +28,7 @@ import { AskPage } from "./AskPage.tsx";
 import { McpCall } from "./McpCall.tsx";
 import { ANSWER_MAX } from "../../../plugin/shared/agent-answers.ts";
 import { MCP_ALLOW, MCP_ALWAYS, MCP_ANSWERS, MCP_DENY } from "../../../plugin/shared/mcp-servers.ts";
+import { RUN_ASKS } from "../../../plugin/shared/pipelines.ts";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
 import type { FormValue } from "../../../plugin/shared/types.ts";
 import { secretName } from "../../../plugin/shared/vault.ts";
@@ -117,6 +118,11 @@ export const choicesOf = (q: Question): { label: string; value: string; detail?:
 // title ("Allow Bash?") is what its Allow and Deny say already.
 export const usesOf = (q: Pick<Question, "kind" | "tool_name" | "mcp">): string => (q.mcp ? q.mcp.name : q.kind === "permission" ? q.tool_name || "a tool" : "");
 
+// An approval of a pipeline's run, which waits for a yes or a no.
+const isApproval = (q: Question): boolean => !!q.key?.startsWith(RUN_ASKS);
+// Whether you can leave one unanswered: not one with a Deny (a permission prompt, an MCP call), nor a run's approval.
+export const skippable = (q: Question): boolean => !usesOf(q) && !isApproval(q);
+
 // Whether a permission can be allowed with Auto: on a thread in Ask that can be switched to Auto, so the prompts it would
 // ask next, it doesn't.
 export function useAllowAuto(q: Question | null): boolean {
@@ -131,9 +137,11 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
   const s = useThreadRecord(q.post);
   const picked = useMulti((m) => m[q.id]) || [];
   const [sending, send] = useAnswering(q.id);
+  // Where the thread runs, once the page knows: a subthread's or a step's row doesn't say (server/side.ts's ROW).
+  const place = by && !s?.rt ? "" : drivenBy(s)?.name || typedIn(s);
   // One its agent can keep says what that covers, which is more than the command shown.
-  const covers = q.always ? `Always allow covers every “${q.always}” in ${drivenBy(s)?.name || typedIn(s)}` : "";
-  const elsewhere = s?.rt?.kind === "background" ? "It waits for you here" : drivenBy(s) ? `Also waiting in ${drivenBy(s).name}` : `Also waiting in ${typedIn(s)}`;
+  const covers = q.always ? `Always allow covers every “${q.always}”${place && ` in ${place}`}` : "";
+  const elsewhere = place && s?.rt?.kind !== "background" ? `Also waiting in ${place}` : "";
   const hint = q.default && q.until ? <p className="poll-note">If you don't answer by {clock(q.until)}, it goes with “{q.default}”.</p> : null;
   const answer = (value: string, mode?: Mode) => send({ value, ...(mode ? { mode } : {}) });
   const toAuto = useAllowAuto(q) && !onPage;
@@ -173,7 +181,7 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
           <button className="btn" type="button" onClick={() => answer("deny")}>
             Deny
           </button>
-          {!onPage && <span className="muted">{covers || elsewhere}</span>}
+          {!onPage && (covers || elsewhere) && <span className="muted">{covers || elsewhere}</span>}
         </div>
       </>
     );
@@ -297,15 +305,15 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
     );
   }
   const uses = usesOf(q);
-  const flag = uses ? `${by ? `${by} wants` : "Wants"} to use ${uses}` : `${by ? `${by} asks` : "Asks"} you${q.kind === "secret" ? " for a key" : ""}`;
+  const approval = isApproval(q);
+  const flag = approval ? "Approval" : uses ? `${by ? `${by} wants` : "Wants"} to use ${uses}` : `${by ? `${by} asks` : "Asks"} you${q.kind === "secret" ? " for a key" : ""}`;
   return (
     <div className={`ask${sending ? " is-sending" : ""}`} data-ask={q.id}>
       <p className="ask-flag">
         <Icon name="hand" />
         {flag}
         <span className="muted">{ago(q.asked)}</span>
-        {/* Any question but one with a Deny (a permission prompt, an MCP call) can be skipped. */}
-        {!uses && (
+        {skippable(q) && (
           <button className="ask-skip" type="button" onClick={() => send({ skip: true })}>
             Skip
           </button>
@@ -418,7 +426,8 @@ export const waitsElsewhere = (s: Thread) => s.mine !== false && (s.effective !=
 const ACCOUNT_ERRORS = new Set(["oauth_org_not_allowed", "account_on_hold", "verification_required", "billing_error"]);
 // Codex says so in its reply, whose box has the same buttons (Bubble.tsx).
 const inReply = (s: Thread) => agentOf(s.agent).kind === "codex" && ["rate_limit", "authentication_failed"].includes(s.failed?.error);
-const cutsOff = (s: Thread) => !(!s.failed || held(s.fallback) || inReply(s) || s.busy || s.state === "done" || s.offline || s.effective === "working");
+// A step of a pipeline's run says so on the run, where the way on is.
+const cutsOff = (s: Thread) => !(!s.failed || held(s.fallback) || inReply(s) || s.busy || s.state === "done" || s.offline || s.effective === "working" || startedFrom(s)?.pipeline);
 export function CutOffLine({ thread: s }: { thread: Thread }) {
   if (!cutsOff(s)) return null;
   const why = s.failed.text || "An API error ended its turn";

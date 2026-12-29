@@ -11,11 +11,13 @@ import path from "node:path";
 import { begin, type Start } from "../plugin/cli/pipelines/engine.ts";
 import { factory } from "../plugin/cli/pipelines/factory.ts";
 import { createPipelines } from "../plugin/cli/pipelines/runner.ts";
+import { firstStage } from "../plugin/shared/pipelines.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
 import type { State } from "../plugin/shared/types.ts";
 import type { MessageOp } from "../plugin/shared/ops.ts";
 import { applyMessage } from "../plugin/shared/reducers/messages.ts";
+import { runsOn } from "./harness-pipelines.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-pipeline-recovery-"));
 const source = path.resolve(import.meta.dirname, "../.agents/pipelines/review-change");
@@ -31,13 +33,15 @@ function scenario(timeout = false) {
   const id = randomUUID();
   const post = "post-" + id;
   const args: Start = { id, root, workspace: "app", action: "run", version: 0, revision: definition.revision, path: definition.path, agent: "codex" };
-  const r = begin(args, definition, randomUUID());
+  // One from before a run had a thread of its own: its only worker has every step, in one thread.
+  const { thread: _, ...r } = begin(args, definition, randomUUID());
+  r.agents = { [firstStage(definition).worker]: "codex" };
   r.post = post;
   if (timeout) r.visits[0].started = stamp(-3601e3);
   storage.use(PipelineHistory).save(r);
   const thread = { id: post, agent: "codex", mode: "plan", state: "working", busy: true, turn_started: r.started };
   const state = {
-    launches: {}, agents: { codex: { id: "codex", kind: "codex" } }, sessions: { [post]: thread }, messages: [], outbox: [],
+    launches: {}, agents: { codex: { id: "codex", kind: "codex" } }, sessions: { [post]: thread }, messages: [], outbox: [], files: [],
   } as unknown as State;
   let seq = 0;
   const commit = (op: MessageOp, now = stamp()) => applyMessage(state, op, {
@@ -54,7 +58,7 @@ function scenario(timeout = false) {
   const sent: string[] = [];
   const stopped: string[] = [];
   const runner = () => createPipelines({
-    state, storage,
+    ...runsOn(state), state, storage,
     start: async () => assert.fail("Recovery must never launch a new agent"),
     deliver: async ({ text, note }, ticket) => {
       if (paused) await new Promise((done) => { pending = done; });
@@ -183,7 +187,7 @@ replaced.receive();
 Object.assign(replaced.thread, { turn_over: stamp(10), turn_ended: stamp(20), turn_started: stamp(40) });
 assert.throws(() => replaced.report());
 assert.equal(replaced.read().status, "failed");
-assert.match(replaced.read().error, /without a step result/);
+assert.match(replaced.read().error, /stopped without a result/);
 assert.deepEqual(replaced.stopped, []);
 console.log("PASS  a later turn cannot complete a step left unfinished by a previous turn");
 
@@ -214,7 +218,7 @@ try {
     item.sweep();
     item.sweep();
     assert.equal(item.read().status, "failed");
-    assert.match(item.read().error, /one hour/);
+    assert.match(item.read().error, /within 1 hour\./);
     assert.deepEqual(item.stopped, mode === "active" ? [item.post] : [], mode);
     assert.throws(() => item.report());
   }

@@ -42,7 +42,7 @@ export interface PresetList {
 /* ---------- what the chip says ---------- */
 
 // Signal-bar effort meter: one ascending bar per level the model offers, filled through the active level.
-function EffortMeter({ levels, at }: { levels: number; at: number }) {
+export function EffortMeter({ levels, at }: { levels: number; at: number }) {
   const n = Math.max(2, levels);
   const w = 15;
   const gap = 1.2;
@@ -101,6 +101,17 @@ export const accessSetting = (rows: MenuRow[], onPick: (v: string) => void): Set
   const admin = rows.find((r) => r.value === ADMIN && r.on)?.note as string | undefined;
   return { key: "mode", label: "Access", seg: true, rows: rowsOnly(rows), onPick, note: admin && `${admin[0].toUpperCase()}${admin.slice(1)}.` };
 };
+
+// A setting's values side by side, one of them picked. In the panel, and laid open in a pipeline's editor.
+export const Seg = ({ of: s }: { of: Setting }) => (
+  <div className="seg" role="radiogroup" aria-label={s.label} data-set={s.key}>
+    {s.rows.map((r) => (
+      <button key={r.value} type="button" role="radio" aria-checked={!!r.on} aria-label={r.text} className={`${r.on ? "is-on" : ""}${s.key === "mode" && risky(r.value) ? " is-risk" : ""}`} data-pk-value={r.value} title={[r.text, r.note].filter(Boolean).join(": ")} onClick={() => !r.on && s.onPick(r.value || "")}>
+        {s.short?.[r.text] || r.text}
+      </button>
+    ))}
+  </div>
+);
 
 /* ---------- the chip and its panel ---------- */
 
@@ -226,13 +237,7 @@ function SettingsPanel({ settings, presets, keepFocus, close, refocus }: { setti
           s.seg ? (
             <div className="run-row" key={s.key}>
               <span className="run-lbl">{s.label}</span>
-              <div className="seg" role="radiogroup" aria-label={s.label} data-set={s.key}>
-                {s.rows.map((r) => (
-                  <button key={r.value} type="button" role="radio" aria-checked={!!r.on} aria-label={r.text} className={`${r.on ? "is-on" : ""}${s.key === "mode" && risky(r.value) ? " is-risk" : ""}`} data-pk-value={r.value} title={[r.text, r.note].filter(Boolean).join(": ")} onClick={() => !r.on && s.onPick(r.value || "")}>
-                    {s.short?.[r.text] || r.text}
-                  </button>
-                ))}
-              </div>
+              <Seg of={s} />
               {s.note && <p className="run-note">{s.note}</p>}
             </div>
           ) : (

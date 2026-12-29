@@ -14,6 +14,7 @@ import { workspacesOf } from "./feed.ts";
 import type { FeedThread, FeedView, Workspaces } from "./feed.ts";
 import type { FolderInfo } from "./relay.ts";
 import { THREAD_MENTION } from "../plugin/shared/mentions.ts";
+import type { PipelineCourse } from "../plugin/shared/pipelines.ts";
 import type { Iso, Question } from "../plugin/shared/types.ts";
 import { addedKey } from "../plugin/shared/api.ts";
 import { thumbData, thumbWidgets } from "../plugin/shared/thumbs.ts";
@@ -70,11 +71,13 @@ export type Side = Omit<SideQ, "watching">;
 
 // A thread's row: what lists, links, counts and chips read of it.
 export const ROW = ["id", "agent", "label", "title", "state", "effective", "waking", "finished", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "owner", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "cron", "launch", "rev", "cloud", "open_questions", "asking", "failed", "fallback", "guest_of", "pickup", "talk", "started_from", "under", "side_at", "unread", "unread_reason", "notable_at", "people", "through"] as const;
-type RowFields = Partial<Pick<Thread, Extract<(typeof ROW)[number], keyof Thread>>>;
+type RowFields = Partial<Pick<Thread, Extract<(typeof ROW)[number], keyof Thread>>> & { pipeline?: Pick<PipelineCourse, "name" | "status"> };
 export function rowOf(s: RowFields & { id: string }, ws: Workspaces | null): Thread {
   const out: Thread = { workspaces: ws ? ws.of(s) : [], id: s.id };
   const into = out as unknown as Record<string, unknown>;
   for (const k of ROW) if (s[k] !== undefined) into[k] = s[k];
+  // A pipeline's run: what it's called, not all of its steps.
+  if (s.pipeline) into.pipeline = { name: s.pipeline.name, status: s.pipeline.status };
   return out;
 }
 
@@ -110,6 +113,12 @@ export function sideOf(v: SideView): Side {
   const byPr = index((s) => Object.keys(s.prs || {}).map((u) => u.toLowerCase()));
   const byBranch = index((s) => [s.branch]);
   const byPlace = index((s) => [`${machineOf(s)}\n${s.root}\n${s.branch}`]);
+  // Where threads are counted, a pipeline's run is one: it stands for its steps' own (`runs`: how), as on its card
+  // (feed.ts's nestOf).
+  const runs = new Map(v.sessions.filter((s) => s.pipeline).map((s) => [s.id, s.effective]));
+  for (const { started_from: run, effective: e } of v.sessions) if (runs.has(run) && (e === "needs" || (e === "working" && runs.get(run) !== "needs"))) runs.set(run, e);
+  const counted = (s: SideThread) => !shelf(s) && !runs.has(s.started_from);
+  const how = (s: SideThread) => runs.get(s.id) || s.effective;
   const hiddenAgents = new Set(v.agents.filter((a) => a.mine !== false && a.hidden).map((a) => a.id));
 
   // Agents: how their threads are going (the view counts those on the feed), and what they've done in all.
@@ -136,20 +145,21 @@ export function sideOf(v: SideView): Side {
   // for a repo on GitHub, the threads of each pull request: the ones that linked it, and the ones on its branch there
   // (the page keeps those from before it closed, unless its branch is still a WIP).
   let wsRunning = 0;
-  for (const s of v.sessions) if (s.effective === "working" && !shelf(s) && ws.of(s).length) wsRunning++;
+  for (const s of v.sessions) if (counted(s) && how(s) === "working" && ws.of(s).length) wsRunning++;
   for (const w of v.workspaces || []) {
     const all = byWs.get(w.id) || [];
     const threads = all.filter((s) => !hiddenAgents.has(s.agent)).sort((a, b) => (b.updated || "").localeCompare(a.updated || ""));
-    const open = (...states: string[]) => threads.filter((s) => !shelf(s) && states.includes(s.effective)).length;
-    const agents = distinct(threads.map((s) => s.agent)).map((id) => {
+    const open = (...states: string[]) => threads.filter((s) => counted(s) && states.includes(how(s)));
+    const over = open("idle", "waiting", "done");
+    const agents = distinct(threads.filter((s) => !s.pipeline).map((s) => s.agent)).map((id) => {
       const theirs = threads.filter((s) => s.agent === id);
       return { id, threads: theirs.length, running: theirs.filter((s) => !shelf(s) && s.effective === "working").length, last: theirs[0].updated || theirs[0].started };
     });
     const rec: (typeof w) & { live: number; used: string; counts: Record<string, number>; agents: { id: string; threads: number; running: number; last: string }[]; pages: string[] } = {
       ...w,
-      live: all.filter((s) => s.effective === "working" && !shelf(s)).length,
+      live: all.filter((s) => counted(s) && how(s) === "working").length,
       used: [w.created || "", latest(all, "updated")].sort().at(-1),
-      counts: { threads: threads.length, done: threads.filter((s) => !shelf(s) && s.finished).length, running: open("working"), needs: open("needs"), idle: threads.filter((s) => !shelf(s) && ["idle", "waiting", "done"].includes(s.effective) && !s.finished).length },
+      counts: { threads: threads.filter((s) => !runs.has(s.started_from)).length, done: over.filter((s) => s.finished).length, running: open("working").length, needs: open("needs").length, idle: over.filter((s) => !s.finished).length },
       agents,
       pages: distinct(threads.map((s) => s.page)),
     };
@@ -174,7 +184,7 @@ export function sideOf(v: SideView): Side {
   // that's off (all the page says of them): on, they change with every poll and every command it takes.
   for (const m of v.machines || []) {
     const quiet = m.online ? { seen: null, ...("waiting" in m ? { waiting: 0 } : {}) } : {};
-    put("machine", m.name, { ...m, ...quiet, running: v.sessions.filter((s) => s.effective === "working" && !shelf(s) && machineOf(s) === m.name).length });
+    put("machine", m.name, { ...m, ...quiet, running: v.sessions.filter((s) => counted(s) && how(s) === "working" && machineOf(s) === m.name).length });
   }
 
   // Folders threads ran in, each branch with work not on main with the threads that worked on it (WIP).

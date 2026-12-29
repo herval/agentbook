@@ -42,6 +42,7 @@ import { TurnRetryBox } from "./TurnRetryBox.tsx";
 import { DismissAsk } from "./DismissAsk.tsx";
 import { ContinueWith, noneLeft } from "../post/Fallback.tsx";
 import { held } from "../../../plugin/shared/fallbacks.ts";
+import { runSaid } from "../pipelines/said.tsx";
 import type { SaidMsg, ThreadX } from "./types.ts";
 import { TalkSentTo } from "../../views/thread/TalkPage.tsx";
 
@@ -158,7 +159,7 @@ function codexError(m: SaidMsg, s: Thread) {
 }
 // Whether Retry has a turn to pick up: that error is the last thing said in its thread, which isn't at work. A Codex
 // thread its limit stopped has ended, and goes on with what you send.
-const ownRetry = (m: SaidMsg, s: Thread) => !held(s.fallback) && (s.state === "idle" || s.state === "done") && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
+const ownRetry = (m: SaidMsg, s: Thread) => !held(s.fallback) && !startedFrom(s)?.pipeline && (s.state === "idle" || s.state === "done") && !s.busy && !s.offline && !s.archived && s.effective !== "working" && (!s.turn_started || m.at >= s.turn_started);
 function guestRetry(m: SaidMsg, s: Thread, g: Guest) {
   const row = threadRow(g.id);
   if (s.mine === false || g.removed || row?.offline || row?.archived || row?.off || (g.effective !== "idle" && g.effective !== "done")) return false;
@@ -413,6 +414,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
   // The first prompt of a thread another one started (a Claude Desktop task): that thread wrote it, not you. A guest's,
   // or yours to it: as its agent's, saying so, its thread a click away.
   const { by, you, g, aid, sender } = writerOf(m, s, me?.username);
+  const run = runSaid(s, m); // whose step, or which approval, of a pipeline's run
   const toG = g ? (
     <a href={`#/threads/${encodeURIComponent(g.id)}`} title="Open its thread">
       its thread ↗
@@ -429,13 +431,17 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     <a href={`#/threads/${encodeURIComponent(by.id)}`} title={by.title || ""}>
       {threadName(by)}
     </a>
+  ) : run?.who ? (
+    run.who
   ) : themed && onPage && !g && !agentOf(aid).host ? (
     threadName(s)
   ) : (
     agentName(aid, g ? g.label : s.label)
   );
   // In a thread of yours every agent is one: its thread is enough.
-  const via = by ? (
+  const via = run ? (
+    run.via && <span className="via">{run.via}</span>
+  ) : by ? (
     <span className="via">started this thread</span>
   ) : m.via === "side" ? (
     <span className="via">new subthread</span>
@@ -551,7 +557,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
   const isOpen = long && open;
   return (
     <div data-msg={m.id} className={`cmt ${you ? "" : "cmt-agent"} ${m.command && !you ? "cmt-cmd" : ""} ${shaped ? "cmt-shaped" : ""} ${framed ? "cmt-framed" : ""} ${pictured ? "cmt-pics" : ""} ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={g ? hueVars(aid) : undefined}>
-      {you ? sender ? <PersonAvatar who={sender} /> : <YouAvatar /> : <Avatar agent={aid} size="av--sm" />}
+      {you ? sender ? <PersonAvatar who={sender} /> : <YouAvatar /> : run?.face || <Avatar agent={aid} size="av--sm" />}
       <div className="cmt-wide">
         <div className={failure && !g ? undefined : "cmt-bub"}>
           {(!failed || g) && <b>{who} {via}</b>}
@@ -565,6 +571,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
         {m.via === "side" && <SideMark m={m} s={t} />}
         <div className="cmt-meta">
           <time>{clock(m.at)}</time>
+          {run?.more}
           {g && you && !tab && <span className="cmt-to">to {toG} only</span>}
           {!g && you && s.talk && Array.isArray(m.to) && <TalkSentTo m={m} s={t} />}
           {m.waited && <span>was queued</span>}

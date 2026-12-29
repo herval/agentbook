@@ -19,7 +19,9 @@ import { statusSubOf } from "../../lib/sub-status.ts";
 import { needsYouIn } from "../../lib/subs.ts";
 import type { Message, Question, Thread } from "../../lib/types.ts";
 import { ASKING_WORDS } from "../../components/bar/bell.ts";
-import { AnswerBox, AskBlock, choicesOf, threadQs, useAnswering, usesOf, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { RunFailed } from "../../components/pipelines/control.tsx";
+import { isRun } from "../../components/pipelines/RunRow.tsx";
+import { AnswerBox, AskBlock, choicesOf, skippable, threadQs, useAnswering, usesOf, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { AskPage } from "../../components/post/AskPage.tsx";
 import { seen } from "../../components/post/util.tsx";
 import { DismissAsk } from "../../components/thread/DismissAsk.tsx";
@@ -45,6 +47,7 @@ export function CompactThread({ thread: s }: { thread: Thread }) {
   let box: React.ReactNode = null;
   if (asks.length) box = <QuestionBox key={asks[0].id} q={asks[0]} more={asks.length - 1} on={s} sub={sub} />;
   else if (!t || t.mine === false) box = null;
+  else if (isRun(t)) box = t.pipeline.status === "failed" ? <RunFailed s={t} card /> : null;
   else if (waitsElsewhere(t)) box = <WaitingElsewhere thread={t} />;
   else if (seen(t).asking) box = <AskingBox key={seen(t).asking.at} t={t} on={s} />;
   return (
@@ -161,12 +164,11 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
             {a.open}
           </button>
         ) : null}
-        {/* Nothing to answer: Skip, as where it opens. A permission prompt, or an MCP call, has Deny for that. */}
-        {uses ? null : (
+        {skippable(q) ? (
           <button className="btn btn--sm" type="button" onClick={() => send({ skip: true })}>
             Skip
           </button>
-        )}
+        ) : null}
         {a.how && q.default && q.until ? (
           <span className="muted">
             Goes with {q.default} at {clock(q.until)}

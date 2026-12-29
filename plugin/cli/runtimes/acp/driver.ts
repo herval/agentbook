@@ -9,7 +9,8 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { RUNTIMES } from "../../../shared/runtimes.ts";
+import { inRun } from "../../../shared/pipelines.ts";
+import { MODE_NAMES, RUNTIMES } from "../../../shared/runtimes.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
 import { canon, seenTool } from "../../transcript.ts";
@@ -107,7 +108,6 @@ const isModeOpt = (o: ConfigOption) => o.category === "mode" || o.id === "mode";
 const flatValues = (vs?: ConfigValue[]): ConfigValue[] =>
   (vs || []).flatMap((v) => (Array.isArray(v.options) ? flatValues(v.options) : [v])).filter((v) => typeof v.value === "string");
 
-const MODE_NAMES: Record<Mode, string> = { ask: "Ask", auto: "Auto", plan: "Plan", full: "Full access" };
 
 function classifyMode(id: string, name?: string): Mode | null {
   const s = `${id} ${name || ""}`.toLowerCase();
@@ -668,9 +668,12 @@ export function createAcpRuntime(
     }
   }
 
-  async function applyMode(a: AcpServer, id: string, mode?: Mode | null) {
+  // `only`: in `mode`, or an error, never in another that does more without asking. With no modes at all, what an agent
+  // has agentbook do is asked about.
+  async function applyMode(a: AcpServer, id: string, mode?: Mode | null, only = false) {
     const c = conv(id);
     const md = c.modeMap;
+    if (only && mode && !(md ? md.map[mode] : mode === "ask")) throw new Error(`${nameOf()} has no ${MODE_NAMES[mode]} mode.`);
     if (!md) return;
     const want: Mode = mode && md.map[mode] ? mode : md.map.auto ? "auto" : md.list[0];
     const targetVal = want ? md.map[want] : null;
@@ -680,6 +683,7 @@ export function createAcpRuntime(
       else if (md.option) noteSessionMeta(id, await a.rpc.call<AcpSessionResult>("session/set_config_option", { sessionId: c.acpId, configId: md.option, value: targetVal }));
       md.current = want;
     } catch (e) {
+      if (only) throw new Error(`${nameOf()} couldn't start in ${MODE_NAMES[want]} mode: ${(e as Error).message}`);
       say(id, `agentbook couldn't put ${nameOf()} in ${MODE_NAMES[want] || want} mode: ${(e as Error).message}`);
     }
   }
@@ -730,9 +734,12 @@ export function createAcpRuntime(
     c.segment = null;
     try {
       const r = await a.rpc.call<AcpSessionResult>(method, { sessionId: c.acpId, cwd, mcpServers: acp.equip(ctx!, a, `acp:${id}`, cwd) });
+      // The mode it's in now is only known where the agent says.
+      if (c.modeMap) c.modeMap = { ...c.modeMap, current: null };
       noteSessionMeta(id, r);
+      // A pipeline's step goes on in its own mode or not at all.
+      await applyMode(a, id, post(id)?.mode, inRun(ctx!.state, post(id)));
       a.open.add(c.acpId);
-      await applyMode(a, id, post(id)?.mode);
       const wanted = post(id)?.model_pick || beforeModel || post(id)?.model;
       if (wanted && wanted !== c.digest.model) await applyModel(a, id, wanted);
     } finally {
@@ -786,14 +793,21 @@ export function createAcpRuntime(
       if (!acpId || typeof acpId !== "string") throw new Error(`${nameOf()} didn't return a valid session id.`);
       const id = threadIdFor(AGENT, acpId);
       const c = conv(id, acpId);
-      saveSessions();
       a.open.add(acpId);
       noteSessionMeta(id, r);
+      if (!c.modeMap && modes?.length !== 0) {
+        modes = [];
+        saveMeta();
+        ctx!.emit({ e: "changed" });
+      }
+      // Before there's a thread, which would go on in another.
+      await applyMode(a, id, mode, true);
+      saveSessions();
       ctx!.emit({ e: "thread", thread: id, proc: `acp:${id}`, agent: AGENT, agent_name: nameOf(), cwd, launch: lid, started: new Date().toISOString(), prompt: short(shown, 2000) });
       ctx!.emit({ e: "message", thread: id, from: "human", via: "dash", text: shown, resume: lid });
       if (model && model !== c.digest.model) await applyModel(a, id, model);
       if (effort) await applyEffort(a, id, effort);
-      await applyMode(a, id, mode);
+      await applyMode(a, id, mode, true);
       saveDigest(id);
       changed(id, true);
       turn(a, id, prompt, context);
@@ -940,7 +954,7 @@ export function createAcpRuntime(
     blocked: () => (disposed || spec().enabled === false ? `${nameOf()} is disabled on this machine.` : !resolveCmd() ? missingMsg() : null),
     resumeCommand: () => null,
     models: { list: () => models },
-    modes: () => modes || [],
+    modes: () => modes,
     commands: { list: async () => commands || { list: [], off: [] } },
     switches: {
       refuse: (_s, what) => (what === "mode" && (!modes || !modes.length) ? `${nameOf()} doesn't expose switchable modes over ACP.` : null),
@@ -963,6 +977,7 @@ export function createAcpRuntime(
         ...(st?.outdated !== undefined ? { outdated: st.outdated } : {}),
         ...(st?.state ? { state: st.state } : {}),
         ...(st?.error !== undefined ? { error: st.error } : {}),
+        ...(modes ? {} : { fresh: true }),
       };
     },
   };
