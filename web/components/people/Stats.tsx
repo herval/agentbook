@@ -1,24 +1,18 @@
 // Settings › Stats (server/stats.ts): what your agents and you did in the last 7 or 30 days, or in all time: totals,
-// each with what the same number of days before had, a picture of every thread (Rings.tsx), how long agents worked and
-// the tokens they used by day, when you write, which agents, models and workspaces took the time, what the tokens come
-// to at API prices (by model and by workspace), and the highlights.
+// each with what the same number of days before had, how long agents worked and the tokens they used by day, when you
+// write, which agents, models and workspaces took the time, what the tokens come to at API prices (by model and by
+// workspace), and the highlights. The thread map (Rings.tsx) is a page of its own.
 import { useRef } from "react";
 import type { CSSProperties } from "react";
 import { queryUrl } from "../../../plugin/shared/api.ts";
-import type { StatsQ, StatsRange, StatsShare, StatsTotals } from "../../../plugin/shared/api.ts";
+import type { StatsQ, StatsShare, StatsTotals } from "../../../plugin/shared/api.ts";
 import { dur, model, plural } from "../../lib/format.ts";
-import { useLoad, usePref } from "../../lib/hooks.ts";
-import { threadHref } from "../../lib/route.ts";
+import { useLoad } from "../../lib/hooks.ts";
+import { threadHref, threadMapHref } from "../../lib/route.ts";
 import { Avatar } from "../Avatar.tsx";
-import { Rings } from "./Rings.tsx";
 import { SetCard, SetRow, SetRows } from "./SetRows.tsx";
-import { Bars, Plot, count, date } from "./StatsPlot.tsx";
+import { Bars, Plot, RangePick, count, date, useRange } from "./StatsPlot.tsx";
 
-const RANGES: [StatsRange, string][] = [
-  ["7", "7 days"],
-  ["30", "30 days"],
-  ["all", "All time"],
-];
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const HOURS = 24;
 
@@ -122,8 +116,7 @@ function Highlights({ q }: { q: StatsQ }) {
 }
 
 export function StatsPanel() {
-  const [kept, setRange] = usePref<string>("stats", "30");
-  const range = RANGES.find(([k]) => k === kept)?.[0] || "30";
+  const [range] = useRange();
   const L = useLoad<StatsQ>(queryUrl("/api/q/stats", { range, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }));
   // Another range keeps what's shown, paler, until its numbers come.
   const last = useRef<StatsQ | null>(null);
@@ -138,35 +131,33 @@ export function StatsPanel() {
       <SetCard
         id="stats"
         title="Stats"
-        acts={
-          <span className="seg" role="group" aria-label="Range">
-            {RANGES.map(([k, label]) => (
-              <button key={k} type="button" className={range === k ? "is-on" : ""} aria-pressed={range === k} onClick={() => setRange(k)}>
-                {label}
-              </button>
-            ))}
-          </span>
-        }
+        acts={<RangePick />}
       >
         {L.error || !q ? (
           <p className="set-none">{L.error || "Loading…"}</p>
         ) : !total ? (
           <p className="set-none">{range === "all" ? "No threads yet." : `Nothing in the last ${range} days.`}</p>
         ) : (
-          <dl className={spent ? "st-tiles is-eight" : "st-tiles"}>
-            {[...TILES, ...(spent ? SPEND : [])].map(([k, label, show]) => (
-              <div key={k}>
-                <dt>{label}</dt>
-                <dd>
-                  <b>{show(q.now[k])}</b>
-                  {k === "tokens" && part ? <small>For {part}% of agent time</small> : q.before?.[k] ? <small>Was {show(q.before[k])}</small> : null}
-                </dd>
-              </div>
-            ))}
-          </dl>
+          <>
+            <dl className={spent ? "st-tiles is-eight" : "st-tiles"}>
+              {[...TILES, ...(spent ? SPEND : [])].map(([k, label, show]) => (
+                <div key={k}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <b>{show(q.now[k])}</b>
+                    {k === "tokens" && part ? <small>For {part}% of agent time</small> : q.before?.[k] ? <small>Was {show(q.before[k])}</small> : null}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            {q.now.threads > 0 ? (
+              <SetRows>
+                <SetRow name="Thread map" href={threadMapHref()} />
+              </SetRows>
+            ) : null}
+          </>
         )}
       </SetCard>
-      {L.error ? null : <Rings range={range} n={total ? q.now.threads : 0} />}
       {total && !L.error ? (
         <>
           {q.now.worked > 0 ? (

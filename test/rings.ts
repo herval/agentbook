@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// The picture of your threads on Settings › Stats, from made-up threads: which agents and projects have a name and a
-// colour of their own, who started a thread and who wrote to it, its subagents, the day it's under (server/rings.ts),
-// and where each circle goes (web/components/people/rings-layout.ts): apart, inside the picture, clear of the names,
-// the oldest in the middle and what a thread started beside it.
+// The thread map, from made-up threads: which agents and projects have a name and a colour of their own, who started a
+// thread and who wrote to it, its subagents, the day it's under (server/rings.ts), and where each circle goes
+// (web/components/people/rings-layout.ts): apart, inside the picture, clear of the names, the oldest in the middle and
+// what a thread started beside it, and all of it as high as a window has room for.
 // Run: node test/rings.ts
 
 import assert from "node:assert/strict";
@@ -141,10 +141,13 @@ const cases: [string, Drawn][] = [
   ["seven small ones", drawn([5, 5, 5, 4, 4, 4, 4], 40)],
 ];
 for (const [what, q] of cases)
-  for (const width of [780, 520, 340, 280]) {
-    const L = layoutRings(q, width);
+  for (const [width, high] of [[780, 0], [520, 0], [340, 0], [280, 0], [2480, 820], [1360, 400], [920, 400]]) {
+    const L = layoutRings(q, width, high);
     const all = [...L.threads, ...L.subs.flat()];
-    const where = `${what}, ${width} px wide`;
+    const where = `${what}, ${width} px wide${high ? `, ${high} high` : ""}`;
+    // A window's height is filled where there are threads enough, and passed by little.
+    if (high) assert.ok(L.h <= high * 1.12, `${where}: ${Math.round(L.h)} px high`);
+    if (high === 400 && q.threads.length > 600) assert.ok(L.h >= high * 0.85, `${where}: only ${Math.round(L.h)} px high`);
     assert.equal(all.length, q.threads.reduce((n, t) => n + 1 + (t.subs?.length || 0), 0), where);
     assert.ok(all.every((c) => c.r > 0 && c.x - c.r >= -HAIR && c.x + c.r <= width + HAIR && c.y - c.r >= -HAIR && c.y + c.r <= L.h + HAIR), `${where}: all inside`);
     const byX = [...all].sort((a, b) => a.x - b.x);
@@ -158,7 +161,7 @@ for (const [what, q] of cases)
     for (const [i, a] of L.islands.entries()) for (const b of L.islands.slice(i + 1)) assert.ok(Math.abs(a.x - b.x) >= (a.room + b.room) / 2 - HAIR || Math.abs(a.y - b.y) >= NAME - HAIR, `${where}: names apart`);
     q.threads.forEach((t, i) => assert.ok(Math.abs(L.threads[i].r - Math.max(L.least, L.k * Math.sqrt(t.steps))) < HAIR, `${where}: as large as its steps`));
   }
-pass("circles as large as their threads' steps, none over another, a name or the edge, from 280 to 780 px wide");
+pass("circles as large as their threads' steps, none over another, a name or the edge, from 280 to 2,480 px wide, and inside a window's height");
 
 const big = cases[4][1];
 const L = layoutRings(big, 780);

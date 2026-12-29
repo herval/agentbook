@@ -1,4 +1,4 @@
-// Where Settings › Stats draws each thread (Rings.tsx): an island for each project, its oldest thread in the middle and
+// Where the thread map draws each thread (Rings.tsx): an island for each project, its oldest thread in the middle and
 // the newest at its edge, a circle for each, larger with more steps, with its subagents and the threads it started
 // around it. No page in here, so test/rings.ts can run it.
 
@@ -37,6 +37,8 @@ const EDGE = 2.5; // an island's shape: 2 is an ellipse, more is nearer a box
 const BOX = 3.38; // the area of that shape, when it's 2 wide and 2 high
 const BAND = 22; // how far in from an island's edge a circle may still fill a gap, in px
 const MOST = 1.35; // the largest a circle gets, where there are few: this times the square root of its steps
+const LARGE = 2; // the same where it has a window's height to fill
+const OVER = 1.05; // how much higher it comes out than planned, at times
 
 // A thread to set down, or a subagent, and around it those it started. `need`: the room for all of them, as a radius.
 interface Family extends Circle {
@@ -45,7 +47,6 @@ interface Family extends Circle {
 }
 const sizeOf = (steps: number, k: number, least: number): number => Math.max(least, k * Math.sqrt(steps));
 const circle = (r: number): Family => ({ x: 0, y: 0, r, need: r, around: [] });
-const area = (list: Family[], gap: number): number => list.reduce((sum, f) => sum + Math.PI * (f.r + gap / 2) ** 2 + area(f.around, gap), 0);
 
 /* ---------- one island ---------- */
 
@@ -202,30 +203,14 @@ function measure(all: Strip[], outer: (i: number) => Size, apart: number): Size 
   }, null);
 }
 
-export function layoutRings(q: Pick<RingsQ, "threads" | "projects">, width: number): RingsLayout {
+// `high`: how high it should come to, where a window has room beside it for all of it. Without, as high as it takes for
+// circles that are easy to tell apart.
+export function layoutRings(q: Pick<RingsQ, "threads" | "projects">, width: number, high = 0): RingsLayout {
   const phone = width < 520;
   const [gap, apart, floor] = phone ? [1, 14, 1.3] : [1.4, 22, 1.7];
   const count = q.projects.map((_, p) => q.threads.filter((t) => t.project === p).length);
   // Room for its name, up to a point: a longer one is cut short.
   const nameWide = q.projects.map((x, p) => Math.min(phone ? 138 : 160, ((x.rest ? 7 : x.name.length || 12) + String(count[p]).length) * LETTER + BESIDE));
-
-  // As large as fits in this much room.
-  const room = width * width * (phone ? 1.75 : 0.8);
-  const subs = q.threads.reduce((n, t) => n + (t.subs?.length || 0), 0);
-  const covers = (k: number) => (q.threads.reduce((sum, t) => sum + (sizeOf(t.steps, k, floor) + gap / 2) ** 2, 0) + subs * (floor + gap / 2) ** 2) * (Math.PI / FILL);
-  let [k, top] = [0, MOST];
-  for (let i = 0; i < 24; i++) covers((k + top) / 2) > room ? (top = (k + top) / 2) : (k = (k + top) / 2);
-
-  const threads = q.threads.map((t) => circle(sizeOf(t.steps, k, floor)));
-  const kept = q.threads.map((t) => (t.subs || []).map(() => circle(floor)));
-  const islands: Family[][] = q.projects.map(() => []);
-  q.threads.forEach((t, i) => {
-    threads[i].around.push(...kept[i]);
-    // Started by one of the same project, before it: beside that one.
-    if (t.from !== undefined && t.from < i && q.threads[t.from].project === t.project) threads[t.from].around.push(threads[i]);
-    else islands[t.project].push(threads[i]);
-  });
-  for (const f of [...threads].reverse()) f.need = Math.sqrt(f.r ** 2 + f.around.reduce((sum, g) => sum + (g.need + gap / 2) ** 2, 0) / 0.66);
 
   // All of it is made as wide as there's room for, but for the names, which stay as large as they are: `names` is how
   // much smaller the rest gets.
@@ -239,32 +224,58 @@ export function layoutRings(q: Pick<RingsQ, "threads" | "projects">, width: numb
     return { names, outer, whole, s: Math.min(1, width / whole.w) };
   };
 
-  // Each island's shape comes from a box with room for it and its name, and the space around both. Of a few ways to
-  // set those beside each other, the one that leaves the circles the largest without much more height.
-  const need = islands.map((list) => area(list, gap) / FILL);
-  const across = need.map((n) => 2 * Math.sqrt(n / BOX));
-  const inStrips = (lean: number): Strip[] => {
-    let boxes: Strip[] = [];
-    let areas = need;
-    for (let i = 0; i < 5; i++) {
-      boxes = strips(areas, width + apart, lean);
-      const next = need.slice();
-      for (const b of boxes.flatMap((s) => s.boxes)) next[b.i] = Math.max(need[b.i] * (4 / BOX) + b.w * (NAME + apart) + Math.max(0, b.h - NAME - apart) * apart, (nameWide[b.i] + apart) * b.h);
-      areas = next;
-    }
-    return boxes;
+  // What each island's circles take, by how large those are.
+  const least = floor + gap / 2;
+  const needOf = (k: number): number[] => {
+    const sum = q.projects.map(() => 0);
+    for (const t of q.threads) sum[t.project] += (sizeOf(t.steps, k, floor) + gap / 2) ** 2 + (t.subs?.length || 0) * least ** 2;
+    return sum.map((n) => (n * Math.PI) / FILL);
   };
-  const plans = [...[1, 0.7, 1.4, 0.45, 2.2].map(inStrips), rows(across.map((d, i) => ({ w: Math.max(d, nameWide[i]) + apart, h: d + NAME + apart })), width + apart)].map((boxes) => {
-    const half: { a: number; b: number }[] = [];
-    for (const { i, w, h } of boxes.flatMap((s) => s.boxes)) {
-      const shape = Math.min(2.2, Math.max(0.5, (w - apart) / Math.max(1, h - NAME - apart)));
-      const b = Math.sqrt(need[i] / BOX / shape);
-      half[i] = { a: b * shape, b };
-    }
-    const { s, whole } = fit(boxes, half.map(({ a, b }) => ({ w: 2 * a, h: 2 * b })));
-    return { boxes, half, good: s / Math.max(1, (whole.h * s * width) / (1.25 * room)) };
+  // Each island's shape comes from a box with room for it and its name, and the space around both. Of a few ways to
+  // set those beside each other, the one that leaves the circles the largest without coming to much more than `most` high.
+  const planOf = (need: number[], most: number) => {
+    const across = need.map((n) => 2 * Math.sqrt(n / BOX));
+    const inStrips = (lean: number): Strip[] => {
+      let boxes: Strip[] = [];
+      let areas = need;
+      for (let i = 0; i < 5; i++) {
+        boxes = strips(areas, width + apart, lean);
+        const next = need.slice();
+        for (const b of boxes.flatMap((s) => s.boxes)) next[b.i] = Math.max(need[b.i] * (4 / BOX) + b.w * (NAME + apart) + Math.max(0, b.h - NAME - apart) * apart, (nameWide[b.i] + apart) * b.h);
+        areas = next;
+      }
+      return boxes;
+    };
+    const plans = [...[1, 0.7, 1.4, 0.45, 2.2].map(inStrips), rows(across.map((d, i) => ({ w: Math.max(d, nameWide[i]) + apart, h: d + NAME + apart })), width + apart)].map((boxes) => {
+      const half: { a: number; b: number }[] = [];
+      for (const { i, w, h } of boxes.flatMap((s) => s.boxes)) {
+        const shape = Math.min(2.2, Math.max(0.5, (w - apart) / Math.max(1, h - NAME - apart)));
+        const b = Math.sqrt(need[i] / BOX / shape);
+        half[i] = { a: b * shape, b };
+      }
+      const { s, whole } = fit(boxes, half.map(({ a, b }) => ({ w: 2 * a, h: 2 * b })));
+      return { boxes, half, h: whole.h * s, good: s / Math.max(1, (whole.h * s) / most) };
+    });
+    return plans.reduce((best, p) => (p.good > best.good + 0.02 ? p : best));
+  };
+
+  // As large as they get without coming to more than that; or as fit in this much room.
+  const room = width * width * (phone ? 1.75 : 0.8);
+  const tooLarge = (k: number): boolean => (high ? planOf(needOf(k), high).h * OVER > high : needOf(k).reduce((x, y) => x + y, 0) > room);
+  let [k, top] = [0, high ? LARGE : MOST];
+  for (let i = 0; i < (high ? 9 : 24); i++) tooLarge((k + top) / 2) ? (top = (k + top) / 2) : (k = (k + top) / 2);
+  const { boxes, half } = planOf(needOf(k), high || (1.25 * room) / width);
+
+  const threads = q.threads.map((t) => circle(sizeOf(t.steps, k, floor)));
+  const kept = q.threads.map((t) => (t.subs || []).map(() => circle(floor)));
+  const islands: Family[][] = q.projects.map(() => []);
+  q.threads.forEach((t, i) => {
+    threads[i].around.push(...kept[i]);
+    // Started by one of the same project, before it: beside that one.
+    if (t.from !== undefined && t.from < i && q.threads[t.from].project === t.project) threads[t.from].around.push(threads[i]);
+    else islands[t.project].push(threads[i]);
   });
-  const { boxes, half } = plans.reduce((best, p) => (p.good > best.good + 0.02 ? p : best));
+  for (const f of [...threads].reverse()) f.need = Math.sqrt(f.r ** 2 + f.around.reduce((sum, g) => sum + (g.need + gap / 2) ** 2, 0) / 0.66);
   const size: (Size & { x: number; y: number })[] = islands.map((list, i) => {
     settle(list, half[i].a, half[i].b, gap);
     let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];

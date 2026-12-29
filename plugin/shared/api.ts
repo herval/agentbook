@@ -1115,7 +1115,7 @@ export interface StatsQ {
   };
 }
 
-// The threads those days began, by project, as Settings › Stats draws them (server/rings.ts): the oldest first. A thread
+// The threads those days began, by project, as the thread map draws them (server/rings.ts): the oldest first. A thread
 // says its agent, its project and the bar it started in by their places in the lists here, and another thread by its own.
 export interface RingsQ {
   range: StatsRange;

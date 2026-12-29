@@ -1,11 +1,36 @@
-// The charts of Settings › Stats (Stats.tsx, Rings.tsx): what's pointed at in one, and columns by day.
+// What Settings › Stats (Stats.tsx) and the thread map (Rings.tsx) share: the range they're of, what's pointed at in a
+// chart, and columns by day.
 import { useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
-import type { StatsQ } from "../../../plugin/shared/api.ts";
+import type { StatsQ, StatsRange } from "../../../plugin/shared/api.ts";
+import { usePref } from "../../lib/hooks.ts";
 
 export const count = (n: number) => n.toLocaleString("en-US");
 // A day as the server names one ("2026-12-25"), which is a date and no time.
 export const date = (day: string, how: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }) => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { ...how, timeZone: "UTC" });
+
+const RANGES: [StatsRange, string][] = [
+  ["7", "7 days"],
+  ["30", "30 days"],
+  ["all", "All time"],
+];
+// The range you picked last, on either page.
+export function useRange(): [StatsRange, (to: StatsRange) => void] {
+  const [kept, set] = usePref<string>("stats", "30");
+  return [RANGES.find(([k]) => k === kept)?.[0] || "30", set];
+}
+export function RangePick() {
+  const [range, set] = useRange();
+  return (
+    <span className="seg" role="group" aria-label="Range">
+      {RANGES.map(([k, label]) => (
+        <button key={k} type="button" className={range === k ? "is-on" : ""} aria-pressed={range === k} onClick={() => set(k)}>
+          {label}
+        </button>
+      ))}
+    </span>
+  );
+}
 
 // What's pointed at (or stepped to with the arrow keys) in a chart, and its number over it. `x`, `y`: where, in % of
 // the chart. The arrow keys go through `n` marks, `up` to a row. `onMark`: told which one, or null.

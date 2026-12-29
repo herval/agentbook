@@ -1,7 +1,8 @@
-// The picture on Settings › Stats (server/rings.ts): every thread of the range as a circle, larger with more steps and in
-// its agent's colour, in an island for each project with the oldest in the middle (rings-layout.ts). Over the islands,
-// how many threads each day began, and the agents: a line runs from an agent's part of the bar to each of its threads.
-// Pointing at a day, an agent, a project or a thread lights what's of it, and a click keeps that lit.
+// The thread map (server/rings.ts), on a page of its own (views/people/ThreadMap.tsx): every thread of the range as a
+// circle, larger with more steps and in its agent's colour, in an island for each project with the oldest in the middle
+// (rings-layout.ts). Over the islands, how many threads each day began, and the agents: a line runs from an agent's part
+// of the bar to each of its threads. Pointing at a day, an agent, a project or a thread lights what's of it, and a click
+// keeps that lit.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from "react";
 import { queryUrl } from "../../../plugin/shared/api.ts";
@@ -10,7 +11,6 @@ import { dur, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { threadHref } from "../../lib/route.ts";
 import { onThemeChange } from "../../lib/theme.ts";
-import { SetCard } from "./SetRows.tsx";
 import { Bars, count } from "./StatsPlot.tsx";
 import { NAME, layoutRings } from "./rings-layout.ts";
 import type { Circle, RingsLayout } from "./rings-layout.ts";
@@ -28,25 +28,15 @@ const projectName = (p: RingsQ["projects"][number]) => (p.rest ? `${p.rest} more
 // How many of a name's are lit, in the width all of them take, so nothing moves under the pointer.
 const Lit = ({ n, all }: { n: number; all: number }) => <small data-all={count(all)}>{count(n)}</small>;
 
-// `n`: how many threads the page's numbers say there are, none until those are there. The picture is asked for meanwhile.
-export function Rings({ range, n }: { range: StatsRange; n: number }) {
+export function Rings({ range }: { range: StatsRange }) {
   const L = useLoad<RingsQ>(queryUrl("/api/q/stats/rings", { range, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }));
   // Another range keeps what's shown, paler, until its threads come.
   const last = useRef<RingsQ | null>(null);
   if (L.data) last.current = L.data;
   const q = L.data || last.current;
-  if (!n || (q && !q.threads.length)) return null;
-  return (
-    <SetCard id="threads" title="Threads">
-      {L.error ? (
-        <p className="set-none">{L.error}</p>
-      ) : q ? (
-        <Drawn key={`${q.range} ${q.threads.length} ${q.threads.at(-1).id}`} q={q} old={!L.data} />
-      ) : (
-        <div aria-busy="true" style={{ height: Math.min(1100, 400 + 4 * n) }} /> // about as high as it comes to, so the rest stays where it is
-      )}
-    </SetCard>
-  );
+  if (L.error || !q) return <p className="set-none">{L.error || "Loading…"}</p>;
+  if (!q.threads.length) return <p className="set-none">{q.range === "all" ? "No threads yet." : `No threads in the last ${q.range} days.`}</p>;
+  return <Drawn key={`${q.range} ${q.threads.length} ${q.threads.at(-1).id}`} q={q} old={!L.data} />;
 }
 
 // The threads of a group, or all of them, by agent, by project, by day, and by agent on each day.
@@ -105,7 +95,7 @@ function Drawn({ q, old }: { q: RingsQ; old: boolean }) {
   });
 
   return (
-    <div className={old ? "rg is-old" : "rg"} onKeyDown={(e) => e.key === "Escape" && on && (e.preventDefault(), clear())}>
+    <div className={old ? "rg is-old" : "rg"} aria-busy={old} onKeyDown={(e) => e.key === "Escape" && on && (e.preventDefault(), clear())}>
       <Bars bars={q.bars} by={q.by} label={`Threads started by ${q.by}`} of={(_, i) => all.bars[i]} mark={(n) => (Number.isInteger(n) ? count(n) : "")} value={(_, i) => plural(all.bars[i], "thread")} parts={parts} onMark={(i) => (i !== null && setPinned(null), point(i === null ? null : { what: "bar", i }))} />
       <div className="rg-who" role="group" aria-label="Agents">
         {makers.map((m) => (
@@ -143,7 +133,7 @@ function Drawn({ q, old }: { q: RingsQ; old: boolean }) {
 
 interface Geo {
   layout: RingsLayout;
-  // Where the islands begin, under the bar and what falls from it.
+  // Where the islands begin, under the bar and what falls from it, and how high all of it is.
   top: number;
   bar: number;
   high: number;
@@ -151,9 +141,9 @@ interface Geo {
   // Where a thread's line leaves the bar.
   from: number[];
 }
-function geometry(q: RingsQ, W: number): Geo {
-  const layout = layoutRings(q, W);
+function geometry(q: RingsQ, W: number, H: number): Geo {
   const [bar, drop] = W < 520 ? [12, 56] : [16, 76];
+  const layout = layoutRings(q, W, H && H - bar - drop - 2);
   // An agent's part of the bar is its part of the threads, wide enough to see and to point at.
   const n = q.agents.map((_, a) => q.threads.filter((t) => t.agent === a).length);
   const gaps = q.agents.map((a, i) => (!i ? 0 : a.rest || a.of !== q.agents[i - 1].of ? 8 : 2));
@@ -321,6 +311,9 @@ function draw(g: CanvasRenderingContext2D, q: RingsQ, geo: Geo, ties: Ties, ink:
   g.stroke();
 }
 
+// In px: from how wide on the window's height counts, the least it gets of that, and what's under it (what its marks say,
+// and the edges).
+const [WIDE, LOW, UNDER] = [840, 430, 96];
 interface PictureProps {
   q: RingsQ;
   on: On | null;
@@ -335,15 +328,28 @@ interface PictureProps {
 function Picture({ q, on, kept, pinned, point, pin, keep, clear, name }: PictureProps) {
   const box = useRef<HTMLDivElement>(null);
   const [all, some] = [useRef<HTMLCanvasElement>(null), useRef<HTMLCanvasElement>(null)];
-  const [W, setW] = useState(0);
+  const [{ W, H }, setSize] = useState({ W: 0, H: 0 });
   const [looks, setLooks] = useState(0);
   useLayoutEffect(() => {
-    // No width while it's hidden: what's drawn stays for when it's back.
-    const measure = () => setW((was) => box.current?.clientWidth || was);
+    const measure = () => {
+      const W = box.current?.clientWidth;
+      if (!W) return; // hidden: what's drawn stays for when it's back
+      // On a wide window all of it is in sight at once, but where that would leave too little for it.
+      const H = W < WIDE ? 0 : Math.round(Math.max(LOW, W * 0.32, innerHeight - UNDER - box.current.getBoundingClientRect().top - scrollY));
+      setSize((was) => (was.W === W && was.H === H ? was : { W, H }));
+    };
     measure();
-    const watch = new ResizeObserver(measure);
+    // Set out again once a window being resized has stopped.
+    let soon: ReturnType<typeof setTimeout>;
+    const later = () => (clearTimeout(soon), (soon = setTimeout(measure, 120)));
+    const watch = new ResizeObserver(later);
     watch.observe(box.current);
-    return () => watch.disconnect();
+    addEventListener("resize", later);
+    return () => {
+      clearTimeout(soon);
+      watch.disconnect();
+      removeEventListener("resize", later);
+    };
   }, []);
   // Drawn again in another theme's colours, and in a font once that's there.
   useEffect(() => {
@@ -355,7 +361,7 @@ function Picture({ q, on, kept, pinned, point, pin, keep, clear, name }: Picture
       document.fonts.removeEventListener("loadingdone", again);
     };
   }, []);
-  const geo = useMemo(() => (W ? geometry(q, W) : null), [q, W]);
+  const geo = useMemo(() => (W ? geometry(q, W, H) : null), [q, W, H]);
   const ties = useMemo(() => tiesOf(q), [q]);
   const is = within(q, kept);
 

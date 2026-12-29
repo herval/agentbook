@@ -2758,15 +2758,28 @@ svg.rs-price .low { fill: var(--green); }
 .st-cells i.is-on { box-shadow: 0 0 0 2px var(--ink); }
 .st-cells .st-tip-in { position: absolute; inset: 0; pointer-events: none; }
 .st-hours { display: grid; grid-column: 2; grid-template-columns: repeat(4, 1fr); color: var(--ink-3); font-size: 0.75rem; }
-/* Its picture (Rings.tsx): the one part of the page where a hue says something, which agent. */
+.st-tiles + .set-rows { margin-top: 14px; border-top: 1px solid var(--line); }
+/* The thread map (Rings.tsx), on a page as wide as the window (ThreadMap.tsx). Here a hue says something: which agent. */
+.rg-page { padding: 12px 20px 24px; }
+html:has(.rg-page) { scrollbar-gutter: stable; } /* or a scrollbar takes the width that made the map need one, and so on */
+.rg-head { display: flex; align-items: center; gap: 12px; min-height: 32px; margin: 0 0 8px 4px; }
+.rg-head .crumbs { margin: 0; }
+.rg-head h1 { margin: 0; color: var(--ink); font-size: inherit; font-weight: 550; }
+.rg-head .seg { flex: none; margin-left: auto; }
+@media (max-width: 860px) {
+  .rg-page { padding: 10px 11px 88px; }
+  .rg-head :is(a, .sep) { display: none; } /* the bar has Back */
+  .rg-head h1 { font-size: 1.1875rem; font-weight: 700; letter-spacing: -0.015em; }
+}
 .rg {
   --rg-0: light-dark(#f26714, #d63c03); --rg-1: light-dark(#c5147d, #e742a1); --rg-2: light-dark(#dab327, #aea103); --rg-3: light-dark(#006d44, #01832c);
   --rg-4: light-dark(#2885e2, #5da1d8); --rg-5: light-dark(#5a30c1, #914fe3); --rg-6: light-dark(#8d2e01, #d68576); --rg-rest: light-dark(#908c81, #757a74);
 }
 .rg.is-old { opacity: 0.55; }
-.rg .st-cols { height: 104px; }
+.rg .st-cols { height: 90px; }
 .st-col .st-parts { display: flex; flex-direction: column-reverse; overflow: hidden; background: none; }
 .st-parts .is-dim { opacity: 0.18; }
+.rg .st-bars { margin-top: 8px; }
 .rg-who { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 26px; margin: 20px 0 12px -7px; }
 .rg-of > span { display: block; padding-left: 7px; color: var(--ink-3); font-size: 0.75rem; line-height: 1.3; }
 .rg-name { display: inline-flex; align-items: baseline; gap: 5px; max-width: 100%; padding: 3px 7px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 0.84375rem; font-weight: 600; line-height: 1.4; text-align: left; white-space: nowrap; cursor: pointer; }

@@ -1,4 +1,4 @@
-// Settings › Stats (../stats.ts, and ../rings.ts for its picture): your threads on every machine of yours, read once and
+// Settings › Stats (../stats.ts) and the thread map (../rings.ts): your threads on every machine of yours, read once and
 // kept for five minutes, as each range and time zone is worked out from the same reading.
 
 import { STATS_RANGES } from "../../plugin/shared/api.ts";

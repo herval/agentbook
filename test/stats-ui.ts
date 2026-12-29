@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Settings › Stats in a real browser (web/components/people/Stats.tsx), with threads that worked, a message and an
-// answer: the totals, the range kept, the picture of the threads (Rings.tsx) by mouse, by keys and by a tap, a bar's and
-// a cell's number by mouse and by arrow keys, the lists, the highlights, the width of a phone, and nothing of these for
-// anyone else. The numbers themselves are test/stats.ts's, and what's in the picture test/rings.ts's.
+// answer: the totals, the range kept, a bar's and a cell's number by mouse and by arrow keys, the lists, the highlights,
+// the width of a phone, and nothing of these for anyone else. And the thread map on its own page (views/people/ThreadMap.tsx):
+// the way there and back, by mouse, by keys and by a tap. The numbers themselves are test/stats.ts's, and what's in the
+// map test/rings.ts's.
 // Run: node test/stats-ui.ts
 
 import fs from "node:fs";
@@ -62,17 +63,21 @@ try {
   const row = (name: string) => tab.js(`[...document.querySelectorAll("#set-highlights li")].find((r) => r.textContent.includes(${JSON.stringify(name)}))?.textContent || ""`);
   check((await row("Longest thread")).includes("Book the venue") && (await tab.js(`!!document.querySelector('#set-highlights a[href*="tern-0001"]')`)), "the longest thread, which opens");
 
-  // The picture: a day, an agent and a project light their threads, and a thread says what it is.
+  // The thread map: a day, an agent and a project light their threads, and a thread says what it is.
+  const MAP = "#/people/oscar/settings/stats/map";
+  await tab.js(`document.querySelector('.st-panel a[href="${MAP}"]').click()`);
+  check(!!(await until(() => tab.js(`location.hash === "${MAP}" && !!document.querySelector(".rg-page .rg-pic")`))), "Stats has the way to the thread map");
+  check((await tab.js("document.querySelector('.rg-page .seg [aria-pressed=\"true\"]').textContent")) === "30 days", "which starts with the same range");
   const point = (at: { x: number; y: number }) => tab.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
-  const names = () => tab.js("[...document.querySelectorAll('#set-threads .rg-name')].map((x) => x.textContent.trim()).join('; ')");
-  const spotOf = (name: string) => tab.js(`(() => { const e = [...document.querySelectorAll('#set-threads .rg-name')].find((x) => x.textContent.includes(${JSON.stringify(name)})); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const names = () => tab.js("[...document.querySelectorAll('.rg-page .rg-name')].map((x) => x.textContent.trim()).join('; ')");
+  const spotOf = (name: string) => tab.js(`(() => { const e = [...document.querySelectorAll('.rg-page .rg-name')].find((x) => x.textContent.includes(${JSON.stringify(name)})); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   const card = (on = tab) => on.js("document.querySelector('.rg-card')?.innerText.replace(/\\n+/g, ' | ') || ''");
   // Where the circle the card is about is: right under its middle, or over it.
   const circle = (on = tab) => on.js("(() => { const p = document.querySelector('.rg-pic').getBoundingClientRect(); const c = document.querySelector('.rg-card'); return { x: p.x + (parseFloat(c.style.left) / 100) * p.width, y: p.y + parseFloat(c.style.top) + (c.classList.contains('is-under') ? -2 : 2) }; })()");
   const lit = () => tab.js("document.querySelector('.rg-pic').className.includes('is-on')");
   const high = () => tab.js("document.querySelector('.rg-pic').getBoundingClientRect().top + scrollY");
-  check(!!(await until(async () => (await names()) === "Claude 2; Wren 1; No workspace 2; harbour 1")), `the picture of the threads, by agent and by project (${await names()})`);
-  check((await tab.js("document.querySelectorAll('#set-threads .st-col').length")) === 30 && (await tab.js("document.querySelector('.rg-of > span').textContent")) === "Anthropic", "under the days they began on, and who makes the agents");
+  check(!!(await until(async () => (await names()) === "Claude 2; Wren 1; No workspace 2; harbour 1")), `every thread, by agent and by project (${await names()})`);
+  check((await tab.js("document.querySelectorAll('.rg-page .st-col').length")) === 30 && (await tab.js("document.querySelector('.rg-of > span').textContent")) === "Anthropic", "under the days they began on, and who makes the agents");
   const before = await high();
   await point(await spotOf("Wren"));
   check(!!(await until(async () => (await names()) === "Claude 0; Wren 1; No workspace 0; harbour 1")) && (await lit()), `an agent pointed at lights what's of it (${await names()})`);
@@ -97,7 +102,7 @@ try {
   await tab.clickAt(venue.x, venue.y);
   await point({ x: 5, y: 5 });
   check(!!(await until(async () => /Open thread$/.test(await card()))) && !!(await tab.js("document.querySelector('.rg-card a').getAttribute('href').includes('tern-0001')")), "a click keeps it, with the way to it");
-  await tab.shot("stats-picture");
+  await tab.shot("thread-map");
   await tab.key("Escape");
   check(!!(await until(async () => !(await card()))), "until Escape");
   const site = await spotOf("harbour");
@@ -109,6 +114,20 @@ try {
   await tab.js("document.querySelector('.rg-name[aria-pressed=\"true\"]').focus()");
   await tab.key("Enter");
   check(!!(await until(async () => !(await lit()))), "Enter on the name puts them out");
+  check(await tab.js("(() => { const r = document.querySelector('.rg-page main').getBoundingClientRect(); return r.width > innerWidth - 60 && document.documentElement.scrollWidth <= innerWidth; })()"), "as wide as the window");
+  const size = () => tab.js("(() => { const r = document.querySelector('.rg-pic').getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; })()");
+  const was = await size();
+  await tab.cdp("Emulation.setDeviceMetricsOverride", { width: 1000, height: 1000, deviceScaleFactor: 1, mobile: false });
+  check(!!(await until(async () => (await size()) !== was && (await tab.js("document.documentElement.scrollWidth <= innerWidth")))), `and drawn again for a narrower one (${was}, then ${await size()})`);
+  // A scrollbar's width stays free whether there's one or not: else one that comes and goes would have it drawn forever.
+  check((await tab.js("getComputedStyle(document.documentElement).scrollbarGutter")) === "stable", "with a scrollbar's width kept free");
+  await tab.cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await tab.js(`[...document.querySelectorAll(".rg-page .seg button")].find((b) => b.textContent === "7 days").click()`);
+  check(!!(await until(async () => (await tab.js("document.querySelectorAll('.rg-page .st-col').length")) === 7)), "7 days, a bar each");
+  await tab.js(`document.querySelector('.rg-head a[href="#/people/oscar/settings/stats"]').click()`);
+  check(!!(await until(async () => (await tab.js("location.hash")) === "#/people/oscar/settings/stats" && (await on()) === "7 days")), "back in Stats, that range is on too");
+  await tab.js(`[...document.querySelectorAll(".st-panel .seg button")].find((b) => b.textContent === "30 days").click()`);
+  await until(async () => (await tab.js("document.querySelectorAll('#set-agent-time .st-col').length")) === 30);
 
   // A bar's number, over the last one, and a step back with the arrow keys.
   const tip = () => tab.js("document.querySelector('.st-tip')?.textContent || ''");
@@ -144,6 +163,12 @@ try {
   await phone.go("#/people/oscar/settings/stats");
   check(!!(await until(() => phone.js("!!document.querySelector('.st-cells')"))), "on a phone");
   check(await phone.js("[...document.querySelectorAll('.st-panel *')].every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })"), "nothing goes past its edge");
+  check(await phone.js("(() => { const r = [...document.querySelectorAll('#set-agent-time .st-x em')].map((e) => e.getBoundingClientRect()).filter((r) => r.width); return r.length > 1 && r.every((x, i) => !i || x.left >= r[i - 1].right + 4); })()"), "the dates under the bars stand apart");
+  await phone.js(`[...document.querySelectorAll(".st-panel .seg button")].find((b) => b.textContent === "30 days").click()`);
+  check(!!(await until(async () => (await phone.js("document.querySelectorAll('#set-tokens .st-col').length")) === 30)) && (await phone.js("(() => { const r = [...document.querySelectorAll('#set-tokens .st-x em')].map((e) => e.getBoundingClientRect()).filter((r) => r.width); return r.length === 3 && r.every((x, i) => !i || x.left >= r[i - 1].right + 4); })()")), "30 days' dates too");
+  await phone.shot("stats-phone");
+  await phone.js(`document.querySelector('.st-panel a[href="${MAP}"]').click()`);
+  check(!!(await until(() => phone.js("!!document.querySelector('.rg-page .rg-pic')"))), "and the thread map there");
   await phone.js("(document.querySelector('.rg-pic').scrollIntoView({ block: 'center' }), document.querySelector('.rg-pic').focus())");
   await phone.key("ArrowLeft");
   await until(() => card(phone));
@@ -154,16 +179,18 @@ try {
   await phone.cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   check(!!(await until(async () => /^Move the log sinks .*Open thread$/.test(await card(phone)))), `a tap on a circle says which thread, with the way to it (${await card(phone)})`);
   check(await phone.js("(() => { const r = document.querySelector('.rg-card').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()"), "inside the screen");
-  await phone.shot("stats-picture-phone");
-  check(await phone.js("(() => { const r = [...document.querySelectorAll('#set-agent-time .st-x em')].map((e) => e.getBoundingClientRect()).filter((r) => r.width); return r.length > 1 && r.every((x, i) => !i || x.left >= r[i - 1].right + 4); })()"), "the dates under the bars stand apart");
-  await phone.js(`[...document.querySelectorAll(".st-panel .seg button")].find((b) => b.textContent === "30 days").click()`);
-  check(!!(await until(async () => (await phone.js("document.querySelectorAll('#set-tokens .st-col').length")) === 30)) && (await phone.js("(() => { const r = [...document.querySelectorAll('#set-tokens .st-x em')].map((e) => e.getBoundingClientRect()).filter((r) => r.width); return r.length === 3 && r.every((x, i) => !i || x.left >= r[i - 1].right + 4); })()")), "30 days' dates too");
-  await phone.shot("stats-phone");
+  await phone.shot("thread-map-phone");
+  check((await phone.js("[...document.querySelectorAll('.rg-head a, .rg-head h1')].filter((e) => e.offsetWidth).map((e) => e.textContent).join()")) === "Thread map", "its name alone, as the bar has Back");
+  await phone.js(`document.querySelector('.top-back').click()`);
+  check(!!(await until(() => phone.js("location.hash === '#/people/oscar/settings/stats' && !!document.querySelector('.st-tiles')"))), "which goes to Stats");
 
   // Someone else, with no threads.
   const pia = ((await t.req("POST", "/api/auth/test-person", { body: { username: "pia", display_name: "Pia" } })) as Json).cookie as string;
   const other = (await t.req("GET", "/api/q/stats?range=all", { cookie: pia })) as Json;
-  check(!((await t.req("GET", "/api/q/stats/rings?range=all", { cookie: pia })) as Json).threads?.length, "nor their picture");
+  check(!((await t.req("GET", "/api/q/stats/rings?range=all", { cookie: pia })) as Json).threads?.length, "nor their map");
+  const theirs = await t.openTab(pia, 1280, 1000);
+  await theirs.go(MAP);
+  check(!!(await until(() => theirs.js("!!document.querySelector('.prof-name')"))) && !(await theirs.js("!!document.querySelector('.rg-page')")), "and the address of this one is Oscar's profile to them");
   check(other.status !== 200 || other.now.threads === 0, `another person's stats have none of these threads (${other.status}, ${JSON.stringify(other.now)})`);
   check(!t.errors.length, `nothing broke on the page (${t.errors[0] || ""})`);
 } catch (e) {

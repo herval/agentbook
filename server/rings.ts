@@ -1,5 +1,5 @@
-// The threads a person's agents started in a range, by project, for Settings › Stats to draw (web/components/people/
-// Rings.tsx): of the same reading as its numbers (stats.ts), so there are as many as "Threads started" says.
+// The threads a person's agents started in a range, by project, for the thread map to draw (web/components/people/
+// Rings.tsx): of the same reading as the numbers on Settings › Stats (stats.ts), so as many as "Threads started" says.
 
 import type { RingsQ, RingThread, StatsRange } from "../plugin/shared/api.ts";
 import { RUNTIMES, isRuntimeId } from "../plugin/shared/runtimes.ts";

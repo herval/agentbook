@@ -44,8 +44,8 @@ node test/page-address.ts # the page's address for a phone: opened, used when ma
 node test/page-moves.ts # a page that gets such an address: your other machines take what's signed there, and nothing swapped in
 node test/two-macs.ts # two computers, each with its page at its own localhost: what you sign on either reaches the other's threads, in a real browser on each
 node test/changes.ts  # what a session changed: diffs, edits rebuilt from the file on disk, commands, commits, subagents
-node test/stats.ts    # the numbers on Settings › Stats, from made-up threads; stats-ui.ts (the page, in a real browser), tokens.ts (what fills them in, from the agents' logs too)
-node test/rings.ts    # the picture of your threads there: which agents and projects have a name and a colour, who started and wrote to whom, and where each circle goes
+node test/stats.ts    # the numbers on Settings › Stats, from made-up threads; stats-ui.ts (the page and the thread map, in a real browser), tokens.ts (what fills them in, from the agents' logs too)
+node test/rings.ts    # the thread map, a page of its own from there: which agents and projects have a name and a colour, who started and wrote to whom, and where each circle goes
 node test/one-gateway.ts # an OpenClaw thread two of your machines have is one thread; twins.ts (the ids they share)
 node test/tokens.ts   # the tokens a thread used: from Claude Code's transcripts and Codex's running total, their list prices, kept across a restart
 node test/said.ts     # a comment on diff lines, and marks on a picture, as a message: what the agent reads, read back
