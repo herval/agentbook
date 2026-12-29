@@ -101,6 +101,13 @@ try {
   const base = { machine, folder, id, revision: pipeline.revision, path: pipeline.path, agent: "codex" };
   const start = { ...base, action: "run", version: 0, input: "start during poll, linger over the last commit, idle before completion" };
   const detail = async (key = id) => (await request(query + "run&id=" + key)).run;
+  const threadAt = async (post: string) => (await request("/api/sessions/" + encodeURIComponent(post)));
+  // Who reports a run's step, once the thread that has it is at work.
+  const doing = async (key = id) => {
+    let post = "";
+    await until(async () => (post = (await detail(key)).post) && (await threadAt(post)).busy, "No thread at work on the step");
+    return "codex:" + post.split("~").at(-1);
+  };
   await signed({ ...start, revision: "0".repeat(40) }, 409);
   await signed(start);
   const first = await detail();
@@ -111,7 +118,8 @@ try {
   assert.equal(launch.cwd, project);
   const turn = calls("turn/start").find((v) => JSON.stringify(v.params).includes(id));
   assert.ok(turn, "Agent received the step instruction");
-  const proc = "codex:" + turn.params.threadId;
+  const proc = await doing();
+  assert.equal(proc, "codex:" + turn.params.threadId);
   const step = (version, stage, result, extra = {}, expected = 200, who = proc) => request(`/api/procs/${encodeURIComponent(who)}/pipeline-step`, { run: id, version, stage, result, status: "done", ...extra }, expected);
   await step(1, "inspect", "from another agent", { edge: 1, reason: "unverified" }, 409, "codex:th-live");
   await step(1, "inspect", "bad edge", { edge: 3 }, 409);
@@ -124,36 +132,32 @@ try {
     } } }),
   });
   const next = await result.json() as { result: { content: { text: string }[] } };
-  assert.match(next.result.content[0].text, /"stage":"verify"/);
+  assert.match(next.result.content[0].text, /The next step, Verify findings, has a thread of its own/);
   await step(1, "inspect", "duplicate", {}, 409);
-  await step(2, "verify", "Verified a lost focus event.");
+  const checking = await doing();
+  assert.equal(calls("thread/start").length, 2);
+  await step(2, "verify", "from the step before", {}, 409);
+  await step(2, "verify", "Verified a lost focus event.", {}, 200, checking);
   const gate = await detail();
   assert.equal(gate.status, "waiting");
   assert.equal(gate.visits.length, 2);
   assert.ok(gate.visits[1].reported && !gate.visits[1].finished);
-  await step(3, "verify", "approve", {}, 409);
-  console.log("PASS  signed launch, pinned Plan thread, ordered routing, matching thread and version, human-only gate");
+  await step(3, "verify", "approve", {}, 409, checking);
+  console.log("PASS  signed launch, pinned Plan threads, ordered routing, matching thread and version, human-only gate");
   const approval = { ...base, action: "approve", version: 3, answer: "Include the focus issue. Go slow." };
-  await signed({ ...approval, answer: "" }, 409);
-  await signed(approval);
+  assert.equal((await signed(approval)).thread, gate.thread);
   await signed(approval, 409);
-  // Read the run while the previous turn is finishing, as a phone following the run will do.
-  await until(async () => {
-    const r = await detail();
-    assert.equal(r.status, "running", r.error);
-    assert.ok(!calls("turn/steer").some((c) => c.params.threadId === turn.params.threadId), "approval steered the previous turn");
-    return calls("turn/start").length >= 2;
-  }, "The previous turn ended before the next step started");
-  await until(() => calls("turn/start").some((c) => c.params.threadId === turn.params.threadId && JSON.stringify(c.params).includes("Include the focus issue")), "No continuation on the original thread");
-  assert.ok(calls("turn/start").some((c) => c.params.threadId === turn.params.threadId && JSON.stringify(c.params).includes("Return a short review ordered by severity")), "The next step prompt reached the same session");
-  await step(4, "report", "Focus on line 17");
+  const writing = await doing();
+  const told = JSON.stringify(calls("turn/start").filter((c) => c.params.threadId === writing.slice(6)));
+  for (const text of ["Include the focus issue", "Return a short review ordered by severity", "Verified a lost focus event."]) assert.ok(told.includes(text), text);
+  await step(4, "report", "Focus on line 17", {}, 200, writing);
   const done = await detail();
   assert.equal(done.status, "succeeded");
   assert.equal(done.visits[1].decisions[0].by, "tester");
   assert.equal(done.visits[2].result, "Focus on line 17");
-  assert.equal(calls("thread/start").length, 1);
-  assert.equal(calls("turn/start").filter((c) => c.params.threadId === turn.params.threadId).length, 2);
-  console.log("PASS  approving during the prior turn continues the thread once and keeps evidence");
+  assert.equal(calls("turn/steer").length, 0);
+  assert.deepEqual([calls("thread/start").length, calls("turn/start").length, new Set([proc, checking, writing]).size], [3, 3, 3]);
+  console.log("PASS  each step has a thread of its own, told what came before and what its person said");
 
   const lost = { ...start, id: randomUUID(), input: "End without reporting" };
   await signed(lost);
@@ -171,40 +175,42 @@ try {
   assert.equal((await detail(lost.id)).status, "stopped");
   console.log("PASS  idle is a failure, retry preserves attempts, stop closes the run");
 
-  // Approve before the prior turn is done. Then stop while the next
-  // instruction is still queued, ensuring the pending message goes away too.
+  // Retry a step before the turn that failed it is done. Then stop while that
+  // message is still queued, ensuring it goes away too.
   const queued = { ...start, id: randomUUID(), input: "slow review while a control is pending" };
   await signed(queued);
-  const active = await detail(queued.id);
-  const procOf = "codex:" + active.post.split("~").at(-1);
-  const stage = (version, name, extra = {}, expected = 200) => request(`/api/procs/${encodeURIComponent(procOf)}/pipeline-step`, { run: queued.id, version, stage: name, result: "Partial", status: "done", ...extra }, expected);
-  await stage(1, "inspect", { edge: 1, reason: "Possible issue" });
-  await stage(2, "verify");
-  await signed({ ...queued, action: "approve", answer: "Recheck the hidden panel", version: 3 });
-  await stage(4, "report", {}, 409); // The old turn cannot claim the queued step.
-  await signed({ ...queued, action: "stop", version: 4 });
-  await stage(4, "report", {}, 409);
-  assert.equal((await detail(queued.id)).status, "stopped");
-  await until(() => calls("turn/interrupt").some((c) => c.params.threadId === procOf.slice(6)), "No interrupt for the stopped run");
-  assert.ok(!calls("turn/start").some((c) => JSON.stringify(c.params).includes("Recheck the hidden panel")));
-  const progress = await request("/api/sessions/" + encodeURIComponent(active.post));
-  assert.ok(!JSON.stringify(progress).includes("Recheck the hidden panel"), "the queued pipeline message was withdrawn");
+  const active = await doing(queued.id);
+  const stage = (version, extra = {}, expected = 200) => request(`/api/procs/${encodeURIComponent(active)}/pipeline-step`, { run: queued.id, version, stage: "inspect", result: "Partial", status: "done", edge: 1, reason: "Possible issue", ...extra }, expected);
+  await stage(1, { status: "failed" });
+  await signed({ ...queued, action: "retry", version: 2 });
+  await stage(3, {}, 409); // The old turn cannot claim the queued step.
+  await signed({ ...queued, action: "stop", version: 3 });
+  await stage(3, {}, 409);
+  const halted = await detail(queued.id);
+  assert.equal(halted.status, "stopped");
+  await until(() => calls("turn/interrupt").some((c) => c.params.threadId === active.slice(6)), "No interrupt for the stopped run");
+  assert.equal(calls("turn/start").filter((c) => c.params.threadId === active.slice(6)).length, 1);
+  assert.ok(!JSON.stringify(await threadAt(halted.post)).includes("Retry Inspect"), "the queued pipeline message was withdrawn");
   console.log("PASS  stop revokes a queued continuation and fences late results");
 
   async function pauseAtGate(input: string) {
     const spec = { ...start, id: randomUUID(), input };
     await signed(spec);
-    const threadId = (await detail(spec.id)).post.split("~").at(-1);
-    const proc = encodeURIComponent("codex:" + threadId);
-    const record = (version, stage, extra = {}) => request(`/api/procs/${proc}/pipeline-step`, { run: spec.id, version, stage, result: "Saved evidence", status: "done", ...extra });
+    const record = async (version, stage, extra = {}) => request(`/api/procs/${encodeURIComponent(await doing(spec.id))}/pipeline-step`, { run: spec.id, version, stage, result: "Saved evidence", status: "done", ...extra });
     await record(1, "inspect", { edge: 1, reason: "Confirm the evidence" });
     await record(2, "verify");
     const waiting = await detail(spec.id);
     assert.equal(waiting.status, "waiting");
-    return { spec, threadId, record, waiting };
+    return { spec, waiting };
   }
   const { spec: paused, waiting } = await pauseAtGate("linger on a new change");
-  const resumed = await pauseAtGate("hold across reconnect, idle before completion");
+  const { spec: asked, waiting: asking } = await pauseAtGate("linger on another change");
+  const held = { ...start, id: randomUUID(), input: "hold across reconnect, idle before completion" };
+  await signed(held);
+  const holding = await doing(held.id);
+  const recordHeld = (version, extra) => request(`/api/procs/${encodeURIComponent(holding)}/pipeline-step`, { run: held.id, version, stage: "inspect", result: "Saved evidence", ...extra });
+  await recordHeld(1, { status: "failed" });
+  const startedBefore = calls("thread/start").length;
   await server.restart("agentbook-cli");
   await until(async () => (await request(endpoint)).checkouts.find((c) => c.machine === machine)?.online, "No machine after restart");
   assert.deepEqual(await detail(paused.id), waiting);
@@ -216,19 +222,88 @@ try {
   assert.equal(after.visits[1].decisions[0].answer, "Do not proceed");
   assert.equal(after.visits[1].decisions[0].by, "tester");
   assert.deepEqual((await request(query + "runs&filter=rejected")).runs.map((r) => r.id), [paused.id]);
-  assert.equal(calls("thread/start").length, 5);
+  assert.equal(calls("thread/start").length, startedBefore);
   console.log("PASS  machine restart keeps a pending approval, rejection closes the run without a new launch");
 
   // The new driver sees a busy thread, but missed its turn/started event.
-  const onResumed = (c) => c.params.threadId === resumed.threadId;
-  await until(() => calls("thread/resume").some(onResumed), "No Codex subscription after restart");
-  await signed({ ...resumed.spec, action: "approve", version: resumed.waiting.version, answer: "Review the evidence, go slow." });
+  const onHeld = (c) => c.params.threadId === holding.slice(6);
+  await until(() => calls("thread/resume").some(onHeld), "No Codex subscription after restart");
+  await signed({ ...held, action: "retry", version: 2 });
   fs.writeFileSync(log + ".release", "");
-  await until(() => calls("turn/start").filter(onResumed).length === 2, "Missing post-restart continuation");
-  await resumed.record(4, "report");
-  assert.equal((await detail(resumed.spec.id)).status, "succeeded");
-  assert.ok(!calls("turn/steer").some(onResumed));
-  console.log("PASS  approval after reconnect survives idle arriving before completion");
+  await until(() => calls("turn/start").filter(onHeld).length === 2, "Missing post-restart continuation");
+  await until(async () => (await detail(held.id)).status === "failed", "The retry never ended");
+  assert.deepEqual((await detail(held.id)).visits.map((v) => v.error), ["Saved evidence", "The turn ended without a step result."]);
+  assert.ok(!calls("turn/steer").some(onHeld));
+  console.log("PASS  a retry after reconnect survives idle arriving before completion");
+
+  // The same run from its own thread, as from any: its person answers what it asks, writes to it and stops it there.
+  const at = "/api/sessions/" + encodeURIComponent(asking.thread);
+  const sent = async (to: string, body: object, expected = 200) => {
+    const { sign: envelope } = await request(to, body, 428);
+    return request(to, { ...body, signed: { envelope, sig: phone.sign(envelope, site) } }, expected);
+  };
+  const own = () => request(at);
+  const before = await own();
+  assert.deepEqual([before.title, before.effective, before.pipeline.name, before.pipeline.status], ["linger on another change", "needs", "Review a change", "waiting"]);
+  assert.deepEqual(before.messages.map((m) => [m.from, m.text]), [["human", asked.input], ["agent", "Saved evidence"], ["agent", "Saved evidence"]]);
+  assert.deepEqual(before.pipeline.visits.map((v) => v.post).sort(), before.started.map((s) => s.id).sort(), "the steps' threads are under it");
+  const [ask] = before.questions;
+  assert.deepEqual([ask.kind, ask.title, before.questions.length], ["approve", "Review the evidence before the final report.", 1]);
+  const answerTo = `/api/questions/${encodeURIComponent(ask.id)}/answer`;
+  await request(answerTo, { skip: true }, 409);
+  await sent(answerTo, { value: "Approve" });
+  await until(async () => (await detail(asked.id)).stage === "report", "The answer never reached the run");
+  const last = await doing(asked.id);
+  assert.deepEqual([(await detail(asked.id)).visits[1].decisions.map((d) => [d.gate, d.by, d.answer]), (await own()).effective], [[["review", "tester", ""]], "working"]);
+  await sent(at + "/messages", { text: "Start with the worst one" });
+  await until(() => calls("turn/steer").some((c) => c.params.threadId === last.slice(6) && JSON.stringify(c.params).includes("Start with the worst one")), "The step at work never got the message");
+  assert.equal((await own()).messages.at(-1).text, "Start with the worst one");
+  await request(at + "/stop", {});
+  await until(async () => (await detail(asked.id)).status === "stopped", "Stop never reached the run");
+  await until(() => calls("turn/interrupt").some((c) => c.params.threadId === last.slice(6)), "The step's turn went on");
+  assert.deepEqual([(await own()).pipeline.status, (await own()).effective], ["stopped", "idle"]);
+  await sent(at + "/messages", { text: "Are you there?" }, 409);
+  const everyone = await stateOf(request);
+  assert.deepEqual(everyone.sessions.find((s) => s.id === asking.thread).pipeline.stages.map((s) => s.name), ["Inspect the diff", "Verify findings", "Write the report"]);
+  // A run that's over is new to its person, and its steps aren't.
+  const over = await detail(held.id);
+  const isNew = (id: string) => !!everyone.sessions.find((s) => s.id.split("~").at(-1) === id.split("~").at(-1)).unread;
+  assert.deepEqual([over.thread, ...over.visits.map((v) => v.post)].map(isNew), [true, false, false]);
+  console.log("PASS  a run is answered, written to and stopped from its own thread");
+
+  // agentbook's own agent, which runs belong to, is on none of the lists people and agents pick from.
+  const its = (x: unknown): boolean => {
+    if (!x || typeof x !== "object") return false;
+    if (Array.isArray(x)) return x.some(its);
+    const { id, kind, pipeline } = x as Record<string, unknown>;
+    return (!pipeline && (kind === "pipeline" || /(^|~)pipeline$/.test(String(id)))) || Object.values(x).some(its);
+  };
+  for (const list of ["q/side", "q/feed?n=50", "people", "people/tester", "watchers/setup", "routines", "bots", "q/stats", "q/search?q=pipeline", `machines/${machine}`, "contacts/sees"])
+    assert.ok(!its(await request("/api/" + list)), `the runs' own agent is in ${list}`);
+  await request("/api/agents/pipeline", undefined, 404);
+  await request("/api/agents/pipeline/post", { prompt: "Say hi" }, 404);
+  console.log("PASS  the runs' own agent is on no list, and nobody starts a thread with it");
+
+  // Someone it's shared with sees how it went, and none of what's behind that.
+  const me = cookie;
+  const guest = (await fetch(url + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alice" }) })).headers.get("set-cookie")?.split(";")[0];
+  const as = async <T>(who: string, fn: () => Promise<T>) => {
+    cookie = who;
+    return fn().finally(() => { cookie = me; });
+  };
+  await as(guest, () => request("/api/people/tester/contact", { act: "ask" }));
+  await request("/api/people/alice/contact", { act: "yes" });
+  await as(guest, () => request(at, undefined, 404));
+  await request(`/api/threads/${encodeURIComponent(asking.thread)}/people`, { user: "alice" });
+  const theirs = await as(guest, own);
+  assert.equal(theirs.agent, "pipeline");
+  assert.deepEqual(Object.keys(theirs.pipeline).sort(), ["name", "stage", "stages", "start", "status", "version", "visits"]);
+  assert.ok(theirs.pipeline.stages.every((s) => s.agent === null) && theirs.pipeline.visits.every((v) => !v.post && !v.agent), "nor whose agents, or their threads");
+  assert.deepEqual([theirs.messages.filter((m) => m.from === "agent").map((m) => m.text), theirs.questions || [], theirs.started || []], [["Saved evidence", "Saved evidence"], [], []]);
+  for (const v of before.pipeline.visits) await as(guest, () => request("/api/sessions/" + encodeURIComponent(v.post), undefined, 404));
+  await as(guest, () => request(at + "/stop", {}, 403));
+  await as(guest, () => request(at + "/messages", { text: "Go on" }, 403));
+  console.log("PASS  someone else sees a run's steps and results, not their threads, and steers nothing");
 
   // A second worker on Claude Code: a thread each, and a loop back to the first.
   commitFactory(project, "second-opinion", opinion("herval", "agentbook"));
@@ -254,7 +329,7 @@ try {
   const codex = "codex:" + writer.split("~").at(-1);
   const checker = (pid: number) => `${os.hostname().split(".")[0]}-${pid}`;
   fs.writeFileSync(path.join(env.FAKE_CLAUDE_DIR, "next.txt"), session);
-  assert.match((await say(codex, 1, "draft", "Rayleigh scattering")).instruction, /Another agent has the next step, Doubt/);
+  assert.match((await say(codex, 1, "draft", "Rayleigh scattering")).instruction, /The next step, Doubt, has a thread of its own/);
   await until(() => ran().length, "Claude Code never started");
   const [begun] = ran();
   const flag = (name: string) => begun.args[begun.args.indexOf(name) + 1];
@@ -271,8 +346,8 @@ try {
   await say(checker(930001), 2, "check", "Go slow: ozone is missing", { edge: 1, reason: "Incomplete" });
   await until(() => turns().length === 2, "The first agent never heard back");
   const back = JSON.stringify(turns()[1].params);
-  assert.ok(back.includes("Next step · Write") && back.includes("Go slow: ozone is missing") && !back.includes("Rayleigh"));
-  await until(async () => (await request("/api/sessions/" + encodeURIComponent(writer))).session?.busy !== false, "No turn for the first agent");
+  assert.ok(back.includes("Back to Write from Doubt: Something is wrong") && back.includes("Go slow: ozone is missing") && !back.includes("Rayleigh"));
+  await until(async () => (await threadAt(writer)).busy, "No turn for the first agent");
   await say(codex, 3, "draft", "Scattering, and ozone at dusk");
   assert.equal(ran().length, 1, "the second agent's turn isn't cut short");
   hook(930001, "Stop");
@@ -281,7 +356,7 @@ try {
   await until(() => ran().length === 2, "Claude Code never woke");
   const woken = ran()[1];
   assert.equal(woken.args[woken.args.indexOf("--resume") + 1], session);
-  assert.ok(woken.args[0].includes("Next step · Doubt") && woken.args[0].includes("Scattering, and ozone at dusk") && !woken.args[0].includes("Go slow: ozone is missing"));
+  assert.ok(woken.args[0].includes("Back to Doubt from Write") && woken.args[0].includes("Scattering, and ozone at dusk") && !woken.args[0].includes("Go slow: ozone is missing"));
   hook(930002, "SessionStart", { source: "resume" });
   assert.equal((await detail(pair.id)).status, "running", "nor does waking end the step");
   hook(930002, "UserPromptSubmit", { prompt: woken.args[0] });
@@ -351,7 +426,7 @@ try {
   git("commit", "-qam", "Change the factory");
   await signed({ ...start, id: randomUUID(), input: "New request on a stale revision" }, 409);
   assert.equal((await detail()).definition.graph.stages.length, 3);
-  assert.equal((await request(query + "runs")).runs.length, 8);
+  assert.equal((await request(query + "runs")).runs.length, 9);
   const mine = cookie;
   const other = await fetch(url + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alice" }) });
   cookie = other.headers.get("set-cookie")?.split(";")[0];

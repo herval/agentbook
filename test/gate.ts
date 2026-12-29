@@ -269,10 +269,9 @@ try {
   check(!refused(first) && refused(second, /twice in a row/), "the same new post twice in a row starts once");
   const again = { post, reason: "Archived" };
   check(!refused(await send("post.sleep", again)) && !refused(await send("post.sleep", again)), "anything else may be meant twice (the same message, Stop pressed again)");
-  check(refused(await send("post.pipeline", { ...pipeline, agents: { writer: "codex", checker: "claude" } }), /3 new threads an hour/), "a pipeline with two agents counts as two new threads, and starts neither where only one more fits");
-  const more = await start(project, "one more");
-  const tooMany = await start(project, "and another");
-  check(!refused(more) && refused(tooMany, /3 new threads an hour/), `new threads stop at the machine's limit an hour (${JSON.stringify(tooMany).slice(0, 140)})`);
+  const pair = await send("post.pipeline", { ...pipeline, agents: { writer: "codex", checker: "claude" } });
+  const tooMany = await start(project, "one more");
+  check(!refused(pair) && refused(tooMany, /3 new threads an hour/), `a pipeline's run with two agents is one new thread, and new threads stop at the machine's limit an hour (${JSON.stringify(tooMany).slice(0, 140)})`);
 
   // ---------- turned off, and kept out ----------
   writeGate({ ...JSON.parse(fs.readFileSync(gateFile, "utf8")), commands: { "wip.clean": false, "folder.trust": false, "claude.full": false, "runtime.install": false, "runtime.configure": false, "runtime.login": false }, starts_per_hour: 100 });

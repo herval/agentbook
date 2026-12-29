@@ -14,7 +14,7 @@ import { nextStart } from "../plugin/shared/pipelines.ts";
 import type { Pipeline } from "../plugin/shared/pipelines.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { emptyState } from "../plugin/shared/store.ts";
-import { commitFactory, digest, opinion, reviewCheckout } from "./harness-pipelines.ts";
+import { commitFactory, digest, opinion, reviewCheckout, runsOn } from "./harness-pipelines.ts";
 
 const REVIEW = ".agents/pipelines/review-change/factory.yaml";
 const base = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-pipeline-save-"));
@@ -29,7 +29,7 @@ function machine(make: (root: string) => (...args: string[]) => Buffer, sub = ""
   const state = emptyState();
   Object.assign(state.agents, { codex: { id: "codex", name: "Codex", kind: "codex" }, claude: { id: "claude", name: "Claude", kind: "claude-code" } });
   const api = createPipelines({
-    state, storage: new Storage(path.join(home, "machine.db")), going: () => false, notice: () => {}, withdraw: () => {}, stop: async () => ({}), deliver: async () => ({}),
+    ...runsOn(state), state, storage: new Storage(path.join(home, "machine.db")), going: () => false, notice: () => {}, withdraw: () => {}, stop: async () => ({}), deliver: async () => ({}),
     start: async () => assert.fail("Nothing starts."), permit: async () => null, changed: () => {},
   });
   const said = (...args: string[]) => String(git(...args)).trim();

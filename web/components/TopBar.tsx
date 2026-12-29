@@ -14,6 +14,7 @@ import { useUnreadCounts } from "../lib/read.ts";
 import { useApp, useThreadRow } from "../lib/store.ts";
 import { shell } from "../lib/shell.ts";
 import { showsAsLive, showsAsNeeds } from "../lib/sub-status.ts";
+import { labels } from "./pipelines/data.ts";
 import type { Thread } from "../lib/types.ts";
 import { PersonAvatar } from "./Avatar.tsx";
 import { waitingRoutines } from "./bar/bell.ts";
@@ -133,6 +134,7 @@ export function TopBar() {
 
 // How it's doing, as a dot and a word.
 function barWord(s: Thread): [string, string] {
+  if (s.pipeline && !s.archived) return [s.pipeline.status === "waiting" ? "needs" : s.pipeline.status === "running" ? "live" : "", s.mine === false && s.pipeline.status === "waiting" ? `Waiting for @${postOwner(s)}` : labels[s.pipeline.status]];
   if (s.offline && s.effective !== "done" && !s.finished) return ["", "Off"];
   if (showsAsNeeds(s)) return ["needs", "Needs you"];
   if (showsAsLive(s)) return ["live", "Working"];
@@ -172,7 +174,7 @@ function PhoneBar({ waits, menuOpen, children }: { waits: number; menuOpen: bool
             <b>@{mine ? me?.username : postOwner(s)}</b>
           </a>
         ) : (
-          <a className="top-thread" href={route.name === "sub" ? threadOwnHref(s.id) : agentHref(s.agent)}>
+          <a className="top-thread" href={route.name === "sub" ? threadOwnHref(s.id) : s.pipeline ? undefined : agentHref(s.agent)}>
             <b>{threadName(s)}</b>
             <small>
               {route.name !== "sub" && dot && <i className={`fb-dot fb-dot--${dot}`} />}

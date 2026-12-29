@@ -60,6 +60,8 @@ import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/t
 import { prsOf, useThreadPrs } from "../../components/thread/Results.tsx";
 import { ThreadSide, WhereRows, wsOfThread } from "../../components/thread/Side.tsx";
 import { BgTasks } from "../../components/thread/BgTasks.tsx";
+import { RunBody, RunFoot } from "../../components/pipelines/RunConvo.tsx";
+import { isRun } from "../../components/pipelines/RunRow.tsx";
 import { SubBody, SubFoot, SubHead } from "../../components/thread/SubPane.tsx";
 import { useSubs } from "../../components/thread/Subs.tsx";
 import { SubTabs, leaveTabs, useSubTabs } from "../../components/thread/SubTabs.tsx";
@@ -877,7 +879,8 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
   const branch = detail.branch && detail.branch !== "HEAD" ? detail.branch : "";
   return (
     <div className="wb-mid" style={hueVars(detail.agent)}>
-      <EdBar subs={{ s: detail as Thread, on: subs }} />
+      {/* A pipeline's run has its row of faces for them. */}
+      <EdBar subs={{ s: detail as Thread, on: isRun(t) ? { ...subs, tabs: [], x: null } : subs }} />
       <header className="wb-head">
         <RailButton />
         <p className="wb-crumbs">
@@ -963,6 +966,7 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
   const canWrite = writable(t, !!gone);
   const waiting = !openQs.length && waitsElsewhere(t);
   const x = tabs.x;
+  const run = isRun(t);
   // Scrolled to its end when it opens, and kept there as it goes on while you're at the end.
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
@@ -982,7 +986,7 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
   }, []);
   return (
     <>
-      {strip ? (
+      {strip || run ? (
         <div className="wb-subtabs" data-tabs-of={s.id}>
           <SubTabs s={t} on={tabs} />
         </div>
@@ -996,7 +1000,11 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
         }}
       >
         <article className="post post--full wb-post">
-          {x ? (
+          {run ? (
+            <div className="comments pw-convo">
+              <RunBody detail={detail} on={tabs} />
+            </div>
+          ) : x ? (
             <div className="comments spane" style={hueVars(x.thread?.agent || s.agent)} data-sub-pane={x.id}>
               <SubHead parent={t} x={x} />
               <SubBody parent={t} x={x} whole />
@@ -1040,7 +1048,9 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
       </div>
       <div className="wb-reply">
         <div className="wb-replycard comments">
-          {x ? (
+          {run ? (
+            <RunFoot detail={detail} on={tabs} />
+          ) : x ? (
             <SubFoot parent={t} x={x} />
           ) : (
             <ReplyBox s={t} wide name={tabs.tabs.length ? threadName(s) : undefined} />

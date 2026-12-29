@@ -53,6 +53,8 @@ import { archivable, archiveThread, pinnable, pinThread } from "../../components
 import type { ThreadX } from "../../components/thread/types.ts";
 import { DoingNow, Dots, Face } from "./chat-parts.tsx";
 import { ChatConvo, Said, whereIs } from "./ChatConvo.tsx";
+import { OpenConvo } from "./Workbench.tsx";
+import { isRun } from "../../components/pipelines/RunRow.tsx";
 
 const threadsOf = (F: FeedList | null) => (F?.list || []).filter((k) => k.startsWith("thread:")).map((k) => F.records[k] as Thread | undefined).filter((t): t is Thread => !!t);
 const startingOf = (F: FeedList | null) => (F?.list || []).filter((k) => k.startsWith("launch:")).map((k) => F.records[k] as unknown as Launch | undefined).filter((l): l is Launch => !!l && !l.post);
@@ -526,7 +528,7 @@ function ChatThread({ id }: { id: string }) {
         </div>
         {t ? <HeadActs t={t} /> : null}
       </header>
-      {t ? <ChatConvo key={id} detail={detail} first={first?.prompt || ""} /> : o?.gone ? null : <Loading />}
+      {isRun(t) ? <OpenConvo key={id} detail={detail} /> : t ? <ChatConvo key={id} detail={detail} first={first?.prompt || ""} /> : o?.gone ? null : <Loading />}
     </section>
   );
 }

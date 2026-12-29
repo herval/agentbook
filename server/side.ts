@@ -14,6 +14,7 @@ import { workspacesOf } from "./feed.ts";
 import type { FeedThread, FeedView, Workspaces } from "./feed.ts";
 import type { FolderInfo } from "./relay.ts";
 import { THREAD_MENTION } from "../plugin/shared/mentions.ts";
+import type { PipelineCourse } from "../plugin/shared/pipelines.ts";
 import type { Iso, Question } from "../plugin/shared/types.ts";
 import { addedKey } from "../plugin/shared/api.ts";
 import { thumbData, thumbWidgets } from "../plugin/shared/thumbs.ts";
@@ -70,11 +71,13 @@ export type Side = Omit<SideQ, "watching">;
 
 // A thread's row: what lists, links, counts and chips read of it.
 export const ROW = ["id", "agent", "label", "title", "state", "effective", "waking", "finished", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "owner", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "cron", "launch", "rev", "cloud", "open_questions", "asking", "failed", "fallback", "guest_of", "pickup", "talk", "started_from", "under", "side_at", "unread", "unread_reason", "notable_at", "people", "through"] as const;
-type RowFields = Partial<Pick<Thread, Extract<(typeof ROW)[number], keyof Thread>>>;
+type RowFields = Partial<Pick<Thread, Extract<(typeof ROW)[number], keyof Thread>>> & { pipeline?: Pick<PipelineCourse, "name" | "status"> };
 export function rowOf(s: RowFields & { id: string }, ws: Workspaces | null): Thread {
   const out: Thread = { workspaces: ws ? ws.of(s) : [], id: s.id };
   const into = out as unknown as Record<string, unknown>;
   for (const k of ROW) if (s[k] !== undefined) into[k] = s[k];
+  // A pipeline's run: what it's called, not all of its steps.
+  if (s.pipeline) into.pipeline = { name: s.pipeline.name, status: s.pipeline.status };
   return out;
 }
 
@@ -141,7 +144,7 @@ export function sideOf(v: SideView): Side {
     const all = byWs.get(w.id) || [];
     const threads = all.filter((s) => !hiddenAgents.has(s.agent)).sort((a, b) => (b.updated || "").localeCompare(a.updated || ""));
     const open = (...states: string[]) => threads.filter((s) => !shelf(s) && states.includes(s.effective)).length;
-    const agents = distinct(threads.map((s) => s.agent)).map((id) => {
+    const agents = distinct(threads.filter((s) => !s.pipeline).map((s) => s.agent)).map((id) => {
       const theirs = threads.filter((s) => s.agent === id);
       return { id, threads: theirs.length, running: theirs.filter((s) => !shelf(s) && s.effective === "working").length, last: theirs[0].updated || theirs[0].started };
     });

@@ -1,7 +1,7 @@
 // Local to the machine responsible for the launch. The transition and the
 // optimistic version check are one write, before any start or message.
 import type { DatabaseSync } from "./sqlite.ts";
-import { summary, type PipelineRecord as Run, type PipelineScheduleRecord as Schedule, type PipelineSummary } from "../pipelines.ts";
+import { summary, type PipelineRecord as Run, type PipelineScheduleRecord as Schedule, type PipelineStatus, type PipelineSummary } from "../pipelines.ts";
 
 export class PipelineHistory {
   static id = "pipelines";
@@ -37,6 +37,11 @@ export class PipelineHistory {
       and json_extract(summary, '$.path') = ? and json_extract(summary, '$.automation') = ?
       and json_extract(summary, '$.status') in ('running', 'waiting') limit 1`).get(root, path, automation);
     return row && String(row.id);
+  }
+
+  // The runs with a thread of their own, which has the run's id: how far each is.
+  threads() {
+    return this.#db.prepare("select id, version, json_extract(summary, '$.status') status from pipeline_runs where json_extract(summary, '$.thread') is not null").all() as { id: string; version: number; status: PipelineStatus }[];
   }
 
   get(id: string): Run | null {

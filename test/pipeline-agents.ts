@@ -12,16 +12,13 @@ import path from "node:path";
 import type { Start } from "../plugin/cli/pipelines/engine.ts";
 import { checkout } from "../plugin/cli/pipelines/discover.ts";
 import { createPipelines } from "../plugin/cli/pipelines/runner.ts";
-import { applyLaunch } from "../plugin/shared/reducers/launches.ts";
-import { applyMessage } from "../plugin/shared/reducers/messages.ts";
-import { applySession } from "../plugin/shared/reducers/sessions.ts";
-import type { LaunchOp, MessageOp, SessionOp } from "../plugin/shared/ops.ts";
+import type { LaunchOp, MessageOp, Op, SessionOp } from "../plugin/shared/ops.ts";
 import type { PipelineFile } from "../plugin/shared/pipelines.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
 import { emptyState } from "../plugin/shared/store.ts";
 import type { State } from "../plugin/shared/types.ts";
-import { commitFactory, opinion } from "./harness-pipelines.ts";
+import { commitFactory, opinion, record, runsOn } from "./harness-pipelines.ts";
 
 const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-pipeline-agents-")), "sample");
 commitFactory(root, "opinion", opinion());
@@ -34,16 +31,12 @@ function scenario(sample: { root: string; revision: string; file: string } = { r
   let storage = new Storage(path.join(root, "..", `machine-${files++}.db`));
   const state: State = emptyState();
   Object.assign(state.agents, { codex: { id: "codex", name: "Codex", kind: "codex" }, claude: { id: "claude", name: "Claude", kind: "claude-code" } });
-  let seq = 0;
   // A millisecond apart, as the machine's own are: nothing here depends on two at the same moment.
-  const say = (op: SessionOp | LaunchOp | MessageOp) => {
+  const say = (op: Op) => {
     mock.timers.tick(1);
-    const now = new Date().toISOString();
-    const ctx = { now, seq: ++seq, outbox: true, warm: () => {}, filePath: (f: string) => f };
-    if (op.t.startsWith("launch.")) applyLaunch(state, op as LaunchOp, now);
-    else if (op.t.startsWith("session.")) applySession(state, op as SessionOp, ctx);
-    else applyMessage(state, op as MessageOp, ctx);
+    record(state, op);
   };
+  let procs = 0;
   const started: Record<string, any>[] = [];
   const sent: Record<string, any>[] = [];
   const stopped: string[] = [];
@@ -51,7 +44,7 @@ function scenario(sample: { root: string; revision: string; file: string } = { r
   const wrong = { start: "" };
   const working = new Set<string>();
   const runner = () => createPipelines({
-    state, storage,
+    state, storage, ...runsOn(state, say),
     start: async (args) => {
       started.push(args);
       say({ t: "launch.add", lid: String(args.lid), agent: String(args.agent), root, prompt: String(args.prompt), noted: true, mode: String(args.mode) } as LaunchOp);
@@ -100,7 +93,7 @@ function scenario(sample: { root: string; revision: string; file: string } = { r
   // Code's says a turn ended first, as every one of them does.
   function hello(post: string, lid?: string) {
     const claude = post.startsWith("claude");
-    say({ t: "session.hello", proc: `${post}-${seq}`, agent: claude ? "claude" : "codex", label: post, session_id: post, launch: lid } as SessionOp);
+    say({ t: "session.hello", proc: `${post}-${++procs}`, agent: claude ? "claude" : "codex", label: post, session_id: post, launch: lid } as SessionOp);
     if (claude) turn(post, true);
     else if (lid) say({ t: "message.add", post, from: "human", via: "dash", text: state.launches[lid].prompt } as MessageOp);
   }
@@ -115,6 +108,7 @@ function scenario(sample: { root: string; revision: string; file: string } = { r
   };
   return {
     api: () => api, state, say, started, sent, stopped, notes, wrong, working, args, read, now, sweep, turn, hello, up, step,
+    run: () => state.sessions[args.id],
     ack: () => say({ t: "outbox.ack", oids: state.outbox.map((o) => o.oid) } as MessageOp),
     act: (action: Start["action"], more: Partial<Start> = {}) => api.command({ ...args, action, agent: read().agent, version: read().version, ...more }, "owner"),
     restart: () => {
@@ -139,7 +133,7 @@ await assert.rejects(duo.api().command({ ...duo.args, agents: undefined }, "owne
 await assert.rejects(duo.api().command({ ...duo.args, agents: { writer: "codex", checker: "codex" } }, "owner"), /matching harness/);
 assert.equal(duo.read(), null, "nothing starts without the right agents");
 const reply = await duo.drafted();
-assert.match(reply, /^Recorded\. Another agent has the next step, Doubt\. End your turn/);
+assert.equal(reply, "Recorded. The next step, Doubt, has a thread of its own. End your turn.");
 assert.deepEqual(duo.started.map((s) => [s.agent, s.mode, s.locked, s.model, s.prompt.split("\n")[0]]), [
   ["codex", "plan", true, undefined, "Run Second opinion · Write"],
   ["claude", "plan", true, "claude-opus-5-6", "Run Second opinion · Doubt"],
@@ -147,7 +141,7 @@ assert.deepEqual(duo.started.map((s) => [s.agent, s.mode, s.locked, s.model, s.p
 assert.match(duo.started[0].note, /You write\./);
 assert.ok(!duo.started[0].note.includes("Results of"));
 assert.ok(duo.started[1].prompt.endsWith("Why is the sky blue?"));
-assert.match(duo.started[1].note, /You are its worker checker\.\n\nYou doubt\./);
+assert.match(duo.started[1].note, /This thread has one of its 2 steps, Doubt\. The others have threads of their own\.\n\nYou doubt\./);
 assert.ok(duo.started[1].note.includes(JSON.stringify({ step: "Write", result: "Rayleigh scattering" })));
 assert.ok(!duo.started[1].note.includes("You write."));
 assert.throws(() => duo.step("codex-1", "More"), /No matching step/);
@@ -161,7 +155,7 @@ console.log("PASS  a step of another worker's starts that one's agent, with the 
 duo.step("claude-1", "It leaves out ozone", 1);
 assert.match(duo.now(), /^draft · codex · running$/);
 assert.equal(duo.started.length, 2);
-assert.deepEqual([duo.sent[0].post, duo.sent[0].text], ["codex-1", "Next step · Write"]);
+assert.deepEqual([duo.sent[0].post, duo.sent[0].text], ["codex-1", "Back to Write from Doubt: Something is wrong"]);
 assert.ok(duo.sent[0].note.includes(JSON.stringify({ step: "Doubt", result: "It leaves out ozone", route: "Because It leaves out ozone" })));
 assert.ok(!duo.sent[0].note.includes("Rayleigh"), "its own result is in its thread already");
 duo.ack();
@@ -238,7 +232,7 @@ gone.state.agents.claude.hidden = true;
 assert.match(gone.step("codex-1", "Rayleigh"), /failed\. End your turn/);
 assert.match(gone.now(), /^check · claude · failed · Choose an active agent/);
 assert.deepEqual([gone.read().visits[0].result, gone.read().visits.length], ["Rayleigh", 2], "the result stands");
-assert.deepEqual(gone.notes, ["codex-1: Pipeline failed · Doubt"], "the last thread says so, while the step has none");
+assert.deepEqual([gone.run().failed.text, gone.run().busy, gone.notes], ["Doubt: Choose an active agent with the matching harness.", false, []], "the run's thread says so, while the step has none");
 await assert.rejects(gone.act("retry"), /active agent/);
 gone.state.agents.claude.hidden = false;
 gone.wrong.start = "Claude Code isn't installed here";
@@ -329,7 +323,7 @@ woken.turn("codex-1");
 woken.step("codex-1", "Ozone too");
 assert.equal(woken.sent[1].post, "claude-1");
 await woken.act("stop");
-assert.deepEqual([woken.state.messages.some((x) => x.text === "Next step · Doubt"), woken.stopped], [false, []]);
+assert.deepEqual([woken.state.messages.some((x) => x.text === "Back to Doubt from Write"), woken.stopped], [false, []]);
 woken.hello("claude-1");
 woken.turn("claude-1");
 woken.sweep();

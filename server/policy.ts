@@ -29,6 +29,8 @@ import { pageRole } from "../plugin/shared/pages.ts";
 import { atLeast, roleOf } from "../plugin/shared/roles.ts";
 import type { Role } from "../plugin/shared/roles.ts";
 import type { FileView, LiveLine, Step } from "../plugin/shared/api.ts";
+import { PIPELINE_AGENT } from "../plugin/shared/pipelines.ts";
+import type { PipelineCourse } from "../plugin/shared/pipelines.ts";
 import type { RuntimeId } from "../plugin/shared/runtimes.ts";
 import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, Iso, Launch, Message, Page, PageSnapshot, PageVersion, PlanItem, Question, Session, SessionUpdate, Task, TaskPage, TaskPost, TaskSent, TaskSource, ThreadLife, TurnChanges } from "../plugin/shared/types.ts";
 
@@ -90,8 +92,10 @@ export interface PostSeen extends Partial<Omit<PostView, "agent" | "messages" | 
   open_questions: number;
 }
 // How a viewer knows a thread's agent (postForOthers): whether they see its name.
+// `agents`: which of its owner's agents they see, for the ones that do a pipeline's steps.
 export interface Follow {
   named?: boolean;
+  agents?: Shown;
 }
 // An agent as the page has it (store.ts's publicState, with what its machine says of it now: relay.ts's view).
 export interface AgentView extends Agent {
@@ -149,14 +153,23 @@ const liveForOthers = (live: LiveLine | null | undefined): LiveLine | null => {
 // Of an agent: who it is, what runs it, and how its posts others may see are going. Not its folders, models,
 // routines, or why agentbook can't reach it.
 const AGENT: (keyof AgentView)[] = ["id", "name", "kind", "runtime", "glyph", "created", "bio", "avatar", "avatar_default", "machine", "host", "offline", "inactive"];
+// A pipeline's run on its thread: its steps, by name, and how it went. Not the pipeline's file, the threads its steps ran
+// in, which are their own to share, or which agents did them, but for those they see.
+const courseForOthers = ({ run, workspace, folder, path, revision, ...c }: PipelineCourse, shown: Shown): PipelineCourse => ({
+  ...c,
+  stages: c.stages.map((s) => ({ ...s, agent: s.agent && shown(s.agent) ? s.agent : null })),
+  visits: c.visits.map(({ post, agent, ...v }) => ({ ...v, ...(agent && shown(agent) ? { agent } : {}) })),
+});
 // A post as someone other than its owner sees it: by its owner, and by its agent when they know it too. `work`:
 // whether they see its work (whoever sees it does). `named`: whether they see its agent (they're on it). A thread in full
 // keeps its conversation a list.
 export function postForOthers<T extends PostDetail>(s: T, ownerName: string, work?: boolean, follow?: Follow): PostSeen & { messages?: Message[]; runs?: T["runs"] };
 export function postForOthers(s: PostView, ownerName: string, work?: boolean, follow?: Follow): PostSeen;
-export function postForOthers(s: PostView, ownerName: string, work = true, { named = false }: Follow = {}): PostSeen {
+export function postForOthers(s: PostView, ownerName: string, work = true, { named = false, agents = () => false }: Follow = {}): PostSeen {
   const out: PostSeen = { ...pick(s, work ? [...POST, ...WORK] : POST), id: s.id, agent: s.agent, mine: false, owner: ownerName, open_questions: 0 };
-  if (!named) out.agent = null;
+  // A run's is agentbook's own, on every machine: nobody's to keep to themselves.
+  if (!named) out.agent = s.pipeline ? PIPELINE_AGENT : null;
+  if (s.pipeline) out.pipeline = courseForOthers(s.pipeline, agents);
   // Waiting on its owner (a question, a permission prompt) isn't something others can help with.
   if (out.effective === "needs") out.effective = "waiting";
   // What its owner queued for after its turn (queue-for-later-plan.md) isn't said yet: it's theirs until it goes.
@@ -407,7 +420,7 @@ export function viewFor<V extends MachineView>(view: V, owner: boolean, ownerNam
   // The page a post was started from, or made, when they may see that page too.
   const pageShown = new Set(pages.map((p) => p.id));
   const work = new Set(view.sessions.filter((s) => shared(s.id) === true).map((s) => s.id));
-  const sessions = view.sessions.filter((s) => postShown(s.id)).map((s) => ({ ...postForOthers(s, ownerName, work.has(s.id), { named: named(s.agent) }), page: pageShown.has(s.page) ? s.page : null }));
+  const sessions = view.sessions.filter((s) => postShown(s.id)).map((s) => ({ ...postForOthers(s, ownerName, work.has(s.id), { named: named(s.agent), agents: named }), page: pageShown.has(s.page) ? s.page : null }));
   const count = (a: AgentView, e: string) => sessions.filter((s) => s.agent === a.id && s.effective === e && !s.archived).length;
   const agents = view.agents.filter((a) => named(a.id)).map((a) => agentForOthers(a, ownerName, { sessions: sessions.filter((s) => s.agent === a.id).length, working: count(a, "working"), needs: 0, idle: count(a, "idle") + count(a, "waiting"), done: count(a, "done"), finished: sessions.filter((s) => s.agent === a.id && s.finished && !s.archived).length }));
   const others: MachineSeen = {

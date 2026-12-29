@@ -964,11 +964,9 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       if (from && !threadOf(from) && !adminOf(from)) return refuse("it says another thread started it, and no such thread is here");
       // On Admin, a start is its person's own: none an agent or a routine makes.
       if (c.kind === "post.start" && c.args.admin && (from || c.args.routine || c.args.for_note || c.args.for_talk)) return refuse("only its person starts a thread on Admin");
-      // A pipeline's run starts a thread for each worker it names, as their steps come up.
-      const more = launches && c.args.agents ? Math.max(0, Object.keys(c.args.agents).length - 1) : 0;
-      if (by !== "admin" && recent.filter((r) => r.by === by).length + more >= s.starts_per_hour) return refuse(by ? `${by}s here started ${s.starts_per_hour} ${scheduled ? "threads" : "others"} in the last hour, the most this machine takes (gate.json)` : `past this machine's ${s.starts_per_hour} new threads an hour (gate.json)`);
+      // A pipeline's run is one start, however many steps it has: their threads come up one at a time, under its own.
+      if (by !== "admin" && recent.filter((r) => r.by === by).length >= s.starts_per_hour) return refuse(by ? `${by}s here started ${s.starts_per_hour} ${scheduled ? "threads" : "others"} in the last hour, the most this machine takes (gate.json)` : `past this machine's ${s.starts_per_hour} new threads an hour (gate.json)`);
       recent.push({ at: now, key, cid: c.cid, by });
-      for (let i = 0; i < more; i++) recent.push({ at: now, key: null, cid: c.cid, by });
     }
     if (s.ask_here.some((k) => k === c.kind || k === sw || (c.kind === "post.agent_answer" && k === "post.answer") || (pipeline && ((opens && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
       audit(c, "asked");

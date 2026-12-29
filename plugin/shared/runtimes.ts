@@ -3,7 +3,7 @@
 // agent's kind or a thread's runtime, and never compare a runtime's name: a new runtime is an entry here and an
 // adapter in plugin/cli/runtimes/, and nothing else needs to know its name.
 
-export type RuntimeId = "claude-code" | "codex" | "openclaw" | "hermes" | "dsh" | "antigravity" | "grok" | "acp" | "claude-agent" | "devin" | "bot" | "rivet" | "claude-cloud" | "codex-cloud";
+export type RuntimeId = "claude-code" | "codex" | "openclaw" | "hermes" | "dsh" | "antigravity" | "grok" | "acp" | "claude-agent" | "devin" | "bot" | "rivet" | "pipeline" | "claude-cloud" | "codex-cloud";
 
 export interface RuntimeInstall {
   state: "available" | "installing" | "installed" | "failed";
@@ -41,6 +41,8 @@ export const isMode = (m: unknown): m is Mode => typeof m === "string" && (MODES
 
 // What a runtime's threads can do, and how agentbook works with them.
 export interface RuntimeCaps {
+  // Whether its agents are ones a person has: in People, in a picker, to mention. agentbook's own (a pipeline's runs) isn't.
+  listed: boolean;
   // Whether it sees threads started in its own apps (a terminal, a chat channel), or only those agentbook starts.
   discovers: "all" | "own";
   // Where its threads work: a folder on this machine, a repository it clones where it runs, or its own workspace.
@@ -191,6 +193,7 @@ export interface RuntimeInfo {
 }
 
 const LOCAL: RuntimeCaps = {
+  listed: true,
   discovers: "all",
   where: "folder",
   localFiles: true,
@@ -396,6 +399,14 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
       ],
     },
   },
+  // A pipeline's run (cli/pipelines/thread.ts): one thread for all of it, each of its steps a thread under that. No agent
+  // is behind it: agentbook writes it, and what its person says there goes to the step at work.
+  pipeline: {
+    id: "pipeline",
+    name: "Pipeline",
+    procs: ["pipeline"],
+    caps: { ...LOCAL, listed: false, discovers: "own", tools: "none", writesPages: false, comments: false, guests: false, routines: false, mcps: false },
+  },
   "claude-cloud": {
     id: "claude-cloud",
     name: "Claude Code",
@@ -431,6 +442,8 @@ export const RETIRED: ReadonlySet<string> = new Set(["gemini"]);
 // doesn't know.
 export const runtimeInfo = (kind?: string | null): RuntimeInfo => (isRuntimeId(kind) ? RUNTIMES[kind] : RUNTIMES["claude-code"]);
 export const capsOf = (kind?: string | null): RuntimeCaps => runtimeInfo(kind).caps;
+// Whether an agent is one a person has, for whatever goes through all of a machine's agents.
+export const isListed = (a: { kind?: string | null } | null | undefined): boolean => capsOf(a?.kind).listed;
 
 // The runtime whose proc this is ("codex:<thread>", or "managed:<session>" from before Claude Agent had one name),
 // or null: a Claude Code session's proc is its process's, and `launch:<lid>` is a start not yet a thread.

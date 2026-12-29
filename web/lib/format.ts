@@ -48,7 +48,8 @@ export const ext = (name: string): string => (String(name || "").split(".").pop(
 // An agent on another machine is "laptop~claude"; it looks like Claude, and says which machine.
 export const baseId = (id: string): string => String(id).split("~").pop();
 // One hue per agent: [its colour, its tint].
-const HUES: Record<string, [string, string]> = { claude: ["#6a4fd1", "#eeeafb"] };
+const INK: [string, string] = ["#121821", "#e3e6ea"];
+const HUES: Record<string, [string, string]> = { claude: ["#6a4fd1", "#eeeafb"], pipeline: INK };
 const CYCLE: [string, string][] = [["#0d8574", "#e0f3ef"], ["#d9434b", "#fce8e9"], ["#b8800f", "#f8efdb"], ["#2f6fd0", "#e6effc"], ["#c2418f", "#fae6f1"]];
 export function hue(agentId: string | null | undefined): [string, string] {
   if (agentId == null) return ["#8a93a0", "#eef0f3"];
@@ -64,7 +65,7 @@ export const hueCss = (agentId: string | null | undefined) => `--hue:${hue(agent
 export const PAGE_COLORS: Record<string, [string, string]> = { purple: ["#6a4fd1", "#eeeafb"], teal: CYCLE[0], red: CYCLE[1], amber: CYCLE[2], blue: CYCLE[3], pink: CYCLE[4], green: ["#23845a", "#e4f2ea"], gray: ["#4a5462", "#eef0f3"] };
 export function pageHue(p: { color?: string | null; by?: { agent?: string | null } | null }): [string, string] {
   if (p.color && PAGE_COLORS[p.color]) return PAGE_COLORS[p.color];
-  return p.by?.agent ? hue(p.by.agent) : ["#121821", "#e3e6ea"];
+  return p.by?.agent ? hue(p.by.agent) : INK;
 }
 // A group's colour comes from its id, so it stays put.
 export function groupHue(g: { id: string }): [string, string] {

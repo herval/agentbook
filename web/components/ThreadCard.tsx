@@ -42,6 +42,8 @@ import { inTabs, onCard } from "../lib/subs.ts";
 import { QueueTray, ReplyBox, WaitTray } from "./thread/ReplyBox.tsx";
 import { PlanBar } from "./visual/PlanBar.tsx";
 import { TalkCard } from "../views/thread/TalkPage.tsx";
+import { RunCard } from "./pipelines/RunCard.tsx";
+import { isRun } from "./pipelines/RunRow.tsx";
 import { Actions, FilesRow, Summary, ThreadTodos } from "./thread/Actions.tsx";
 import { Attachment, PrCards, Updates } from "./thread/Results.tsx";
 import { verdictPin } from "./thread/ReplyShape.tsx";
@@ -120,6 +122,8 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
   const x = tabs.x;
   // A thread of yours has a card of its own kind.
   if (s.talk) return <TalkCard thread={s} />;
+  // And so has a pipeline's run.
+  if (isRun(s)) return <RunCard s={s} />;
   // A card from the feed's records has its open questions with it; a guest's are in its tab.
   const own = (s as Thread & { questions?: Question[] }).questions;
   const guests = new Set(subs.filter((x) => x.kind === "guest" && !x.above).map((x) => x.thread?.id));

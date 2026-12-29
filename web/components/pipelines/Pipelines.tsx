@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { canEdit } from "../../../plugin/shared/pipeline-draft.ts";
 import type { Pipeline, PipelineCard, PipelineCatalog, PipelineCheckout, PipelineSchedule, PipelineSummary } from "../../../plugin/shared/pipelines.ts";
 import { agoText, dayTime, plural } from "../../lib/format.ts";
-import { go, pipelinesHref, stepIn, stepOut, useRoute, workspaceHref } from "../../lib/route.ts";
+import { go, pipelinesHref, stepIn, stepOut, threadHref, useRoute, workspaceHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { Icon } from "../Icon.tsx";
 import { Loading } from "../Loading.tsx";
@@ -201,7 +201,7 @@ function FactoryRow({ loc, pipeline: p, latest, where }: { loc: Location; pipeli
           </span>
         </span>
       </a>
-      {latest && <a className="pipe-latest" href={href(loc, { run: latest.id })}><State run={latest} />{agoText(latest.updated)}</a>}
+      {latest && <a className="pipe-latest" href={latest.thread ? threadHref(latest.thread) : href(loc, { run: latest.id })}><State run={latest} />{agoText(latest.updated)}</a>}
       <Icon name="next" />
     </div>
   );
@@ -262,7 +262,7 @@ function Definition({ loc, path, edit = false }: { loc: Location; path: string; 
 
 function RunRow({ loc, run: r }: { loc: Location; run: PipelineSummary }) {
   return (
-    <a className="pipe-row pipe-select" href={href(loc, { run: r.id })}>
+    <a className="pipe-row pipe-select" href={r.thread ? threadHref(r.thread) : href(loc, { run: r.id })}>
       <span className="pipe-row-text"><strong>{r.name}</strong>
         <span className="pipe-source">{loc.label}</span>
         {r.input && <span className="pipe-line">{r.input}</span>}

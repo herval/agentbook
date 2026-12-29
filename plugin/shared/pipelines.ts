@@ -95,8 +95,9 @@ export type PipelineCatalog = {
   repository?: string;
 };
 export type PipelineStatus = "running" | "waiting" | "failed" | "stopped" | "rejected" | "succeeded";
-// A file a step hands over with its result, on its thread too: a picture to approve, a video.
-export type PipelineFile = { id: string; name: string };
+// A file a step hands over with its result, on its thread too: a picture to approve, a video. `path`: where the step has
+// it on its machine, which only that machine is told.
+export type PipelineFile = { id: string; name: string; path?: string };
 export type PipelineDecision = { gate: string; rejected?: boolean; answer: string; by: string; at: string };
 export type PipelineVisit = {
   stage: string;
@@ -116,6 +117,9 @@ export type PipelineVisit = {
 export type PipelineSummary = PipelineSource & {
   id: string;
   name: string;
+  // The thread that stands for all of the run, with one under it for each step. A run from before that has none: there
+  // each worker has one thread, for all of its steps.
+  thread?: string;
   // The automation whose schedule started it.
   automation?: string;
   // The current step's, and that agent's thread.
@@ -132,7 +136,8 @@ export type PipelineSummary = PipelineSource & {
 };
 export type PipelineRun = PipelineSummary & {
   definition: Pipeline;
-  // The agent each worker runs as, by the worker's id. A run from before that has one agent for all of them.
+  // The agent each step runs as, by the step's id. On a run with no thread of its own it's each worker's, by that one's
+  // id, and on one from before that there are none: one agent has all of them.
   agents?: Record<string, string>;
   visits: PipelineVisit[];
   error?: string;
@@ -159,6 +164,84 @@ export type PipelineCheckout = {
   // `page`: its id on the page, where another machine can have an agent of the same id.
   agents: { id: string; name: string; harness: string; page: string }[];
 };
+
+// agentbook's own agent on a machine: the runs' threads are its (RUNTIMES.pipeline).
+export const PIPELINE_AGENT = "pipeline";
+// A run as its thread carries it, so the thread shows it wherever it does, with its machine off too. Whoever sees the
+// thread sees this, so it doesn't have what the steps are told, nor where they work.
+export type CourseStep = { stage: string; name: string; agent: string | null; gates: string[]; to: PipelineEdge[] };
+export type CourseVisit = {
+  stage: string;
+  agent?: string | null;
+  post?: string;
+  started: string;
+  reported?: string;
+  finished?: string;
+  edge?: number;
+  error?: string;
+  // Its approvals' answers. What a person wrote with one is a message of the thread's (runMessage).
+  decisions: { gate: string; by: string; at: string; rejected?: true }[];
+};
+export type PipelineCourse = {
+  // The run, and what it's one of, as its machine and its workspace know them: only its owner's page has these.
+  run?: string;
+  workspace?: string;
+  folder?: string;
+  path?: string;
+  revision?: string;
+  name: string;
+  automation?: string;
+  status: PipelineStatus;
+  version: number;
+  stage: string;
+  start: string;
+  stages: CourseStep[];
+  visits: CourseVisit[];
+  error?: string;
+};
+// As big as one gets on its thread (protocol.ts).
+export const COURSE_BYTES = 64 * 1024;
+export function courseOf(r: PipelineRun & { workspace: string }, folder?: string): PipelineCourse {
+  const c: PipelineCourse = {
+    run: r.id, workspace: r.workspace, ...(folder ? { folder } : {}), path: r.path, revision: r.revision,
+    name: r.name, ...(r.automation ? { automation: r.automation } : {}), status: r.status, version: r.version,
+    stage: r.stage, start: firstStage(r.definition)!.id, ...(r.error ? { error: r.error.slice(0, 400) } : {}),
+    stages: r.definition.graph!.stages.map((s) => ({
+      stage: s.id, name: stepName(r, s.id).slice(0, 80), agent: stepAgent(r, s.id) || null, gates: s.gates.map((g) => title(g.name).slice(0, 80)),
+      to: s.to.map((e) => ({ stage: e.stage, ...(e.when ? { when: e.when.trim().slice(0, 160) } : {}) })),
+    })),
+    visits: r.visits.map(({ stage, agent, post, started, reported, finished, edge, error, decisions }) => ({
+      stage, ...(agent ? { agent } : {}), ...(post ? { post } : {}), started, ...(reported ? { reported } : {}), ...(finished ? { finished } : {}),
+      ...(edge != null ? { edge } : {}), ...(error ? { error: error.slice(0, 200) } : {}),
+      decisions: decisions.map(({ gate, by, at, rejected }) => ({ gate: title(gate).slice(0, 80), by, at, ...(rejected ? { rejected } : {}) })),
+    })),
+  };
+  // Many steps with many routes: the routes go without their conditions, which the row has no room for then.
+  if (JSON.stringify(c).length > COURSE_BYTES - 4096) for (const s of c.stages) s.to = s.to.map(({ stage }) => ({ stage }));
+  return c;
+}
+// What of a run a message on its thread is, by the message's id: what it started with, what a step handed over or failed
+// on (`visit`: which of the run's), or what a person wrote with an approval (`gate`: which of the step's).
+export type RunPart = { what: "input" | "step" | "failed" | "answer"; visit?: number; gate?: number };
+export const runMessage = (run: string, what: RunPart["what"], ...at: number[]) => [run, what, ...at].join("-");
+export function runPart(message: string): RunPart | null {
+  const m = /-(input|step|failed|answer)(?:-(\d+))?(?:-(\d+))?$/.exec(message);
+  return m && { what: m[1] as RunPart["what"], ...(m[2] ? { visit: Number(m[2]) } : {}), ...(m[3] ? { gate: Number(m[3]) } : {}) };
+}
+// The question a run asks at an approval, under a key of the run as it is then: an answer to an earlier one shows as that.
+export const RUN_ASKS = "pipeline:";
+export const runAsks = (r: Pick<PipelineRun, "id" | "version">) => `${RUN_ASKS}${r.id}:${r.version}`;
+export type RunChoice = { label: string; action: "approve" | "reject"; edge?: number };
+// Its answers: yes, one for each way on where the step has several and this is its last approval, or no.
+export function runChoices(r: PipelineRun): RunChoice[] {
+  const { gates, to } = runStage(r);
+  const picks = to[0].when && lastVisit(r).decisions.length + 1 === gates.length;
+  return [
+    ...(picks ? to.map((e, i): RunChoice => ({ label: e.when!.trim().slice(0, 200), action: "approve", edge: i + 1 })) : [{ label: "Approve", action: "approve" } as const]),
+    { label: "Reject", action: "reject" },
+  ];
+}
+
 export const PIPELINE_LIMIT = 24;
 // The most files a step hands over with its result.
 export const PIPELINE_FILES = 12;
@@ -182,7 +265,10 @@ export const lastVisit = (run: PipelineRun) => run.visits.at(-1)!;
 export const stepName = (run: PipelineRun, id = run.stage) => stageTitle(run.definition.graph, id);
 export const runStage = (run: PipelineRun, id = run.stage) => run.definition.graph!.stages.find((s) => s.id === id)!;
 export const workerOf = (run: PipelineRun, stage = run.stage) => run.definition.team.find((w) => w.id === runStage(run, stage).worker)!;
-// Where to say something about a run: the current step's thread, or the last one with a step while the next has none.
+// The agent that has a step of a run.
+export const stepAgent = (run: PipelineRun, stage = run.stage) => !run.agents ? run.agent : run.agents[run.thread ? stage : runStage(run, stage).worker];
+// Where to say something about a run with no thread of its own: the current step's, or the last one with a step while the
+// next has none.
 export const runPost = (run: PipelineRun) => run.post || run.visits.findLast((v) => v.post)?.post;
 export const pendingGate = (run: PipelineRun) => run.status === "waiting" ? runStage(run).gates[lastVisit(run).decisions.length] : undefined;
 

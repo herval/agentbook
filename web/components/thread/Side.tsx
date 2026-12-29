@@ -26,6 +26,7 @@ import { useWorld, wipHref, wipOfPost } from "../worktrees/wips.ts";
 import { applyCloud, OffButton, teleport } from "./Actions.tsx";
 import { ADMIN } from "../../../plugin/shared/admin.ts";
 import { modeSetIn, modesOf, modeWaits, offersAdmin, ranOn, switchesHere, switchTo } from "./switches.ts";
+import { pipelineHref } from "../pipelines/RunRow.tsx";
 import { PrLink } from "./PrLink.tsx";
 import { loopAct, useLoopBusy } from "../post/Loops.tsx";
 import { SubsCard, useSubs } from "./Subs.tsx";
@@ -301,7 +302,16 @@ function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
     <section className="card rail-card">
       <h3 className="rail-h">Thread details</h3>
       <dl className="kv">
-        {brief ? (
+        {s.pipeline ? (
+          <>
+            <dt>Pipeline</dt>
+            <dd>
+              <a href={pipelineHref(s) || undefined}>
+                <b>{s.pipeline.name}</b>
+              </a>
+            </dd>
+          </>
+        ) : brief ? (
           <>
             <dt>Agent</dt>
             <dd>
@@ -356,7 +366,7 @@ function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
             <dd>{tokens(s.context)} tokens</dd>
           </>
         ) : null}
-        {runs && s.mine !== false ? (
+        {runs && s.mine !== false && !s.pipeline ? (
           <>
             <dt>Runs</dt>
             <dd>{runs}</dd>

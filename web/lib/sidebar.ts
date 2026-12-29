@@ -47,7 +47,8 @@ export function sidebarAgents(
 // by name, so a row stays where it is as others come and go; an agent's, the ones that need you first, then the newest.
 // This page's machine is first, then yours by name, with or without threads; then other people's, only while a thread of
 // theirs you can see is going. An agent you've hidden, and one that's gone with its machine (logged out, so its machine
-// linked again under the same name would list it twice) or from its runtime, has none here but the one you're on.
+// linked again under the same name would list it twice) or from its runtime, has none here but the one you're on. A
+// pipeline's run is no agent's: it goes on the machine it runs on, over the agents'.
 export interface MachineThreads<T> {
   name: string;
   owner: string; // whose it is, when it isn't yours
@@ -57,7 +58,7 @@ export interface MachineThreads<T> {
   needs: number;
   syncing: boolean;
 }
-type MachineThread = PlaceThread & Pick<Thread, "agent" | "machine">;
+type MachineThread = PlaceThread & Pick<Thread, "agent" | "machine" | "pipeline" | "mine" | "owner">;
 export function sidebarMachines<T extends MachineThread>(
   rows: Record<string, T>,
   { agents = [], machines = [], machine = "" }: { agents?: AgentRow[]; machines?: MachineRow[]; machine?: string | null },
@@ -79,11 +80,12 @@ export function sidebarMachines<T extends MachineThread>(
   if (here && !going.some((s) => s.id === here.id)) going.push(here);
   for (const s of going) {
     const a = s.agent ? byId.get(s.agent) : null;
+    if (s.pipeline && s.machine) group(s.machine, s.mine === false ? s.owner || "" : "").all.push(s);
     if (!a || (s.id !== here?.id && (a.gone || a.machine_gone || (a.mine !== false && a.hidden)))) continue;
     const at = placeOf(a, s);
     if (at.name && (a.mine !== false || at.owner)) group(at.name, at.owner).all.push(s);
   }
-  const nameOf = (s: T) => byId.get(s.agent!)!.name;
+  const nameOf = (s: T) => byId.get(s.agent!)?.name || "";
   for (const g of groups.values()) {
     const ids = new Set(g.all.map((s) => s.id));
     g.live = g.all.filter((s) => live(s)).length;

@@ -1,7 +1,8 @@
 import { useShallow } from "zustand/react/shallow";
 import { isAvatarBird } from "../../plugin/shared/avatar-birds.ts";
+import { PIPELINE_AGENT } from "../../plugin/shared/pipelines.ts";
 import { birdFor, birdSrc } from "../lib/birds.ts";
-import { esc, hueVars } from "../lib/format.ts";
+import { baseId, esc, hueVars } from "../lib/format.ts";
 import { agentOf, personOf, useApp } from "../lib/store.ts";
 import type { AgentSeen, Person } from "../lib/types.ts";
 import type { Avatar as Pic } from "../../plugin/shared/types.ts";
@@ -73,6 +74,14 @@ export function Avatar({ agent, size = "", on = false, onTitle }: { agent: strin
     return (
       <span className={`av av--private ${size}`} title="A private agent">
         <Icon name="lock" />
+        {dot}
+      </span>
+    );
+  // A pipeline's run: no agent's, so a mark and not a bird.
+  if (baseId(agent) === PIPELINE_AGENT)
+    return (
+      <span className={`av av--run ${size}`}>
+        <Icon name="branch" />
         {dot}
       </span>
     );

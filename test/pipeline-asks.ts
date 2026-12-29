@@ -11,14 +11,12 @@ import path from "node:path";
 import { brief, handed, shown } from "../plugin/cli/pipelines/asks.ts";
 import type { Start } from "../plugin/cli/pipelines/engine.ts";
 import { createPipelines } from "../plugin/cli/pipelines/runner.ts";
-import { applyLaunch } from "../plugin/shared/reducers/launches.ts";
-import { applyMessage } from "../plugin/shared/reducers/messages.ts";
-import { applySession } from "../plugin/shared/reducers/sessions.ts";
-import type { LaunchOp, MessageOp, SessionOp } from "../plugin/shared/ops.ts";
+import type { LaunchOp, MessageOp, Op } from "../plugin/shared/ops.ts";
 import type { Draft } from "../plugin/shared/pipeline-draft.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { emptyState } from "../plugin/shared/store.ts";
 import type { State } from "../plugin/shared/types.ts";
+import { record, runsOn } from "./harness-pipelines.ts";
 
 let passed = 0;
 async function test(name: string, f: () => unknown) {
@@ -114,19 +112,15 @@ function scenario() {
   const storage = new Storage(path.join(root, `machine-${files++}.db`));
   const state: State = emptyState();
   Object.assign(state.agents, { codex: { id: "codex", name: "Codex", kind: "codex" }, claude: { id: "claude", name: "Claude", kind: "claude-code" } });
-  let seq = 0;
-  const say = (op: SessionOp | LaunchOp | MessageOp) => {
+  const say = (op: Op) => {
     mock.timers.tick(1);
-    const now = new Date().toISOString();
-    const ctx = { now, seq: ++seq, outbox: true, warm: () => {}, filePath: (f: string) => f };
-    if (op.t.startsWith("launch.")) applyLaunch(state, op as LaunchOp, now);
-    else if (op.t.startsWith("session.")) applySession(state, op as SessionOp, ctx);
-    else applyMessage(state, op as MessageOp, ctx);
+    record(state, op);
   };
+  let procs = 0;
   const started: Record<string, any>[] = [], sent: Record<string, any>[] = [], stopped: string[] = [], dropped: string[] = [];
   const wrong = { start: "" };
   const api = createPipelines({
-    state, storage,
+    state, storage, ...runsOn(state, say),
     start: async (args) => {
       if (wrong.start) return { error: wrong.start };
       started.push(args);
@@ -148,10 +142,10 @@ function scenario() {
     return { id, r };
   };
   const read = (id: string) => api.read({ root, workspace: "app", view: "ask", id } as Parameters<typeof api.read>[0]).then((r) => (r as { ask: any }).ask);
-  const turn = (post: string, end = false, failed?: string) => say({ t: "session.status", post, state: end ? "idle" : "working", turn: end ? "end" : "start", failed } as SessionOp);
+  const turn = (post: string, end = false, failed?: string) => say({ t: "session.status", post, state: end ? "idle" : "working", turn: end ? "end" : "start", failed } as Op);
   function up(post: string, lid: string) {
-    say({ t: "session.hello", proc: `${post}-${seq}`, agent: post.startsWith("claude") ? "claude" : "codex", label: post, session_id: post, launch: lid } as SessionOp);
-    say({ t: "session.mode", post, mode: "plan" } as unknown as SessionOp);
+    say({ t: "session.hello", proc: `${post}-${++procs}`, agent: post.startsWith("claude") ? "claude" : "codex", label: post, session_id: post, launch: lid } as Op);
+    say({ t: "session.mode", post, mode: "plan" } as unknown as Op);
     state.sessions[post].mode = "plan";
     turn(post);
   }
@@ -191,7 +185,7 @@ await test("the next request goes to the same thread, with the workflow as it st
   // The turn before is no answer to this one.
   mock.timers.tick(20000);
   assert.equal((await m.read(next.id)).status, "working");
-  m.say({ t: "session.archive", post: "claude-1", archived: true } as unknown as SessionOp);
+  m.say({ t: "session.archive", post: "claude-1", archived: true } as unknown as Op);
   m.state.sessions["claude-1"].archived = new Date().toISOString() as never;
   assert.deepEqual((await m.ask({ after: next.id })).r, { gone: true }, "a thread that left takes no more: the page starts another");
   assert.deepEqual((await m.ask({ after: randomUUID() })).r, { gone: true });

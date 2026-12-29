@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { firstStage, lastVisit, pendingGate, PIPELINE_LIMIT, runStage, stepWorkers } from "../../../plugin/shared/pipelines.ts";
 import type { Pipeline, PipelineAction, PipelineRun, PipelineSummary } from "../../../plugin/shared/pipelines.ts";
 import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
@@ -6,7 +6,7 @@ import { post } from "../../lib/api.ts";
 import { dayTime, dur, tooLong } from "../../lib/format.ts";
 import { useDraft } from "../../lib/hooks.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
-import { go, threadHref } from "../../lib/route.ts";
+import { go, replaceHash, threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
@@ -30,7 +30,7 @@ export function runId() {
   return crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
 }
 
-type Sent = { id?: string; warning?: string; gone?: boolean; revision?: string; branch?: string; path?: string; digest?: string; stale?: string };
+type Sent = { id?: string; thread?: string; warning?: string; gone?: boolean; revision?: string; branch?: string; path?: string; digest?: string; stale?: string };
 // `send` gives back what the machine answered, or nothing where the command failed.
 export function useCommand(loc: Location) {
   const lock = useRef(false);
@@ -104,7 +104,9 @@ export function Launch({ loc, pipeline: p }: { loc: Location; pipeline: Pipeline
     <Dialog label="Run workflow" className="pipe-dialog" open={!!id} onClose={close}>
       <form className="pipe-form" onSubmit={async (ev) => {
         ev.preventDefault();
-        if (await send({ action: "run", id, ...args, version: 0, input, revision: p.revision, path: p.path })) go(href(loc, { run: id }));
+        const sent = await send({ action: "run", id, ...args, version: 0, input, revision: p.revision, path: p.path });
+        // A machine with an agentbook-cli from before a run had a thread has its page.
+        if (sent) go(sent.thread ? threadHref(sent.thread) : href(loc, { run: id }));
       }}>
         <div className="pipe-tools">
           <h2>{p.name}</h2>
@@ -129,12 +131,14 @@ export function Launch({ loc, pipeline: p }: { loc: Location; pipeline: Pipeline
   </>;
 }
 
+// The page of a run from before runs had a thread, or on a machine whose agentbook-cli starts none. Any other's is that.
 export function RunPage({ loc, id }: { loc: Location; id: string }) {
   const remote = useRead<{ run: PipelineRun }>(request(loc, "run", { id }), ({ run }) =>
     run.status === "running" ? 1800 : run.status === "waiting" ? 5000 : 0);
   const { send, busy, error } = useCommand(loc);
   const r = remote.data?.run;
-  if (!r) return remote.error ? <Issue {...remote} /> : <Loading />;
+  useEffect(() => { if (r?.thread) replaceHash(threadHref(r.thread)); }, [r?.thread]);
+  if (!r || r.thread) return remote.error ? <Issue {...remote} /> : <Loading />;
   const { path, revision, agent, version } = r;
   const act = async (action: PipelineAction, answer = "", edge?: number) => {
     const sent = !!(await send({ id, action, agent, version, answer, edge, path, revision }));

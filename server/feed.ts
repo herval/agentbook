@@ -26,6 +26,7 @@
 import { found, haystack, searchWords, typoBudget } from "../plugin/shared/search.ts";
 import type { Message } from "../plugin/shared/api.ts";
 import { isTalkId } from "../plugin/shared/talks.ts";
+import type { PipelineCourse } from "../plugin/shared/pipelines.ts";
 import type { Iso, UnreadReason } from "../plugin/shared/types.ts";
 import { FOLD_MS } from "../plugin/shared/feed-posts.ts";
 
@@ -51,6 +52,8 @@ export interface FeedThread {
   root?: string | null;
   title?: string | null;
   label?: string | null;
+  // The pipeline whose run it is: its name in a list, all of it on its card.
+  pipeline?: Pick<PipelineCourse, "name" | "status">;
   repo?: string | null;
   branch?: string | null;
   text?: string | null;

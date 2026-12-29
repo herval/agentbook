@@ -28,6 +28,7 @@ import { AskPage } from "./AskPage.tsx";
 import { McpCall } from "./McpCall.tsx";
 import { ANSWER_MAX } from "../../../plugin/shared/agent-answers.ts";
 import { MCP_ALLOW, MCP_ALWAYS, MCP_ANSWERS, MCP_DENY } from "../../../plugin/shared/mcp-servers.ts";
+import { RUN_ASKS } from "../../../plugin/shared/pipelines.ts";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
 import type { FormValue } from "../../../plugin/shared/types.ts";
 import { secretName } from "../../../plugin/shared/vault.ts";
@@ -297,7 +298,9 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
     );
   }
   const uses = usesOf(q);
-  const flag = uses ? `${by ? `${by} wants` : "Wants"} to use ${uses}` : `${by ? `${by} asks` : "Asks"} you${q.kind === "secret" ? " for a key" : ""}`;
+  // A pipeline's run waits for a yes or a no.
+  const approval = !!q.key?.startsWith(RUN_ASKS);
+  const flag = approval ? "Approval" : uses ? `${by ? `${by} wants` : "Wants"} to use ${uses}` : `${by ? `${by} asks` : "Asks"} you${q.kind === "secret" ? " for a key" : ""}`;
   return (
     <div className={`ask${sending ? " is-sending" : ""}`} data-ask={q.id}>
       <p className="ask-flag">
@@ -305,7 +308,7 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
         {flag}
         <span className="muted">{ago(q.asked)}</span>
         {/* Any question but one with a Deny (a permission prompt, an MCP call) can be skipped. */}
-        {!uses && (
+        {!uses && !approval && (
           <button className="ask-skip" type="button" onClick={() => send({ skip: true })}>
             Skip
           </button>

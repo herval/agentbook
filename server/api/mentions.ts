@@ -8,7 +8,7 @@ import type { User } from "../accounts.ts";
 import { PING_HEAD } from "../../plugin/shared/guests.ts";
 import { isTalkId, talkText, talkTitle } from "../../plugin/shared/talks.ts";
 import { conversationOf, sessionDetail } from "../../plugin/shared/store.ts";
-import { capsOf } from "../../plugin/shared/runtimes.ts";
+import { capsOf, isListed } from "../../plugin/shared/runtimes.ts";
 import { accounts, relay, state } from "../core/state.ts";
 import type { Viewer } from "../core/http.ts";
 import type { AgentRef } from "../core/types.ts";
@@ -191,7 +191,7 @@ export function presetsNamed(user: User | null | undefined, text: string | null 
   const list = user && text?.includes("@") ? bookOf(state.prefs?.[user.id]).list : [];
   if (!list.length || !mentionsAfter(text, list.map((p) => p.bird), true).length) return [];
   const others = new Set<string>();
-  for (const D of relay.devices.values()) if (ownerOf(D)?.id === user.id) for (const a of Object.values(D.store.state.agents)) others.add(a.name || "");
+  for (const D of relay.devices.values()) if (ownerOf(D)?.id === user.id) for (const a of Object.values(D.store.state.agents)) if (isListed(a)) others.add(a.name || "");
   for (const p of allPosts()) if (p.s.label && ownerOf(p.D)?.id === user.id) others.add(p.s.label).add(threadNameOf(p));
   const out: NamedPreset[] = [];
   for (const { name, at } of mentionsAfter(text, [...list.map((p) => p.bird), ...others], addressed)) {

@@ -33,7 +33,7 @@ import type { CodeRun, FileRecord, Iso, Launch, Message, NewsItem, Page, Questio
 import { accounts, commit, relay, state } from "../core/state.ts";
 import type { Req, Viewer } from "../core/http.ts";
 import { sayPlaces } from "../core/reach.ts";
-import { firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, quietThread, runOf, viewerName, agentOfPost } from "../core/refs.ts";
+import { agentRef, firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, quietThread, runOf, stepTurn, viewerName, agentOfPost } from "../core/refs.ts";
 import type { PostRef } from "../core/types.ts";
 import { agentOnFeed, followsPerson, liveAccount, rolesOn, seesPost, seesWork, sharedOf, sharesOf, threadPeopleRows, throughOf, knowsAgent, agentPeopleRows, seesAgent } from "../core/follows.ts";
 import { runsItself, signingOf } from "../core/commands.ts";
@@ -554,7 +554,7 @@ export function viewForReq(req: Viewer): View {
     }
     const viewer = viewerName(req);
     for (const s of [...v.sessions, ...(v.talks || [])]) {
-      const notable = notableOf(s, v.questions, newsByPost.get(s.id) || [], viewer);
+      const notable = notableOf(newIn(s), v.questions, newsByPost.get(s.id) || [], viewer);
       Object.assign(s, unreadStateOf(s, notable, reads[s.id], unreadSince));
     }
   }
@@ -803,7 +803,7 @@ export function threadDetail(req: Viewer, id: string) {
   // `pickup`: when its machine next tries to pick up a turn an API error cut off, or "login" (relay.view's).
   const pickup = s.failed && relay.online(p.D) ? info.pickup || null : null;
   // Its loops as its machine says they stand (relay.view's), never the transcript's records the store keeps.
-  const follow = mine ? {} : { named: seesAgent(req, agentOfPost(p)) };
+  const follow = mine ? {} : { named: seesAgent(req, agentOfPost(p)), agents: (id: string) => seesAgent(req, agentRef(id)) };
   // What its agent set running on its own: what runs on its machine, with its command line, so its owner's only.
   const left = mine && relay.online(p.D) && info.left?.length ? { left: info.left } : {};
   const d = detailFor({ ...s, rt: info.rt || null, loops: info.loops || undefined, workers: (relay.online(p.D) && info.workers) || undefined, live: liveNow(s, info.live, s.waking), runs: runsSeen(p.D, s.runs, relay.online(p.D) ? info.runs : null), ...(pickup ? { pickup } : {}), ...left }, mine, ownerName(p.D), seesWork(req, p), follow);
@@ -868,6 +868,12 @@ function cardRuns(req: Viewer, s: Pick<Thread, "id" | "last_messages">) {
   const info = relay.infoOf(p.D)[`post:${p.local}`] || {};
   return runsSeen(p.D, p.s.runs, relay.online(p.D) ? info.runs : null).filter((r) => shown.has(r.message));
 }
+// A thread as what's new in it goes by (unread.ts): the end of a pipeline's step is on the run's own thread, so of a
+// step's only what it asks is.
+function newIn<S extends Parameters<typeof notableOf>[0] & { started_from?: string | null }>(s: S): S {
+  const p = s.started_from ? postRef(s.id) : null;
+  return p && stepTurn(p.D, p.s) ? { ...s, turn_ended: null, last_messages: [] } : s;
+}
 // Per-viewer unread state for a single thread (used by both viewForReq and threadSeen).
 function unreadForThread(req: Viewer, s: Parameters<typeof notableOf>[0], openQuestions: Parameters<typeof notableOf>[1], newsByPost?: Map<string, NewsItem[]>) {
   const uid = req.user ? req.user.id : null;
@@ -876,7 +882,7 @@ function unreadForThread(req: Viewer, s: Parameters<typeof notableOf>[0], openQu
   const fallbackSince = new Date(Date.now() - 86400e3).toISOString();
   const unreadSince = state.unread_since?.[uid] || state.bell_seen?.[uid] || fallbackSince;
   const postNews = newsByPost ? newsByPost.get(s.id) || [] : (state.news?.[uid] || []).filter((n) => n.post === s.id);
-  const notable = notableOf(s, openQuestions, postNews, viewerName(req));
+  const notable = notableOf(newIn(s), openQuestions, postNews, viewerName(req));
   return unreadStateOf(s, notable, reads[s.id], unreadSince);
 }
 

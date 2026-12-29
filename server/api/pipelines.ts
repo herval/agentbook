@@ -1,4 +1,4 @@
-import { sha256 } from "../../plugin/shared/hash.ts";
+import { folderId } from "../../plugin/shared/hash.ts";
 import { canonical } from "../../plugin/shared/signed.ts";
 import { turnsOn } from "../../plugin/shared/pipeline-draft.ts";
 import type { PipelineAsk } from "../../plugin/shared/pipeline-draft.ts";
@@ -24,7 +24,7 @@ function checkouts(req: Viewer, w: Workspace) {
     const agents = Object.values(D.store.state.agents)
       .filter((a) => !a.gone && !a.hidden && PIPELINE_HARNESSES.includes(a.kind))
       .map((a) => ({ id: a.id, name: a.name, harness: a.kind, page: relay.idOf(D, a.id) }));
-    choices.push({ D, source: { machine: D.name, folder: sha256(root).slice(0, 16), root, online: relay.online(D), agents } });
+    choices.push({ D, source: { machine: D.name, folder: folderId(root), root, online: relay.online(D), agents } });
   }
   for (const { D, f } of wsFolders(w)) if (D === deviceFor(req, D.name)) add(D, f.root);
   for (const f of w.folders || []) add(deviceFor(req, f.machine), f.path);
@@ -45,7 +45,7 @@ route("GET", "/api/workspaces/:id/pipelines", async (req, res, { params, query }
   const threadOf = <T extends { post?: string; files?: PipelineFile[] }>(r: T) => ({
     ...r, ...(r.post ? { post: relay.idOf(D, r.post) } : {}), ...(r.files ? { files: r.files.map((f) => ({ ...f, id: relay.idOf(D, f.id) })) } : {}),
   });
-  const qualify = <T extends PipelineSummary & Partial<PipelineRun>>(r: T) => ({ ...threadOf(r), ...(r.visits ? { visits: r.visits.map(threadOf) } : {}) });
+  const qualify = <T extends PipelineSummary & Partial<PipelineRun>>(r: T) => ({ ...threadOf(r), ...(r.thread ? { thread: relay.idOf(D, r.thread) } : {}), ...(r.visits ? { visits: r.visits.map(threadOf) } : {}) });
   await readOf<Answer & { run?: PipelineRun; ask?: PipelineAsk; runs?: PipelineSummary[]; next?: string }>(res, D, "read.pipelines", args, {
     as: (v) => v.run ? { run: qualify(v.run) } : v.ask ? { ask: threadOf(v.ask) } : v.runs ? { runs: v.runs.map(qualify), next: v.next } : v,
   });
@@ -72,5 +72,5 @@ route("POST", "/api/workspaces/:id/pipelines", async (req, res, { params }) => {
     ...(b.action === "ask" ? { draft: b.draft, input: b.input || "", ...(b.after ? { after: b.after } : {}), ...(b.zone ? { zone: b.zone } : {}) } : {}),
   };
   if (b.signed && canonical(b.signed.envelope?.args) !== canonical(args)) return fail(res, 409, "The signed pipeline action changed.");
-  await steer(req, res, D, "post.pipeline", args, { wait: 60e3 });
+  await steer(req, res, D, "post.pipeline", args, { wait: 60e3, done: (x) => (x?.thread ? { ...x, thread: relay.idOf(D, String(x.thread)) } : x) });
 });

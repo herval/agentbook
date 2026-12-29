@@ -20,7 +20,7 @@ import { Storage } from "../plugin/shared/storage.ts";
 import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
 import { emptyState } from "../plugin/shared/store.ts";
 import { makePasskey } from "./fake-passkey.ts";
-import { commitFactory, digest } from "./harness-pipelines.ts";
+import { commitFactory, digest, runsOn } from "./harness-pipelines.ts";
 
 const FILE = ".agents/pipelines/digest/factory.yaml";
 const FRIDAY = "2026-12-25T09:00:00.000Z", MONDAY = "2026-12-28T09:00:00.000Z", TUESDAY = "2026-12-29T09:00:00.000Z", WEDNESDAY = "2026-12-30T09:00:00.000Z";
@@ -40,7 +40,7 @@ function machine() {
   let permit = async (_: Start, __: string): Promise<{ error: string } | null> => null;
   let changes = 0;
   const runner = () => createPipelines({
-    state, storage, going: () => false, notice: () => {}, withdraw: () => {}, stop: async () => ({}), deliver: async () => ({}),
+    ...runsOn(state), state, storage, going: () => false, notice: () => {}, withdraw: () => {}, stop: async () => ({}), deliver: async () => ({}),
     permit: (a, by) => permit(a, by),
     changed: () => { changes++; },
     start: async (args) => {
@@ -235,7 +235,7 @@ await m.approve();
 m.commit({ ...digest("0 9 * * *", "example", "sample"), "factory.yaml": digest()["factory.yaml"].replace("      to: end\n", "      to: check\n    check: { worker: checker, prompt: Doubt., to: end }\n"), "workers/checker/worker.md": "---\nharness: { type: claude-code, model: \"\" }\n---\nYou doubt." });
 at("2027-01-06T09:00:00.000Z");
 await m.tick();
-assert.deepEqual([ran(), m.run().agents, m.run().input], [7, { writer: "codex", checker: "claude" }, "What changed since yesterday? Go slow."], "a worker that's new gets the agent that fits");
+assert.deepEqual([ran(), m.run().agents, m.run().input], [7, { gather: "codex", check: "claude" }, "What changed since yesterday? Go slow."], "a worker that's new gets the agent that fits");
 assert.deepEqual((await m.read()).schedule.agents, { writer: "codex", checker: "claude" });
 await m.stop();
 console.log("PASS  a schedule stays on through commits, and a start is of the newest one");
@@ -336,13 +336,13 @@ m.wrong.start = "Codex is signed out.";
 await m.tick();
 const [lost] = m.runs();
 assert.equal(lost.status, "failed");
-assert.deepEqual(m.api().failing().map((s) => s.last), [{ at: "2027-01-20T07:30:00.000Z", run: lost.id, error: "Codex is signed out." }]);
+assert.deepEqual([m.api().failing(), m.state.sessions[lost.id].failed.text], [[], "Gather: Codex is signed out."], "one that did start says so on its thread");
 m.wrong.start = "";
 await m.api().command({ action: "retry", id: lost.id, version: lost.version, root: m.root, workspace: "app", path: FILE, revision: lost.revision, agent: "codex" }, "owner");
-assert.deepEqual(m.api().failing(), [], "a run that's retried is off the bell");
+assert.equal(m.state.sessions[lost.id].failed, null);
 m.report();
 await m.approve();
-console.log("PASS  a start that was cut short, or had no thread, says so");
+console.log("PASS  a start that was cut short, or had no agent, says so");
 
 m.api().forget("other");
 assert.ok((await m.read()).schedule);

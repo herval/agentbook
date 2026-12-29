@@ -23,6 +23,7 @@ import type { MarkOp } from "./marks.ts";
 import type { TaskShipOp } from "./task-ship.ts";
 import type { FeedPostOp } from "./feed-posts.ts";
 import type { Fallback, FallbackPick } from "./fallbacks.ts";
+import type { PipelineCourse } from "./pipelines.ts";
 import type { Spent } from "./tokens.ts";
 
 /* ---------- threads (the code's sessions, or posts) ---------- */
@@ -77,6 +78,8 @@ export type SessionOp =
   | { t: "session.effort"; post: string; pick?: string | null; effort?: string }
   // Who took it over when its agent couldn't go on (fallbacks.ts); null once it's switched back.
   | { t: "session.fallback"; post: string; fallback: Fallback | null }
+  // The pipeline's run it stands for, as that is now (cli/pipelines/thread.ts).
+  | { t: "session.pipeline"; post: string; pipeline: PipelineCourse }
   // A copy Claude Code started on a resume (`copy`: its session id, or the start of it) is this thread; with `follow`,
   // the thread goes on in it.
   | { t: "session.fold"; post: string; copy: string; follow?: boolean; session_id?: string }

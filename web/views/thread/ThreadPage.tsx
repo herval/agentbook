@@ -51,6 +51,8 @@ import { ThreadSide } from "../../components/thread/Side.tsx";
 import { TermDock } from "../../components/thread/TermDock.tsx";
 import { saidShort } from "../../lib/said.ts";
 import type { ThreadX } from "../../components/thread/types.ts";
+import { isRun } from "../../components/pipelines/RunRow.tsx";
+import { RunThread } from "./RunThread.tsx";
 import { TalkPage } from "./TalkPage.tsx";
 import { Keyed } from "../../components/Keyed.tsx";
 
@@ -182,7 +184,7 @@ export function ThreadPage() {
   return (
     <>
       <ThemedThread.Provider value={themed ? (narrow ? "phone" : "desktop") : null}>
-        <ThreadBody key={detail.id} detail={detail} unread={isUnread} />
+        {isRun(detail) ? <RunThread key={detail.id} detail={detail} unread={isUnread} /> : <ThreadBody key={detail.id} detail={detail} unread={isUnread} />}
       </ThemedThread.Provider>
       <TermDock />
     </>

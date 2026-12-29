@@ -18,6 +18,7 @@ import type { OpKind, OpOf } from "./ops.ts";
 import { INSTALLABLE, CHANNELED, UPDATABLE } from "./runtimes.ts";
 import { MAKERS } from "./bots.ts";
 import { DRAFT_BYTES } from "./pipeline-draft.ts";
+import { COURSE_BYTES } from "./pipelines.ts";
 import { PROVIDERS, SIGN_IN } from "./runtime-providers.ts";
 
 /* ---------- schemas ---------- */
@@ -236,6 +237,8 @@ const SPECS = {
   "post.effort": { t: "session.effort", fields: { post: ID, "pick?": { type: "string", max: 20, nullable: true }, "effort?": S(20) } },
   // Who took it over when its agent couldn't go on (shared/fallbacks.ts); null once it's switched back.
   "post.fallback": { t: "session.fallback", fields: { post: ID, fallback: { type: "object", bytes: 4096, nullable: true } } },
+  // The pipeline's run it stands for (shared/pipelines.ts's PipelineCourse).
+  "post.pipeline": { t: "session.pipeline", fields: { post: ID, pipeline: OBJ(COURSE_BYTES) } },
   // The thread it was started from: a Claude Desktop session another one started (cli/desktop.ts).
   "post.from": { t: "session.from", fields: { post: ID, started_from: ID } },
   // A copy of its conversation Claude Code started on a resume (`copy`, its session id or the start of it): it's this
@@ -378,6 +381,7 @@ export const STATE: Record<string, Record<string, Spec>> = {
     // How its last turn ended, if it stopped on an error: { error, text, at } (post.status, reducers/sessions.ts).
     "failed?": TO,
     "fallback?": TO,
+    "pipeline?": TO,
     // What post.snapshot and post.hello take as they are.
     ...Object.fromEntries(["pid", "context", "plan", "stats", "skill_uses", "mcp_uses"].map((k) => [`${k}?`, TA])),
     "shape?": TO,

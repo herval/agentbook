@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { State } from "../../shared/types.ts";
-import type { Pipeline, PipelineRecord as Run, PipelineRun } from "../../shared/pipelines.ts";
+import type { Pipeline, PipelineFile, PipelineRecord as Run, PipelineRun } from "../../shared/pipelines.ts";
 import { readDraft } from "../../shared/pipeline-draft.ts";
-import { PIPELINE_HARNESSES, firstStage, lastVisit, pendingGate, runPost, stepName, stepWorkers, title, workerOf } from "../../shared/pipelines.ts";
+import { PIPELINE_HARNESSES, firstStage, lastVisit, pendingGate, runAsks, runChoices, runPost, runStage, stepAgent, stepName, stepWorkers, title, workerOf } from "../../shared/pipelines.ts";
 import { capsOf, runtimeInfo } from "../../shared/runtimes.ts";
 import { PipelineHistory } from "../../shared/storage/pipelines.ts";
 import { PASSING_ERRORS, conversationOf } from "../../shared/store.ts";
@@ -10,6 +10,7 @@ import type { Storage } from "../../shared/storage.ts";
 import { createAsks, type Work } from "./asks.ts";
 import { action, begin, evidence, expected, failed, hours, instruction, report, type Start, type Step } from "./engine.ts";
 import { createSchedules } from "./schedules.ts";
+import type { RunThreads } from "./thread.ts";
 
 const HOUR = 3600e3;
 // A prompt and what goes with it are one argument of the agent's command, which
@@ -29,6 +30,11 @@ type Services = {
   stop: (post: string) => Promise<Reply>;
   // Whether the thread has work going between its turns: a subagent, a command.
   going: (post: string) => boolean;
+  // The runs' own threads.
+  threads: RunThreads;
+  // Where a file a step handed over is on this machine now, if it is.
+  fileAt: (f: PipelineFile) => string | null;
+  // A line on a step's thread.
   notice: (run: Run, text: string) => void;
   // Whether this machine takes a scheduled start in its owner's name: null, or why not.
   permit: (args: Start, by: string) => Promise<{ error: string } | null>;
@@ -36,8 +42,14 @@ type Services = {
   changed: () => void;
 };
 
-export function createPipelines({ state, storage, start, deliver, withdraw, stop, going, notice, permit, changed }: Services) {
+export function createPipelines({ state, storage, start, deliver, withdraw, stop, going, threads, fileAt, notice, permit, changed }: Services) {
   const db = () => storage.use(PipelineHistory);
+  // What became of a run: on its own thread or, for one from before those, a line on its current step's.
+  function tell(r: Run, line: string) {
+    if (r.thread) threads.show(r);
+    else if (runPost(r)) notice(r, line);
+  }
+  const outcome = (r: Run) => r.status === "waiting" ? `Approval needed · ${title(pendingGate(r).name)}` : `Pipeline ${r.status} · ${r.name}`;
   // The thread that has a step, or a change someone asked for (asks.ts).
   function threadOf(w: Work) {
     const launch = state.launches[w.lid];
@@ -57,8 +69,8 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     failed(r, message);
     db().save(r, coming(r));
     if (r.post && r.message) withdraw(r.post, r.message);
-    if (runPost(r)) notice(r, `Pipeline failed · ${stepName(r)}`);
-    else schedules.failed(r);
+    tell(r, `Pipeline failed · ${stepName(r)}`);
+    if (!r.thread && !runPost(r)) schedules.failed(r);
   }
 
   const sending = new Set<string>();
@@ -180,7 +192,11 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     const r = db().get(id);
     if (!r || r.root !== root || r.workspace !== workspace) throw Error("No matching run.");
     const s = assigned(r);
+    // Archived with its thread: what its person put away doesn't go on, nor does that make a step fail.
+    if (["running", "waiting"].includes(r.status) && threads.archived(r)) void halt(r).catch(() => {});
     if (r.status !== "running") return r;
+    // Its step's thread is there since the last look, or this machine stopped before saying so.
+    if (r.thread) threads.show(r);
     keepReceipt(r);
     const message = delivery(r);
     const why = lost(r, s);
@@ -198,7 +214,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   }
 
   function detail({ root, workspace, lid, turnRequested, message, released, ...run }: Run): PipelineRun {
-    return run;
+    return { ...run, visits: run.visits.map((v) => v.files ? { ...v, files: v.files.map(({ id, name }) => ({ id, name })) } : v) };
   }
 
   async function read({ root, workspace, view, path, revision, id, before, filter }) {
@@ -238,9 +254,9 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     return (await import("./discover.ts")).checkout(root, revision);
   }
 
-  function agent(r: Run, { id, harness } = workerOf(r)) {
-    const a = state.agents[r.agents ? r.agents[id] : r.agent];
-    if (!a || a.gone || a.hidden || a.kind !== harness || !PIPELINE_HARNESSES.includes(a.kind))
+  function agent(r: Run, stage = r.stage) {
+    const a = state.agents[stepAgent(r, stage)];
+    if (!a || a.gone || a.hidden || a.kind !== workerOf(r, stage).harness || !PIPELINE_HARNESSES.includes(a.kind))
       throw Error("Choose an active agent with the matching harness.");
   }
 
@@ -275,27 +291,36 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     r.turnRequested = new Date().toISOString();
   }
 
+  // What a step's thread is told as the run comes back to it: what sent it there, and what its person said with that.
+  function again(r: Run, retry: boolean) {
+    if (retry) return `Retry ${stepName(r)}`;
+    const from = r.visits.at(-2);
+    const why = runStage(r, from.stage).to[from.edge]?.when;
+    return [`Back to ${stepName(r)} from ${stepName(r, from.stage)}${why ? `: ${why.trim()}` : ""}`, ...from.decisions.map((d) => d.answer)].filter(Boolean).join("\n\n");
+  }
+
   // Give the current step to its agent, once the run says so on disk.
   async function send(r: Run, retry = false) {
     const { version } = r;
     const fresh = !r.post;
     try {
       const { id, model, instructions, edits } = workerOf(r);
-      const several = stepWorkers(r.definition).length > 1;
+      const several = r.thread ? r.definition.stages > 1 : stepWorkers(r.definition).length > 1;
       // A retry after lost delivery still needs the owner's answers.
       const decisions = r.visits.findLast((v) => v.edge != null)?.decisions || [];
-      const approved = decisions.length && `Approved · ${decisions.map((d) => `${title(d.gate)} — ${d.answer}`).join("\n")}`;
-      const about = fresh ? [`Agentbook pipeline · ${r.path} @ ${r.revision}`, several && `You are its worker ${id}.`, instructions] : [];
+      const approved = decisions.length && `Approved · ${decisions.map((d) => [title(d.gate), d.answer].filter(Boolean).join(" — ")).join("\n")}`;
+      const about = fresh ? [`Agentbook pipeline · ${r.path} @ ${r.revision}`, several && (r.thread ? `This thread has one of its ${r.definition.stages} steps, ${stepName(r)}. The others have threads of their own.` : `You are its worker ${id}.`), instructions] : [];
       const step = instruction(r);
       const told = [...about, step].filter(Boolean).join("\n\n");
-      const note = [...about, evidence(r, NOTE - told.length), step].filter(Boolean).join("\n\n");
+      const note = [...about, evidence(r, NOTE - told.length, fileAt), step].filter(Boolean).join("\n\n");
       const prompt = fresh
         ? [`Run ${r.name}${several ? ` · ${stepName(r)}` : ""}`, r.input, approved].filter(Boolean).join("\n\n")
+        : r.thread ? again(r, retry)
         : [retry && `Retry ${stepName(r)}`, approved].filter(Boolean).join("\n") || `Next step · ${stepName(r)}`;
       if (prompt.length > PROMPT || note.length > NOTE) throw Error("The prompt exceeds the Agentbook message limit.");
       let outcome: Reply;
       if (fresh) {
-        outcome = await start({ agent: r.agent, root: r.root, lid: r.lid, worktree: false, ...(edits ? { mode: "auto" } : { mode: "plan", locked: true }), visibility: "private", prompt, note, model: model || undefined });
+        outcome = await start({ agent: r.agent, root: r.root, lid: r.lid, ...(r.thread ? { started_from: r.thread } : {}), worktree: false, ...(edits ? { mode: "auto" } : { mode: "plan", locked: true }), visibility: "private", prompt, note, model: model || undefined });
       } else {
         sending.add(r.message);
         try {
@@ -308,7 +333,11 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       }
       if (outcome?.error) throw Error(outcome.error);
       // The run can be over since, and its agent at work already.
-      if (fresh) interruptLate();
+      if (fresh) {
+        interruptLate();
+        const now = db().get(r.id);
+        if (now?.thread && assigned(now)) threads.show(now);
+      }
     } catch (e) {
       // A delayed launch response must never undo a step already reported.
       const pending = db().get(r.id);
@@ -319,7 +348,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   // A run of a definition, with every agent it needs here.
   function ready(a: Start, definition: Pipeline) {
     const r = begin(a, definition, randomUUID());
-    for (const worker of stepWorkers(definition)) agent(r, worker);
+    for (const { id } of definition.graph.stages) agent(r, id);
     return r;
   }
 
@@ -347,6 +376,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     async launch(r) {
       prepare(r);
       db().save(r);
+      threads.show(r);
       await send(r);
     },
   });
@@ -378,6 +408,9 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     words: (post, since) => conversationOf(state, post).findLast((m) => m.from === "agent" && Date.parse(m.at) >= Date.parse(since))?.text.trim() || "",
   });
 
+  // What the page hears of a command: the run, and the thread to show for it.
+  const answer = ({ id, thread }: Run) => ({ id, ...(thread ? { thread } : {}) });
+
   async function command(a: Start, by: string) {
     if (a.action === "save") return store(a, by);
     if (a.action === "stop" && asks.has(a.id)) return asks.end(a.id);
@@ -391,31 +424,71 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       const existing = db().get(a.id);
       if (existing) {
         const first = existing.visits[0].agent || existing.agent;
-        const agents = Object.entries(a.agents || {}).every(([worker, id]) => existing.agents?.[worker] === id);
-        if (existing.workspace === a.workspace && existing.root === a.root && existing.path === a.path && existing.revision === a.revision && first === a.agent && agents && existing.input === (a.input || "").trim()) return { id: a.id };
+        const agents = !a.agents || existing.definition.graph.stages.every((s) => !(s.worker in a.agents) || stepAgent(existing, s.id) === a.agents[s.worker]);
+        if (existing.workspace === a.workspace && existing.root === a.root && existing.path === a.path && existing.revision === a.revision && first === a.agent && agents && existing.input === (a.input || "").trim()) return answer(existing);
         throw Error("Run ID already in use.");
       }
       r = ready(a, await (await checkout(a.root, a.revision)).definition(a.path));
     } else {
       r = current(a.root, a.workspace, a.id);
-      const was = r.status;
-      action(r, a, by);
       if (a.action === "stop") {
-        db().save(r, was !== "waiting" && coming(r));
-        if (r.post && r.message) withdraw(r.post, r.message);
-        if (runPost(r)) notice(r, `Pipeline stopped · ${r.name}`);
-        if (was === "running" && r.post && state.sessions[r.post]?.busy) {
-          const warning = await interrupt(r);
-          if (warning) return { id: r.id, warning };
-        }
-        return { id: r.id };
+        const warning = await halt(r, () => action(r, a, by));
+        return { ...answer(r), ...(warning ? { warning } : {}) };
       }
+      action(r, a, by);
     }
-    if (r.status === "running") prepare(r);
+    if (r.status !== "running") {
+      db().save(r);
+      tell(r, outcome(r));
+      return answer(r);
+    }
+    try {
+      prepare(r);
+    } catch (e) {
+      // What its person decided stands, and the step that can't start says why.
+      if (!r.thread || a.action !== "approve") throw e;
+      db().save(r);
+      saveFailure(r, e.message);
+      return answer(r);
+    }
     db().save(r);
-    if (r.status === "running") await send(r, a.action === "retry");
-    else notice(r, r.status === "waiting" ? `Approval needed · ${title(pendingGate(r).name)}` : `Pipeline ${r.status} · ${r.name}`);
-    return { id: r.id };
+    if (r.thread) threads.show(r);
+    await send(r, a.action === "retry");
+    return answer(r);
+  }
+
+  // Stop a run, and the turn its step's agent is in. A warning, when that one goes on all the same.
+  async function halt(r: Run, act = () => action(r, { ...reference(r), action: "stop" }, "")) {
+    const was = r.status;
+    act();
+    db().save(r, was !== "waiting" && coming(r));
+    if (r.post && r.message) withdraw(r.post, r.message);
+    tell(r, outcome(r));
+    if (was === "running" && r.post && state.sessions[r.post]?.busy) return interrupt(r);
+  }
+
+  const reference = ({ id, root, workspace, path, revision, agent, version }: Run) => ({ id, root, workspace, path, revision, agent, version });
+
+  // What a person did on a run's own thread, as on any: answered what it asks (thread.ts), or stopped it. An answer to
+  // what it asked before says nothing now.
+  async function answered(post: string, { key, value }: { key?: string | null; value?: string | null }, by: string) {
+    const r = db().get(post);
+    if (r?.status !== "waiting" || key !== runAsks(r)) return;
+    const choice = runChoices(r).find((c) => c.label === value);
+    if (choice) await command({ ...reference(r), action: choice.action, ...(choice.edge ? { edge: choice.edge } : {}) }, by);
+    // Closed with nothing picked (its thread was archived): it's still to be answered.
+    else threads.show(r);
+  }
+  // A run as it stands, by its thread: with what its step's agent did since the last look.
+  function look(post: string) {
+    const saved = db().get(post);
+    return saved && current(saved.root, saved.workspace, saved.id);
+  }
+  async function stopped(post: string) {
+    const r = look(post);
+    if (!["running", "waiting"].includes(r?.status)) return;
+    const warning = await halt(r);
+    if (warning) throw Error(warning);
   }
 
   // The run a thread reports on, once it's sure the report is that thread's to make now.
@@ -440,11 +513,11 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     delete r.released;
     if (r.status !== "running" || r.post === post) {
       db().save(r);
-      if (r.status !== "running") notice(r, r.status === "waiting" ? `Approval needed · ${title(pendingGate(r).name)}` : `Pipeline ${r.status} · ${r.name}`);
+      if (r.thread || r.status !== "running") tell(r, outcome(r));
       return { instruction: instruction(r) };
     }
-    // Another worker has the next step. The result stands whether or not that
-    // one's agent can be reached.
+    // Another thread has the next step. The result stands whether or not its
+    // agent can be reached.
     let missing = "";
     try {
       prepare(r);
@@ -456,17 +529,22 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       saveFailure(r, missing);
       return { instruction: instruction(r) };
     }
+    if (r.thread) threads.show(r);
     void send(r).catch(() => {});
-    return { instruction: `Recorded. Another agent has the next step, ${stepName(r)}. End your turn. Give the user your result.` };
+    return { instruction: r.thread ? `Recorded. The next step, ${stepName(r)}, has a thread of its own. End your turn.` : `Recorded. Another agent has the next step, ${stepName(r)}. End your turn. Give the user your result.` };
   }
 
   function reconcile(restarting = false) {
     interruptLate();
     asks.sweep();
     for (const { root, workspace, id, running } of db().active()) if (running) current(root, workspace, id, restarting);
-    if (restarting) schedules.recover();
+    if (restarting) {
+      // This machine can stop between a run's change and the word of it on its thread.
+      for (const r of db().threads()) if (threads.behind(r)) threads.show(db().get(r.id));
+      schedules.recover();
+    }
   }
 
   const { tick, forget, failing } = schedules;
-  return { read, command, step, claimed, edit: asks.edit, reconcile, tick, forget, failing };
+  return { read, command, step, claimed, answered, stopped, look, edit: asks.edit, reconcile, tick, forget, failing };
 }

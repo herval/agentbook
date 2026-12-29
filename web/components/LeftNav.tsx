@@ -472,6 +472,8 @@ const agentOpenThreads = (a: AgentRow, rows: Record<string, Thread>) =>
   Object.values(rows)
     .filter((s) => s.agent === a.id && !s.archived && !s.hidden && s.effective !== "done" && !s.finished)
     .filter((s, _, all) => !nestsUnder(s, (id) => all.some((p) => p.id === id)))
+    // The run says what came of a pipeline's step.
+    .filter((s) => !rows[s.started_from]?.pipeline || agentFirst(s) < 2)
     .sort((x, y) => agentFirst(x) - agentFirst(y) || String(y.updated || y.started).localeCompare(String(x.updated || x.started)));
 // Under an agent or a place in the sidebar, its threads, 5 at most, each opening its thread, and Show all with how
 // many (`all`: its profile, or the place's page) when there are more. With `keep`, the thread you're on shows too, and

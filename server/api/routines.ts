@@ -11,7 +11,7 @@ import type { May } from "../../plugin/shared/roles.ts";
 import { mayNot, noteMay, noteRole, pageMay, agentMayNot, notThere } from "../core/may.ts";
 import { threadKey } from "../../plugin/shared/routine-threads.ts";
 import { machineName, uuidv7 } from "../../plugin/shared/ids.ts";
-import { threadCapsOf } from "../../plugin/shared/runtimes.ts";
+import { isListed, threadCapsOf } from "../../plugin/shared/runtimes.ts";
 import { digestOf, fingerprint, NOT_WRITTEN_HERE, routineRunnable, signedOrigin } from "../../plugin/shared/signed.ts";
 import type { WrotePrompt } from "../../plugin/shared/signed.ts";
 import type { User } from "../accounts.ts";
@@ -799,11 +799,12 @@ route("GET", "/api/routines/:rid", (req, res, { params }) => {
   if (r) ok(res, { ...routineShown(req, r, routineDetail(routineState(), r.id, routines.running, { runs: 200 })), ...watching(r), threads: threadsOn(threadKey(null, r.id)) });
 });
 // The agent an owner names for a routine: one the page knows that's theirs, or one by name on their first machine.
+const listedOn = (D: Device, local: string) => !!D.store.state.agents[local] && isListed(D.store.state.agents[local]);
 export function ownersAgent(req: Viewer, x) {
   const known = agentRef(String(x));
   if (known) return isOwner(req, known.D) ? known.id : null;
   const D = deviceFor(req);
-  return D && D.store.state.agents[slug(x)] ? relay.idOf(D, slug(x)) : null;
+  return D && listedOn(D, slug(x)) ? relay.idOf(D, slug(x)) : null;
 }
 // Make an agent routine, or change one, as its owner: it runs as you made it, with no OK to wait for. `links`: the
 // agents, pages and threads it's linked to; `thread`: the one its runs continue (null: a new thread each run).
@@ -1028,7 +1029,7 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
     }
   }
   // An agent named the way its machine names it ("codex") is that machine's.
-  const agentOf = (x) => (agentRef(x) && ownerOf(agentRef(x).D)?.id === o.id ? agentRef(x).id : D.store.state.agents[slug(x)] ? relay.idOf(D, slug(x)) : null);
+  const agentOf = (x) => (agentRef(x) && ownerOf(agentRef(x).D)?.id === o.id ? agentRef(x).id : listedOn(D, slug(x)) ? relay.idOf(D, slug(x)) : null);
   let code = null;
   let reach = null;
   let keeps = [];

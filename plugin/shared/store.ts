@@ -41,6 +41,7 @@ import { applyServer } from "./reducers/server.ts";
 import { applySession, foldedInto, freeName, keepsNothing, pinsOf, pinTexts } from "./reducers/sessions.ts";
 import { applyTask, applyWorkspace, linkPost } from "./reducers/tasks.ts";
 import { markRuns } from "./routine-feed.ts";
+import { isListed } from "./runtimes.ts";
 import type { LiveLine } from "./api.ts";
 import type { ApplyContext } from "./reducers/common.ts";
 import type { Logged, Op, OpKind, OpOf, RecordKind, RecordRows } from "./ops.ts";
@@ -301,6 +302,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "session.mcps":
       case "session.paused":
       case "session.from":
+      case "session.pipeline":
       case "session.model":
       case "session.mode":
       case "session.effort":
@@ -929,7 +931,8 @@ export function effective(s: Progress, open: number, going = 0, asking: unknown 
 // is fully done (`finished`: agent declared stage "done" and nothing is running, asking, or archived). `waking`: it's
 // working, but its turn hasn't started: there's nothing to stop or to wait for yet.
 export function stateOf(s: Session, open: number, going: number, said: Message[], launches: Launch[] = []): { effective: ReturnType<typeof effective>; waking?: true; asking?: { kind: string; line: string; at: Iso } | null; finished?: true } {
-  const ended = endedAsking(said);
+  // A pipeline's run asks at its approvals, and is over when the run is, whatever a step's last words were.
+  const ended = s.pipeline ? null : endedAsking(said);
   const asking = ended && !dismissed(s, ended.at) ? ended : null;
   const waking = !s.busy && launches.some((l) => wakes(s, l));
   const e = effective(s, open, going, asking, waking);
@@ -938,7 +941,7 @@ export function stateOf(s: Session, open: number, going: number, said: Message[]
     if (open || s.state === "waiting") return { effective: e };
     return { effective: e, asking: stopped(s) ? { kind: "stopped", line: stopLine(s.failed), at: s.failed.at } : asking };
   }
-  if ((e === "idle" || e === "done") && !s.archived && endedDone(said)) return { effective: e, finished: true };
+  if ((e === "idle" || e === "done") && !s.archived && (s.pipeline ? s.pipeline.status === "succeeded" : endedDone(said))) return { effective: e, finished: true };
   return { effective: e };
 }
 
@@ -994,7 +997,7 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
     };
   });
   sessions.sort((a, b) => b.updated.localeCompare(a.updated));
-  const agents = Object.values(state.agents).map((a) => {
+  const agents = Object.values(state.agents).filter(isListed).map((a) => {
     const mine = sessions.filter((s) => s.agent === a.id);
     // What's live on it counts what's in the feed: an archived or hidden post isn't (unless it needs you).
     const count = (e) => mine.filter((s) => s.effective === e && ((!s.archived && !s.hidden) || e === "needs")).length;

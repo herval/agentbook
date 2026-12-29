@@ -11,7 +11,7 @@ import { uuidv7 } from "../../shared/ids.ts";
 import { changesFiles, firstStage, nextStart } from "../../shared/pipelines.ts";
 import type { Pipeline, PipelineAutomation, PipelineRecord as Run, PipelineSchedule, PipelineScheduleRecord as Schedule } from "../../shared/pipelines.ts";
 import type { PipelineHistory } from "../../shared/storage/pipelines.ts";
-import type { Start } from "./engine.ts";
+import { agentsOf, type Start } from "./engine.ts";
 
 type Services = {
   db: () => PipelineHistory;
@@ -62,7 +62,8 @@ export function createSchedules({ db, newest, definition, staff, ready, launch, 
     const { root, workspace, path, revision } = a;
     const automation = def?.automations?.find((x) => x.id === a.id);
     if (!automation || automation.needs.length) throw Error("The selected schedule only supports preview.");
-    const { agent, agents } = ready({ ...a, action: "run", input: automation.input }, def);
+    const { agent } = ready({ ...a, action: "run", input: automation.input }, def);
+    const agents = agentsOf(a, def);
     return {
       id: uuidv7(), root, workspace, path, automation: a.id, name: def.name, revision, crons: automation.crons,
       agent, agents, by, since: new Date().toISOString(), next: nextStart(automation.crons),

@@ -1,6 +1,7 @@
 import { foldedInto } from "../../plugin/shared/store.ts";
 import { machineName, wholeName } from "../../plugin/shared/ids.ts";
 import { quietRun, runsPost } from "../../plugin/shared/routine-feed.ts";
+import { isListed } from "../../plugin/shared/runtimes.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { Agent, RoutineRef, Session } from "../../plugin/shared/types.ts";
@@ -19,10 +20,11 @@ export function postRef(id: string): PostRef | null {
   const s = r.D.store.state.sessions[local];
   return s ? { D: r.D, local, s, agent: r.D.store.state.agents[s.agent] || null, id: into ? relay.idOf(r.D, into) : id } : null;
 }
+// agentbook's own (a pipeline's runs) is no one's to open, name, share or start: nothing here finds it.
 export function agentRef(id: string): AgentRef | null {
   const r = relay.resolve(id);
   const a = r && r.D.store.state.agents[r.local];
-  return a ? { D: r.D, local: r.local, a, id } : null;
+  return a && isListed(a) ? { D: r.D, local: r.local, a, id } : null;
 }
 // An agent a message names (@agent:<id>), as `uid`'s own: by its id on this page, or, written on another of their pages,
 // which may call it otherwise, "<machine>~<id>" (the page's id when another machine has that id there), by its
@@ -34,7 +36,7 @@ export function namedAgentRef(id: string, uid: string | null | undefined): Agent
   if (!uid || i <= 0) return null;
   const machine = id.slice(0, i);
   const local = id.slice(i + 1);
-  const hits = [...relay.devices.values()].filter((D) => (D.name === machine || D.id === machine) && ownerOf(D)?.id === uid && D.store.state.agents[local]);
+  const hits = [...relay.devices.values()].filter((D) => (D.name === machine || D.id === machine) && ownerOf(D)?.id === uid && D.store.state.agents[local] && isListed(D.store.state.agents[local]));
   return hits.length === 1 ? { D: hits[0], local, a: hits[0].store.state.agents[local], id: relay.idOf(hits[0], local) } : null;
 }
 // Whether an agent works in a folder of the machine that starts it. OpenClaw's agents work in their own workspace
@@ -70,7 +72,8 @@ export const markAll = (ref, field, op) => {
   marked?.(ref, field, op);
 };
 // A thread by its whole name, "Claude kite" (wholeName in shared/ids.ts); `or` when there's no thread.
-export const threadNameOf = (p: { s?: { label?: string | null } | null; agent?: { name?: string | null } | null } | null | undefined, or = "a thread"): string => wholeName(p?.s?.label, p?.agent?.name) || or;
+// A pipeline's run by the pipeline's.
+export const threadNameOf = (p: { s?: { label?: string | null; pipeline?: { name: string } | null } | null; agent?: { name?: string | null } | null } | null | undefined, or = "a thread"): string => p?.s?.pipeline?.name || wholeName(p?.s?.label, p?.agent?.name) || or;
 // Who sent a ping, the same way: its thread's whole name (a ping keeps its sender's bird and agent).
 export const pingName = (p: { from_label?: string | null; from_agent?: string | null }): string => wholeName(p.from_label, p.from_agent) || "an agent";
 export const agentOfPost = (p: PostRef) => (p?.agent ? { D: p.D, local: p.s.agent, a: p.agent, id: relay.idOf(p.D, p.s.agent) } : null);
@@ -92,6 +95,14 @@ export const firstMachine = (list) => list.filter((D) => relay.online(D)).sort((
 
 // Whether a thread of a person's is off their lists while Private terminals is on (withoutKeptOff).
 export const keptOff = (uid: string, id: string) => !!state.prefs?.[uid]?.private_terminals && state.private_off?.[id] === uid;
+// Whether a thread's latest turn was a step of a pipeline's run (cli/pipelines/thread.ts), whose own thread says what came
+// of that. What you ask the step's agent once the step is over is a turn like any other.
+export const stepTurn = (D: Device | undefined, s: Session | null | undefined): boolean => {
+  const run = D && s?.started_from ? D.store.state.sessions[s.started_from]?.pipeline : null;
+  const v = run?.visits.findLast((x) => x.post === s.id);
+  const over = v?.reported || v?.finished;
+  return !!v && (!over || (s.turn_started || "") <= over);
+};
 // Whether a thread is a run of a routine whose runs stay off the feed (routine-feed.ts), whatever it's doing now.
 export const quietThread = (D: Device | undefined, s: Session | null | undefined): boolean => !!D && quietRun(s, D.store.state, state.routines);
 // The routine it's a run of (one of agentbook's; an agent's own job is on the thread already, `cron`), and whether its

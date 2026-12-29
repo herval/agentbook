@@ -3,15 +3,17 @@
 // server decides with these (server/api/answers.ts), and the machine whose question it is checks again (post.agent_answer).
 
 import { oneLine } from "./mentions.ts";
+import { RUN_ASKS } from "./pipelines.ts";
 import type { Question } from "./types.ts";
 
 // The key of an "Approve once, Always approve, Cancel" that Hermes's gateway asks before a command (hermes.ts). It's
 // asked as a choice, since it has three answers, but it's an approval.
 export const CONFIRM_KEY = "hcc|";
-// A pick, a pick of several, or words. An OK (a permission, an approval, a routine's version), a key, a file and a form are
-// its person's alone.
+// A pick, a pick of several, or words. An OK (a permission, an approval, a routine's version, a pipeline's even where it's
+// a pick between the ways on), a key, a file and a form are its person's alone.
 const KINDS = ["choice", "multi", "text"];
-export const agentMayAnswer = (q: Pick<Question, "kind"> & Partial<Pick<Question, "routine" | "key">>): boolean => KINDS.includes(q.kind) && !q.routine && !String(q.key || "").startsWith(CONFIRM_KEY);
+const THEIRS = [CONFIRM_KEY, RUN_ASKS];
+export const agentMayAnswer = (q: Pick<Question, "kind"> & Partial<Pick<Question, "routine" | "key">>): boolean => KINDS.includes(q.kind) && !q.routine && !THEIRS.some((k) => String(q.key || "").startsWith(k));
 
 export const ANSWER_MAX = 2000;
 // What `said` answers `q` with: one of its options, by its label whatever its case; for one that takes several, their

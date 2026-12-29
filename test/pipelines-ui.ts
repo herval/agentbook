@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnTied } from "./harness.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
-import { commitFactory, digest, opinion, reviewCheckout } from "./harness-pipelines.ts";
+import { commitFactory, digest, earlier, opinion, reviewCheckout } from "./harness-pipelines.ts";
 import { sql } from "./harness-sql.ts";
 import { whenText } from "../web/components/pipelines/when.ts";
 
@@ -74,11 +74,18 @@ try {
   check(await desktop.js("document.querySelector('.pipe-caution').innerText.includes('uncommitted changes')"), "launch distinguishes the saved workflow from local edits");
   await desktop.type("slow review of keyboard focus");
   await desktop.click('.pipe-form button[type="submit"]');
-  const hash = await until(() => desktop.js("location.hash.includes('run=') && location.hash"));
-  assert.ok(hash, "Run opens");
-  const query = new URLSearchParams(hash.split("?")[1]);
-  assert.ok(hash.startsWith(pipelines + "?") && query.get("workspace") === ws.id && query.get("folder") === source.folder, "Run link preserves the selected checkout on the profile");
-  const id = query.get("run");
+  // Run opens the run's thread. What's below is about the page a run had before that, so each run here is made one from then.
+  const opened = async () => String(await until(() => desktop.js(`/^#\\/threads\\/[^?]+$/.test(location.hash) && location.hash.split("/").pop()`)));
+  const query = new URLSearchParams({ workspace: ws.id, machine: "work", folder: source.folder });
+  const pageOf = (id: string) => `${pipelines}?${query}&run=${id}`;
+  const id = await opened();
+  check(await until(() => desktop.js(`[...document.querySelectorAll(".pw-band .pw-name")].map((n) => n.innerText).join() === "All,Inspect the diff,Verify findings,Review,Write the report"`)), "Run opens the run's thread, with its steps", String(await desktop.js(`document.querySelector(".pw-band")?.innerText`)));
+  await desktop.go(pageOf(id));
+  check((await opened()) === id, "which its address under Pipelines goes to as well");
+  const db = sql(path.join(app.HOME, "storage.db"));
+  earlier(db, id);
+  const hash = pageOf(id);
+  await desktop.go(hash);
   const run = await until(async () => (await req("GET", `${endpoint}?view=run&machine=work&folder=${source.folder}&id=${id}`, { cookie })).run?.post);
   assert.ok(run, "Thread assigned");
   const reportOn = (run: string, id: string, stage: string, version: number, extra = {}) => req("POST", `/api/procs/${encodeURIComponent("codex:" + run.split("~").at(-1))}/pipeline-step`, {
@@ -111,8 +118,7 @@ try {
   await phone.shot("profile-pipelines-phone");
   await phone.go(hash.replace(pipelines, oldSettings));
   check(await until(() => phone.js(`location.hash === ${JSON.stringify(hash)} && !!document.querySelector('.pipe-decision')`)), "old Settings links preserve the exact approval");
-  query.delete("workspace");
-  await phone.go(`#/workspaces/${ws.id}/pipelines?${query}`);
+  await phone.go(`#/workspaces/${ws.id}/pipelines?machine=work&folder=${source.folder}&run=${id}`);
   assert.ok(await phone.click(".pipe-decision ab-box"), "Pending decision on a phone");
   check(await phone.js(`location.hash === ${JSON.stringify(hash)} && !!document.querySelector('${tab}.is-on')`), "old workspace links open the same approval on the profile");
   check(await phone.js("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.pipe-decision [type=submit]').disabled"), "evidence fits the phone and approval needs an answer");
@@ -137,13 +143,13 @@ try {
   const catalog = await req("GET", `${endpoint}?view=catalog&${folder}`, { cookie });
   const next = crypto.randomUUID();
   assert.equal((await req("POST", endpoint, { cookie, body: { machine: "work", folder: source.folder, action: "run", id: next, agent: "codex", version: 0, input: "slow second look", revision: catalog.revision, path: catalog.pipelines[0].path } })).status, 200);
+  earlier(db, next);
   const nextRun = () => req("GET", `${endpoint}?view=run&${folder}&id=${next}`, { cookie }).then((r) => r.run);
   const nextThread = await until(async () => (await nextRun())?.post);
   assert.ok(nextThread, "Second thread assigned");
   assert.equal((await reportOn(nextThread, next, "inspect", 1, { edge: 1, reason: "Verify focus" })).status, 200);
   assert.equal((await reportOn(nextThread, next, "verify", 2)).status, 200);
-  query.set("run", next);
-  await phone.go(`${pipelines}?workspace=${ws.id}&${query}`);
+  await phone.go(pageOf(next));
   assert.ok(await phone.click(".pipe-decision ab-box"), "Second decision");
   await phone.type("Include both findings");
   assert.ok(await phone.click(".pipe-decision [type=submit]"), "Approve");
@@ -178,8 +184,10 @@ try {
   await desktop.type("Go slow: why is the sky blue?");
   fs.writeFileSync(path.join(fake, "next.txt"), "sess-doubt");
   await desktop.click('.pipe-form button[type="submit"]');
-  const pairHash = String(await until(() => desktop.js("location.hash.includes('run=') && location.hash")));
-  const pairId = new URLSearchParams(pairHash.split("?")[1]).get("run");
+  const pairId = await opened();
+  earlier(db, pairId);
+  const pairHash = pageOf(pairId);
+  await desktop.go(pairHash);
   const pair = () => req("GET", `${endpoint}?view=run&${folder}&id=${pairId}`, { cookie }).then((r) => r.run);
   const writer = String(await until(async () => (await pair())?.post));
   assert.equal((await reportOn(writer, pairId, "draft", 1)).status, 200);
@@ -223,7 +231,6 @@ try {
   await desktop.go(wide);
   check(await until(() => desktop.js(`[...document.querySelectorAll(".pipe-row")].filter((r) => [...r.querySelectorAll(".pipe-meta > span")].some((f) => f.innerText.trim() === ${JSON.stringify(words9)})).map((r) => r.querySelector("strong").innerText).join() === "Daily digest"`)), "the list says which workflow starts by itself, and when");
   await desktop.shot("pipeline-schedule-list");
-  const db = sql(path.join(app.HOME, "storage.db"));
   const overdue = async (next: string) => {
     const { data } = db.prepare("select data from pipeline_schedules").get();
     db.prepare("update pipeline_schedules set data = ?").run(JSON.stringify({ ...JSON.parse(String(data)), next }));
@@ -234,6 +241,7 @@ try {
   await overdue("2026-01-05T09:00:00.000Z");
   const byItself = await until(async () => (await req("GET", `${endpoint}?view=runs&${folder}`, { cookie })).runs?.find((r) => r.automation && r.post));
   assert.ok(byItself, "A scheduled run");
+  earlier(db, byItself.id);
   assert.equal((await reportOn(byItself.post, byItself.id, "gather", 1)).status, 200);
   await phone.cdp("Page.bringToFront");
   await phone.go(wide + "&view=runs");
@@ -295,8 +303,10 @@ try {
   assert.ok(await desktop.click(".pipe-form textarea"), "Input");
   await desktop.type("slow drawing");
   await desktop.click('.pipe-form button[type="submit"]');
-  const drawnRun = String(await until(() => desktop.js("location.hash.includes('run=') && location.hash")));
-  const drawnId = new URLSearchParams(drawnRun.split("?")[1]).get("run");
+  const drawnId = await opened();
+  earlier(db, drawnId);
+  const drawnRun = pageOf(drawnId);
+  await desktop.go(drawnRun);
   const drawnThread = String(await until(async () => (await req("GET", `${endpoint}?view=run&${folder}&id=${drawnId}`, { cookie })).run?.post));
   const at = (name: string) => path.join(project, name);
   const svg = (w: number, h: number, fill: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="${fill}"/></svg>`;

@@ -25,7 +25,7 @@ import { createPipelines } from "./pipelines/runner.ts";
 import { createFallbacks } from "./fallbacks.ts";
 import { fallbacksFrom } from "../shared/fallbacks.ts";
 import type { Limit } from "../shared/fallbacks.ts";
-import { PIPELINE_FILES, pipelineLink, runPost } from "../shared/pipelines.ts";
+import { PIPELINE_FILES, RUN_ASKS, pipelineLink, runPost } from "../shared/pipelines.ts";
 import type { AgentRow } from "../shared/api.ts";
 import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
@@ -60,6 +60,8 @@ import type { Told } from "./runtimes/bot/bot.ts";
 import { createPublicAddress } from "./public-address.ts";
 import type { BotView } from "../shared/bots.ts";
 import { createRivet } from "./runtimes/rivet/rivet.ts";
+import { createPipelineRuntime } from "./runtimes/pipeline/pipeline.ts";
+import { createRunThreads } from "./pipelines/thread.ts";
 import { createOpenClaw } from "./runtimes/openclaw/openclaw.ts";
 import { decodeSetupCode } from "./runtimes/openclaw/gateway.ts";
 import { capped, createChanges, parseUnified, sizeOf, sizeText, totals } from "./changes.ts";
@@ -376,7 +378,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const { LOGIN, cut, resumable, pickable, cutOff, dropCut, signinFor, apiAnswers, carryOn, pickUpAll } = claudeCode;
   const { STEERS, syncSteer } = claudeCode;
   // A thread by its whole name, "Claude kite", in what a person is told.
-  const calledIn = (s: Pick<Session, "label" | "agent"> | undefined): string => (s ? wholeName(s.label, state.agents[s.agent]?.name) : "");
+  const calledIn = (s: Pick<Session, "label" | "agent" | "pipeline"> | undefined): string => (s ? s.pipeline?.name || wholeName(s.label, state.agents[s.agent]?.name) : "");
   const gitCache = new Map();
   // A folder's repository, its branch and its checkout, read once per folder.
   const gitInfoOf = (cwd: string) => {
@@ -427,6 +429,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     createRivet(),
     createCloudRuntime("claude-cloud", { state, transcripts, send: (s) => sendToCloud(s) }),
     createCloudRuntime("codex-cloud", { state, transcripts, send: () => {} }),
+    createPipelineRuntime({
+      async answered(post, question) {
+        const q = state.questions.find((x) => x.id === question);
+        if (q?.by === "human") await pipelines.answered(post, q, owner?.username || "");
+      },
+      stopped: (post) => pipelines.stopped(post),
+      live(post) {
+        const step = state.sessions[runThreads.at(post)?.to];
+        return step ? liveOf(step) : null;
+      },
+    }),
   ];
   const customRuntime = (config: AgentConfig): Runtime => withAgentConfig(config, () => bindAgentConfig(config,
     config.kind === "claude-code" ? makeClaudeRuntime() : config.kind === "codex" ? createCodex() : config.kind === "hermes" ? createHermes() : createDsh()));
@@ -1302,6 +1315,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       setTimeout(() => work.touch(op.post, { changes: true, now: true }), 1500).unref();
     }
     if (op.t === "session.hello") work.hello(state.procs[op.proc]);
+    // The thread of a run's step is there: the run's own says which one.
+    const run = op.t === "session.hello" && state.sessions[state.sessions[state.procs[op.proc]]?.started_from];
+    if (run && run.pipeline) setTimeout(() => pipelines.look(run.id), 0);
     // A session starting here asks main what it has, if it's been a while (update.ts, checkMain).
     if (op.t === "session.hello") checkUpdates();
     if (op.t === "session.hello") pids.saw(state.procs[op.proc], op.pid);
@@ -3465,8 +3481,22 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     release: (post) => releaseNext(post),
   });
 
+  const runThreads = createRunThreads({
+    state, commit, label: bird, where: gitInfoOf,
+    copy(fid, post) {
+      const f = fileOf(state, fid);
+      if (!f) return null;
+      // Its server has the bytes: the same ones. Else a copy, so the sweep of one leaves the other's (file-keep.ts).
+      const here = store.files.path(f.stored);
+      const stored = f.blob || !fs.existsSync(here) ? f.stored : storeFileFrom(here, f.name);
+      const op = commit({ t: "file.add", post, from: "agent", name: f.name, title: f.title, size: f.size, stored, ...(f.blob ? { blob: f.blob } : {}) });
+      if (op && !f.blob) sendUp(op.fid, stored, f.size);
+      return op?.fid || null;
+    },
+  });
   const pipelines = createPipelines({
-    state, storage: store.storage,
+    state, storage: store.storage, threads: runThreads,
+    fileAt: (f) => [fileOf(state, f.id)?.stored && store.files.path(fileOf(state, f.id).stored), f.path].find((p) => p && fs.existsSync(p)) || null,
     start: (args) => commands["post.start"](args),
     deliver: (args, pending) => commands["post.deliver"](args, null, {}, pending),
     withdraw: (post, mid) => {
@@ -3510,7 +3540,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         const found = paths.slice(0, PIPELINE_FILES).map((p) => ({ path: p, ...fileHere(post, p) }));
         const wrong = found.find((f) => f.error);
         if (wrong) return fail(res, wrong.status, wrong.error);
-        for (const f of found) files.push({ id: await addFile(post, { name: path.basename(f.path), path: f.path, size: f.size }), name: safeName(path.basename(f.path)) });
+        for (const f of found) files.push({ id: await addFile(post, { name: path.basename(f.path), path: f.path, size: f.size }), name: safeName(path.basename(f.path)), path: f.path });
       }
       ok(res, pipelines.step(post, { ...step, files }));
     } catch (e) {
@@ -4210,6 +4240,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     let { command = null } = args;
     let s = state.sessions[post];
     if (!s) return no(404, "No such thread");
+    // A pipeline's run has nobody to write to but the agent whose step it is.
+    if (s.pipeline) {
+      const at = runThreads.at(post);
+      if (!at) return no(409, "No step is at work.");
+      if (!at.to) return no(409, `${at.step} is still starting. Send again in a moment.`);
+      const sent = await commands["post.deliver"]({ ...args, post: at.to, command: null }, c, from, pending);
+      if (!sent?.error && text && !ping && !hook && !poll) commit({ t: "message.add", post, ext: uuidv7(), from: "human", via: "dash", text });
+      return sent;
+    }
     // Taken over by a fallback, it hears nothing its person writes: that one does, as words.
     if (!ping && !poll) {
       const to = await fallbacks.target(post);
@@ -4501,6 +4540,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (q.answered) return no(409, "Already answered");
     // Its thread was archived: closed unanswered, and its agent hears why, as a skip.
     if (archived) commit({ t: "question.answer", qid, value: null, by: "archived" });
+    else if (skip && String(q.key).startsWith(RUN_ASKS)) return no(409, "The run waits for your answer. Stop the run to leave this open.");
     else if (skip) commit({ t: "question.answer", qid, value: null, by: "skipped" });
     // A key it asked for: answered only with where it went (the server kept it in the Vault), never with a value.
     else if (q.kind === "secret") {

@@ -24,7 +24,8 @@ async function read(req: Viewer): Promise<StatThread[]> {
   for (const D of relay.devices.values()) {
     if (!isOwner(req, D)) continue;
     // Every machine's copy of a thread they share (allPosts has one's): once() takes the fullest.
-    const posts = Object.values(D.store.state.sessions).map((s): StatPost => {
+    // Not a pipeline's run: what was done in it is its steps' threads'.
+    const posts = Object.values(D.store.state.sessions).filter((s) => !s.pipeline).map((s): StatPost => {
       const [id, agent] = [relay.idOf(D, s.id), D.store.state.agents[s.agent]];
       return {
         id,

@@ -1,0 +1,116 @@
+/* A pipeline as a row of faces (Row.tsx), and a run of one on its thread and its feed card (RunRow.tsx, RunCard.tsx, RunThread.tsx). */
+:root { --pw-go: light-dark(var(--green-solid), var(--green)); --pw-bg: color-mix(in srgb, var(--well) 60%, var(--card)); }
+
+/* The band a pipeline is drawn on: dotted, on the feed card, the thread and the editor alike. */
+.pw-band { position: relative; border-block: 1px solid var(--ink); background: radial-gradient(circle, var(--line-2) 1px, transparent 1.2px) center / 14px 14px, var(--pw-bg); }
+.pw-top { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 10px 0 16px; font-size: .84rem; }
+.pw-top time, .pw-where time { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pw-acts { display: flex; flex: none; align-items: center; gap: 6px; margin-left: auto; }
+.pw-line { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
+.pw-line::-webkit-scrollbar { display: none; }
+.pw-line:is([data-more-l], [data-more-r]) { --l: 0px; --r: 0px; -webkit-mask: linear-gradient(90deg, #0000, #000 var(--l), #000 calc(100% - var(--r)), #0000); mask: linear-gradient(90deg, #0000, #000 var(--l), #000 calc(100% - var(--r)), #0000); }
+.pw-line[data-more-l] { --l: 26px; }
+.pw-line[data-more-r] { --r: 26px; }
+.pw-in { position: relative; margin-inline: auto; }
+.pw-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pw-wires path { fill: none; stroke: color-mix(in srgb, var(--ink) 30%, var(--card)); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pw-wires path.is-over:not(.pw-tip, .is-taken) { stroke-dasharray: 1 6; }
+.pw-wires path.is-taken { stroke: var(--ink); stroke-width: 2.5; }
+.pw-wires path.is-live:not(.pw-tip) { stroke-dasharray: 5 6; animation: pw-go .7s linear infinite; }
+@keyframes pw-go { to { stroke-dashoffset: -11; } }
+
+/* a face, with its name and what's under that */
+.pw-node { position: absolute; display: grid; justify-items: center; align-content: start; gap: 1px; width: var(--w); padding: 0 3px; border: 0; background: none; color: var(--ink); font: 600 .8rem/1.25 var(--font); text-align: center; text-decoration: none; }
+:is(a, button).pw-node { cursor: pointer; }
+.pw-face { position: relative; display: block; width: var(--av); height: var(--av); margin-bottom: 6px; }
+.pw-face > .av { width: 100%; height: 100%; font-size: calc(var(--av) * .4); box-shadow: 0 0 0 1.5px var(--ink); }
+.pw-face > .av--pic { background: var(--card); }
+/* Whatever the edition gives them. */
+.pw-face > .av.you:not(.av--pic) { --tint: var(--ink) !important; --hue: var(--card) !important; }
+:is(a, button).pw-node:hover .pw-face > .av { box-shadow: 0 0 0 3px var(--ink); }
+.pw-node:focus-visible { outline: none; }
+.pw-node:focus-visible .pw-face { outline: 2px solid var(--ink); outline-offset: 5px; border-radius: 50%; }
+.pw-name, .pw-node small:not(.pw-sun) { padding: 0 3px; border-radius: 3px; background: var(--pw-bg); }
+.pw-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.pw-node small { max-width: 100%; overflow: hidden; color: var(--ink-2); font-size: .72rem; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pw-node .pw-sun { max-width: none; padding: 0 6px; border-radius: 4px; background: var(--sun); color: var(--on-sun); font-weight: 650; }
+.pw-node .pw-red { color: light-dark(var(--red-ink), var(--red)); font-weight: 650; }
+.pw-in[data-tight] .pw-node { padding: 0; font-size: .74rem; }
+.pw-in[data-tight] :is(.pw-name, small:not(.pw-sun)) { padding: 0 1px; }
+.pw-line--card .pw-node { padding: 0; font-size: .72rem; line-height: 1.15; }
+.pw-line--card .pw-name { padding: 0 1px; }
+.pw-badge { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--green-solid); color: #fff; box-shadow: 0 0 0 2px var(--card); }
+.pw-badge svg.i { width: 11px; height: 11px; stroke-width: 3; }
+.pw-n { position: absolute; top: -5px; right: -7px; display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--ink); color: var(--card); font: 700 10.5px/1 var(--font); box-shadow: 0 0 0 2px var(--card); }
+/* still to come */
+.pw-node.is-next { color: var(--ink-2); }
+.pw-node.is-next .pw-face > .av { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 34%, var(--card)); }
+.pw-node.is-next .pw-face > .av img { filter: grayscale(1); opacity: .5; }
+.pw-node.is-next .pw-face > .av:not(.av--pic) { --tint: color-mix(in srgb, var(--ink) 34%, var(--card)) !important; }
+/* at work, waiting or failed: bigger, and at work with a ring that beats */
+.pw-node:is(.is-now, .is-needs, .is-bad) .pw-face { transform: scale(1.14); }
+.pw-node.is-now .pw-face > .av { box-shadow: 0 0 0 3px var(--pw-go); }
+.pw-node.is-now .pw-face::before { content: ""; position: absolute; inset: -3px; border-radius: 50%; animation: pw-beat 1.6s ease-out infinite; }
+.pw-node.is-needs .pw-face > .av { box-shadow: 0 0 0 4px var(--sun); }
+.pw-node.is-needs .pw-badge { background: var(--sun); color: var(--on-sun); }
+.pw-node.is-bad .pw-face > .av { box-shadow: 0 0 0 3px var(--red-solid); }
+.pw-node.is-bad .pw-badge { background: var(--red-solid); }
+.pw-node.is-off .pw-badge { background: var(--ink-2); color: var(--card); }
+@keyframes pw-beat { from { box-shadow: 0 0 0 2px color-mix(in srgb, var(--pw-go) 70%, transparent); } to { box-shadow: 0 0 0 13px transparent; } }
+@media (prefers-reduced-motion: reduce) { .pw-node.is-now .pw-face::before, .pw-wires path.is-live { animation: none !important; } }
+/* what's under the band is this one's */
+.pw-at { position: absolute; bottom: -8px; z-index: 1; width: 14px; height: 14px; margin-left: -7px; border: 1px solid var(--ink); border-right: 0; border-bottom: 0; background: var(--card); transform: rotate(45deg); }
+
+.pw-state { display: inline-flex; align-items: center; gap: 7px; font-weight: 650; }
+.pw-state .pulse { background: var(--pw-go); }
+.pw-state.is-waiting { padding: 1px 8px; border-radius: 4px; background: var(--sun); color: var(--on-sun); }
+.pw-state:is(.is-failed, .is-rejected) { color: light-dark(var(--red-ink), var(--red)); }
+.pw-state.is-succeeded { color: light-dark(var(--green-ink), var(--green)); }
+
+/* The strip in its place once it's scrolled away: over what's under it, so what's there doesn't move as it comes. */
+.pw-stick { position: sticky; top: calc(60px + var(--tabs)); z-index: 6; height: 0; }
+.pw-stuck { display: flex; align-items: center; gap: 8px; padding-right: 10px; border-bottom: 1px solid var(--ink); background: radial-gradient(circle, var(--line-2) 1px, transparent 1.2px) center / 14px 14px, var(--pw-bg); }
+.pw-stuck .pw-line { flex: 1; min-width: 0; }
+.pw-stuck .pw-in { margin: 0; }
+.pw-stuck .pw-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pw-stuck .pw-face { margin: 0; }
+.pw-stuck .pw-node[aria-pressed="true"] .pw-face::after { content: ""; position: absolute; inset: auto 4px -8px; height: 3px; background: var(--ink); }
+.pw-where { display: flex; flex: none; align-items: center; gap: 7px; font-size: .84rem; }
+.pw-stop.btn { justify-content: center; gap: 0; width: 34px; height: 34px; min-height: 0; padding: 0; font-size: 0; }
+
+/* ---------- a run's conversation ---------- */
+.pw-convo { margin-top: 18px; }
+.pw-said { display: contents; }
+.pw-back { display: inline-flex; align-items: center; gap: 4px; color: light-dark(var(--red-ink), var(--red)); }
+.pw-back svg.i { width: 13px; height: 13px; }
+.pw-just .cmt-bub > b { margin: 0; }
+.live.pw-live { width: 100%; margin: 0; border: 0; color: var(--ink); font: inherit; font-size: .875rem; text-align: left; text-decoration: none; }
+:is(a, button).pw-live { cursor: pointer; }
+.pw-live b { flex: none; }
+.pw-live .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pw-live time { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
+.pw-live > svg.i { flex: none; width: 15px; height: 15px; color: var(--ink-3); }
+.ask.pw-bad { background: color-mix(in srgb, var(--red-solid) 12%, var(--card)) !important; }
+.pw-bad .ask-flag { color: light-dark(var(--red-ink), var(--red)); }
+.pw-note { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--ink-2); font-size: .875rem; }
+.pw-note svg.i { width: 15px; height: 15px; }
+.pw-empty { margin: 0; padding: 8px 0; color: var(--ink-2); }
+.pw-open { display: flex; justify-content: flex-end; margin: 0; font-size: .8125rem; }
+.pw-open a { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); }
+.pw-open svg.i { width: 14px; height: 14px; }
+
+.post > .pw-band { margin: 14px 0 0; }
+.post > .pw-stick { margin-inline: 0; }
+.post-tools > .pk > .icon-btn { width: 28px; height: 28px; margin: -3px -4px 0 0; border-radius: 8px; }
+.post-tools > .pk > .icon-btn svg.i { width: 16px; height: 16px; }
+.post.pw-card > .pw-band { margin-top: 12px; }
+.pw-card .pw-convo { margin-top: 14px; }
+
+.pw-time { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 9px 10px; margin: 0 2px 6px; font-size: .875rem; }
+.pw-time > div { display: contents; }
+.pw-time b { display: block; margin-bottom: 4px; font-weight: 600; }
+.pw-time i { display: block; height: 8px; background: var(--ink); }
+.pw-time .is-now i { background: var(--pw-go); }
+.pw-time > div > span:last-child { justify-self: end; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* Where what you say has no name over it, what you decided still says so. */
+.wb-chat .pw-convo .cmt:has(> .av.you) .cmt-bub > b:has(.via) { display: block; }
