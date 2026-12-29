@@ -74,10 +74,11 @@ function Pick({ group, on, pick, off, children }: { group?: string; on: boolean;
 
 // What it decided and what's next, one card: a line each. Something it decided has what it chose, picked, over the other
 // ways it could go; what's next is ticked, or one of its ways picked; what's yours to do (outside agentbook) only says
-// so. Picks go together, from the card's foot (`bar`). On an older reply, or someone else's, it's what it decided and
-// what was left, with nothing to pick.
-export function NextCard({ cx, calls, open, bar }: { cx: ReplyCx; calls: TurnCall[]; open: OpenItem[]; bar: ReactNode }) {
+// so. Each pick is a line in the box, and they go together from there. On an older reply, or someone else's, it's what
+// it decided and what was left, with nothing to pick.
+export function NextCard({ cx, calls, open }: { cx: ReplyCx; calls: TurnCall[]; open: OpenItem[] }) {
   const { m, act } = cx;
+  const way = (kind: "calls" | "open", i: number, k: number | null) => cx.pick(() => pickWay(m.id, kind, i, k));
   const on = useReplyPicks(m.id);
   const id = useId();
   const told = <AheadLine what={`Told ${threadName(cx.s)}`} />;
@@ -105,11 +106,11 @@ export function NextCard({ cx, calls, open, bar }: { cx: ReplyCx; calls: TurnCal
                   <b>
                     <Md cx={cx} text={c.what} />
                   </b>
-                  <Pick group={`${id}c${i}`} on={at == null} pick={() => pickWay(m.id, "calls", i, null)}>
+                  <Pick group={`${id}c${i}`} on={at == null} pick={() => way("calls", i, null)}>
                     <Md cx={cx} text={c.chose} />
                   </Pick>
                   {ways.map((a, k) => (
-                    <Pick group={`${id}c${i}`} on={at === k} pick={() => pickWay(m.id, "calls", i, k)} key={k}>
+                    <Pick group={`${id}c${i}`} on={at === k} pick={() => way("calls", i, k)} key={k}>
                       {a.label}
                     </Pick>
                   ))}
@@ -147,7 +148,7 @@ export function NextCard({ cx, calls, open, bar }: { cx: ReplyCx; calls: TurnCal
               if (ways.length === 1)
                 return (
                   <li key={i}>
-                    <Pick on={at === 0} pick={() => pickWay(m.id, "open", i, at === 0 ? null : 0)}>
+                    <Pick on={at === 0} pick={() => way("open", i, at === 0 ? null : 0)}>
                       {!repeats(ways[0].label, o.text) && <b>{ways[0].label}</b>} {text}
                     </Pick>
                   </li>
@@ -156,7 +157,7 @@ export function NextCard({ cx, calls, open, bar }: { cx: ReplyCx; calls: TurnCal
                 <li key={i} role="radiogroup" aria-label={o.text}>
                   <b>{text}</b>
                   {ways.map((a, k) => (
-                    <Pick group={`${id}o${i}`} on={at === k} pick={() => pickWay(m.id, "open", i, k)} off={() => pickWay(m.id, "open", i, null)} key={k}>
+                    <Pick group={`${id}o${i}`} on={at === k} pick={() => way("open", i, k)} off={() => way("open", i, null)} key={k}>
                       {a.label}
                     </Pick>
                   ))}
@@ -166,7 +167,6 @@ export function NextCard({ cx, calls, open, bar }: { cx: ReplyCx; calls: TurnCal
           </ul>
         </section>
       )}
-      {bar}
     </div>
   );
 }

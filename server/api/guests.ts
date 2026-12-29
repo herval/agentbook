@@ -472,7 +472,7 @@ export async function threadReadFor(D: Device, o: User, me: Asker, b) {
 }
 
 // What someone brings an agent into a thread with.
-type Bring = { text?: string; files?: unknown[]; mode?: string; model?: string; effort?: string; bird?: string; root?: string; clone?: string; worktree?: boolean; branch?: string };
+type Bring = { text?: string; own?: string; files?: unknown[]; mode?: string; model?: string; effort?: string; bird?: string; root?: string; clone?: string; worktree?: boolean; branch?: string };
 // Bring an agent into thread `:id` (`agent`, with what you wrote, `text`, and `files`): a thread of its own, started
 // where the thread works, as its guest, with a note on the thread it's in. Or take one out (`remove`, its thread).
 // From one of your presets: its `model`, `effort` and `mode`, its name (`bird`), which the guest's name takes
@@ -490,7 +490,10 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   }
   const host = guestRecord(p.id);
   if (host) return fail(res, 409, `${threadNameOf(p)} is a guest in ${threadNameOf(postRef(host.host), "another thread")}: bring agents into that one.`);
-  const text = agentsByMachine(req.user, expandMentions(str(b.text, 12000), null).trim());
+  const named = (t: unknown) => agentsByMachine(req.user, expandMentions(str(t, 12000), null).trim());
+  const text = named(b.text);
+  // `own`: of its text, what they wrote themselves, when that isn't all of it (as a message's: ./threads.ts).
+  const own = typeof b.own === "string" ? named(b.own) : undefined;
   const files = uploadsOf(req, b.files);
   // From the thread's box under a feed post: it's kept there too, once it went.
   const under = underPost(req, res, b, text, files);
@@ -502,18 +505,19 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
     if (!gp) return fail(res, status, error);
     if (!text) return fail(res, 400, `Say what ${threadNameOf(gp)} should do.`);
     const gid = joinAs(req, p.id, gp);
-    const notes = notesNamed(req.user, text);
+    const said = own ?? text;
+    const notes = notesNamed(req.user, said);
     noteRefs(notes, { post: gp.id });
-    const note = [mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, gp.id, { ping: true }), presets: presetsNamed(req.user, text), people: peopleNamed(req.user, text) }), joinBrief(p, gp, req.user), under?.note(relay.idOf(gp.D, gp.s.agent))].filter(Boolean).join("\n\n");
+    const note = [mentionNote(said, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, said), { notes, threads: threadsNamed(req, said), agents: agentsNamed(req, said, gp.id, { ping: true }), presets: presetsNamed(req.user, said), people: peopleNamed(req.user, said) }), joinBrief(p, gp, req.user), under?.note(relay.idOf(gp.D, gp.s.agent))].filter(Boolean).join("\n\n");
     const busy = effectiveOf(gp.D.store.state, gp.local) === "working";
-    await steer(req, res, gp.D, "post.deliver", { post: gp.local, text, files, note, ...(busy ? { queue: true } : {}) }, { after: () => { under?.keep(gp.id); backFor(p); }, done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
+    await steer(req, res, gp.D, "post.deliver", { post: gp.local, text, files, note, ...(busy ? { queue: true } : {}), ...(own === undefined ? {} : { own }) }, { after: () => { under?.keep(gp.id); backFor(p); }, done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
     // Its machine wouldn't take it (or wants it signed first, and the page asks again): it isn't in it.
     if (res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });
     return;
   }
   const known = agentRef(str(b.agent, 200));
   if (!known || !isOwner(req, known.D)) return fail(res, 403, "Only an agent's owner can give it work.");
-  return bringIn(req, res, p, known, b, { also: under?.note(known.id), after: (gid) => under?.keep(gid) });
+  return bringIn(req, res, p, known, b, { also: under?.note(known.id), own, after: (gid) => under?.keep(gid) });
 });
 // Agent `known` brought into thread `p` with what its person wrote (`b.text`, `b.files`) and what they picked for it.
 // `also`: what else its note says. `own`: of the text, what they wrote, when that isn't all of it. `sending`, `after`: steer's,
@@ -534,8 +538,9 @@ export async function bringIn(req: Req, res: Res, p: PostRef, known: AgentRef, b
   const files = uploadsOf(req, b.files);
   if (!text) return fail(res, 400, `Say what ${known.a.name} should do.`);
   const lid = launchId();
-  const notes = notesNamed(req.user, text);
-  const note = [mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, p.id, { ping: true, self: { D: known.D, local: known.local } }), presets: presetsNamed(req.user, text, { not: bird }), people: peopleNamed(req.user, text) }), guestBrief(p, known, req.user, place), also].filter(Boolean).join("\n\n");
+  const said = own ?? text;
+  const notes = notesNamed(req.user, said);
+  const note = [mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), { notes, threads: threadsNamed(req, said), agents: agentsNamed(req, said, p.id, { ping: true, self: { D: known.D, local: known.local } }), presets: presetsNamed(req.user, said, { not: bird }), people: peopleNamed(req.user, said) }), guestBrief(p, known, req.user, place), also].filter(Boolean).join("\n\n");
   // A guest by the launch its machine starts: a start the page signs after a 428 is that request's, with its launch id.
   let gid = null as string | null;
   const sending = (a: Record<string, unknown>) => {

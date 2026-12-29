@@ -107,9 +107,10 @@ export function SubHead({ parent, x }: { parent: Thread; x: Sub }) {
 
 // What's in it. `whole`: a thread of its own's latest hundred messages, as the Workbench shows a thread; else its last
 // three under View all, as a thread's page does. `card`: on a feed card, folded from its end as that card's own are.
-export function SubBody({ parent, x, whole = false, card = false }: { parent: Thread; x: Sub; whole?: boolean; card?: boolean }) {
+// `act`: whether its latest reply takes an answer. Not where there's no box under it, which is what an answer goes in.
+export function SubBody({ parent, x, whole = false, card = false, act = true }: { parent: Thread; x: Sub; whole?: boolean; card?: boolean; act?: boolean }) {
   const thread = !!x.thread && x.can.open === "thread";
-  if (thread) return <ThreadConvo key={x.id} parent={parent} x={x} whole={whole} card={card} />;
+  if (thread) return <ThreadConvo key={x.id} parent={parent} x={x} whole={whole} card={card} act={act && x.can.say === "direct"} />;
   const body = x.person ? (
     <PersonConvo parent={parent} x={x} />
   ) : runs(x) ? (
@@ -151,7 +152,7 @@ const MSGS_MOST = 200; // as many as q/thread gives at once
 // Its conversation, as its own page has it: its messages, its questions answered in place, what it's on while it works,
 // what waits to go in, its own background tasks, and Bring back. A guest's are what its parent's conversation has of it
 // until they're read.
-function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole: boolean; card: boolean }) {
+function ThreadConvo({ parent, x, whole, card, act }: { parent: Thread; x: Sub; whole: boolean; card: boolean; act: boolean }) {
   const r = x.thread;
   const asked = usePanes((st) => st.n[r.id] || 0);
   const read = useSideRead(r, Math.max(whole ? 100 : MSGS_READ, asked));
@@ -184,7 +185,7 @@ function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole
     <>
       <InFold x={x} card={card} top={more}>
         {shown.map((m, i) => (
-          <Bubble key={m.id} m={m} s={whose} last={i === shown.length - 1} quick={i === shown.length - 1} card={card} tab />
+          <Bubble key={m.id} m={m} s={whose} last={i === shown.length - 1} quick={act && i === shown.length - 1} card={card} tab />
         ))}
         {!shown.length && !runs(x) && !qs.length && <p className="wk-note muted">No messages yet.</p>}
         {back && (

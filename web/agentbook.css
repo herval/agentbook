@@ -2031,10 +2031,6 @@ button.rc-thing { border: 0; }
 .rc-led .tick-box { margin-top: 2px; }
 .rc-led .rc-ans { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
 .rc-led .rc-ans .btn { padding: 2px 9px; font-size: 0.75rem; border-radius: 7px; }
-.rc-led .rc-ans-go { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
-.rc-led .rc-ans-go .muted { font-size: 0.75rem; }
-.rc-led .rc-ans-go .rs-ghost { margin-left: auto; }
-.rc-led .rc-ans-go .btn:disabled { opacity: 0.45; cursor: default; }
 /* what an agent would write as prose, drawn (reply-shapes.tsx): each a white block in the reply's tint, as its to-dos' and checks' are */
 .sh { padding: 9px 11px 10px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue, var(--ink-3)) 10%, var(--line)); font-size: 0.84375rem; line-height: 1.42; }
 .sh h4 { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 0 0 6px; color: var(--ink-3); font-size: 0.75rem; font-weight: 700; }
@@ -2061,8 +2057,8 @@ button.rc-thing { border: 0; }
 .sh-move.is-done li { color: var(--ink-2); }
 .sh-move-f { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--sun-edge); font-size: 0.8125rem; }
 .sh-move-f .muted { flex: 1 1 220px; color: var(--ink-2); }
-/* what it decided, and what's next: one card, a line to pick each, and its Send at the foot */
-.sh-next section + section, .sh-next-go { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }
+/* what it decided, and what's next: one card, a line to pick each */
+.sh-next section + section { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }
 .sh-next h4 { margin-bottom: 3px; }
 .sh-next li:has(> b) + li, .sh-next li + li:has(> b) { margin-top: 6px; }
 .sh-next b { font-weight: 650; }
@@ -2072,10 +2068,6 @@ label.sh-pick:hover { background: var(--well); }
 .sh-pick > span { flex: 1; min-width: 0; }
 .sh-pick input { flex: none; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--hue, var(--ink)); cursor: inherit; }
 .sh-pick.is-you svg.i { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--sun-ink); }
-.sh-next-go { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.sh-next-go .muted { font-size: 0.75rem; }
-.sh-next-go .rs-ghost { margin-left: auto; }
-.sh-next-go .btn:disabled { opacity: 0.45; cursor: default; }
 /* wording: old over new */
 .sh-words-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 2px 8px; padding: 4px 0; }
 .sh-words-row.no-label { grid-template-columns: minmax(0, 1fr); }
@@ -2139,11 +2131,6 @@ label.sh-pick:hover { background: var(--well); }
 @media (max-width: 520px) {
   .sh-cases li { grid-template-columns: minmax(0, 1fr); }
 }
-.rs-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue, var(--ink-3)) 14%, var(--line)); transition: box-shadow 0.12s; }
-.rs-confirm.is-ready { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--hue, var(--ink)) 42%, var(--line)); }
-.rs-confirm .muted { font-size: 0.75rem; }
-.rs-confirm .rs-ghost { margin-left: auto; }
-.rs-confirm .btn:disabled { opacity: 0.45; cursor: default; }
 .rc-chk { font-size: 0.8125rem; }
 .rc-chk .rc-fail { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 6px 10px; border-radius: 10px; background: light-dark(#fbe9e6, #3a201e); color: var(--ink); }
 .rc-chk .rc-fail + .rc-fail { margin-top: 4px; }
@@ -2326,6 +2313,9 @@ svg.rs-price .low { fill: var(--green); }
 .text-box:has(> .text-acts) { flex-wrap: wrap; }
 .cmt-in .text-box:has(> .text-acts) :is(textarea, ab-box) { flex: 999 1 11rem; }
 .text-acts { display: flex; flex: 1 0 auto; align-items: flex-end; justify-content: space-between; gap: 2px; min-width: 0; max-width: 100%; padding-left: 4px; }
+/* In parallel, once two or more pieces of work are picked. */
+.box-check { display: inline-flex; align-items: center; align-self: center; gap: 7px; min-height: 1.875rem; margin-right: auto; padding: 0 8px; color: var(--ink); font-size: 0.8125rem; font-weight: 550; white-space: nowrap; cursor: pointer; }
+.box-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); cursor: inherit; }
 .q-split { position: relative; display: flex; flex: 0 1 auto; min-width: 0; max-width: 22rem; margin: 4px 1px 4px 2px; }
 .q-split svg.i { width: 15px; height: 15px; }
 .q-main { position: relative; display: inline-grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; height: 1.875rem; padding: 0 10px 0 12px; border-radius: 15px 0 0 15px; font-size: 0.8125rem; }
@@ -8239,13 +8229,12 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .cm-helpers .cm-dots { flex: none; margin-left: auto; color: var(--green); }
 .cm-trays { margin-top: 10px; }
 .cm-trays .cmt-queued .cmt-bub { padding: 6.5px 10.5px; }
-/* a question's answers, or what sends the picks: one row over the box, at your side of it */
+/* a question's answers: one row over the box, at your side of it */
 .cm-thread > .quick-row { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 6px; width: 100%; max-width: 860px; margin: 0 auto; padding: 6px 20px 8px; }
 .cm-thread > .quick-row .quick { max-width: 100%; min-height: 36px; padding: 6px 15px; border: 0; border-radius: 18px; background: none; color: var(--ink); font: inherit; font-size: 0.90625rem; font-weight: 550; line-height: 1.35; text-align: left; box-shadow: inset 0 0 0 1.5px var(--ink); }
 .cm-thread > .quick-row .quick:hover:not(:disabled) { background: var(--ink); color: var(--on-ink); }
 .cm-thread > .quick-row .quick:disabled { opacity: 0.45; }
-.cm-thread > .quick-row .quick--send { background: var(--ink); color: var(--on-ink); }
-.cm-thread > .quick-row[data-chat-picks] { min-height: 50px; } /* its buttons' room, before there are any */
+.cm-room { flex: none; } /* what the box grows into as you pick (PicksRoom) */
 .cm-reply { flex: none; width: 100%; max-width: 860px; margin: 0 auto; padding: 0 16px 14px; }
 .cm-reply .wb-replycard { max-width: none; padding: 2px 5px 2px 4px; border-radius: 25px; box-shadow: none; }
 .cm-reply .wb-replycard .text-box :is(textarea, ab-box) { min-height: 42px; padding-top: 10px; padding-left: 14px; font-size: 1rem; }

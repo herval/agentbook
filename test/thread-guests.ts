@@ -273,6 +273,16 @@ try {
   check((await owner.post("/api/sessions/sess-ui/guests", { thread: "sess-api", text: "and here?" })).status === 409, "nor into a second thread while it's a guest in one");
   check((await owner.post("/api/sessions/sess-ui/guests", { thread: "sess-host", text: "and you?" })).status === 409, "a thread that has guests of its own doesn't join another");
   check((await owner.post("/api/sessions/sess-host/guests", { remove: "sess-api" })).status === 200 && !/You're a guest/.test((await heron.get("/context")).text || ""), "it can be taken out, and goes on as a thread of its own");
+  // Lines picked of a reply are its agent's words (`own`: what you wrote of it): what those name isn't read out to who joins.
+  const picked = "@heron go on with this\n- Read @thread:sess-ui first";
+  await owner.post("/api/sessions/sess-host/guests", { thread: "sess-api", text: picked, own: "@heron go on with this" });
+  const pickedGot = await taken(heron);
+  check(pickedGot.startsWith(picked) && !/Claude wren/.test(pickedGot), "a line its agent wrote goes as it is, with nothing on the thread it names", pickedGot);
+  await owner.post("/api/sessions/sess-host/guests", { remove: "sess-api" });
+  await owner.post("/api/sessions/sess-host/guests", { thread: "sess-api", text: picked });
+  const typedGot = await taken(heron);
+  check(typedGot.startsWith(picked) && /Claude wren/.test(typedGot), "one you typed yourself says which thread that is", typedGot);
+  await owner.post("/api/sessions/sess-host/guests", { remove: "sess-api" });
   const back = await owner.post("/api/sessions/sess-host/guests", { thread: "sess-api", text: "@heron one more thing" });
   detail = await owner.get("/api/sessions/sess-host");
   check(back.status === 200 && detail.guests.filter((g) => g.id === "sess-api").length === 1 && !detail.guests.find((g) => g.id === "sess-api").removed, "and brought back, as the guest it was");
