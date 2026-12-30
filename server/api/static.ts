@@ -14,7 +14,8 @@ const PAGE_CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "font-src 'self'",
+  // A page being edited is drawn in the page itself, with its fonts: files of its own, and ones that aren't saved yet.
+  `font-src 'self' data:${PREVIEW_URL ? ` ${new URL(PREVIEW_URL).origin}` : ""}`,
   "img-src 'self' data: blob: https: http:",
   `media-src 'self'${PREVIEW_URL ? ` ${new URL(PREVIEW_URL).origin}` : ""}`,
   "connect-src 'self'",

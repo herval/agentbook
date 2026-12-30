@@ -3,13 +3,14 @@
 import * as React from "react";
 import * as jsx from "react/jsx-runtime";
 import * as dom from "react-dom";
-import type * as Editors from "../edit/main.tsx";
+import type * as Main from "../edit/main.tsx";
 
 // By its path, so esbuild leaves it out of app.js (as Mermaid is).
 const EDIT_JS = "/edit/edit.js";
 const EDIT_CSS = "/edit/edit.css";
-let loading: Promise<typeof Editors> | null = null;
-export type EditorKind = Parameters<typeof Editors.loadEditor>[0];
+export type Editors = typeof Main;
+export type EditorKind = Parameters<Editors["loadEditor"]>[0];
+let loading: Promise<Editors> | null = null;
 
 // After the page's own, as the package has its editors' styles after its readers'.
 function styles(): Promise<void> {
@@ -27,10 +28,10 @@ function styles(): Promise<void> {
   });
 }
 // The editors, with this kind's ready to be drawn. What failed to load is asked for again the next time.
-export async function loadEditors(kind: EditorKind): Promise<typeof Editors> {
+export async function loadEditors(kind: EditorKind): Promise<Editors> {
   // What web/edit/ has for React (server/web-assets.ts).
   (globalThis as { agentbookReact?: object }).agentbookReact = { react: React, "react/jsx-runtime": jsx, "react-dom": dom };
-  loading ||= Promise.all([import(EDIT_JS) as Promise<typeof Editors>, styles()])
+  loading ||= Promise.all([import(EDIT_JS) as Promise<Editors>, styles()])
     .then(([editors]) => editors)
     .catch((e) => {
       loading = null;

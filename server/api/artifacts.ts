@@ -11,7 +11,7 @@
 //   without one, here. Opened alone in a tab, it's put in a frame of its own first, so it can't take the tab
 //   somewhere else.
 
-import { assetOf, keepsRows, lookCall, lookEnds, lookStarts, rowsChanged, rowsSaid, saysIn } from "./app-data.ts";
+import { assetOf, keepsRows, lookCall, lookEnds, rowsChanged, rowsSaid, saysIn } from "./app-data.ts";
 import { keptOf } from "./app-history.ts";
 import { fill } from "./its-rows.ts";
 import { pageCommentsForAgent } from "./page-comments.ts";
@@ -91,22 +91,26 @@ export function filesAt(p: Page, v: number | null = null): ArtifactFiles | null 
   if (!v || (v >= filesV(p) && v <= p.version)) return p.files || null;
   return state.page_versions.find((x) => x.page === p.id && x.v === v)?.snapshot.files || null;
 }
-const textOf = (sha: string): string | null => blobs.read(sha)?.toString("utf8") ?? null;
+export const textOf = (sha: string): string | null => blobs.read(sha)?.toString("utf8") ?? null;
 const textIn = (files: ArtifactFiles) => (path: string): string | null => (files[path] ? textOf(files[path].sha) : null);
 // Web addresses whose pieces may come from this network anyway (as pictures may: AGENTBOOK_PICTURE_HOSTS).
 const WEB_HOSTS = new Set((process.env.AGENTBOOK_PICTURE_HOSTS || "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
 const LIBS = "_libraries.html"; // a page that loads them, while they're taken in
-// Its files with their web pieces taken in (../artifact-web.ts), kept as `owner`'s: those of the files that changed
-// since `before`. -> the files and what was and wasn't taken in, or an error when that leaves it too big.
-// First, what a build names from the root of its site is named from where it is (../../plugin/shared/artifact-roots.ts).
-async function withWeb(given: ArtifactFiles, before: ArtifactFiles | null, owner: string, device?: string, allowed?: (url: URL) => boolean): Promise<WebPieces | { error: string }> {
-  const files = { ...given };
+// What a build names from the root of its site, in the files that changed since `before`, named from where it is
+// (../../plugin/shared/artifact-roots.ts).
+export function offRoot(files: ArtifactFiles, before: ArtifactFiles | null, put: (buf: Buffer) => string, read = textOf): void {
   for (const [path, f] of Object.entries(files)) {
     if (before?.[path]?.sha === f.sha || !/^text\/(html|css|javascript)/.test(f.type) || f.size > ROOTS_MAX) continue;
-    const text = unrooted(textOf(f.sha) || "", path, f.type, (p) => !!files[p]);
-    if (text != null) files[path] = ((buf) => ({ sha: blobs.put(buf, owner, device), size: buf.length, type: f.type }))(Buffer.from(text, "utf8"));
+    const text = unrooted(read(f.sha) || "", path, f.type, (p) => !!files[p]);
+    if (text != null) files[path] = ((buf) => ({ sha: put(buf), size: buf.length, type: f.type }))(Buffer.from(text, "utf8"));
   }
+}
+// Its files with their web pieces taken in (../artifact-web.ts), kept as `owner`'s: those of the files that changed
+// since `before`. -> the files and what was and wasn't taken in, or an error when that leaves it too big.
+async function withWeb(given: ArtifactFiles, before: ArtifactFiles | null, owner: string, device?: string, allowed?: (url: URL) => boolean): Promise<WebPieces | { error: string }> {
+  const files = { ...given };
   const put = (buf: Buffer) => blobs.put(buf, owner, device);
+  offRoot(files, before, put);
   // The libraries a design system's components draw with, where it names them by their version and has no file: claude.ai's
   // load React from a CDN. Asked for as any page's script is.
   const libs = typeOfFiles(files) === "design system" ? librariesAsked(textOf(files[DESIGN_JSON].sha)) : [];
@@ -143,29 +147,29 @@ const madeOf = (files: ArtifactFiles) => MADE[typeOfFiles(files)];
 // numbers come from: plugin/shared/dash-page.ts). A design system is kept with the files agentbook writes for it too: its
 // tokens as CSS, and what a coding agent reads (plugin/shared/design-system.ts).
 // `was`: its files before, when it's a change. `brought`: it was made elsewhere. `notes`: gets what whoever wrote it should
-// hear.
-function withViewer(given: unknown, put: (buf: Buffer) => string, { was = null, brought = false, notes = [] }: { was?: ArtifactFiles | null; brought?: boolean; notes?: string[] } = {}): { error: string } | null {
+// hear. `read`: a file's text by its sha256, where some of them aren't kept yet (./artifact-edit.ts).
+export function withViewer(given: unknown, put: (buf: Buffer) => string, { was = null, brought = false, notes = [], read = textOf }: { was?: ArtifactFiles | null; brought?: boolean; notes?: string[]; read?: (sha: string) => string | null } = {}): { error: string } | null {
   const files = given as Record<string, { sha?: unknown }> | null;
   const keep = (path: string, text: string) => {
     const buf = Buffer.from(text, "utf8");
     files![path] = { ...files![path], sha: put(buf), size: buf.length, type: fileType(path) } as { sha: string };
   };
-  const said = files && typeof files === "object" && !Array.isArray(files) ? manifestProblem(files, (path) => textOf(String(files[path].sha || ""))) : null;
+  const said = files && typeof files === "object" && !Array.isArray(files) ? manifestProblem(files, (path) => read(String(files[path].sha || ""))) : null;
   if (said) return { error: said };
-  const dash = files && typeof files === "object" && !Array.isArray(files) && files[DASH_JSON] ? textOf(String(files[DASH_JSON].sha || "")) : null;
+  const dash = files && typeof files === "object" && !Array.isArray(files) && files[DASH_JSON] ? read(String(files[DASH_JSON].sha || "")) : null;
   const off = dash != null ? dashPageProblem(dash, Object.keys(files)) : null;
   if (off) return { error: off };
   const at = files && typeof files === "object" && !Array.isArray(files) ? files[CANVAS_JSON] : null;
-  const index = files && files[ARTIFACT_INDEX] ? textOf(String(files[ARTIFACT_INDEX].sha || "")) : "";
+  const index = files && files[ARTIFACT_INDEX] ? read(String(files[ARTIFACT_INDEX].sha || "")) : "";
   const view = (html: string) => {
     keep(ARTIFACT_INDEX, html);
     return null;
   };
   if (files && typeof files === "object" && !Array.isArray(files)) {
-    const text = (path: string) => (files[path] ? textOf(String(files[path].sha || "")) : null);
+    const text = (path: string) => (files[path] ? read(String(files[path].sha || "")) : null);
     if (typeOfFiles(files) === "design system") {
       if (text(DESIGN_JSON) == null) return null; // its bytes aren't here: filesFrom says so
-      const before = was?.[DESIGN_JSON] ? { paths: Object.keys(was), read: (path: string) => (was[path] ? textOf(was[path].sha) : null) } : null;
+      const before = was?.[DESIGN_JSON] ? { paths: Object.keys(was), read: (path: string) => (was[path] ? read(was[path].sha) : null) } : null;
       const r = designWrite(Object.keys(files), text, before, brought);
       if ("error" in r) return r;
       for (const path of r.drop) delete files[path];
@@ -185,29 +189,34 @@ function withViewer(given: unknown, put: (buf: Buffer) => string, { was = null, 
     const agents = files[RELIC_JSON] ? followerAgents(Object.keys(files), text, brought) : null;
     if (agents != null && agents !== text(AGENTS_MD)) keep(AGENTS_MD, agents);
   }
-  const deck = !at && files && typeof files === "object" && !Array.isArray(files) && files[DECK_JSON] ? textOf(String(files[DECK_JSON].sha || "")) : null;
+  const deck = !at && files && typeof files === "object" && !Array.isArray(files) && files[DECK_JSON] ? read(String(files[DECK_JSON].sha || "")) : null;
   if (deck != null) {
     const paths = Object.keys(files!);
-    const wrong = deckProblem(deck, paths, (path) => textOf(String(files![path].sha || "")));
+    const wrong = deckProblem(deck, paths, (path) => read(String(files![path].sha || "")));
     const says = deckSays(deck, paths);
     return wrong || "error" in says ? { error: wrong || (says as { error: string }).error } : view(deckShell(says, index || ""));
   }
-  const sheet = !at && files && typeof files === "object" && !Array.isArray(files) && files[SHEET_JSON] ? textOf(String(files[SHEET_JSON].sha || "")) : null;
+  const sheet = !at && files && typeof files === "object" && !Array.isArray(files) && files[SHEET_JSON] ? read(String(files[SHEET_JSON].sha || "")) : null;
   if (sheet != null) {
     const wrong = sheetProblem(sheet);
     return wrong ? { error: wrong } : index && !index.startsWith(SHEET_MARK) ? null : view(sheetShell());
   }
-  const board = !at && files && typeof files === "object" && !Array.isArray(files) && files[BOARD_JSON] ? textOf(String(files[BOARD_JSON].sha || "")) : null;
+  const board = !at && files && typeof files === "object" && !Array.isArray(files) && files[BOARD_JSON] ? read(String(files[BOARD_JSON].sha || "")) : null;
   if (board != null) {
     const wrong = boardProblem(board);
     return wrong ? { error: wrong } : index && !index.startsWith(BOARD_MARK) ? null : view(boardShell());
   }
   if (!at) return null;
-  const text = textOf(String(at.sha || ""));
+  const text = read(String(at.sha || ""));
   if (text == null) return null; // its bytes aren't here: filesFrom says so
   const wrong = canvasProblem(text, Object.keys(files));
   if (wrong) return { error: wrong };
   return index && !isViewer(index) ? null : view(canvasViewer(canvasTitle(text)));
+}
+// Whether an artifact's index.html is agentbook's own, which is written again with each version: a change to one is lost.
+export function isOurs(files: ArtifactFiles, index: string): boolean {
+  const type = typeOfFiles(files);
+  return type === "slides" || (type === "canvas" ? isViewer(index) : type === "3D model" ? isModelViewer(index) : [SHEET_MARK, BOARD_MARK, DESIGN_MARK].some((mark) => index.startsWith(mark)));
 }
 // What a write makes of the rows of a Sheet or a whiteboard, which are in its files (./sheets.ts, ./boards.ts), or of those
 // any other app starts with. `agent`: an agent wrote them.
@@ -538,8 +547,12 @@ function designSaid(p: Page, o: User): Record<string, unknown> {
 // `html`: or the one file their agentbook left of it on the public site, opened here while theirs is off (./public-site.ts).
 type Theirs = { title: string; files: ArtifactFiles; still: () => boolean; html?: string };
 // One for a look at it (`look`, ab_artifact_check) has a copy of the app's rows to itself (./app-data.ts), gone with it.
+// And one for a look at what's being changed by hand (`draft`, ./artifact-edit.ts) has files of its own: that version's, with
+// the changed ones in their place. `read` gives the bytes of those, which aren't kept: null for any other's, and for one
+// that's gone.
 // `live`: made for it as it was then, so a Sheet's frame shows its rows as they are, not that version's.
-const links = new Map<string, { page: string; v: number; viewer: Viewer; until: number; live: boolean; theirs?: Theirs; look?: boolean }>();
+export type Draft = { files: ArtifactFiles; read: (sha: string) => Buffer | null };
+const links = new Map<string, { page: string; v: number; viewer: Viewer; until: number; live: boolean; theirs?: Theirs; look?: boolean; draft?: Draft }>();
 function drop(t: string) {
   if (links.get(t)?.look) lookEnds(t);
   links.delete(t);
@@ -551,10 +564,27 @@ function linkFor(page: string, v: number, viewer: Viewer, look = false): string 
   if (!look) for (const [t, l] of links) if (!l.look && l.page === page && l.v === v && l.live === live && l.viewer.user?.id === viewer.user?.id && l.until - now > 30 * 60e3) return t;
   const t = crypto.randomBytes(16).toString("hex");
   links.set(t, { page, v, live, viewer: { user: viewer.user }, until: now + (look ? 10 : 60) * 60e3, ...(look ? { look } : {}) });
-  if (look) lookStarts(page, t);
   return t;
 }
 export const artifactBase = (token: string) => `/api/artifact/${token}/`;
+// A link to one version's files, for whoever asks: where its index.html is, for the page to frame, and how long it's good
+// for.
+export function versionLink(p: Page, v: number, viewer: Viewer): { url: string; version: number; until: string } {
+  const token = linkFor(p.id, v, viewer);
+  return { url: framed(token), version: v, until: new Date(links.get(token)!.until).toISOString() };
+}
+// The same to its files as they'd be saved.
+// The last of them stay, as each is followed by one with the next change.
+const DRAFTS = 200;
+export function draftLink(p: Page, v: number, u: User, draft: Draft): { url: string; until: string } {
+  const t = linkFor(p.id, v, { user: u }, true);
+  const l = links.get(t)!;
+  l.draft = draft;
+  l.until = Date.now() + 60 * 60e3;
+  const drafts = [...links].filter(([, x]) => x.draft);
+  for (const [old] of drafts.slice(0, Math.max(0, drafts.length - DRAFTS))) drop(old);
+  return { url: framed(t), until: new Date(l.until).toISOString() };
+}
 // A link to a contact's artifact, for the page's person: where its index.html is.
 export function theirArtifactLink(viewer: Viewer, a: { title: string; files: { path: string; sha: string; size: number; type: string }[]; still: () => boolean }): string {
   const now = Date.now();
@@ -610,6 +640,7 @@ function wrapper(title: string, src: string, base: string, deck = false): { html
 // is one. Whoever may see the page gets one.
 // Written on another page of yours, its files may not have come here yet: what it opens with is waited for, and the
 // rest are on their way as its frame asks for them.
+const framed = (token: string) => `${PREVIEW_HOST ? PREVIEW_URL : ""}${artifactBase(token)}${ARTIFACT_INDEX}`;
 const OPENS_WITH = [ARTIFACT_INDEX, RELIC_JSON, LEGACY_JSON, DASH_JSON, DECK_JSON, SHEET_JSON, BOARD_JSON, CANVAS_JSON, DESIGN_JSON, MODEL_JSON];
 route("GET", "/api/pages/:id/artifact", async (req, res, { params, query }) => {
   const p = pageOr404(req, res, params.id);
@@ -621,9 +652,7 @@ route("GET", "/api/pages/:id/artifact", async (req, res, { params, query }) => {
   const why = await bring(p, OPENS_WITH.filter((x) => files[x]).map((x) => files[x]));
   if (why) return fail(res, 503, `Couldn't open ${p.title}: ${why}`);
   bring(p, Object.values(files)).catch(() => {}); // said as its frame asks for each
-  const token = linkFor(p.id, v, req);
-  const at = `${artifactBase(token)}${ARTIFACT_INDEX}`;
-  ok(res, { url: PREVIEW_HOST ? `${PREVIEW_URL}${at}` : at, version: v, until: new Date(links.get(token).until).toISOString() });
+  ok(res, versionLink(p, v, req));
 });
 
 // Its files, under a link's token (no sign-in: the token is it). With a previews' name, only there (main.ts).
@@ -631,7 +660,7 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
   const l = links.get(params.token);
   if (!l || l.until < Date.now()) return fail(res, 404, "This link has run out. Open the artifact again.");
   const p = l.theirs ? null : state.pages[l.page];
-  const files = l.theirs ? (l.theirs.still() ? l.theirs.files : null) : p && isArtifact(p) && pageSees(l.viewer, p) ? filesAt(p, l.v) : null;
+  const files = l.theirs ? (l.theirs.still() ? l.theirs.files : null) : p && isArtifact(p) && pageSees(l.viewer, p) ? l.draft?.files || filesAt(p, l.v) : null;
   if (!files) return fail(res, 404, "No such artifact.");
   const title = l.theirs ? l.theirs.title : p!.title;
   if (l.theirs?.html != null) {
@@ -643,7 +672,7 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
   // A look's page asks for its rows here, and a file an app was given has an address of its own (./app-data.ts).
   if (l.look && params.rest === "_use") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin" });
-    return res.end(JSON.stringify(await lookCall(p!, l.viewer.user as User, params.token, query.get("q") || "", l.v)));
+    return res.end(JSON.stringify(await lookCall(p!, l.viewer.user as User, params.token, query.get("q") || "", l.v, l.draft)));
   }
   // A whiteboard's picture is a file of the version's, whatever its extension, or one given since.
   const type = typeOfFiles(files);
@@ -702,13 +731,14 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
     res.writeHead(200, { ...common, "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": w.csp });
     return res.end(w.html);
   }
-  const read = (sha: string) => (l.theirs ? theirFiles.read(sha) : blobs.read(sha));
+  const read = (sha: string) => l.draft?.read(sha) || (l.theirs ? theirFiles.read(sha) : blobs.read(sha));
   // A deck, a design system and a dashboard are drawn with other files of theirs in them.
-  if (p) await bring(p, deck ? Object.values(files) : design ? designTexts(files).map((x) => files[x]) : [f, ...(dash ? [dash] : [])]);
+  const needs = deck ? Object.values(files) : design ? designTexts(files).map((x) => files[x]) : [f, ...(dash ? [dash] : [])];
+  if (p) await bring(p, needs.filter((x) => !l.draft?.read(x.sha)));
   const kept = read(f.sha);
   if (!kept) return fail(res, 404, `agentbook doesn't have ${path}'s bytes here.`);
   // An HTML file of its talks to its page (agentbook.data, query, ask, open), as an html widget does.
-  const buf = /^text\/html/.test(f.type) ? Buffer.from(withArtifactBridge(documentOf(title, files, path!, kept.toString("utf8"), read), !!l.look), "utf8") : kept;
+  const buf = /^text\/html/.test(f.type) ? Buffer.from(withArtifactBridge(documentOf(title, files, path!, kept.toString("utf8"), read), !!l.look, !!l.draft), "utf8") : kept;
   res.writeHead(200, { ...common, "content-type": f.type, "content-length": buf.length, "cache-control": "private, max-age=600", "content-security-policy": isOtherDocument(f.type) ? STILL_CSP : artifactCsp(base, deck) });
   res.end(buf);
 });
@@ -839,7 +869,10 @@ route("GET", "/api/pages/:id/files", async (req, res, { params, query }) => {
   if (f.size > SHOW_MAX) return ok(res, { version: v, files: list, file: { ...file, big: true } });
   const why = await bring(p, [f]);
   if (why) return fail(res, 503, `Couldn't open ${path}: ${why}`);
-  ok(res, { version: v, files: list, file: { ...file, text: textOf(f.sha) } });
+  // One that isn't changed by hand: the rows an app starts with, and an index.html of agentbook's own (./artifact-edit.ts).
+  const text = textOf(f.sha);
+  const ours = path === ROWS_JSON || (path === ARTIFACT_INDEX && isOurs(files, text || ""));
+  ok(res, { version: v, files: list, file: { ...file, text, ...(ours && { ours }) } });
 });
 
 // What a version changed in one of its files (`path`), against the version kept before it: its lines as hunks.
@@ -1061,45 +1094,10 @@ route("POST", "/api/pages/:id/files", async (req, res, { params }) => {
   ok(res, { version: state.pages[p.id].version, changed: state.pages[p.id].version !== before || comments > 0, ...webSaid(w), ...startedSaid(s) });
 });
 
-// Source, by hand: a text file of its changed, added or removed by its owner or a contributor ({ base, path, text }
-// or { base, path, remove: true }), as a version. `base`: the version they opened, so a change made since (an agent's,
-// say) isn't written over: it's refused, saying which version it's at now.
-route("POST", "/api/pages/:id/source", async (req, res, { params }) => {
-  const p = pageOr404(req, res, params.id, "edit");
-  if (!p) return;
-  if (!isArtifact(p)) return fail(res, 400, "It isn't an artifact.");
-  if (p.archived) return fail(res, 400, "It's archived.");
-  const b = await readBody<{ base?: unknown; path?: unknown; text?: unknown; remove?: unknown }>(req);
-  const v0 = filesV(p);
-  if (!(Number(b.base) >= v0 && Number(b.base) <= p.version)) return fail(res, 409, `Couldn't save: the files changed in v${v0}, after you opened this page. Reload to see v${p.version}.`);
-  const path = artifactPath(b.path);
-  if (!path) return fail(res, 400, "That can't be a file's path in an artifact: relative, with no \"..\", hidden files or odd characters.");
-  const files = { ...(p.files || {}) };
-  const was = files[path];
-  let summary: string;
-  if (b.remove) {
-    if (!was) return fail(res, 404, `It has no file "${path}".`);
-    if (path === ARTIFACT_INDEX) return fail(res, 400, `An artifact needs its ${ARTIFACT_INDEX}.`);
-    delete files[path];
-    summary = `Removed ${path} by hand`;
-  } else {
-    if (typeof b.text !== "string") return fail(res, 400, "Send the file's text.");
-    const type = fileType(path);
-    if (!isText(type)) return fail(res, 400, `${path} isn't a text file: only text is changed here. Upload has the rest.`);
-    if (was && !isText(was.type)) return fail(res, 400, `${path} isn't text.`);
-    if (!was && Object.keys(files).length >= ARTIFACT_FILES) return fail(res, 400, `An artifact holds up to ${ARTIFACT_FILES} files.`);
-    const buf = Buffer.from(b.text, "utf8");
-    files[path] = { sha: blobs.put(buf, req.user.id), size: buf.length, type };
-    if (artifactBytes(files) > ARTIFACT_BYTES) return fail(res, 400, `That leaves it ${mb(artifactBytes(files))}, over the ${mb(ARTIFACT_BYTES)} an artifact may hold.`);
-    summary = was ? `Changed ${path} by hand` : `Added ${path} by hand`;
-  }
-  const r = await saveFiles(p, files, req.user as User, { summary, v0 });
-  if ("error" in r) return fail(res, r.status, r.error);
-  ok(res, r);
-});
-// New files for one, saved by hand or by its own page (./app-data.ts), as a version by `u`: its viewer and web pieces as
-// any write's. Refused when it changed since `v0`, the version they were made from.
-export async function saveFiles(p: Page, files: ArtifactFiles, u: User, { summary, v0 = filesV(p) }: { summary: string; v0?: number }): Promise<{ version: number; changed: boolean } | { error: string; status: number }> {
+// New files for one, saved by hand (./artifact-edit.ts) or by its own page (./app-data.ts), as a version by `u`: its viewer
+// and web pieces as any write's. Refused when it changed since `v0`, the version they were made from. `words`: what that
+// version says, and what it has besides its files.
+export async function saveFiles(p: Page, files: ArtifactFiles, u: User, { v0 = filesV(p), ...words }: { v0?: number; summary?: string; title?: string; emoji?: string; about?: string } = {}): Promise<{ version: number; changed: boolean } | { error: string; status: number }> {
   const wrong = withViewer(files, (buf) => blobs.put(buf, u.id), { was: p.files });
   if (wrong) return { error: wrong.error, status: 400 };
   const w = await withWeb(files, p.files || null, u.id);
@@ -1110,7 +1108,7 @@ export async function saveFiles(p: Page, files: ArtifactFiles, u: User, { summar
   if ("error" in s) return { error: s.error, status: 400 };
   for (const f of Object.values(s.files)) blobs.claim(f.sha, pageOwner(p)!);
   const was = now.version;
-  commit({ t: "page.write", pid: p.id, by: { user: u.username }, hand: true, files: s.files, ...(s.rows ? { rows: s.rows } : {}), summary });
+  commit({ t: "page.write", pid: p.id, by: { user: u.username }, hand: true, files: s.files, ...(s.rows ? { rows: s.rows } : {}), ...words });
   if (s.rows) rowsChanged(p.id, s.put(p.id, { user: u.username }));
   return { version: state.pages[p.id].version, changed: state.pages[p.id].version !== was, ...webSaid(w) };
 }

@@ -40,6 +40,7 @@ import { bring } from "../page-bytes.ts";
 import { AppTables } from "../storage/app-rows.ts";
 import { keepRows, putBack, rowsIn, rowsNow, rowsTouched, rulesBy } from "./app-history.ts";
 import { filesAt, filesV, isArtifact, saveFiles } from "./artifacts.ts";
+import type { Draft } from "./artifacts.ts";
 import { boardCall, boardFull, boardOf, boardReady, boardRow, boardSaid, boardTells, isBoard, pictureGiven, picturesNamed } from "./boards.ts";
 import { blobOk } from "./groups.ts";
 import { isSheet, openBy, rowsReady, sheetCall, tellBy } from "./sheets.ts";
@@ -459,18 +460,29 @@ export const peopleNear = (p: { owner?: string | null }, on: string[]): User[] =
 // names, with filters its rules allow, asked through its owner's connectors as a panel's query is. An older version asks
 // what it asked then (`v`). What's wrong comes back as { error }, which the page shows where the numbers would be.
 const dashes = new Map<string, DashSays>();
-export async function datasetCall(p: Page, u: User, a: Data, v: number | null = null): Promise<unknown> {
-  const f = (v ? filesAt(p, v) : p.files)?.[DASH_JSON];
+function dashOf(sha: string, draft: Draft | null = null): DashSays | { error: string } {
+  const known = dashes.get(sha);
+  if (known) return known;
+  const says = dashSays((draft?.read(sha) || blobs.read(sha))?.toString("utf8") ?? "");
+  if ("error" in says) return says;
+  if (dashes.size > 500) dashes.clear();
+  dashes.set(sha, says);
+  return says;
+}
+// `draft`: it's asked by a look at what isn't saved yet (./artifact-edit.ts). Its owner's connectors answer, and a version
+// says who had them asked what: so a dataset that's in none yet is only asked for its owner.
+export async function datasetCall(p: Page, u: User, a: Data, v: number | null = null, draft: Draft | null = null): Promise<unknown> {
+  const kept = (v ? filesAt(p, v) : p.files)?.[DASH_JSON];
+  const f = draft ? draft.files[DASH_JSON] : kept;
   if (!f) throw bad("It isn't a dashboard.");
-  let says = dashes.get(f.sha);
-  if (!says) {
-    const r = dashSays(blobs.read(f.sha)?.toString("utf8") ?? "");
-    if ("error" in r) return { error: r.error };
-    says = r;
-    if (dashes.size > 500) dashes.clear();
-    dashes.set(f.sha, says);
-  }
+  const says = dashOf(f.sha, draft);
+  if ("error" in says) return { error: says.error };
   const id = str(a.id, 64);
+  if (draft && f.sha !== kept?.sha && pageOwner(p) !== u.id) {
+    const was = kept ? dashOf(kept.sha) : null;
+    const asks = (x: DashSays) => JSON.stringify(Object.hasOwn(x.datasets, id) ? x.datasets[id].source : null);
+    if (!was || "error" in was || asks(was) !== asks(says)) return { error: "Save to see the numbers of a query you changed." };
+  }
   try {
     const src = Object.hasOwn(says.datasets, id) ? says.datasets[id].source : null;
     if (src?.kind === "widget") {
@@ -546,11 +558,18 @@ route("POST", "/api/pages/:id/use", async (req, res, { params }) => {
 // changes nothing. It's asked through the link itself, as no page of agentbook's is around the frame to answer.
 const LOOK = "look:";
 tables.forgetAll(LOOK);
-export function lookStarts(page: string, token: string): void {
-  if (tables.size(page).bytes <= 8 * 1024 * 1024) tables.copy(page, `${LOOK}${token}`);
+// The looks whose page asked for its rows: they're copied then, as most looks have none.
+const looks = new Set<string>();
+function lookRows(p: Page, u: User, token: string): Rows {
+  const key = `${LOOK}${token}`;
+  if (!looks.has(token)) {
+    looks.add(token);
+    if (tables.size(p.id).bytes <= 8 * 1024 * 1024) tables.copy(p.id, key);
+  }
+  return rowsOf(p, u, {}, key);
 }
-export const lookEnds = (token: string): void => tables.forget(`${LOOK}${token}`);
-export async function lookCall(p: Page, u: User, token: string, q: string, v: number): Promise<unknown> {
+export const lookEnds = (token: string): void => void (looks.delete(token) && tables.forget(`${LOOK}${token}`));
+export async function lookCall(p: Page, u: User, token: string, q: string, v: number, draft: Draft | null = null): Promise<unknown> {
   let b: Data = {};
   try {
     b = obj(JSON.parse(q));
@@ -560,10 +579,10 @@ export async function lookCall(p: Page, u: User, token: string, q: string, v: nu
   try {
     if (op === "use") return { value: use(p, u, str(a.name, 40), true) };
     if (op === "db.watch") return { value: true };
-    if (op.startsWith("db.")) return { value: rowsCall(rowsOf(p, u, {}, `${LOOK}${token}`), op, a) ?? null };
+    if (op.startsWith("db.")) return { value: rowsCall(lookRows(p, u, token), op, a) ?? null };
     if (op.startsWith("user.")) return { value: peopleCall(p, u, op, a) };
     if (op === "artifact.metadata") return { value: titlesCall({ user: u }, a) };
-    if (op === "dash.query") return { value: await datasetCall(p, u, a, v) };
+    if (op === "dash.query") return { value: await datasetCall(p, u, a, v, draft) };
     throw new RowsError("not_granted", "This is only a look at it: nothing is saved.");
   } catch (e) {
     return saidError(e);

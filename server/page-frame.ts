@@ -87,8 +87,18 @@ export const ALONE_LINE = [
   if (!js.includes(was)) throw new Error(`The artifacts' part has no "${was}".`);
   return js.replaceAll(was, is);
 }, ARTIFACT_BRIDGE_LINE);
-export function withArtifactBridge(html: string, look = false): string {
-  const tag = `<script>${look ? LOOK_LINE : ARTIFACT_BRIDGE_LINE}</script>`;
+// One that isn't saved yet (./api/artifact-edit.ts) is shown in a new frame after each change to it. Where one was scrolled
+// to is told to its page, and the next starts there (?y=).
+const DRAFT_LINE = `(() => {
+  const y = Number(new URLSearchParams(location.search).get("y")) || 0;
+  addEventListener("scroll", () => parent.postMessage({ relic: 1, agentbook: 1, type: "scroll", y: Math.round(scrollY) }, "*"), { passive: true });
+  if (!y) return;
+  const go = () => scrollTo({ top: y, behavior: "instant" });
+  document.addEventListener("DOMContentLoaded", go);
+  addEventListener("load", go);
+})();`.replace(/\n\s*/g, " ");
+export function withArtifactBridge(html: string, look = false, draft = false): string {
+  const tag = `<script>${look ? LOOK_LINE : ARTIFACT_BRIDGE_LINE}${draft ? ` ${DRAFT_LINE}` : ""}</script>`;
   const at = html.match(/<head(\s[^>]*)?>/i) || html.match(/<html(\s[^>]*)?>/i) || html.match(/<!doctype[^>]*>/i);
   return at ? `${html.slice(0, at.index + at[0].length)}${tag}${html.slice(at.index + at[0].length)}` : `${tag}${html}`;
 }

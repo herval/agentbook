@@ -28,7 +28,8 @@ import { ByAvatar, saveEdit, startEdit } from "./grid.tsx";
 import { ThingFacePicker } from "../agents/AvatarPicker.tsx";
 import { byName, hasQueries, launchForPage, pageWriters, routineEvery, routineFailing, tidyPrompt, todayCount } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
-import { reloadPage, setPageUi, useEdit } from "./state.ts";
+import { saveArt, startArt } from "./art-copy.ts";
+import { artEdit, endEdit, getPageUi, reloadPage, unsaved, useEdit } from "./state.ts";
 
 export function PageAvatars({ p }: { p: PageRec }) {
   const me = useApp((s) => s.me);
@@ -131,8 +132,14 @@ function PageColor({ p }: { p: PageRec }) {
   );
 }
 
+// What's edited by hand, saved.
+export const save = (p: PageRec) => (isArtifact(p) ? saveArt(p) : saveEdit(p));
+// Those with an editor of their own on their page. The rest are changed in their own frame, or by their files, from Source.
+const EDITED: Partial<Record<string, "page" | "canvas" | "dashboard">> = { page: "page", canvas: "canvas", dashboard: "dashboard" };
+
 export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
   const e = useEdit(p);
+  const [leaves, setLeaves] = useState(false);
   const machines = useApp((s) => s.data?.machines);
   useApp((s) => s.data?.agents);
   const [folded, setFolded] = usePref("headFolded", "0");
@@ -141,19 +148,24 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
   const art = isArtifact(p);
   const type = typeOfPage(p);
   const nFiles = Object.keys(p.files || {}).length;
-  // Edit opens the copy on the Page tab.
+  const edits = art ? EDITED[type] : undefined;
+  // Edit opens the copy on the Page tab: an artifact's at the page of it, or the screen, that's shown there.
   const edit = () => {
-    startEdit(p);
+    const { part, file } = getPageUi();
+    if (edits) startArt(p, edits, type === "canvas" ? part : file);
+    else startEdit(p);
     if (tab !== "page") location.hash = pageHref(p);
   };
+  const saving = !!artEdit(e)?.saving;
+  const throws = art && !!e && unsaved(e);
   const acts = e ? (
     <>
-      <button className="btn" type="button" onClick={() => setPageUi({ edit: null })}>
-        Cancel
+      <button className="btn" type="button" disabled={saving} onBlur={() => setLeaves(false)} onClick={() => (throws && !leaves ? setLeaves(true) : (setLeaves(false), endEdit(p.id)))}>
+        {throws && leaves ? "Throw away what you changed" : "Cancel"}
       </button>
-      <button className="btn btn--dark" type="button" onClick={() => saveEdit(p)}>
+      <button className="btn btn--dark" type="button" disabled={saving} onClick={() => void save(p)}>
         <Icon name="check" />
-        Save as v{p.version + 1}
+        {saving ? "Saving…" : `Save as v${p.version + 1}`}
       </button>
     </>
   ) : (
@@ -167,7 +179,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
       )}
       {isOwner(p) ? <ArchiveBtn kind="page" id={p.id} archived={!!p.archived} tip="moves to Archived in Artifacts, and routines stop" className="icon-btn pg-act" /> : null}
       {p.can_edit && !p.archived && !art && p.widgets.length && pageWriters().length ? <TidyBtn p={p} /> : null}
-      {p.can_edit && !p.archived && !art ? (
+      {p.can_edit && !p.archived && (!art || edits) ? (
         <button className="btn btn--dark pg-edit" type="button" aria-label="Edit" title={p.lean ? "Loading widgets" : undefined} disabled={!!p.lean} onClick={edit}>
           <Icon name="pencil" />
           <span className="pg-edit-t">Edit</span>

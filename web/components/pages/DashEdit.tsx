@@ -1,11 +1,10 @@
 // A dashboard while it's edited by hand: the editor of @open-relics/react over a copy of its widgets (dash-files.ts),
 // which goes as one version when it's saved (grid.tsx's saveEdit). What an agent writes meanwhile stays, except on the
 // widgets that were changed here. A panel shows what it does on the page: agentbook draws that, inside the editor.
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { Host } from "@open-relics/react";
 import type { PanelWays, RelicEditorProps } from "@open-relics/react/editor";
-import type * as Editors from "../../edit/main.tsx";
-import { loadEditors } from "../../lib/editors.ts";
+import type { Editors } from "../../lib/editors.ts";
 import { openWeb } from "../../lib/links.ts";
 import { localPic, mdUrl, pagePics } from "../../lib/markdown.ts";
 import { useApp } from "../../lib/store.ts";
@@ -16,12 +15,13 @@ import { PAGE_WIDGETS } from "../../../plugin/shared/pages.ts";
 import { Formula } from "../../relic/Formula.tsx";
 import { PageTasks } from "../tasks/Lists.tsx";
 import { Mermaid } from "../visual/Mermaid.tsx";
+import { WithEditors } from "../WithEditors.tsx";
 import { NotByHand, widgetsOf } from "./dash-files.ts";
 import { PanelDraft } from "./dash.tsx";
 import { DraftFrame, narrowed, RewritesLine, tellFrames } from "./grid.tsx";
 import { pageById } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
-import { changeEdit, useEdit } from "./state.ts";
+import { changeEdit, dashEdit, useEdit } from "./state.ts";
 import { WFilter, WidgetBody } from "./widgets.tsx";
 
 type Panel = Parameters<NonNullable<PanelWays["draw"]>>[0];
@@ -34,7 +34,7 @@ const asks = (panel: Panel) => !!(panel.query || panel.dataset);
 // What a panel shows, as its card on the page does (grid.tsx's WidgetCard, dash.tsx's DashCard).
 function Body({ pid, panel, params }: { pid: string; panel: Panel; params: Params }) {
   const p = useApp((s) => pageById(pid, s.data));
-  const e = useEdit(p);
+  const e = dashEdit(useEdit(p));
   if (!p || !e) return null;
   const was = e.widgets.find((w) => w.id === panel.id);
   const w = { ...was, id: panel.id, type: panel.type, title: panel.title || "", data: panel.data || {} } as Widget;
@@ -47,7 +47,7 @@ function Body({ pid, panel, params }: { pid: string; panel: Panel; params: Param
         <header className="wg-h">
           <h3>{w.title}</h3>
         </header>
-        <WFilter w={w} filters={filtersIn(params)} onPick={(value) => changeEdit((e) => ({ params: { ...e.params, [w.id]: value ?? "" } }))} />
+        <WFilter w={w} filters={filtersIn(params)} onPick={(value) => changeEdit<PageEdit>(pid, (e) => ({ params: { ...e.params, [w.id]: value ?? "" } }))} />
       </>
     );
   const { data, empty } = narrowed({ ...p, widgets: e.widgets }, w, filtersIn(params));
@@ -72,17 +72,10 @@ const waysOf = (pid: string): PanelWays => ({
   most: PAGE_WIDGETS,
 });
 
-export function DashEdit({ p, e }: { p: PageRec; e: PageEdit }) {
-  const [editors, setEditors] = useState<typeof Editors | null>(null);
-  const [failed, setFailed] = useState(0);
-  const [tries, setTries] = useState(0);
+export const DashEdit = ({ p, e }: { p: PageRec; e: PageEdit }) => <WithEditors kind="dashboard">{(editors) => <Dash p={p} e={e} editors={editors} />}</WithEditors>;
+function Dash({ p, e, editors: { RelicEditor, Refused } }: { p: PageRec; e: PageEdit; editors: Editors }) {
   const theme = useSyncExternalStore(onThemeChange, effectiveTheme);
   const me = useApp((s) => s.me?.username);
-  useEffect(() => {
-    let on = true;
-    loadEditors("dashboard").then((m) => on && setEditors(m), () => on && setFailed(tries + 1));
-    return () => void (on = false);
-  }, [tries]);
   // The live blocks hear what the others say by now.
   useEffect(() => tellFrames());
   const pid = p.id;
@@ -94,7 +87,7 @@ export function DashEdit({ p, e }: { p: PageRec; e: PageEdit }) {
     const pic = (url: string) => (text.includes(url) ? `${pagePics({ id: pid })}?url=${encodeURIComponent(url)}` : undefined);
     return {
       params: e.params,
-      onParamsChange: (params) => change(original, () => ({ params })),
+      onParamsChange: (params) => change(pid, original, () => ({ params })),
       breaks: true,
       pictureUrl: pic,
       assetUrl: (path) => mdUrl(`/${path}`) ?? [`/${path}`, path].filter(localPic).map(pic).find(Boolean),
@@ -102,21 +95,10 @@ export function DashEdit({ p, e }: { p: PageRec; e: PageEdit }) {
       renderBlock: (kind, source) => (kind === "mermaid" ? <Mermaid src={source} /> : <Formula source={source} inline={kind === "inlineMath"} />),
     };
   }, [pid, original, e.params]);
-  if (failed > tries)
-    return (
-      <section className="card empty-card">
-        <p>The editor couldn't be loaded: agentbook can't be reached.</p>
-        <button className="btn" type="button" onClick={() => setTries(failed)}>
-          Try again
-        </button>
-      </section>
-    );
-  if (!editors) return <p className="muted pg-wait">Loading the editor…</p>;
-  const { RelicEditor, Refused } = editors;
   const onChange: RelicEditorProps["onChange"] = (files) => {
     try {
       const widgets = widgetsOf(files as Record<string, string>, original, p.dash);
-      change(original, ({ n }) => ({ files: files as Record<string, string>, widgets, n: n + 1 }));
+      change(pid, original, ({ n }) => ({ files: files as Record<string, string>, widgets, n: n + 1 }));
     } catch (e) {
       if (e instanceof NotByHand) throw new Refused(e.message);
       throw e;
@@ -125,4 +107,4 @@ export function DashEdit({ p, e }: { p: PageRec; e: PageEdit }) {
   return <RelicEditor files={e.files} host={host} onChange={onChange} panels={ways} theme={theme} user={me} onFile={null} className="pg-ed" />;
 }
 // What's typed last may come just after the edit has ended: that's for no other one.
-const change = (original: Widget[], fn: (e: PageEdit) => Partial<PageEdit>) => changeEdit((e) => (e.original === original ? fn(e) : {}));
+const change = (pid: string, original: Widget[], fn: (e: PageEdit) => Partial<PageEdit>) => changeEdit<PageEdit>(pid, (e) => (e.original === original ? fn(e) : {}));

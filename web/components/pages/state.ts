@@ -6,7 +6,7 @@ import { create } from "zustand";
 import { getJSON } from "../../lib/api.ts";
 import { fullPage } from "../../lib/side.ts";
 import { getApp, takeRows } from "../../lib/store.ts";
-import type { DashAnswers, PageAt, PageEdit, PageLive, PageView } from "../../lib/types.ts";
+import type { ArtEdit, DashAnswers, PageAt, PageEdit, PageLive, PageView } from "../../lib/types.ts";
 import type { PageRec } from "./pages.ts";
 
 export interface PageUi {
@@ -15,8 +15,8 @@ export interface PageUi {
   detail: PageView | null;
   missing: string | null;
   at: PageAt | null;
-  // The page being edited by hand.
-  edit: PageEdit | null;
+  // The pages being edited by hand, by their ids: one with something changed in it stays while you look at another.
+  edits: Record<string, PageEdit | ArtEdit>;
   // Versions shows all of them, not the newest 40; a routine's refreshes folded into one row, opened.
   allVersions: boolean;
   verOpen: Record<string, boolean>;
@@ -30,8 +30,9 @@ export interface PageUi {
   // The bar shows its comments instead of its threads, as picked (null: not yet; useTalk); what a new one is on (a
   // widget's id, a screen's file, "" all of it), the one that's open, and the resolved ones shown.
   talk: boolean | null;
-  // An artifact's #name open in its frame (a canvas's screen), as it last said.
+  // An artifact's #name open in its frame (a canvas's screen), as it last said, and which of its files that shows.
   part: string;
+  file: string;
   talkOn: string;
   talkAt: string | null;
   talkRes: boolean;
@@ -46,7 +47,7 @@ export interface PageUi {
   // A page's live routines' answers, while it's open (loadLive), by page.
   live: Record<string, PageLive>;
 }
-export const usePageUi = create<PageUi>(() => ({ detail: null, missing: null, at: null, edit: null, allVersions: false, verOpen: {}, tblSort: {}, barFilter: "all", barState: {}, barSteps: false, talk: null, part: "", talkOn: "", talkAt: null, talkRes: false, making: "", dash: {}, dashPick: false, pnMenu: null, pnQuery: null, live: {} }));
+export const usePageUi = create<PageUi>(() => ({ detail: null, missing: null, at: null, edits: {}, allVersions: false, verOpen: {}, tblSort: {}, barFilter: "all", barState: {}, barSteps: false, talk: null, part: "", file: "", talkOn: "", talkAt: null, talkRes: false, making: "", dash: {}, dashPick: false, pnMenu: null, pnQuery: null, live: {} }));
 export const setPageUi = (s: Partial<PageUi> | ((s: PageUi) => Partial<PageUi>)) => usePageUi.setState(s);
 export const getPageUi = usePageUi.getState;
 
@@ -57,9 +58,11 @@ export const useTalk = (p: { can_edit?: boolean; can_comment?: boolean }): boole
   return !!p.can_comment && (talk ?? !p.can_edit);
 };
 
-// Another page, or none: what was the open page's goes.
-export function leavePage() {
-  setPageUi({ detail: null, missing: null, at: null, edit: null, allVersions: false, barSteps: false, talk: null, part: "", talkOn: "", talkAt: null, talkRes: false });
+// Another page, or none: what was the open page's goes, but for what you changed by hand.
+export function leavePage(id: string) {
+  const e = getPageUi().edits[id];
+  if (e && !unsaved(e)) endEdit(id);
+  setPageUi({ detail: null, missing: null, at: null, allVersions: false, barSteps: false, talk: null, part: "", file: "", talkOn: "", talkAt: null, talkRes: false });
 }
 
 // The page in full: its versions and the threads on it, whose rows the page keeps for its bar and chips. One at a
@@ -96,10 +99,26 @@ export function reloadPage() {
   if (r.name === "page") loadPage(r.id, r.tab, r.v || null);
 }
 export const usePageDetail = (p: PageRec | undefined) => usePageUi((s) => (p && s.detail?.id === p.id ? s.detail : null));
-export const useEdit = (p: PageRec | undefined) => usePageUi((s) => (p && s.edit?.pid === p.id ? s.edit : null));
-export const editOf = (p: { id: string } | undefined) => {
-  const e = getPageUi().edit;
-  return p && e?.pid === p.id ? e : null;
-};
-// Change the copy being edited, as `fn` says.
-export const changeEdit = (fn: (e: PageEdit) => Partial<PageEdit>) => setPageUi((s) => (s.edit ? { edit: { ...s.edit, ...fn(s.edit) } } : {}));
+
+/* ---------- edited by hand ---------- */
+
+type Edit = PageEdit | ArtEdit;
+export const useEdit = (p: { id: string } | undefined): Edit | null => usePageUi((s) => (p && s.edits[p.id]) || null);
+export const editOf = (p: { id: string } | undefined): Edit | null => (p && getPageUi().edits[p.id]) || null;
+// A dashboard's, or an artifact's.
+export const dashEdit = (e: Edit | null): PageEdit | null => (e && !("art" in e) ? e : null);
+export const artEdit = (e: Edit | null): ArtEdit | null => (e && "art" in e ? e : null);
+// `fn` says what's other in it. Of one that has ended, nothing is.
+export const changeEdit = <E extends Edit>(pid: string, fn: (e: E) => Partial<E>) => setPageUi(({ edits }) => (edits[pid] ? { edits: { ...edits, [pid]: { ...edits[pid], ...fn(edits[pid] as E) } } } : {}));
+export const beginEdit = (e: Edit) => setPageUi(({ edits }) => ({ edits: { ...edits, [e.pid]: e } }));
+export const endEdit = (pid: string) => setPageUi(({ edits: { [pid]: _, ...edits } }) => ({ edits }));
+export const wordsIn = ({ title, emoji, about }: { title: string; emoji: string; about?: string }) => ({ title, emoji, about: about || "" });
+// Its title, icon and description, those of them that were changed.
+export const newWords = (e: Edit): { title?: string; emoji?: string; about?: string } => ({
+  ...(e.title !== e.were.title && { title: e.title }),
+  ...(e.emoji !== e.were.emoji && { emoji: e.emoji }),
+  ...(e.about !== e.were.about && { about: e.about }),
+});
+const filesOther = ({ was, files, held }: ArtEdit["art"]) => Object.keys(held).length > 0 || (!!was && Object.keys({ ...was, ...files }).some((path) => was[path] !== files[path]));
+export const unsaved = (e: Edit): boolean => Object.keys(newWords(e)).length > 0 || ("art" in e ? filesOther(e.art) : e.n > 0);
+export const editing = (): boolean => Object.values(getPageUi().edits).some(unsaved);

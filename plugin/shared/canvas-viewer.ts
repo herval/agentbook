@@ -40,9 +40,13 @@ button{font:inherit;color:inherit}
 .b button{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;border-radius:inherit;background:none;cursor:pointer}
 .b button:hover,.b button:focus-visible{outline:calc(2px/var(--z)) solid #2f6feb;outline-offset:calc(3px/var(--z))}
 .n{position:absolute;bottom:100%;left:0;width:100%;padding-bottom:calc(5px/var(--z));overflow:hidden;color:var(--soft);font-size:calc(12px/var(--z));text-overflow:ellipsis;white-space:nowrap}
-.t{position:absolute;font-size:72px;font-weight:700;line-height:1.1;white-space:nowrap}
-.s{position:absolute;padding:20px 22px;background:#fff0b3;color:#2b2616;font-size:18px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 4px 14px #0000001f}
-.x{position:absolute;border:2px solid var(--soft);white-space:pre-wrap}
+.t{position:absolute;font-size:72px;font-weight:650;line-height:1.1;white-space:nowrap}
+.s,.x{position:absolute;font-size:18px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.s{width:220px;padding:20px 22px;background:#fff1ab;color:#233037;box-shadow:0 4px 14px #0000001f}
+.x{width:220px;min-height:120px;border:2px solid;display:grid;place-items:center}
+.x.section{display:block;padding:12px;border-style:dashed}
+.x.oval{border-radius:50%}
+img.x{display:block;min-height:0;border:0;object-fit:contain}
 #tools{position:fixed;right:12px;bottom:12px;display:flex;gap:2px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
 #tools button,#top button{min-width:44px;height:40px;padding:0 10px;border:0;border-radius:8px;background:none;font-weight:550;cursor:pointer}
 #tools button:hover,#top button:hover{background:var(--bg)}
@@ -138,31 +142,40 @@ const fit = () => {
 };
 const zoom = (k, cx = innerWidth / 2, cy = innerHeight / 2) => { const n = Math.min(4, Math.max(0.03, z * k)); x = cx - (cx - x) * (n / z); y = cy - (cy - y) * (n / z); z = n; place(); };
 
-const FILL = { gray: "#e5e7eb", red: "#ffd2cc", orange: "#ffddb0", yellow: "#fff0b3", green: "#d0f0cf", teal: "#c9efec", blue: "#d2e5ff", purple: "#e4daff", pink: "#ffd6ea" };
-const INK = { gray: "#6b7280", red: "#d92d20", orange: "#c2540a", yellow: "#a16207", green: "#15803d", teal: "#0f766e", blue: "#1d4ed8", purple: "#6d28d9", pink: "#be185d" };
+// The notes, as the editor has them (@open-relics/react's canvas.tsx and colors.ts; test/artifact-edit-ui.ts compares both).
+const FILL = { white: "#ffffff", gray: "#e4e8ea", red: "#ffd5ce", orange: "#ffdcbb", yellow: "#fff0a3", peach: "#ffdccb", pink: "#ffdaec", green: "#c6efd7", teal: "#c6efef", blue: "#cfdefd", purple: "#e3d7fb" };
+const INK = { ink: "#243336", blue: "#2358a7", green: "#186245", purple: "#7444ab", terracotta: "#a74932", red: "#a43836", gray: "#5c686c", orange: "#98511b", yellow: "#7a5f0a", teal: "#10696d", pink: "#a03a72" };
 const SIZE = { s: 14, m: 18, l: 24, xl: 36, xxl: 56 };
-const colour = (map, v) => map[v] || (/^#[0-9a-f]{3,8}$/i.test(String(v || "")) ? v : "");
+const colour = (map, v) => typeof v !== "string" ? "" : /^#[0-9a-f]{3,8}$/i.test(v) ? v : Object.hasOwn(map, v) ? map[v] : "";
+const more = (v) => (num(v, 0) > 0 ? v : 0);
 const note = (n) => {
-  const title = n.kind === "title1", sticky = !n.kind, box = ["rect", "oval", "section"].includes(n.kind);
-  if (n.kind === "image" && n.src) { const i = el("img", "x", stage); i.style.border = "0"; i.alt = n.alt || ""; i.src = n.src; return put(i, n); }
-  if (!title && !sticky && !box) return;
-  const d = el("div", title ? "t" : sticky ? "s" : "x", stage);
+  const title = n.kind === "title1", sticky = !n.kind || n.kind === "sticky", box = ["rect", "oval", "section"].includes(n.kind);
+  const picture = n.kind === "image" && n.src;
+  if (!title && !sticky && !box && !picture) return;
+  const d = el(picture ? "img" : "div", title ? "t" : sticky ? "s" : "x " + n.kind, stage);
+  const s = d.style, px = more(n.size) || (Object.hasOwn(SIZE, n.size) ? SIZE[n.size] : 0);
+  d.dataset.note = "";
+  Object.assign(s, { left: num(n.x, 0) + "px", top: num(n.y, 0) + "px" });
+  if (!title && more(n.w)) s.width = n.w + "px";
+  if (!title && more(n.h)) s[sticky ? "minHeight" : "height"] = n.h + "px";
+  if (picture) return void ((d.alt = n.alt || ""), (d.src = n.src));
   d.textContent = n.text || "";
-  if (sticky && colour(FILL, n.fill)) d.style.background = colour(FILL, n.fill);
-  if (colour(INK, n.color)) box ? (d.style.borderColor = colour(INK, n.color)) : (d.style.color = colour(INK, n.color));
-  if (n.kind === "oval") d.style.borderRadius = "50%";
-  if (n.kind === "section") d.style.borderStyle = "dashed";
-  const px = num(n.size, SIZE[n.size]); if (px) d.style.fontSize = px + "px";
-  if (n.bold) d.style.fontWeight = 700;
-  if (n.italic) d.style.fontStyle = "italic";
-  put(d, n);
+  s.background = colour(FILL, n.fill);
+  s.color = colour(INK, n.color);
+  // On a dark ground, what has none of its own is lighter.
+  if (s.color && !sticky && !s.background) s.color = "light-dark(" + s.color + ", color-mix(in oklab, " + s.color + " 42%, #fff))";
+  if (!sticky && s.background && !s.color) s.color = "#233037";
+  if (px) s.fontSize = px + "px";
+  if (n.bold) s.fontWeight = 650;
+  if (n.italic) s.fontStyle = "italic";
   // A title is one line, smaller when its row is too short for it.
-  if (title && n.maxW && d.offsetWidth > n.maxW) d.style.fontSize = Math.max(18, Math.floor((px || 72) * n.maxW / d.offsetWidth)) + "px";
+  const row = more(n.w) || more(n.maxW);
+  if (title && row && d.offsetWidth > row) s.fontSize = Math.max(8, Math.floor((px || 72) * row / d.offsetWidth)) + "px";
 };
-const put = (d, n) => { d.dataset.note = ""; d.style.left = num(n.x, 0) + "px"; d.style.top = num(n.y, 0) + "px"; if (n.kind !== "title1") { if (n.w) d.style.width = n.w + "px"; else d.style.maxWidth = "420px"; if (n.h && n.kind) d.style.height = n.h + "px"; } };
 
 const select = () => {
-  const here = (o) => pages.length < 2 || (o.page || pages[0].id) === page;
+  const on = (o) => (pages.some((p) => p.id === o.page) ? o.page : pages[0].id);
+  const here = (o) => pages.length < 2 || on(o) === page;
   boards = all.filter(here); notes = allNotes.filter(here);
 };
 const compactPage = () => phone.matches && boards.length > previewLimit;

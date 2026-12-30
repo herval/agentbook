@@ -35,6 +35,19 @@ A file or a folder dropped on the page comes in the same way.
 
 It's in the address (`?full=1`), so a link or a reload opens it that way, and it stays on as you go from one artifact to another. Its threads and comments are beside it as ever, so writing a comment, opening a thread or asking an agent about it leaves full screen.
 
+## Editing by hand
+
+Slides, a sheet and a whiteboard are changed as you look at them, and saved as you go (more under each, below). A page, a canvas and a dashboard have an **Edit** button, for whoever may edit them. What you change there is kept aside until **Save**, which makes one version of all of it. **Cancel** throws it away. It's still there after you've looked at something else in agentbook, and your browser asks before you close the tab.
+
+- **A page**: click words and type. Make some bold, italic or a link, copy, move and delete its parts, and change its pictures. Its scripts don't run where you type. **Preview** shows the page with them, as it would be once saved.
+- **A canvas**: drag screens, resize, name, copy and delete them, and add new ones. Write notes, titles and sections around them, and draw boxes. Double-click a screen to type in it as in a page.
+- **A dashboard**: see [Dashboards](pages.md). One with a layout of its own is edited like a page.
+- **Their files**: **Files**, next to Preview, has all of them as text (HTML, CSS, scripts, data). Add and delete files there too. On a wide screen, the page is beside them and follows what you type.
+
+The files of a deck, a sheet, a whiteboard, a design system or a 3D model are edited from its **Source** tab: pick one and press **Edit**. A file the rest depends on, such as `deck.json`, has to be right before it's saved, and says what's wrong with it until then. Text files up to 2 MB can be edited. The `index.html` that agentbook writes for a canvas, a deck or a sheet can't, since the next version would write over your change.
+
+If someone else or an agent saves a version while you edit, their change shows in what you're editing, and Save keeps both. Where you both changed the same words, theirs stay and agentbook says so.
+
 ## Canvases
 
 On a phone, a canvas with more than two screens on a page opens as a list. Tap a name to open one screen, or **Canvas** to see the layout and notes. Zooming in shows up to two live previews at a time. **List** brings back the names.
@@ -121,7 +134,7 @@ A system that comes with a page of its own (an `index.html`) opens on that page 
 
 It's kept as files: a `design-system.json` that names its parts; its values in the W3C's Design Tokens format (`design.tokens.json`, with a second file for what the dark theme changes and `design.resolver.json` to say which goes when), which Figma and Style Dictionary read too; a `tokens.css` made from those at each save; a `README.md` with the rules; and a folder for each component, with how it's used and a preview. Download gives all of it as a `.relic`, and its page [as one HTML file](#one-html-file).
 
-Changing a color by hand isn't there yet: ask an agent, or comment on what should change.
+To change a color by hand, open **Source**, pick `design.tokens.json` and press **Edit**: the system's page is beside it, in the new color as you type it. `tokens.css` is made again when you save. Or comment on what should change, or ask an agent.
 
 ## 3D models
 

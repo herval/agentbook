@@ -76,6 +76,7 @@ import "./api/app-data.ts";
 import "./api/live-state.ts";
 import "./api/chatgpt.ts";
 import "./api/artifacts.ts";
+import "./api/artifact-edit.ts";
 import { startFaces } from "./api/faces.ts";
 import "./api/guests.ts";
 import "./api/search.ts";

@@ -7,9 +7,19 @@
   --or-background: var(--bg);
 }
 
+/* On a dark ground the page's own color is lighter, as its words are there (.wg-new). */
+.or-editor[data-theme="dark"] { --or-accent: color-mix(in srgb, var(--hue, #2a78d6) 58%, white); }
+
 /* What agentbook draws in there is as on its pages, in its own colors: the package has two of their names for others. */
 :root { --page-accent: var(--accent); --page-soft: var(--soft); }
 .or-own { --accent: var(--page-accent); --soft: var(--page-soft); }
+
+/* A canvas looks as its page does (plugin/shared/canvas-viewer.ts). */
+.or-canvas-editor { --or-workspace: #eceef1; --or-note-height: 0; }
+.or-editor[data-theme="dark"] .or-canvas-editor { --or-workspace: #16191d; }
+.or-stage .or-annotation { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.45; }
+.or-stage .or-annotation[data-note="title1"] { letter-spacing: normal; line-height: 1.1; }
+.or-stage .or-annotation[data-note="sticky"] { padding: 20px 22px; box-shadow: 0 4px 14px #0000001f; }
 
 /* A dashboard's panels are cards as they are on the page (agentbook.css's .wg), and as wide as there on a small screen. */
 .or-dash .or-card { padding: 14px 16px 16px; border: 0; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); }

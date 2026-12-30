@@ -33,7 +33,7 @@ export function PageView() {
     (data?.launches || []).filter((l) => l.page === r.id).map((l) => (l as { post?: string | null }).post),
   ]);
   useEffect(() => loadPage(r.id, r.tab, r.v || null), [r.id, r.tab, r.v, changed]);
-  useEffect(() => () => leavePage(), [r.id]);
+  useEffect(() => () => leavePage(r.id), [r.id]);
   // Over the page, its bar is a sheet: the page stays as it was under it, and closing it, the page is where you
   // left it. The scrim or Escape (outside a form) closes it.
   const on = !!p && sheet && !!r.bar && shown;

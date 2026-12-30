@@ -24,7 +24,7 @@ import { PageTasks } from "../tasks/Lists.tsx";
 import { changesOf, filesOf, same, unfinished } from "./dash-files.ts";
 import { barHref, byName, dateOf, filterOf, keeperOf, narrowTo, onPageMachine, periodLabel, periodStart, routineEvery, routineName, widgetFilters, WIDTH_COLS } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
-import { editOf, getPageUi, reloadPage, setPageUi, usePageDetail, usePageUi } from "./state.ts";
+import { beginEdit, changeEdit, dashEdit, editOf, endEdit, getPageUi, newWords, reloadPage, setPageUi, usePageDetail, usePageUi, wordsIn } from "./state.ts";
 import { chartSeriesHas, SERIES, WFilter, WidgetBody } from "./widgets.tsx";
 import type { ChartData, WidgetAct } from "./widgets.tsx";
 import { threadName } from "../../lib/agents.ts";
@@ -149,8 +149,9 @@ export function useLivePoll(id: string) {
       if (r.name !== "page" || r.tab !== "page" || r.id !== id) return;
       const p = (getApp().data?.pages || []).find((x) => x.id === id) as unknown as PageRec | undefined;
       const rs = liveRoutines(p);
-      if (!rs.length || editOf(p)) return;
       const L = getPageUi().live[p.id];
+      // What's edited stands still, but for the first answer an artifact's page needs.
+      if (!rs.length || (editOf(p) && (L || p.kind !== "artifact"))) return;
       const every = Math.min(...rs.map((x) => x.every.everyMs));
       if (!L || (!L.busy && (L.want !== liveKey(p, r) || (document.visibilityState === "visible" && Date.now() - L.asked >= every)))) loadLive(p);
     };
@@ -288,7 +289,7 @@ function frameState(pid: string) {
   const p = (getApp().data?.pages || []).find((x) => x.id === pid) as unknown as PageRec | undefined;
   if (!p || r.name !== "page" || r.id !== p.id) return null;
   const ui = getPageUi();
-  const ed = editOf(p);
+  const ed = dashEdit(editOf(p));
   const at = r.tab === "at" && ui.at?.page === p.id && ui.at.snapshot ? ui.at.snapshot.widgets : null;
   const now = (w: Widget) => (!at && !ed && liveOf(p, w)?.data) || w.data;
   const widgets = (ed?.widgets || at || p.widgets).map((w) => ({ id: w.id, type: w.type, title: w.title || "", data: w.type === "html" ? { data: (now(w) as { data?: unknown })?.data ?? null } : now(w) }));
@@ -511,7 +512,8 @@ export function startEdit(p: PageRec) {
   // fullPage): saving would write them back as that.
   if (p.lean) return;
   const original = structuredClone(p.widgets);
-  setPageUi({ edit: { pid: p.id, files: filesOf(original, p.dash), widgets: original, original, n: 0, params: {}, title: p.title, emoji: p.emoji, about: p.about || "" } });
+  const were = wordsIn(p);
+  beginEdit({ pid: p.id, ...were, were, files: filesOf(original, p.dash), widgets: original, original, n: 0, params: {} });
 }
 // Save: what changed, as one version (the widgets changed, the ones taken out, their order, and its title, emoji
 // and what it's about), or nothing when nothing did.
@@ -519,15 +521,15 @@ export async function saveEdit(p: PageRec) {
   // What's typed last goes in as its field is left, and a panel that nobody put anything in goes as the press gets there.
   (document.activeElement as HTMLElement | null)?.blur?.();
   await new Promise((done) => setTimeout(done));
-  const e = editOf(p);
+  const e = dashEdit(editOf(p));
   if (!e) return;
   const change = changesOf(e.widgets, e.original);
-  const meta = { title: e.title !== p.title ? e.title : undefined, emoji: e.emoji !== p.emoji ? e.emoji : undefined, about: e.about !== (p.about || "") ? e.about : undefined };
-  if (!change && !meta.title && !meta.emoji && meta.about === undefined) return setPageUi({ edit: null });
+  const words = newWords(e);
+  if (!change && !Object.keys(words).length) return endEdit(p.id);
   const wrong = change && unfinished(change);
   if (wrong) return toast(wrong);
-  const r = await post<{ changed?: boolean; version: number }>(`/api/pages/${encodeURIComponent(p.id)}/write`, { ...change, ...meta });
+  const r = await post<{ changed?: boolean; version: number }>(`/api/pages/${encodeURIComponent(p.id)}/write`, { ...change, ...words });
   if (!r.ok) return;
-  setPageUi({ edit: null });
+  endEdit(p.id);
   toast(r.data.changed ? `Saved as v${r.data.version}.` : "Nothing changed.");
 }

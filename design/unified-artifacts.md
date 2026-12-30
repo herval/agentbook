@@ -96,7 +96,7 @@ A type of its own, with files like an App's: `canvas.json`, one HTML file per sc
 - **Uploading a .zip** by hand. Upload takes only an HTML file or a folder now.
 - **Agents making one** write plain HTML screens and a `canvas.json`. They don't use Claude's `.dc.html` format, because its runtime is Anthropic's and no licence to ship it was found. An import keeps the runtime it came with.
 
-Not matched: editing a screen by dragging and from a properties panel. Ours changes by asking an agent, or in Source.
+Not matched: a properties panel for how a part of a screen looks. Since Dec 30, 2026, **Edit** has screens and notes to drag, a screen's words to type in, and its files as text (design/artifacts.md, "By hand"). The rest changes by asking an agent.
 
 ## App (against a plain web page)
 

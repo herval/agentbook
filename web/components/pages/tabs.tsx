@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { post } from "../../lib/api.ts";
 import { agoText, plural } from "../../lib/format.ts";
 import { typeOfPage } from "../../lib/artifacts.ts";
@@ -15,12 +15,14 @@ import { RoutineItem } from "../routines/parts.tsx";
 import { RoutineFormView } from "../routines/RoutineForm.tsx";
 import { byRowRank, openRoutineForm, routinesHref, rowOfRoutine, useRoutineUi } from "../routines/routines.ts";
 import { DashCard, OldPanelCard, QueryControls } from "./dash.tsx";
+import { ArtEdit } from "./ArtEdit.tsx";
 import { ArtifactFrame, FileDiff, isArtifact } from "./artifact.tsx";
 import { DashEdit } from "./DashEdit.tsx";
 import { ByAvatar, NarrowBar, useLivePoll, WidgetGrid } from "./grid.tsx";
+import { save } from "./head.tsx";
 import { byName, hasQueries, widgetFilters, pagePost, routineName, when } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
-import { changeEdit, getPageUi, setPageUi, useEdit, usePageDetail, usePageUi } from "./state.ts";
+import { artEdit, changeEdit, dashEdit, getPageUi, setPageUi, useEdit, usePageDetail, usePageUi } from "./state.ts";
 import { threadName } from "../../lib/agents.ts";
 
 // Restoring a version saves the page as it was then, as a new version. Undo in a thread beside the page (`stay`)
@@ -39,6 +41,30 @@ export function RestoreBtn({ p, v, stay = false, className, title, children }: {
     <button className={className} type="button" disabled={busy} title={title} onClick={restore}>
       {children}
     </button>
+  );
+}
+
+// The page as it's edited by hand, under its icon, title and description. ⌘S saves.
+function Editing({ p, className, children }: { p: PageRec; className: string; children: ReactNode }) {
+  const e = useEdit(p);
+  if (!e) return null;
+  const typed = (words: { title?: string; emoji?: string; about?: string }) => changeEdit(p.id, () => words);
+  const keys = (x: KeyboardEvent) => {
+    if (!(x.metaKey || x.ctrlKey) || x.altKey || x.shiftKey || x.key.toLowerCase() !== "s") return;
+    x.preventDefault();
+    void save(p);
+  };
+  return (
+    <div className={`pg-body ${className} is-editing`} onKeyDown={keys}>
+      <form className="card pe-meta" onSubmit={(x) => x.preventDefault()}>
+        <span className="pe-emoji">
+          <input value={e.emoji} aria-label="Emoji" title="Emoji" onChange={(x) => typed({ emoji: x.target.value })} />
+        </span>
+        <input className="pe-title" value={e.title} aria-label="Title" onChange={(x) => typed({ title: x.target.value })} />
+        <input className="pe-about" value={e.about} placeholder="Description" aria-label="Description" onChange={(x) => typed({ about: x.target.value })} />
+      </form>
+      {children}
+    </div>
   );
 }
 
@@ -102,6 +128,19 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
       </div>
     );
   }
+  const [art, dash] = [artEdit(e), dashEdit(e)];
+  if (art)
+    return (
+      <Editing p={p} className="pg-body--art">
+        <ArtEdit key={p.id} p={p} e={art} />
+      </Editing>
+    );
+  if (dash)
+    return (
+      <Editing p={p} className="pg-dash">
+        <DashEdit key={p.id} p={p} e={dash} />
+      </Editing>
+    );
   // An artifact is its document, in its frame: threads on it start from its bar or Ask, as on any page.
   if (isArtifact(p)) {
     const frame = (
@@ -117,18 +156,7 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
   const filters = widgetFilters(p, r);
   // What its widgets show comes with the page (lib/side.ts's fullPage), the first time it opens: until then, they wait.
   const waiting = p.lean === true;
-  const inner = e ? (
-    <>
-      <form className="card pe-meta" onSubmit={(x) => x.preventDefault()}>
-        <span className="pe-emoji">
-          <input value={e.emoji} aria-label="Emoji" title="Emoji" onChange={(x) => changeEdit(() => ({ emoji: x.target.value }))} />
-        </span>
-        <input className="pe-title" value={e.title} aria-label="Title" onChange={(x) => changeEdit(() => ({ title: x.target.value }))} />
-        <input className="pe-about" value={e.about} placeholder="Description" aria-label="Description" onChange={(x) => changeEdit(() => ({ about: x.target.value }))} />
-      </form>
-      <DashEdit p={p} e={e} />
-    </>
-  ) : (
+  const inner = (
     <>
       {connected ? <QueryControls p={p} /> : null}
       {!bar && p.can_edit && !p.archived ? <Composer page={p.id} /> : null}
@@ -141,7 +169,7 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
       {waiting && widgets.length ? <p className="muted pg-wait">Loading widgets…</p> : widgets.length ? <WidgetGrid p={p} widgets={widgets} filters={filters} card={connected ? DashCard : undefined} /> : null}
     </>
   );
-  return bar ? inner : <div className={`pg-body pg-dash${e ? " is-editing" : ""}`}>{inner}</div>;
+  return bar ? inner : <div className="pg-body pg-dash">{inner}</div>;
 }
 
 export function VersionsTab({ p }: { p: PageRec }) {
