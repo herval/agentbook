@@ -10,10 +10,10 @@ The app is in [desktop/](../desktop/). It's Rust, on [Tauri](https://tauri.app),
 
 The first time, the app starts agentbook and has one button, **Sign in**:
 
-1. Your browser opens, and you sign in with Google there. The browser and the app show the same code; if they do, add the machine.
+1. Your browser opens, and you sign in there. The browser and the app show the same code; if they do, add the machine.
 2. The browser opens agentbook's page, which shows the PC's name and a number. The app shows the same number. Press **Add**.
 
-From then on the window has the page, signed in. Google's sign-in and passkeys don't work in an app's web view, so the browser does that part, and the PC gets a key of its own, as a phone does ([Pairing](mac.md#pairing)).
+From then on the window has the page, signed in. Signing in through the relay and passkeys don't work in an app's web view, so the browser does that part, and the PC gets a key of its own, as a phone does ([Pairing](mac.md#pairing)).
 
 On Windows with no Linux, **Install Ubuntu** comes first. Ubuntu asks for a name and a password in a window of its own, and whether to send Canonical reports; the app goes on once it has the answers. A Linux that's still on WSL 1 has **Move to WSL 2** instead. Both also get WSL 2, or bring an old one up to date. Windows then asks for an administrator, and for a restart if WSL 2 was off, after which the app opens by itself and goes on.
 

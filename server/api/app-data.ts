@@ -258,7 +258,13 @@ export const rowsChanged = (page: string, paths: string[]): void => changed(page
 tellBy(changed);
 boardTells(changed);
 openBy((page) => !!watching.get(page)?.size);
+// Told of every app whose rows changed, whoever has it open (./public-site.ts).
+const heard: ((page: string) => void)[] = [];
+export const onRows = (f: (page: string) => void): void => void heard.push(f);
+// How many times an app's rows have changed.
+export const rowsRev = (page: string): number => tables.rev(page).rev;
 function changed(key: string, paths: string[]): void {
+  if (state.pages[key]) for (const f of heard) f(key);
   const on = watching.get(key);
   const p = state.pages[key];
   if (!on || !p) return;
@@ -438,6 +444,14 @@ export async function rowsOut(p: Page, v: number, u: User): Promise<([path: stri
 // The people its rows name (`rows`, as text), for a copy that has no agentbook to ask.
 export const peopleOut = (p: Page, u: User, rows: string): Record<string, unknown> =>
   Object.fromEntries(peopleFor(p, u.id).map((x) => profileOf(x, "")).flatMap((x) => (rows.includes(x.id) ? [[x.id, x]] : [])));
+
+// The same for a copy anyone may open (./alone.ts): each by their initials, with no picture.
+export const initialsOf = (name: string): string => (name.match(/[\p{L}\p{N}]+/gu) || []).slice(0, 3).map((w) => `${[...w][0].toUpperCase()}.`).join("") || "?";
+export const peopleHidden = (p: Page, u: User, rows: string): Record<string, unknown> =>
+  Object.fromEntries((Object.entries(peopleOut(p, u, rows)) as [string, Profile][]).map(([id, x]) => [id, { ...x, name: initialsOf(x.name), avatarUrl: drawn(colorOf(id), initialsOf(x.name)[0]) }]));
+// Everyone an artifact's owner knows here, whose names mustn't be in one: them, the people on it, and their contacts.
+export const peopleNear = (p: { owner?: string | null }, on: string[]): User[] =>
+  [...new Set([p.owner, ...on, ...(p.owner ? contactsOf(p.owner) : [])])].flatMap((id) => ((u) => (u && !u.deleted ? [u] : []))(id ? accounts.byId(id) : null));
 
 /* ---------- a dashboard's queries ---------- */
 

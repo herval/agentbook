@@ -302,9 +302,9 @@ async function gridPackage(req: Viewer, p: Page): Promise<Entry[] | Bad> {
   return closed(out, p, saidOut(seen.comments || [], (c) => placeOf(c, "widget")));
 }
 // A doc's files, and its tabs'. `whole`: with what it asks of agents, and what it was brought in with that has no place here.
-// `docs`: the doc and its tabs, each with its path in the package (`at`).
-export async function docFiles(req: Viewer, n: Note, whole: boolean): Promise<{ out: Map<string, Buffer>; docs: Note[]; at: string[] } | Bad> {
-  const tabs = Object.values(state.notes).filter((x) => x.parent === n.id && x.tab != null && !x.archived && noteSeen(req, x)).sort((a, b) => a.tab! - b.tab!);
+// `docs`: the doc and its tabs, each with its path in the package (`at`). `sees`: which tabs, for someone it isn't `req` who reads it.
+export async function docFiles(req: Viewer, n: Note, whole: boolean, sees = (x: Note) => noteSeen(req, x)): Promise<{ out: Map<string, Buffer>; docs: Note[]; at: string[] } | Bad> {
+  const tabs = Object.values(state.notes).filter((x) => x.parent === n.id && x.tab != null && !x.archived && sees(x)).sort((a, b) => a.tab! - b.tab!);
   const out = new Map<string, Buffer>();
   const texts: TabOut[] = [];
   const bytes = new Map<string, Buffer>();

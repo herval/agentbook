@@ -47,6 +47,7 @@ node test/changes.ts  # what a session changed: diffs, edits rebuilt from the fi
 node test/stats.ts    # the numbers on Settings › Stats, from made-up threads; stats-ui.ts (the page, in a real browser), tokens.ts (what fills them in, from the agents' logs too)
 node test/one-gateway.ts # an OpenClaw thread two of your machines have is one thread; twins.ts (the ids they share)
 node test/tokens.ts   # the tokens a thread used: from Claude Code's transcripts and Codex's running total, their list prices, kept across a restart
+node test/step-counts.ts # how many steps a long thread took: what's before the part agentbook-cli follows, counted from its transcript or Codex's history, across restarts
 node test/said.ts     # a comment on diff lines, and marks on a picture, as a message: what the agent reads, read back
 node test/hub.ts      # a server and a laptop's CLI: threads, messages that wait, the gate's log
 node test/forms.ts    # a form an agent asks you to fill in (ab_form): its fields, the answers and the file it gets; forms-ui.ts (on a thread and in Compact, in a real browser)
@@ -92,6 +93,7 @@ node test/boards.ts   # Whiteboards: the format, edits, arrows, pictures and pen
 node test/design-systems.ts # Design systems: the tokens, one of Claude's, following one, what the server keeps, and what agents write, read and are told; design-systems-ui.ts (New, Import, its page, comments and a phone, in a real browser)
 node test/models.ts   # 3D models: what counts as one, a .glb by itself, what the server keeps and serves, and what agents write and read; models-ui.ts (New, Import, its parts, its scene, a phone, and as one HTML file, in a real browser)
 node test/alone-ui.ts   # an artifact as one HTML file: each type's, opened from a disk in a real browser with no network
+node test/public-site.ts # an artifact on the public site, with a stand-in for it (fake-site.ts): what's in a copy, the Vault, Publish, the queue over a restart, the sealed copy for a contact, and an agent's ask; public-site-ui.ts (Share, Artifacts, the card and a contact's copy, in a real browser); public-site-queue.ts (the queue alone: nothing holds up what takes a copy back)
 node test/relics.ts   # Open Relics packages: each type in from the standard's examples (test/relics/) and out again with nothing lost, and what an agent makes of one; relics-ui.ts (Import and Download, in a real browser)
 node test/onboarding-ui.ts # the setup wizard someone new gets (theme, agents, history, mode), and the card a machine added later gets, in a real browser
 node test/phone-app-ui.ts # the page in agentbook's app, in a real browser with a stand-in for a phone: signing in by itself, signing out for good, removing the phone in your hand, and signing out everywhere else in a browser, which removes it

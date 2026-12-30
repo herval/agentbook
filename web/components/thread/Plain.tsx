@@ -2,6 +2,7 @@
 // words other parts of the page draw as something else (an @page, a @ws:, a thread's name: lib/markdown.ts's
 // registerInline) as those. Nothing else of it is markdown.
 import type { ReactNode } from "react";
+import { codeParts } from "../../../plugin/shared/text.ts";
 import { inlineTokens } from "../../lib/markdown.ts";
 import type { MdContext } from "../../lib/markdown.ts";
 
@@ -25,6 +26,10 @@ export function linked(text: string, key = "u"): ReactNode[] {
   if (last < text.length) out.push(text.slice(last));
   return out;
 }
+
+// A question's title, and its answers: their `code` as code, and the rest as written. A title can hold the very words you
+// say yes to (server/api/thread-yes.ts), so no link in one hides where it goes behind its label.
+export const Coded = ({ text }: { text: string }) => codeParts(text).map((x, i) => (i % 2 ? <code key={i}>{x}</code> : x));
 
 // Its words drawn as what they name, then its web addresses as links in what's left.
 export function plainParts(text: string, cx: MdContext = {}): ReactNode[] {

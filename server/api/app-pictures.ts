@@ -110,6 +110,12 @@ async function take(p: Page): Promise<string | null> {
   return why;
 }
 
+// The one of what it is now, light, for whoever may see it as its owner does (./public-site.ts says when that is).
+export function pictureNow(p: Page): Buffer | null {
+  const key = isArtifact(p) && p.files ? keyOf(p) : null;
+  return key && kept.get(hashOf(p.id)) === key ? files.read(nameOf(hashOf(p.id), key, "light")) : null;
+}
+
 let timer: ReturnType<typeof setTimeout> | null = null;
 let taking = false;
 function soon(ms: number) {

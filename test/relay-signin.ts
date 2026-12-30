@@ -74,7 +74,7 @@ await new Promise((r) => relayServer.once("listening", r));
 relay.url = `http://127.0.0.1:${(relayServer.address() as AddressInfo).port}`;
 
 // ---------- a browser ----------
-function browser() {
+function browser(page = PAGE) {
   const jar = new Map<string, string>();
   const header = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
   const take = (r: Response) => {
@@ -91,14 +91,14 @@ function browser() {
     jar,
     get,
     async json(method: string, p: string, body?: unknown): Promise<Json> {
-      const r = take(await fetch(PAGE + p, { method, headers: { cookie: header(), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }));
+      const r = take(await fetch(page + p, { method, headers: { cookie: header(), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }));
       return { status: r.status, ...((await r.json().catch(() => ({}))) as Json) };
     },
     // The page's button, the relay, and back: where the page sends the browser at the end.
     async signIn(next?: string): Promise<string> {
-      const q = new URLSearchParams({ origin: PAGE });
+      const q = new URLSearchParams({ origin: page });
       if (next) q.set("next", next);
-      const start = await get(`${PAGE}/api/auth/relay/start?${q}`);
+      const start = await get(`${page}/api/auth/relay/start?${q}`);
       const toRelay = start.headers.get("location") || "";
       if (!toRelay.startsWith(relay.url)) return toRelay;
       const back = (await get(toRelay)).headers.get("location") || "";
@@ -107,7 +107,7 @@ function browser() {
   };
 }
 
-// The machine's login, as agentbook login leaves it: the account (the relay's id for Ada's Google account) and its person.
+// The machine's login, as agentbook login leaves it: the account (the relay's id for Ada's sign-in) and its person.
 const ADA = { sub: "google:1001", email: "ada@example.com", name: "Ada Lovelace" };
 const ACCT = `acct-${ADA.sub}`;
 fs.writeFileSync(path.join(HOME, "machine.json"), JSON.stringify({ relay: relay.url, account: ACCT, person: ACCT, machine: "m1", name: "adamac", certificate: "x.y.z", expires_at: new Date(Date.now() + 7 * 86400e3).toISOString(), key: { x: "", d: "" }, machines: [] }), { mode: 0o600 });
@@ -129,7 +129,7 @@ try {
 
   // ---------- the account's person ----------
   const before = await ada.json("GET", "/api/auth/me");
-  check(before.account === true && before.user === null && before.relay?.providers?.[0]?.id === "google" && before.relay.url === relay.url, "the page is its machine's account's, and offers Google through the relay");
+  check(before.account === true && before.user === null && before.relay?.url === relay.url, "the page is its machine's account's, which signs in through the relay");
   check((await ada.json("POST", "/api/auth/test-person", { username: "mallory" })).status === 404, "(and makes nobody another way)");
   const made = await ada.signIn();
   const me = await ada.json("GET", "/api/auth/me");
@@ -173,6 +173,7 @@ try {
   const start = await thief.get(`${PAGE}/api/auth/relay/start?${new URLSearchParams({ origin: PAGE })}`);
   const answer = (await fetch(start.headers.get("location"), { redirect: "manual" })).headers.get("location");
   check((await victim.get(answer)).headers.get("location") === "/?signin=expired" && !(await victim.json("GET", "/api/auth/me")).user, "a sign-in started in one browser can't finish in another");
+  check(!new URL(start.headers.get("location")).searchParams.has("provider"), "the page names no way to sign in: the relay offers what it has");
   check((await fetch(`${PAGE}/api/auth/relay/start?origin=${encodeURIComponent(`${PAGE}/x`)}`, { redirect: "manual" })).status === 400, "the page's address must be only an origin");
 
   // ---------- a page whose machine is on no account ----------
@@ -189,6 +190,31 @@ try {
     none.kill();
     await sleep(300);
     fs.rmSync(nobodyHome, { recursive: true, force: true });
+  }
+  // ---------- a username picked on the relay ----------
+  for (const [where, claims, certificate, is] of [
+    ["the sign-in's token", { username: "countess" }, "x.y.z", "countess"],
+    ["the machine's certificate, when the token has none", {}, `x.${part({ username: "lady-ada" })}.z`, "lady-ada"],
+    ["neither, when what's there can't be one", { username: "Ada Lovelace!" }, "x.y.z", "ada"],
+  ] as const) {
+    const port = testPort(4770);
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-relay-username-"));
+    fs.writeFileSync(path.join(home, "machine.json"), fs.readFileSync(path.join(HOME, "machine.json"), "utf8").replace('"certificate":"x.y.z"', `"certificate":${JSON.stringify(certificate)}`));
+    const page = `http://127.0.0.1:${port}`;
+    const named = spawnAgentbook({ env: { ...env, AGENTBOOK_HOME: home, AGENTBOOK_PORT: String(port), AGENTBOOK_TEST_PEOPLE: "0" }, stdio: "ignore" });
+    try {
+      await up(page);
+      relay.tamper = { ...claims };
+      const b = browser(page);
+      await b.signIn();
+      const user = (await b.json("GET", "/api/auth/me")).user;
+      check(user?.username === is && user.display_name === "Ada Lovelace", `a new agentbook's username comes from ${where} (${user?.username})`);
+    } finally {
+      relay.tamper = {};
+      named.kill();
+      await sleep(300);
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   }
   // ---------- official relay cutover: machine.json normalization & dual-issuer verification ----------
   const migHome = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-relay-mig-"));

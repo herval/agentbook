@@ -273,8 +273,10 @@ try {
   console.log("PASS  The card goes along through a sign-in, with what's half written, and folds away");
 
   // An address the person types is somewhere else.
-  id = await ask({ kind: "choice", title: "Export as what?", options: ["CSV", "PDF"], url: site + "/home" });
+  id = await ask({ kind: "choice", title: "Export as what?", detail: "[The brief](https://example.com/brief) is in `brief.md`.", options: ["CSV", "PDF"], url: site + "/home" });
   c = await cardOn(login, "Export as what?");
+  assert.deepEqual(await c.js(`(() => { const d = document.querySelector(".ask-text"), a = d.querySelector("a"); return [d.innerText.trim(), a.href, a.target, d.querySelector("code").textContent, d.querySelectorAll("button").length]; })()`),
+    ["The brief is in brief.md.", "https://example.com/brief", "_blank", "brief.md", 0], "in markdown, with no button for a file that can't open here");
   await login.cdp("Page.navigate", { url: site + "/news", transitionType: "typed" });
   await noCard("on another page");
   await login.cdp("Page.navigate", { url: site + "/home", transitionType: "typed" });

@@ -99,6 +99,7 @@ import { wirePeopleSpaces } from "./api/people-spaces.ts";
 import "./api/sees.ts";
 import "./api/open.ts";
 import "./api/signin.ts";
+import { startPublicSite } from "./api/public-site.ts";
 import "./api/test-people.ts";
 import "./api/upgrades.ts";
 import { agentsKept, hubsHeard, hubsListed, pageMoved, pictureFromPages } from "./api/mesh.ts";
@@ -112,6 +113,8 @@ sayAgentsKept(agentsKept);
 wirePeopleThings();
 wirePeopleComments();
 wirePeopleSpaces();
+// What was on its way to the public site as this server stopped.
+startPublicSite();
 // What you set on threads and agents goes to your other machines' pages, once you've signed which are hubs.
 startMarks(hubsListed, pictureFromPages);
 // What threads wait for with ab_when: fired as it happens, and swept every minute for deadlines (api/hooks.ts).

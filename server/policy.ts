@@ -355,6 +355,7 @@ export function pageFor(p: PageView, owner: boolean, ownerName: string, viewer: 
     return out;
   };
   const out: PageSeen = { ...p, owner: ownerName, mine: false, can_edit: editor, can_comment: comments, role, by: known(p.by) };
+  delete out.site;
   // What's said on it is between the people who may say something there.
   if (!comments) {
     delete out.comments;

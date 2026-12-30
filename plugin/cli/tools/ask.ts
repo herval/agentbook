@@ -54,6 +54,16 @@ async function ackAnswer(qid: string, call: Call) {
   } catch {}
 }
 
+// Publishing an artifact or a doc of theirs on public.useagentbook.com (kind "publish"): the server words the card, with
+// what's in the copy, and only the person's own Publish on it sends one.
+async function askPublish(args: Record<string, any>, { who, call, driven }: { who: Who; call: Call; driven: boolean }) {
+  // Its id, or a link to it.
+  const id = String(args.artifact || "").trim().replace(/[?#]$/, "").match(/[^/#?]+$/)?.[0] || "";
+  if (!id) return text("Say which artifact or doc in `artifact`: its id, as ab_artifact_write or ab_page_list gave it.");
+  const { asked } = await call("POST", "/publish", { artifact: id, ...(who.sub ? { sub: who.sub } : {}) });
+  return text(`Asked (question ${asked.question}): "${asked.title}" is in their Needs you. Only their own Publish there publishes it. ${holding({ driven, defaulted: false, until: null, sub: !!who.sub })}`);
+}
+
 // Waits up to `wait` seconds for a question's answer, and says what it is, or that it's still open (`open`).
 export async function waitFor(id: string, { wait, open, call }: { wait: number; open: string; call: Call }) {
   awaiting.add(id);
@@ -89,10 +99,11 @@ export default tool({
     type: "object",
     properties: {
       question: { type: "string", description: "One question, plainly worded." },
-      kind: { type: "string", enum: ["choice", "approve", "text", "file", "secret"], description: "choice: pick from options. approve: yes/no on an action. text: answer in words. file: ask them to send a file. secret: a key you need (an API key, a token, a password), by its name: they paste it into their Vault, never into the thread, and you use it by that name through `agentbook-cli vault run`, never seeing it. Never ask for a key any other way. Defaults to choice when options are given, else text." },
+      kind: { type: "string", enum: ["choice", "approve", "text", "file", "secret", "publish"], description: "choice: pick from options. approve: yes/no on an action. text: answer in words. file: ask them to send a file. secret: a key you need (an API key, a token, a password), by its name: they paste it into their Vault, never into the thread, and you use it by that name through `agentbook-cli vault run`, never seeing it. Never ask for a key any other way. publish: put an artifact or a doc of theirs on the public web (public.useagentbook.com), by `artifact`: the card says what's in it, and only their Publish does it. Defaults to choice when options are given, else text." },
+      artifact: { type: "string", description: "For publish: the id of the artifact or doc." },
       name: { type: "string", description: "For secret: the name you'll use the key by, as an environment variable (RESEND_API_KEY). Say in detail where they get it and what access it needs." },
       options: { type: "array", items: { type: "string" }, description: "For choice: 2 to 5 options, each 'Label' or 'Label|short trade-off'. For approve: optional custom labels, e.g. ['Merge it', 'Not yet']." },
-      detail: { type: "string", description: "One or two sentences of context." },
+      detail: { type: "string", description: "One or two sentences of context, in Markdown." },
       preview: { type: "string", description: "Exact text shown verbatim, e.g. the command, the message to send, the amount." },
       default: { type: "string", description: "What you'll do if nobody answers by 'until'. It isn't an answer: it applies only once 'until' passes, and agentbook tells you when it does; without 'until', never. Never default on spending money, sending messages, or deleting anything." },
       until: { type: "string", description: "Deadline for the default: 'HH:MM' local time or an ISO timestamp." },
@@ -110,6 +121,7 @@ export default tool({
     const options = Array.isArray(args.options) ? args.options : [];
     const kind = args.kind || (options.length ? "choice" : "text");
     if (kind === "secret") return askSecret(args, { who, call, driven });
+    if (kind === "publish") return askPublish(args, { who, call, driven });
     const { id } = await call("POST", "/questions", { title: args.question, kind, options, detail: args.detail, preview: args.preview, default: args.default, until: args.until, key: args.key, url: args.url, ...(who.sub ? { sub: who.sub } : {}) });
     const wait = askWaitSeconds(who.proc, args.wait_seconds);
     const open = holding({ driven, defaulted: args.default != null && args.default !== "", until: args.until, sub: !!who.sub });

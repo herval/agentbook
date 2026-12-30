@@ -1,15 +1,13 @@
 // A tile each for what Artifacts lists (views/artifacts/Artifacts.tsx): a page or a dashboard drawn from its first
 // widgets, an app, a canvas or slides as a window with a picture of it, a doc as how it starts. Under it, its type and
 // title, what it is, what's going on with it, and when it last changed.
-import { useState, useSyncExternalStore } from "react";
 import { threadLabelled, threadName } from "../../lib/agents.ts";
-import { agentOf, threadRow, useApp } from "../../lib/store.ts";
-import { ago, hueVars, pageStyle, plural } from "../../lib/format.ts";
+import { agentOf, personOf, threadRow, useApp } from "../../lib/store.ts";
+import { ago, hueVars, listText, pageStyle, plural } from "../../lib/format.ts";
 import { artType } from "../../lib/artifacts.ts";
 import type { ArtRow } from "../../lib/artifacts.ts";
 import { pageHref } from "../../lib/route.ts";
 import { sharedAt, sharedSays } from "../../lib/shared.ts";
-import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
 import type { SharedRow } from "../../../plugin/shared/api.ts";
 import type { NoteRow, Question, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
@@ -19,6 +17,8 @@ import { PageAvatars } from "../pages/head.tsx";
 import { byName, pageLive, pageLiveText, pageWaits, routineFailing, when } from "../pages/pages.ts";
 import type { PageRec } from "../pages/pages.ts";
 import { PageThumb } from "../visual/PageThumb.tsx";
+import type { PublicCopy } from "../../../plugin/shared/types.ts";
+import { ArtifactThumb } from "./ArtifactThumb.tsx";
 
 function PageNow({ p }: { p: PageRec }) {
   useApp((s) => s.rows);
@@ -49,20 +49,33 @@ function PageNow({ p }: { p: PageRec }) {
   );
 }
 
-// An artifact's thumbnail: a window with what it opens on, the picture a machine took of it (server/api/app-pictures.ts),
-// or its emoji while there's none.
-function ArtifactThumb({ p }: { p: PageRec }) {
-  const theme = useSyncExternalStore(onThemeChange, effectiveTheme);
-  const src = p.shot ? `/api/pages/${encodeURIComponent(p.id)}/shot?theme=${theme}&v=${p.shot}` : "";
-  const [bad, setBad] = useState("");
-  return (
-    <span className="vz-pt-thumb vz-pt-art">
-      <span className="win">
-        <i />
-        <i />
-        <i />
+// Who sees one of yours: everyone, by its public copy (server/api/public-site.ts); else the people on it, or only you.
+type Seen = { version: number; site?: PublicCopy | null };
+function SeenBy({ x, people }: { x: Seen; people: string[] }) {
+  const c = x.site && !x.site.off ? x.site : null;
+  if (c)
+    return (
+      <span className="at-seen">
+        <Icon name={c.listed ? "globe" : "link"} />
+        {c.v < x.version ? `Version ${c.v} of ${x.version} public` : c.listed ? "Public" : "Anyone with the link"}
       </span>
-      {src && bad !== src ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBad(src)} /> : <ThingFace kind="page" of={p} className="vz-pt-empty" />}
+    );
+  if (!people.length)
+    return (
+      <span className="at-seen">
+        <Icon name="lock" />
+        Only you
+      </span>
+    );
+  const names = people.slice(0, 2).map((u) => personOf(u)?.display_name || `@${u}`);
+  return (
+    <span className="at-seen">
+      <span className="avs">
+        {people.slice(0, 3).map((u) => (
+          <PersonAvatar key={u} who={u} size="av--xs" />
+        ))}
+      </span>
+      <span className="st-who">{listText(people.length > 2 ? [...names, `${people.length - 2} more`] : names)}</span>
     </span>
   );
 }
@@ -101,9 +114,13 @@ export function PageTile({ p, type }: { p: PageRec; type: ArtRow["type"] }) {
           <TypeWord type={type} />
           <PageNow p={p} />
           {changed.size ? <span className="st-pill">{changed.size} changed</span> : null}
-          <span className="ls-avs">
-            <PageAvatars p={p} />
-          </span>
+          {p.mine ? (
+            <SeenBy x={p} people={(p.contributors || []).map((c) => c.user)} />
+          ) : (
+            <span className="ls-avs">
+              <PageAvatars p={p} />
+            </span>
+          )}
           <time>{ago(p.updated)}</time>
         </span>
       </span>
@@ -200,9 +217,13 @@ export function DocTile({ n }: { n: NoteRow }) {
               <i className="pulse" />
             </span>
           ) : null}
-          <span className="ls-avs">
-            <span className="avs">{by.user ? <PersonAvatar who={by.user} size="av--xs" /> : <Avatar agent={by.agent} size="av--xs" />}</span>
-          </span>
+          {n.mine === false ? (
+            <span className="ls-avs">
+              <span className="avs">{by.user ? <PersonAvatar who={by.user} size="av--xs" /> : <Avatar agent={by.agent} size="av--xs" />}</span>
+            </span>
+          ) : (
+            <SeenBy x={n} people={(n.people || []).map((x) => x.user)} />
+          )}
           <time>{ago(n.updated)}</time>
         </span>
       </span>

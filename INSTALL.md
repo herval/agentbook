@@ -25,7 +25,7 @@ machines' names.
    ```
 
 3. Tell the person what it printed, in one or two sentences: their page is at http://127.0.0.1:4310, where they sign
-   in with Google, and then an onboarding screen shows the agents agentbook found on this machine and their past
+   in, and then an onboarding screen shows the agents agentbook found on this machine and their past
    threads, to either import them or skip importing before the feed opens.
 
 That's all. Leave the picking to them: nothing from before goes up, and nothing changes in other agents' settings

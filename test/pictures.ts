@@ -34,7 +34,7 @@ const asked: Record<string, number> = {};
 const site = http.createServer((req, res) => {
   const p = req.url.split("?")[0];
   asked[p] = (asked[p] || 0) + 1;
-  if (["/cat.png", "/result.png", "/note.png", "/option.png", "/in-file.png", "/human.png", "/hub.png", "/private.png", "/before.png", "/og.png"].includes(p)) return res.writeHead(200, { "content-type": "image/png" }).end(PNG);
+  if (["/cat.png", "/result.png", "/note.png", "/option.png", "/in-file.png", "/human.png", "/hub.png", "/private.png", "/before.png", "/og.png", "/asked.png"].includes(p)) return res.writeHead(200, { "content-type": "image/png" }).end(PNG);
   if (p === "/article.html") return res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<html><head><title>Ignored</title><meta property="og:title" content="Release 2.4 &amp; notes"><meta property="og:description" content="What changed"><meta property="og:site_name" content="Acme"><meta property="og:image" content="/og.png"></head><body>…</body></html>`);
   if (p === "/moved.png") return res.writeHead(302, { location: "/cat.png" }).end();
   if (p === "/away.png") return res.writeHead(302, { location: `http://127.0.0.1:${away}/cat.png` }).end();
@@ -89,6 +89,7 @@ try {
   await req("POST", "/api/procs/box-1/messages", { body: { from: "agent", text: `Here it is: ${names.join(" ")}\n\n${blocked.map((u) => `![x](${u})`).join(" ")}` } });
   await req("POST", "/api/procs/box-1/updates", { body: { text: `Drew it ![result](${SITE}/result.png)` } });
   await req("POST", "/api/procs/box-1/attachments", { body: { key: "n", type: "note", data: { text: `![note](${SITE}/note.png)` } } });
+  await req("POST", "/api/procs/box-1/questions", { body: { title: "This one?", detail: `![asked](${SITE}/asked.png)`, options: ["Yes", "No"] } });
   await req("POST", "/api/procs/box-1/messages", { body: { from: "human", text: `Like ![this](${SITE}/human.png)?` } });
   await req("POST", "/api/procs/box-1/files", { body: { name: "notes.md", content_base64: Buffer.from(`# Notes\n\n![in a file](${SITE}/in-file.png)`).toString("base64") } });
 
@@ -103,6 +104,7 @@ try {
   const dl = await owner.get(`${pic(`${SITE}/cat.png`)}&download=1`);
   check(dl.status === 200 && /^attachment; filename\*=UTF-8''cat\.png$/.test(dl.headers.get("content-disposition") || ""), "?download=1 saves it, under its own name");
   check((await owner.get(pic(`${SITE}/result.png`))).status === 200 && (await owner.get(pic(`${SITE}/note.png`))).status === 200, "pictures in results and notes too");
+  check((await owner.get(pic(`${SITE}/asked.png`))).status === 200, "and in what it asks");
   check((await owner.get(pic(`${SITE}/in-file.png`))).status === 200, "and in a markdown file of the post's");
   check((await owner.get(pic(`${SITE}/moved.png`))).status === 200 && asked["/cat.png"] === 2, "a picture that moved is followed to where it is now");
 
@@ -152,6 +154,12 @@ try {
   await sleep(200);
   fs.rmSync(gone);
   check((await owner.get(pic(gone))).status === 200, "kept as soon as its agent names it, before anyone looks");
+  const inAsk = path.join(shots, "in-ask.png");
+  fs.writeFileSync(inAsk, PNG);
+  await req("POST", "/api/procs/box-1/questions", { body: { title: "Like this?", detail: `![how it looks](${inAsk})`, options: ["Yes", "No"] } });
+  await sleep(200);
+  fs.rmSync(inAsk);
+  check((await owner.get(pic(inAsk))).status === 200, "one in a question too");
 
   // ---------- pictures a turn put side by side (ab_compare), and the links its agent wrote, as cards ----------
   const after = path.join(shots, "after.png");
@@ -197,6 +205,7 @@ try {
   check(seen.status === 200 && seen.buf.equals(PNG) && asked["/cat.png"] === 2, "on one shared with them they see it, from the copy here: the site never hears of them");
   check((await alice.get(pic(shot))).buf.equals(PNG2), "and its agent's pictures from this machine, from the copy too");
   check((await alice.get(pic(`${SITE}/in-file.png`))).status === 200, "and a markdown file's pictures, which are work: whoever sees a thread sees its work");
+  check((await alice.get(pic(`${SITE}/asked.png`))).status === 404 && (await alice.get(pic(inAsk))).status === 404, "but not a question's: those are its owner's alone");
 
   // ---------- pages ----------
   const page = await req("POST", "/api/procs/box-1/pages", { body: { title: "Cats", widgets: [{ id: "o", type: "options", title: "Which", data: { items: [{ name: "Tabby", image: `${SITE}/option.png` }] } }] } });

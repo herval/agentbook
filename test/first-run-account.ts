@@ -85,7 +85,7 @@ try {
     const r = await fetch(PAGE + "/");
     return r.ok ? r.text() : null;
   });
-  check(html && /Sign in with Google/.test(html) && /isn't on your agentbook yet/.test(html), `agentbook webui on a machine on nobody's account serves one button: Sign in with Google${err ? ` (${err.trim().split("\n")[0]})` : ""}`);
+  check(html && /<button id="go" type="button">Sign in</.test(html) && /isn't on your agentbook yet/.test(html), `agentbook webui on a machine on nobody's account serves one button: Sign in${err ? ` (${err.trim().split("\n")[0]})` : ""}`);
   check((await fetch(PAGE + "/api/auth/me")).status === 503, "and no page behind it");
   const st = await cliStatus();
   check(st.page === PAGE && st.pid === daemon.pid && !st.connected, "agentbook's commands see it running, with its page");

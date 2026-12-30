@@ -107,6 +107,7 @@ import { cleanPath } from "../shared/groups.ts";
 import { ATTACHABLE, cleanData, noteLines } from "../shared/widgets.ts";
 import { LIMITS as SHAPE_LIMITS, localPictures, shapeOf, withDraft } from "../shared/shapes.ts";
 import { reachOf } from "./reach.ts";
+import { createCounts } from "./counts.ts";
 import { createWork, WORK_OPS } from "./work.ts";
 import { HELD_SAYS, createHeldVerdicts } from "./held-verdicts.ts";
 import { createWebPages, webSaid } from "./web-pages.ts";
@@ -285,7 +286,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const a = state.agents[id];
     return a?.config_dir && AGENT_CONFIGS[a.kind] && !isDefaultAgentConfig(a.kind as RuntimeId, a.config_dir) ? { id: a.id, name: a.name, kind: a.kind as RuntimeId, configDir: a.config_dir } : undefined;
   };
-  const transcripts = createTranscripts({ configDir: s => state.agents[s.agent]?.config_dir || null });
+  const transcripts = createTranscripts({ configDir: s => state.agents[s.agent]?.config_dir || null, midway: (s, d) => counts.midway(s, d) });
+  const counts = createCounts({ store, locate: transcripts.locate, following: transcripts.following, runtimeOf: (s) => rtOf(s), log });
   const changes = createChanges({ load: transcripts.load });
   let uplink = null; // set once the server is known (setUplink)
   // Your other machines' pages it sends its threads to as well (main.ts keepPeers): what changes goes to them too.
@@ -514,6 +516,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         if (save) saveSnapshot(state.sessions[id]);
         if (id) work.touch(id, { changes: !!save });
       },
+      counted: (id, tally, files) => counts.save(id, tally, files),
       undelivered: (post, events, why) => undelivered(post, events, why),
       ack: (oids) => void commit({ t: "outbox.ack", oids }),
       base: {
@@ -2528,6 +2531,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (!b.title) return fail(res, 400, "title is required");
     const page = webSaid(b.url);
     if (page.error) return fail(res, 400, page.error);
+    keepPictures(post, b.detail);
     // "secret": a key it needs, by the name it'll use it as (ab_ask): its card takes the value into the person's Vault,
     // never into the question. Only where there's a Vault to keep it (the server says, as it lists the names), and
     // not for one they have already: the agent hears that instead.
@@ -3462,6 +3466,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (r.ask) return ok(res, askFirst(post, r.ask, b.sub));
     ok(res, r);
   });
+  // ab_ask, kind "publish": the card that asks them to publish an artifact of theirs, in the server's words. What it
+  // publishes is the server's to do, at the person's own Publish (server/api/public-site.ts).
+  route("POST", "/api/procs/:proc/publish", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const b = await readBody(req);
+    const r = await ask("POST", "/site/ask", { post, agent: state.sessions[post].agent, artifact: str(b.artifact, 100) });
+    if (r.error || !r.ask) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error || "agentbook didn't answer.");
+    ok(res, askFirst(post, r.ask, b.sub));
+  });
   // ab_when: what this thread waits for (plugin/shared/hooks.ts). The server finds what it names and says whether it's so
   // already; the hook is then this thread's, here, where the gate takes a wake only with it (gate.ts). With `stop`, one
   // of its hooks (or "all") ends; with nothing named, it lists them.
@@ -3848,7 +3862,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   reads["read.picture"] = async ({ post, url }) => {
     const s = state.sessions[post];
     if (!s) return no(404, "No such thread");
-    const words = [...postWords({ ...s, messages: state.messages.filter((m) => m.post === post) }), s.shape];
+    const words = [...postWords({ ...s, messages: state.messages.filter((m) => m.post === post), questions: state.questions.filter((q) => q.post === post) }), s.shape];
     if (!localPicture(url) || !names(words, url)) return no(404, "This thread has no such picture.");
     try {
       const { type, buf } = await readLocalPicture(s, url);
@@ -6550,6 +6564,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     setTimeout(() => checkUpdates(), Number(process.env.AGENTBOOK_UPDATE_CHECK_START_MS || 20e3)).unref();
     // The work of the last two weeks' posts, for a server that doesn't have it yet.
     if (uplink) setTimeout(() => work.backfill(), 3000).unref();
+    void counts.fillIn();
     syncRuntime()
       .then(pickUpAll)
       .then(() => fallbacks.recover())

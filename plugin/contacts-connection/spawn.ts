@@ -10,7 +10,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { ConnectionProcess, ConnectionStart } from "../shared/contacts-connection/process.ts";
+import { nudgeSocket, type ConnectionProcess, type ConnectionStart } from "../shared/contacts-connection/process.ts";
 import { allowNetFlags } from "../lib/node-flags.ts";
 import { CODE_ROOT } from "../shared/bundle.ts";
 
@@ -40,6 +40,8 @@ export function spawnConnection(o: ConnectionStart): (ConnectionProcess & { chil
     return null;
   }
   fs.mkdirSync(o.dir, { recursive: true, mode: 0o700 });
+  // One that was killed leaves its socket behind, and it may not remove one in /tmp itself: it would never start again.
+  fs.rmSync(nudgeSocket(path.resolve(o.dir)), { force: true });
   // The iroh package and its native half sit side by side, under @number0.
   const irohDir = path.dirname(path.dirname(mod));
   const flags = [

@@ -6,7 +6,8 @@ import { plainMentions } from "../../lib/mentions.tsx";
 import type { Question, Thread } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { FormSaid } from "../post/AskForm.tsx";
-import { AskPreview, choicesOf, Detail, usesOf } from "../post/Ask.tsx";
+import { AskPreview, Choice, choicesOf, Detail, usesOf } from "../post/Ask.tsx";
+import { Coded } from "./Plain.tsx";
 
 // Why it closed with no answer of yours.
 export const closedBy = (q: Question, s: Thread) =>
@@ -33,7 +34,11 @@ export function Answered({ q, s }: { q: Question; s: Thread }) {
             {agentName(s.agent, s.label)} <span className="via">{uses ? `wanted to use ${uses}` : "asked you"}</span>
           </b>
           {/* The title of one to use something (“Allow Bash?”) is what its Allow and Deny say, as on the open one. */}
-          {!uses && <p>{q.title}</p>}
+          {!uses && (
+            <p>
+              <Coded text={q.title} />
+            </p>
+          )}
           {/* What it said of it and the command (the message, the amount) it showed; a routine's OK keeps its code to
               the routine's page. */}
           {!q.routine && (
@@ -48,8 +53,7 @@ export function Answered({ q, s }: { q: Question; s: Thread }) {
                 const on = isPicked(q, c.value);
                 return (
                   <span className={`poll-opt${on ? " is-picked" : ""}`} key={c.value}>
-                    <b>{c.label}</b>
-                    {c.detail && <small>{c.detail}</small>}
+                    <Choice c={c} />
                     {on && <span className="pick">{note}</span>}
                   </span>
                 );

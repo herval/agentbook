@@ -12,6 +12,7 @@ import { canEdit } from "../../lib/may.ts";
 import type { Scope, TaskRow } from "../../lib/types.ts";
 import type { SharedRow } from "../../../plugin/shared/api.ts";
 import { Icon } from "../Icon.tsx";
+import { Coded } from "../thread/Plain.tsx";
 import { sessionById } from "../worktrees/wips.ts";
 import { ShipStrip } from "./Ship.tsx";
 import { TaskEditForm, TaskFaces, TaskMark, TaskState, TaskTick, TaskWhere } from "./TaskRow.tsx";
@@ -173,7 +174,7 @@ export function TaskCard({ t, feed = false }: { t: TaskRow; feed?: boolean }) {
       ) : (
         <div className="bcard-ask">
           <p>
-            {who} asks: {q.title}
+            {who} asks: <Coded text={q.title} />
           </p>
           <div className="bcard-acts">
             <a className="btn btn--dark btn--sm" href={threadHref(g.s.id, `ask=${encodeURIComponent(q.id)}`)}>
