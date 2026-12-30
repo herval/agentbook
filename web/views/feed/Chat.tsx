@@ -471,8 +471,9 @@ const HeadItem = ({ icon, name, id, run }: { icon: IconName; name: string; id: s
 // A conversation's buttons. One with several agents isn't in the Workbench: who's in it is on its page.
 function HeadActs({ t }: { t: Thread }) {
   const narrow = useMedia(NARROW);
-  const archive = async () => {
-    if ((await archiveThread(t.id, !t.archived, true)) && !t.archived) close();
+  const archive = () => {
+    void archiveThread(t.id, !t.archived, true);
+    if (!t.archived) close();
   };
   const acts: { icon: IconName; name: string; id: string; run: () => void }[] = [
     t.talk
@@ -483,7 +484,7 @@ function HeadActs({ t }: { t: Thread }) {
           run: () => go(threadPageHref(t.id)),
         }
       : { icon: "split", name: "Open in Workbench", id: "workbench", run: () => openInWorkbench(t.id) },
-    ...(archivable(t) ? [{ icon: "archive" as const, name: t.archived ? "Unarchive" : "Archive", id: "archive", run: () => void archive() }] : []),
+    ...(archivable(t) ? [{ icon: "archive" as const, name: t.archived ? "Unarchive" : "Archive", id: "archive", run: archive }] : []),
   ];
   return (
     <span className="cm-acts">

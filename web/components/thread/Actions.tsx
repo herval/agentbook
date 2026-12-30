@@ -7,10 +7,11 @@ import { post } from "../../lib/api.ts";
 import { ago, dur, firstLine, isTalkId, plural, webUrl } from "../../lib/format.ts";
 import { setDraft } from "../../lib/hooks.ts";
 import { go, taskHref, threadHref } from "../../lib/route.ts";
+import { comeBack, leave, leftSoon } from "../../lib/leaving.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import { canEdit, isOwner } from "../../lib/may.ts";
 import { reloadFeed } from "../../lib/feed.ts";
-import { toast } from "../../lib/toast.ts";
+import { hideToast, toast } from "../../lib/toast.ts";
 import type { CleanBranch, Message, TaskRow, Thread } from "../../lib/types.ts";
 import { runtimeOfRow, threadLabelled, waits } from "../../lib/agents.ts";
 import { talkArchive } from "../../views/thread/talk.ts";
@@ -78,6 +79,10 @@ async function cleanUp(c: CleanBranch) {
   else if (r.ok) toast(`Deleted ${c.branch}${r.data.removed ? ", and its worktree" : ""}.`);
   return r.ok;
 }
+// One after the other, as each can ask for your passkey. The thread is archived whether or not they go.
+async function cleanAll(cs: CleanBranch[]) {
+  for (const c of cs) await cleanUp(c).catch(() => toast(`Couldn't delete ${c.branch}: agentbook isn't answering.`));
+}
 // Pin (yours alone), Hide or Archive it, or put it back; whether it took. `undo`: its toast has Undo (the Board's
 // cards), unless archiving it deletes its worktree too, which Undo can't bring back.
 async function setFlag(id: string, flag: string, on: boolean, undo = false): Promise<boolean> {
@@ -87,16 +92,38 @@ async function setFlag(id: string, flag: string, on: boolean, undo = false): Pro
     if (r.ok && getApp().route.name === "feed") reloadFeed();
     return r.ok;
   }
-  if (flag === "archived" && isTalkId(id)) {
-    await talkArchive(id, !on);
-    return true;
-  }
+  if (flag === "archived") return on ? archiveNow(id, undo) : unarchive(id);
+  return flagged(id, flag, on, undo);
+}
+// Archives on their way to the server, by thread: one you bring back meanwhile waits for its own.
+const archiving = new Map<string, Promise<boolean>>();
+// Off the page as you click, and back where it was if it couldn't be archived. What the last one said goes too: its Undo
+// would look like this one's.
+async function archiveNow(id: string, undo: boolean): Promise<boolean> {
+  leave(id);
+  hideToast();
+  const sent = (isTalkId(id) ? talkArchive(id, false) : flagged(id, "archived", true, undo)).catch(() => (toast("Couldn't archive: agentbook isn't answering."), false));
+  archiving.set(id, sent);
+  const ok = await sent;
+  if (archiving.get(id) === sent) archiving.delete(id);
+  if (ok) leftSoon(id);
+  else comeBack(id);
+  return ok;
+}
+async function unarchive(id: string): Promise<boolean> {
+  await archiving.get(id);
+  const ok = await (isTalkId(id) ? talkArchive(id, true) : flagged(id, "archived", false, false));
+  if (ok) comeBack(id);
+  return ok;
+}
+// The server told, and what came of it said.
+async function flagged(id: string, flag: string, on: boolean, undo: boolean): Promise<boolean> {
   const r = await post<{ slept?: boolean; cleans?: string; clean?: CleanBranch; subs?: number; subs_clean?: CleanBranch[] }>(`/api/sessions/${encodeURIComponent(id)}/flag`, { [flag]: on });
   // Its subthreads go with it, and come back with it. Undo only while nothing's worktree is being cleaned away.
   const subs = r.ok && r.data.subs ? (r.data.subs === 1 ? "its subthread" : `its ${r.data.subs} subthreads`) : "";
   const undoable = r.ok && on && undo && !r.data.clean && !r.data.subs_clean?.length;
   if (r.ok && flag === "archived") toast(on ? `Archived${subs ? `, with ${subs}` : ""}${r.data.slept ? ", and its agent put to sleep" : ""}. ${r.data.cleans ? `The worktree goes too: everything on ${r.data.cleans} is on main. ` : ""}Pick Archived under Threads to find it.` : `${threadRow(id)?.hidden ? "It's back under Hidden" : "It's back in the feed"}${subs ? `, with ${subs}` : ""}.`, undoable ? { label: "Undo", run: () => void setFlag(id, "archived", false) } : undefined);
-  if (r.ok && on) for (const c of [...(r.data.subs_clean || []), ...(r.data.clean ? [r.data.clean] : [])]) await cleanUp(c);
+  if (r.ok && on) void cleanAll([...(r.data.subs_clean || []), ...(r.data.clean ? [r.data.clean] : [])]);
   if (r.ok && flag === "hidden") toast(on ? "Hidden: it keeps going, off the feed. Pick Hidden under Threads to find it." : "It's back in the feed.");
   return r.ok;
 }

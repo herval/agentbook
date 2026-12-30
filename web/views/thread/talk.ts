@@ -126,8 +126,9 @@ export async function talkOut(id: string, guest: string, name: string) {
   reloadThread();
 }
 // Archived, or back on your feed.
-export async function talkArchive(id: string, archived: boolean) {
+export async function talkArchive(id: string, archived: boolean): Promise<boolean> {
   const r = await post(`/api/talks/${encodeURIComponent(id)}`, { archived: !archived });
   if (r.ok) toast(archived ? "Back on your feed." : "Archived. Writing in it brings it back.");
   if (getApp().open?.id === id) reloadThread();
+  return r.ok;
 }
