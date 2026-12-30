@@ -5,7 +5,7 @@ import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import type { Question } from "../plugin/shared/types.ts";
 import { plainMentions } from "../web/lib/mentions.tsx";
-import { plainParts } from "../web/components/thread/Plain.tsx";
+import { Coded, plainParts } from "../web/components/thread/Plain.tsx";
 import { grant } from "./connection.ts";
 import type { Book } from "./connection.ts";
 import type { Review } from "./actions.ts";
@@ -63,14 +63,12 @@ export function Said({ text, book }: { text: string; book: Book }) {
 
 // No remote images or raw HTML from an agent. A link opens only on a click
 // and doesn't share that tab with any agent.
-export function Answer({ text }: { text: string }) {
-  return <div className="answer">
-    <Markdown skipHtml remarkPlugins={[gfm]} components={{
-      img: ({ alt }) => <span>{alt}</span>,
-      a: ({ href, children }) => href && /^https?:\/\//i.test(href) ? <a target="_blank" rel="noopener noreferrer" href={href}>{children}</a> : <span>{children}</span>,
-    }}>{plainMentions(text)}</Markdown>
-  </div>;
-}
+const Words = ({ text, skipHtml }: { text: string; skipHtml?: boolean }) =>
+  <Markdown skipHtml={skipHtml} remarkPlugins={[[gfm, { singleTilde: false }]]} components={{
+    img: ({ alt }) => <span>{alt}</span>,
+    a: ({ href, children }) => href && /^https?:\/\//i.test(href) ? <a target="_blank" rel="noopener noreferrer" href={href}>{children}</a> : <span>{children}</span>,
+  }}>{plainMentions(text)}</Markdown>;
+export const Answer = ({ text }: { text: string }) => <div className="answer md"><Words text={text} skipHtml /></div>;
 
 export function Approval({ review, focus }: { review: Review; focus: (tab: number) => void }) {
   const [pending, setPending] = useState(false);
@@ -104,11 +102,13 @@ export function QuestionBox({ question: q, book, fail }: { question: Question; b
     catch (e) { setBusy(false); fail(e); }
   }
   return <section className="decision">
-    <strong>{q.title}</strong>
-    {q.detail && <div>{q.detail}</div>}
+    <strong><Coded text={q.title} /></strong>
+    {/* As the app's card has it (Ask.tsx's Detail): a permission prompt's words as they are, any other's in markdown,
+        with no skipHtml, so an <id> among them stays. */}
+    {q.detail && <div className="md">{q.kind === "permission" ? q.detail : <Words text={q.detail} />}</div>}
     {q.preview && <pre>{q.preview}</pre>}
     {options?.length ? <div className="buttons">
-      {options.map((o) => <button key={o.label} className="outline" disabled={busy} onClick={() => answer(o.value)}>{o.label}</button>)}
+      {options.map((o) => <button key={o.label} className="outline" disabled={busy} onClick={() => answer(o.value)}><Coded text={o.label} /></button>)}
     </div> : <button className="outline" onClick={() => book.show(q.post)}>Open in Agentbook<Icon name="open" /></button>}
   </section>;
 }

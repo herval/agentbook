@@ -20,6 +20,7 @@ import { MenuPick } from "../MenuPick.tsx";
 import { MsgBox } from "../MsgBox.tsx";
 import { Detail } from "../post/Ask.tsx";
 import { DismissAsk, dismissable } from "../thread/DismissAsk.tsx";
+import { Coded } from "../thread/Plain.tsx";
 import { FullWarning } from "../StartError.tsx";
 import { doersOn, howSays, howSettings } from "./how.tsx";
 import type { How } from "./how.tsx";
@@ -96,7 +97,9 @@ export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
         Approval
         <span className="muted">{ago(q.asked)}</span>
       </p>
-      <p className="ask-q">{q.title}</p>
+      <p className="ask-q">
+        <Coded text={q.title} />
+      </p>
       <Detail q={q} />
       {!href && <NoteBox s={s} />}
       {picks.length > 0 && (

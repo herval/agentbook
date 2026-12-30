@@ -29,6 +29,8 @@ import { Tex } from "./visual/Tex.tsx";
 const RUNS_IN = new Set(["", "sh", "bash", "zsh", "shell", "console", "terminal", "fish"]);
 const MD_LAID_OUT = /[─-▟]|\S {2,}\S/;
 const runnable = (lang: string, lines: string[]) => RUNS_IN.has(lang) && !lines.some((l) => /[─-▟]/.test(l)) && lines.some((l) => l.trim());
+// Agents write ~ for "about": two of those in a paragraph (~$2k now, and later (~$3k)) would strike out all between.
+const GFM = { singleTilde: false };
 const indentOf = (line: string) => line.match(/^\s*/)[0].length;
 
 // Where its code blocks may run: the thread and message, from which block on (a part of a message drawn after
@@ -235,7 +237,7 @@ function Md({ text, peek = null, pics = null, from = null, run = null, className
       },
     } as Components;
     return (
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks, remarkAgentbook(cx, tokens)]} components={components}>
+      <ReactMarkdown remarkPlugins={[[remarkGfm, GFM], remarkBreaks, remarkAgentbook(cx, tokens)]} components={components}>
         {run ? commandFences(text) : text}
       </ReactMarkdown>
     );

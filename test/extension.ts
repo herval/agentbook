@@ -645,10 +645,13 @@ try {
   assert.equal(await background.js('document.querySelector("textarea").value'), "private-draft");
   console.log("PASS  A same-URL reload invalidates the old document during approval");
   const question = await req("POST", "/api/procs/box-chrome/questions", { body: {
-    title: "Which example?", kind: "choice", options: ["Release notes", "Search guide"],
+    title: "Which `kind` of example?", kind: "choice", options: ["Release notes", "Search guide"],
+    detail: "[The brief](https://example.com/brief) asks for **one**, from accounts/<id>/.",
   } });
   assert.equal(question.status, 200);
-  assert(await until(() => js('document.querySelector(".decision")?.innerText.includes("Which example?")')));
+  assert(await until(() => js('document.querySelector(".decision")?.innerText.includes("Which kind of example?")')));
+  assert.deepEqual(await js(`(() => { const d = document.querySelector(".decision .md"), a = d.querySelector("a"); return [d.innerText, a.textContent, a.href, a.target, d.querySelector("strong").textContent]; })()`),
+    ["The brief asks for one, from accounts/<id>/.", "The brief", "https://example.com/brief", "_blank", "one"]);
   await click(".decision .buttons button");
   assert(await until(() => js('!document.querySelector(".decision")')));
   console.log("PASS  The panel answered an Agentbook choice in the same thread");
