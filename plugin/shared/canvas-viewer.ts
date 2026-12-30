@@ -133,6 +133,7 @@ const place = () => {
   if (compact) { clearTimeout(pending); pending = setTimeout(previews, 150); }
 };
 const fit = () => {
+  titles();
   const r = [...boards.map((b) => [b.x, b.y - 30, b.x + b.w, b.y + b.h]), ...[...stage.querySelectorAll("[data-note]")].map((e) => [e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight])];
   if (!r.length) return;
   const l = Math.min(...r.map((a) => a[0])), t = Math.min(...r.map((a) => a[1])), w = Math.max(...r.map((a) => a[2])) - l, h = Math.max(...r.map((a) => a[3])) - t;
@@ -168,9 +169,16 @@ const note = (n) => {
   if (px) s.fontSize = px + "px";
   if (n.bold) s.fontWeight = 650;
   if (n.italic) s.fontStyle = "italic";
-  // A title is one line, smaller when its row is too short for it.
-  const row = more(n.w) || more(n.maxW);
-  if (title && row && d.offsetWidth > row) s.fontSize = Math.max(8, Math.floor((px || 72) * row / d.offsetWidth)) + "px";
+  if (title && (more(n.w) || more(n.maxW))) d.dataset.row = more(n.w) || n.maxW;
+};
+// A title is one line, smaller when its row is too short for it. Until this page is laid out it has no width: the next fit sees to it.
+const titles = () => {
+  for (const d of stage.querySelectorAll("[data-row]")) {
+    const { offsetWidth: w, dataset: { row } } = d;
+    if (!w) continue;
+    if (w > row) d.style.fontSize = Math.max(8, Math.floor(parseFloat(getComputedStyle(d).fontSize) * row / w)) + "px";
+    delete d.dataset.row;
+  }
 };
 
 const select = () => {
