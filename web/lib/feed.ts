@@ -7,6 +7,7 @@
 import { feedQuery } from "../../plugin/shared/api.ts";
 import { useEffect } from "react";
 import { dropWatch, query } from "./api.ts";
+import { asLeft, withoutLeft } from "./leaving.ts";
 import { getApp, setApp, takeRows, useApp } from "./store.ts";
 import type { FeedList, FeedQ, LiveLine } from "./types.ts";
 
@@ -35,6 +36,8 @@ export interface Found {
   posts: Map<string, { exact: Set<string>; typo: Set<string>; hit: FeedQ["found"]["posts"][string]["hit"] }>;
 }
 let found: Found | null = null;
+// Records as they come in, a thread you're archiving as archived (leaving.ts).
+const taken = (records: FeedList["records"]) => Object.fromEntries(Object.entries(records).map(([k, r]) => [k, k.startsWith("thread:") ? asLeft(r) : r])) as FeedList["records"];
 export const serverFound = (q: string) => (found && found.q === q ? found : null);
 
 // The list from the top (`n` of it), or more of it after what it has.
@@ -57,10 +60,10 @@ export async function loadFeed(ask: string, { more = false, n = FEED_N } = {}) {
     if (more) {
       const now = getApp().feed;
       if (now !== F) return;
-      setApp({ feed: { ...F, list: [...F.list, ...q.list.filter((k) => !F.list.includes(k))], records: { ...F.records, ...q.records }, live: { ...F.live, ...q.live }, next: q.next, fresh: F.fresh.filter((k) => !q.list.includes(k)) } });
+      setApp({ feed: { ...F, list: [...F.list, ...q.list.filter((k) => !F.list.includes(k))], records: { ...F.records, ...taken(q.records) }, live: { ...F.live, ...q.live }, next: q.next, fresh: F.fresh.filter((k) => !q.list.includes(k)) } });
     } else {
       if (asking?.ctl !== ctl) return;
-      setApp({ feed: { ask, v: q.watching || 0, watching: !!q.watching, list: q.list, records: q.records, live: q.live, next: q.next, counts: q.counts, menus: q.menus, fresh: [], q: search, terms: q.found?.terms || null } });
+      setApp({ feed: { ask, v: q.watching || 0, watching: !!q.watching, list: q.list, records: taken(q.records), live: q.live, next: q.next, counts: q.counts, menus: q.menus, fresh: [], q: search, terms: q.found?.terms || null } });
       asking = null;
       for (const d of held.splice(0)) heardFeed(d);
     }
@@ -88,7 +91,7 @@ export function heardFeed(d: FeedDelta) {
   const live = { ...F.live };
   for (const [id, l] of Object.entries(d.live || {})) if (l) live[id] = l;
   else delete live[id];
-  const next: FeedList = { ...F, list, records: { ...F.records, ...(d.records || {}) }, live, fresh: d.new ? d.new.filter((k) => !list.includes(k)) : F.fresh, counts: d.counts || F.counts, menus: d.menus || F.menus };
+  const next: FeedList = { ...F, list, records: { ...F.records, ...taken(d.records || {}) }, live, fresh: d.new ? d.new.filter((k) => !list.includes(k)) : F.fresh, counts: d.counts || F.counts, menus: d.menus || F.menus };
   setApp({ feed: next });
   if (next.fresh.length && window.scrollY <= 0) showFresh();
 }
@@ -139,7 +142,10 @@ export function useFeedList(ask: string | null, n = FEED_N): FeedList | null {
       back.set(ask, { ...F, ask, watching: false, fresh: [] });
     };
   }, [ask, n]);
-  return useApp((s) => (s.feed && s.feed.ask === ask ? s.feed : back.get(ask) || null));
+  return useApp((s) => {
+    const F = s.feed && s.feed.ask === ask ? s.feed : back.get(ask);
+    return F ? withoutLeft(F) : null;
+  });
 }
 // Every list asks again with the stream's new id (a hello).
 export function reloadFeed() {

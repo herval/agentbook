@@ -504,11 +504,12 @@ export function Workbench({ feed: F, none, compose }: { feed: FeedList | null; n
   };
   // Archiving a row takes it off the rail: the open one's, the row below it opens (else the one above), as in a mail
   // inbox.
-  const archive = async (t: Thread) => {
+  const archive = (t: Thread) => {
     const rows = shown.filter((id) => !id.startsWith("launch:"));
     const at = rows.indexOf(t.id);
     const next = rows[at + 1] || rows[at - 1] || "";
-    if ((await archiveThread(t.id, !t.archived)) && t.id === open) setOpen(next, true);
+    void archiveThread(t.id, !t.archived);
+    if (!t.archived && t.id === open) setOpen(next, true);
   };
   // The address says what's open once the rail has loaded (one that doesn't gets it written in), and this browser keeps
   // what the address says (Back, a link).

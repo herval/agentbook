@@ -3,6 +3,7 @@
 // `type:id`, from q/side and then what the page's stream says changed (`side`). Each kind is a list in the server's
 // order, made again when one of it changes. Its thread rows go to the store's `rows`.
 import { loader, query } from "./api.ts";
+import { asLeft, heardRows } from "./leaving.ts";
 import { restartLive } from "./live.ts";
 import { getApp, setApp } from "./store.ts";
 import type { GroupRow, PageData, PageRow, SideRecord, TaskRow, Thread, Widget } from "./types.ts";
@@ -52,10 +53,13 @@ function build(kinds: string[]) {
     if (SIDE_KINDS[kind]) d[SIDE_KINDS[kind]] = list;
     // The to-dos threads keep for you (`scope`, ab_todo) are theirs, on them: not on Tasks.
     if (kind === "task") Object.assign(d, { tasks: list.filter((t: TaskRow) => !t.scope), todos: list.filter((t: TaskRow) => t.scope) });
-    if (kind === "thread") rows = Object.fromEntries((list as Thread[]).map((r) => [r.id, r]));
+    if (kind === "thread") rows = Object.fromEntries((list as Thread[]).map((r) => [r.id, asLeft(r)]));
   }
   setApp((s) => ({ data: d, ui: s.ui ?? d.ui ?? null, ...(rows ? { rows } : {}) }));
 }
+
+// The threads' rows again, as one leaves or comes back (leaving.ts).
+export const rowsAgain = () => build(["thread"]);
 
 // The chrome is asked for once per hello, and from then on only heard about. An ask that isn't answered (the server
 // stalled or restarting, the network dropped it as the Mac woke) would leave the page with the chrome as it was, the
@@ -86,6 +90,7 @@ export const loadSide = loader(async () => {
   else tries = 0;
   Object.assign(side, { v: q.watching || 0, records: q.records, order: q.order, data: q.data });
   hearSettings();
+  heardRows(side.records);
   build([...Object.keys(SIDE_KINDS), "thread"]);
   for (const d of side.held.splice(0)) heardSide(d);
 });
@@ -107,6 +112,7 @@ export function heardSide(d: SideDelta) {
     if (k.startsWith("thread:")) gone.push(k.slice(7));
   }
   if (gone.length) setApp((s) => ({ more: Object.fromEntries(Object.entries(s.more).filter(([id]) => !gone.includes(id))) }));
+  if (kinds.has("thread")) heardRows(side.records);
   Object.assign(side.order, d.order || {});
   if (d.data) {
     side.data = d.data;

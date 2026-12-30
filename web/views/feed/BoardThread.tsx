@@ -127,8 +127,9 @@ export function BoardThread({ id, close, sheet = false }: { id: string; close: (
           type="button"
           title={t.archived ? "Unarchive" : "Archive"}
           aria-label={t.archived ? "Unarchive" : "Archive"}
-          onClick={async () => {
-            if ((await archiveThread(t.id, !t.archived, true)) && !t.archived) close();
+          onClick={() => {
+            void archiveThread(t.id, !t.archived, true);
+            if (!t.archived) close();
           }}
         >
           <Icon name="archive" />

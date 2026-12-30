@@ -90,9 +90,10 @@ export function SubHead({ parent, x }: { parent: Thread; x: Sub }) {
               type="button"
               data-flag="archived"
               className={own.archived ? "is-on" : ""}
-              onClick={async () => {
+              onClick={() => {
                 const on = !own.archived;
-                if ((await archiveThread(own.id, on, true)) && on) pickTab(parent.id, "");
+                void archiveThread(own.id, on, true);
+                if (on) pickTab(parent.id, "");
               }}
             >
               <Icon name="archive" />
