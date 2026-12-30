@@ -16,6 +16,7 @@ import type { Json } from "./harness-types.ts";
 import { WAKE_SHOWN_MS, wakes } from "../plugin/shared/reducers/launches.ts";
 import { effectiveOf, emptyState, publicState } from "../plugin/shared/store.ts";
 import type { Launch, Message, Session } from "../plugin/shared/types.ts";
+import { Touched } from "../plugin/shared/touched.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(TEST, "..", "plugin");
@@ -162,7 +163,7 @@ check(of({ launch: null }, unnamed) && !of({ launch: null, started: ago(9000) },
 
 // Its row, kept from one list to the next, stops saying so by itself when the minute is over.
 const st = emptyState();
-Object.defineProperty(st, "touched", { value: { at: () => 1 } });
+Object.defineProperty(st, "touched", { value: new Touched() });
 st.sessions.s1 = { ...session };
 st.launches.l1 = { ...launch };
 const kept = new Map();
