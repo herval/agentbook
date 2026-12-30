@@ -3,6 +3,7 @@
 // round: the tool, the question, the answers with a file, what the agent hears, and what isn't taken as the person's words.
 // Run: node test/forms.ts
 
+import "./harness-home.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
