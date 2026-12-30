@@ -8,7 +8,7 @@ import { accounts, commit, log, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { linkTo } from "../core/links.ts";
 import type { Answer, PostRef, ReadAnswer, WipBody } from "../core/types.ts";
-import { allPosts, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
+import { allPosts, machinesOf, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { NOT_HEADS, PR_MS, PR_OLD_MS, ghFor, linkedUrls, prKey, prReads } from "./prs.ts";
 import { titleOf } from "./cli.ts";
 import { flagsTask, onTask, peopleOn, taskOr404 } from "./tasks.ts";
@@ -55,8 +55,9 @@ export function putIn(t: Task) {
 export function taskPostsOf(t: Task) {
   if (!taskOpen(t)) return [];
   const put = putIn(t);
+  const theirs = new Set([...relay.devices.values()].filter((D) => onTask(t, ownerOf(D)?.id)));
   const out: PostRef[] = [];
-  for (const p of allPosts()) if (onTask(t, ownerOf(p.D)?.id) && !p.s.archived && (put.has(p.id) || worksOn(t, p))) out.push(p);
+  for (const p of allPosts((s, D) => !s.archived && theirs.has(D))) if (put.has(p.id) || worksOn(t, p)) out.push(p);
   return out;
 }
 // Whether a task ships more than one thread does on its own: something put in it, or two threads or more. Only those
@@ -179,8 +180,8 @@ export function flagsSoon(uid: string) {
   flagsDue.add(uid);
   setTimeout(() => {
     flagsDue.delete(uid);
-    for (const p of allPosts()) {
-      if (ownerOf(p.D)?.id !== uid || !relay.online(p.D)) continue;
+    const theirs = machinesOf(uid);
+    for (const p of allPosts((_, D) => theirs.has(D) && relay.online(D))) {
       const sid = (!p.s.archived && taskOfThread(p)?.id) || null;
       if ((p.s.wip || null) === sid || (flagsSent.has(p.id) && flagsSent.get(p.id) === sid)) continue;
       flagsSent.set(p.id, sid);

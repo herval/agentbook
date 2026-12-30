@@ -81,7 +81,8 @@ function insideAll(): Map<string, AdminPlace[]> {
   for (const [post, m] of Object.entries(byHand)) page(post, m.page);
   for (const D of relay.devices.values())
     for (const l of Object.values(D.store.state.launches)) {
-      if (!l.post) continue;
+      // Of the thousands a machine made, the few for a page or a group.
+      if (!l.post || !(l.page || (l.admin && l.group))) continue;
       const post = relay.idOf(D, l.post);
       // The group one was started on Admin in, until the group has it (groupsHear). It's held to it from its first turn.
       const g = l.admin && l.group ? state.groups[l.group] : null;

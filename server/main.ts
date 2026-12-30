@@ -124,6 +124,9 @@ startPolls();
 startFaces(pictureFromPages);
 export { meshPeers, setMachine, unlinkMesh } from "./api/mesh.ts";
 
+// What of a thread's changes says only how far it is (its counts, its model, what it used), as its machine reads its
+// transcript: most of what machines send, and as little to wait for as its steps (pushLive's `steps`).
+const DOING = new Set(["session.snapshot", "session.skills", "session.mcps"]);
 // What a machine's changes set going, everywhere: its machine's data (core/state.ts's relay) only calls these.
 whenRelay({
   onPicture: (D, op) => pictureSent(D, op),
@@ -146,7 +149,7 @@ whenRelay({
     if (info?.includes("machine")) hubsHeard(D);
     search.hearDevice(D, op);
     if (op?.t === "post.steps") pushSteps();
-    pushLive({ steps, all: false });
+    pushLive({ steps: steps || DOING.has(op?.t), all: false });
     startHear(D, op);
     groupsHear(D, op);
     reachHears(D, op);

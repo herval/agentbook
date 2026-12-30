@@ -656,3 +656,14 @@ export function postPages(state: { pages: Record<string, unknown>; page_versions
   }
   return out;
 }
+// The same for one thread, for what asks of one at a time.
+export function pageOfPost(state: Parameters<typeof postPages>[0], post: string): string | null {
+  const put = state.page_posts?.[post];
+  if (put) return put.page && state.pages[put.page] ? put.page : null;
+  for (const l of Object.values(state.launches || {})) {
+    if (l.post !== post || !l.page) continue;
+    const id = l.page === "new" ? state.page_versions.find((v) => v.v === 1 && v.by?.post === post)?.page : l.page;
+    if (id && state.pages[id]) return id;
+  }
+  return state.page_versions.findLast((v) => v.by?.post === post && state.pages[v.page])?.page || null;
+}

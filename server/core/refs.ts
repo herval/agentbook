@@ -45,14 +45,17 @@ export function namedAgentRef(id: string, uid: string | null | undefined): Agent
 // it doesn't share, such as the workspace's path on the gateway's machine.
 export const takesFolders = (D: Device, local: string) => relay.infoOf(D)?.[`agent:${local}`]?.folders !== false;
 export const ownerOf = (D: Device): User | null => relay.ownerOf(D);
+// The machines that are `uid`'s, each looked up once: what goes through their threads asks this of each thread's.
+export const machinesOf = (uid: string | null | undefined): Set<Device> => new Set([...relay.devices.values()].filter((D) => ownerOf(D)?.id === uid));
 export const ownerName = (D: Device) => ownerOf(D)?.username || D.name;
 // Whether the person asking is the machine's: they steer its agents, and see everything on it.
 export const isOwner = (req: Viewer, D: Device) => !!req.user && !!D && ownerOf(D)?.id === req.user.id;
 export const viewerName = (req: Viewer) => req.user?.username || null;
 // Every machine's posts, by the page's ids: one that machines share (an OpenClaw agent's thread, reached from two)
-// once, from the machine that has it now.
-export function* allPosts(): Generator<PostRef> {
-  for (const D of relay.devices.values()) for (const s of Object.values(D.store.state.sessions)) if (!relay.shadowed(D, s.id)) yield { D, local: s.id, s, id: relay.idOf(D, s.id), agent: D.store.state.agents[s.agent] || null };
+// once, from the machine that has it now. `where`: only those it says, asked of each thread as its machine has it before
+// anything is looked up for it: nearly all of a person's threads are archived ones, thousands of them.
+export function* allPosts(where: ((s: Session, D: Device) => boolean) | null = null): Generator<PostRef> {
+  for (const D of relay.devices.values()) for (const s of Object.values(D.store.state.sessions)) if ((!where || where(s, D)) && !relay.shadowed(D, s.id)) yield { D, local: s.id, s, id: relay.idOf(D, s.id), agent: D.store.state.agents[s.agent] || null };
 }
 export const agentsById = () => {
   const m = new Map<string, Agent>();

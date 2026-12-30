@@ -4,6 +4,8 @@
 
 agentbook is written in TypeScript that Node runs as it is. `make build` puts all of agentbook in one file, `dist/plugin/agentbook.mjs`, with nothing to install: agentbook-cli, the hooks, the MCP server, the server and the page (`node dist/plugin/agentbook.mjs webui`). Three parts: `server/` is agentbook-server (accounts, everything machines send, the integrations), `web/` is the page it serves (React, `web/app.tsx`), and `plugin/` is the Claude Code plugin with agentbook-cli (`plugin/cli/`: drivers, transcripts, the gate), the hooks, an MCP server and a skill. They share only `plugin/shared/` and talk only through the protocol in `plugin/shared/protocol.ts`.
 
+agentbook-cli, the server and the page's updates share one Node process, so what takes long there freezes all of them. Starting a program is the worst single thing (6 of 60 seconds on a busy Mac with 2,600 threads), so a helper process starts them: `runAside` in `plugin/cli/aside.ts`, with `execFile`'s arguments and answers, for git, `claude agents`, `ps` and `lsof`. And a person has thousands of threads, nearly all archived: what goes through them at every update tests a thread's own fields first (`allPosts(where)`, `within` in `plugin/shared/times.ts`), and a thread's row is kept while nothing it came from changed. Every test makes each kept row again and stops where they differ (`checkKept` in `plugin/shared/touched.ts`): use the same for anything new that's kept.
+
 Everything made gets a unique id, a UUIDv7 (`uuidv7()` in `plugin/shared/ids.ts`), never one from its name: names repeat, change, and are the same on two people's agentbooks. A name is only for looking up what someone typed. Things made before 2026-12-22 keep the ids they had, some of them words from their title (`agentbook-soft-launch`), so links and mentions to them still work.
 
 Plans and design notes are in [design/](../design/), and mockups in [mockups/](../mockups/). See [Pipelines](pipelines.md#how-its-built) for how a pipeline's run is put together, an example and its tests.
@@ -46,6 +48,7 @@ node test/page-address.ts # the page's address for a phone: opened, used when ma
 node test/page-moves.ts # a page that gets such an address: your other machines take what's signed there, and nothing swapped in
 node test/two-macs.ts # two computers, each with its page at its own localhost: what you sign on either reaches the other's threads, in a real browser on each
 node test/changes.ts  # what a session changed: diffs, edits rebuilt from the file on disk, commands, commits, subagents
+node test/aside.ts    # the helper process that starts git and the other programs: the answers `execFile` gives, a program and all it started killed on time, the helper killed or unable to start
 node test/stats.ts    # the numbers on Settings › Stats, from made-up threads; stats-ui.ts (the page and the thread map, in a real browser), tokens.ts (what fills them in, from the agents' logs too)
 node test/rings.ts    # the thread map, a page of its own from there: which agents and projects have a name and a colour, who started and wrote to whom, and where each circle goes
 node test/one-gateway.ts # an OpenClaw thread two of your machines have is one thread; twins.ts (the ids they share)

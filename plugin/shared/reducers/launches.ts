@@ -1,5 +1,6 @@
 import type { LaunchOp } from "../ops.ts";
 import { isRun, startedWith } from "../routine-feed.ts";
+import { within } from "../times.ts";
 import type { Iso, Launch, Session, State } from "../types.ts";
 import { linkPost } from "./tasks.ts";
 
@@ -26,7 +27,10 @@ export const wakes = (s: Pick<Session, "id" | "turn_started" | "failed" | "slept
   !!l.resume && l.post === s.id && !l.error && !(l.arrived && l.prompt?.startsWith("/")) && !((s.turn_started || "") >= l.at) && !((s.failed?.at || "") >= l.at) && !((s.slept || "") >= l.at) && now - Date.parse(l.at) < WAKE_SHOWN_MS;
 // The resumes that can still be waking a thread: those of the last minute, a few at most. A machine keeps every resume it
 // ever made, thousands, so a list of its threads picks these out once, rather than each thread going through them all.
-export const wakesNow = (launches: Record<string, Launch>, now = Date.now()): Launch[] => Object.values(launches).filter((l) => l.resume && l.post && !l.error && now - Date.parse(l.at) < WAKE_SHOWN_MS);
+export const wakesNow = (launches: Record<string, Launch>, now = Date.now()): Launch[] => {
+  const lately = within(WAKE_SHOWN_MS, now);
+  return Object.values(launches).filter((l) => l.resume && l.post && !l.error && lately(l.at));
+};
 
 // A session takes over the launch it answers: the placeholder goes, and its files join the post. (One started in a
 // group joins it on the server, which keeps groups.)

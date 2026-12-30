@@ -23,6 +23,7 @@ import { keepPrivate, moveIntoCli } from "./cli-folder.ts";
 import { asksHelp, COMMANDS, FLAGS, plainOk, runCommand, save as saveLink } from "./commands.ts";
 import { ENROLL_FILE, enroll } from "./enroll.ts";
 import { stayUp } from "./crash.ts";
+import { asideOn } from "./aside.ts";
 import { createCli } from "./daemon.ts";
 import { reloadsFrom, startAgain, watchCheckout } from "./reload.ts";
 import { serveFirstRun } from "./first-run.ts";
@@ -266,6 +267,8 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
   else await keepPage(link);
   const machine = machineName(link?.name || process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]);
   const noPage = (why: string) => Promise.reject(Object.assign(new Error(why), { status: 409 }));
+  // Its git, ps and `claude agents` start from a process of their own, so nothing here waits on them starting.
+  asideOn();
   cli = createCli({ machine, faults, page: () => page?.hosting() || firstRun?.url || null, address: () => page?.address() ?? null, forPhone: () => page?.forPhone() ?? null, unlink: (name, sure) => (page ? page.unlink(name, sure) : noPage("This machine doesn't serve its own page: unlink it from one of your pages, in Machines, or agentbook unlink there.")), approve: (fp) => page?.approvePasskey(fp) ?? null, takeKeys: (name, how) => takeKeys!(name, how), pages: () => mesh?.list() ?? null });
   takeKeys = createPageKeys({ peers: () => cli.store.storage.use(PeerTables), log, keeps: (from) => cli.keepsSite(from), take: (from, site) => cli.takeSite(from, site) });
   page?.setMachine(machine);

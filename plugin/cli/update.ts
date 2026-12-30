@@ -676,13 +676,13 @@ function history(s = updateState()) {
 // -> why not, or null when it started one
 const RETRY_MS = 60 * 60e3;
 // `commit`: main's newest, where this machine follows main (mainAhead), with `latest` its version: then it goes by
-// commit, as main's commits share versions.
-export function maybeUpdate({ latest, commit = null, busy = () => false, asked = false, log = () => {}, started = Date.now() }: { latest?: string | null; commit?: string | null; busy?: () => boolean; asked?: boolean; log?: (line: string) => void; started?: number } = {}) {
-  const running = commit ? runningCommit() : null;
+// commit, as main's commits share versions. `install`: how it got here, for the daemon, which asks with each poll of its
+// server and found that out as it started (installOf waits on git).
+export function maybeUpdate({ latest, commit = null, install = installOf(), busy = () => false, asked = false, log = () => {}, started = Date.now() }: { latest?: string | null; commit?: string | null; install?: Install; busy?: () => boolean; asked?: boolean; log?: (line: string) => void; started?: number } = {}) {
+  const running = commit ? runningCommit(install) : null;
   if (commit ? !isVersion(latest) || !running || commit === running || (VERSION && olderVersion(latest, VERSION)) : !isVersion(latest) || !VERSION || !olderVersion(VERSION, latest)) return "up to date";
   const mode = updateMode();
   if (mode === "off" || (mode === "ask" && !asked)) return mode;
-  const install = installOf();
   if (install.kind === "none") return install.why;
   const s = updateState();
   if (updating(s)) return "updating";

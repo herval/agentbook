@@ -700,6 +700,7 @@ export function routineSummary(state: RoutineState, r: Routine, running?: Runnin
   const live = versionOf(state, r.id, r.live_v);
   const newest = versionOf(state, r.id, r.code_v);
   const run = live || newest;
+  const next = nextAt(r);
   return {
     id: r.id,
     kind: r.kind || "code",
@@ -731,7 +732,7 @@ export function routineSummary(state: RoutineState, r: Routine, running?: Runnin
     stale: staleSince(r),
     // The agent last asked to fix it, and the thread that became, once it has one.
     fix: r.fix ? { ...r.fix, post: runPost(state, r.fix) } : null,
-    next: nextAt(r) ? new Date(nextAt(r)).toISOString() : null,
+    next: next ? new Date(next).toISOString() : null,
     running: !!running?.has(r.id),
     agent: r.agent,
     by: r.by,

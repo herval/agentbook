@@ -10,7 +10,6 @@
 // A start that couldn't take a thread over keeps whose it was for (`over`), so made again (Trust and retry, Retry), it
 // takes that thread over, if nobody has it by then (again), with the access that thread has then.
 
-import { execFile } from "node:child_process";
 import { elsewhere, held, outOf, refusedWords, samePick, tookOver, whyStopped } from "../shared/fallbacks.ts";
 import type { Fallback, FallbackPick, FallbackWhy, Limit, Refusal } from "../shared/fallbacks.ts";
 import { modeOver } from "../shared/subthreads.ts";
@@ -21,6 +20,7 @@ import { conversationOf } from "../shared/store.ts";
 import type { OpKind, OpOf } from "../shared/ops.ts";
 import type { LiveLine } from "../shared/api.ts";
 import type { Launch, Message, RoutineRef, Session, State } from "../shared/types.ts";
+import { runAside } from "./aside.ts";
 
 type Answer = { error?: string; status?: number } & Record<string, unknown>;
 export interface FallbackHost {
@@ -215,7 +215,7 @@ export function createFallbacks(h: FallbackHost) {
   const status = (cwd: string | null | undefined) =>
     new Promise<string>((done) => {
       if (!cwd) return done("");
-      execFile("git", ["-C", cwd, "status", "--short", "--branch"], { timeout: 10e3, maxBuffer: 1 << 20 }, (e, out) => done(e ? "" : String(out).trimEnd()));
+      runAside("git", ["-C", cwd, "status", "--short", "--branch"], { timeout: 10e3, maxBuffer: 1 << 20 }, (e, out) => done(e ? "" : String(out).trimEnd()));
     });
   // A message as the prompt of the one that takes over.
   const asked = (m: Message): string => cut(m.text, 12000).trim();

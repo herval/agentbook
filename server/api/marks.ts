@@ -30,7 +30,7 @@ import type { Device } from "../relay.ts";
 import { accounts, blobs, commit, log, relay, state } from "../core/state.ts";
 import { hasPicture, savePicture } from "../avatars.ts";
 import { agentRef, markHere, ownerOf, postRef, sayMarked } from "../core/refs.ts";
-import { idHere, machineOfDevice } from "../core/machines.ts";
+import { deviceHere, machineOfDevice } from "../core/machines.ts";
 import { flagsSoon } from "./task-ship.ts";
 
 type Marks = ThreadMark["set"];
@@ -90,8 +90,8 @@ function kept(ref: { D: Device; local: string; s?: { archived_at?: string | null
 
 // A mark set here, on the thread or agent it's for, where this page has it and it isn't so already. -> whether it set
 // anything.
-export function apply(mark: ThreadMark): boolean {
-  const id = idHere({ machine: mark.machine, local: mark.local });
+export function apply(mark: ThreadMark, D: Device | null = deviceHere(mark.machine)): boolean {
+  const id = D && mark.local ? relay.idOf(D, mark.local) : null;
   if (!id) return false;
   let did = false;
   if (mark.of === "post") {
@@ -201,7 +201,13 @@ function fetchPicture(pic: Avatar): void {
 // Every mark for `machine`'s threads and agents (all, with none), set where it isn't. -> how many set anything.
 function applyAll(machine: string | null = null): number {
   let n = 0;
-  for (const m of Object.values(state.thread_marks || {})) if ((!machine || m.machine === machine) && apply(m)) n++;
+  // Each machine looked up once, not once for each of its thousands of marks.
+  const on = new Map<string, Device | null>();
+  for (const m of Object.values(state.thread_marks || {})) {
+    if (machine && m.machine !== machine) continue;
+    if (!on.has(m.machine)) on.set(m.machine, deviceHere(m.machine));
+    if (apply(m, on.get(m.machine))) n++;
+  }
   return n;
 }
 

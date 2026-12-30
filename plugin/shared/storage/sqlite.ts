@@ -49,6 +49,15 @@ export function readsOf(db: DatabaseSync): Reads {
   return r;
 }
 
+// A query, prepared once for each connection: preparing one costs more than most of them take to run.
+const statements = new WeakMap<DatabaseSync, Map<string, ReturnType<DatabaseSync["prepare"]>>>();
+export function prepared(db: DatabaseSync, sql: string): ReturnType<DatabaseSync["prepare"]> {
+  const kept = statements.get(db) || statements.set(db, new Map()).get(db);
+  let st = kept.get(sql);
+  if (!st) kept.set(sql, (st = db.prepare(sql)));
+  return st;
+}
+
 export function transaction<T>(db: DatabaseSync, fn: () => T): T {
   db.exec("begin immediate");
   try {

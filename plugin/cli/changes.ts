@@ -19,4 +19,14 @@ export function readDisk(abs) {
   }
 }
 
-export const createChanges = ({ load, disk = readDisk }) => changesFrom({ load, disk });
+// Whether a file is another than it was: when it was written, its size, and which file it is.
+export function stampOf(abs: string): string {
+  try {
+    const st = fs.statSync(abs, { bigint: true });
+    return `${st.mtimeNs} ${st.ctimeNs} ${st.size} ${st.ino}`;
+  } catch (e) {
+    return String(e.code);
+  }
+}
+
+export const createChanges = ({ load, disk = readDisk, stamp = disk === readDisk ? stampOf : null }: Parameters<typeof changesFrom>[0]) => changesFrom({ load, disk, stamp });

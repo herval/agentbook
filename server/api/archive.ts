@@ -4,7 +4,7 @@ import type { Device } from "../relay.ts";
 import { accounts, commit, log, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
-import { allPosts, isOwner, markAll, ownerOf, postRef, viewerName } from "../core/refs.ts";
+import { allPosts, isOwner, machinesOf, markAll, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { needsKeys, toSign } from "../core/commands.ts";
 import { connectors, pushLive } from "../core/services.ts";
 import { providerOf } from "../integrations/connectors/machines.ts";
@@ -96,8 +96,9 @@ export function subthreadsOf(p: PostRef): PostRef[] {
   const hosts = guestHosts();
   if (topOf(p, hosts)) return [];
   const under = new Map<string, PostRef[]>();
-  for (const q of allPosts()) {
-    const up = !q.s.off && ownerOf(q.D)?.id === uid ? parentOf(q, hosts) : null;
+  const theirs = machinesOf(uid);
+  for (const q of allPosts((s, D) => !s.off && theirs.has(D))) {
+    const up = parentOf(q, hosts);
     if (up) (under.get(up) || under.set(up, []).get(up)).push(q);
   }
   const out: PostRef[] = [];
@@ -248,7 +249,10 @@ function archiveNow() {
     const p = postRef(id);
     if (p) for (const x of [p, topOf(p)]) if (x) due.set(x.id, x);
   }
-  if (users.size) for (const p of allPosts()) if (users.has(ownerOf(p.D)?.id)) due.set(p.id, p);
+  if (users.size) {
+    const theirs = new Set([...users].flatMap((uid) => [...machinesOf(uid)]));
+    for (const p of allPosts((s, D) => !s.archived && theirs.has(D))) due.set(p.id, p);
+  }
   const done = new Map(); // uid -> [{ post, why, title }]
   for (const p of due.values()) {
     const o = ownerOf(p.D);

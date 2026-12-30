@@ -422,6 +422,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
       D.map.set(r.local, r.global);
       twinOf(r.global).set(id, r.local);
     }
+    idsChanged++;
     // Ops after the last cursor written are in its store already: they count.
     D.cursor = Math.max(D.cursor, store.tables.highest("cli"));
     devices.set(id, D);
@@ -470,7 +471,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     if (named) return share(D, local, named);
     for (const g of [local, `${D.name}${SEP}${local}`, `${D.id}${SEP}${local}`]) {
       if (globals.has(g)) continue;
-      if (g !== local) idsChanged++; // a row that names it already (qualifyRow) shows its new one
+      if (g !== local || twinsOf.has(g)) idsChanged++; // a row that names it already (qualifyRow) shows its new one
       D.map.set(local, g);
       globals.set(g, { device: D.id, local });
       changed(D);
@@ -608,9 +609,29 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
   }
   // Whether one of a machine's is another machine's to show now: they share its id, and the other has it.
   const shadowed = (D: Device, local: string): boolean => {
+    const may = sharedOn(D).has(local);
+    if (!may && !CHECK_ROWS) return false;
     const g = D.map.get(local);
-    return !!g && twinsOf.has(g) && holder(g)?.D !== D;
+    const is = !!g && twinsOf.has(g) && holder(g)?.D !== D;
+    if (!may) checkKept(`whether ${local} on ${D.name} is another machine's to show`, false, is);
+    return is;
   };
+  // What a machine has that another has too, by its ids there: a few of thousands, and everything that goes through the
+  // threads asks it of each (shadowed). Made again when an id changed (idsChanged).
+  const sharedBy = new WeakMap<Device, { ids: number; locals: Set<string> }>();
+  function sharedOn(D: Device): Set<string> {
+    const had = sharedBy.get(D);
+    if (had?.ids === idsChanged) return had.locals;
+    const locals = new Set<string>();
+    for (const [g, twins] of twinsOf) {
+      const first = globals.get(g);
+      if (first?.device === D.id) locals.add(first.local);
+      const local = twins.get(D.id);
+      if (local !== undefined) locals.add(local);
+    }
+    sharedBy.set(D, { ids: idsChanged, locals });
+    return locals;
+  }
   // Every machine that has what this one knows as `local`, this one first: [{ D, local }].
   function twins(D: Device, local: string): { D: Device; local: string }[] {
     const out = [{ D, local }];

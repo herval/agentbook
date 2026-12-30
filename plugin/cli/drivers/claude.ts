@@ -41,6 +41,7 @@ import { isPluginDir, pluginCopy } from "../plugin-copy.ts";
 import { cleanEnv as cleanEnvOf, PERMISSION_MODES, PLUGIN_ROOT } from "../../lib/common.ts";
 import type { Mode } from "../../shared/runtimes.ts";
 import { runCommand } from "../runtime-update.ts";
+import { runAside } from "../aside.ts";
 
 export const claudeBin = () => process.env.AGENTBOOK_CLAUDE || "claude";
 // Node says ENOENT both when there's no `claude` and when the folder it's run in is gone (a worktree removed since the
@@ -387,48 +388,17 @@ const toolArgs = () => ["--allowedTools", "mcp__plugin_agentbook_agentbook__*"];
 const IN_PLACE = ["--settings", JSON.stringify({ worktree: { bgIsolation: "none" } })];
 
 // Even a local listing can start Keychain helpers. execFile's timeout stops only Claude, leaving those
-// helpers behind on every poll. Give each read-only check a group of its own. Commands that launch or
-// resume sessions still use run(): what they start has to outlive the command.
+// helpers behind on every poll. Give each read-only check a group of its own (aside.ts's `group`). Commands that
+// launch or resume sessions still use run(): what they start has to outlive the command.
 function probe(args: string[]) {
   return new Promise<string>((resolve, reject) => {
-    const child = spawn(claudeBin(), args, {
-      env: cleanEnv({ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }),
-      stdio: ["ignore", "pipe", "pipe"],
-      detached: true,
-    });
-    const stdout: Buffer[] = [], stderr: Buffer[] = [];
-    let bytes = 0;
-    let stopped = false;
-    const stop = (error: Error) => {
-      if (stopped) return;
-      stopped = true;
-      if (child.pid && child.pid > 1) {
-        try {
-          process.kill(-child.pid, "SIGKILL");
-        } catch {
-          child.kill("SIGKILL");
-        }
-      }
-      child.stdout.destroy();
-      child.stderr.destroy();
-      reject(error);
-    };
-    // Keep the deadline until both pipes close: a helper can inherit one even if Claude has exited.
-    const timer = setTimeout(() => stop(new Error("Claude Code didn't answer in 10 seconds.")), 10e3);
-    const collect = (chunks: Buffer[]) => (chunk: Buffer) => {
-      bytes += chunk.length;
-      if (bytes > 16 << 20) return stop(new Error("Claude Code returned more than 16 MiB."));
-      chunks.push(chunk);
-    };
-    child.stdout.on("data", collect(stdout)).on("error", stop);
-    child.stderr.on("data", collect(stderr)).on("error", stop);
-    child.on("error", stop);
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      if (stopped) return;
-      const out = plain(Buffer.concat(stdout).toString());
-      if (code === 0) resolve(out);
-      else reject(new Error(reason(Buffer.concat(stderr).toString()) || reason(out) || `Claude Code exited ${code ?? "early"}.`));
+    runAside(claudeBin(), args, { env: cleanEnv({ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }), timeout: 10e3, maxBuffer: 16 << 20, group: true }, (err, stdout, stderr) => {
+      const out = plain(stdout);
+      if (!err) resolve(out);
+      else if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") reject(new Error("Claude Code returned more than 16 MiB."));
+      else if (err.killed) reject(new Error("Claude Code didn't answer in 10 seconds."));
+      else if (typeof err.code === "string") reject(err); // it couldn't be started
+      else reject(new Error(reason(stderr) || reason(out) || `Claude Code exited ${err.code ?? "early"}.`));
     });
   });
 }

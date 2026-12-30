@@ -17,6 +17,7 @@ import { THREAD_MENTION } from "../plugin/shared/mentions.ts";
 import type { PipelineCourse } from "../plugin/shared/pipelines.ts";
 import type { Iso, Question } from "../plugin/shared/types.ts";
 import { addedKey } from "../plugin/shared/api.ts";
+import { latestFirst } from "../plugin/shared/times.ts";
 import { CHECK_ROWS, checkKept } from "../plugin/shared/touched.ts";
 import { thumbData, thumbWidgets } from "../plugin/shared/thumbs.ts";
 import type { AgentRow, ConnectorRow, FolderRow, GroupRow, LaunchRow, MachineRow, NoteRow, PageData, PageRow, RoutineRow, SideQ, SideRecord, TaskRow, Thread, WorkspaceRow } from "../plugin/shared/api.ts";
@@ -114,8 +115,8 @@ function sameAs(s: RowFields, ws: Workspaces, { row, objs }: { row: Thread; objs
 
 const shelf = (s: SideThread) => !!(s.archived || s.hidden);
 // Pinned first, the latest pin on top; then by when they started, newest first (the feed's order).
-const feedOrder = (a: SideThread, b: SideThread) => Number(!!b.pinned) - Number(!!a.pinned) || (b.pinned_at || "").localeCompare(a.pinned_at || "") || (b.started || "").localeCompare(a.started || "");
-const newest = (a: SideThread, b: SideThread) => (b.started || "").localeCompare(a.started || "");
+const feedOrder = (a: SideThread, b: SideThread) => Number(!!b.pinned) - Number(!!a.pinned) || latestFirst(a.pinned_at || "", b.pinned_at || "") || latestFirst(a.started || "", b.started || "");
+const newest = (a: SideThread, b: SideThread) => latestFirst(a.started || "", b.started || "");
 const latest = (list: SideThread[], key: "updated"): string => list.reduce((m, x) => ((x[key] || "") > m ? x[key] : m), "");
 const distinct = <T>(xs: T[]): T[] => [...new Set(xs.filter(Boolean))];
 
@@ -132,8 +133,8 @@ export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
   const named = new Set<string>(); // threads a record names, to send a row of
   const name = (id: string | null | undefined) => id && named.add(id);
   // Threads by what the records below look them up by, in the view's order: their agent, the workspaces they ran in,
-  // the pull requests they linked, the branch they ran on, and the folder and branch they ran in (each once over every
-  // thread, which a person with many has thousands of, and not once for each record).
+  // the pull requests they linked, and the branch they ran on (each once over every thread, which a person with many has
+  // thousands of, and not once for each record).
   const add = <K>(m: Map<K, SideThread[]>, k: K, s: SideThread) => {
     const list = m.get(k);
     if (!list) m.set(k, [s]);
@@ -143,13 +144,11 @@ export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
   const byWs = new Map<string, SideThread[]>();
   const byPr = new Map<string, SideThread[]>();
   const byBranch = new Map<string, SideThread[]>();
-  const byPlace = new Map<string, SideThread[]>();
   for (const s of v.sessions) {
     add(byAgent, s.agent, s);
     for (const id of ws.of(s)) add(byWs, id, s);
     for (const url in s.prs) add(byPr, url.toLowerCase(), s);
     add(byBranch, s.branch, s);
-    add(byPlace, `${machineOf(s)}\n${s.root}\n${s.branch}`, s);
   }
   // Where threads are counted, a pipeline's run is one: it stands for its steps' own (`runs`: how), as on its card
   // (feed.ts's nestOf).
@@ -186,7 +185,7 @@ export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
   for (const s of v.sessions) if (counted(s) && how(s) === "working" && ws.of(s).length) wsRunning++;
   for (const w of v.workspaces || []) {
     const all = byWs.get(w.id) || [];
-    const threads = all.filter((s) => !hiddenAgents.has(s.agent)).sort((a, b) => (b.updated || "").localeCompare(a.updated || ""));
+    const threads = all.filter((s) => !hiddenAgents.has(s.agent)).sort((a, b) => latestFirst(a.updated || "", b.updated || ""));
     const open = (...states: string[]) => threads.filter((s) => counted(s) && states.includes(how(s)));
     const over = open("idle", "waiting", "done");
     const agents = distinct(threads.filter((s) => !s.pipeline).map((s) => s.agent)).map((id) => {
@@ -231,7 +230,7 @@ export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
     const rec: FolderRow = { ...f, machine };
     if (Array.isArray(f.wip)) {
       rec.wip = f.wip.map((w) => {
-        const posts = [...(byPlace.get(`${machine}\n${w.root}\n${w.branch}`) || [])].sort(newest).map((s) => s.id);
+        const posts = (byBranch.get(w.branch) || []).filter((s) => s.root === w.root && machineOf(s) === machine).sort(newest).map((s) => s.id);
         posts.forEach(name);
         return { ...w, posts };
       });

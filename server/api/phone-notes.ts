@@ -10,7 +10,7 @@ import { codeParts, plainWords } from "../../plugin/shared/text.ts";
 import type { Question } from "../../plugin/shared/types.ts";
 import type { Want } from "../phone-push.ts";
 import { accounts, relay, state } from "../core/state.ts";
-import { allPosts, keptOff, ownerOf, stepTurn, threadNameOf } from "../core/refs.ts";
+import { allPosts, keptOff, machinesOf, ownerOf, stepTurn, threadNameOf } from "../core/refs.ts";
 import type { PostRef } from "../core/types.ts";
 import { titleOf } from "./cli.ts";
 import { addedFor } from "./views.ts";
@@ -60,8 +60,9 @@ export function wantsOf(uid: string, up: Set<string> = new Set(), recentMs = REC
   }
   const thread = (p: PostRef) => ({ thread: p.id, title: cut(titleOf(p.s), 120), subtitle: threadNameOf(p), hash: threadHash(p.id) });
   const since = Date.now() - recentMs;
-  for (const p of allPosts()) {
-    if (ownerOf(p.D)?.id !== uid || p.s.archived || keptOff(uid, p.id)) continue;
+  const theirs = machinesOf(uid);
+  for (const p of allPosts((s, D) => !s.archived && theirs.has(D))) {
+    if (keptOff(uid, p.id)) continue;
     const open = asked.get(`${p.D.id}|${p.local}`) || [];
     for (const q of open) {
       needy.add(p.id);

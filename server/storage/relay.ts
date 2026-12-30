@@ -6,7 +6,7 @@
 // machines at once: folded in, those rows have no owner and aren't taken, and each machine's store says them again as
 // it opens (the relay's learnHomes).
 
-import { transaction } from "../../plugin/shared/storage/sqlite.ts";
+import { prepared, transaction } from "../../plugin/shared/storage/sqlite.ts";
 import type { DatabaseSync } from "../../plugin/shared/storage/sqlite.ts";
 import type { Iso } from "../../plugin/shared/types.ts";
 
@@ -92,7 +92,7 @@ export class RelayTables {
     this.#db = db;
   }
   #q(sql: string) {
-    return this.#db.prepare(sql);
+    return prepared(this.#db, sql);
   }
 
   /* ---------- machines: how far the page has their ops ---------- */

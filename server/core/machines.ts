@@ -113,10 +113,14 @@ export function tellsHere(m: string | null, group: { machine?: string | null }):
 // What `ref` names, by this page's id for it; null when no machine here is that one.
 export function idHere(ref: Ref | null | undefined): string | null {
   if (!ref?.machine || typeof ref.local !== "string" || !ref.local) return null;
-  // A machine unlinked and logged in again is a new device, the old one kept: the one that isn't gone.
-  const all = [...relay.devices.values()].filter((d) => machineOfDevice(d) === ref.machine);
-  const D = all.find((d) => !accounts.deviceById(d.id)?.revoked) || all[0];
+  const D = deviceHere(ref.machine);
   return D ? relay.idOf(D, ref.local) : null;
+}
+// A machine of yours, by its id on the account, as this page has it.
+export function deviceHere(machine: string): Device | null {
+  // A machine unlinked and logged in again is a new device, the old one kept: the one that isn't gone.
+  const all = [...relay.devices.values()].filter((d) => machineOfDevice(d) === machine);
+  return all.find((d) => !accounts.deviceById(d.id)?.revoked) || all[0] || null;
 }
 // The agents on a thing (plugin/shared/agents-on.ts) are what lets them in, so one on a machine this page doesn't know is
 // kept by its machine and its id there, never by an id that's another agent's here ("claude" is each page's first).

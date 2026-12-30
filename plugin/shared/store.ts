@@ -20,7 +20,7 @@ import { HOME } from "./home.ts";
 import { applyRoutine, mergeRoutineOk, routineCodeGains } from "./routines.ts";
 import { applyPipeline } from "./saved-pipelines.ts";
 import { plainMentions } from "./mentions.ts";
-import { applyPage, pageSummary, postPages } from "./pages.ts";
+import { applyPage, pageOfPost, pageSummary, postPages } from "./pages.ts";
 import { stepTurn } from "./pipelines.ts";
 import { applyGroup, groupPostsFrom, groupSummary } from "./groups.ts";
 import { dropTypedOn } from "./notes-hubs.ts";
@@ -44,6 +44,7 @@ import { applyServer } from "./reducers/server.ts";
 import { applySession, foldedInto, freeName, keepsNothing, pinsOf, pinTexts } from "./reducers/sessions.ts";
 import { applyTask, applyWorkspace, linkPost } from "./reducers/tasks.ts";
 import { markRuns } from "./routine-feed.ts";
+import { latestFirst, within } from "./times.ts";
 import { isListed } from "./runtimes.ts";
 import type { LiveLine } from "./api.ts";
 import type { ApplyContext } from "./reducers/common.ts";
@@ -1043,9 +1044,11 @@ export function publicState(state: State, { going = () => null, kept = null }: {
   });
   // A thread that's gone.
   if (kept && kept.size > sessions.length) for (const id of kept.keys()) if (!state.sessions[id]) kept.delete(id);
-  sessions.sort((a, b) => b.updated.localeCompare(a.updated));
+  sessions.sort((a, b) => latestFirst(a.updated, b.updated));
+  const byAgent = new Map<string, typeof sessions>();
+  for (const s of sessions) (byAgent.get(s.agent) || byAgent.set(s.agent, []).get(s.agent)).push(s);
   const agents = Object.values(state.agents).filter(isListed).map((a) => {
-    const mine = sessions.filter((s) => s.agent === a.id);
+    const mine = byAgent.get(a.id) || [];
     // What's live on it counts what's in the feed: an archived or hidden post isn't (unless it needs you).
     const count = (e) => mine.filter((s) => s.effective === e && ((!s.archived && !s.hidden) || e === "needs")).length;
     const finished = mine.filter((s) => s.finished && !s.archived && !s.hidden).length;
@@ -1060,13 +1063,15 @@ export function publicState(state: State, { going = () => null, kept = null }: {
     if (s.effective !== "done" && !s.archived && !s.hidden) f.live++;
   }
   const recent = Date.now() - 3600e3;
+  const lately = within(600e3);
+  const failedLately = within(FAILED_START_KEPT_MS);
   return {
     seq: state.seq,
     agents,
     sessions,
     folders: Object.values(folders).sort((a, b) => b.last.localeCompare(a.last)),
     questions: state.questions.filter((q) => !q.answered || Date.parse(q.answered) > recent),
-    launches: Object.values(state.launches).filter((l) => Date.now() - Date.parse(l.at) < (l.error && !l.archived && !l.post ? FAILED_START_KEPT_MS : 600e3)),
+    launches: Object.values(state.launches).filter((l) => (l.error && !l.archived && !l.post ? failedLately : lately)(l.at)),
     pages: Object.values(state.pages).map((p) => pageSummary(p, state)).sort((a, b) => b.updated.localeCompare(a.updated)),
     groups: Object.values(state.groups).map((g) => groupSummary(state, g)).sort((a, b) => b.updated.localeCompare(a.updated)),
   };
@@ -1121,7 +1126,7 @@ export function sessionDetail(state: State, key: string, { going = () => null }:
     messages,
     files,
     questions,
-    page: postPages(state)[key] || null,
+    page: pageOfPost(state, key),
     life: lifeOf(s, { messages: [...messages], questions: [...questions], files: [...files] }),
   };
 }

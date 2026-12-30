@@ -22,6 +22,7 @@ import { bookOf } from "../../plugin/shared/presets.ts";
 import { WAKE_SHOWN_MS } from "../../plugin/shared/reducers/launches.ts";
 import { goingOn, isRun } from "../../plugin/shared/routine-feed.ts";
 import { conversationOf, liveNow, sessionDetail } from "../../plugin/shared/store.ts";
+import { latestFirst } from "../../plugin/shared/times.ts";
 import { COMMANDS } from "../../plugin/shared/protocol.ts";
 import { ACCOUNT, PREVIEW_URL } from "../config.ts";
 import type { FeedQ, FPostRow, LiveLine, PageData, TheirCard, Thread, ThreadCard, ThreadSnapshot, Through } from "../../plugin/shared/api.ts";
@@ -335,14 +336,20 @@ function quietIn(v: View): Set<string> {
   const off = new Set<string>();
   if (!Object.values(state.routines).some((r) => r.feed === false) && ![...relay.devices.values()].some((D) => Object.values(D.store.state.agents).some((a) => a.feed_off))) return off;
   const rows = new Map(v.sessions.map((s) => [s.id, s]));
-  const refs = new Map(v.sessions.map((s) => [s.id, postRef(s.id)]));
   const going = goingOn(state);
   const over = tookOver();
-  const quiet = new Set(v.sessions.filter((s) => quietThread(refs.get(s.id)?.D, refs.get(s.id)?.s, going, over)).map((s) => s.id));
+  // Only a routine's run, one a routine goes on in, or one that took another over can be (quietThread): of thousands, few.
+  // Someone else's says less of itself, so each of those is asked.
+  const maybe = (s: ThreadRow) => s.mine === false || !!(s.routine || s.run || s.cron) || going.has(s.id) || over.has(s.id);
+  const quiet = new Set(v.sessions.filter((s) => {
+    const p = maybe(s) ? postRef(s.id) : null;
+    return !!p && quietThread(p.D, p.s, going, over);
+  }).map((s) => s.id));
   // The run each thread is, or is under: the outermost, as one that took a run over is a run too.
   const runOf = (s: ThreadRow): string | null => {
-    const met = new Set<string>();
     let run: string | null = null;
+    if (!s.started_from && !s.guest_of) return quiet.has(s.id) ? s.id : null;
+    const met = new Set<string>();
     for (let x: ThreadRow | undefined = s; x && !met.has(x.id); x = rows.get(x.started_from || x.guest_of || "")) {
       if (quiet.has(x.id)) run = x.id;
       met.add(x.id);
@@ -357,7 +364,7 @@ function quietIn(v: View): Set<string> {
     under.set(s.id, run);
     // In a thread its routine goes on in, what they wrote since it last did (one they wrote in themselves isn't quiet).
     const at = going.get(run)?.at || "";
-    if (s.pinned || (refs.get(s.id)?.s.wrote || "") > at || (s.effective === "needs" && s.mine !== false)) shown.add(run);
+    if (s.pinned || (postRef(s.id)?.s.wrote || "") > at || (s.effective === "needs" && s.mine !== false)) shown.add(run);
   }
   for (const [id, run] of under) if (!shown.has(run)) off.add(id);
   for (const l of v.launches) if (!l.error && isRun(l as Launch) && state.routines[l.routine.id]?.feed === false) off.add(l.id);
@@ -403,8 +410,10 @@ export function viewForReq(req: Viewer): View {
     const heldOn = new Map();
     for (const c of held) if (typeof c.args.post === "string" && c.args.post) heldOn.set(relay.idOf(D, c.args.post), [...(heldOn.get(relay.idOf(D, c.args.post)) || []), heldRow(c)]);
     for (const s of q.sessions) {
-      const w = heldOn.get(s.id);
-      v.sessions.push({ ...s, machine: D.name, offline: !online, ...(w ? { waiting: w } : {}), pinned: pins.has(s.id), pinned_at: pins.get(s.id) || null });
+      const row = { ...s, machine: D.name, offline: !online, pinned: pins.has(s.id), pinned_at: pins.get(s.id) || null };
+      v.sessions.push(row);
+      const w = heldOn.size && heldOn.get(s.id);
+      if (w) (row as ThreadRow).waiting = w;
     }
     v.questions.push(...q.questions);
     v.launches.push(...q.launches.map((l) => ({ ...l, machine: D.name })));
@@ -461,7 +470,7 @@ export function viewForReq(req: Viewer): View {
     v.launches = v.launches.filter((l) => l.agent === agent || (!!l.post && !!sees.get(l.post)));
     v.live = Object.fromEntries(Object.entries(v.live).filter(([id]) => sees.get(id)));
   }
-  v.sessions.sort((a, b) => b.updated.localeCompare(a.updated));
+  v.sessions.sort((a, b) => latestFirst(a.updated, b.updated));
   // The machines: yours, and the ones with something on them you may see.
   const seen = new Set([...v.sessions, ...v.agents].map((x) => x.machine));
   v.machines = v.machines.filter((m) => m.here || m.mine || seen.has(m.name));
@@ -571,8 +580,10 @@ export function viewForReq(req: Viewer): View {
     }
     const viewer = viewerName(req);
     for (const s of [...v.sessions, ...(v.talks || [])]) {
-      const notable = notableOf(newIn(s), v.questions, newsByPost.get(s.id) || [], viewer);
-      Object.assign(s, unreadStateOf(s, notable, reads[s.id], unreadSince));
+      const { unread, unread_reason, notable_at } = unreadStateOf(s, notableOf(newIn(s), v.questions, newsByPost.get(s.id) || [], viewer), reads[s.id], unreadSince);
+      s.unread = unread;
+      s.unread_reason = unread_reason;
+      s.notable_at = notable_at;
     }
   }
   // Notes: theirs, the ones they're on, and others' they see by their level, newest first (notes.ts).

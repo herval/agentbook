@@ -5,18 +5,18 @@
 // as there), how far main moved since it branched, what isn't committed in its worktree, and which files
 // changed both there and on main.
 
-import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { inRepo } from "../lib/common.ts";
+import { runAside } from "./aside.ts";
 import { capped, parseUnified, sizeOf, wholeFile } from "./changes.ts";
 import type { Dirty, Standing } from "../shared/storage/wip.ts";
 
 const git = (cwd: string, args: string[], timeout = 15000) =>
   new Promise<string>((resolve, reject) => {
     if (!inRepo(cwd)) return reject(new Error(`${cwd} isn't a git checkout.`));
-    execFile("git", ["-C", cwd, ...args], { encoding: "utf8", timeout, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
+    runAside("git", ["-C", cwd, ...args], { timeout, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
       // `cut`: it was stopped (past `timeout`), so it said nothing either way.
       if (err) reject(Object.assign(new Error(String(stderr || err.message).trim().split("\n").at(-1)), { cut: !!(err.killed || err.signal) }));
       else resolve(stdout.replace(/\s+$/, ""));

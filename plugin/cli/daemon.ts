@@ -108,6 +108,7 @@ import { ATTACHABLE, cleanData, noteLines } from "../shared/widgets.ts";
 import { LIMITS as SHAPE_LIMITS, localPictures, shapeOf, withDraft } from "../shared/shapes.ts";
 import { reachOf } from "./reach.ts";
 import { createCounts } from "./counts.ts";
+import { runAside } from "./aside.ts";
 import { createWork, WORK_OPS } from "./work.ts";
 import { HELD_SAYS, createHeldVerdicts } from "./held-verdicts.ts";
 import { createWebPages, webSaid } from "./web-pages.ts";
@@ -122,6 +123,7 @@ import { createTranscripts, describeTool } from "./transcript.ts";
 import { cleanUp, discard, listWip, wipDetail, wipDiff } from "./wip.ts";
 import { syncMain } from "./main-branch.ts";
 import { conversationOf, createStore, fileOf, foldedInto, helloLaunch, keepsNothing, PASSING_ERRORS, publicState, queued, CLI_HOME, HOME } from "../shared/store.ts";
+import type { KeptRows } from "../shared/store.ts";
 import { githubRepo, prOfUrl, prUrl } from "../shared/prs.ts";
 import { machineName, namesThread, uuidv7, wholeName } from "../shared/ids.ts";
 import { presetNameFrom } from "../shared/presets.ts";
@@ -930,9 +932,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // changed the state, or after 10 s: info is made every 2 s for each page this machine sends to, and publicState
   // summing up every thread was a third of it.
   let infoKept: { seq: number; at: number; v: ReturnType<typeof publicState> } | null = null;
+  const infoRows: KeptRows = new Map();
   function infoState() {
     if (infoKept && infoKept.seq === state.seq && Date.now() - infoKept.at < 10e3) return infoKept.v;
-    infoKept = { seq: state.seq, at: Date.now(), v: publicState(state) };
+    infoKept = { seq: state.seq, at: Date.now(), v: publicState(state, { kept: infoRows }) };
     return infoKept.v;
   }
   // On a Fly.io Sprite, this machine holds itself awake while it's busy, and a while after (hold.ts).
@@ -4084,9 +4087,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
 
   // Whether another session worked in the same folder between two times. Then what a command changed while it
   // ran may have been the other one's, so only what it names counts.
-  function crowded(s: Session, from, to) {
+  // The sessions there are found once for all of a thread's edits, which asks this of each.
+  function crowding(s: Session): (from: string, to: string) => boolean {
     const dir = s.root || s.cwd;
-    return !!dir && Object.values(state.sessions).some((o) => o.id !== s.id && (o.root || o.cwd) === dir && o.started <= to && (!o.ended || o.ended >= from));
+    let there: Session[] | null = null;
+    return (from, to) => !!dir && (there ||= Object.values(state.sessions).filter((o) => o.id !== s.id && (o.root || o.cwd) === dir)).some((o) => o.started <= to && (!o.ended || o.ended >= from));
   }
 
   // A post's edits and commits, as its runtime read them; for a Codex Cloud task, its diff.
@@ -4099,7 +4104,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const rt = rtOf(s);
     const d = await rt?.read(s.id).catch(() => null);
     if (!d) return null;
-    const edits = (d.edits || []).filter((e) => e.kind !== "command" || e.claimed || !crowded(s, e.from || e.at, e.at));
+    const crowded = crowding(s);
+    const edits = (d.edits || []).filter((e) => e.kind !== "command" || e.claimed || !crowded(e.from || e.at, e.at));
     return { edits, commits: d.commits || [], turn: d.turn || 0, disk: !!rt?.info.caps.localFiles };
   }
 
@@ -4208,7 +4214,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
   // git in a folder, for reach.ts: its output, "" when it found nothing (git grep's exit code 1).
   const gitOut = (cwd: string) => (args) =>
-    new Promise((resolve, reject) => execFile("git", ["-C", cwd, ...args], { encoding: "utf8", timeout: 15000, maxBuffer: 64 << 20 }, (err, out) => (err && err.code !== 1 ? reject(err) : resolve(out || ""))));
+    new Promise((resolve, reject) => runAside("git", ["-C", cwd, ...args], { timeout: 15000, maxBuffer: 64 << 20 }, (err, out) => (err && err.code !== 1 ? reject(err) : resolve(out || ""))));
   async function reachIn(cwd: string, files) {
     if (!cwd || !files.some((f) => f.abs) || !inRepo(cwd)) return null;
     const root = String(await gitOut(cwd)(["rev-parse", "--show-toplevel"])).trim();
@@ -5490,7 +5496,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const v = main ? ahead?.version : newest();
     if (!v || (main ? !ahead : !VERSION || !olderVersion(VERSION, v))) return;
     try {
-      const why = maybeUpdate({ latest: v, commit: ahead?.commit || null, busy: () => machineBusy({ openTerminals: false }), log, started: Date.parse(STARTED_AT) });
+      const why = maybeUpdate({ latest: v, commit: ahead?.commit || null, install: INSTALL, busy: () => machineBusy({ openTerminals: false }), log, started: Date.parse(STARTED_AT) });
       if (why === "busy" && !againAt) againAt = setTimeout(() => ((againAt = null), considerUpdate()), 60e3).unref();
     } catch (e) {
       log(`agentbook: couldn't start its update: ${e.message}`);
