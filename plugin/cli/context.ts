@@ -5,6 +5,7 @@
 // Short on purpose: facts the agent can't find out by itself, and one line per tool. The rest is ab_show.
 
 import { adminFacts } from "../shared/admin.ts";
+import { leadFacts } from "../shared/goals.ts";
 import { NEW_WORK } from "../shared/subthreads.ts";
 import { READS_WELL } from "../shared/page-shape.ts";
 import { runtimeInfo } from "../shared/runtimes.ts";
@@ -115,7 +116,11 @@ export function fromTool(server, tool, text, failed = false) {
 //   people: the people its person put on it (["@bob"]), who see it and its work,
 //   group: the lines about the group it's in (groups.ts, groupBlock), or null,
 //   guests: the line about the thread it's a guest in, or its guests, or null,
-//   admin: its person put it on Admin (shared/admin.ts): { where }, what it's held to, in words, or null for all,
+//   admin: its person put it on Admin (shared/admin.ts): { where, own }, what it's held to, in words, or null for all, or
+//   (`own`) only those it starts,
+//   goal: its person gave it one (shared/goals.ts): { goal, where, asks, all }, what it leads, in words, or null for only
+//   the threads it starts, or (`all`) every one of its person's, and whether it asks first; null for none,
+//   beside: a side thread off one with a goal: { label, agent, goal }, that thread and its goal's words; or null,
 //   keys: the names of the keys in the person's Vault, vault_cli: agentbook-cli, as its shell runs it,
 //   mcps: the names of the MCP servers on the person's Connectors page it may use,
 //   untrusted: its server is on another machine, so what came from there is marked as such (fromServer),
@@ -143,7 +148,8 @@ export function contextText(f) {
   lines.push(f.background ? `Nobody reads this session's terminal: ${who.name} follows it on agentbook, often away from the computer. Write for the thread.` : `${who.cap} may be at this terminal, or away and following it on agentbook.`);
   lines.push("");
 
-  if (f.task) lines.push(`Sent from ${who.their} Tasks: ${quote(f.task, 200)}. Tick it off with ab_tasks once it's done.`);
+  if (f.beside) lines.push(`This conversation started as a copy of ${threadNamed(f.beside)}'s, to go on beside that thread. The goal in it (${quote(f.beside.goal, 200)}) stays that thread's: don't go on with it here, start nothing for it, and don't ask again what that thread asked. Do what you're asked here.`, "");
+  if (f.task) lines.push(`Sent from ${who.their} Tasks: ${quote(f.task, 200)}. ${f.task_led ? "The thread that started this one ticks it off" : "Tick it off with ab_tasks once it's done"}.`);
   if (f.page?.new) lines.push(`${who.cap} asked for a new artifact. For a dashboard use ab_dashboard_write (title and panels). For a page, a canvas, slides or a layout of its own, follow the request (ab_artifact_guide). New artifacts start shared with nobody.`);
   else if (f.page) lines.push(...pageLines(f.page, who, f.now), "");
   lines.push(`On ${who.their} agentbook you see what ${who.name} put you on and what you made. For an artifact, a doc, a group or a task you can't find, ${who.name} puts you on it: by mentioning you in a comment there, or by naming it to you here.`);
@@ -196,7 +202,9 @@ export function contextText(f) {
   lines.push(
     `Use ab_post once you know what this is for${f.agent_thread_titles ? " (and again if the topic changes)" : ""} · ab_update for results worth seeing · ab_ask instead of stopping to ask (until it's answered, don't build what it decides, not even on your default: do what doesn't depend on it, then end your turn; the answer starts your next) · ab_form when you need 2 or more answers at once · ab_attach to keep a table, metric, chart or note in view · ab_file for deliverables · ab_move for steps only ${who.name} can do now (on your reply, with a Done button) · ab_todo for what only ${who.name} can do that outlives this turn (it stays on your thread; later: true for their Tasks) · ab_tasks to tick off ${who.their} tasks once they're done, or link your thread to one · ab_reply to answer comments mid-turn · ab_show to look around · ab_search before starting on something another thread may already have done${f.pages ? ` · ab_page_write for a dashboard you keep up to date, when ${who.name} asks for one or it's one you keep` : ""}.`,
   );
-  if (f.admin) lines.push(`${adminFacts(who.name, f.machine || null, f.admin.where || null)} You can't change who sees a thread. You can put a thread of ${who.their} in a group you're in (ab_group_add).`);
+  if (f.admin) lines.push(`${adminFacts(who.name, f.machine || null, f.admin.where || null, !!f.admin.own)} You can't change who sees a thread. You can put a thread of ${who.their} in a group you're in (ab_group_add).`);
+  else if (f.goal && f.goal.goal.state !== "paused") lines.push(`${NEW_WORK} You can't change who sees a thread. A thread ${f.goal.where ? "outside that" : "you didn't start"} isn't yours to steer: ab_ping and ab_answer ask ${who.name} first. You can put a thread of ${who.their} in a group you're in (ab_group_add).`);
   else lines.push(`Hand on work that stands on its own with ab_threads({ do: "start", prompt }): a subthread of this one, with any agent or preset of ${who.their}, for each separate job. ${NEW_WORK} You can't change who sees a thread, or steer one you didn't start on your own: when ${who.name} names another of ${who.their} threads here (by its name or @thread) and asks you to tell it something, ab_ping({ to: its name, text }) passes it on, into its own thread; and when ${who.name} wants you to answer what one asks, ab_answer({ thread, answer }) does. For a thread ${who.name} didn't name here, both ask them first, on Needs you. You can put a thread of ${who.their} in a group you're in (ab_group_add), and archive this thread or one you started when ${who.name} asks (ab_thread_archive).`);
+  if (f.goal) lines.push(leadFacts(who.name, f.goal.goal, { where: f.goal.where, asks: f.goal.asks, all: f.goal.all }));
   return lines.join("\n");
 }

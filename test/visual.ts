@@ -29,7 +29,7 @@ const T = (min) => new Date(Date.parse("2026-11-01T10:00:00Z") + min * 60e3).toI
 // ---------- 4: a thread's life ----------
 const thread = { id: "p1", started: T(0), updates: [{ at: T(20), text: "Shipped the card" }, { at: T(40), text: "Merged #4", pr: { kind: "merged" as const } }, { at: T(41), text: "Changed 3 files", changes: { files: 3 } }] };
 const life = lifeOf(thread, {
-  messages: [{ from: "agent", at: T(30) }, { from: "human", at: T(60), text: "Now the phone" }, { from: "agent", at: T(75) }, { from: "human", at: T(80), text: "queued", queued: true }],
+  messages: [{ from: "agent", at: T(30) }, { from: "human", at: T(60), text: "Now the phone" }, { from: "agent", at: T(75) }, { from: "human", at: T(80), text: "queued", queued: true }, { from: "human", at: T(74), text: "[News for your goal (\"x\").]\n\n- Codex finished its turn.", goal: true }],
   questions: [{ post: "p1", asked: T(31), answered: T(59) }, { post: "other", asked: T(5) }],
   files: [{ name: "a.png", at: T(29) }, { name: "b.png", at: T(29.3) }, { name: "notes.md", at: T(29) }, { name: "you.png", at: T(50), from: "human" }],
 });

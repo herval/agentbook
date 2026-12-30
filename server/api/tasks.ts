@@ -5,16 +5,18 @@ import path from "node:path";
 import { taskForOthers } from "../policy.ts";
 import { prOfUrl, pullDetail, pullDiff } from "../integrations/pulls.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
+import { dayWords, isDay } from "../../plugin/shared/days.ts";
 import { isMode } from "../../plugin/shared/runtimes.ts";
-import { BODY_MAX, titled } from "../../plugin/shared/text.ts";
+import { BODY_MAX, plural, titled } from "../../plugin/shared/text.ts";
 import type { Page, Task, TaskPost, TaskRun, Workspace } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state, store } from "../core/state.ts";
 import { fail, modelName, ok, readBody, route, str } from "../core/http.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { Asker } from "../core/types.ts";
-import { isOwner, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
-import { notContact, seesPost } from "../core/follows.ts";
+import { agentRef, isOwner, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
+import { liveAccount, notContact, seesPost } from "../core/follows.ts";
+import { goalsOwn } from "../core/reach.ts";
 import { readOf } from "../core/commands.ts";
 import { keptOut } from "../core/guards.ts";
 import { connectors } from "../core/services.ts";
@@ -30,6 +32,7 @@ import type { May, Role } from "../../plugin/shared/roles.ts";
 import { agentRows, mostFor, putOn } from "./agents-on.ts";
 import { groupOwner, groupPeople, groupSeen, groupUids, inGroup, myGroup, seesGroup, uidInGroup, whoOf } from "./groups.ts";
 import { talkMine, talkOf, talkSeen } from "./talks.ts";
+import { dayCame, leadFor } from "./task-days.ts";
 import { flagsSoon, putIn, shipPartsOf } from "./task-ship.ts";
 import { labelMax } from "../../plugin/shared/ids.ts";
 
@@ -42,7 +45,7 @@ export const taskId = () => `k${Date.now().toString(36)}${crypto.randomBytes(2).
 // list. An Editor also ticks it off, changes it and adds their own threads; an Owner says who's on it, and deletes it
 // (core/may.ts's taskMay). The people of the group it's in see it by its link, with only the threads on it they'd see
 // anyway.
-export const peopleOn = (t: Task) => [t.owner, ...(t.people || []).map((x) => x.user)];
+export const peopleOn = (t: Pick<Task, "owner" | "people">) => [t.owner, ...(t.people || []).map((x) => x.user)];
 export const onTask = (t: Task, uid: string) => !!t && !!uid && (t.owner === uid || (t.people || []).some((x) => x.user === uid));
 // Whether someone not on a task sees it by its link, being in its group: never one that's gone, or a to-do its thread
 // keeps.
@@ -95,6 +98,12 @@ export function taskShares(uid: string): Shares {
   }
   sharesMemo.set(uid, out);
   return out;
+}
+// The threads on a task that someone who isn't on it would see by that, and doesn't yet.
+export function newTo(t: Pick<Task, "owner" | "people" | "posts">, u: User): string[] {
+  const on = new Set([...peopleOn(t), u.id]);
+  const req = { user: u };
+  return [...putIn(t)].filter((id) => on.has(threadOwnerId(id)!) && !(isTalkId(id) ? talkSeen(req, talkOf(id)) : seesPost(req, postRef(id))));
 }
 // The threads each person sees through the groups they're in with others. Only threads
 // of someone in it: a person in a group can put only their own threads in it. Made again once anything changes.
@@ -190,6 +199,47 @@ function taskRun(v: unknown): TaskRun | null {
     ...(x.gateway === true ? { gateway: true as const } : {}),
   };
 }
+// Someone a task is for, by username: you, or someone on it or in its group, with an account here. -> null for nobody.
+// Whoever isn't on it is put there, which shows them its threads: that's for Share to do, not for this.
+function taskPersonFor(req: Viewer, name: unknown, t: Pick<Task, "owner" | "people" | "posts"> & { group?: string | null }): { uid?: string | null; error?: string } {
+  const want = str(name, 80).trim().replace(/^@/, "");
+  if (!want) return { uid: null };
+  const u = accounts.byUsername(want);
+  const on = u && liveAccount(u.id) && (u.id === t.owner || (t.people || []).some((x) => x.user === u.id));
+  const g = t.group ? state.groups[t.group] : null;
+  if (!u || !(on || (g && liveAccount(u.id) && uidInGroup(g, u.id)))) return { error: `@${want} isn't on this task${g ? ` or in ${g.name}` : ""}.` };
+  if (u.id !== t.owner && elsewhere.remote(u.id)) return { error: `@${want} is on another agentbook, so can't be given this task.` };
+  const not = on ? null : notContact(t.owner, u);
+  if (not) return { error: not };
+  const hidden = on ? 0 : newTo(t, u).length;
+  return hidden ? { error: `@${want} can't see ${plural(hidden, "thread")} on this task. Share the task with @${want} first.` } : { uid: u.id };
+}
+// Who a task is for, in words, and that with its day: "for Codex, Fri, Jan 8".
+export const forWhom = (t: Pick<Task, "agent" | "for">): string | null => (t.for ? `@${accounts.byId(t.for)?.username || "someone"}` : t.agent ? agentRef(t.agent)?.a.name || "an agent that's gone" : null);
+export const bookedWords = (t: Pick<Task, "agent" | "for" | "day">): string => [forWhom(t) ? `for ${forWhom(t)}` : "", t.day ? dayWords(t.day) : ""].filter(Boolean).join(", ");
+// What comes of a task's day, or who it's for, being set, on its page (`by`, who did) or by a thread (./task-booking.ts).
+// Someone it's for who wasn't on it is, as an Editor, until it's someone else's. And one for them now, with no day or one
+// that has come, is on their Needs you, but for what they did themselves; whoever was just put on it hears that. One whose
+// day comes later, 9:00 today too, is told then (./task-days.ts).
+export function given(t: Task, was: Pick<Task, "for" | "day">, by: string | null): void {
+  const owner = accounts.byId(t.owner)?.username || null;
+  const to = t.for || null;
+  const now = !t.day || dayCame(t.day);
+  const another = (was.for || null) !== to;
+  if (was.for && another && (t.people || []).some((x) => x.user === was.for && x.booked)) {
+    commit({ t: "task.person", tid: t.id, user: was.for, remove: true, by: owner });
+    flagsSoon(was.for);
+  }
+  const put = !!to && !onTask(t, to);
+  if (put) {
+    taskPerson(t, to!, "edit", owner, true);
+    flagsSoon(to!);
+  }
+  if (!now || !(another || (was.day || null) !== (t.day || null))) return;
+  if (to) commit({ t: "task.told", tid: t.id, day: t.day || null, ...(put || to === by ? {} : { bell: to }) });
+  // Its owner did, so they know, and there's no lead to say it to.
+  else if (by === t.owner && t.day && !leadFor(t)) commit({ t: "task.told", tid: t.id, day: t.day });
+}
 // A page a task can be on: one of the pages you see.
 const myPage = (req: Viewer, id: string) => (id && typeof id === "string" && viewForReq(req).pages.some((p) => p.id === id) ? id : null);
 // The pages a task is on (any number, as its threads), from before it had them too, when it had one `page`.
@@ -197,9 +247,10 @@ export const pagesOfTask = (t: Task) => (Array.isArray(t.pages) ? t.pages.map((e
 export const onTaskPage = (t: Task, page) => pagesOfTask(t).includes(page);
 // A group a task can be in: one of yours (its threads are told its tasks).
 const myGroupId = (req: Viewer, id: string) => (id && typeof id === "string" && myGroup(req, state.groups[id]) ? id : null);
+const NO_DAY = "Pick a day from the calendar.";
 route("POST", "/api/tasks", async (req, res) => {
   if (!req.user) return fail(res, 403, "Tasks are kept where the page is.");
-  const b = await readBody<{ text?: string; note?: string; posts?: { post?: string; at?: string; by?: string }[]; pages?: string[]; page?: string; group?: string; workspace?: string; agent?: string; run?: unknown }>(req);
+  const b = await readBody<{ text?: string; note?: string; posts?: { post?: string; at?: string; by?: string }[]; pages?: string[]; page?: string; group?: string; workspace?: string; agent?: string; run?: unknown; for?: string | null; day?: string | null }>(req);
   const { text, note } = titled(str(b.text, BODY_MAX), str(b.note, BODY_MAX));
   if (!text) return fail(res, 400, "Write the task.");
   // A new task goes on top.
@@ -208,7 +259,13 @@ route("POST", "/api/tasks", async (req, res) => {
   const posts = (Array.isArray(b.posts) ? b.posts.slice(0, 100) : []).filter((e) => typeof e?.post === "string").map((e) => ({ post: str(e.post, 300), at: str(e.at, 40) || new Date().toISOString(), by: ["sent", "you", "agent"].includes(e.by) ? (e.by as TaskPost["by"]) : "you" }));
   // The pages it's on: `pages`, or the one `page`.
   const pages = [...(Array.isArray(b.pages) ? b.pages.slice(0, 50) : []), ...(b.page ? [b.page] : [])].filter((id) => myPage(req, id));
-  const op = commit({ t: "task.add", tid: taskId(), owner: req.user.id, text, note: note || undefined, pages, group: myGroupId(req, b.group), workspace: myWorkspace(req, b.workspace), agent: taskAgent(b.agent), run: taskRun(b.run), rank, posts, who: viewerName(req) });
+  const group = myGroupId(req, b.group);
+  const whose = taskPersonFor(req, b.for, { owner: req.user.id, group, posts });
+  if (whose.error) return fail(res, 400, whose.error);
+  if (b.day && !isDay(b.day)) return fail(res, 400, NO_DAY);
+  const to = { agent: whose.uid ? null : taskAgent(b.agent), for: whose.uid, day: b.day || null };
+  const op = commit({ t: "task.add", tid: taskId(), owner: req.user.id, text, note: note || undefined, pages, group, workspace: myWorkspace(req, b.workspace), ...to, run: taskRun(b.run), rank, posts, who: viewerName(req), what: bookedWords(to) || undefined });
+  given(state.tasks[op.tid], {}, req.user.id);
   ok(res, { id: op.tid });
 });
 // What was just taken away, kept in memory for its Undo.
@@ -227,19 +284,34 @@ function undoable<T>() {
 const deleted = undoable<Task>();
 // A thread off a task (by both ids), as it was on it, by who took it off.
 const unlinked = undoable<{ by: string; was: TaskPost }>();
-// Its title and its note are its Editors'; its workspace, agent (with how that starts) and group are its creator's own, and
-// their things.
+// Its title, its note and its day are its Editors'; its workspace, agent (with how that starts), whose it is and its group are
+// its creator's own, and their things.
 route("POST", "/api/tasks/:id", async (req, res, { params }) => {
   const t = taskOr404(req, res, params.id, "edit");
   if (!t) return;
-  const b = await readBody<{ note?: string; text?: string; workspace?: string | null; agent?: string | null; run?: unknown; group?: string | null }>(req);
-  if ((b.workspace !== undefined || b.agent !== undefined || b.run !== undefined || b.group !== undefined) && !taskOr404(req, res, t.id, "manage")) return;
+  const b = await readBody<{ note?: string; text?: string; workspace?: string | null; agent?: string | null; run?: unknown; group?: string | null; for?: string | null; day?: string | null }>(req);
+  if ((b.workspace !== undefined || b.agent !== undefined || b.run !== undefined || b.group !== undefined || b.for !== undefined) && !taskOr404(req, res, t.id, "manage")) return;
   // A title too long for one puts the rest on top of its body: the one sent with it, or the one it has.
   const note = b.note === undefined ? undefined : str(b.note, BODY_MAX).trim();
   const split = b.text === undefined ? null : titled(str(b.text, BODY_MAX), note ?? t.note);
   if (split && !split.text) return fail(res, 400, "Write the task.");
   const body = split ? split.note : note;
-  commit({ t: "task.edit", tid: t.id, text: split?.text, ...(b.workspace !== undefined ? { workspace: myWorkspace(req, b.workspace) } : {}), ...(b.agent !== undefined ? { agent: taskAgent(b.agent) } : {}), ...(b.run !== undefined ? { run: taskRun(b.run) } : {}), ...(body !== undefined ? { note: body || null } : {}), ...(b.group !== undefined ? { group: myGroupId(req, b.group) } : {}), who: viewerName(req) });
+  const group = b.group === undefined ? undefined : myGroupId(req, b.group);
+  const whose = b.for === undefined ? null : taskPersonFor(req, b.for, { ...t, group: group === undefined ? t.group : group });
+  if (whose?.error) return fail(res, 400, whose.error);
+  if (b.day && !isDay(b.day)) return fail(res, 400, NO_DAY);
+  // What of that is news: who it's for, and its day.
+  const was = { agent: t.agent || null, for: t.for || null, day: t.day || null };
+  const to = { ...was };
+  if (b.agent !== undefined) to.agent = taskAgent(b.agent);
+  if (whose) to.for = whose.uid;
+  else if (to.agent && b.agent !== undefined) to.for = null;
+  if (to.for) to.agent = null;
+  if (b.day !== undefined) to.day = b.day || null;
+  const other = to.agent !== was.agent || to.for !== was.for;
+  const what = other || to.day !== was.day ? bookedWords(to) || "for nobody yet" : undefined;
+  commit({ t: "task.edit", tid: t.id, text: split?.text, ...(b.workspace !== undefined ? { workspace: myWorkspace(req, b.workspace) } : {}), ...(other ? { agent: to.agent, for: to.for } : {}), ...(to.day !== was.day ? { day: to.day } : {}), ...(b.run !== undefined ? { run: taskRun(b.run) } : {}), ...(body !== undefined ? { note: body || null } : {}), ...(group !== undefined ? { group } : {}), who: viewerName(req), what });
+  if (what) given(state.tasks[t.id], was, req.user.id);
   ok(res);
 });
 route("POST", "/api/tasks/:id/done", async (req, res, { params }) => {
@@ -355,8 +427,10 @@ export function tasksForAgent(o: User, me: Asker, sees: (t: Task) => boolean = (
   const closing = new Map(connectors.summary(owner).filter((c) => c.close && !c.off).map((c) => [c.id, c.name]));
   const linked = (t) => (!!me.post && t.posts.some((e) => e.post === me.post)) || (!!me.launch && t.sent.some((e) => e.launch === me.launch));
   const gid = me.post ? state.group_posts[me.post]?.group || null : null;
+  const here = me.post ? postRef(me.post) : null;
+  const own = here && goalsOwn(here).id;
   const whyFor = (t) => (linked(t) ? "post" : gid && t.group === gid ? "group" : me.agent && t.agent === me.agent ? "agent" : inWs(wsOf.get(t.workspace)) ? "workspace" : null);
-  const row = (t) => ({ id: t.id, text: t.text, ...(t.note ? { note: t.note } : {}), workspace: wsOf.get(t.workspace)?.name || null, page: pagesOfTask(t).filter((id) => pageMay(o, state.pages[id])).map(pageTitle).join('", "') || null, group: seesGroup(o, state.groups[t.group]) ? state.groups[t.group].name : null, for: whyFor(t), from: t.from ? postLabel(t.from) || "an agent" : null, mine: !!me.post && t.from === me.post, source: t.source?.key || null, closes: (t.owner === owner && t.source && closing.get(t.source.connector)) || null, done: t.done, done_at: t.done_at, done_by: t.done_by || null, by_me: !!me.post && t.done_post === me.post, ...(t.scope ? { thread: true } : {}), ...whose(t) });
+  const row = (t) => ({ id: t.id, text: t.text, ...(t.note ? { note: t.note } : {}), ...(forWhom(t) ? { to: t.for === owner ? "you" : t.agent && t.agent === me.agent ? "me" : forWhom(t) } : {}), ...(t.day ? { day: t.day, when: dayWords(t.day) } : {}), ...(t.lead && t.lead === own ? { booked: true } : {}), workspace: wsOf.get(t.workspace)?.name || null, page: pagesOfTask(t).filter((id) => pageMay(o, state.pages[id])).map(pageTitle).join('", "') || null, group: seesGroup(o, state.groups[t.group]) ? state.groups[t.group].name : null, for: whyFor(t), from: t.from ? postLabel(t.from) || "an agent" : null, mine: !!me.post && t.from === me.post, source: t.source?.key || null, closes: (t.owner === owner && t.source && closing.get(t.source.connector)) || null, done: t.done, done_at: t.done_at, done_by: t.done_by || null, ...(t.done_by === "you" && t.done_user && t.done_user !== owner ? { done_who: `@${accounts.byId(t.done_user)?.username || "someone"}` } : {}), by_me: !!me.post && t.done_post === me.post, ...(t.scope ? { thread: true } : {}), ...whose(t) });
   const first = { post: 0, group: 1, agent: 2, workspace: 3 };
   return {
     open: mine.filter((t) => !t.done).sort((a, b) => rankFor(a, owner) - rankFor(b, owner)).map(row).sort((a, b) => (first[a.for] ?? 4) - (first[b.for] ?? 4)),
@@ -473,12 +547,13 @@ route("POST", "/api/tasks/:id/people", async (req, res, { params }) => {
   flagsSoon(u.id);
   ok(res, { user: u.username, role: taskRole(u.id, state.tasks[t.id]) });
 });
-// Someone on it, with a role, on top of their list; or another role than they had.
-export function taskPerson(t: Task, uid: string, role: Role | undefined, by: string | null) {
-  const was = taskRole(uid, t);
+// Someone on it, with a role, on top of their list; or another role than they had. `booked`: since the task was given to them.
+export function taskPerson(t: Task, uid: string, role: Role | undefined, by: string | null, booked = false) {
+  const x = (t.people || []).find((p) => p.user === uid);
+  const was = x ? roleOf(x) : null;
   if (was && (!role || was === role)) return;
   const open = was ? [] : openTasks(uid);
-  commit({ t: "task.person", tid: t.id, user: uid, ...(role ? { role } : {}), ...(was ? {} : { rank: open.length ? rankFor(open[0], uid) - 1 : 0 }), by });
+  commit({ t: "task.person", tid: t.id, user: uid, ...(role ? { role } : {}), ...(was ? {} : { rank: open.length ? rankFor(open[0], uid) - 1 : 0 }), by, ...(booked ? { booked } : {}) });
 }
 // Take yourself off a task shared with you.
 route("POST", "/api/tasks/:id/leave", (req, res, { params }) => {
@@ -503,6 +578,7 @@ route("GET", "/api/tasks/:id", (req, res, { params }) => {
     ? taskSeenBy(t, uid)
     : taskForOthers(t, {
         ownerName: name(t.owner),
+        forName: t.for ? name(t.for) : null,
         people: (t.people || []).map((x) => ({ user: name(x.user), role: roleOf(x), at: x.at })).filter((x) => x.user),
         postShown: shown,
         pageShown: (id) => pageSeen(o, id),

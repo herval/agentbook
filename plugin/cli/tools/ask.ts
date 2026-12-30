@@ -3,6 +3,7 @@ import type { Call, Who } from "./tool.ts";
 import { api } from "../../lib/common.ts";
 import { capsOf, runtimeOfProc } from "../../shared/runtimes.ts";
 import { formText } from "../../shared/forms.ts";
+import { LEADS_WORD } from "../../shared/goals.ts";
 import { nameError, savedHowTo } from "../../shared/vault.ts";
 import { WEB_PAGE } from "../web-pages.ts";
 
@@ -65,7 +66,8 @@ async function askPublish(args: Record<string, any>, { who, call, driven }: { wh
 }
 
 // Waits up to `wait` seconds for a question's answer, and says what it is, or that it's still open (`open`).
-export async function waitFor(id: string, { wait, open, call }: { wait: number; open: string; call: Call }) {
+// `lead`: the thread that hears it first, by name (cli/goals.ts).
+export async function waitFor(id: string, { wait, open, call, lead = null }: { wait: number; open: string; call: Call; lead?: string | null }) {
   awaiting.add(id);
   try {
     const end = Date.now() + wait * 1000;
@@ -79,14 +81,14 @@ export async function waitFor(id: string, { wait, open, call }: { wait: number; 
         if (q.by === "comment") return text(`The person replied instead of answering, which closed question ${id}. Go by their reply, not your default: it reaches you at your next step, or starts your next turn once you end this one.`);
         if (q.by === "archived") return text("The person archived this thread, which closed the question unanswered. Decide yourself if it's safe to, or carry on without it.");
         if (q.by === "default") return text(`No answer in time, so the default applies: ${q.value}`);
-        if (q.by === "agent") return text(`Answer, from ${q.agent || "another agent"} for the person, who allowed that: ${q.value}`);
+        if (q.by === "agent") return text(`Answer, from ${q.agent || "another agent"}${q.lead ? ", which leads this thread" : " for the person, who allowed that"}: ${q.value}${q.lead ? `\n${LEADS_WORD}` : ""}`);
         if (q.answers) return text(`The person filled in the form:\n${formText(q.fields, q.answers, q.files || [])}`);
         if (q.file) return text(`The person sent a file: ${q.file.name} (${q.file.size} bytes), saved at ${q.file.path}`);
         return text(`Answer: ${q.value}`);
       }
       await new Promise((r) => setTimeout(r, 1000));
     }
-    return text(`No answer in ${wait % 60 ? `${wait} second${wait === 1 ? "" : "s"}` : `${wait / 60} minute${wait === 60 ? "" : "s"}`}, so question ${id} stays open in their Needs you. ${open}`);
+    return text(`No answer in ${wait % 60 ? `${wait} second${wait === 1 ? "" : "s"}` : `${wait / 60} minute${wait === 60 ? "" : "s"}`}, so question ${id} stays open ${lead ? `with ${lead}` : "in their Needs you"}. ${open}`);
   } finally {
     awaiting.delete(id);
   }
@@ -122,10 +124,10 @@ export default tool({
     const kind = args.kind || (options.length ? "choice" : "text");
     if (kind === "secret") return askSecret(args, { who, call, driven });
     if (kind === "publish") return askPublish(args, { who, call, driven });
-    const { id } = await call("POST", "/questions", { title: args.question, kind, options, detail: args.detail, preview: args.preview, default: args.default, until: args.until, key: args.key, url: args.url, ...(who.sub ? { sub: who.sub } : {}) });
+    const { id, lead = null } = await call("POST", "/questions", { title: args.question, kind, options, detail: args.detail, preview: args.preview, default: args.default, until: args.until, key: args.key, url: args.url, ...(who.sub ? { sub: who.sub } : {}) });
     const wait = askWaitSeconds(who.proc, args.wait_seconds);
     const open = holding({ driven, defaulted: args.default != null && args.default !== "", until: args.until, sub: !!who.sub });
-    if (!wait) return text(`Asked (question ${id}): it's in their Needs you${who.sub ? ", as from your subthread" : ""}. ${open}`);
-    return waitFor(id, { wait, open, call });
+    if (!wait) return text(`Asked (question ${id}): ${lead ? `${lead} leads this thread, so it hears this first, and answers for the person or passes it on to them` : `it's in their Needs you${who.sub ? ", as from your subthread" : ""}`}. ${open}`);
+    return waitFor(id, { wait, open, call, lead });
   },
 });

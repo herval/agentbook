@@ -9,8 +9,10 @@
 
 import os from "node:os";
 import { short } from "../kit/steps.ts";
+import { goalAsk } from "../../../shared/goals.ts";
 import type { Session } from "../../../shared/types.ts";
 import type { Models, RuntimeContext, SlashCommands } from "../runtime.ts";
+import type { CodexGoals } from "./goal.ts";
 import type { CodexConfig, CodexConfigRead, CodexGoal, CodexInput, CodexList, CodexMcpStatus, CodexSettings, CodexSkill, CodexThread, CodexThreadReply } from "./items.ts";
 
 // What a command reads and marks of a thread agentbook follows.
@@ -30,6 +32,7 @@ interface LimitsRead {
 // for a thread Codex made (a fork).
 export interface CommandsHost {
   ctx(): RuntimeContext;
+  goals: CodexGoals;
   call<T = unknown>(method: string, params?: unknown): Promise<T>;
   connect(): Promise<unknown>;
   follow(id: string): Promise<CommandThread>;
@@ -177,8 +180,10 @@ export function createCommands(h: CommandsHost) {
         case "init":
           await h.sendTurn(id, INIT_PROMPT);
           return;
-        case "goal":
-          return reply(await goal(id, args));
+        case "goal": {
+          const said = await goal(id, th, args);
+          return said ? reply(said) : undefined;
+        }
         case "rename":
           if (!args) return reply("Write its new name after it: `/rename <name>`.");
           await h.call("thread/name/set", { threadId: id, name: args });
@@ -227,29 +232,29 @@ export function createCommands(h: CommandsHost) {
     if (/^[0-9a-f]{7,40}$/i.test(args)) return { type: "commit", sha: args };
     return { type: "custom", instructions: args };
   }
-  // /goal: set it, show it, clear, pause or resume it, as Codex's own /goal does. Set by you (origin "user"), which
-  // Codex takes as yours to change.
+  // /goal: set it, show it or clear it, as Codex's own /goal does. Set by you (origin "user"), which Codex takes as yours
+  // to change. What it says is only what's asked: the thread shows the goal itself. (Pausing one, and going on with it,
+  // agentbook does: cli/goals.ts.)
   const GOAL_STATES = { active: "Working on it", paused: "Paused", blocked: "Blocked", usageLimited: "Stopped at a usage limit", budgetLimited: "Out of its token budget", complete: "Done" };
-  async function goal(id: string, args: string) {
-    const word = args.toLowerCase();
-    if (word === "clear") {
-      await h.call("thread/goal/clear", { threadId: id, origin: "user" });
-      return "Cleared the goal.";
+  async function goal(id: string, th: CommandThread, args: string): Promise<string | null> {
+    const ask = goalAsk(`/goal ${args}`);
+    if (ask?.do === "clear") {
+      await h.goals.clear(id);
+      return null;
     }
-    if (word === "pause" || word === "resume") {
-      const g = (await h.call<{ goal?: CodexGoal }>("thread/goal/set", { threadId: id, status: word === "pause" ? "paused" : "active", origin: "user" }))?.goal;
-      return `${word === "pause" ? "Paused" : "Resumed"} the goal${g?.objective ? `: ${g.objective}` : "."}`;
-    }
-    if (word === "edit") return "Write the new goal after it: `/goal <objective>`.";
-    if (args) {
-      const g = (await h.call<{ goal?: CodexGoal }>("thread/goal/set", { threadId: id, objective: args, status: "active", origin: "user" }))?.goal;
-      return `Goal set: ${g?.objective || args}`;
+    if (ask?.do === "set") {
+      await h.goals.set(id, ask.text);
+      // Its first round starts by itself. What goes to it next is for that one, not a turn of its own before it.
+      for (const until = Date.now() + 5000; !th.turn && Date.now() < until; ) await new Promise((r) => setTimeout(r, 50));
+      return null;
     }
     const g = (await h.call<{ goal?: CodexGoal }>("thread/goal/get", { threadId: id }))?.goal;
     if (!g) return "No goal set. `/goal <objective>` sets one, and Codex works toward it.";
     const mins = Math.round((Number(g.timeUsedSeconds) || 0) / 60);
     const spent = [mins ? (mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`) : null, g.tokensUsed ? `${tokens(g.tokensUsed)}${g.tokenBudget ? ` of ${tokens(g.tokenBudget)}` : ""} tokens` : null].filter(Boolean);
-    return `**Goal:** ${g.objective}\n\n${GOAL_STATES[g.status] || g.status}${spent.length ? ` · ${spent.join(" · ")}` : ""}`;
+    // Paused only while it waits for something, or for this command to go in (cli/goals.ts), it's on.
+    const status = g.status === "paused" && h.ctx().state.sessions[id]?.goal?.state === "on" ? "active" : g.status;
+    return `**Goal:** ${g.objective}\n\n${GOAL_STATES[status] || status}${spent.length ? ` · ${spent.join(" · ")}` : ""}`;
   }
   const tokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
   const tilde = (p: string) => (p && p.startsWith(os.homedir()) ? `~${p.slice(os.homedir().length)}` : p || "");

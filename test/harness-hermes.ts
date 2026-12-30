@@ -17,13 +17,16 @@ export function hermesHome(home: string, project: string) {
   fs.writeFileSync(path.join(FAKE, "http"), "");
   fs.writeFileSync(path.join(FAKE, "chart.txt"), "1 2 3\n");
   const db = new DatabaseSync(path.join(HERMES_HOME, "state.db"));
-  db.exec(`PRAGMA journal_mode = WAL;
+  // (Its stand-in gateway writes there too.)
+  db.exec(`PRAGMA busy_timeout = 5000;
+    PRAGMA journal_mode = WAL;
     CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, created_source TEXT, chat_id TEXT, title TEXT, title_source TEXT, parent_session_id TEXT, end_reason TEXT,
       started_at REAL, ended_at REAL, last_activity_at REAL, last_activity_description TEXT, cwd TEXT, git_branch TEXT, model TEXT, model_config TEXT,
       message_count INTEGER DEFAULT 0, tool_call_count INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, archived INTEGER DEFAULT 0, pinned INTEGER DEFAULT 0);
     CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT,
-      timestamp REAL, finish_reason TEXT, reasoning TEXT, active INTEGER DEFAULT 1, display_kind TEXT, message_uid TEXT);
+      timestamp REAL, finish_reason TEXT, reasoning TEXT, active INTEGER DEFAULT 1, display_kind TEXT, display_metadata TEXT, message_uid TEXT);
     CREATE TABLE session_turn_leases (conversation_id TEXT, holder TEXT, expires_at REAL);
+    CREATE TABLE state_meta (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE session_admissions (seq INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT, principal_id TEXT, target_session_id TEXT);`);
   const ago = Date.now() / 1000 - 600;
   db.prepare("INSERT INTO sessions (id, source, title, started_at, last_activity_at, cwd) VALUES ('cli_1', 'cli', 'Fix the login test', ?, ?, ?)").run(ago, ago, project);

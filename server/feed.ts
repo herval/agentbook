@@ -111,6 +111,8 @@ export interface FeedTask {
   at?: Iso;
   moved?: Iso | null;
   feed_archived?: boolean;
+  // A thread booked it and starts it by itself (plugin/shared/api.ts's TaskRow).
+  in_hand?: boolean;
 }
 // A post you see (server/api/feed-posts.ts's postRow): who posted it, the group it's in, and how it stands for you.
 // `folded`: the quiet posts from its source that fold into its card, newest first.
@@ -526,10 +528,11 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const away = (p: FeedPage) => !!p.archived || !!p.feed_archived;
   const shownPages = ["all", "pages"].includes(filter) ? feedPages.filter((p) => !away(p)) : filter === "archived" ? feedPages.filter(away) : [];
   // Tasks: on your feed alone, not a thread's own to-dos, nor in the Inbox's order; narrowed by their own agent (and
-  // the agents they were sent to), workspace, pages and group. One whose card you archived is under Archived.
+  // the agents they were sent to), workspace, pages and group. One whose card you archived is under Archived; one that the
+  // thread which booked it starts by itself is under Tasks alone.
   const taskOf: Record<ScopeKey, (t: FeedTask) => string[]> = { agent: (t) => [...new Set([t.agent, ...(t.sent || []).map((e) => e.agent)].filter(Boolean))], workspace: (t) => [t.workspace], page: (t) => [...(t.pages || []).map((e) => e.page), ...(t.page ? [t.page] : [])], group: (t) => [t.group] };
   const taskPool: TaskIn<V>[] = feed && order !== "inbox" ? (v.tasks || []).filter((t) => t.scope !== "thread" && (!search || search.terms.every((w) => found(taskHay(t), w)))) : [];
-  const taskShows = (t: FeedTask) => (t.feed_archived ? filter === "archived" : ["all", "tasks"].includes(filter));
+  const taskShows = (t: FeedTask) => (t.feed_archived ? filter === "archived" : filter === "tasks" || (filter === "all" && !t.in_hand));
   const feedTasks = taskPool.filter((t) => inScope(taskOf, t));
   const shownTasks = feedTasks.filter(taskShows);
   // Posts: on your feed, and on a group's page (narrowed to it); by their poster's agent, and their group. Not where

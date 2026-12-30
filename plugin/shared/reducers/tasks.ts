@@ -72,6 +72,12 @@ export function applyWorkspace(state: State, op: WorkspaceOp, now: Iso): void {
   }
 }
 
+// Given to the person it's for: by the thread that booked it (`lead`), or by its owner, who gives themselves nothing.
+function give(t: Task, lead: string | null | undefined, at: Iso): void {
+  if (t.for && (lead || t.for !== t.owner)) t.given = { to: t.for, at, ...(lead ? { post: lead } : {}) };
+  else delete t.given;
+}
+
 export function applyTask(state: State, op: Logged<TaskOp>, now: Iso): void {
   switch (op.t) {
     case "task.add": {
@@ -84,8 +90,10 @@ export function applyTask(state: State, op: Logged<TaskOp>, now: Iso): void {
       // `text` is its title, one short line, and `note` its body, on why or how (titled() in text.ts). `answers`: the
       // buttons an agent's to-do offers (ab_todo), each a label and what pressing it sends as your message. `scope: "thread"`: a to-do its thread keeps for you, on that
       // thread and not on your Tasks, until task.scope moves it there; `later`: an agent's
-      // to-do put on your Tasks on purpose (ab_todo's later, or moved there from its thread), which stays there.
-      state.tasks[op.tid] = { id: op.tid, owner: op.owner, text: op.text, workspace: op.workspace || null, agent: op.agent || null, ...(op.agent && op.run ? { run: op.run } : {}), rank: op.rank ?? 0, at: op.added || now, done: !!op.done, done_at: op.done ? op.done_at || now : null, sent: op.sent || [], posts: [...(op.posts || [])], ...(op.from ? { from: op.from } : {}), ...(op.source ? { source: op.source } : {}), ...(Array.isArray(op.answers) && op.answers.length ? { answers: op.answers } : {}), pages: [], ...(op.group ? { group: op.group } : {}), ...(op.note ? { note: op.note } : {}), ...(op.scope === "thread" ? { scope: "thread" } : {}), ...(op.later && op.scope !== "thread" ? { later: true } : {}) };
+      // to-do put on your Tasks on purpose (ab_todo's later, or moved there from its thread), which stays there. `for`: the
+      // person it's for, instead of an agent; `day`: what it's booked for; `lead`: the thread that booked it.
+      state.tasks[op.tid] = { id: op.tid, owner: op.owner, text: op.text, workspace: op.workspace || null, agent: (!op.for && op.agent) || null, ...(!op.for && op.agent && op.run ? { run: op.run } : {}), ...(op.for ? { for: op.for } : {}), ...(op.day ? { day: op.day } : {}), ...(op.lead ? { lead: op.lead } : {}), rank: op.rank ?? 0, at: op.added || now, done: !!op.done, done_at: op.done ? op.done_at || now : null, sent: op.sent || [], posts: [...(op.posts || [])], ...(op.from ? { from: op.from } : {}), ...(op.source ? { source: op.source } : {}), ...(Array.isArray(op.answers) && op.answers.length ? { answers: op.answers } : {}), pages: [], ...(op.group ? { group: op.group } : {}), ...(op.note ? { note: op.note } : {}), ...(op.scope === "thread" ? { scope: "thread" } : {}), ...(op.later && op.scope !== "thread" ? { later: true } : {}) };
+      give(state.tasks[op.tid], op.lead, state.tasks[op.tid].at);
       for (const e of state.tasks[op.tid].sent) linkPost(state.tasks[op.tid], e.post, e.at, "sent");
       for (const e of [...(op.pages || []), ...(op.page ? [op.page] : [])]) {
         const p: Partial<TaskPage> = typeof e === "string" ? { page: e } : e;
@@ -122,16 +130,35 @@ export function applyTask(state: State, op: Logged<TaskOp>, now: Iso): void {
         if (op.run && t.agent) t.run = op.run;
         else delete t.run;
       }
+      // For an agent or for a person, never both. Another day, and another person, is one more to tell.
+      const was = { for: t.for || null, day: t.day || null };
+      if (op.for) {
+        Object.assign(t, { for: op.for, agent: null });
+        delete t.run;
+      } else if (op.for === null || op.agent) delete t.for;
+      if (op.day) t.day = op.day;
+      else if (op.day === null) delete t.day;
+      if (was.for !== (t.for || null) || was.day !== (t.day || null)) delete t.told;
+      if (was.for !== (t.for || null)) give(t, op.lead, now);
+      // An agent its person picks isn't its lead's pick any more.
+      if (op.lead) t.lead = op.lead;
+      else if (op.agent) delete t.lead;
       // From before a task had pages: the one it's on now.
       if (op.page !== undefined) {
         t.pages = op.page ? [{ page: op.page, at: now, by: "you" }] : [];
         delete t.page;
       }
-      if (op.group !== undefined && (op.group || null) !== (t.group || null)) {
-        t.group = op.group || null;
-        if (!t.done) taskNews(state, t, "added", op, now);
-      }
+      const moved = op.group !== undefined && (op.group || null) !== (t.group || null);
+      if (moved) t.group = op.group || null;
+      if (!t.done && (moved || op.what)) taskNews(state, t, moved ? "added" : "booked", op, now);
       if (op.note !== undefined) t.note = op.note || null;
+      break;
+    }
+    case "task.told": {
+      const t = state.tasks[op.tid];
+      if (!t) break;
+      if (op.late && t.told) t.told.late = now;
+      else t.told = { day: op.day, at: now, ...(op.lead ? { lead: op.lead } : {}), ...(op.bell ? { bell: op.bell } : {}) };
       break;
     }
     case "task.done": {
@@ -176,9 +203,14 @@ export function applyTask(state: State, op: Logged<TaskOp>, now: Iso): void {
       const people = t.people || [];
       if (op.remove) {
         t.people = people.filter((x) => x.user !== op.user);
+        if (t.for === op.user) {
+          delete t.for;
+          delete t.told;
+          delete t.given;
+        }
         if (t.ranks) delete t.ranks[op.user];
       } else if (!people.some((x) => x.user === op.user)) {
-        t.people = [...people, { user: op.user, ...roleKept(roleOf(op)), at: now, by: op.by || null }];
+        t.people = [...people, { user: op.user, ...roleKept(roleOf(op)), at: now, by: op.by || null, ...(op.booked ? { booked: true as const } : {}) }];
         if (Number.isFinite(op.rank)) (t.ranks ||= {})[op.user] = op.rank;
       } else if (op.role) t.people = people.map((x) => (x.user === op.user ? { user: x.user, ...roleKept(roleOf(op)), at: x.at, by: x.by } : x));
       if (!t.people?.length) delete t.people;
@@ -221,7 +253,7 @@ export function applyTask(state: State, op: Logged<TaskOp>, now: Iso): void {
       // Sent to an agent: the session its launch starts is the task's. It may have started already.
       const t = state.tasks[op.tid];
       if (!t) break;
-      t.sent.push({ launch: op.launch, agent: op.agent || null, post: state.launches[op.launch]?.post || null, at: now, ...(op.user ? { user: op.user } : {}) });
+      t.sent.push({ launch: op.launch, agent: op.agent || null, post: state.launches[op.launch]?.post || null, at: now, ...(op.user ? { user: op.user } : {}), ...(op.brought ? { brought: true as const } : {}) });
       linkPost(t, t.sent.at(-1).post, now, "sent");
       break;
     }

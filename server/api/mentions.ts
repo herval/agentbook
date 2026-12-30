@@ -83,7 +83,7 @@ export function threadsNamed(req: Viewer, text: string | null | undefined): Reco
     const showAgent = mine || seesAgent(req, agentOfPost(p));
     const person = ownerOf(p.D)?.display_name || ownerOf(p.D)?.username || "the person";
     const results = workOk ? (p.s.updates || []).filter((u) => !u.changes && u.text).slice(-3).map((u) => u.text) : [];
-    const msgs = conversationOf(p.D.store.state, p.local).filter((msg) => !msg.queued && !msg.command && !msg.poll && msg.text);
+    const msgs = conversationOf(p.D.store.state, p.local).filter((msg) => !msg.queued && !msg.command && !msg.poll && !msg.goal && msg.text);
     const last = msgs
       .slice(-3)
       .map((msg) => ({

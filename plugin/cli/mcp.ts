@@ -15,7 +15,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { BASE_URL, NOT_LOGGED_IN, VERSION as PLUGIN_VERSION, api } from "../lib/common.ts";
 import { visualMode } from "./context.ts";
 import { TOOLS } from "./tools/index.ts";
-import { err, isDriven } from "./tools/tool.ts";
+import { err, isDriven, text } from "./tools/tool.ts";
 import type { Tool, Who } from "./tools/tool.ts";
 import { localDisk } from "./tools/disk.ts";
 import { mermaidRefusal } from "../lib/mermaid-check.ts";
@@ -139,6 +139,8 @@ export async function handle(msg: McpMessage | null, who: Who) {
         return reply(await callTool(params?.name, params?.arguments || {}, who));
       } catch (e) {
         if (e.unregistered) return fault(UNREGISTERED, e.message, { code: "unregistered" });
+        // Its person is asked first (daemon.ts, askedInstead): nothing failed.
+        if (e.code === "asked") return reply(text(e.message));
         return reply(err(`${e.message}. agentbook is at ${BASE_URL}.`));
       }
     case "resources/list":

@@ -4,12 +4,13 @@
 // on your list, and link anything to it or unlink it. Clicking a task's title anywhere opens it.
 import { useEffect, useState, type ReactNode } from "react";
 import { agentName, threadCalled, threadName, workspaces } from "../../lib/agents.ts";
+import { dayWords, daysTo } from "../../../plugin/shared/days.ts";
 import { agoText } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { pageHref, threadHref, useRoute } from "../../lib/route.ts";
 import { takeRows } from "../../lib/store.ts";
 import type { TaskRow, TaskSeen, Thread } from "../../lib/types.ts";
-import { Avatar } from "../../components/Avatar.tsx";
+import { Avatar, PersonAvatar } from "../../components/Avatar.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { CopyLink } from "../../components/CopyLink.tsx";
 import { Icon, type IconName } from "../../components/Icon.tsx";
@@ -159,6 +160,7 @@ function TaskHead({ t }: { t: TaskRow }) {
       {body}
       <Facts
         items={[
+          ["calendar", t.day && !t.done ? <b className={daysTo(t.day) < 0 ? "is-late" : undefined}>{dayWords(t.day)}</b> : null],
           ["clock", t.at ? `Added ${agoText(t.at)}` : "", t.at ? new Date(t.at).toLocaleString() : ""],
           [
             "",
@@ -176,15 +178,14 @@ function TaskHead({ t }: { t: TaskRow }) {
           ],
           [
             "",
-            t.agent && !t.done ? (
+            (t.agent || t.for) && !t.done ? (
               <>
-                <Avatar agent={t.agent} size="av--xs" />
+                {t.for ? <PersonAvatar who={t.for} size="av--xs" /> : <Avatar agent={t.agent} size="av--xs" />}
                 <span>
-                  for <b>{agentName(t.agent)}</b>
+                  for <b>{t.for ? (t.for === me() ? "you" : `@${t.for}`) : agentName(t.agent)}</b>
                 </span>
               </>
             ) : null,
-            t.agent ? `It goes to ${agentName(t.agent)} when you send it` : "",
           ],
           ["check", done],
           ["", who],
@@ -240,12 +241,23 @@ function taskHistory(t: TaskRow, x: TaskShip): HistEvent[] {
   const from = t.from && sessionById(t.from);
   // A person: you, or someone else on a task shared with you; one from before tasks were shared is its owner.
   const person = (u: string | null | undefined) => (!u || u === me() ? "You" : <b>@{u}</b>);
+  const given = t.given;
+  const to = given?.to ? given.to === me() ? "you" : <b>@{given.to}</b> : null;
+  const added = !!to && given!.at === t.at;
   if (t.at)
     ev.push({
       at: t.at,
-      node: t.from ? (
+      node: t.from && (t.lead || added) ? (
         <span>
-          {who(from)} left it for {taskMine(t) ? "you" : <b>@{t.owner_name}</b>}
+          {who(from)} booked the task{added ? <> for {to}</> : null}
+        </span>
+      ) : t.from ? (
+        <span>
+          {who(from)} left the task for {taskMine(t) ? "you" : <b>@{t.owner_name}</b>}
+        </span>
+      ) : added ? (
+        <span>
+          {person(t.owner_name)} added the task for {to}
         </span>
       ) : t.source ? (
         <span>
@@ -254,6 +266,15 @@ function taskHistory(t: TaskRow, x: TaskShip): HistEvent[] {
         </span>
       ) : (
         <span>{person(t.owner_name)} added it</span>
+      ),
+    });
+  if (to && !added)
+    ev.push({
+      at: given!.at,
+      node: (
+        <span>
+          {given!.post ? who(sessionById(given!.post)) : person(t.owner_name)} gave {to} the task
+        </span>
       ),
     });
   for (const e of t.sent || [])

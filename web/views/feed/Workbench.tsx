@@ -56,6 +56,7 @@ import { Convo, ConvoOpts, useThinking } from "../../components/thread/Convo.tsx
 import { ChgSize, writable } from "../../components/thread/diff-view.tsx";
 import { EdTabs, LANES, startOf, startTitle, WbChanges, WbCommit, WbFile, WbPanel, WbViews, closeEd, edKey, keepEd, laneOf, needsYou, openEd, showEd, syncEd, useEdOn, useWbView } from "./WbIde.tsx";
 import type { EdTab, PTab, WbView } from "./WbIde.tsx";
+import { GoalBar } from "../../components/thread/GoalBar.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
@@ -1004,6 +1005,11 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
       {strip || run ? (
         <div className="wb-subtabs" data-tabs-of={s.id}>
           <SubTabs s={t} on={tabs} />
+        </div>
+      ) : null}
+      {s.goal?.text ? (
+        <div className="wb-goal">
+          <GoalBar s={t} />
         </div>
       ) : null}
       <div

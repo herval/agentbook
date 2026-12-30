@@ -35,6 +35,7 @@ import { ChangesSection } from "../../components/thread/Changes.tsx";
 import { Convo, ConvoOpts, useThinking } from "../../components/thread/Convo.tsx";
 import { writable } from "../../components/thread/diff-view.tsx";
 import { FileChip } from "../../components/thread/FileChip.tsx";
+import { GoalBar } from "../../components/thread/GoalBar.tsx";
 import { WithRow } from "../../components/thread/Guests.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { BgTasks } from "../../components/thread/BgTasks.tsx";
@@ -275,6 +276,9 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
             <h1 className="post-title post-title--big">
               <Hl text={s.title} />
             </h1>
+          </Keyed>
+          <Keyed k="goal">
+            <GoalBar s={t} />
           </Keyed>
           <Keyed k="prs">
             <PrsSection s={t} />

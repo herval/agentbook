@@ -9,7 +9,8 @@
 // its versions too, once its machine's page sends it again. And one page of the hubs tells a group what a thread in it
 // did. A group goes with every file in its folder, and keeps both versions of one two pages wrote at once. A pipeline goes
 // with its versions, the one in use however old, and two pages that saved one apart keep both of theirs. A task another
-// page changed is heard as taken, once, so its issue closes from the page with its connector.
+// page changed is heard as taken, once, so its issue closes from the page with its connector. That a task's day was told
+// on one page takes nothing back that another did to it.
 // Run: node test/records-kinds.ts
 
 import fs from "node:fs";
@@ -328,6 +329,23 @@ try {
   check(records.take([ticked], { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && taken.includes("tasks/b-issue"), `a task ticked on beta's page is heard as taken (${taken})`);
   taken.length = 0;
   check(records.take([ticked], { machine: PEER.machine, hub: true, kinds: ALL }) === 0 && !taken.length, "the same copy again isn't");
+
+  // ---------- a task whose day was told on one page, and that another changed ----------
+  const [FRI, MON] = ["2027-01-08", "2027-01-11"];
+  const other = { machine: PEER.machine, hub: true, kinds: ALL };
+  commit({ t: "task.add", tid: "booked", owner: "u1", text: "Read the reports", day: FRI });
+  const asAdded = structuredClone(state.tasks.booked);
+  commit({ t: "task.told", tid: "booked", day: FRI, bell: "u1" });
+  const taskCopy = (more: Record<string, unknown>) => ({ kind: "tasks", id: "booked", record: { ...structuredClone(asAdded), ...more }, rows: {} });
+  const minutes = (n: number) => new Date(Date.now() + n * 60e3).toISOString();
+  check(state.tasks.booked.told?.bell === "u1" && state.tasks.booked.changed === asAdded.changed, "that its day was told is no change of a task");
+  check((await send()).some((r) => r.id === "booked" && (r.record?.told as { bell?: string })?.bell === "u1"), "but goes to the other page");
+  check(records.take([taskCopy({ changed: minutes(1), done: true })], other) === 1 && state.tasks.booked.done && state.tasks.booked.told?.bell === "u1", "one ticked off on beta's page, which hadn't heard of that, is ticked off here, and still told");
+  const late = { ...state.tasks.booked.told!, late: minutes(2) };
+  check(records.take([taskCopy({ told: late })], other) === 1 && state.tasks.booked.told?.late === late.late && state.tasks.booked.done, "what beta's page told after that is known here too, and an older copy takes nothing back");
+  check(records.take([taskCopy({ told: late })], other) === 0, "once");
+  check(records.take([taskCopy({ changed: minutes(3), day: MON })], other) === 1 && state.tasks.booked.day === MON && !state.tasks.booked.told, "with another day, given there, nobody has been told of that yet");
+  check(records.take([taskCopy({ told: late })], other) === 0 && !state.tasks.booked.told, "nor by who was told of the day before");
 
   // ---------- posts on the feed, and the keys that post them ----------
   // A key made here, and a post with it: both this machine's, both go; a pick on another hub comes back, later wins.

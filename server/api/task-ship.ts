@@ -46,7 +46,7 @@ function worksOn(t: Task, p: PostRef) {
   return !!p.s.branch && !NOT_HEADS.has(p.s.branch) && items.some((x) => x.kind === "branch" && x.ref === p.s.branch);
 }
 // The threads linked to a task, and the guests in each of your own threads linked to it (what they work on is its).
-export function putIn(t: Task) {
+export function putIn(t: Pick<Task, "posts">) {
   const ids = new Set(t.posts.map((e) => e.post));
   for (const id of [...ids]) if (isTalkId(id)) for (const g of guestsOf(state, id)) if (!g.removed && guestPost(g)) ids.add(guestPost(g));
   return ids;

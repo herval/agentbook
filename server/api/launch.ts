@@ -6,6 +6,7 @@ import { routineDetail } from "../../plugin/shared/routines.ts";
 import { agentRoutineNote, myRoutineNote, threadKey } from "../../plugin/shared/routine-threads.ts";
 import type { AgentRoutine, AgentRoutineRun } from "../../plugin/shared/routine-threads.ts";
 import { ADMIN, takesAdmin } from "../../plugin/shared/admin.ts";
+import { GOAL_MAX } from "../../plugin/shared/goals.ts";
 import { capsOf, isMode } from "../../plugin/shared/runtimes.ts";
 import type { Mode } from "../../plugin/shared/runtimes.ts";
 import { commit, relay, state } from "../core/state.ts";
@@ -47,6 +48,9 @@ interface LaunchBody {
   // `admin_in`: whether the page said it's in one of those, so one that's gone meanwhile doesn't make it the feed.
   mode?: string;
   admin_in?: boolean;
+  // Its prompt is a goal (shared/goals.ts), which the agent's own /goal takes: it leads the group, task or page it starts
+  // in, and on the feed what it starts itself.
+  goal?: boolean;
   // In its app's own gateway (Hermes's, over agentbook's channel there), with no folder.
   gateway?: boolean;
   task?: string | { text?: string };
@@ -132,6 +136,10 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   // Admin comes with Full access, but in an app's own gateway, whose approvals are the app's.
   const mode = modeFor(admin ? { mode: !b.gateway && capsOf(kind).modes.includes("full") ? "full" : "" } : b, D.store.state.agents[agent]);
   if (mode === false) return fail(res, 400, `${D.store.state.agents[agent]?.name || agent} can't start in that mode.`);
+  const goal = b.goal === true;
+  if (goal && (b.gateway || !capsOf(kind).goals)) return fail(res, 400, `${D.store.state.agents[agent]?.name || agent} has no goals.`);
+  if (goal && !relay.knows(D, "post.start", "goal")) return fail(res, 409, `Couldn't start the goal: ${D.name} has an older agentbook. Update ${D.name} first.`);
+  if (goal && prompt.length > GOAL_MAX) return fail(res, 400, `A goal is ${GOAL_MAX.toLocaleString("en-US")} characters at most: this one is ${prompt.length.toLocaleString("en-US")}.`);
   // The tasks it names (@task:<id>): it goes on each, as one sent from it does, and its agent is told the first.
   const namedTasks = tasksIn(prompt, tasksNamed(req.user, prompt)).map((x) => x.task).filter((t) => atLeast(taskMay(req.user, t), "edit"));
   const forTask = state.tasks[str(b.on_task, 80)];
@@ -157,7 +165,7 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   if (b.group && !groupOr404(req, res, group!.id, "edit")) return;
   const shared = admin || mode === "full" ? noFullAccess({ group: group?.id, tasks: onTasks.map((t) => t.id), page: page === "new" ? null : page }) : null;
   if (shared) return fail(res, 403, shared);
-  const places = admin ? startsIn({ group: group?.id, page, tasks: onTasks }) : [];
+  const places = admin || goal ? startsIn({ group: group?.id, page, tasks: onTasks }) : [];
   if (admin && b.admin_in && !places.length) return fail(res, 409, "Couldn't start on Admin: the group, task or page is gone, or you can't edit there.");
   // A thread on a routine, from its page (routine-threads.ts): one of this agent's own (`on_routine`, its job), or one
   // of agentbook's (`on_my_routine`). Its agent is told which, how it stands and how it changes it, and the routine's
@@ -184,7 +192,9 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   if (model) args.model = model;
   if (effort) args.effort = effort;
   if (mode) args.mode = mode;
-  if (admin) Object.assign(args, { admin: true, ...(places.length ? { where: placeWords(places) } : {}) });
+  if (admin) args.admin = true;
+  if (goal) args.goal = true;
+  if (places.length) args.where = placeWords(places);
   if (b.gateway === true) args.gateway = true;
   if (task) args.task = task;
   if (page) args.page = page;
@@ -214,13 +224,13 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   // On the page it's for, and what its routine keeps, to change them (the rest of what it's started for: steer).
   if (page && page !== "new") putOn(req, "page", page, relay.idOf(D, agent), { needs: "edit" });
   if (myRoutine) routineOn(req, myRoutine, relay.idOf(D, agent), { needs: "edit" });
-  // One on Admin is held to its tasks from its first turn, which can come before they have it (`after`).
+  // One on Admin, or with a goal, is held to its tasks from its first turn, which can come before they have it (`after`).
   let started: (() => void) | null = null;
   const sending = (a: Record<string, unknown>) => {
     const id = relay.idOf(D, String(a.lid || lid));
     if (shareWith) commit({ t: "launch.people", lid: id, people: shareWith, by: viewerName(req) });
     waitWith(req.user!.id, `launch:${id}`, picked?.waits);
-    if (admin) started = holdStart(id, onTasks);
+    if (admin || goal) started = holdStart(id, onTasks);
   };
   try {
     await steer(req, res, D, "post.start", args, { wait: 60e3, done: (r) => ({ ...r, lid: relay.idOf(D, r.lid || lid) }), after, sending });

@@ -13,6 +13,8 @@
 import { workspacesOf } from "./feed.ts";
 import type { FeedThread, FeedView, Workspaces } from "./feed.ts";
 import type { FolderInfo } from "./relay.ts";
+import { goalOpen } from "../plugin/shared/goals.ts";
+import type { Goal } from "../plugin/shared/goals.ts";
 import { THREAD_MENTION } from "../plugin/shared/mentions.ts";
 import type { PipelineCourse } from "../plugin/shared/pipelines.ts";
 import type { Iso, Question } from "../plugin/shared/types.ts";
@@ -73,13 +75,18 @@ export type Side = Omit<SideQ, "watching">;
 
 // A thread's row: what lists, links, counts and chips read of it.
 export const ROW = ["id", "agent", "label", "title", "state", "effective", "waking", "finished", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "owner", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "cron", "launch", "rev", "cloud", "open_questions", "asking", "failed", "fallback", "guest_of", "pickup", "talk", "started_from", "under", "side_at", "unread", "unread_reason", "notable_at", "people", "through"] as const;
-type RowFields = Partial<Pick<Thread, Extract<(typeof ROW)[number], keyof Thread>>> & { pipeline?: Pick<PipelineCourse, "name" | "status"> };
+type RowFields = Partial<Pick<Thread, Extract<(typeof ROW)[number], keyof Thread>>> & { pipeline?: Pick<PipelineCourse, "name" | "status">; goal?: Goal };
+type RowGoal = Pick<Goal, "state" | "by" | "waits">;
+// A goal's, while it goes on: how it stands, and not what it is or what its checks said.
+const goalRow = (g: Goal | null | undefined): RowGoal | null => (goalOpen(g) ? { state: g!.state, by: g!.by, ...(g!.waits ? { waits: g!.waits } : {}) } : null);
 export function rowOf(s: RowFields & { id: string }, ws: Workspaces | null): Thread {
   const out: Thread = { workspaces: ws ? ws.of(s) : [], id: s.id };
   const into = out as unknown as Record<string, unknown>;
   for (const k of ROW) if (s[k] !== undefined) into[k] = s[k];
   // A pipeline's run: what it's called, not all of its steps.
   if (s.pipeline) into.pipeline = { name: s.pipeline.name, status: s.pipeline.status };
+  const goal = goalRow(s.goal);
+  if (goal) into.goal = goal;
   return out;
 }
 
@@ -99,6 +106,7 @@ function keptRowOf(s: RowFields & { id: string }, ws: Workspaces, kept: KeptRows
   const row = rowOf(s, ws);
   let objs: Record<string, string> | null = null;
   for (const k of ROW) if (typeof row[k as keyof Thread] === "object" && row[k as keyof Thread] !== null) (objs ||= {})[k] = JSON.stringify(row[k as keyof Thread]);
+  if (row.goal) (objs ||= {}).goal = JSON.stringify(row.goal);
   keptRows.add(CHECK_ROWS ? Object.freeze(row) : row);
   kept.set(s.id, { row, objs });
   return row;
@@ -109,6 +117,8 @@ function sameAs(s: RowFields, ws: Workspaces, { row, objs }: { row: Thread; objs
     const now = (s as Record<string, unknown>)[k];
     if (typeof now === "object" && now !== null ? objs?.[k] !== JSON.stringify(now) : now !== was[k]) return false;
   }
+  const goal = goalRow(s.goal);
+  if ((goal ? JSON.stringify(goal) : undefined) !== objs?.goal) return false;
   return s.pipeline?.name === row.pipeline?.name && s.pipeline?.status === row.pipeline?.status && ofSame(ws.of(s as { id: string }), row.workspaces);
 }
 

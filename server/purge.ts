@@ -199,6 +199,8 @@ export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null
   drop(s.tasks, tasks);
   gone.tasks = tasks.length;
   for (const t of Object.values(s.tasks || {})) if (Array.isArray(t.posts)) t.posts = t.posts.filter((p) => !posts.has(p.post));
+  // What others gave them to do is for nobody now.
+  for (const t of Object.values(s.tasks || {})) if (t.for === uid) for (const k of ["for", "told", "given"] as const) delete t[k];
   const workspaces = pick(s.workspaces, (w) => w.owner === uid);
   drop(s.workspaces, workspaces);
   gone.workspaces = workspaces.length;

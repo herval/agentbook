@@ -3,6 +3,7 @@
 // 3 files" line a turn ends with.
 // Any line of a diff takes a comment to the thread (diff-view.tsx).
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { goalSleeps } from "../../../plugin/shared/goals.ts";
 import { Icon } from "../Icon.tsx";
 import { Ago } from "../Time.tsx";
 import { clock, plural } from "../../lib/format.ts";
@@ -101,7 +102,9 @@ export function ChangesSection({ s, canWrite, fold = "" }: { s: ThreadDetail; ca
   const latest = String(c.latest);
   const earlier = c.scope !== "all" && c.scope !== latest;
   const chgAt = asked === c.scope ? route.at : null;
-  const now = s.effective === "working" ? "This turn" : "Last turn";
+  // (A lead that waits for its threads is between turns.)
+  const inTurn = s.effective === "working" && !goalSleeps(s);
+  const now = inTurn ? "This turn" : "Last turn";
   const pick = (value: string, label: string) => (
     <button
       type="button"
@@ -142,7 +145,7 @@ export function ChangesSection({ s, canWrite, fold = "" }: { s: ThreadDetail; ca
   ) : null;
   const body = (
     <>
-      {!c.files.length && !c.commits.length && <p className="chg-note">Nothing changed in {c.scope === "all" ? "this session" : c.scope === latest ? (s.effective === "working" ? "this turn yet" : "the last turn") : "that turn"}.</p>}
+      {!c.files.length && !c.commits.length && <p className="chg-note">Nothing changed in {c.scope === "all" ? "this session" : c.scope === latest ? (inTurn ? "this turn yet" : "the last turn") : "that turn"}.</p>}
       {own.length ? list(own) : null}
       {away.length ? (
         <>

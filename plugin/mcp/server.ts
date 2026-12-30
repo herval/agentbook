@@ -19,6 +19,7 @@ import "../shared/fetch-stall.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import readline from "node:readline";
 import { BASE_URL, VERSION, api, attached, channelMode, describe, driven, ensureCli, hello, identity, offSwitch } from "../lib/common.ts";
+import { LEADS_WORD } from "../shared/goals.ts";
 import type { OutboxEvent } from "../shared/types.ts";
 
 // A JSON-RPC message from Claude Code: a call (with an `id`) or a notification, and what its params can say: the
@@ -152,7 +153,7 @@ function channelEvent(e: OutboxEvent): { content: string; meta: Record<string, s
     if (e.by === "default") meta.by = "default";
     if (e.by === "agent") {
       meta.by = "agent";
-      return { content: `${e.value} (${e.agent || "another agent"} answered for the person, who allowed that)`, meta };
+      return { content: `${e.value} (${e.agent || "another agent"}${e.lead ? `, which leads this thread, answered. ${LEADS_WORD}` : " answered for the person, who allowed that"})`, meta };
     }
     if (e.skipped) {
       meta.skipped = "true";
