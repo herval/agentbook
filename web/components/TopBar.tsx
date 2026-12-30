@@ -2,14 +2,14 @@
 // active feed filter when set); then the connection when it's down, ▥ for the side column, and you. A screen can put its
 // own bar between search and those (the Workbench's filters, so the window has one bar).
 // On a phone (below 860px): you, who open the menu, the wordmark in the middle, and search, with ▥ beside it on a screen
-// with a side column. On a thread: Back, its agent and how it's doing, and ▥ (PhoneBar). On a pipeline's page, Back too.
+// with a side column. On a thread: Back, its agent and how it's doing, and ▥ (PhoneBar). On a pipeline's page and the thread map, Back too.
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { postOwner, threadName } from "../lib/agents.ts";
 import { plural } from "../lib/format.ts";
 import { closeDrawer, MENU, NARROW, openDrawer, setChrome, useChrome, useMedia } from "../lib/chrome.ts";
-import { agentHref, goBack, personHref, pipelinesHref, threadOwnHref, useRoute } from "../lib/route.ts";
+import { agentHref, goBack, personHref, pipelinesHref, statsHref, threadOwnHref, useRoute } from "../lib/route.ts";
 import { useUnreadCounts } from "../lib/read.ts";
 import { useApp, useThreadRow } from "../lib/store.ts";
 import { shell } from "../lib/shell.ts";
@@ -154,8 +154,8 @@ function PhoneBar({ waits, menuOpen, children }: { waits: number; menuOpen: bool
   return (
     <header className={`top top--phone${thread ? " top--thread" : ""}`}>
       <div className="top-left">
-        {thread || route.name === "pipeline" ? (
-          <button className="top-back" type="button" aria-label="Back" title="Back" onClick={() => goBack(!thread ? pipelinesHref() : route.name === "sub" && route.id ? threadOwnHref(route.id) : "#/")}>
+        {thread || route.name === "pipeline" || route.name === "threadmap" ? (
+          <button className="top-back" type="button" aria-label="Back" title="Back" onClick={() => goBack(route.name === "threadmap" ? statsHref() : !thread ? pipelinesHref() : route.name === "sub" && route.id ? threadOwnHref(route.id) : "#/")}>
             <Icon name="back" />
           </button>
         ) : me ? (

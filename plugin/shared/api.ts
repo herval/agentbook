@@ -1115,6 +1115,38 @@ export interface StatsQ {
   };
 }
 
+// The threads those days began, by project, as the thread map draws them (server/rings.ts): the oldest first. A thread
+// says its agent, its project and the bar it started in by their places in the lists here, and another thread by its own.
+export interface RingsQ {
+  range: StatsRange;
+  by: StatsQ["by"];
+  bars: { from: string; to: string }[];
+  // One maker's agents are side by side (`of`: its name), the maker with the most threads first. `color`: the place of
+  // an agent's colour, which it has in every range; null: none of its own, as the last row, which adds up the rest
+  // (`rest`: how many).
+  agents: { id: string | null; name: string; of: string; color: number | null; rest?: number }[];
+  // The one with the most threads first. A name of "" is no project, or, with `rest`, that many more of them.
+  projects: { name: string; rest?: number }[];
+  threads: RingThread[];
+}
+export interface RingThread {
+  id: string;
+  title: string;
+  agent: number;
+  project: number;
+  bar: number;
+  at: number;
+  // 0 for none, and when its agent doesn't say.
+  steps: number;
+  // Its agent's name and its project's, for one the lists add up.
+  who?: string;
+  where?: string;
+  // The thread that started it, those that wrote to it (and how often), and its subagents, each with how long it took.
+  from?: number;
+  talks?: [thread: number, times: number][];
+  subs?: { title: string; ms: number | null }[];
+}
+
 // Query parameters are as sent on the URL; the server still applies its bounds and defaults.
 export interface QueryContracts {
   "/api/q/thread/:id": {
@@ -1146,6 +1178,11 @@ export interface QueryContracts {
     params: {};
     query: { range?: string; tz?: string };
     response: StatsQ;
+  };
+  "/api/q/stats/rings": {
+    params: {};
+    query: { range?: string; tz?: string };
+    response: RingsQ;
   };
 }
 export type QueryPath = keyof QueryContracts;

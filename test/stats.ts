@@ -85,7 +85,7 @@ const spent: Record<string, Spent> = {
   a: { "2026-12-25T02": { "claude-opus-5-6": [1e6, 0, 0, 0, 0] }, "2026-12-25T13": { "claude-opus-5-6": [0, 1e6, 0, 0, 0], "claude-opus-5-6+fast": [1e6, 0, 0, 0, 0] } },
   b: { "2026-12-24T13": { "gpt-9-nova": [500, 0, 0, 0, 0] } },
 };
-const threads = await gather(store, posts, (post) => spent[post] || null, async () => void rests++);
+const threads = await gather(store, posts, { spentOf: (post) => spent[post] || null, rest: async () => void rests++ });
 assert.ok(rests >= 2, "it rests between chunks");
 assert.equal(threads.find((t) => t.id === "d")?.said.length, 601);
 pass("a long history is read a chunk at a time, the server answering others in between");
@@ -120,7 +120,7 @@ assert.deepEqual(week.spend, { counted: 2 / 3, models: [{ name: "claude-opus-5-6
 const later = (days: number) => statsOf(threads, "7", TZ, NOW + days * 24 * H);
 assert.deepEqual([later(1).now.tokens, later(6).now.cost, later(7).now.tokens], [3_000_500, 28, 0]);
 pass("tokens by model and what they cost, on the person's days, a model with no price saying so, and how much of the time worked they're for");
-const used = (hours: string[]) => async (id: string, day: number) => (await gather({ messages: [], questions: [] }, [thread(id, there(day, 9), H)], () => Object.fromEntries(hours.map((h) => [h, { "claude-opus-5-6": [1e6, 0, 0, 0, 0] as [number, number, number, number, number] }]))))[0];
+const used = (hours: string[]) => async (id: string, day: number) => (await gather({ messages: [], questions: [] }, [thread(id, there(day, 9), H)], { spentOf: () => Object.fromEntries(hours.map((h) => [h, { "claude-opus-5-6": [1e6, 0, 0, 0, 0] as [number, number, number, number, number] }])) }))[0];
 const [mine, was, blank] = [await used(["2026-12-25T13"])("n", 25), await used(["2026-12-16T03"])("w", 15), await used([])("g", 15)];
 assert.deepEqual([statsOf([mine, was], "7", TZ, NOW).before?.cost, statsOf([mine, was, blank], "7", TZ, NOW).before?.cost, statsOf([mine, was, { ...blank, started: mine.started }], "7", TZ, NOW).before?.cost], [4, 0, 0]);
 pass("the days before are only compared when the tokens of both are counted, a turn's that went on past midnight too");
@@ -135,7 +135,7 @@ const many = await gather({ messages: [], questions: [] }, Array.from({ length: 
 const listed = statsOf(many, "7", TZ, NOW).agents;
 assert.deepEqual(listed.map((x) => [x.name, x.worked / H, x.rest]), [["Agent 0", 8, undefined], ["Agent 1", 7, undefined], ["Agent 2", 6, undefined], ["Agent 3", 5, undefined], ["Agent 4", 4, undefined], ["", 6, 3]]);
 assert.equal(statsOf(many.slice(0, 6), "7", TZ, NOW).agents.length, 6);
-const eight = await gather({ messages: [], questions: [] }, [thread("s", there(25, 9), H)], () => ({ "2026-12-25T13": Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i === 7 ? "claude-opus-5-6" : `gpt-9-${i}`, [i === 7 ? 1 : 100 - i, 0, 0, 0, 0]])) }));
+const eight = await gather({ messages: [], questions: [] }, [thread("s", there(25, 9), H)], { spentOf: () => ({ "2026-12-25T13": Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i === 7 ? "claude-opus-5-6" : `gpt-9-${i}`, [i === 7 ? 1 : 100 - i, 0, 0, 0, 0]])) }) });
 assert.deepEqual(statsOf(eight, "7", TZ, NOW).spend.models.at(-1), { name: "", tokens: 95 + 94 + 1, cost: 4e-6, rest: 3 });
 pass("past five the rest are one row, unless that's one agent");
 

@@ -1183,7 +1183,7 @@ await post("/api/connectors", { id: githubConn.connector.id, workspace: monoWs.i
 // heron: idle, waiting for a prompt; asks a question with a default, then ends its turn summing up what it's
 // about (the question shows under that)
 const heron = await session({ proc: "demo-heron", label: "heron", repo: "tinyshop", branch: "menubar-ui", entries: [T.title("Build the menubar popover"), T.prompt("build the menubar popover", 3000), T.took(900000)] });
-await post(`${heron}/questions`, { title: "Which menubar icon for tinyshop?", options: ["Outline|matches the system icons", "Filled", "Status dot|shows when an agent needs you"], default: "Outline", until: "23:45" });
+await post(`${heron}/questions`, { title: "Which menubar icon for tinyshop?", options: ["Outline|matches the system icons", "Filled", "Status dot|shows when an agent needs you"], default: "Outline", until: new Date(Date.now() + 5 * 3600e3).toISOString() });
 await post(`${heron}/messages`, { from: "agent", via: "terminal", text: "The popover is built: your agents, newest first, with a dot on the ones that need you. The one thing left is the menubar icon; I've asked which one you want, and it goes with the outline if you don't pick." });
 await post(`${heron}/status`, { state: "idle", turn: "end", text: "Waiting for your answer" });
 

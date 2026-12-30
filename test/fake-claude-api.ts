@@ -46,7 +46,7 @@ export interface ClaudeApiOptions {
   // By run (session) id, oldest first.
   events?: Record<string, RunEvent[]>;
   perPage?: number;
-  usage?: Usage | (() => Usage) | null;
+  usage?: Usage | (() => Usage | Promise<Usage>) | null;
 }
 // A request it was sent; `body` is what agentbook sent.
 export interface ClaudeApiCall {
@@ -59,7 +59,7 @@ export interface ClaudeApiCall {
 }
 
 // { token, triggers: [...], runs: { trigger id: [sessions, newest first] }, events: { session id: [events, oldest first] }, perPage,
-//   usage: what GET /api/oauth/usage answers (what Claude Code's /usage reads), or a function giving it, or
+//   usage: what GET /api/oauth/usage answers (what Claude Code's /usage reads), or a function giving it (once its promise is kept), or
 //   { status, error } to fail }
 export async function startClaudeApi({ token, triggers = [], runs = {}, events = {}, perPage = 1, usage = null }: ClaudeApiOptions = {}) {
   const calls: ClaudeApiCall[] = [];
@@ -76,7 +76,7 @@ export async function startClaudeApi({ token, triggers = [], runs = {}, events =
     if (req.headers.authorization !== `Bearer ${api.token}`) return send(401, { error: { message: "bad token" } });
     let m: RegExpMatchArray | null;
     if (req.method === "GET" && u.pathname === "/api/oauth/usage") {
-      const d = typeof api.usage === "function" ? api.usage() : api.usage;
+      const d = typeof api.usage === "function" ? await api.usage() : api.usage;
       if (!d) return send(404, { error: { message: "not found" } });
       return d.status ? send(d.status, { error: { message: d.error } }) : send(200, d);
     }
