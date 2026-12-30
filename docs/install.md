@@ -8,6 +8,8 @@ The rest of this page is for agentbook from Git: on Linux, [on Windows](#on-wind
 
 ## On Windows: in WSL2
 
+[The app for Windows](desktop.md#install) does all of this for you, Ubuntu included. The steps here are for agentbook from Git.
+
 agentbook runs in Linux on Windows (WSL2) and follows the agents you run in there. Sessions of Claude Code for Windows itself don't show: agentbook doesn't run on Windows itself yet.
 
 1. If you have no Linux there, run `wsl --install` in PowerShell as administrator, restart Windows and open Ubuntu from the Start menu. Install Claude Code in it.
