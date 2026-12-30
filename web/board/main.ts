@@ -38,7 +38,8 @@ async function open(): Promise<void> {
     readOnly: true,
     async onChange(given, change) {
       files = given;
-      await rows.save(editsFrom(change.rows, rows.now, has), editor.say);
+      const edits = editsFrom(change.rows, rows.now, has);
+      if (edits.length) await rows.save({ edits }, editor.say);
       return { files, rows: host().rows };
     },
     onPicture: async (blob) => (await call<{ src: string }>("assets.upload", { blob, type: blob.type }, 120e3)).src,

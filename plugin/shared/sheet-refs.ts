@@ -7,7 +7,7 @@
 //   «b.#40»   row 40, a blank one past the last (columns the same): there's no id to keep yet
 //   ««   the sign itself, in a text
 //
-// No Node and no DOM here: the page and the server both read formulas.
+// No Node and no DOM here: a browser reads the formulas of an Excel file too (./xlsx-in.ts).
 
 import { COLUMNS_MAX, columnAt, letters } from "./sheet.ts";
 import type { Area, Shape, SheetRow } from "./sheet.ts";
@@ -245,16 +245,6 @@ export function placed(formula: string, own: string, now: Places, tab: string, r
   });
 }
 
-// Whether a formula has a range that ends at one of some rows or columns of a tab.
-export function endsAt(formula: string, own: string, tab: string, ids: Set<string>): boolean {
-  if (!formula.includes(":") || !hasIds(formula)) return false;
-  for (const m of formula.matchAll(IDS)) {
-    if (!m[0].includes(":") || (m[1] ?? own) !== tab) continue;
-    if ([m[3], m[5], m[7], m[9]].some((id) => id && ids.has(id))) return true;
-  }
-  return false;
-}
-
 /* ---------- a formula somewhere else ---------- */
 
 // A formula copied `down` rows and `right` columns from where it was typed: what has no $ moves with it.
@@ -301,15 +291,15 @@ export function eachIn(formula: string): Set<number> {
   });
   return out;
 }
-// What a formula names, for the page to outline: each with the part of its text that says so.
-export function refsIn(formula: string): { tab: string | null; area: Area; at: number; to: number }[] {
+// What a formula names.
+export function refsIn(formula: string): { tab: string | null; area: Area }[] {
   if (!formula.startsWith("=")) return [];
-  return piecesOf(formula).flatMap(({ piece: p, at, to }) => {
+  return piecesOf(formula).flatMap(({ piece: p }) => {
     if (typeof p === "string") return [];
     const b = p.b || p.a;
     const rows = [p.a.row ?? 0, b.row ?? Number.MAX_SAFE_INTEGER];
     const cols = [p.a.col ?? 0, b.col ?? Number.MAX_SAFE_INTEGER];
-    return [{ tab: p.tab, area: { top: Math.min(...rows), bottom: Math.max(...rows), left: Math.min(...cols), right: Math.max(...cols) }, at, to }];
+    return [{ tab: p.tab, area: { top: Math.min(...rows), bottom: Math.max(...rows), left: Math.min(...cols), right: Math.max(...cols) } }];
   });
 }
 // The functions it calls, in capitals.

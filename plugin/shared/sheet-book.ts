@@ -1,6 +1,6 @@
 // A Sheet's workbook in memory (plugin/shared/sheet.ts has the format): its shape, and each tab's rows in order, made
-// from the rows the app keeps. The server reads and changes it (server/api/sheets.ts), and the page draws from one
-// (web/sheet/). What an agent reads of it is in the shapes of Claude's Sheets: `readSheets` and `readCells`.
+// from the rows the app keeps. The server reads and changes it (server/api/sheets.ts). What an agent reads of it is in the
+// shapes of Claude's Sheets: `readSheets` and `readCells`.
 
 import { SHAPE, address, areaOf, columnAt, inOrder, isFormula, isSpill, letters, rangeOf, rowFrom, shapeFrom } from "./sheet.ts";
 import type { Area, Cell, Column, Shape, SheetRow, Tab } from "./sheet.ts";

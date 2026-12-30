@@ -93,9 +93,11 @@ export async function browserFor(name: string, URL: string, cookie: string, exte
   const load = extension ? ["--disable-background-networking", "--disable-sync", `--load-extension=${extension}`, `--disable-extensions-except=${extension}`] : [];
   // --use-mock-keychain, here and wherever a test starts a browser: without it a browser asks for the Mac's keychain, and
   // prompts nobody answers pile up until nothing on the Mac can read it, Claude Code's login included.
+  // --disable-renderer-backgrounding: a tab behind another one gets little of a busy computer, and shows what changed there
+  // seconds late.
   const began = Date.now();
   const { ws, close } = await openChrome(`agentbook-${name}-chrome-`, (profile) => {
-    return spawnTied(CHROME!, [...(process.env.AGENTBOOK_TEST_HEADED ? [] : ["--headless=new"]), "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), ...load, ...args, "about:blank"], { stdio: "ignore", detached: true });
+    return spawnTied(CHROME!, [...(process.env.AGENTBOOK_TEST_HEADED ? [] : ["--headless=new"]), "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), ...load, ...args, "about:blank"], { stdio: "ignore", detached: true });
   }, 60e3);
   if (Date.now() - began > 10e3) console.log(`NOTE  Chrome took ${Math.round((Date.now() - began) / 1000)} s to start`);
   let seq = 0;

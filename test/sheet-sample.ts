@@ -1,5 +1,33 @@
 // A made-up Sheet for the tests (sheets.ts, sheets-ui.ts): as its files, and as what a session reads of the same one on
-// claude.ai with the Docs connector (plugin/cli/claude-sheet.ts).
+// claude.ai with the Docs connector (plugin/cli/claude-sheet.ts). And workbooks of a few cells (sheet-edits.ts, sheet-rows.ts).
+
+import { rowsGiven, shapeFrom } from "../plugin/shared/sheet.ts";
+import type { Shape } from "../plugin/shared/sheet.ts";
+import { bookFrom, rowsIn } from "../plugin/shared/sheet-book.ts";
+import type { Book } from "../plugin/shared/sheet-book.ts";
+import { addressed, kept } from "../plugin/shared/sheet-refs.ts";
+
+// A workbook of what's typed in each cell: "=…" is a formula, as it would be typed. Its tabs are t1, t2…, and theirs, rows
+// r1, r2… and columns c1, c2…
+export type Typed = string | number | boolean | null;
+export function bookOf(tabs: Record<string, Typed[][]>, wide?: number): Book {
+  const names = Object.keys(tabs);
+  const shape = shapeFrom({ tabs: names.map((name, i) => ({ id: `t${i + 1}`, name, columns: Array.from({ length: wide || Math.max(...tabs[name].map((r) => r.length), 1) }, (_, x) => ({ id: `c${x + 1}` })) })) }) as Shape;
+  const rows = rowsGiven(JSON.stringify(Object.fromEntries(names.map((name, i) => [`t${i + 1}`, tabs[name].map((r) => ({ cells: Object.fromEntries(r.flatMap((v, x) => (v == null ? [] : [[`c${x + 1}`, typeof v === "string" && v.startsWith("=") ? { formula: v, value: null } : v]]))) }))]))), shape);
+  if (!Array.isArray(rows)) throw new Error(rows.error);
+  const book = bookFrom([["sheet/shape", shape], ...rows]);
+  for (const [tab, list] of book.rows) for (const r of list) for (const c of Object.values(r.cells)) if (c && typeof c === "object" && "formula" in c) c.formula = kept(c.formula, tab, book);
+  return book;
+}
+// And back: each cell as it would be typed.
+export const typedIn = (book: Book, tab = "t1"): Typed[][] => {
+  const t = book.shape.tabs.find((x) => x.id === tab)!;
+  return rowsIn(book, tab).map((r) => {
+    const line = t.columns.map((c) => ((v) => (v == null ? null : typeof v === "object" && "formula" in v ? addressed(v.formula, tab, book) : (v as Typed)))(r.cells[c.id]));
+    while (line.length && line.at(-1) == null) line.pop();
+    return line;
+  });
+};
 
 export const SHAPE_SAID = {
   locale: "en-US",

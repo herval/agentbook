@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Changing a Sheet in a browser (web/sheet/): typing in cells and formulas, the menus of its columns, rows and tabs,
-// dropdowns, copying, filling and undoing, and what a second person sees of it as it happens.
+// Changing a Sheet in a browser (web/sheet/, with the editor of @open-relics/react): typing in cells and formulas, the
+// menus of its columns, rows and tabs, dropdowns, copying, filling and undoing, and what a second person sees of it as it
+// happens.
 // Run: node test/sheets-ui-edit.ts (needs Chrome: CHROME=<path>; AGENTBOOK_SHOT_DIR=<folder> keeps pictures)
 
 import { check, sleep, start, until } from "./harness-chrome.ts";
@@ -110,7 +111,7 @@ await on(`document.querySelector("#tabs [aria-selected=true]").textContent === "
 
 // ---------- rows, columns, and what names them ----------
 await rowMenu(3);
-await on(`[...document.querySelectorAll(".mi span")].map((s) => s.textContent).join() === "Insert row above,Insert row below,Header,Delete row"`, "a row's menu", `[...document.querySelectorAll(".mi span")].map((s) => s.textContent).join()`);
+await on(`[...document.querySelectorAll(".mi span")].map((s) => s.textContent).join() === "Cut,Copy,Insert row above,Insert row below,Move up,Move down,Header,Delete row"`, "a row's menu", `[...document.querySelectorAll(".mi span")].map((s) => s.textContent).join()`);
 await pick("Insert row above");
 await on(`${text("A4")} === "Long paddle" && ${text("A3")} === ""`, "a row goes in above");
 await at("D10");
@@ -170,10 +171,10 @@ for (let i = 0; i < 4; i++) await f.key("z", 4);
 await on(`${cell("C4")}.querySelector(".tick:not(.is-on)") && ${text("A9")} === ""`, "all of that undone", text("A9"));
 await at("B4");
 await f.key("Enter");
-await on(`[...document.querySelectorAll("#choices .pill")].map((p) => p.textContent).join() === "To do,Sent,Late"`, "a dropdown's cell lists its options", `[...document.querySelectorAll("#choices .pill")].map((p) => p.textContent).join()`);
+await on(`[...document.querySelectorAll("#choices .chip")].map((p) => p.textContent).join() === "To do,Sent,Late"`, "a dropdown's cell lists its options", `[...document.querySelectorAll("#choices .chip")].map((p) => p.textContent).join()`);
 await a.shot("edit-dropdown");
 await press(`[...document.querySelectorAll("#choices .ch")].find((x) => x.textContent === "Late")`);
-await on(`${cell("B4")}.querySelector(".pill.h-red")?.textContent === "Late" && document.querySelector("#choices").hidden`, "and has the one pressed");
+await on(`${cell("B4")}.querySelector(".chip")?.textContent === "Late" && document.querySelector("#choices").hidden`, "and has the one pressed");
 await f.type("se");
 await f.key("Enter");
 await on(`${text("B4")} === "Sent"`, "typing finds one, and Enter has it", text("B4"));
@@ -182,7 +183,7 @@ await pick("Options");
 await on(`[...document.querySelectorAll(".opt input")].map((i) => i.value).join() === "To do,Sent,Late"`, "the options are in a panel");
 await a.shot("edit-options");
 await f.js(`(() => { const i = document.querySelectorAll(".opt input")[1]; i.value = "Shipped"; i.dispatchEvent(new Event("input")); document.querySelector(".go").click() })()`);
-await on(`${text("B2")} === "Shipped" && ${text("B4")} === "Shipped" && ${cell("B2")}.querySelector(".h-green")`, "an option renamed is renamed in the cells that have it", `[${text("B2")}, ${text("B4")}]`);
+await on(`${text("B2")} === "Shipped" && ${text("B4")} === "Shipped" && ${cell("B2")}.querySelector(".chip")`, "an option renamed is renamed in the cells that have it", `[${text("B2")}, ${text("B4")}]`);
 await column("A");
 await pick("Type");
 await pick("Text");
@@ -206,7 +207,7 @@ await f.key("Escape");
 await on(`${text("A2")} === "Blue kayak"`, "and all of them are back");
 
 // ---------- copying and filling ----------
-const clip = (kind: string, words = "") => f.js(`(() => { const d = new DataTransfer(); if (${JSON.stringify(words)}) d.setData("text/plain", ${JSON.stringify(words)}); else if (window.clip) d.setData("text/plain", window.clip); document.activeElement.dispatchEvent(new ClipboardEvent(${JSON.stringify(kind)}, { clipboardData: d, bubbles: true, cancelable: true })); if (${JSON.stringify(kind)} !== "paste") window.clip = d.getData("text/plain"); return d.getData("text/plain") })()`);
+const clip = (kind: string, words = "") => f.js(`(() => { const d = new DataTransfer(); if (${JSON.stringify(words)}) d.setData("text/plain", ${JSON.stringify(words)}); else for (const [type, said] of Object.entries(window.clip || {})) d.setData(type, said); document.activeElement.dispatchEvent(new ClipboardEvent(${JSON.stringify(kind)}, { clipboardData: d, bubbles: true, cancelable: true })); if (${JSON.stringify(kind)} !== "paste") window.clip = Object.fromEntries(["text/plain", "text/html"].map((type) => [type, d.getData(type)])); return d.getData("text/plain") })()`);
 await at("A12");
 await clip("paste", 'One\t1\n"Two, ""quoted""\nlines"\t2\n=1+2\t$3');
 await on(`${text("A12")} === "One" && ${text("A13")}.startsWith('Two, "quoted"') && ${text("A14")} === "3" && ${name} === "A12:B14"`, "a block from another sheet goes in as if typed", `[${text("A12")}, ${text("A13")}, ${text("A14")}, ${name}]`);
@@ -238,7 +239,7 @@ await f.drag(corner.x, corner.y, d24.x, d24.y);
 await on(`${[21, 22, 23, 24].map((n) => text(`D${n}`)).join(" + ")} === "$3.00$5.00$7.00$9.00"`, "dragging the corner goes on counting", `[${text("D21")}, ${text("D22")}, ${text("D23")}, ${text("D24")}]`);
 
 // ---------- tabs ----------
-await press(`document.querySelector("#tabs .add")`);
+await press(`document.querySelector('#tabs [aria-label="Add tab"]')`);
 await on(`[...document.querySelectorAll("#tabs [role=tab]")].map((b) => b.textContent).join() === "Orders,Numbers,Blank,Sheet4" && document.querySelectorAll(".hd > .l").length > 5`, "a new tab, with columns to type in");
 await press(`document.querySelectorAll("#tabs [role=tab]")[3]`);
 await pick("Rename");

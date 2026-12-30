@@ -22,7 +22,7 @@
 // No Node and no DOM here: agentbook-cli, the server and the page read it alike.
 
 import { isObj } from "./sheet.ts";
-import { GONE, merged, pathProblem } from "./app-rows.ts";
+import { merged, pathProblem } from "./app-rows.ts";
 
 export const BOARD_JSON = "board.json";
 export const META = "board/meta";
@@ -372,15 +372,12 @@ export type BoardEdit =
   // Some of its fields: objects go into objects, GONE takes a field out, and the rest stay.
   | { set: string; data: Data }
   | { remove: string }
-  // Elements brought over everything, or sent behind.
-  | { stack: "front" | "back"; ids: string[] }
-  // The order as it was: what it named, and what it didn't (`more`), which goes where stacked puts it again.
-  | { order: string[]; more?: string[] };
+  // Its order, back to front. What it had and isn't named here stays after what is.
+  | { order: string[] };
 export class BoardError extends Error {}
 export interface BoardDone {
   board: Board;
   paths: string[];
-  back: BoardEdit[];
 }
 const refuse = (why: string): never => {
   throw new BoardError(why);
@@ -389,15 +386,6 @@ const mayChange = (path: unknown): path is string => typeof path === "string" &&
 // The elements a change of the order names. One that's on the board counts whatever its id is: it came from elsewhere.
 const idsIn = (given: unknown, elements: ReadonlyMap<string, Data>): Set<string> => new Set((Array.isArray(given) ? given : []).filter((x): x is string => typeof x === "string" && (ID.test(x) || elements.has(x))).slice(0, ELEMENTS_MAX * 2));
 const same = (a: unknown, b: unknown): boolean => a === b || (!!a && !!b && typeof a === "object" && typeof b === "object" && Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => Object.hasOwn(b, k) && same(v, (b as Data)[k])));
-// What makes `now` of `was` again: only the fields that differ.
-export function difference(was: Data, now: Data): Data {
-  const out: Data = {};
-  for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
-    if (!Object.hasOwn(now, k)) out[k] = GONE;
-    else if (!same(was[k], now[k])) out[k] = isObj(was[k]) && isObj(now[k]) ? difference(was[k], now[k]) : now[k];
-  }
-  return out;
-}
 
 // An element that came from elsewhere may be wrong (problemWith), and is kept as it came. An undo puts it back and a copy of
 // it is pasted, where a new one is refused: so whoever has a board keeps the wrong ones it has had beside it, each by all
@@ -434,7 +422,6 @@ export function applyBoard(was: Board, edits: unknown, known?: Known): BoardDone
   let pages = was.pages;
   const elements = new Map(was.elements);
   const paths = new Set<string>();
-  const back: BoardEdit[] = [];
   const get = (path: string): Data | undefined => (path === PAGES ? (Object.keys(pages).length ? pages : undefined) : elements.get(path.slice(ELEMENTS.length)));
   const put = (path: string, data: Data | null) => {
     paths.add(path);
@@ -458,29 +445,22 @@ export function applyBoard(was: Board, edits: unknown, known?: Known): BoardDone
     const wrong = problemWith(id, data);
     if (wrong && !(had && problemWith(id, had)) && !isKnown(data)) refuse(wrong);
   };
-  for (const e of edits as Partial<Record<"put" | "set" | "remove" | "data" | "stack" | "ids" | "order" | "more", unknown>>[]) {
+  for (const e of edits as Partial<Record<"put" | "set" | "remove" | "data" | "order", unknown>>[]) {
     if (!isObj(e)) refuse("a change isn't one.");
-    if (e.order || e.stack) {
+    if (e.order) {
       const order = orderOf({ meta, pages, elements });
-      const whole = stacked({ meta, pages, elements });
-      const ids = idsIn(e.order || e.ids, elements);
-      const more = idsIn(e.more, elements);
-      const now = e.order ? [...ids, ...order.filter((x) => !ids.has(x) && !more.has(x) && elements.has(x))] : e.stack === "back" ? [...whole.filter((x) => ids.has(x)), ...whole.filter((x) => !ids.has(x))] : [...whole.filter((x) => !ids.has(x)), ...whole.filter((x) => ids.has(x))];
-      if (same(now, e.order ? order : whole)) continue;
+      const ids = idsIn(e.order, elements);
+      const now = [...ids, ...order.filter((x) => !ids.has(x) && elements.has(x))];
+      if (same(now, order)) continue;
       meta = { ...meta, order: now };
       paths.add(META);
-      // The order names them all from now on, so an undo is told which it didn't.
-      const named = new Set(order);
-      back.unshift({ order, more: whole.filter((x) => !named.has(x)) });
       continue;
     }
     const path = e.put ?? e.set ?? e.remove;
     if (!mayChange(path)) return refuse(`"${String(path)}" isn't on the board.`);
     const had = get(path);
     if (e.remove != null) {
-      if (!had) continue;
-      put(path, null);
-      back.unshift({ put: path, data: had });
+      if (had) put(path, null);
       continue;
     }
     if (!isObj(e.data)) return refuse("a change has no fields.");
@@ -490,10 +470,9 @@ export function applyBoard(was: Board, edits: unknown, known?: Known): BoardDone
     if (had && same(had, now)) continue;
     check(path, now, had);
     put(path, now);
-    back.unshift(had ? { set: path, data: difference(now, had) } : { remove: path });
   }
   if (elements.size > ELEMENTS_MAX && elements.size > was.elements.size) refuse(`a whiteboard holds up to ${ELEMENTS_MAX.toLocaleString("en-US")} elements.`);
-  return { board: { meta, pages, elements }, paths: [...paths], back };
+  return { board: { meta, pages, elements }, paths: [...paths] };
 }
 
 /* ---------- what's wrong with one ---------- */

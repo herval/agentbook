@@ -102,7 +102,7 @@ const edits: BoardEdit[] = [
   { set: "elements/e9", data: { rows: { r2: GONE as never, r4: { at: 4, c1: "Green" } } } },
   { put: "elements/e30", data: { type: "note", ...at, text: "New" } },
   { remove: "elements/e4" },
-  { stack: "back", ids: ["e8"] },
+  { order: ["e8"] },
 ];
 const badly = (e: unknown): string => {
   try {
@@ -117,41 +117,13 @@ check(/h is a number/.test(badly(edits)), "an edit that leaves one wrong is refu
 const done = applyBoard(sample(), edits);
 const e3 = done.board.elements.get("e3")!;
 check(e3.text === "Basket" && e3.x === 24 && !("color" in e3) && same(Object.keys((done.board.elements.get("e9") as Json).rows), ["r1", "r3", "r4"]) && !done.board.elements.has("e4") && done.board.elements.has("e30") && stacked(done.board)[0] === "e8", "some fields changed, one taken out, a row of a table, one added, one taken off, one sent to the back", e3);
-check(all(applyBoard(done.board, done.back).board) === all(sample()), "and all of it undone", all(applyBoard(done.board, done.back).board));
 {
-  // What's made by hand isn't in the order its row has (stacked), so putting an order back has to say where all of them were.
-  const four = (order: string[]) => boardFrom([[META, { v: 1, title: "", order }], ...["e1", "e2", "e3", "e4"].map((id): [string, Json] => [`elements/${id}`, { type: id === "e4" ? "container" : "shape", ...at }])]);
-  const orders = [[], ["e3"], ["e3", "e1"], ["gone", "e2", "gone2", "e1"], ["e4", "e1", "e2", "e3"], ["e3", "e2", "e1", "e4"]];
-  const lists: Record<string, BoardEdit[]> = {
-    "one to the front": [{ stack: "front", ids: ["e1"] }],
-    "one to the back": [{ stack: "back", ids: ["e3"] }],
-    "two to the front": [{ stack: "front", ids: ["e2", "e1"] }],
-    "two to the back": [{ stack: "back", ids: ["e2", "e3"] }],
-    "one, then another": [{ stack: "front", ids: ["e1"] }, { stack: "back", ids: ["e2"] }],
-    "with one added, one changed and one taken off": [{ put: "elements/e9", data: { type: "note", ...at } }, { stack: "front", ids: ["e1", "e9"] }, { set: "elements/e3", data: { text: "Three" } }, { remove: "elements/e2" }],
-    "after one is taken off": [{ remove: "elements/e2" }, { stack: "back", ids: ["e3"] }, { put: "elements/e10", data: { type: "container", ...at } }],
-  };
-  const step = (b: Board, list: BoardEdit[]) => (list.length ? applyBoard(b, list) : { board: b, back: [] });
-  const off: string[] = [];
-  for (const [name, list] of Object.entries(lists))
-    for (const order of orders) {
-      const was = four(order);
-      const went = applyBoard(was, list);
-      if (!went.back.length) continue;
-      const undone = step(went.board, went.back);
-      const redone = step(undone.board, undone.back);
-      const again = step(redone.board, redone.back);
-      if (all(undone.board) !== all(was) || all(redone.board) !== all(went.board) || all(again.board) !== all(was)) off.push(`${name}, from [${order}]: ${stacked(was)} -> ${stacked(went.board)} -> ${stacked(undone.board)} -> ${stacked(redone.board)} -> ${stacked(again.board)}`);
-    }
-  check(!off.length, "what's brought to the front or sent to the back goes back to where it was, and forth, whatever its order names", off.join("\n      "));
-  const front = applyBoard(four([]), [{ stack: "front", ids: ["e1"] }]);
-  const since = applyBoard(front.board, [{ put: "elements/e5", data: { type: "shape", ...at } }, { remove: "elements/e2" }]);
-  const undone = step(since.board, front.back);
-  check(same(stacked(undone.board), ["e4", "e1", "e3", "e5"]) && same(stacked(applyBoard(undone.board, since.back).board), ["e4", "e1", "e2", "e3"]), "with what somebody else added since on top, and what they took off back in its place once they undo that", [stacked(undone.board), stacked(applyBoard(undone.board, since.back).board)]);
-  check([[], ["e4", "e1", "e2", "e3"]].every((order) => !applyBoard(four(order), [{ stack: "front", ids: ["e3"] }]).back.length && !applyBoard(four(order), [{ stack: "back", ids: ["e4"] }]).paths.length), "and one that's there already is no change");
-  const odd = boardFrom([[META, { v: 1, title: "", order: [] }], ...["a", "b".repeat(50), "c"].map((id): [string, Json] => [`elements/${id}`, { type: "shape", ...at }])]);
-  const moved = applyBoard(odd, [{ stack: "front", ids: ["a"] }]);
-  check(all(step(moved.board, moved.back).board) === all(odd), "an imported one with a long name stays in its place too", stacked(step(moved.board, moved.back).board));
+  // An order somebody put them in, on a board where others came and went since.
+  const long = "b".repeat(50); // as an imported one may be called
+  const four = (order: string[]) => boardFrom([[META, { v: 1, title: "", order }], ...["e1", long, "e3", "e4"].map((id): [string, Json] => [`elements/${id}`, { type: id === "e4" ? "container" : "shape", ...at }])]);
+  const put = (was: string[], order: unknown) => stacked(applyBoard(four(was), [{ order } as BoardEdit]).board);
+  check(same(put(["e4", "e1", long, "e3"], ["e3", "e4", "e1", long]), ["e3", "e4", "e1", long]) && same(put(["e4", "e1", long, "e3"], [long, "e9", "e1"]), [long, "e1", "e4", "e3"]) && same(put([], ["e3", "e1"]), ["e4", "e3", "e1", long]), "an order puts them so, and what it doesn't name after", [put(["e4", "e1", long, "e3"], [long, "e9", "e1"]), put([], ["e3", "e1"])]);
+  check(!applyBoard(four(["e4", "e1", "e3"]), [{ order: ["e4", "e1"] }]).paths.length && same(put(["e4"], [7, "no id", "e1"]), ["e1", "e4", long, "e3"]), "and one that's there already is no change");
 }
 // A board from elsewhere has what no new element here may: a field and a type there aren't, a size out of bounds.
 const THEIRS: Record<string, Json> = {
@@ -163,19 +135,19 @@ const THEIRS: Record<string, Json> = {
 const cameWith = (rows: Record<string, Json>): Board => boardFrom([[META, { v: 1, title: "", order: Object.keys(rows) }], ...Object.entries(rows).map(([id, d]): [string, Json] => [`elements/${id}`, d])]);
 {
   const came = cameWith(THEIRS);
-  const make = (b: Board, list: BoardEdit[], known = new Set<string>()): { board: Board; back: BoardEdit[]; why: string } => {
+  const make = (b: Board, list: BoardEdit[], known = new Set<string>()): { board: Board; why: string } => {
     try {
       return { ...applyBoard(b, list, known), why: "" };
     } catch (e) {
-      return { board: b, back: [], why: (e as Error).message };
+      return { board: b, why: (e as Error).message };
     }
   };
   const known = new Set<string>();
   const off = make(came, Object.keys(THEIRS).map((id) => ({ remove: `elements/${id}` })), known);
-  const back = make(off.board, off.back, known);
+  const back = make(off.board, Object.entries(THEIRS).map(([id, data]) => ({ put: `elements/${id}`, data })), known);
   check(!off.board.elements.size && !back.why && all(back.board) === all(came), "what came from elsewhere, with what there isn't here, is put back as it was once it's taken off", back.why);
   const right = make(came, [{ set: "elements/e1", data: { shadow: GONE } }, { set: "elements/e3", data: { size: "m" } }], known);
-  const wrongAgain = make(right.board, right.back, known);
+  const wrongAgain = make(right.board, [{ set: "elements/e1", data: { shadow: THEIRS.e1.shadow } }, { set: "elements/e3", data: { size: THEIRS.e3.size } }], known);
   check(!right.why && !wrongAgain.why && all(wrongAgain.board) === all(came), "or once what's wrong with it is changed", wrongAgain.why);
   const copies = Object.entries({ e11: { ...THEIRS.e1, x: 24, y: 24, page: "p2" }, e12: { ...THEIRS.e2, x: 24, y: 24, page: "p2" }, e13: { ...THEIRS.e4, from: "e11", to: "e12" } }).map(([id, data]) => ({ put: `elements/${id}`, data }));
   const twice = make(came, copies);
@@ -270,7 +242,7 @@ const boardOf = (els: Record<string, Json>, order: string[] = Object.keys(els)):
   delete (globalThis as Json).window;
   rows.again = 5;
   const said: string[] = [];
-  const save = (list: BoardEdit[]) => rows.save(list, (m: string) => said.push(m)).then(() => "", (e: Error) => `${e.name}: ${e.message}`);
+  const save = (list: BoardEdit[]) => rows.save({ edits: list }, (m: string) => said.push(m)).then(() => "", (e: Error) => `${e.name}: ${e.message}`);
   const text = (id: string) => rows.now.get(`elements/${id}`)?.text;
   theirs([{ set: "elements/e2", data: { text: "Two, by Bea" } }, { put: "elements/e3", data: { type: "note", ...at, text: "Bea's" } }]);
   check((await save([{ set: "elements/e1", data: { text: "Uno" } }])) === "" && text("e1") === "Uno" && text("e2") === "Two, by Bea" && text("e3") === "Bea's" && there.elements.get("e1")?.text === "Uno", "a change is on the server, and what others did before it is here", [...rows.now]);
@@ -286,8 +258,7 @@ const boardOf = (els: Record<string, Json>, order: string[] = Object.keys(els)):
   theirs([{ remove: "elements/e2" }]);
   rows.ask();
   rows.ask();
-  await save([]);
-  await sleep(20);
+  await sleep(40);
   check(heard.length === 1 && heard[0].op === "board.since" && !rows.now.has("elements/e2") && rows.now.has(META), "what others took off goes, asked for once however often it's said", heard);
 }
 

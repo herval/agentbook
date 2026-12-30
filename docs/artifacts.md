@@ -74,6 +74,8 @@ A sheet opens on its grid, with its tabs under it. The bar across the top shows 
 
 What others change shows as they do it. A sheet holds up to 25,000 rows over its tabs, and 702 columns a tab.
 
+A sheet that comes [as an Open Relics package](#open-relics) may have charts, merged cells and colors by rule. agentbook shows them, and they follow their cells as you move rows and columns. When an agent moves them, they stay where they were.
+
 **An Excel file** brings its tabs, formulas, number formats, dates, dropdowns, checkboxes, column widths, header rows and what's frozen. Names of cells and tables' columns in formulas come as the cells they are, and a formula that reads another file comes as its value. Colors, fonts, merged cells, charts, pivot tables, comments and macros don't come, and the answer says which a file had. One with a password has to be saved without it first. **A CSV** brings its numbers, money, percentages and dates as such, and its formulas; a code such as 02134 stays as it's written.
 
 **Download → Excel** gives a sheet as an Excel file, formulas and all, which Google Sheets and Numbers open too. A function Excel lacks goes out with the value it had, the way Google writes one, and comes back as it was. A tab's menu (press the open tab) has **Download CSV**, its cells as they're shown. Both are there for whoever may read the sheet. The address `/api/pages/<id>/download?files=1` gives the sheet's own two files instead.

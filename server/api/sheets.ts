@@ -3,8 +3,9 @@
 // - A write of its files (an import, a folder of an agent's, Source) makes its rows: those its rows.json gives, or the
 //   ones it had, as the new sheet.json has its tabs and columns. They go with the version that write makes.
 // - Its sheet.json is its shape in its latest version: as its rows are kept in one (./app-history.ts), so is that.
-// - Its edits (plugin/shared/sheet-edits.ts): made in its workbook, calculated (../sheet-calc.ts), and the rows that aren't
-//   the same written, in one go. So its values are right in every read of its rows, whoever reads them.
+// - What's changed in it: an agent's edits (plugin/shared/sheet-edits.ts), and the rows someone changed in its page
+//   (../sheet-rows.ts). Both are made in its workbook, calculated (../sheet-calc.ts), and the rows that aren't the same
+//   written, in one go. So its values are right in every read of its rows, whoever reads them.
 // - What its frame gets: all of its rows as it opens, then those that changed.
 // - What agents and search read of it.
 //
@@ -31,6 +32,7 @@ import { bring } from "../page-bytes.ts";
 import { Calc, TooSlow, hasFormulas } from "../sheet-calc.ts";
 import type { Came } from "../sheet-calc.ts";
 import { sheetEngine } from "../sheet-engine.ts";
+import { withRows } from "../sheet-rows.ts";
 import { AppTables } from "../storage/app-rows.ts";
 import { filesBy, keepRows, keptOf, rowsIn, rowsTouched } from "./app-history.ts";
 import { changedSince as itsChanges, fill, rowsNow, rowsReady as itsReady, rowsThen } from "./its-rows.ts";
@@ -212,12 +214,14 @@ async function calculated(book: Book): Promise<Book> {
 }
 
 // Edits made in a Sheet, by `by`: all of them, calculated, or an error that says why none was.
-export async function sheetEdit(p: Page, edits: Edit[], by: By): Promise<Done> {
+export const sheetEdit = (p: Page, edits: Edit[], by: By): Promise<Done> => madeIn(p, (book) => applyEdits(book, edits), by);
+type Made = Pick<Done, "book" | "cells" | "moved">;
+async function madeIn<T extends Made>(p: Page, make: (book: Book) => T, by: By): Promise<T> {
   const engine = await sheetEngine();
   if (!(await rowsReady(p))) throw new RowsError("unavailable", `Couldn't save: the rows are on ${machineName(recordMachine(p)) || "another machine"}.`);
   // Nothing waits from here on, so nobody else's edit comes between.
   const was = bookOf(p);
-  const done = applyEdits(was, edits);
+  const done = make(was);
   if (!engine && done.cells.some((c) => isFormula(cellOf(done.book, c)) && valueOf(cellOf(done.book, c)) == null)) throw new RowsError("unavailable", "Couldn't calculate: Formualizer isn't installed where agentbook was built.");
   done.book = settled(p, engine, done.book, done.moved ? null : done.cells);
   put(p, was, done.book, by);
@@ -352,7 +356,8 @@ export function homeOf(given: Book): [string, Buffer][] {
 export const keptOfTheirs = (files: ArtifactFiles): string | null => files[SHEET_KEPT]?.sha || null;
 
 const made = new Set<string>(); // the edits made lately, by the keys their frames gave them
-// What its frame asks ({ op, args } to /api/pages/:id/use). An edit's answer is what changed, its values in.
+// What its frame asks ({ op, args } to /api/pages/:id/use). An edit's is the rows that aren't the same (../sheet-rows.ts), or
+// `edits` from a page that was open before agentbook had that; and the answer is what changed, its values in.
 export async function sheetCall(p: Page, op: string, a: Data, edits: boolean, by: By): Promise<unknown> {
   if (op === "sheet.since") return changedSince(p, a);
   if (op !== "sheet.edit") return undefined;
@@ -361,7 +366,8 @@ export async function sheetCall(p: Page, op: string, a: Data, edits: boolean, by
   const key = typeof a.key === "string" && a.key ? `${p.id} ${a.key.slice(0, 80)}` : "";
   if (key && made.has(key)) return changedSince(p, a);
   try {
-    await sheetEdit(p, a.edits as Edit[], by);
+    if (Array.isArray(a.edits)) await sheetEdit(p, a.edits as Edit[], by);
+    else await madeIn(p, (book) => withRows(book, a, new Set(tables.since(p.id, Number(a.from) || 0).map((r) => r.path))), by);
     if (key) made.add(key);
     if (made.size > 5000) made.delete(made.values().next().value!);
   } catch (e) {

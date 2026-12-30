@@ -30,9 +30,15 @@ export class Rows {
   #then = () => {};
   #line: Promise<unknown> = Promise.resolve();
   #asks = false;
+  #saves = 0; // how many are on their way
+  #late = false; // something else changed meanwhile
   constructor(of: "board" | "sheet", first: string) {
     this.#of = of;
     this.#first = first;
+  }
+  // What `now` is as of.
+  get rev(): number {
+    return this.#rev;
   }
   async open(): Promise<void> {
     const r = await fetch(`_${this.#of}/rows.json`);
@@ -61,23 +67,38 @@ export class Rows {
     this.#asks = true;
     void this.#next(async () => {
       this.#asks = false;
-      if (await this.#call("since")) this.#then();
+      if (await this.#call("since")) this.#tell();
     }).catch(() => {}); // asked again at the next word of a change
   }
-  // Once the server has them, `now` is what there is with them. One it may have made, its answer lost, goes again by the same
-  // key, and is made once.
-  async save(edits: object[], say: (text: string) => void): Promise<void> {
-    if (!edits.length) return;
+  // While something changed here is on its way, all that changed comes with the answer to that: without it, an older cell would
+  // go over what was just typed.
+  #tell(): void {
+    this.#late = this.#saves > 0;
+    if (!this.#late) this.#then();
+  }
+  // Once the server has it, `now` is what there is with it. One it may have made, its answer lost, goes again by the same key,
+  // and is made once.
+  async save(change: object, say: (text: string) => void): Promise<void> {
     const key = crypto.getRandomValues(new Uint32Array(3)).join("-");
-    for (;;) {
-      try {
-        return void (await this.#next(() => this.#call("edit", { key, edits })));
-      } catch (e) {
-        const { code, message } = e as { code?: string; message?: string };
-        if (code !== "unavailable" || /^Couldn't/.test(message || "")) throw refused(message || "Couldn't save.");
+    this.#saves++;
+    try {
+      for (;;) {
+        try {
+          return void (await this.#next(() => this.#call("edit", { key, ...change })));
+        } catch (e) {
+          const { code, message } = e as { code?: string; message?: string };
+          if (code !== "unavailable" || /^Couldn't/.test(message || "")) throw refused(message || "Couldn't save.");
+        }
+        say("Not saved yet: agentbook is offline.");
+        await new Promise((r) => setTimeout(r, this.again));
       }
-      say("Not saved yet: agentbook is offline.");
-      await new Promise((r) => setTimeout(r, this.again));
+    } catch (e) {
+      // The editor puts back what was there before this one, which has nothing of what others changed meanwhile.
+      if (this.#late) setTimeout(() => this.#then());
+      throw e;
+    } finally {
+      this.#saves--;
+      this.#late = false;
     }
   }
   #next<T>(run: () => Promise<T>): Promise<T> {

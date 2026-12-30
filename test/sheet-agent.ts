@@ -83,8 +83,8 @@ check(same(said.dropdowns, [{ column: "D", options: [{ label: "Paid", color: "gr
 const tabs = after({ kind: "addSheet", name: "Plan" }, { kind: "addSheet", name: "Notes" }, { kind: "moveSheets", sheets: ["Notes"], afterSheet: null }, { kind: "renameSheet", sheet: "Sheet1", name: "Trip costs" }, write("A1", [["='Trip costs'!B5*2"]], "Plan"), { kind: "deleteSheet", sheet: "Notes" }, { kind: "setSheetSettings", sheet: "Plan", settings: { lastFrozenRow: 2, lastFrozenColumn: "A" } }, { kind: "setTimeZone", timeZone: "America/Sao_Paulo" }, { kind: "setLocale", locale: "pt-BR" });
 check(same(readSheets(tabs).sheets.map((t: Json) => t.name), ["Trip costs", "Plan"]) && held(tabs, "Plan")[0][0] === "='Trip costs'!B5*2" && same(tabOf(tabs, "Plan").frozen, { rows: 2, columns: 1 }) && tabs.shape.timeZone === "America/Sao_Paulo" && tabs.shape.locale === "pt-BR", "sheets added, named, moved and deleted; what's kept in view; a place's clock and signs", tabs.shape);
 const all = asked(base, [{ kind: "setLocale", locale: "pt-BR" }, { kind: "addSheet", name: "Plan" }, write("A1", [["=Sheet1!B2"]], "Plan"), { kind: "insertRows", sheet: S, besideRow: 1, side: "above" }]);
-const there = applyEdits(base, all.edits);
-check(same(held(applyEdits(there.book, there.back).book), held(base)) && applyEdits(there.book, there.back).book.shape.locale === "en-US", "all of it can be undone");
+const there = applyEdits(base, all.edits).book;
+check(same(held(there), held(all.book)) && held(there, "Plan")[0][0] === "=Sheet1!B3" && there.shape.locale === "pt-BR", "the edits it's made into leave the same workbook");
 
 const NO: [string, RegExp, ...unknown[]][] = [
   ["an edit there isn't, with the ones there are", /^0: There's no edit "paintCells": writeCells, copyCells/, { kind: "paintCells" }],

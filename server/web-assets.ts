@@ -90,6 +90,7 @@ function newest(dir = WEB): number {
 // tex/ from web/lib/tex.ts (once a formula does), pptx/ from web/lib/pptx.ts (once a PowerPoint file is picked),
 // xlsx/ from web/lib/xlsx.ts (once an Excel file or a CSV is), relic/ from web/relic/ (a package preview),
 // dash/ from web/dash/ (a dashboard's frame), deck/ from web/deck/ (a deck's), sheet/ from web/sheet/ (a Sheet's),
+// board/ from web/board/ (a whiteboard's; the editors of these three are @open-relics/react's),
 // design/ from web/design/ (a design system's), alone/ from web/alone/ (an artifact in one HTML file's), calc/ from web/calc/ (what calculates a Sheet, which the server loads: ./sheet-engine.ts), and the files served as
 // they are.
 // Always as it's sent to a browser, minified and with React's production build (the development one is eight times
@@ -172,7 +173,7 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
     minify: true,
     logLevel: "silent",
   });
-  // A Sheet's grid, in its frame (web/sheet/, server/sheet-frame.ts): the same.
+  // A Sheet, in its frame (web/sheet/, server/sheet-frame.ts): the same.
   const sheet = await esbuild.build({
     entryPoints: { sheet: path.join(WEB, "sheet", "main.ts"), style: path.join(WEB, "sheet", "sheet.css") },
     bundle: true,
@@ -182,6 +183,9 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
     write: false,
     outdir: "/sheet",
     minify: true,
+    // What its editor would calculate with, which it never asks for: the server does that (./sheet-calc.ts).
+    plugins: [{ name: "no-calculator", setup: (b) => b.onLoad({ filter: /[\\/]editor[\\/]calculator\.js$/ }, () => ({ contents: "export default null" })) }],
+    define: { "import.meta.url": '""' },
     logLevel: "silent",
   });
   // A whiteboard, in its frame (web/board/, server/board-frame.ts): the same.
