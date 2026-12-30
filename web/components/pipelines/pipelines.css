@@ -8,11 +8,16 @@
 .pipes code, .pipe-form code { font: .75rem var(--mono); overflow-wrap: anywhere; }
 .pipes button:disabled, .pipe-form button:disabled { cursor: default; opacity: .55; }
 .pipes .btn, .pipe-form .btn { min-height: 34px; }
-:is(.pipes, .pipe-form) select, .pipe-list-head input { padding: 7px 10px; min-width: 0; max-width: 100%; font: 500 .84rem var(--font); background: var(--card); color: var(--ink); border: 1px solid var(--line-2); border-radius: 9px; }
+:is(.pipes, .pipe-form) select { padding: 7px 10px; min-width: 0; max-width: 100%; font: 500 .84rem var(--font); background: var(--card); color: var(--ink); border: 1px solid var(--line-2); border-radius: 9px; }
 .pipe-tools, .pipe-heading, .pipe-list-head, .pipe-bar { display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
 .pipe-tools > nav, .pipe-group, .pipe-bar > span, .pipe-machine > span, .pipe-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .pipe-tools > nav { gap: 3px; }
 .pipe-tools > nav a:hover { text-decoration: none; }
+/* The other lists' box to find one. What's on this bar is as tall as its buttons, also with a phone's larger letters. Where
+   it doesn't all fit, the box is on a line of its own. */
+.pipe-tools > select { height: 36px; padding-block: 0; }
+.pipe-tools > .at-find { flex: 1 1 160px; max-width: 260px; height: 36px; margin: 0; }
+@container pipelines (max-width: 730px) { .pipe-tools > .at-find { flex-basis: 100%; order: 1; max-width: none; } }
 .pipe-machine { flex-wrap: nowrap; min-width: 0; max-width: 68%; }
 .pipe-machine > span { display: block; font-size: .84rem; font-weight: 550; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pipe-machine > span svg { vertical-align: -.15em; margin-right: 6px; }
@@ -298,7 +303,6 @@ a.pipe-select:hover { text-decoration: none; }
   .pipe-heading > div:first-child { flex-basis: 100%; }
   .pipe-row, .pipe-select { gap: 9px; }
   .pipe-machine { max-width: 100%; }
-  .pipe-list-head input { flex: 1 0 100%; order: 1; }
   .pipe-list .pipe-row > svg.i { display: none; }
   .pipe-drawing { padding-left: 35px; padding-right: 35px; }
   .pe-tpls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 4px 12px 14px; }
@@ -313,7 +317,7 @@ a.pipe-select:hover { text-decoration: none; }
 @media (max-width: 760px) {
   .pipe-form { padding: 15px; }
   /* Safari zooms in on a box with smaller letters. */
-  :is(.pipe-dialog, .pw-editor) :is(input, textarea, select, ab-box) { font-size: 1rem; }
+  :is(.pipe-dialog, .pw-editor, .pipe-tools, .pipe-list-head) :is(input, textarea, select, ab-box) { font-size: 1rem; }
   .pw-starts :is(select, input) { height: 40px; padding-block: 0; }
   .pw-title, input.pw-h { font-size: 1.25rem !important; }
   .pw-page { padding: 10px 11px 88px; }

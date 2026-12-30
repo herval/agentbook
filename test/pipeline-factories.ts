@@ -14,9 +14,8 @@ import { readPipeline } from "../plugin/shared/pipeline-draft.ts";
 import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { nextCron } from "../plugin/shared/cron.ts";
-import { PIPELINE_LIMIT, lastVisit, nextStart, pendingGate, runPost, stepWorkers, workerOf } from "../plugin/shared/pipelines.ts";
+import { PIPELINE_LIMIT, lastVisit, mergeRuns, nextStart, pendingGate, runPost, stepWorkers, workerOf } from "../plugin/shared/pipelines.ts";
 import { diagram, wire } from "../web/components/pipelines/diagram.ts";
-import { mergeHistory } from "../web/components/pipelines/history.ts";
 import { startText, whenText } from "../web/components/pipelines/when.ts";
 import { digest } from "./harness-pipelines.ts";
 
@@ -399,16 +398,19 @@ assert.equal(new Set([...page.runs, ...rest.runs].map((s) => s.id)).size, 56);
 assert.deepEqual(history.list(dir, "", "stopped").runs.map((s) => s.id), [a.id]);
 // Both checkouts have more than one page, and their timestamps tie.
 for (let i = 55; i < 115; i++) history.save({ ...initial, root: beside, id: "same-millisecond-" + i, updated: "2050-01-02T00:00:00.000Z" });
-const combined = (before = "") => mergeHistory([dir, beside].map((root) => history.list(root, before)));
+const combined = (before = "") => mergeRuns([dir, beside].map((root) => history.list(root, before)));
 const firstPage = combined();
 const secondPage = combined(firstPage.next);
 const thirdPage = combined(secondPage.next);
-assert.deepEqual([firstPage, secondPage, thirdPage].map((p) => p.rows.length), [50, 50, 16]);
+assert.deepEqual([firstPage, secondPage, thirdPage].map((p) => p.runs.length), [50, 50, 16]);
 assert.equal(thirdPage.next, undefined);
-const rows = [firstPage, secondPage, thirdPage].flatMap((p) => p.rows);
-assert.equal(new Set(rows.map((r) => r.run.id)).size, 116);
-assert.equal(rows.filter((r) => r.source === 1).length, 60);
-assert.deepEqual(rows.map((r) => r.cursor), rows.map((r) => r.cursor).sort().reverse());
+const ids = [firstPage, secondPage, thirdPage].flatMap((p) => p.runs.map((r) => `${r.updated}/${r.id}`));
+assert.equal(new Set(ids).size, 116);
+assert.equal(ids.filter((id) => Number(id.split("same-millisecond-")[1]) >= 55).length, 60);
+assert.deepEqual(ids, [...ids].sort().reverse());
+// As the page merges its machines' pages, each of which was merged from its checkouts'. One that's asked twice adds nothing.
+const [one, other] = [mergeRuns([history.list(dir), history.list(dir)]), mergeRuns([history.list(beside)])];
+assert.deepEqual(mergeRuns([one, other]), firstPage);
 console.log("PASS  all-workspace history keeps tied timestamps in order across checkout pages");
 reopened.close();
 console.log("PASS  atomic state transitions, restart recovery and each checkout's own runs");

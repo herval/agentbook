@@ -92,7 +92,7 @@ try {
   const [here] = await spots();
   const { machine, folder } = here;
   const query = `${endpoint}?machine=${machine}&folder=${folder}&view=`;
-  await request(query.replace(folder, "unrelated") + "runs", undefined, 404);
+  await request(query.replace(folder, "unrelated") + "run&id=none", undefined, 404);
   // What the repository has isn't agentbook's until it's imported.
   assert.deepEqual((await pipelines()).pipelines, []);
   const { found: [there, ...others], unread } = await request(`${endpoint}/found?again=1`) as PipelinesFound;
@@ -253,7 +253,7 @@ try {
   assert.equal(after.status, "rejected");
   assert.equal(after.visits[1].decisions[0].answer, "Do not proceed");
   assert.equal(after.visits[1].decisions[0].by, "tester");
-  assert.deepEqual((await request(query + "runs&filter=rejected")).runs.map((r) => r.id), [paused.id]);
+  assert.deepEqual((await request(`/api/pipeline-runs?machine=${machine}&filter=rejected`)).runs.map((r) => r.id), [paused.id]);
   assert.equal(calls("thread/start").length, startedBefore);
   console.log("PASS  machine restart keeps a pending approval, rejection closes the run without a new launch");
 
@@ -451,7 +451,8 @@ try {
     await server.restart("agentbook-cli");
     await until(async () => (await spots()).find((c) => c.machine === machine)?.online, "No machine after restart");
   }
-  const scheduled = async () => (await request(query + "runs")).runs.filter((r) => r.automation);
+  const history = () => request(`/api/pipeline-runs?machine=${machine}`);
+  const scheduled = async () => (await history()).runs.filter((r) => r.automation);
   await overdue("2026-01-05T09:00:00.000Z");
   await until(async () => (await scheduled())[0]?.post, "No scheduled run");
   const [digested] = await scheduled();
@@ -511,19 +512,20 @@ try {
   const { sign: still } = await request(endpoint, { ...start, id: randomUUID() }, 428);
   assert.deepEqual(still.args.definition, review.definition);
   assert.equal((await detail()).definition.graph.stages.length, 3);
-  assert.equal((await request(query + "runs")).runs.length, 9);
+  const { runs, unread: silent } = await history();
+  assert.deepEqual([runs.length, [...new Set(runs.map((r) => [r.workspace, r.machine, r.folder].join()))], silent], [9, [[ws.id, machine, folder].join()], []]);
   const mine = cookie;
   const other = await fetch(url + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alice" }) });
   cookie = other.headers.get("set-cookie")?.split(";")[0];
   assert.ok(cookie);
   await request(query + "run&id=" + id, undefined, 404);
   await request(endpoint, start, 404);
-  assert.deepEqual(await pipelines(), { workspaces: [], pipelines: [] });
+  assert.deepEqual([await pipelines(), await history()], [{ workspaces: [], pipelines: [] }, { runs: [], unread: [] }]);
   const one = `/api/pipelines/${review.id}`;
   for (const to of [one, `${one}/versions`, `${endpoint}/found`]) await request(to, undefined, 404);
   for (const [to, body] of [[one, {}], [`${one}/use`, { version: review.live }], [`${one}/delete`, {}], [`${endpoint}/import`, { machine, folder, path: news.path }], ["/api/pipelines", { workspace: ws.id }]] as const) await request(to, body, 404);
   cookie = "";
-  await request("/api/pipelines", undefined, 401);
+  for (const to of ["/api/pipelines", `/api/pipeline-runs?machine=${machine}`]) await request(to, undefined, 401);
   await request(one, undefined, 401);
   console.log("PASS  what's kept outlives the file it came from, and is its owner's alone");
 

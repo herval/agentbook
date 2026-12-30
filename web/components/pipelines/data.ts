@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { post } from "../../lib/api.ts";
 import { pipelinesHref } from "../../lib/route.ts";
 import { signedOut } from "../../lib/session.ts";
+import { useApp } from "../../lib/store.ts";
 import type { PipelineCheckout, PipelinePage, PipelineRow, PipelineStatus } from "../../../plugin/shared/pipelines.ts";
 
 /* ---------- where ---------- */
@@ -37,6 +38,8 @@ export const endpoint = (workspace: string) => `/api/workspaces/${encodeURICompo
 // What a workspace's repository has. `again`: read now, not up to a minute ago.
 export const inRepo = (workspace: string, again = false) => `${endpoint(workspace)}/found${again ? "?again=1" : ""}`;
 export const request = (loc: At, view: string, extra: Record<string, string> = {}) => `${endpoint(loc.workspace)}?${new URLSearchParams({ ...address(loc), view, ...extra })}`;
+// A machine's runs. Without a workspace, those in all of them.
+export const runsOn = (machine: string, { workspace = "", before = "", filter = "" }) => `/api/pipeline-runs?${new URLSearchParams({ machine, workspace, before, filter })}`;
 export const href = (loc: Location, page: Pick<PipelinePage, "run" | "make"> = {}) => pipelinesHref({ workspace: loc.workspace, ...address(loc), ...page });
 export const pipelineAt = (id: string, loc?: Location) => pipelinesHref({ pipeline: id, ...(loc ? address(loc) : {}) });
 
@@ -52,7 +55,8 @@ export function runId() {
 }
 
 // What's sent one at a time, and why the last one failed. `send` gives back the answer, or nothing where there's none.
-export function useSend() {
+// `kept`: that changes what's kept here, rather than what a machine does with it.
+export function useSend(kept = true) {
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -70,6 +74,7 @@ export function useSend() {
       failed(e.message);
       return null;
     } finally {
+      if (kept) forget();
       setBusy(false);
       lock.current = false;
     }
@@ -80,7 +85,7 @@ export function useSend() {
 type Sent = { id?: string; thread?: string; warning?: string; gone?: boolean };
 // The same, to the machine of a checkout.
 export function useCommand(loc: Location) {
-  const { send: to, ...now } = useSend();
+  const { send: to, ...now } = useSend(false);
   async function send(fields: object, failed?: (error: string) => void): Promise<Sent | null> {
     const r = await to<Sent>(endpoint(loc.workspace), { ...address(loc), id: runId(), version: 0, ...fields }, failed);
     if (r?.warning) now.setError(r.warning);
@@ -91,11 +96,22 @@ export function useCommand(loc: Location) {
 
 /* ---------- what's read ---------- */
 
-type Answer<T> = { data?: T; error?: string };
+// `old`: from the last time, with the answer still on its way.
+type Answer<T> = { data?: T; error?: string; old?: true };
+
+// What an address said last, for the reads that show that at once when you're back (`again`), while they ask again. Not
+// after a change to what's kept, which would show the list from before that for a moment, nor to anyone else who signs
+// in. An answer that's on its way then goes with the map it was asked for.
+let last = new Map<string, unknown>();
+const forget = () => void (last = new Map());
+useApp.subscribe((s, was) => s.me?.id !== was.me?.id && forget());
 
 // Something was saved from a page that was left before that was done: what's open now may have been read before that.
 const SAVED = "pipelines:saved";
-export const savedAway = () => window.dispatchEvent(new Event(SAVED));
+export function savedAway() {
+  forget();
+  window.dispatchEvent(new Event(SAVED));
+}
 // Whether the page something was sent from is still open.
 export function useHere() {
   const here = useRef(true);
@@ -105,11 +121,12 @@ export function useHere() {
 
 // Limit simultaneous reads across checkouts. The order of the results follows
 // the URLs, never the order machines answer in. Only live runs need another read.
-export function useReads<T>(urls: string[], interval?: (v: T) => number) {
+export function useReads<T>(urls: string[], interval?: (v: T) => number, again = false) {
   const key = JSON.stringify(urls);
   const [rev, setRev] = useState(0);
   const [batch, set] = useState<{ key: string; answers: Answer<T>[] }>();
   const refresh = () => setRev((n) => n + 1);
+  const before = (url: string) => (again ? (last.get(url) as T | undefined) : undefined);
   useEffect(() => {
     if (!urls.length) return;
     const controller = new AbortController();
@@ -129,11 +146,12 @@ export function useReads<T>(urls: string[], interval?: (v: T) => number) {
     function update(i: number, result: Answer<T>) {
       set((prev) => {
         const answers = prev?.key === key ? prev.answers.slice() : [];
-        answers[i] = result.error ? { data: answers[i]?.data, ...result } : result;
+        answers[i] = result.error ? { data: answers[i]?.data ?? before(urls[i]), ...result } : result;
         return { key, answers };
       });
     }
     async function load(i: number) {
+      const to = last;
       let next = 0;
       try {
         const res = await fetch(urls[i], { signal: controller.signal });
@@ -141,6 +159,7 @@ export function useReads<T>(urls: string[], interval?: (v: T) => number) {
         const data = await res.json();
         if (controller.signal.aborted) return;
         if (!res.ok) throw Error(data.error || `Couldn't load the pipelines (${res.status}).`);
+        if (again) to.set(urls[i], data);
         update(i, { data });
         next = interval?.(data) || 0;
       } catch (e) {
@@ -170,11 +189,15 @@ export function useReads<T>(urls: string[], interval?: (v: T) => number) {
       window.removeEventListener(SAVED, refresh);
     };
   }, [key, rev]);
-  const answers = urls.map((_, i) => batch?.key === key ? batch.answers[i] : undefined);
+  const answers = urls.map((url, i): Answer<T> | undefined => {
+    const now = batch?.key === key ? batch.answers[i] : undefined;
+    const data = now ? undefined : before(url);
+    return now || (data && { data, old: true });
+  });
   return { answers, loading: answers.some((a) => !a), refresh };
 }
 
-export function useRead<T>(url: string, interval?: (v: T) => number) {
-  const { answers, refresh } = useReads<T>([url], interval);
+export function useRead<T>(url: string, interval?: (v: T) => number, again = false) {
+  const { answers, refresh } = useReads<T>([url], interval, again);
   return { ...answers[0], refresh };
 }

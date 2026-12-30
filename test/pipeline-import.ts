@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { draftOf, type Draft } from "../plugin/shared/pipeline-draft.ts";
 import { PROTOCOL, takenFields } from "../plugin/shared/protocol.ts";
-import type { PipelineCheckout, PipelineList, PipelinesFound, PipelineSummary, PipelineWhole } from "../plugin/shared/pipelines.ts";
+import type { PipelineCheckout, PipelineList, PipelineRuns, PipelinesFound, PipelineWhole } from "../plugin/shared/pipelines.ts";
 import { atWork, commitFactory, digest } from "./harness-pipelines.ts";
 import { sql } from "./harness-sql.ts";
 import { stateOf } from "./harness-state.ts";
@@ -191,12 +191,12 @@ try {
 
   // ---------- on either machine ----------
   const send = (at: PipelineCheckout, fields: object, status = 200) => request(`/api/workspaces/${repo.id}/pipelines`, { machine: at.machine, folder: at.folder, id: randomUUID(), version: 0, ...fields }, status);
-  const runs = async (at: PipelineCheckout, id = repo.id) => (await request(`/api/workspaces/${id}/pipelines?machine=${at.machine}&folder=${at.folder}&view=runs`)).runs as PipelineSummary[];
+  const runs = async (at: PipelineCheckout, id = repo.id) => (await request(`/api/pipeline-runs?machine=${at.machine}&workspace=${id}`) as PipelineRuns).runs;
   const live = await now();
   for (const at of [mine, theirs]) {
     await send(at, { action: "run", input: `On ${at.machine}`, ...atWork(live, at) });
     await until(async () => (await runs(at))[0]?.status === "waiting", `The run on ${at.machine} never got to its approval`);
-    assert.deepEqual((await runs(at)).map((r) => [r.pipeline, r.v, r.input]), [[p.id, 4, `On ${at.machine}`]]);
+    assert.deepEqual((await runs(at)).map((r) => [r.pipeline, r.v, r.input, r.workspace, r.machine, r.folder]), [[p.id, 4, `On ${at.machine}`, repo.id, at.machine, at.folder]]);
     const { last } = (await list()).pipelines.find((x) => x.id === p.id);
     assert.deepEqual([last.machine, last.folder, last.status], [at.machine, at.folder, "waiting"], "the list has the newest run, wherever");
   }
