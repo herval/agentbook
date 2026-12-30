@@ -65,7 +65,7 @@ function VersionsDialog({ all, newer, changed, onClose }: Props & { onClose: () 
                 <div className="pv-what">
                   <b>Newer version</b>
                   {why && <span className="pipe-error">{why}</span>}
-                  <small>{[agoText(newer.at), newer.commit?.slice(0, 8), newer.subject].filter(Boolean).join(" · ")}</small>
+                  <small>{[newer.at && agoText(newer.at), newer.commit?.slice(0, 8), newer.subject].filter(Boolean).join(" · ")}</small>
                 </div>
                 {!why && <ImportButton workspace={workspace.id} from={newer} done={now} />}
               </div>

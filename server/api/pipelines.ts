@@ -6,7 +6,7 @@ import { uuidv7 } from "../../plugin/shared/ids.ts";
 import { fault, pipelineOf, readDraft, readPipeline } from "../../plugin/shared/pipeline-draft.ts";
 import type { Draft, PipelineAsk } from "../../plugin/shared/pipeline-draft.ts";
 import { PIPELINE_AGENT, PIPELINE_KINDS, harnessOf, rowOf, workerOf } from "../../plugin/shared/pipelines.ts";
-import type { Pipeline, PipelineCatalog, PipelineCheckout, PipelineFile, PipelineLast, PipelineList, PipelineOn, PipelineRow, PipelineRun, PipelineSummary, PipelineToImport, PipelineWhole, PipelinesFound } from "../../plugin/shared/pipelines.ts";
+import type { FoundPipeline, Pipeline, PipelineCatalog, PipelineCheckout, PipelineFile, PipelineLast, PipelineList, PipelineOn, PipelineRow, PipelineRun, PipelineSummary, PipelineToImport, PipelineWhole, PipelinesFound } from "../../plugin/shared/pipelines.ts";
 import { isNewer, liveOf, versionsOf } from "../../plugin/shared/saved-pipelines.ts";
 import type { PipelineOrigin, SavedPipeline } from "../../plugin/shared/saved-pipelines.ts";
 import { canonical } from "../../plugin/shared/signed.ts";
@@ -198,19 +198,21 @@ route("GET", "/api/workspaces/:id/pipelines/found", async (req, res, { params, q
   const here = checkouts(req, all).filter((c) => c.source.online);
   const read = await Promise.all(here.map((c) => look(c, w.id, query.get("again") === "1")));
   const kept = keptIn(all);
-  // One for each path, from the checkout that has the newest.
-  const found = new Map<string, PipelineToImport>();
+  // One for each path, from the checkout that has the newest. One whose Git can't say when that changed has no say where
+  // another's can.
+  const found = new Map<string, PipelineToImport & FoundPipeline>();
+  const since = (p: FoundPipeline) => (p.at ? `${p.about ? 1 : 2} ${p.at}` : "");
   read.forEach(({ catalog }, i) => {
     const { machine, folder } = here[i].source;
     for (const p of catalog?.pipelines || []) {
       const other = found.get(p.path);
-      if (other && !((p.at || "") > (other.at || ""))) continue;
+      if (other && !(since(p) > since(other))) continue;
       const mine = kept.find((x) => x.path === p.path);
       found.set(p.path, { ...p, machine, folder, ...(catalog.branch ? { branch: catalog.branch } : {}), ...(mine ? { id: mine.id } : {}), ...(mine && isNewer(versionsOf(state, mine.id), p) ? { newer: true as const } : {}) });
     }
   });
   const answer: PipelinesFound = {
-    found: [...found.values()].sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path)),
+    found: [...found.values()].sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path)).map(({ at, about, ...p }) => ({ ...p, ...(at && !about ? { at } : {}) })),
     unread: read.flatMap(({ error }, i) => (error ? [{ machine: here[i].source.machine, root: here[i].source.root, error }] : [])),
   };
   ok(res, answer);

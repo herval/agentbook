@@ -75,7 +75,8 @@ export type Pipeline = {
   automations?: PipelineAutomation[];
 };
 // One a checkout's newest commit has, to import. `problems`: what's wrong in its files. `needs`: what they ask for that
-// isn't here. `digest`: of what's in those files, which `commit` was the last to change, at `at`.
+// isn't here. `digest`: of what's in those files, which `commit` was the last to change, at `at`. `about`: Git can't say
+// which commit that was there, only one that had them by then.
 export type FoundPipeline = {
   path: string;
   name: string;
@@ -86,12 +87,13 @@ export type FoundPipeline = {
   digest?: string;
   commit?: string;
   at?: string;
+  about?: true;
   subject?: string;
 };
 export type PipelineCatalog = { revision: string; branch?: string; pipelines: FoundPipeline[]; more?: boolean };
 // One a workspace's checkouts have, from the one with the newest: where that is, the pipeline it was imported as, if it
-// was, and whether it's newer than what was imported.
-export type PipelineToImport = FoundPipeline & { machine: string; folder: string; branch?: string; id?: string; newer?: true };
+// was, and whether it's newer than what was imported. Without `at` where no checkout's Git can say.
+export type PipelineToImport = Omit<FoundPipeline, "about"> & { machine: string; folder: string; branch?: string; id?: string; newer?: true };
 // One that's kept, as the list draws it: the version in use, by its number and its id, its first step and all of them, each
 // with the kind of agent it needs, and what the first asks for. `picks`: which agent has a step, by the machine's name and
 // the step's id. `on`: its schedules that are on, wherever.

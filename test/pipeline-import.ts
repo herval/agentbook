@@ -164,6 +164,22 @@ try {
   // The repository goes on, which is news again.
   commit(onLaptop, 20, "Fifth.");
   assert.deepEqual((await looked()).found.map((f) => [f.machine, f.newer]), [["laptop", true]]);
+  // Also when the desk's Git can't say when its own changed, though it has a later commit: that's about something else.
+  const forgets = (project: string, minute: number) => {
+    const git = (...args: string[]) => String(execFileSync("git", ["-C", project, ...args], { env: { ...process.env, GIT_COMMITTER_DATE: new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString() } })).trim();
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "Something else");
+    const oldest = git("rev-parse", "HEAD~2^{tree}");
+    const object = path.join(project, ".git/objects", oldest.slice(0, 2), oldest.slice(2));
+    fs.renameSync(object, object + "-away");
+    return () => fs.renameSync(object + "-away", object);
+  };
+  const back = [forgets(onDesk, 30)];
+  assert.deepEqual((await looked()).found.map((f) => [f.machine, f.newer, f.at, f.subject]), [["laptop", true, "2026-12-01T09:20:00.000Z", "digest"]]);
+  // With none that can say, the one that's checked out latest, and no word on when that changed.
+  back.push(forgets(onLaptop, 40));
+  assert.deepEqual((await looked()).found.map((f) => [f.machine, f.newer, "at" in f, "about" in f, f.subject]), [["laptop", true, false, false, undefined]]);
+  for (const f of back) f();
+  assert.equal((await looked()).found[0].at, "2026-12-01T09:20:00.000Z");
   // A new one of its own, with no file.
   const draft = { ...draftOf(got.definition), name: "By hand", schedules: [] };
   const hand = (await request("/api/pipelines", { workspace: folder.id, draft }) as PipelineWhole).pipeline;

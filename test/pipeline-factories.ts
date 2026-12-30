@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { checkout } from "../plugin/cli/pipelines/discover.ts";
 import { factory } from "../plugin/cli/pipelines/factory.ts";
 import { action, begin, evidence, failed, instruction, report, type Start } from "../plugin/cli/pipelines/engine.ts";
@@ -215,14 +216,14 @@ git("remote", "set-url", "origin", "git@github.com:example/sample.git");
 console.log("PASS  Git-only snapshots, layout discovery, path traversal, symlinks, revision and repository identity");
 
 // A commit that leaves a pipeline alone leaves its version alone. One that changes what's read of it doesn't.
-const card = async () => {
-  const { digest, commit, at, subject } = (await (await checkout(dir)).catalog()).pipelines[0];
-  return { digest, commit, at, subject };
+const card = async (at = dir) => {
+  const { digest, commit, at: when, about, subject } = (await (await checkout(at)).catalog()).pipelines[0];
+  return { digest, commit, at: when, about, subject };
 };
 write("README.md", "Nothing of the pipeline's");
 git("add", "README.md");
 git("commit", "-qm", "Readme");
-assert.deepEqual(await card(), { digest: is, commit: made, at: madeAt, subject });
+assert.deepEqual(await card(), { digest: is, commit: made, at: madeAt, about: undefined, subject });
 git("commit", "-qm", "The prompt", "--", ".agents/pipelines/check/stages/check.md");
 const next = await card();
 assert.deepEqual([next.subject, next.digest === is, next.commit === made], ["The prompt", false, false]);
@@ -231,19 +232,22 @@ write(".agents/pipelines/check/stages/check.md", "Check once.");
 git("commit", "-qm", "Back", "--", ".agents/pipelines/check/stages/check.md");
 const back = await card();
 assert.deepEqual([back.subject, back.digest === is, back.commit === made], ["Back", true, false]);
-// A clone without its older files, or a history too long to look through: Git doesn't say which commit that was, and the
-// pipeline is read all the same, as of the commit that's checked out.
+// A clone without its older files, or a history too long to look through: Git doesn't say which commit that was, only one
+// that had the files by then, and the pipeline is read all the same.
 write("README.md", "Nothing of the pipeline's either");
 git("commit", "-qm", "Readme again", "--", "README.md");
 const before = String(git("rev-parse", "HEAD~1^{tree}")).trim();
 const object = path.join(dir, ".git/objects", before.slice(0, 2), before.slice(2));
 fs.renameSync(object, object + "-away");
 const [head, headAt] = String(git("log", "-1", "--format=%H %cI")).trim().split(" ");
-const asOf = { digest: is, commit: head, at: new Date(headAt).toISOString() };
+const asOf = { digest: is, commit: head, at: new Date(headAt).toISOString(), about: true };
 assert.deepEqual(await card(), { ...asOf, subject: undefined });
 assert.deepEqual((await (await checkout(dir)).read(pipelines[0].path)).from, { ...asOf, branch: first.from.branch });
 fs.renameSync(object + "-away", object);
 assert.equal((await card()).subject, "Back");
+const shallow = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-shallow-"));
+execFileSync("git", ["clone", "-q", "--depth", "1", pathToFileURL(dir).href, shallow]);
+assert.deepEqual(await card(shallow), { ...asOf, subject: undefined });
 console.log("PASS  which version a repository has, by what the pipeline's own files say");
 
 // A batch reply is framed by byte count. Exercise a full-size multibyte

@@ -61,7 +61,7 @@ What you import is agentbook's own copy, and a commit changes nothing about it b
 - **Update** imports that as the next version and puts it in use. What you had stays under **Versions**, your own changes too.
 - To keep the one you have, leave it. If you updated and want it back, press **Use** on it under **Versions**. **Newer version** then shows again only once the files change again.
 
-Newer goes by what's in the files. The same files in another commit or on another branch are the same version, and a checkout that's behind has no newer one. The page checks once the list is drawn, asks each machine at most once a minute, and only looks in repositories you imported something from. Nothing you save here goes back to the repository.
+Newer goes by what's in the files. The same files in another commit or on another branch are the same version, and a checkout that's behind has no newer one. A shallow clone can't say when the files changed, so a checkout with the whole history goes first. The page checks once the list is drawn, asks each machine at most once a minute, and only looks in repositories you imported something from. Nothing you save here goes back to the repository.
 
 ### Add one to a repository
 

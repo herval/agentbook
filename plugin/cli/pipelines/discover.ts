@@ -105,8 +105,8 @@ export async function checkout(root: string, expected?: string) {
   } catch {
     throw Error("Couldn't list the Git tree within 10 seconds and 32 MB.");
   }
-  const [url, ref] = await Promise.all([
-    ["config", "--local", "--no-includes", "--get", "remote.origin.url"], ["symbolic-ref", "-q", "HEAD"],
+  const [url, ref, shallow] = await Promise.all([
+    ["config", "--local", "--no-includes", "--get", "remote.origin.url"], ["symbolic-ref", "-q", "HEAD"], ["rev-parse", "--is-shallow-repository"],
   ].map((args) => git(root, args).then((s) => s.toString().trim(), () => "")));
   const origin = repoKey(url);
   const objects = new Map<string, string>();
@@ -160,14 +160,16 @@ export async function checkout(root: string, expected?: string) {
     return { ...p, digest };
   }
   const branch = ref.replace(/^refs\/heads\//, "");
-  // The last commit that changed a factory's folder: which version of the pipeline this is, and since when. Where Git
-  // doesn't find that one soon, after a long history or in a clone without its older files, the checkout's own commit,
-  // whose subject is about something else.
-  async function last(path: string): Promise<Omit<PipelineOrigin, "digest"> | undefined> {
+  // The last commit that changed a factory's folder: which version of the pipeline this is, and since when. Git can't say
+  // (`about`) where the history is too long to go through soon, or a clone hasn't all of it: that's the checkout's own
+  // commit then, or the oldest a shallow clone has, whose subject is about something else.
+  async function last(path: string): Promise<(Omit<PipelineOrigin, "digest"> & { about?: true }) | undefined> {
     const folder = path.slice(0, -"/factory.yaml".length);
-    const log = async (format: string, ...of: string[]) => (await git(root, ["log", "-1", `--format=${format}`, revision, ...of], { timeout: LOG_MS })).toString().trimEnd().split("\0");
-    const [commit, at, subject] = await log("%H%x00%cI%x00%s", "--", ...(folder ? [folder] : ["factory.yaml", ...FOLDERS])).catch(() => log("%H%x00%cI"));
-    return at ? { commit, at: new Date(at).toISOString(), ...(subject ? { subject: subject.slice(0, 200) } : {}), ...(branch ? { branch } : {}) } : undefined;
+    const log = async (...of: string[]) => (await git(root, ["log", "-1", "--format=%H%x00%cI%x00%P%x00%s", revision, ...of], { timeout: LOG_MS })).toString().trimEnd().split("\0");
+    const said = await log("--", ...(folder ? [folder] : ["factory.yaml", ...FOLDERS])).catch(() => null);
+    const [commit, at, parents, subject] = said || await log();
+    const about = !said || (shallow === "true" && !parents);
+    return at ? { commit, at: new Date(at).toISOString(), ...(about ? { about: true } : subject ? { subject: subject.slice(0, 200) } : {}), ...(branch ? { branch } : {}) } : undefined;
   }
   async function catalog(readBlob: ReadBlob): Promise<PipelineCatalog> {
     const pipelines: FoundPipeline[] = [];

@@ -214,7 +214,7 @@ function News({ workspace, newer, changed }: { workspace: string; newer: Pipelin
   return (
     <div className="card pw-news">
       <Icon name="download" />
-      <span><b>Newer version</b> {[newer.subject, agoText(newer.at)].filter(Boolean).join(" · ")}</span>
+      <span><b>Newer version</b> {[newer.subject, newer.at && agoText(newer.at)].filter(Boolean).join(" · ")}</span>
       <ImportButton workspace={workspace} from={newer} done={changed} />
     </div>
   );
