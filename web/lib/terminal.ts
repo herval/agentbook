@@ -17,7 +17,8 @@ import { post } from "./api.ts";
 import { dragBy } from "./drag.ts";
 import { openOn } from "./route.ts";
 import { getApp } from "./store.ts";
-import { effectiveTheme, onThemeChange } from "./theme.ts";
+import { currentEdition, effectiveTheme, onThemeChange } from "./theme.ts";
+import { tokens } from "../themes/palette.ts";
 import { createTyping } from "./typing.ts";
 import type { Typing } from "./typing.ts";
 
@@ -180,7 +181,18 @@ const DARK_THEME = {
   scrollbarSliderHoverBackground: "rgba(231, 236, 243, 0.24)",
   scrollbarSliderActiveBackground: "rgba(231, 236, 243, 0.32)",
 };
-const termTheme = () => (effectiveTheme() === "dark" ? DARK_THEME : THEME);
+function termTheme() {
+  const dark = effectiveTheme() === "dark";
+  const base = dark ? DARK_THEME : THEME;
+  const edition = currentEdition(getApp());
+  if (edition?.id !== "crt") return base;
+  // Match the phosphor and cursor while keeping ANSI colors distinct for shell output.
+  const t = tokens(edition, dark);
+  return {
+    ...base, background: t.card, foreground: t.ink, cursor: t["ab-cta"], cursorAccent: t["ab-label"],
+    selectionBackground: t["ab-select"], selectionInactiveBackground: t["ab-active"],
+  };
+}
 onThemeChange(() => {
   if (dock) dock.term.options.theme = termTheme();
 });

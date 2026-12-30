@@ -30,9 +30,9 @@ assert.ok(html.includes(`href="./theme-${DEFAULT_THEME}.webmanifest"`));
 for (const mode of ["light", "dark"] as const) {
   assert.ok(html.toLowerCase().includes(`content="${initial[mode].toLowerCase()}" media="(prefers-color-scheme: ${mode})"`));
 }
-assert.deepEqual(THEMES, ["getaway", "cutout", "slip", "courier", "longhand", "original"]);
+assert.deepEqual(THEMES, ["getaway", "cutout", "slip", "courier", "longhand", "crt", "original"]);
 assert.deepEqual(editions.map((e) => e.id), THEMES.filter((id) => id !== "original"));
-assert.deepEqual(editions.map((e) => e.name), ["Getaway", "Cutout", "Slip", "Courier", "Longhand"]);
+assert.deepEqual(editions.map((e) => e.name), ["Getaway", "Cutout", "Slip", "Courier", "Longhand", "CRT"]);
 assert.equal(findEdition("original"), undefined);
 assert.equal(findEdition(undefined), undefined);
 for (const bad of [null, true, "classic", "bitmap", "__proto__", "toString", "SLIP", ["slip"]]) assert.equal(isTheme(bad), false);

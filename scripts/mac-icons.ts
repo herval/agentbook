@@ -26,6 +26,7 @@ const IOS = process.env.AGENTBOOK_IOS || path.join(os.homedir(), "dev", "agentbo
 // The colors of each mark that are cut out, not drawn. Every other color in the mark is drawn.
 const LIGHT: Record<string, string[]> = {
   courier: ["#15192A"],
+  crt: ["#061B10"],
   cutout: [],
   getaway: ["#A3B8D8", "#FFFAE7"],
   longhand: [],

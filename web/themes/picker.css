@@ -38,7 +38,7 @@
 .edition-grid[aria-busy=true] button { cursor: progress; }
 .edition-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-auto-rows: max-content;
   gap: 14px;
   padding: 18px;
@@ -87,16 +87,26 @@
   overflow-wrap: anywhere;
 }
 .edition-name .i { flex: none; width: 17px; height: 17px; stroke-width: 2.5; }
-/* Keep the mode buttons together below the label when the font or screen needs more room. */
-.set-line:has(.theme-pick) { flex-wrap: wrap; }
-.set-line:has(.theme-pick) .set-what { flex-basis: max-content; }
-.set-end:has(.theme-pick) { max-width: 100%; }
+/* Move the choices below the label when the font or screen needs more room. */
+.set-line:has(.theme-pick, .theme-tiles) { flex-wrap: wrap; }
+.set-line:has(.theme-pick, .theme-tiles) .set-what { flex-basis: max-content; }
+.set-end:has(.theme-pick, .theme-tiles) { max-width: 100%; }
 .theme-pick { max-width: 100%; flex-wrap: wrap; }
 @media (max-width: 565px) {
   .edition-dialog { max-width: calc(100vw - 20px); width: calc(100vw - 20px); }
   .edition-dialog .viewer-h { padding: 8px 8px 2px 14px; }
   .edition-grid .edition-logo { height: clamp(84px, 16dvh, 110px); }
   .edition-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; padding: 13px; }
+  .edition-grid button:last-child:nth-child(odd) {
+    grid-column: 1 / -1; flex-direction: row;
+    .edition-logo { width: 50%; height: 56px; flex-direction: row; }
+    img { width: auto; height: 100%; }
+    .edition-name { width: 50%; }
+  }
   .edition-name { font-size: 0.8125rem; padding: 10px; }
   .theme-tiles { justify-content: space-between; gap: 6px; width: 100%; }
+  .theme-tiles button { flex: 1 1 40px; max-width: 46px; height: auto; aspect-ratio: 1; }
+}
+@media (max-width: 374px) {
+  .theme-tiles { max-width: 208px; justify-content: flex-start; gap: 8px; }
 }

@@ -115,5 +115,30 @@
       "nightLogo": "#A6C7FF",
       "nightAction": "#A6C7FF"
     }
+  },
+  {
+    "id": "crt",
+    "name": "CRT",
+    "word": "crt",
+    "font": "terminal",
+    "tile": "#061B10",
+    "foreground": "#78FF96",
+    "colors": {
+      "top": "#061B10",
+      "logo": "#78FF96",
+      "ink": "#0A301C",
+      "base": "#C6E8CB",
+      "card": "#E0FAE1",
+      "action": "#075529",
+      "label": "#DFFFE4",
+      "tint": "#72F696",
+      "notice": "#FFD064",
+      "dim": "#061B10",
+      "night": "#020C07",
+      "nightCard": "#071A10",
+      "nightInk": "#B0F7C0",
+      "nightLogo": "#78FF96",
+      "nightAction": "#72F696"
+    }
   }
 ]

@@ -139,10 +139,13 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   const items = Array.from(grid.querySelectorAll("button"));
   const index = items.indexOf(item);
   const columns = getComputedStyle(grid).gridTemplateColumns.split(" ").length;
+  const last = items.length - 1;
+  const lastRow = last - last % columns;
   const targets = {
     ArrowRight: index + 1, ArrowLeft: index - 1,
-    ArrowDown: index + columns, ArrowUp: index - columns,
-    Home: 0, End: items.length - 1,
+    // The last row can be short. On a phone its single tile spans both columns.
+    ArrowDown: index < lastRow ? Math.min(index + columns, last) : index, ArrowUp: index - columns,
+    Home: 0, End: last,
   };
   if (!Object.hasOwn(targets, event.key)) return;
   event.preventDefault();
