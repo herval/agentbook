@@ -424,7 +424,7 @@ try {
   const e = encodeURIComponent;
   const reads = [
     ...ids.routines.flatMap((r) => [`/api/routines/${e(r)}`, ...ids.pages.flatMap((p) => [`/api/pages/${e(p)}/routines`, `/api/pages/${e(p)}/routines/${e(r)}`])]),
-    "/api/q/side", "/api/q/feed", "/api/q/feed?filter=archived", "/api/q/feed?filter=hidden", `/api/q/threads?ids=${ids.posts.map(e).join(",")}`, "/api/people", "/api/people/alice", "/api/people/oscar", "/api/people/bob", "/api/devices", "/api/connectors",
+    "/api/q/side", "/api/q/feed", "/api/q/feed?filter=archived", "/api/q/feed?filter=hidden", `/api/q/threads?ids=${ids.posts.map(e).join(",")}`, `/api/q/rows?ids=${ids.posts.map(e).join(",")}`, "/api/people", "/api/people/alice", "/api/people/oscar", "/api/people/bob", "/api/devices", "/api/connectors",
     ...["SECRETA-title1", "SECRETH-title", "SECRETA-message1", "SECRETH-message", "zebra", "SECRETA-instruction"].map((q) => `/api/q/feed?q=${e(q)}`),
     ...ids.posts.flatMap((p) => [`/api/q/thread/${e(p)}`, `/api/sessions/${e(p)}`, `/api/sessions/${e(p)}/steps`, `/api/sessions/${e(p)}/changes`, `/api/sessions/${e(p)}/changes/file?path=x`, `/api/sessions/${e(p)}/images/t2/0`, `/api/sessions/${e(p)}/file?path=${e("~/.ssh/config")}`, `/api/sessions/${e(p)}/commits/abcdef1`, `/api/sessions/${e(p)}/steps/t2/diff`]),
     ...ids.agents.flatMap((a) => [`/api/agents/${e(a)}`, `/api/agents/${e(a)}/avatar`, `/api/agents/${e(a)}/routines`, `/api/agents/${e(a)}/skills/x`]),

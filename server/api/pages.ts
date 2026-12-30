@@ -2,6 +2,7 @@ import path from "node:path";
 import { pageFor } from "../policy.ts";
 import { localPicture, names, picture } from "../../plugin/shared/pictures.ts";
 import { changedWith, typeOfPage } from "../../plugin/shared/artifact-type.ts";
+import { CHECK_ROWS, checkKept } from "../../plugin/shared/touched.ts";
 import { contributes, dashboardWidgetFrom, filterInputs, outline, PAGE_WIDGETS, pageDetail, pageRole, postPages, taskItems, widgetFrom, writtenPage, type WidgetWritten } from "../../plugin/shared/pages.ts";
 import { pageAdvice } from "../../plugin/shared/page-shape.ts";
 import { WIDGET_HEADERS, widgetDocument } from "../live-block.ts";
@@ -103,8 +104,11 @@ function pageLaunches(page: string | null = null) {
 // every thread they get. Its callers only read it.
 let threadPagesMade: { key: string; out: Record<string, string> } | null = null;
 export const threadPages = () => {
-  const key = `${state.seq} ${relay.idsVersion()} ${[...relay.devices.values()].map((D) => `${D.id}:${D.store.state.seq}`).join(" ")}`;
-  if (threadPagesMade?.key !== key) threadPagesMade = { key, out: postPages({ launches: pageLaunches(), page_versions: state.page_versions, pages: state.pages, page_posts: state.page_posts }) };
+  // (A start on a machine is a change to every thread there: touched.ts.)
+  const key = `${state.seq} ${state.touched.all} ${relay.idsVersion()} ${[...relay.devices.values()].map((D) => `${D.id}:${D.store.state.touched.all}`).join(" ")}`;
+  const make = () => postPages({ launches: pageLaunches(), page_versions: state.page_versions, pages: state.pages, page_posts: state.page_posts });
+  if (threadPagesMade?.key !== key) threadPagesMade = { key, out: make() };
+  else if (CHECK_ROWS) checkKept("the page each thread is on", threadPagesMade.out, make());
   return threadPagesMade.out;
 };
 // Whether someone sees a page: its owner, its contributors, and the people in a group it's in.

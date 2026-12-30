@@ -6,13 +6,14 @@ import { replaceHash, useRoute } from "../../lib/route.ts";
 import { ShellMsg } from "../../components/Shell.tsx";
 import { BranchPage } from "../../components/worktrees/Branch.tsx";
 import { PullPage } from "../../components/worktrees/Pull.tsx";
-import { useWorld, wipById, wipHref } from "../../components/worktrees/wips.ts";
+import { useWipRows, useWorld, wipById, wipHref } from "../../components/worktrees/wips.ts";
 
 // The worktree the address names, once the page knows it; until then, that git or GitHub is still being read, or
 // that it isn't here anymore.
 export function WorktreePage() {
   const route = useRoute();
   const data = useWorld();
+  useWipRows();
   const id = route.id || "";
   const w = wipById(id);
   // An old link (#/wip/<its id>) goes to its worktree's, and a branch that has a pull request now is that: its

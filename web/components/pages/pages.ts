@@ -245,7 +245,7 @@ export function plainMentions(text: string | null | undefined) {
       return n || unseen("note", id) ? pre + (n?.title || unseen("note", id)) : m;
     })
     .replace(THREAD_MENTION, (m, pre, id) => {
-      const t = s.rows[id] || s.more[id];
+      const t = threadRow(id, s);
       return t ? pre + ((t.label && threadName(t)) || t.title || t.id) : m;
     })
     .replace(AGENT_MENTION, (m, pre, id) => {

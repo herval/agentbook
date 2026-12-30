@@ -1178,6 +1178,11 @@ export interface QueryContracts {
     query: { ids: string };
     response: ThreadsQ;
   };
+  "/api/q/rows": {
+    params: {};
+    query: { ids: string };
+    response: { rows: Thread[] };
+  };
   "/api/q/feed": {
     params: {};
     query: { live?: string; filter?: string; sort?: string; order?: string; agent?: string; workspace?: string; page?: string; group?: string; feed?: string; people?: string; subs?: string; q?: string; n?: number; after?: string };

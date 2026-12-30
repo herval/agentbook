@@ -19,11 +19,14 @@ import { groupMay } from "./may.ts";
 import { ownerOf, postRef } from "./refs.ts";
 import { signedOnly } from "./commands.ts";
 import { log, relay, state, store } from "./state.ts";
+import { CHECK_ROWS, checkKept } from "../../plugin/shared/touched.ts";
 import type { Device } from "../relay.ts";
 import type { PostRef } from "./types.ts";
 
-// Made again only once something changed, here or on a machine (as threadPages is).
-const stamp = () => `${state.seq} ${holds} ${relay.idsVersion()} ${[...relay.devices.values()].map((D) => `${D.id}:${D.store.state.seq}`).join(" ")}`;
+// Made again only once something changed: what each thread is inside, once something did here, or a start on a machine did,
+// which is a change to every thread there (touched.ts), as threadPages is; what one on Admin reaches, once anything did
+// anywhere, as its own thread says whether it is.
+const stamp = (of: "all" | "now") => `${state.seq} ${state.touched[of]} ${holds} ${relay.idsVersion()} ${[...relay.devices.values()].map((D) => `${D.id}:${D.store.state.touched[of]}`).join(" ")}`;
 // The tasks a start on Admin is for, by its launch, while it's on its way: they have it once its machine took it
 // (task.send), and its agent can be at work before that.
 const starting = new Map<string, string[]>();
@@ -35,15 +38,15 @@ export function holdStart(launch: string, tasks: Task[]): () => void {
     if (starting.delete(launch)) holds++;
   };
 }
-let at = "";
-let inside: Map<string, AdminPlace[]> | null = null;
-let reached = new Map<string, Reach | null>();
-function fresh(): void {
-  const now = stamp();
-  if (now === at) return;
-  at = now;
-  inside = null;
-  reached = new Map();
+// Goes up as one is put on or taken off, for what's kept of who's inside what (api/views.ts).
+export const startsHeld = () => holds;
+let inside: { at: string; of: Map<string, AdminPlace[]> } | null = null;
+let reached: { at: string; of: Map<string, Reach | null> } = { at: "", of: new Map() };
+function insideNow(): Map<string, AdminPlace[]> {
+  const at = stamp("all");
+  if (inside?.at !== at) inside = { at, of: insideAll() };
+  else if (CHECK_ROWS) checkKept("what each thread is inside", [...inside.of], [...insideAll()]);
+  return inside.of;
 }
 
 /* ---------- what a thread is inside ---------- */
@@ -95,8 +98,7 @@ function insideAll(): Map<string, AdminPlace[]> {
   return out;
 }
 export function placesOf(p: PostRef): AdminPlace[] {
-  fresh();
-  return (inside ||= insideAll()).get(p.id) || [];
+  return insideNow().get(p.id) || [];
 }
 
 // What one that's starting is inside: the group, the page and the tasks it starts on. (A page it's to make is none yet.)
@@ -128,10 +130,9 @@ const heldIn = (all: AdminPlace[], s: { admin?: boolean; admin_in?: boolean }): 
 // The same on a person's rows of their own threads (`admin_places`), for the page to say; and off, on one that's out of
 // what it was on for.
 export function sayPlaces(rows: { id: string; admin?: boolean; admin_in?: boolean; admin_places?: AdminPlace[] }[]): void {
-  fresh();
-  inside ||= insideAll();
+  const all = insideNow();
   for (const s of rows) {
-    const held = heldIn(inside.get(s.id) || [], s);
+    const held = heldIn(all.get(s.id) || [], s);
     if (held.length) s.admin_places = held.map((x) => ({ ...x, name: short(x.name) }));
     else if (s.admin_in) delete s.admin;
   }
@@ -159,12 +160,13 @@ function threadsIn(x: AdminPlace): string[] {
 }
 // What a thread on Admin is held to, and the threads in that; null when it's all of its person's.
 export function reachOf(by: PostRef): Reach | null {
-  fresh();
-  const had = reached.get(by.id);
+  const at = stamp("now");
+  if (reached.at !== at) reached = { at, of: new Map() };
+  const had = reached.of.get(by.id);
   if (had !== undefined) return had;
   const places = heldTo(by);
   const r = places.length ? { places, posts: new Set(places.flatMap(threadsIn)) } : null;
-  reached.set(by.id, r);
+  reached.of.set(by.id, r);
   return r;
 }
 // Whether one is in it: itself, or through the thread it's a guest in, or one that started it.

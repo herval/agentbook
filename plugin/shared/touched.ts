@@ -18,9 +18,21 @@ export class Touched {
   thread(id: string): void {
     this.#of.set(id, ++this.#n);
   }
+  // (Also what a purge calls, which drops things without an op: server/purge.ts.)
   every(): void {
     this.#every = ++this.#n;
     this.#of.clear();
+  }
+  // The number of the last change, and of the last that counted as every thread's.
+  get now(): number {
+    return this.#n;
+  }
+  get all(): number {
+    return this.#every;
+  }
+  // The threads touched since a number, each on its own.
+  since(n: number): string[] {
+    return n >= this.#n ? [] : [...this.#of].flatMap(([id, at]) => (at > n ? id : []));
   }
   // Its number: the same as last time while nothing touched it.
   at(id: string): number {
@@ -47,8 +59,9 @@ export const ONE = new Set<string>([
   "message.add", "message.release", "message.text", "message.drop", "message.fail", "message.retry",
   "question.ask", "file.add",
 ]);
-// What changes no thread: kept in the log for the server only, or in what waits to be delivered.
-const NONE = new Set<string>(["post.steps", "post.images", "post.picture", "post.changes", "post.spent", "machine.audit", "outbox.ack"]);
+// What changes no thread: kept in the log for the server only, or in what waits to be delivered; and of the server's own
+// (which go through this too: views.ts's shelfKey), what a person read, and a mark kept for their other pages (marks.ts).
+const NONE = new Set<string>(["thread.read", "mark.set", "post.steps", "post.images", "post.picture", "post.changes", "post.spent", "machine.audit", "outbox.ack"]);
 
 export const CHECK_ROWS = process.env.AGENTBOOK_CHECK_ROWS === "1";
 // Stops when what was kept isn't what would be made now, with the first field that differs. (Not thrown: a server logs what

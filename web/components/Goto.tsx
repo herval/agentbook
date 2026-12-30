@@ -19,6 +19,7 @@ import { GoIco, goPlaces, goRows, rememberPlace } from "./bar/goto-rows.tsx";
 import type { GoPlace } from "./bar/goto-rows.tsx";
 import { openAddAgent } from "./agents/AddAgentDialog.tsx";
 import { openAddWs } from "./workspaces/addws.ts";
+import { useWipRows } from "./worktrees/wips.ts";
 import { Icon } from "./Icon.tsx";
 import { Marked } from "./Marked.tsx";
 
@@ -128,6 +129,8 @@ function GotoBox() {
   const people = useApp((s) => s.people);
   const me = useApp((s) => s.me);
   const route = useApp((s) => s.route);
+  // (A branch goes by its latest thread's title, archived or not.)
+  useWipRows();
   const all = useMemo(() => goPlaces([], getApp()), [data, rows, more, people, me]);
   const { list: placeList, terms } = useMemo(() => goRows(all, q, route), [all, q, route]);
   const queryTerms = useMemo<Term[]>(() => (terms.length ? terms : searchWords(q).map((w) => ({ w, typos: 0 }))), [terms, q]);

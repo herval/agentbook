@@ -18,7 +18,7 @@ import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
 import { IssueSyncSeg, effectiveIssueSync, setWorkspaceIssueSync } from "../tasks/connectors.tsx";
 import { WipDoneFold, WipListRow, useWipClear } from "../worktrees/WipRow.tsx";
-import { ghNote, wipOrder, wipsIn } from "../worktrees/wips.ts";
+import { ghNote, useWipRows, wipOrder, wipsIn } from "../worktrees/wips.ts";
 import type { Ws } from "../worktrees/wips.ts";
 
 // A workspace of yours as the chrome has it, with what the server counts of it: its threads (`counts`), the agents
@@ -470,6 +470,7 @@ export function WsPages({ w }: { w: WsFull }) {
 }
 
 export function WsWip({ w }: { w: WsFull }) {
+  useWipRows();
   const folders = useApp((s) => s.data?.folders);
   const key = `ws:${w.id}`;
   const showDone = useWipClear((s) => !!s.open[key]);

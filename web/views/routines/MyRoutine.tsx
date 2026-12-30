@@ -8,7 +8,7 @@ import { post } from "../../lib/api.ts";
 import { agoText, clock, dayTime, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { go, useRoute } from "../../lib/route.ts";
-import { agentOf, useApp } from "../../lib/store.ts";
+import { agentOf, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { RoutineRow, RoutineView } from "../../lib/types.ts";
 import { Avatar } from "../../components/Avatar.tsx";
@@ -91,7 +91,7 @@ function Act({ className, onAct, children, disabled = false }: { className: stri
 function Routine({ r, data }: { r: Full; data: RoutineView }) {
   const me = useApp((s) => s.me?.username);
   const page = useApp((s) => (r.page ? (s.data?.pages || []).find((x) => x.id === r.page) : null));
-  const thread = useApp((s) => (r.thread ? s.rows[r.thread] || s.more[r.thread] : null));
+  const thread = useApp((s) => (r.thread ? threadRow(r.thread, s) : null));
   const form = useRoutineUi((s) => s.form);
   const open = useRoutineUi((s) => s.open);
   const editing = form?.rid === r.id;
@@ -360,7 +360,7 @@ function Routine({ r, data }: { r: Full; data: RoutineView }) {
 // thread area's to show.)
 function useFix(r: Full, on: boolean): { going: boolean; node: ReactNode } | null {
   const f = r.fix;
-  const s = useApp((st) => (f?.post ? st.rows[f.post] || st.more[f.post] : null));
+  const s = useApp((st) => (f?.post ? threadRow(f.post, st) : null));
   const l = useApp((st) => (f?.lid ? (st.data?.launches || []).find((x) => x.id === f.lid) : null));
   if (!on || !f || f.at < (r.failing_since || "")) return null;
   if (s)
@@ -565,7 +565,7 @@ function Versions({ r }: { r: Full }) {
 // The rail: who runs it, its model, who made it and when, its version, and where it runs.
 function About({ r }: { r: Full }) {
   const machine = useApp((s) => s.data?.machine);
-  const by = useApp((s) => (r.by?.post ? s.rows[r.by.post] || s.more[r.by.post] : null));
+  const by = useApp((s) => (r.by?.post ? threadRow(r.by.post, s) : null));
   const runsAs = routineAgent(r);
   const madeBy =
     r.by?.user || !r.by ? (

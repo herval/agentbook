@@ -23,6 +23,7 @@ import { WAKE_SHOWN_MS, wakes, wakesNow } from "../../plugin/shared/reducers/lau
 import { goingOn, isRun } from "../../plugin/shared/routine-feed.ts";
 import { conversationOf, liveNow, sessionDetail } from "../../plugin/shared/store.ts";
 import { latestFirst } from "../../plugin/shared/times.ts";
+import { CHECK_ROWS, checkKept } from "../../plugin/shared/touched.ts";
 import { COMMANDS } from "../../plugin/shared/protocol.ts";
 import { ACCOUNT, PREVIEW_URL } from "../config.ts";
 import type { FeedQ, FPostRow, LiveLine, PageData, TheirCard, Thread, ThreadCard, ThreadSnapshot, Through } from "../../plugin/shared/api.ts";
@@ -33,7 +34,7 @@ import type { PageSeen } from "../policy.ts";
 import type { CodeRun, FileRecord, Iso, Launch, Message, Message as StoredMessage, NewsItem, Page, Question, RoutineRef, Task, VerdictKind } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
 import type { Req, Viewer } from "../core/http.ts";
-import { sayPlaces } from "../core/reach.ts";
+import { sayPlaces, startsHeld } from "../core/reach.ts";
 import { agentRef, firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, quietThread, runOf, stepTurn, tookOver, viewerName, agentOfPost } from "../core/refs.ts";
 import type { PostRef } from "../core/types.ts";
 import { agentOnFeed, followsPerson, liveAccount, rolesOn, seesPost, seesWork, sharedOf, sharesOf, threadPeopleRows, throughOf, knowsAgent, agentPeopleRows, seesAgent } from "../core/follows.ts";
@@ -206,6 +207,10 @@ export interface View {
   asked?: PageData["asked"];
   invited?: PageData["invited"];
   presets?: PageData["presets"];
+  // `sessions` in two: their own archived threads (`kept`), the same list from one view to the next while nothing in them
+  // changed, so what's made of it can be kept too (side.ts, feed.ts); and the rest. Not enumerable, so it never goes out with
+  // the view. Not there without any archived, or for an agent.
+  readonly shelf?: { kept: ThreadRow[]; rest: ThreadRow[] };
 }
 // What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, their
 // sidebar, the cards their feeds show (by person, then by the thread each is of), and the messages each search found.
@@ -375,10 +380,11 @@ function quietIn(v: View): Set<string> {
 // is under. Each made further down says that topmost thread (`under`), as the viewer sees them, and so does a start on its
 // way. What it was started from (`started_from`) or is a guest in stays as it was: that's whose conversation it goes on
 // from, and who it talks to. None for threads under each other, nor above a thread of a person's own (a talk).
-function topsOf(v: View) {
+// `made`: the threads made now (viewForReq); the archived ones it kept say theirs already.
+function topsOf(v: View, made: ThreadRow[]) {
   const rows = new Map(v.sessions.map((s) => [s.id, s]));
   const over = (x: { started_from?: string | null; side_of?: string | null; guest_of?: string | null }) => rows.get(x.started_from || x.side_of || x.guest_of || "");
-  for (const s of [...v.sessions, ...v.launches]) {
+  for (const s of [...made, ...v.launches]) {
     const near = over(s);
     let top = near;
     const met = new Set([s.id]);
@@ -394,12 +400,50 @@ function topsOf(v: View) {
   }
 }
 
+// A person's archived threads, made once and kept from one view to the next: nearly all the threads someone has after a
+// while (2,370 of 2,470), and hardly ever another than the last time. `of`: each one's row as its machine's part had it (the
+// same object while its machine says the same of it); `key`: everything else a row says (shelfKey). While both are the same,
+// so is every row. `rows`: those, in the same order; `list`: in the view's; `links`: the pull requests they link.
+//
+// AGENTBOOK_CHECK_ROWS=1 (every test's) makes the kept ones again each time and compares them, so a row that takes something
+// from elsewhere without shelfKey knowing stops the process there, with the field.
+interface Shelf {
+  of: object[];
+  key: string;
+  rows: ThreadRow[];
+  list: ThreadRow[];
+  links: string[];
+}
+const shelves = new Map<string, Shelf>();
+// What the archived rows of a person's view take from anywhere but themselves. `rest`: the other threads, which one can be
+// under (topsOf) or name in its title (titleNamed). Of the server's own (groups, tasks, pages, routines, people on things) and
+// each machine's starts and agents, any change counts, but for those that change no thread (touched.ts).
+const shelfKey = (rest: ThreadRow[], more: unknown[]) =>
+  JSON.stringify([
+    state.touched.all,
+    startsHeld(),
+    relay.idsVersion(),
+    [...relay.devices.values()].map((D) => [D.id, D.name, relay.online(D), D.store.state.touched.all]),
+    accounts.list().map((u) => [u.id, u.username, u.display_name, u.deleted, u.disabled]),
+    rest.map((s) => [s.id, s.started_from, s.side_of, s.label, s.pipeline?.name]),
+    ...more,
+  ]);
+
 // The page as one person sees it: every machine's part they may see, and their own pins, workspaces and tasks.
-export function viewForReq(req: Viewer): View {
+// `keep`: with their archived threads as the last view had them, where nothing in them changed.
+export function viewForReq(req: Viewer, keep = true): View {
   const v: View = { seq: 0, agents: [], sessions: [], questions: [], launches: [], folders: [], cloning: [], live: {}, pages: [], machines: [] };
   const yours: Device[] = [];
   const goneNames = new Set<string>();
   const pins = req.user ? accounts.pins(req.user.id) : new Map();
+  // Asked by an agent of theirs, below: what it sees itself is looked at each time.
+  const agent = heldAgent(req.user);
+  // Their own archived threads (Shelf): where each goes in `v.sessions`, its row as its machine's part has it, and what makes
+  // it one of the view's. Others' are made each time, as the rest are.
+  const at: number[] = [];
+  const of: ThreadRow[] = [];
+  const make: ((s: ThreadRow) => ThreadRow)[] = [];
+  const waits: unknown[] = [];
   for (const D of relay.devices.values()) {
     const { mine, seen, q } = machineSeen(D, req);
     const online = relay.online(D);
@@ -409,11 +453,19 @@ export function viewForReq(req: Viewer): View {
     const held = mine ? heldOf(D) : [];
     const heldOn = new Map();
     for (const c of held) if (typeof c.args.post === "string" && c.args.post) heldOn.set(relay.idOf(D, c.args.post), [...(heldOn.get(relay.idOf(D, c.args.post)) || []), heldRow(c)]);
-    for (const s of q.sessions) {
-      const row = { ...s, machine: D.name, offline: !online, pinned: pins.has(s.id), pinned_at: pins.get(s.id) || null };
-      v.sessions.push(row);
+    const rowNow = (s: MachineQ["sessions"][number]): ThreadRow => {
       const w = heldOn.size && heldOn.get(s.id);
-      if (w) (row as ThreadRow).waiting = w;
+      return { ...s, machine: D.name, offline: !online, pinned: pins.has(s.id), pinned_at: pins.get(s.id) || null, ...(w ? { waiting: w } : {}) };
+    };
+    if (heldOn.size) waits.push([D.id, ...heldOn]);
+    for (const s of q.sessions) {
+      if (!mine || !s.archived || agent !== undefined) v.sessions.push(rowNow(s));
+      else {
+        at.push(v.sessions.length);
+        of.push(s as ThreadRow);
+        make.push(rowNow);
+        v.sessions.push(s as ThreadRow); // until it's put there below, kept or made
+      }
     }
     v.questions.push(...q.questions);
     v.launches.push(...q.launches.map((l) => ({ ...l, machine: D.name })));
@@ -462,7 +514,6 @@ export function viewForReq(req: Viewer): View {
   }
   v.seq += state.seq;
   // Asked by an agent of theirs (ab_show, ab_search): of their threads, what it sees itself (core/acting.ts).
-  const agent = heldAgent(req.user);
   if (agent !== undefined) {
     const sees = new Map(v.sessions.map((s) => [s.id, agentSees(req.user, s.id)]));
     v.sessions = v.sessions.filter((s) => sees.get(s.id));
@@ -470,7 +521,25 @@ export function viewForReq(req: Viewer): View {
     v.launches = v.launches.filter((l) => l.agent === agent || (!!l.post && !!sees.get(l.post)));
     v.live = Object.fromEntries(Object.entries(v.live).filter(([id]) => sees.get(id)));
   }
+  // And who sees one of theirs through a group, a page, a task or a doc it's in, which its row says too.
+  const through = req.user ? throughOf(req.user.id, v.sessions.filter((s) => s.mine !== false).map((s) => s.id)) : null;
+  // Their archived threads, kept or made now. `made`: the rows made now, which everything below says more of.
+  const shelved = new Set(at);
+  const rest = v.sessions.filter((_, i) => !shelved.has(i)).sort((a, b) => latestFirst(a.updated, b.updated));
+  // (A question of one's, too: an answered one is on the view for an hour, and counts towards when it last had news.)
+  const away = new Set(of.map((s) => s.id));
+  const asks = v.questions.filter((q) => away.has(q.post)).map((q) => [q.id, q.asked, q.answered]);
+  const key = at.length ? shelfKey(rest, [[...pins], waits, [...(through || [])], asks]) : "";
+  const had = keep && at.length ? shelves.get(req.user.id) : null;
+  const kept = had && had.key === key && had.of.length === of.length && of.every((x, i) => x === had.of[i]) ? had : null;
+  let shelf: Shelf | null = kept;
+  if (!kept && at.length) {
+    const rows = of.map((s, i) => make[i](s));
+    shelf = { of, key, rows, list: [...rows].sort((a, b) => latestFirst(a.updated, b.updated)), links: [] };
+  }
+  at.forEach((x, i) => (v.sessions[x] = shelf!.rows[i]));
   v.sessions.sort((a, b) => latestFirst(a.updated, b.updated));
+  const made = kept ? rest : v.sessions;
   // The machines: yours, and the ones with something on them you may see.
   const seen = new Set([...v.sessions, ...v.agents].map((x) => x.machine));
   v.machines = v.machines.filter((m) => m.here || m.mine || seen.has(m.name));
@@ -502,20 +571,18 @@ export function viewForReq(req: Viewer): View {
   // A dashboard's card and tile draw its own view's last answers, small, without asking its sources (dashboards.ts).
   for (const p of v.pages) if (p.kind === "dashboard") p.face = dashboards.face(state.pages[p.id]);
   const going = goingOn(state);
-  for (const s of v.sessions) if (s.mine !== false && (s.routine || s.cron || going.has(s.id))) Object.assign(s, runOf(postRef(s.id), going));
+  for (const s of made) if (s.mine !== false && (s.routine || s.cron || going.has(s.id))) Object.assign(s, runOf(postRef(s.id), going));
   // The people you put on a thread of yours, on its row too: its card's + menu ticks them. And on an agent of yours.
-  for (const s of v.sessions) if (state.thread_people?.[s.id]) s.mine !== false ? (s.people = threadPeopleRows(s.id)) : Object.assign(s, rolesOn(req, s.id));
+  for (const s of made) if (state.thread_people?.[s.id]) s.mine !== false ? (s.people = threadPeopleRows(s.id)) : Object.assign(s, rolesOn(req, s.id));
   for (const a of v.agents) if (a.mine && state.agent_people?.[a.id]) a.people = agentPeopleRows(a.id);
-  // And who sees one of yours through a group, a page, a task or a doc it's in, which its row says too.
-  const through = req.user ? throughOf(req.user.id, v.sessions.filter((s) => s.mine !== false).map((s) => s.id)) : null;
-  if (through?.size) for (const s of v.sessions) if (s.mine !== false && through.has(s.id)) s.through = through.get(s.id);
+  if (through?.size) for (const s of made) if (s.mine !== false && through.has(s.id)) s.through = through.get(s.id);
   // What each of yours runs the threads of on Admin, or would.
-  if (req.user) sayPlaces(v.sessions.filter((s) => s.mine !== false));
+  if (req.user) sayPlaces(made.filter((s) => s.mine !== false));
   // The groups they see (theirs, and the ones they're in), and the group each thread they see is in. Others' count
   // only the threads in them they see.
   v.groups = groupsOf(req);
   const seenGroups = new Set(v.groups.map((g) => g.id));
-  for (const s of v.sessions) if (seenGroups.has(state.group_posts[s.id]?.group)) s.group = state.group_posts[s.id].group;
+  for (const s of made) if (seenGroups.has(state.group_posts[s.id]?.group)) s.group = state.group_posts[s.id].group;
   for (const g of v.groups) if (!g.mine) g.posts = v.sessions.filter((s) => s.group === g.id).length;
   // Threads people started themselves: theirs, and the ones shared with them, shaped as threads.
   v.talks = req.user ? Object.values(state.talks || {}).filter((t) => talkSeen(req, t)).map((t) => ({ ...talkRecord(req, t), pinned: pins.has(t.id), pinned_at: pins.get(t.id) || null, ...(t.owner === req.user.id && through?.has(t.id) ? { through: through.get(t.id) } : {}) })) : [];
@@ -528,13 +595,14 @@ export function viewForReq(req: Viewer): View {
     if (g.removed) continue;
     const id = guestPost(g);
     const s = id ? byId.get(id) : v.launches.find((l) => l.id === g.launch);
-    if (s && (!id || (s as ThreadRow).mine !== false || seenHosts.has(g.host))) s.guest_of = g.host;
+    // (A kept one says so already.)
+    if (s && s.guest_of !== g.host && (!id || (s as ThreadRow).mine !== false || seenHosts.has(g.host))) s.guest_of = g.host;
   }
-  topsOf(v);
+  topsOf(v, made);
   // The page each thread is on, when it's one they see.
   const onPage = threadPages();
   const shown = new Set(v.pages.map((p) => p.id));
-  for (const s of v.sessions) s.page = shown.has(onPage[s.id]) ? onPage[s.id] : null;
+  for (const s of made) s.page = shown.has(onPage[s.id]) ? onPage[s.id] : null;
   // Followed pages show on your feed when they change; the rest only in Pages and the sidebar. The ones you're in
   // start followed: yours, the ones you're on (`role`), and those of the contacts you follow, until you unfollow one.
   const follows = req.user ? accounts.follows(req.user.id) : new Map();
@@ -579,7 +647,7 @@ export function viewForReq(req: Viewer): View {
       newsByPost.set(n.post, list);
     }
     const viewer = viewerName(req);
-    for (const s of [...v.sessions, ...(v.talks || [])]) {
+    for (const s of [...made, ...(v.talks || [])]) {
       const { unread, unread_reason, notable_at } = unreadStateOf(s, notableOf(newIn(s), v.questions, newsByPost.get(s.id) || [], viewer), reads[s.id], unreadSince);
       s.unread = unread;
       s.unread_reason = unread_reason;
@@ -589,7 +657,9 @@ export function viewForReq(req: Viewer): View {
   // Notes: theirs, the ones they're on, and others' they see by their level, newest first (notes.ts).
   const nk = req.user ? noteKnown(req) : null;
   v.notes = req.user ? Object.values(state.notes).filter((n) => noteSeen(req, n)).map((n) => noteFor(req, n, nk)).sort((a, b) => b.updated.localeCompare(a.updated)) : [];
-  const links = v.sessions.filter((s) => s.mine).flatMap(linkedUrls);
+  const linksOf = (rows: ThreadRow[]) => rows.filter((s) => s.mine).flatMap(linkedUrls);
+  if (shelf && !kept) shelf.links = linksOf(shelf.list);
+  const links = [...(shelf?.links || []), ...linksOf(rest)];
   v.workspaces = req.user ? Object.values(state.workspaces).filter((w) => w.owner === req.user.id).map((w) => workspaceView(w, links)) : [];
   v.tasks = req.user ? tasksFor(req.user.id, v).filter((t) => agentSeesTask(req.user, state.tasks[t.id])) : [];
   // When each last moved up the feed (task-changes.ts), and whether its card is off it (`feed_archived`): ticked off
@@ -604,12 +674,22 @@ export function viewForReq(req: Viewer): View {
   // A thread with an open For you to-do on itself still has pending work, so it stays Idle until that's ticked off.
   const openThreadTodos = new Set(Object.values(state.tasks || {}).filter((t) => t.scope === "thread" && !t.done && !t.removed && t.from).map((t) => t.from));
   if (openThreadTodos.size) {
-    for (const s of v.sessions) if (s.finished && openThreadTodos.has(s.id)) delete s.finished;
+    for (const s of made) if (s.finished && openThreadTodos.has(s.id)) delete s.finished;
   }
   // Titles taken from a prompt that names a task, group, note, thread or agent read their names (titleNamed).
-  const allTitles = [...v.sessions, ...(v.talks || [])];
+  const allTitles = [...made, ...(v.talks || [])];
   const names = namesFor(req, allTitles);
   if (names) for (const s of allTitles) s.title = titleNamed(s.title, ...names);
+  if (kept) {
+    if (CHECK_ROWS) {
+      const again = new Map(viewForReq(req, false).sessions.map((s) => [s.id, s]));
+      for (const s of kept.rows) checkKept(`archived thread ${s.id}'s row`, s, again.get(s.id));
+    }
+  } else if (shelf && keep) {
+    if (CHECK_ROWS) for (const s of shelf.rows) Object.freeze(s);
+    shelves.set(req.user.id, shelf);
+  }
+  if (shelf) Object.defineProperty(v, "shelf", { value: { kept: shelf.list, rest } });
   v.connectors = req.user ? connectors.summary(req.user.id) : [];
   // Their images for cloud machines, briefly: a page that shows them asks for the rest when this changes.
   v.images = req.user && imagesOf ? imagesOf(req.user.id) : [];

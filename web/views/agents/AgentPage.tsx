@@ -32,7 +32,7 @@ import { LimitsCard, useLimits } from "../../components/agents/Limits.tsx";
 import { FallbacksCard } from "../../components/agents/Fallbacks.tsx";
 import { McpTab } from "../../components/agents/AgentMcps.tsx";
 import type { AgentRow } from "../../components/agents/types.ts";
-import { useWorld } from "../../components/worktrees/wips.ts";
+import { useWipRows, useWorld } from "../../components/worktrees/wips.ts";
 import { FeedStream } from "../../components/FeedStream.tsx";
 import { HereShell, useHereView } from "../../components/HereShell.tsx";
 
@@ -107,6 +107,7 @@ export function AgentPage() {
   const username = useApp((s) => s.me?.username);
   const id = route.id;
   const data = useWorld();
+  useWipRows();
   const a = data?.agents?.find((x) => x.id === id) as AgentRow | undefined;
   // What the chrome doesn't have: its files and skills, and whether it's in your feed (a contact's). Read again when
   // its threads' files change.

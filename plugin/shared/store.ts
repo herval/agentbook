@@ -979,6 +979,55 @@ type Going = (s: Session) => Work;
 // a start may be waking is made each time: that shows for a while (WAKE_SHOWN_MS).
 interface KeptRow { at: number; work: Work; step: boolean; page: string | null; row: ReturnType<ReturnType<typeof rowMaker>> }
 export type KeptRows = Map<string, KeptRow>;
+type Row = KeptRow["row"];
+// The archived threads of a store that are over or asleep, and nobody's step: nearly all a machine has after a while, whose
+// rows change only when an op touches one (touched.ts). What publicState makes of them is kept whole, so it goes through the
+// others alone. `now`: the number of the last change when they were (Touched); `rows`: which they are; `list`: their rows, in
+// the order they're listed; `counts`: what they come to.
+interface Still {
+  now: number;
+  rows: Set<string>;
+  list: Placed[];
+  counts: ReturnType<typeof countsOf>;
+}
+interface Placed { row: Row; i: number }
+const stills = new WeakMap<KeptRows, Still>();
+const isStill = (s: Session) => !!s.archived && (s.state === "done" || !!s.asleep) && !s.started_from;
+// How many threads each agent has and how they're going, and those that ran in each folder (`top`: the one listed first).
+type AgentCount = Record<"sessions" | "working" | "needs" | "idle" | "done" | "finished", number>;
+function countsOf(list: Placed[]) {
+  const agents = new Map<string, AgentCount>();
+  const folders = new Map<string, { sessions: number; live: number; top: Placed }>();
+  for (const x of list) {
+    const s = x.row;
+    const shown = !s.archived && !s.hidden;
+    let a = agents.get(s.agent);
+    if (!a) agents.set(s.agent, (a = { sessions: 0, working: 0, needs: 0, idle: 0, done: 0, finished: 0 }));
+    a.sessions++;
+    // What's live on it counts what's in the feed: an archived or hidden post isn't (unless it needs you).
+    if ((shown || s.effective === "needs") && s.effective in a) a[s.effective as keyof AgentCount]++;
+    if (shown && s.finished) a.finished++;
+    if (!s.root) continue;
+    const f = folders.get(s.root);
+    if (!f) folders.set(s.root, { sessions: 1, live: shown && s.effective !== "done" ? 1 : 0, top: x });
+    else {
+      f.sessions++;
+      if (shown && s.effective !== "done") f.live++;
+    }
+  }
+  return { agents, folders };
+}
+// Two lists in the same order, as one.
+function merged<T>(a: T[], b: T[], order: (x: T, y: T) => number): T[] {
+  const out: T[] = [];
+  let i = 0;
+  for (const y of b) {
+    while (i < a.length && order(a[i], y) < 0) out.push(a[i++]);
+    out.push(y);
+  }
+  while (i < a.length) out.push(a[i++]);
+  return out;
+}
 // Makes the rows of some of a store's threads (`some`; all of them without), going through its history once.
 function rowMaker(state: State, waking: Launch[], some: Set<string> | null = null) {
   const open: Record<string, number> = {};
@@ -1027,7 +1076,15 @@ export function publicState(state: State, { going = () => null, kept = null }: {
   const waking = wakesNow(state);
   const woken = wokenBy(state, waking);
   const { touched } = state;
-  const now = Object.values(state.sessions).map((s) => ({ s, work: s.state !== "done" && !s.asleep ? going(s) : null, step: stepTurn(state, s), page: pageOf[s.id] || null, at: touched?.at(s.id) ?? 0 }));
+  const all = Object.values(state.sessions);
+  // The archived ones as they were (Still), unless one of them changed, or another is one now.
+  let still = kept && touched ? stills.get(kept) : undefined;
+  const moved = (id: string) => still.rows.has(id) || (!!state.sessions[id] && isStill(state.sessions[id]));
+  if (still && (touched.all > still.now || touched.since(still.now).some(moved) || [...woken].some((id) => still.rows.has(id)))) still = undefined;
+  let others = all.flatMap((s, i) => (still?.rows.has(s.id) ? [] : { s, i }));
+  // (One that went without an op, with its person's data: server/purge.ts.)
+  if (still && all.length - others.length !== still.rows.size) [still, others] = [undefined, all.map((s, i) => ({ s, i }))];
+  const now = others.map(({ s, i }) => ({ s, i, work: s.state !== "done" && !s.asleep ? going(s) : null, step: stepTurn(state, s), page: pageOf[s.id] || null, at: touched?.at(s.id) ?? 0 }));
   const had = new Map<string, KeptRow>();
   if (kept && touched)
     for (const n of now) {
@@ -1035,33 +1092,42 @@ export function publicState(state: State, { going = () => null, kept = null }: {
       if (k && k.at === n.at && k.work === n.work && k.step === n.step && k.page === n.page && !woken.has(n.s.id)) had.set(n.s.id, k);
     }
   const row = rowMaker(state, waking, had.size && !CHECK_ROWS ? new Set(now.filter((n) => !had.has(n.s.id)).map((n) => n.s.id)) : null);
-  const sessions = now.map(({ s, work, step, page, at }) => {
+  const rowOf = ({ s, work, step, page, at }: (typeof now)[number]): Row => {
     const k = had.get(s.id);
     if (k && CHECK_ROWS) checkKept(`thread ${s.id}'s row`, k.row, row(s, work, step, page));
     if (k) return k.row;
     const made = row(s, work, step, page);
     if (kept && touched) woken.has(s.id) ? kept.delete(s.id) : kept.set(s.id, { at, work, step, page, row: CHECK_ROWS ? Object.freeze(made) : made });
     return made;
-  });
+  };
+  // Each with its place among all of them, which decides between two with the same time.
+  const first = (a: Placed, b: Placed) => latestFirst(a.row.updated, b.row.updated) || a.i - b.i;
+  const rest = now.map((n): Placed => ({ row: rowOf(n), i: n.i })).sort(first);
   // A thread that's gone.
-  if (kept && kept.size > sessions.length) for (const id of kept.keys()) if (!state.sessions[id]) kept.delete(id);
-  sessions.sort((a, b) => latestFirst(a.updated, b.updated));
-  const byAgent = new Map<string, typeof sessions>();
-  for (const s of sessions) (byAgent.get(s.agent) || byAgent.set(s.agent, []).get(s.agent)).push(s);
+  if (kept && kept.size > all.length) for (const id of kept.keys()) if (!state.sessions[id]) kept.delete(id);
+  if (!still && kept && touched) {
+    const list = rest.filter((x) => isStill(state.sessions[x.row.id]) && !woken.has(x.row.id));
+    stills.set(kept, { now: touched.now, rows: new Set(list.map((x) => x.row.id)), list, counts: countsOf(list) });
+  }
+  const sessions = (still ? merged(still.list, rest, first) : rest).map((x) => x.row);
+  const [a1, a2] = [countsOf(rest), still?.counts];
   const agents = Object.values(state.agents).filter(isListed).map((a) => {
-    const mine = byAgent.get(a.id) || [];
-    // What's live on it counts what's in the feed: an archived or hidden post isn't (unless it needs you).
-    const count = (e) => mine.filter((s) => s.effective === e && ((!s.archived && !s.hidden) || e === "needs")).length;
-    const finished = mine.filter((s) => s.finished && !s.archived && !s.hidden).length;
-    return { ...a, sessions: mine.length, working: count("working"), needs: count("needs"), idle: count("idle"), done: count("done"), finished };
+    const [n, m] = [a1.agents.get(a.id), a2?.agents.get(a.id)];
+    const sum = (k: keyof AgentCount) => (n?.[k] || 0) + (m?.[k] || 0);
+    return { ...a, sessions: sum("sessions"), working: sum("working"), needs: sum("needs"), idle: sum("idle"), done: sum("done"), finished: sum("finished") };
   });
   // The folders sessions ran in (a checkout's, for one in a worktree), each with how many and how lately.
-  const folders: Record<string, { root: string; name: string; sessions: number; live: number; last: Iso }> = {};
-  for (const s of sessions) {
-    if (!s.root) continue;
-    const f = (folders[s.root] ||= { root: s.root, name: s.repo || path.basename(s.root), sessions: 0, live: 0, last: s.updated });
-    f.sessions++;
-    if (s.effective !== "done" && !s.archived && !s.hidden) f.live++;
+  const folders = [...new Set([...a1.folders.keys(), ...(a2?.folders.keys() || [])])]
+    .map((root) => {
+      const [n, m] = [a1.folders.get(root), a2?.folders.get(root)];
+      const top = !n || (m && first(m.top, n.top) < 0) ? m.top : n.top;
+      return { top, f: { root, name: top.row.repo || path.basename(root), sessions: (n?.sessions || 0) + (m?.sessions || 0), live: (n?.live || 0) + (m?.live || 0), last: top.row.updated } };
+    })
+    .sort((a, b) => first(a.top, b.top))
+    .map((x) => x.f);
+  if (still && CHECK_ROWS) {
+    const again = publicState(state, { going });
+    for (const [k, v] of Object.entries({ sessions, agents, folders: folders.sort((a, b) => b.last.localeCompare(a.last)) })) checkKept(`a machine's ${k}`, v, again[k]);
   }
   const recent = Date.now() - 3600e3;
   const lately = within(600e3);
@@ -1070,7 +1136,7 @@ export function publicState(state: State, { going = () => null, kept = null }: {
     seq: state.seq,
     agents,
     sessions,
-    folders: Object.values(folders).sort((a, b) => b.last.localeCompare(a.last)),
+    folders: folders.sort((a, b) => b.last.localeCompare(a.last)),
     questions: state.questions.filter((q) => !q.answered || Date.parse(q.answered) > recent),
     launches: Object.values(state.launches).filter((l) => (l.error && !l.archived && !l.post ? failedLately : lately)(l.at)),
     pages: Object.values(state.pages).map((p) => pageSummary(p, state)).sort((a, b) => b.updated.localeCompare(a.updated)),

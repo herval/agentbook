@@ -22,7 +22,7 @@ import { SetChanges, setChangesCount, setChgParts, setStory, type HistEvent } fr
 import { TaskEditForm, TaskSource, TaskSourceNote, TaskTick } from "../../components/tasks/TaskRow.tsx";
 import { connectorName, deleteTask, editTask, leaveTask, me, pageById, setUi, taskById, taskMine, taskPeople, taskStatus, threadsOnTask, useTasksUi } from "../../components/tasks/tasks.ts";
 import { shipOfTask, type TaskShip } from "../../components/worktrees/ship.ts";
-import { sessionById, useWorld } from "../../components/worktrees/wips.ts";
+import { sessionById, useWipRows, useWorld } from "../../components/worktrees/wips.ts";
 import { usePending } from "../../components/people/AskedElsewhere.tsx";
 import { canEdit, isOwner, mayOn } from "../../lib/may.ts";
 import { roleOf } from "../../../plugin/shared/roles.ts";
@@ -342,6 +342,7 @@ function TaskFrame({ t, over, children }: { t: TaskRow; over: boolean; children:
 function TaskSeenPage({ id, over }: { id: string; over: boolean }) {
   const seen = useLoad<TaskSeen>(`/api/tasks/${encodeURIComponent(id)}`);
   useWorld();
+  useWipRows();
   // Its threads as rows the page has, for what it ships to say who's on each.
   useEffect(() => void (seen.data && takeRows(seen.data.threads)), [seen.data]);
   if (seen.loading && !seen.data) return <Loading />;
@@ -376,6 +377,7 @@ function TaskSeenPage({ id, over }: { id: string; over: boolean }) {
 export const TaskPage = () => <TaskView id={useRoute().id} />;
 export function TaskView({ id, over = false }: { id: string; over?: boolean }) {
   useWorld();
+  useWipRows();
   const [tab, setTab] = useState("history");
   const t = taskById(id);
   if (!t) return <TaskSeenPage id={id} over={over} />;

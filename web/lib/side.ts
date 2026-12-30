@@ -4,13 +4,13 @@
 // order, made again when one of it changes. Its thread rows go to the store's `rows`.
 import { loader, query } from "./api.ts";
 import { restartLive } from "./live.ts";
-import { getApp, setApp } from "./store.ts";
+import { getApp, knownRow, onUnknownRow, setApp } from "./store.ts";
 import type { GroupRow, PageData, PageRow, SideRecord, TaskRow, Thread, Widget } from "./types.ts";
 
 const SIDE_KINDS = { agent: "agents", page: "pages", note: "notes", group: "groups", machine: "machines", workspace: "workspaces", task: "tasks", routine: "routines", connector: "connectors", question: "questions", launch: "launches", folder: "folders" };
 // What q/side sent, and the stream since: records by `type:id`, each kind's keys in order, what isn't a record, and
 // what the stream said while it was being read (`held`).
-const side: { v: number; records: Record<string, SideRecord>; order: Record<string, string[]>; data: Partial<PageData>; loading: boolean; held: SideDelta[] } = { v: 0, records: {}, order: {}, data: {}, loading: false, held: [] };
+const side: { v: number; records: Record<string, SideRecord>; order: Record<string, string[]>; data: Partial<PageData>; loading: boolean; ready: boolean; held: SideDelta[] } = { v: 0, records: {}, order: {}, data: {}, loading: false, ready: false, held: [] };
 // What the stream says changed in the chrome.
 export interface SideDelta {
   v: number;
@@ -18,6 +18,44 @@ export interface SideDelta {
   del?: string[];
   order?: Record<string, string[]>;
   data?: Partial<PageData>;
+  // The rows of the threads in `del` that were only archived, by id.
+  left?: Record<string, Thread>;
+}
+
+// The rows of archived threads the chrome doesn't hold, by id. It has the ones an open thread names (server/side.ts); one
+// that a page, a task, a routine or a branch names is asked for once something on screen looks it up (store.ts's threadRow),
+// all that a moment's drawing looked up together, and joins the store's `rows`. `asked`: each asked for since the chrome was
+// last read, so one that isn't there, or isn't yours to see, is asked for once.
+const away = new Map<string, Thread>();
+const asked = new Set<string>();
+const wanted = new Set<string>();
+const ROWS_AT_ONCE = 100; // q/rows takes no more
+let asking: ReturnType<typeof setTimeout> | undefined;
+export function askRows(ids: Iterable<string>) {
+  // (Until the chrome is here, every thread is one the page doesn't have; what looks them up does again then.)
+  if (!side.ready || side.loading) return;
+  for (const id of ids) if (!asked.has(id) && !knownRow(id)) asked.add(id), wanted.add(id);
+  if (wanted.size) asking ??= setTimeout(readRows, 10);
+}
+onUnknownRow((id) => askRows([id]));
+async function readRows() {
+  asking = undefined;
+  const ids = [...wanted];
+  wanted.clear();
+  const me = getApp().me?.id;
+  const parts = Array.from({ length: Math.ceil(ids.length / ROWS_AT_ONCE) }, (_, i) => ids.slice(i * ROWS_AT_ONCE, (i + 1) * ROWS_AT_ONCE));
+  const got = await Promise.all(parts.map(async (some) => ({ some, q: await query("/api/q/rows", { ids: some.join(",") }).catch(() => null) })));
+  if (me !== getApp().me?.id) return;
+  for (const { some, q } of got) {
+    // Not answered (the server's restarting): again in a while.
+    if (!q) some.forEach((id) => wanted.add(id));
+    else {
+      some.forEach((id) => away.delete(id));
+      for (const r of q.rows) away.set(r.id, r);
+    }
+  }
+  if (wanted.size) asking ??= setTimeout(readRows, 5000);
+  if (got.some((x) => x.q)) build(["thread"]);
 }
 
 // Pages' widgets in full, as their own screen last asked for them (fullPage), by page, with the version they're of.
@@ -52,7 +90,7 @@ function build(kinds: string[]) {
     if (SIDE_KINDS[kind]) d[SIDE_KINDS[kind]] = list;
     // The to-dos threads keep for you (`scope`, ab_todo) are theirs, on them: not on Tasks.
     if (kind === "task") Object.assign(d, { tasks: list.filter((t: TaskRow) => !t.scope), todos: list.filter((t: TaskRow) => t.scope) });
-    if (kind === "thread") rows = Object.fromEntries((list as Thread[]).map((r) => [r.id, r]));
+    if (kind === "thread") rows = { ...Object.fromEntries(away), ...Object.fromEntries((list as Thread[]).map((r) => [r.id, r])) };
   }
   setApp((s) => ({ data: d, ui: s.ui ?? d.ui ?? null, ...(rows ? { rows } : {}) }));
 }
@@ -84,14 +122,21 @@ export const loadSide = loader(async () => {
   if (!q) return again(liveId, loadSide);
   if (liveId && !q.watching) again(liveId, restartLive);
   else tries = 0;
-  Object.assign(side, { v: q.watching || 0, records: q.records, order: q.order, data: q.data });
+  Object.assign(side, { v: q.watching || 0, records: q.records, order: q.order, data: q.data, ready: true });
   hearSettings();
+  for (const id of [...away.keys()]) if (side.records[`thread:${id}`]) away.delete(id);
+  asked.clear();
   build([...Object.keys(SIDE_KINDS), "thread"]);
+  // Those asked for before, as they are now: the stream says nothing of them.
+  if (away.size) {
+    for (const id of away.keys()) asked.add(id), wanted.add(id);
+    asking ??= setTimeout(readRows, 10);
+  }
   for (const d of side.held.splice(0)) heardSide(d);
 });
 
-// What changed in the chrome, applied to it. A thread whose row goes (archived, or no longer yours to see) goes from
-// the other screens' rows too.
+// What changed in the chrome, applied to it. A thread whose row goes because it's archived is still what names it on screen
+// (`left`); one that's no longer yours to see goes, from the other screens' rows too.
 export function heardSide(d: SideDelta) {
   if (side.loading) return void side.held.push(d);
   if (d.v !== side.v) return;
@@ -99,6 +144,7 @@ export function heardSide(d: SideDelta) {
   for (const [k, r] of Object.entries(d.put || {})) {
     side.records[k] = r;
     kinds.add(k.split(":")[0]);
+    if (k.startsWith("thread:")) away.delete(k.slice(7));
   }
   const gone: string[] = [];
   for (const k of d.del || []) {
@@ -106,6 +152,7 @@ export function heardSide(d: SideDelta) {
     kinds.add(k.split(":")[0]);
     if (k.startsWith("thread:")) gone.push(k.slice(7));
   }
+  for (const id of gone) d.left?.[id] ? away.set(id, d.left[id]) : away.delete(id);
   if (gone.length) setApp((s) => ({ more: Object.fromEntries(Object.entries(s.more).filter(([id]) => !gone.includes(id))) }));
   Object.assign(side.order, d.order || {});
   if (d.data) {
@@ -129,6 +176,9 @@ export function heardMade(kind: "group" | "page", r: GroupRow | PageRow | undefi
 export function clearSide() {
   clearTimeout(retry);
   tries = 0;
-  Object.assign(side, { v: 0, records: {}, order: {}, data: {}, loading: false, held: [] });
+  Object.assign(side, { v: 0, records: {}, order: {}, data: {}, loading: false, ready: false, held: [] });
+  clearTimeout(asking);
+  asking = undefined;
+  for (const x of [away, asked, wanted]) x.clear();
   full.clear();
 }

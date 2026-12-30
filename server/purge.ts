@@ -212,6 +212,7 @@ export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null
   for (const f of (s.files || []).filter(theirs)) if (f.stored) store.files.remove(f.stored);
   keepUnless(s, "files", theirs);
   // Written now, and the ops that made any of it go with it.
+  s.touched?.every();
   store.checkpoint(true);
   store.pruneLog(0);
 
@@ -264,6 +265,7 @@ export function purgeRecords({ store, keep, posts = new Set<string>(), agents = 
   drop(s.thread_guests, pick(s.thread_guests, (g) => not(g) || posts.has(g.post)));
   for (const part of ["thread_seen", "thread_pings", "thread_people", "auto_archived", "private_off"] as const) drop(s[part], Object.keys(s[part] || {}).filter((k) => posts.has(k)));
   drop(s.agent_people, pick(s.agent_people, (x) => agents.has(x.agent)));
+  s.touched?.every();
   store.checkpoint(true);
   store.pruneLog(0);
   return { pages: pages.size, notes: notes.size, groups: groups.size, routines: routines.size, tasks: tasks.length, workspaces: workspaces.length, pipelines: pipelines.size, talks: talks.length, posts: fposts.length };

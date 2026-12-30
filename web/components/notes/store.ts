@@ -142,7 +142,7 @@ export const noteQuestion = (c: NoteComment, questions: Question[] = getApp().da
 // The agent a comment talks to: the first that said something in it, its thread's, its launch's, or the one asked.
 export const noteCommentAgent = (c: NoteComment): string | null => {
   const s = getApp();
-  return c.msgs.find((m) => m.by?.agent)?.by.agent || (c.thread ? (s.rows[c.thread] || s.more[c.thread])?.agent : null) || (c.launch ? s.data?.launches?.find((l) => l.id === c.launch)?.agent : null) || c.agent || c.asked || null;
+  return c.msgs.find((m) => m.by?.agent)?.by.agent || (c.thread ? threadRow(c.thread, s)?.agent : null) || (c.launch ? s.data?.launches?.find((l) => l.id === c.launch)?.agent : null) || c.agent || c.asked || null;
 };
 
 // The note as the server has it. What the editor does with it is noteTake's (editor.tsx), handed in here so this file

@@ -1,6 +1,7 @@
 import type { LaunchOp } from "../ops.ts";
 import { isRun, startedWith } from "../routine-feed.ts";
 import { within } from "../times.ts";
+import { CHECK_ROWS, checkKept } from "../touched.ts";
 import type { Iso, Launch, Session, State } from "../types.ts";
 import { linkPost } from "./tasks.ts";
 
@@ -39,15 +40,27 @@ const unnamed = (l: Launch): boolean => !!l.named && !l.session && !l.post;
 // The resumes and starts that can still be waking a thread: those of the last minute or so, a few at most. A machine keeps
 // every one it ever made, thousands, so a list of its threads picks these out once, rather than each thread going through
 // them all.
-export const wakesNow = ({ launches, sessions }: Pick<State, "launches" | "sessions">, now = Date.now()): Launch[] => {
+export const wakesNow = ({ launches, sessions, touched }: Pick<State, "launches" | "sessions" | "touched">, now = Date.now()): Launch[] => {
   const lately = within(WAKE_SHOWN_MS, now);
-  return Object.values(launches).filter((l) => {
+  const on = (l: Launch) => {
     if (l.error) return false;
     const { post } = l;
     if (!post) return unnamed(l);
     return l.resume ? lately(l.at) : !!sessions[post] && wakes(sessions[post], l, now);
-  });
+  };
+  if (!touched) return Object.values(launches).filter(on);
+  // Of those, the ones that could be still: picked out again only when a start changed, which is a change to every thread
+  // (touched.ts), as each one's time only runs out.
+  let had = mayWake.get(launches);
+  if (had?.all !== touched.all || had.at > now) {
+    const list = Object.values(launches).filter((l) => !l.error && (l.post ? lately(l.at) || (!l.resume && lately(sessions[l.post]?.started)) : unnamed(l)));
+    mayWake.set(launches, (had = { all: touched.all, at: now, list }));
+  }
+  const out = had.list.filter(on);
+  if (CHECK_ROWS) checkKept("what's waking a thread", out, Object.values(launches).filter(on));
+  return out;
 };
+const mayWake = new WeakMap<object, { all: number; at: number; list: Launch[] }>();
 // The threads those are waking.
 export const wokenBy = ({ sessions }: Pick<State, "sessions">, launches: Launch[], now = Date.now()): Set<string> => {
   const woken = new Set(launches.flatMap((l) => l.post || []));
