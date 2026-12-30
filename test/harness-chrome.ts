@@ -89,9 +89,11 @@ export async function browserFor(name: string, URL: string, cookie: string, exte
   const load = extension ? ["--disable-background-networking", "--disable-sync", `--load-extension=${extension}`, `--disable-extensions-except=${extension}`] : [];
   // --use-mock-keychain, here and wherever a test starts a browser: without it a browser asks for the Mac's keychain, and
   // prompts nobody answers pile up until nothing on the Mac can read it, Claude Code's login included.
+  const began = Date.now();
   const { ws, close } = await openChrome(`agentbook-${name}-chrome-`, (profile) => {
     return spawnTied(CHROME!, [...(process.env.AGENTBOOK_TEST_HEADED ? [] : ["--headless=new"]), "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), ...load, ...args, "about:blank"], { stdio: "ignore", detached: true });
-  }, 20e3);
+  }, 60e3);
+  if (Date.now() - began > 10e3) console.log(`NOTE  Chrome took ${Math.round((Date.now() - began) / 1000)} s to start`);
   let seq = 0;
   const waiting = new Map<number, { done: (r: Json) => void; sid?: string }>();
   const send = (method: string, params: object = {}, sessionId?: string): Promise<Json> =>

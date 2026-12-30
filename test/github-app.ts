@@ -174,8 +174,10 @@ try {
   // ---------- renewing ----------
   server.kill();
   await sleep(300);
-  github.ttl = 40;
-  start({ AGENTBOOK_GITHUB_RENEW_SEC: "30", AGENTBOOK_GITHUB_RENEW_RETRY_SEC: "2" });
+  // A sign-in lasts 16 seconds and is renewed 10 ahead: 6 to look at it before that, and at most 16 for one nobody renews
+  // to run out.
+  github.ttl = 16;
+  start({ AGENTBOOK_GITHUB_RENEW_SEC: "10", AGENTBOOK_GITHUB_RENEW_RETRY_SEC: "2" });
   await healthy();
   const second = await alice.post("/api/github/signin", { id: conn.id });
   github.approve(second.user_code, "alice");
@@ -198,7 +200,7 @@ try {
   check(denied?.status === "denied" && /turned it down/.test(denied.error) && !(await bob.get("/api/connectors")).connectors.length, "bob turning it down on GitHub leaves him without a GitHub connector");
   github.revoke("alice");
   const out = await until(async () => /Sign in with GitHub again/.test((await alice.get("/api/connectors")).connectors?.find((c) => c.kind === "github")?.error || ""), 15000);
-  // It runs out within the 30 seconds it's renewed ahead.
+  // It runs out within the 10 seconds it's renewed ahead.
   const ranOut = await until(async () => (await stateOf(alice.get)).github === null, 40000);
   const after = (await stateOf(alice.get)).workspaces.find((w) => w.id === ws.id);
   check(out && ranOut && after && !("pulls" in after) && (await alice.get(`/api/pulls?workspace=${ws.id}&number=41`)).status === 403, "when GitHub won't renew it (it signed agentbook out), her connector says to sign in again, and once it runs out, nothing reads GitHub as her");

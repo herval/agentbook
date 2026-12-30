@@ -390,6 +390,22 @@ host.addEventListener("click", (e) => {
   const h = grid.hit(e);
   if (h && ticks(h) && !grid.many) tick();
 });
+// What's under a press is drawn again when the server answers an edit, or as the press leaves the cell being typed in,
+// and a browser makes no click of a press whose element has gone by its end. One that ends on the same button or box, of
+// the same row, column or tab, is a click still. (A finger's comes whole at its end, so it needs none of this.)
+let pressed: { on: Element; what: string } | null = null;
+const under = (e: PointerEvent): { on: Element; what: string } | null => {
+  const on = e.target instanceof Element && e.button === 0 && e.pointerType !== "touch" ? e.target.closest<HTMLElement>("button,.tick") : null;
+  const h = on && host.contains(on) ? grid.hit(e) : null;
+  return on && { on, what: JSON.stringify([on.tagName, on.getAttribute("aria-label"), on.dataset.tab, h && [h.what, grid.view.lines[h.line]?.row?.id, grid.view.columns[h.x]?.id]]) };
+};
+addEventListener("pointerdown", (e) => void (pressed = under(e)), true);
+addEventListener("pointerup", (e) => {
+  const was = pressed;
+  pressed = null;
+  const now = was && !was.on.isConnected ? under(e) : null;
+  if (now && now.what === was!.what) now.on.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey }));
+});
 // How wide a column is for what's in it.
 function fits(x: number): number {
   const ink = document.createElement("canvas").getContext("2d")!;

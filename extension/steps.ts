@@ -97,6 +97,14 @@ export async function runSteps({ tabs, t, tab, steps, approved, claim, still: go
     return true;
   };
 
+  // The mouse put there, once what Chrome drew last has the control there, not an embedded page (leaving, in page.ts).
+  async function point(s: Snapshot, place: Place, at: { x: number; y: number }) {
+    if ((await page(s, { op: "drawn", at })).wait) {
+      if (!await t.unless(t.draw())) throw new Error("Nothing was pressed: Chrome isn't drawing the page. The computer's screen is asleep or locked.");
+      await page(s, { op: "drawn" });
+    }
+    await t.move(place, at);
+  }
   // The mouse on the control, down and up. Whatever else gets there first, the page's guard stops the press.
   async function click(step: Step, need: "click" | "text"): Promise<{ s: Snapshot; place: Place }> {
     const where = step.at!;
@@ -105,7 +113,7 @@ export async function runSteps({ tabs, t, tab, steps, approved, claim, still: go
       if (r.target!.grave) allow(needFor(s, r.target!));
       const place = await placeOf(s);
       await go();
-      await t.move(place, r as { x: number; y: number });
+      await point(s, place, r as { x: number; y: number });
       const allowed = !!r.target!.grave;
       // The mouse alone can open a menu, or move things.
       const now = await page(s, { op: "aim", aim: { need, where, arm: true, allowed } });
@@ -208,7 +216,7 @@ export async function runSteps({ tabs, t, tab, steps, approved, claim, still: go
         const { s, r } = await aim(step, { need: "over", where: step.at });
         const place = await placeOf(s);
         await go();
-        await t.move(place, r as { x: number; y: number });
+        await point(s, place, r as { x: number; y: number });
         return after(had);
       }
       case "fill": case "type": {
@@ -254,7 +262,7 @@ export async function runSteps({ tabs, t, tab, steps, approved, claim, still: go
         if (to.target!.grave) allow(needFor(s, to.target!, "drop"));
         const place = await placeOf(s);
         await go();
-        await t.move(place, from as { x: number; y: number });
+        await point(s, place, from as { x: number; y: number });
         if (to.target!.grave) approved = undefined;
         pressed = true;
         await t.drag(place, from as { x: number; y: number }, to as { x: number; y: number });

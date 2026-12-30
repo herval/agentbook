@@ -1,5 +1,6 @@
 // Agentbook for Chrome in two tabs at once: each tab's panel has a thread of its own, goes on behind the other tab and
 // comes back as the person left it. Real Chrome, real panels, a stand-in for Claude Code (test/extension.ts has the rest).
+import "./harness-extension.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
@@ -10,10 +11,6 @@ import { start, sleep, until } from "./harness-chrome.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 
-if (!process.env.AGENTBOOK_TEST_EXTENSION) {
-  console.log("SKIP  Set AGENTBOOK_TEST_EXTENSION=1 and CHROME to Chrome for Testing.");
-  process.exit(0);
-}
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-extension-tabs-"));
 const out = await buildExtension(path.join(dir, "unpacked"));
 const manifest = JSON.parse(fs.readFileSync(path.join(out, "manifest.json"), "utf8"));

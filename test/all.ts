@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Every test here, as `npm test` runs them: AGENTBOOK_TEST_JOBS at a time (as many as the machine has cores unless
-// told otherwise, up to the SLOTS there are ports for in harness-ports.ts; CI runs four), each one's output whole as it
-// ends. They start real servers and work to real clocks, so one that fails gets one more try, alone: if that passes
-// it's flaky, which is named at the end and doesn't fail the run. One still going after its limit (limitMs) is stopped, and counts as failed.
+// Every test here, as `npm test` runs them, or a share of them (AGENTBOOK_TEST_SHARE=2/4, harness-shares.ts: CI splits
+// them over four machines): AGENTBOOK_TEST_JOBS at a time (as many as the machine has cores unless told otherwise, up to
+// the SLOTS there are ports for in harness-ports.ts; CI runs four), each one's output whole as it ends. They start real
+// servers and work to real clocks, so one that fails gets one more try, alone: if that passes it's flaky, which is named
+// at the end and doesn't fail the run. One still going after its limit (limitMs) is stopped, and counts as failed.
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -12,13 +13,15 @@ import { fileURLToPath } from "node:url";
 import { cleanEnv } from "../plugin/lib/common.ts";
 import { SLOTS } from "./harness-ports.ts";
 import { stopLeftovers } from "./harness-reap.ts";
+import { shareOf } from "./harness-shares.ts";
+import { testFiles } from "./harness-tests.ts";
 import { listed, settleListed } from "./harness-tmp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const JOBS = Math.min(SLOTS, Math.max(1, Number(process.env.AGENTBOOK_TEST_JOBS) || os.availableParallelism()));
 // page.ts goes through the whole page: about 7 to 10 minutes on CI beside three others, and nearly 5 alone.
-const limitMs = (test) => (test === "page.ts" ? 10 : 5) * 60e3;
-const tests = fs.readdirSync(here).filter((f) => f.endsWith(".ts") && !/^(all\.ts|demo\.ts|fake-|harness)/.test(f)).sort();
+const limitMs = (test) => (test === "page.ts" ? 15 : 5) * 60e3;
+const tests = shareOf(testFiles());
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-tests-"));
 const passed = new Set<string>(); // the lists of the folders tests made (harness-tmp.ts), of the runs that passed
 let runs = 0;
@@ -78,5 +81,5 @@ if (failed.length) {
   console.log(`Failed: ${failed.map((t) => `test/${t}`).join(" ")}`);
   process.exit(1);
 }
-console.log(`All ${tests.length} tests passed.`);
+console.log(`All ${tests.length} tests passed${process.env.AGENTBOOK_TEST_SHARE ? `, share ${process.env.AGENTBOOK_TEST_SHARE} of them` : ""}.`);
 process.exit(0);

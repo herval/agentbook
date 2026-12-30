@@ -22,7 +22,7 @@ const a = await t.openTab();
 await a.go(`#/pages/${id}`);
 let f = await nextFrame();
 const said = (expr: string) => f.js(`(() => { try { return JSON.stringify(${expr}) } catch (e) { return String(e) } })()`);
-const on = async (expr: string, label: string, also = "", ms = 6000) => {
+const on = async (expr: string, label: string, also = "", ms = 15e3) => {
   const v = await until(() => f.js(`(() => { try { return !!(${expr}) } catch { return false } })()`), ms);
   check(v, label, String(await said(also || expr)));
   return v;
@@ -155,6 +155,19 @@ await press(`${cell("C4")}.querySelector(".tick")`);
 await on(`${cell("C4")}.querySelector(".tick.is-on")`, "a tick, by pressing its box");
 await f.key(" ");
 await on(`${cell("C4")}.querySelector(".tick:not(.is-on)")`, "or with Space");
+// What's under a press is drawn again before it ends: by leaving the cell that's typed in, and by the server's answer.
+await at("A9");
+await f.type("Rope");
+await press(`${cell("C4")}.querySelector(".tick")`);
+await on(`${cell("C4")}.querySelector(".tick.is-on") && ${text("A9")} === "Rope"`, "a box pressed while another cell is typed in is ticked, and what's typed is kept", text("A9"));
+const box = (await middle(`${cell("C4")}.querySelector(".tick")`))!;
+await f.click(box.x, box.y);
+await f.mouse("mousePressed", box.x, box.y, { clickCount: 1 });
+await sleep(600);
+await f.mouse("mouseReleased", box.x, box.y, { clickCount: 1 });
+await on(`${cell("C4")}.querySelector(".tick.is-on")`, "and one pressed as the server answers the press before");
+for (let i = 0; i < 4; i++) await f.key("z", 4);
+await on(`${cell("C4")}.querySelector(".tick:not(.is-on)") && ${text("A9")} === ""`, "all of that undone", text("A9"));
 await at("B4");
 await f.key("Enter");
 await on(`[...document.querySelectorAll("#choices .pill")].map((p) => p.textContent).join() === "To do,Sent,Late"`, "a dropdown's cell lists its options", `[...document.querySelectorAll("#choices .pill")].map((p) => p.textContent).join()`);
