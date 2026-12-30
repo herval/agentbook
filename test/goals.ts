@@ -361,14 +361,19 @@ try {
   await until(async () => !(await thread(lead.id)).busy);
   const reset = await wakeOf(lead.id);
   check(reset === "/goal The docs build without a warning, links included", "which go to its agent once its turn is over", reset);
+  const wakes = () => calls().filter((c) => c.args.includes("--resume") && c.args.includes(lead.id)).length;
+  const wakened = wakes();
   lead.again();
+  await sleep(2500);
+  check(wakes() === wakened && (await row(lead.id)).effective === "working", "woken with those, it's at work before its turn starts, and nothing nudges it", JSON.stringify(calls().at(-1)?.args));
   lead.prompt(reset || "");
   await until(async () => (await thread(lead.id)).busy);
   const clear = await tell(lead.id, { do: "clear" });
   check(clear.status === 200 && (await goalOf(lead.id)) === null, "Remove takes it off the thread", JSON.stringify(clear));
   lead.runs("npm run docs");
   check(/taken off/.test(lead.round("Checking the links.", "Links aren't checked yet") || ""), "the round it's on is the last");
-  check((await wakeOf(lead.id)) === "/goal clear" && (await goalOf(lead.id)) === null, "and its agent's goal goes too, once that's over");
+  const cleared = await wakeOf(lead.id);
+  check(cleared === "/goal clear" && (await goalOf(lead.id)) === null, "and its agent's goal goes too, once that's over", JSON.stringify([cleared, await goalOf(lead.id)]));
 
   // ---------- there before its start is ----------
   // Its session says hello, then Claude Code says which one it started, and only then comes its first prompt.

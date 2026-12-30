@@ -22,9 +22,9 @@ export const WAKE_SHOWN_MS = 60e3;
 // Whether a resume is on its way for a thread, with what was written to it: agentbook is waking it, and its turn hasn't
 // started. It's over once its turn starts (`turn_started`; its prompt shows a moment before), it fails, it's put to
 // sleep (archived: `slept`; a process that ends as agentbook wakes it doesn't count, as the thread doesn't sleep then),
-// or its session says hello for a slash command, which can start no turn.
+// or its session says hello for a slash command, which can start no turn. (`/goal …` with what it's to reach starts one.)
 export const wakes = (s: Pick<Session, "id" | "turn_started" | "failed" | "slept">, l: Launch, now = Date.now()): boolean =>
-  !!l.resume && l.post === s.id && !l.error && !(l.arrived && l.prompt?.startsWith("/")) && !((s.turn_started || "") >= l.at) && !((s.failed?.at || "") >= l.at) && !((s.slept || "") >= l.at) && now - Date.parse(l.at) < WAKE_SHOWN_MS;
+  !!l.resume && l.post === s.id && !l.error && !(l.arrived && l.prompt?.startsWith("/") && goalAsk(l.prompt)?.do !== "set") && !((s.turn_started || "") >= l.at) && !((s.failed?.at || "") >= l.at) && !((s.slept || "") >= l.at) && now - Date.parse(l.at) < WAKE_SHOWN_MS;
 // The resumes that can still be waking a thread: those of the last minute, a few at most. A machine keeps every resume it
 // ever made, thousands, so a list of its threads picks these out once, rather than each thread going through them all.
 export const wakesNow = (launches: Record<string, Launch>, now = Date.now()): Launch[] => Object.values(launches).filter((l) => l.resume && l.post && !l.error && now - Date.parse(l.at) < WAKE_SHOWN_MS);
