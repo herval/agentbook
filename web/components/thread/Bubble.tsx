@@ -15,7 +15,7 @@ import { clock, hueVars } from "../../lib/format.ts";
 import { isImage, postPics } from "../../lib/markdown.ts";
 import { agentNamesOf, plainMentions } from "../../lib/mentions.tsx";
 import { routineHref, threadHref } from "../../lib/route.ts";
-import { MARKS_HEAD, codexLimit, codexSignedOut, dvQuote, marksQuote } from "../../lib/said.ts";
+import { MARKS_HEAD, codexLimit, codexSignedOut, dvQuote, marksQuote, wordsQuote } from "../../lib/said.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
@@ -29,7 +29,7 @@ import { ArtifactFrame, Cover, FileChip, artifactOf, isPicFile } from "./FileChi
 import { useLinkSeen } from "./link-seen.ts";
 import { knownFiles, namedFiles } from "./msg-pics.ts";
 import { plainParts } from "./Plain.tsx";
-import { DvQuoteView, MarkedPic, MarksQuoteView } from "./Quotes.tsx";
+import { DvQuoteView, MarkedPic, MarksQuoteView, WordsQuoteView } from "./Quotes.tsx";
 import { ShapedBody, hasShape, linesOf } from "./ReplyShape.tsx";
 import { toggleMsgOpen, useMsgOpen } from "./reply-state.ts";
 import { getDraft } from "../../lib/hooks.ts";
@@ -41,6 +41,7 @@ import { SideMark } from "./Subs.tsx";
 import { TurnRetryBox } from "./TurnRetryBox.tsx";
 import { DismissAsk } from "./DismissAsk.tsx";
 import { PingFace, PingName, usePinger, WakeCard } from "./WakeCard.tsx";
+import { WordsRoot } from "./WordComments.tsx";
 import { ContinueWith, noneLeft } from "../post/Fallback.tsx";
 import { held } from "../../../plugin/shared/fallbacks.ts";
 import { runSaid } from "../pipelines/said.tsx";
@@ -240,9 +241,17 @@ export function LinkCards({ s, text }: { s: Thread; text: string }) {
 }
 
 // The agents a message of yours names in a thread's conversation, as chips: who's in it, by the names @ gives them.
-// The rest of what you wrote, as Plain draws it.
+// The rest of what you wrote, as Plain draws it. Comments on words you selected come first, as their quotes.
 export function SaidText({ text, s }: { text: string; s: Thread }) {
   if (!text) return null;
+  const q = wordsQuote(text);
+  if (q)
+    return (
+      <>
+        <WordsQuoteView q={q} s={s} />
+        <SaidText text={q.rest} s={s} />
+      </>
+    );
   const names = agentNamesOf(s);
   if (!names) return <p className="plain">{plainParts(text, { from: s.id })}</p>;
   const out: ReactNode[] = [];
@@ -554,15 +563,18 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
   );
   const retry = failure && (g ? guestRetry(m, t, g as Guest) : canAct && ownRetry(m, t));
   const failed = failure ? <TurnRetryBox title={failure.title} text={<>{plainParts(failure.text)}{retry && !g ? noneLeft(t) : null}</>} first={retry && !g ? <ContinueWith s={t} /> : null} more={retry && !g && t.failed ? <DismissAsk s={t} className="btn btn--line btn--sm" /> : null} onRetry={retry ? () => sayToThread(g?.id || s.id, "Retry", { toastIt: false }) : undefined} /> : null;
+  // Its words can be commented on, wherever the conversation has a box those go with.
+  const words = !you && !failure && !m.command && !!m.text && !s.talk && s.mine !== false && !s.off;
+  const on = words ? { key: `reply:${m.id}`, reply: { at: m.at, id: run ? "" : g?.id || s.id, name: run?.who || agentName(aid, g ? g.label : s.label) } } : null;
   if (chat)
     return (
-      <div data-msg={m.id} className="cm-words">
+      <WordsRoot of={s.id} on={on} msg={m.id} className="cm-words">
         {failed}
         {!you && !failure && m.shape?.verdict?.line ? <p className="cm-line">{plainMentions(m.shape.verdict.line)}</p> : null}
         {marked && files}
         {body}
         {!marked && files}
-      </div>
+      </WordsRoot>
     );
   // One with its turn's shape folds in it (ShapedBody), so what it made stays in view; a long one without, as before,
   // unless it has files, which its fold would hide.
@@ -572,15 +584,15 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     <div data-msg={m.id} className={`cmt ${you ? "" : "cmt-agent"} ${m.command && !you ? "cmt-cmd" : ""} ${shaped ? "cmt-shaped" : ""} ${framed ? "cmt-framed" : ""} ${pictured ? "cmt-pics" : ""} ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={g ? hueVars(aid) : undefined}>
       {you ? sender ? <PersonAvatar who={sender} /> : <YouAvatar /> : run?.face || <Avatar agent={aid} size="av--sm" />}
       <div className="cmt-wide">
-        <div className={failure && !g ? undefined : "cmt-bub"}>
-          {(!failed || g) && <b>{who} {via}</b>}
+        <WordsRoot of={s.id} on={on} className={failure && !g ? undefined : "cmt-bub"}>
+          {(!failed || g) && <b data-no-words="">{who} {via}</b>}
           {failed}
           {marked && files}
           {body}
           {!marked && files}
           {/* The web addresses its agent wrote, as cards, on its thread's page. */}
           {!you && !m.command && !raw && !failure && onPage && <LinkCards s={t} text={m.text} />}
-        </div>
+        </WordsRoot>
         {m.via === "side" && <SideMark m={m} s={t} />}
         <div className="cmt-meta">
           <time>{clock(m.at)}</time>

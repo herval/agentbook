@@ -1882,6 +1882,41 @@ button.file { width: 100%; border: 0; color: var(--ink); text-align: left; }
 .marks-said b { display: grid; flex: none; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: #6a4fd1; color: #fff; font-size: 11px; transform: translateY(-1px); }
 .marks-said span { white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* comments on words you selected, in a file or a reply (thread/WordComments.tsx): the words shaded, their number at the
+   end, the box under them; those that wait, along the viewer's foot or over the reply box */
+::highlight(comment) { background-color: rgba(106, 79, 209, 0.2); text-decoration: underline 2px #6a4fd1; }
+::highlight(comment-on) { background-color: rgba(106, 79, 209, 0.38); text-decoration: underline 2px #6a4fd1; }
+.word-pins { position: relative; height: 0; margin: 0 !important; }
+.word-pin { position: absolute; display: grid; place-items: center; width: 18px; height: 18px; margin: -9px 0 0 -4px; padding: 0; border: 0; border-radius: 50%; background: #6a4fd1; color: #fff; font: 700 11px/1 var(--font); }
+.word-pin:hover, .word-pin.is-open { box-shadow: 0 0 0 3px rgba(106, 79, 209, 0.3); }
+.words-tb.is-foot { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); left: 12px; padding: 6px; }
+.words-tb.is-foot button { flex: 1; height: 2.75rem; font-size: 0.9375rem; }
+.word-pop { z-index: 60; }
+.word-gone { margin: 2px 4px 8px; cursor: default; }
+.words-tray { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 8px; }
+.words-tray .marks-list { flex-wrap: wrap; }
+.words-tray .marks-chip, .words-foot .marks-chip { color: var(--ink); }
+.words-foot .marks-chip { background: var(--well); }
+@media (max-width: 640px) {
+  .words-foot { flex-wrap: wrap; justify-content: flex-end; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  .words-foot .marks-list { flex: 1 0 100%; }
+}
+
+/* those you sent, in the thread: what they're on, then each one's words over what you said */
+.qn { display: grid; gap: 18px; margin: 6px 0 2px; }
+.qn + * { margin-top: 16px !important; }
+.qn-g { display: grid; gap: 14px; }
+.qn-h { justify-self: start; margin-bottom: -8px; padding: 0; border: 0; background: none; color: color-mix(in srgb, currentColor 72%, transparent); font: 600 0.8125rem/1.3 var(--font); text-align: left; overflow-wrap: anywhere; }
+.qn-h:hover { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.qn-i { display: grid; gap: 4px; }
+.qn-q { display: block; width: 100%; padding: 1px 0 1px 10px; border: 0; border-left: 3px solid light-dark(#6a4fd1, #b3a1ff); background: none; color: color-mix(in srgb, currentColor 72%, transparent); font: 450 0.875rem/1.45 var(--font); text-align: left; }
+.is-you > .cm-bub .qn-q { border-left-color: light-dark(#b3a1ff, #6a4fd1); }
+.qn-q > span, .word-gone { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: pre-line; overflow-wrap: anywhere; }
+button.qn-q:hover { color: inherit; }
+.qn-t { display: flex; align-items: baseline; gap: 7px; margin: 0; }
+.qn-t b { display: grid; flex: none; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: #6a4fd1; color: #fff; font-size: 11px; transform: translateY(-1px); }
+.qn-t span { white-space: pre-wrap; overflow-wrap: anywhere; }
+
 .md { color: var(--ink); font-size: 0.90625rem; line-height: 1.55; overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }

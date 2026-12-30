@@ -2,6 +2,8 @@
 
 Select words in a file or a reply, or press Comment on a page, a chart or a picture, and what you write goes to the agent with what it's on quoted above it. `node mockups/comment-anything/build.mjs <dir>` writes a folder that stands alone, with the app's own styles. `?at=file|reply|page|chart|picture` opens it on a screen. The bar at the top is the mock's, not the app's. The shop and its spec are made up.
 
+Built so far: **words**, in files and replies (`web/components/thread/WordComments.tsx`, `web/lib/word-comments.ts`, with `test/word-comments-ui.ts`). Pages, charts and areas of a picture aren't.
+
 Today the viewer takes numbered comments on a picture (`viewer-marks.tsx`), a diff takes one on a line (`diff-view.tsx`), and a doc has Comment over a selection (`notes/Pop.tsx`). This is those three as one thing, for everything an agent hands over.
 
 - **Words** (a file in the viewer, an agent's reply): selecting some shows **Comment** over them, or ⌘⇧M. On a phone the button is at the foot of the screen, since iOS puts its own menu over a selection. A drag that ends inside a word takes the whole word.
