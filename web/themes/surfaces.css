@@ -26,7 +26,7 @@
   :is(.card, .pg-tile, .pin-cover, .inbox-card, .tl-card, .ob-card, .wb-replycard) { border-radius: var(--surface); }
   .card > .list-head:not(.list-head--bare) { border-start-start-radius: inherit; border-start-end-radius: inherit; }
   :is(.board-col, .pipe-node, .gate, .cn-repos, .machine-archived-panel, .acp-catalog-list, body:not(.is-full) .art-frame,
-      .ask, .rs-card, .rs-ex, .rs-block, .rs-tile, .rc-fail, .pr, .prl, .peek-doc, .peek-t, .att, .todo-list, .err-box,
+      .ask, .rs-card, .rs-ex, .rs-block, .rs-tile, .rc-fail, .pr, .prl, .wake, .peek-doc, .peek-t, .att, .todo-list, .err-box,
       .rt-prompt, .cmd, .wp-parts, .ct-row, .wg-tools, .pg-ref, .wip-threads--in, .inbox-asking-note, .post-hit, .wk-out-box,
       .thread, .artf, .subx, .set-needs, .rt-change, .rtf, .myrt-fixing, .vz-tile, .art-peek ul, .ver-banner) {
     border-radius: var(--ab-mini);
@@ -173,7 +173,7 @@
   }
   :is(.post-who b, .cmt-bub > b, .text-box .icon-btn, .mp-now b:not(:where(.lh-title *)), .bcard-t, .prl-t, .tabs a.is-on) { color: var(--pen); }
   :is(.wb-row, .cm-row, .set-nav a, .nav a).is-on, .prl--sm { box-shadow: inset 3px 0 var(--pen); }
-  :is(.bcard, .prl, .cmt-bub, .cm-say > .cm-bub) { border-radius: 2px 13px 13px 2px; }
+  :is(.bcard, .prl, .wake, .cmt-bub, .cm-say > .cm-bub) { border-radius: 2px 13px 13px 2px; }
   .bcard:not(.is-needs, .is-over-top, .is-over-bottom) { box-shadow: inset 2px 0 var(--margin-line), var(--shadow); }
   :is(.cm-list, .wb-railbox) { border-color: var(--margin-line); }
   .wb-replycard { border-color: var(--margin-line); }
@@ -220,7 +220,7 @@
   }
   :is(.nav, .set-nav) a.is-on, :is(.wb-row, .cm-row).is-on, .prl--sm { background: var(--olive); color: var(--ink); }
   :is(.tabs a.is-on, .mp-now b:not(:where(.lh-title *)), .post-acts button, .post-acts a, .bcard-t, .prl-t) { color: var(--jacket); font-weight: 730; }
-  :is(.bcard, .prl--sm, .poll-opt, .ask, .cmt-bub) { border-radius: 5px 17px 17px; }
+  :is(.bcard, .prl--sm, .wake, .poll-opt, .ask, .cmt-bub) { border-radius: 5px 17px 17px; }
   .board-col:not(.is-over) { border-radius: 22px; background: var(--soft); }
   .cm-say:not(.is-you) > .cm-bub, .cmt-agent:not(.cmt-say) .cmt-bub { background: light-dark(#ffdee3, #542d44); }
   .cm-say.is-you > .cm-bub { background: var(--olive); color: var(--ink); }

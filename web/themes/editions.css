@@ -155,6 +155,10 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-form=round] .cmt-bub { border-radius: 17px; border-top-left-radius: 5px; }
 :root[data-form=mono] .cmt-agent .cmt-bub { background: transparent; box-shadow: inset 0 0 0 1px var(--ab-rule); }
 :root[data-form=round] .cmt-agent .cmt-bub { background: color-mix(in srgb, var(--ab-badge) 21%, var(--card)); }
+/* Another thread's ping keeps its agent's colour, apart from what this thread's own says in the theme's: on a thread's
+   page too, where that has bubbles (thread.css). */
+:root[data-edition] .cmt-agent.cmt-ping .cmt-bub,
+:root[data-edition]:not([data-edition=slip], [data-edition=longhand], [data-edition=courier]) .cmt.cmt-agent.cmt-ping .cmt-bub { background: color-mix(in srgb, var(--hue) 10%, var(--card)); }
 @media (max-width: 355px) {
   :root[data-edition] .post-head { gap: 7px; }
   :root[data-edition] article.post > * { margin-left: 13px; margin-right: 13px; }

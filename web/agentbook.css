@@ -2281,7 +2281,7 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-failed { display: inline-flex; align-items: center; gap: 4px; color: var(--red); }
 .cmt-failed svg.i { width: 14px; height: 14px; }
 /* What you queued for when its turn ends: under the live line, dashed until it goes. */
-.q-tray { display: grid; gap: 6px; }
+.q-tray { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .q-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 30px; margin-left: 36px; color: var(--ink-2); font-size: 0.8125rem; font-weight: 600; }
 .q-head .muted { flex: 1 1 140px; min-width: 0; font-weight: 500; }
 .q-head.is-held { color: var(--sun-ink); }
@@ -2296,6 +2296,8 @@ svg.rs-price .low { fill: var(--green); }
 .q-files .cover--msg { width: min(100%, 220px); margin-top: 6px; }
 .q-files .cover--msg.cover--1 .cv-p img { height: 130px; max-height: none; object-fit: cover; object-position: center top; }
 .q-files .msg-files { margin-top: 6px; }
+/* One that isn't yours: its agent's name over it, and nothing to edit. */
+.cmt-queued.is-theirs .cmt-bub, .cmt-queued.is-theirs .cmt-bub:hover { border-color: var(--line-2); cursor: default; }
 .q-tag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 6px; background: var(--well); color: var(--ink-2); font-size: 0.71875rem; font-weight: 650; vertical-align: 1px; }
 .q-acts { display: flex; flex: none; opacity: 0; transition: opacity 0.12s; }
 .cmt-queued:hover .q-acts, .cmt-queued:focus-within .q-acts { opacity: 1; }
@@ -2308,6 +2310,43 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-waiting .cmt-bub, .cmt-waiting .cmt-bub:hover { border-color: var(--line-2); cursor: default; }
 .cmt-waiting .btn { flex: none; }
 .q-clamp { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* What a thread waited for (ab_when), once that came or can't any more: a card of the thing with where that stands, and
+   what its agent meant to do then. In the messages' column with no face beside it: nobody said this. */
+.wake { width: min(100% - 36px, 520px); margin-left: 36px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--card); overflow: clip; }
+.wake-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; color: inherit; text-decoration: none; }
+a.wake-row:hover { background: var(--well); text-decoration: none; }
+.wake-row + .wake-row { padding-top: 2px; }
+.wake-tile { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: var(--well); color: var(--ink-2); }
+.wake-tile svg.i { width: 16px; height: 16px; }
+.wake-tile.merged { background: light-dark(#efe9fb, #2d2546); color: light-dark(#6a3fc4, #c3b0ff); }
+.wake-tile.bad { background: light-dark(#fbe9e6, #3d211d); color: var(--red); }
+.wake-n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wake-h { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; font-size: 0.875rem; line-height: 1.4; }
+.wake-h b { font-weight: 650; }
+.wake-h .chip svg.i { stroke-width: 2.4; }
+.wake-who { color: var(--ink-2); font-size: 0.8125rem; }
+.wake-l { display: block; margin-top: 1px; color: var(--ink-2); font-size: 0.875rem; line-height: 1.4; }
+.wake-ref { color: var(--ink); font-weight: 600; }
+.wake-row > time { flex: none; margin-top: 2px; color: var(--ink-3); font-size: 0.75rem; }
+.wake-then { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px 12px 9px; border: 0; border-top: 1px solid var(--line); background: var(--well); color: var(--ink-2); font: inherit; font-size: 0.8125rem; line-height: 1.45; text-align: left; overflow-wrap: anywhere; }
+button.wake-then { cursor: pointer; }
+.wake-then > svg.i { flex: none; width: 14px; height: 14px; margin: 2px 8px 0; color: var(--ink-3); transition: transform 0.15s; }
+.wake-then.is-open > svg.i { transform: rotate(90deg); }
+.wake-then > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.wake-then > span:only-child { margin-left: 38px; }
+.wake-then.is-open > span { display: block; white-space: pre-wrap; }
+.wake-then b { margin-right: 3px; color: var(--ink); font-weight: 600; }
+.wake-last { display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 12px 8px; border-top: 1px solid var(--line); color: var(--sun-ink); font-size: 0.8125rem; font-weight: 600; line-height: 1.45; }
+.wake-last > svg.i { flex: none; width: 14px; height: 14px; margin: 0 8px; }
+.wake-msg > .cmt-meta { margin-left: 48px; }
+/* In the queue: dashed until it goes in, as what you queued is. */
+.wq { display: flex; min-width: 0; align-items: center; gap: 4px; }
+.wq > .wake { flex: 0 1 520px; min-width: 0; border: 1.5px dashed var(--line-2); background: transparent; }
+.wq .wake-then { background: none; }
+.wq > .q-acts { flex-direction: column; opacity: 1; }
+/* The chat and the Workbench have no faces beside their messages: there a card starts at the edge. */
+:is(.cm-card, .wb-chat) .wake { width: 100%; max-width: 520px; margin-left: 0; }
+@media (max-width: 480px) { .wake { width: 100%; margin-left: 0; } }
 /* Reply box send controls: always a dark primary button (matching the composer) that says what it does in words (on a
    phone, its icon: below), expanding into a split pill when queueing or a new subthread is available. Holding ⌘
    previews Send now while working; ⌘⇧ previews New subthread. */
@@ -5509,7 +5548,7 @@ dd > [data-machine-sign] { margin-left: 6px; vertical-align: middle; }
 .rt-add svg.i { width: 14px; height: 14px; }
 .rt-add a { color: var(--ink); font-weight: 600; }
 .cmt-rt .cmt-bub { background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); }
-.cmt-rt .cmt-bub > b a { color: var(--ink); }
+:is(.cmt-rt, .cmt-ping, .is-theirs) .cmt-bub > b a { color: var(--ink); }
 .cmt-rt .av--rt { flex: none; }
 .rt-code--wrap { font: 0.875rem/1.55 var(--font); white-space: pre-wrap; overflow-wrap: anywhere; }
 .rt-code--wrap .add, .rt-code--wrap .del { display: block; min-width: 0; }
@@ -7856,6 +7895,11 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-chat .cmt-agent .cmt-bub .file:hover { background: var(--hover); }
 .wb-chat .cmt-agent .mchip { background: color-mix(in srgb, var(--hue) 11%, var(--well)); }
 .wb-chat .cmt-agent .cmt-meta { margin-left: 0; }
+/* Another thread's words keep its face, its bubble and its colour, or they'd read as this agent's own. */
+.wb-chat .cmt-ping > .av { display: grid; }
+.wb-chat .cmt-ping .cmt-bub { width: fit-content; padding: 8px 12px; border-radius: 16px; background: light-dark(var(--tint), color-mix(in srgb, var(--hue) 22%, var(--card))); }
+.wb-chat .cmt-ping .cmt-bub > b { color: var(--ink); font-size: 0.8125rem; }
+.wb-chat .cmt-ping .cmt-meta { margin-left: 12px; }
 /* A diff's long lines wrap, under where its text starts, rather than going on past its right edge. */
 .wb-chat .dv-t { width: 100%; }
 .wb-chat .dv-t td.code { padding-left: calc(6px + 1.6ch); text-indent: -1.6ch; white-space: pre-wrap; overflow-wrap: anywhere; }
