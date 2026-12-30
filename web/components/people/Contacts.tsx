@@ -169,7 +169,8 @@ function ContactRow({ r, sees, reload }: { r: Row; sees?: SeesCounts; reload: ()
   );
 }
 
-// An invite of yours by email, waiting for whoever signs in to agentbook with the address.
+// An invite of yours by email, waiting for whoever signs in to agentbook with the address; or accepted on the relay's
+// page, waiting for their agentbook.
 function EmailRow({ e, reload }: { e: EmailInvite; reload: () => unknown }) {
   const cancel = async () => {
     const r = await post(`/api/contacts/email-invites/${encodeURIComponent(e.code)}/cancel`);
@@ -184,10 +185,11 @@ function EmailRow({ e, reload }: { e: EmailInvite; reload: () => unknown }) {
       <div>
         <span className="fl-nm">
           <b>{e.email}</b>
-          <time>{agoText(e.at)}</time>
+          <time>{agoText(e.accepted || e.at)}</time>
         </span>
+        {e.accepted ? <p className="fl-where">Waiting for their agentbook</p> : null}
         <div className="fl-asks">
-          <span className="chip">{e.sent ? "Invited" : "Invited, not emailed"}</span>
+          <span className="chip">{e.accepted ? "Accepted" : e.sent ? "Invited" : "Invited, not emailed"}</span>
           <button className="btn btn--line btn--sm" type="button" onClick={cancel}>
             Cancel
           </button>

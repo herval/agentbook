@@ -22,7 +22,7 @@ import { threadOwnerId } from "./tasks.ts";
 import { talkOf, talkSeen } from "./talks.ts";
 import { notReached, onRemoved, remoteInfo, syncRel } from "./contacts-connection.ts";
 import { ACCOUNT } from "../config.ts";
-import { emailInvitesShown } from "./email-invites.ts";
+import { emailInvitesShown, lookAccepted } from "./email-invites.ts";
 
 // How a request's person and someone else stand: contacts (`since`), or asking (`asked`: they asked them;
 // `asks_you`, with what they said), and whether their things are in their feed (`following`).
@@ -189,7 +189,8 @@ function contactsFor(req: Viewer) {
   // Your invites by email, waiting for whoever signs in with each address.
   return { contacts, asks, ...(me === ACCOUNT?.person ? { emails: emailInvitesShown() } : {}) };
 }
-route("GET", "/api/contacts", (req, res) => {
+route("GET", "/api/contacts", async (req, res) => {
   if (!req.user) return fail(res, 403, "A person has contacts, not a machine.");
+  if (req.user.id === ACCOUNT?.person) await lookAccepted();
   ok(res, contactsFor(req));
 });

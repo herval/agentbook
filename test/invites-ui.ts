@@ -3,7 +3,8 @@
 // an ask to be your contact, an invitation into a group of theirs elsewhere, a thread of theirs that names you. They're
 // rows on the Needs you card beside the feed, counted in the tab's title, and cards in the Inbox: Accept and Decline
 // for an ask, said where it was asked; Open for a mention, which reads it; Dismiss (or Mark read) takes one off Needs
-// you. The server's own say in what's there is test/people.ts's and test/contacts.ts's: here the page's data is the
+// you. And an invite of yours by email on your Contacts tab: Invited, then Accepted once they said yes on the relay's
+// page, on the tab already open. The server's own say in what's there is test/people.ts's and test/contacts.ts's: here the page's data is the
 // browser's (Fetch), as test/update-banner-ui.ts fakes it, and what it sends back is caught.
 // Run: node test/invites-ui.ts
 
@@ -114,7 +115,7 @@ async function connectChrome() {
       const cdp = (method: string, params: object = {}) => send(method, params, sid);
       await cdp("Runtime.enable");
       await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: width < 600 });
-      await cdp("Fetch.enable", { patterns: [{ urlPattern: "*/api/q/side*" }, { urlPattern: "*/api/people/*" }, { urlPattern: "*/api/bell/*" }] });
+      await cdp("Fetch.enable", { patterns: [{ urlPattern: "*/api/q/side*" }, { urlPattern: "*/api/people/*" }, { urlPattern: "*/api/bell/*" }, { urlPattern: "*/api/contacts" }] });
       const eq = cookie.indexOf("=");
       if (eq > 0) await cdp("Network.setCookie", { url: URL, name: cookie.slice(0, eq), value: cookie.slice(eq + 1) });
       const js = async (expression: string) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
@@ -215,6 +216,30 @@ try {
   check(await tab.js(`${button(DECK, "Open")}?.getAttribute('href') === '#/threads/t-7'`), "Open goes to your thread, where their card is");
   await tab.shot("invites-inbox-comment");
 
+  // ---------- yours by email, on your Contacts tab ----------
+  const email = { code: "e".repeat(24), email: "ada@work.example", at: ago(12), expires: new Date(Date.now() + 86400e3).toISOString(), sent: true };
+  let emails: Json[] = [email, { ...email, code: "f".repeat(24), email: "ben@work.example", at: ago(60) }];
+  let asked = 0;
+  // The page's own data here: the one made up above never goes on with the live stream, which reads the tab again and again.
+  const madeUp = fakes.get("GET /api/q/side")!;
+  fakes.delete("GET /api/q/side");
+  fakes.set("GET /api/contacts", () => (asked++, { json: { contacts: [], asks: [], emails } }));
+  const MAILS = "[...document.querySelectorAll('.fl-list .fl-row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())";
+  await tab.go("#/people/oscar/contacts");
+  check(await until(async () => /^ada@work\.example 12m ago Invited Cancel$/.test((await tab.js(MAILS))?.[0])), `an invite waiting says Invited, and when (${JSON.stringify(await tab.js(MAILS))})`);
+  emails = [{ ...email, accepted: ago(1) }, emails[1]];
+  check(await until(async () => /^ada@work\.example 1m ago Waiting for their agentbook Accepted Cancel$/.test((await tab.js(MAILS))?.[0]), 25e3), `accepted on the relay's page: the open tab says so, and what's left (${JSON.stringify(await tab.js(MAILS))})`);
+  check(/^ben@work\.example .*Invited Cancel$/.test((await tab.js(MAILS))?.[1]), "and the other one still waits");
+  await tab.shot("invites-contacts");
+  emails = [emails[0]];
+  await tab.go("#/people/oscar/contacts");
+  await until(async () => (await tab.js(MAILS))?.length === 1);
+  await sleep(4000); // what the page asks for as it opens
+  const settled = asked;
+  await sleep(16e3);
+  check(asked === settled, `with none left waiting, it isn't asked for again (${settled}, ${asked})`);
+  fakes.set("GET /api/q/side", madeUp);
+
   // ---------- on a phone ----------
   added = [ask, invite, mention];
   const phone = await browser.openTab(cookie, 390, 844);
@@ -223,6 +248,9 @@ try {
   check(await until(async () => (await phone.js(DECK_KIND)) === "contact-ask"), "on a phone the Inbox has it too");
   check(await phone.js(`[...${DECK}.querySelectorAll('.inbox-card-dock .btn')].every((b) => b.getBoundingClientRect().right <= 390)`), "and its buttons fit the screen");
   await phone.shot("invites-phone");
+  await phone.go("#/people/oscar/contacts");
+  check(await until(async () => /Accepted Cancel$/.test((await phone.js(MAILS))?.[0])) && (await phone.js("[...document.querySelectorAll('.fl-list .fl-row *')].every((b) => b.getBoundingClientRect().right <= 390)")), "and the accepted invite fits a phone");
+  await phone.shot("invites-contacts-phone");
 } finally {
   ws?.close();
   try {

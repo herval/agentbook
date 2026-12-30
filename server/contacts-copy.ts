@@ -328,7 +328,7 @@ export function createContactsCopy(d: Deps) {
       for (const x of list<EmailInviteRow>(c.email_invites)) {
         if (!str(x.code) || !str(x.email) || !str(x.at) || !str(x.expires)) continue;
         ei.add(x.code);
-        d.people.putEmailInvite({ code: x.code, email: x.email, relay_id: str(x.relay_id) ? x.relay_id : null, at: x.at, expires: x.expires, sent: x.sent ? 1 : 0 });
+        d.people.putEmailInvite({ code: x.code, email: x.email, relay_id: str(x.relay_id) ? x.relay_id : null, at: x.at, expires: x.expires, sent: x.sent ? 1 : 0, accepted: str(x.accepted) ? x.accepted : null });
       }
       for (const x of d.people.emailInvites()) if (!ei.has(x.code)) d.people.dropEmailInvite(x.code);
     }

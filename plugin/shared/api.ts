@@ -946,6 +946,8 @@ export interface EmailInvite {
   expires: string;
   // The relay emailed them.
   sent: boolean;
+  // When they accepted on the relay's page: your contact once their agentbook, off or not installed yet, takes the invite.
+  accepted?: string;
 }
 
 // Something new on your bell: someone put you on something, asked to be your contact, or said yes.

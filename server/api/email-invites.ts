@@ -4,7 +4,8 @@
 // through installing agentbook. Both ends are here:
 //   - yours: POST /api/contacts/email-invites makes one, with a code your agentbook makes up (email_invites); GET lists
 //     them for the Contacts tab (and /api/contacts), and .../cancel takes one back. Their yes comes as an ask with your code (wire.ts's ask),
-//     which is a yes of yours said already: you're contacts.
+//     which is a yes of yours said already: you're contacts. One accepted on the relay's page while their agentbook is
+//     off, or not there yet, shows as accepted until then: the relay says so, asked as you look at your contacts.
 //   - theirs: your contacts connection asks the relay what waits for you as it comes up, and every 15 minutes. Each is
 //     the inviter's row here (as their invite link makes it, with a hello for their card), their ask to you, and the code
 //     in invites_in. Your yes goes back to them as an ask with that code (./contacts-connection.ts's OUT), and a no goes
@@ -30,6 +31,11 @@ const CODE = /^[A-Za-z0-9_-]{22,64}$/;
 const KEY = /^[A-Za-z0-9_-]{43}$/;
 const ACCT = /^[A-Za-z0-9_-]{1,64}$/;
 const PULL_MS = Number(process.env.AGENTBOOK_INVITES_PULL_MS || 15 * 60e3);
+// How often the relay is asked who accepted, at most; how long your contacts wait for its word, which is there at their
+// next look otherwise; and how long a relay that can't say is left alone.
+const LOOK_MS = Number(process.env.AGENTBOOK_INVITES_LOOK_MS || 10e3);
+const LOOK_WAIT_MS = 1500;
+const LOOK_AGAIN_MS = 600e3;
 
 // An address as typed, lower case: null when it isn't one.
 export function emailOf(raw: unknown): string | null {
@@ -37,7 +43,7 @@ export function emailOf(raw: unknown): string | null {
   return e.length <= 254 && /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/.test(e) ? e : null;
 }
 const waiting = () => people().emailInvites().filter((r) => r.expires > now());
-const shown = (r: EmailInviteRow) => ({ code: r.code, email: r.email, at: r.at, expires: r.expires, sent: !!r.sent });
+const shown = (r: EmailInviteRow) => ({ code: r.code, email: r.email, at: r.at, expires: r.expires, sent: !!r.sent, ...(r.accepted ? { accepted: r.accepted } : {}) });
 // Yours waiting, for the Contacts tab.
 export const emailInvitesShown = () => waiting().map(shown);
 
@@ -87,6 +93,37 @@ route("POST", "/api/contacts/email-invites/:code/cancel", async (req, res, { par
   people().dropEmailInvite(row.code);
   ok(res, { invites: waiting().map(shown) });
 });
+
+// ---------- your invite, accepted on the relay's page ----------
+// Any machine of yours may ask, so each hub's page is right by itself; the copy your contacts connection sends the
+// others (../contacts-copy.ts) has it too.
+let lookFrom = 0;
+let look: Promise<void> | null = null;
+async function askAccepted(): Promise<void> {
+  const r = await connection.relay<{ invites?: { id: string; accepted: string }[] }>("GET", "/invites/made");
+  if (r.status === 404) lookFrom = Date.now() + LOOK_AGAIN_MS;
+  if (r.status !== 200 || !Array.isArray(r.body.invites)) return;
+  const at = new Map(r.body.invites.map((i) => [i?.id, i?.accepted]));
+  for (const row of waiting()) {
+    const accepted = row.relay_id && !row.accepted ? at.get(row.relay_id) : null;
+    if (typeof accepted !== "string" || Number.isNaN(Date.parse(accepted))) continue;
+    people().putEmailInvite({ ...row, accepted });
+    log("contacts: someone accepted your invite by email on the relay's page: you're contacts once their agentbook connects");
+  }
+}
+// Before your contacts are shown. A relay that's slow or away holds nothing up: they show as they were.
+export async function lookAccepted(): Promise<void> {
+  if (!look) {
+    if (Date.now() < lookFrom || !waiting().some((r) => r.relay_id && !r.accepted)) return;
+    lookFrom = Date.now() + LOOK_MS;
+    look = askAccepted()
+      .catch(() => {})
+      .finally(() => (look = null));
+  }
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([look, new Promise<void>((r) => (timer = setTimeout(r, LOOK_WAIT_MS)))]);
+  clearTimeout(timer);
+}
 
 // ---------- your invite, answered ----------
 // Their ask (./contacts-connection.ts made it theirs already) with the code of an invite of yours: you said yes to them

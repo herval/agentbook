@@ -22,7 +22,8 @@
 //                   this was kept), what shows it to them (`way`, as JSON), and whether you've been told and dealt with
 //                   it (`done`)
 //   email_invites   your invites by email (server/api/email-invites.ts), waiting at the relay for whoever signs in with
-//                   the address: the code your agentbook made up, which their answer brings back, and the relay's id
+//                   the address: the code your agentbook made up, which their answer brings back, the relay's id, and
+//                   when they accepted on its page (`accepted`), if their agentbook hasn't answered yet
 //   invites_in      an invite by email someone left for you, as your contacts connection took it from the relay: their
 //                   row (user_id), the code your yes takes back to them, and whether you've answered (`answered`),
 //                   until the relay has let go of it
@@ -72,7 +73,7 @@ export type RemoteCommentRow = {
 export type CommentReplyRow = { id: string; thread: string; user_id: string; comment: string; text: string; at: string };
 export type SpacePersonRow = { space: string; user_id: string; state: "asked" | "in"; at: string; role: string | null };
 export type ContactSeesRow = { user_id: string; kind: string; id: string; at: string | null; way: string | null; done: number };
-export type EmailInviteRow = { code: string; email: string; relay_id: string | null; at: string; expires: string; sent: number };
+export type EmailInviteRow = { code: string; email: string; relay_id: string | null; at: string; expires: string; sent: number; accepted?: string | null };
 export type InviteInRow = { user_id: string; code: string; at: string; answered?: number };
 export type SpaceInRow = { home: string; space: string; name: string | null; state: "asked" | "in"; at: string; role: string | null; agents?: string | null };
 
@@ -119,6 +120,8 @@ export class PeopleTables {
      create table invites_in (user_id text primary key, code text not null, at text not null, answered integer not null default 0);`,
     // When you rejected one, which its agent never gets.
     `alter table remote_comments add column rejected text;`,
+    // When someone accepted your invite by email on the relay's page, before their agentbook answers.
+    `alter table email_invites add column accepted text;`,
   ];
 
   #db: DatabaseSync;
@@ -332,10 +335,11 @@ export class PeopleTables {
     const r = this.#db.prepare("select * from email_invites where code = ?").get(code) as EmailInviteRow | undefined;
     return r ? { ...r } : null;
   }
-  // One an address: a new one takes the place of what was there for it.
+  // One an address: a new one takes the place of what was there for it. One accepted stays so, whatever a copy from
+  // before says.
   putEmailInvite(r: EmailInviteRow): void {
     this.#db.prepare("delete from email_invites where email = ? and code != ?").run(r.email, r.code);
-    this.#db.prepare("insert into email_invites (code, email, relay_id, at, expires, sent) values (?, ?, ?, ?, ?, ?) on conflict (code) do update set email = excluded.email, relay_id = excluded.relay_id, at = excluded.at, expires = excluded.expires, sent = excluded.sent").run(r.code, r.email, r.relay_id, r.at, r.expires, r.sent);
+    this.#db.prepare("insert into email_invites (code, email, relay_id, at, expires, sent, accepted) values (?, ?, ?, ?, ?, ?, ?) on conflict (code) do update set email = excluded.email, relay_id = excluded.relay_id, at = excluded.at, expires = excluded.expires, sent = excluded.sent, accepted = coalesce(excluded.accepted, accepted)").run(r.code, r.email, r.relay_id, r.at, r.expires, r.sent, r.accepted ?? null);
   }
   dropEmailInvite(code: string): void {
     this.#db.prepare("delete from email_invites where code = ?").run(code);

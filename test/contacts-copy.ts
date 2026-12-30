@@ -198,6 +198,14 @@ try {
   check(sentTo(alpha, "gamma") === 0 && !gamma.people.byAcct("acct-bob") && !gamma.meta.get("door_copy"), "gamma, a spoke, gets nothing: no people, no key");
   check(beta.copy.about()?.key === true && beta.copy.about()?.from === ALPHA, "beta says it has a copy from alpha that holds the key");
 
+  // ---------- an invite accepted on the relay's page: whichever machine heard first ----------
+  const ada = "c".repeat(24);
+  beta.people.putEmailInvite({ ...beta.people.emailInvite(ada)!, accepted: "2026-01-04T00:00:00.000Z" });
+  alpha.people.putEmailInvite({ code: "d".repeat(24), email: "eve@example.com", relay_id: "r-2", at: "2026-01-03T00:00:00.000Z", expires: "2099-01-01T00:00:00.000Z", sent: 1, accepted: "2026-01-05T00:00:00.000Z" });
+  alpha.copy.soon(0);
+  check(await until(() => beta.people.emailInvite("d".repeat(24))?.accepted === "2026-01-05T00:00:00.000Z"), "one alpha knows was accepted is accepted on beta");
+  check(!alpha.people.emailInvite(ada)?.accepted && beta.people.emailInvite(ada)?.accepted === "2026-01-04T00:00:00.000Z", "and one beta heard of first stays accepted there, though alpha's copy doesn't say so yet");
+
   // ---------- what changes on alpha changes on beta ----------
   const before = sentTo(alpha, "beta");
   alpha.copy.soon(0);
