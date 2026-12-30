@@ -5,6 +5,7 @@
 // emit, and this commits through the daemon's commit, which keeps Private terminals' threads off.
 
 import type { Logged, Op, OpKind, OpOf } from "../../shared/ops.ts";
+import type { Tally } from "../../shared/tally.ts";
 import type { OutboxEntry, State } from "../../shared/types.ts";
 import { runtimeOfProc, runtimeOfThread } from "../../shared/runtimes.ts";
 import { deliverer } from "./delivery.ts";
@@ -19,6 +20,8 @@ export interface CoreHost {
   settle(post: string): void;
   // A post changed: the page is told, and with `save`, its snapshot is kept and its work sent.
   changed(id?: string, save?: boolean): void;
+  // What a post came to from its start, worked out later: kept as of when it last moved.
+  counted(id: string, tally: Tally, files?: number): void;
   undelivered(post: string, events: OutboxEntry[], why: string): void;
   ack(oids: string[]): void;
   base: Omit<RuntimeContext, "emit" | "echo" | "echoed" | "deliver">;
@@ -219,6 +222,8 @@ export function createThreads(host: CoreHost, runtimes: Runtime[]) {
       }
       case "changed":
         return void host.changed(e.thread, e.save);
+      case "counted":
+        return void host.counted(e.thread, e.tally, e.files);
       case "gone":
         if (!post(e.thread) || post(e.thread).state === "done") return;
         return host.commit({ t: "session.gone", post: e.thread, ...(e.reason !== undefined ? { reason: e.reason } : {}), ...(e.ended ? { ended: e.ended } : {}), ...(e.rests ? { rests: true } : {}) });
