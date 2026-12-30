@@ -51,8 +51,8 @@ try {
   await tab.go(page);
   check(await until(() => tab.js(ready), 8000), "all twelve panels render", String(await tab.js("document.body.innerText")).slice(0, 490));
   const has = (selector: string) => tab.js("!!document.querySelector(" + JSON.stringify(selector) + ")");
-  check(await has('.wg-col[data-span="4"] > [data-wid=volume] + [data-wid=brief] .or-prose strong'), "stack placement follows the first member, including non-adjacent members");
-  check(await has('[data-wid=guide] .or-prose .doc strong'), "documents use Agent Book Markdown");
+  check(await has('.wg-col[data-span="4"] > [data-wid=volume] + [data-wid=brief] .wg-text strong'), "stack placement follows the first member, including non-adjacent members");
+  check(await has('[data-wid=guide] .wg-text .doc strong'), "documents use Agent Book Markdown");
   check(await has('[data-wid=ref] .or-link-card a[href="https://example.org/releases"][rel~="noopener"]'), "link cards use safe external anchors");
   check(await has('[data-wid=pipeline] .or-diagram [data-state=on]') && await has(".or-diagram .or-edge"), "the shared diagram uses Agent Book geometry");
   check(await until(() => has('.wg--html iframe.wg-frame[sandbox="allow-scripts"]'), 4000), "HTML runs in the host's isolated frame");
@@ -93,7 +93,7 @@ try {
   await tab.go("#/pages/" + created.id);
   check(await until(() => has(".wg--tasks .tasks-foot"), 5000), "the completed task survives reloading the grid");
   check(await until(() => has(".pg-edit"), 5000) && await tab.click(".pg-edit"), "the owner can start editing");
-  check(await until(() => has(".wg-tools"), 4000) && !await has(".or-item-actions"), "editing suppresses decision controls");
+  check(await until(() => has(".or-dash .or-card .or-tools"), 10000) && !await has(".or-item-actions"), "editing suppresses decision controls");
   for (const width of [390, 320]) {
     const phone = await t.openTab(cookie, width, 844);
     if (width === 390) await phone.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
@@ -116,7 +116,7 @@ try {
   }
   await tab.go("#/threads/sess-a");
   check(await until(() => has(".att-metric .or-figure"), 5000), "thread results include a shared metric", String(await tab.js("document.body.innerText")).slice(0, 320));
-  check(await has(".att-note .or-prose strong") && await has('.or-link-card a[rel~="noopener"]'), "thread notes and links use shared renderers");
+  check(await has(".att-note .att-text strong") && await has('.or-link-card a[rel~="noopener"]'), "thread notes and links use shared renderers");
   check(await has(".att-chart .or-plot-svg") && await has(".att-dia .or-diagram svg"), "thread charts and diagrams use shared renderers");
   check(await tab.js('document.querySelector(".att .or-scroll tbody td")?.textContent === "API" && !document.querySelector(".att .or-scroll th button")'), "object rows keep the attachment sort and read-only headers");
   await tab.shot("widgets-thread");

@@ -156,9 +156,12 @@ function followed(d: Omit<WidgetData, "match" | "per"> & { match?: unknown; per?
   const out: WidgetData = { ...base };
   const m = pairs(match).filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1].trim());
   if (m.length) out.match = Object.fromEntries(m.map(([k, v]) => [k, str(v, 80)]));
-  const only = (o: WidgetData, keys: string[]): WidgetData => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
+  // "" is what a value has none of, where the others do: a status, say.
+  const none = (o: WidgetData, k: string): boolean => (o as Record<string, unknown>)[k] === "" && k in base;
+  const only = (o: WidgetData, given: WidgetData): WidgetData => Object.fromEntries(Object.keys(given).filter((k) => none(given, k) || k in o).map((k) => [k, none(given, k) ? "" : o[k]]));
+  const some = (o: WidgetData): WidgetData => Object.fromEntries(Object.entries(o).filter(([k]) => !none(o, k)));
   const p = pairs(per)
-    .map(([k, vals]): [string, Record<string, WidgetData>] => [k, Object.fromEntries(pairs(vals, (v) => v.length <= 80, 100).filter((e): e is [string, WidgetData] => !!e[1] && typeof e[1] === "object" && !Array.isArray(e[1])).map(([v, o]) => [v, only(norm({ ...base, ...o }, `data.per.${k}.${v}`), Object.keys(o))]))])
+    .map(([k, vals]): [string, Record<string, WidgetData>] => [k, Object.fromEntries(pairs(vals, (v) => v.length <= 80, 100).filter((e): e is [string, WidgetData] => !!e[1] && typeof e[1] === "object" && !Array.isArray(e[1])).map(([v, o]) => [v, only(norm({ ...base, ...some(o) }, `data.per.${k}.${v}`), o)]))])
     .filter(([, vals]) => Object.keys(vals).length);
   if (p.length) out.per = Object.fromEntries(p);
   return out;

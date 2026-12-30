@@ -1,0 +1,55 @@
+/* The editors of @open-relics/react in agentbook's page (main.tsx), and what's other about them here. It comes after the
+   page's own styles. */
+@import "@open-relics/react/styles.css";
+
+.or-editor {
+  --or-editor-top: calc(60px + var(--tabs));
+  --or-background: var(--bg);
+}
+
+/* What agentbook draws in there is as on its pages, in its own colors: the package has two of their names for others. */
+:root { --page-accent: var(--accent); --page-soft: var(--soft); }
+.or-own { --accent: var(--page-accent); --soft: var(--page-soft); }
+
+/* A dashboard's panels are cards as they are on the page (agentbook.css's .wg), and as wide as there on a small screen. */
+.or-dash .or-card { padding: 14px 16px 16px; border: 0; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); }
+.or-dash .or-card > h3 { --accent: var(--page-accent); min-height: 22px; margin-bottom: 8px; font-size: 0.875rem; font-weight: 650; line-height: 1.45; letter-spacing: -0.005em; }
+.or-dash .wg--filter { margin-bottom: 14px; padding: 10px 14px; }
+.or-dash .wg--filter[data-open] { display: block; }
+.or-dash .wg--filter[data-open] > .or-own > .wg-h { display: none; }
+@media (max-width: 1000px) {
+  .or-dash .or-grid > [style*="--span: 3"]:not([data-open]) { grid-column: span 6; }
+  .or-dash .or-grid > :is([style*="--span: 4"], [style*="--span: 8"]) { grid-column: span 12; }
+}
+@media (max-width: 640px) {
+  .or-dash .or-grid > :not([style*="--span: 3"]) { grid-column: span 12; }
+}
+/* What's typed in a note or a document looks as Markdown does there (.md, .doc), whose # is an h3: each line stays where it
+   was when a panel is opened. */
+.or-dash .or-form > .or-prose:first-child { margin-top: 0; }
+.or-dash .or-paper { --gap: 8px; font-size: 0.875rem; line-height: 1.55; }
+.or-dash .or-paper :is(h1, h2, h3, h4, h5, h6) { margin: 12px 0 6px; font-size: 0.875rem; font-weight: 700; line-height: 1.3; }
+.or-dash .or-paper h1 { font-size: 1.03125rem; }
+.or-dash .or-paper h2 { font-size: 0.9375rem; }
+.or-dash .or-paper p { margin: 0 0 var(--gap); }
+.or-dash .or-form .or-paper > article > .or-b { margin-block: 0; margin-inline-start: calc(var(--depth, 0) * 20px); }
+.or-dash .or-form .or-paper > article > .or-item { margin-block: 2px; margin-inline-start: calc((var(--depth, 0) + 1) * 20px); }
+.or-dash .or-form .or-paper > article > .or-item:not(:has(+ [data-near])) { margin-bottom: var(--gap); }
+.or-dash .or-paper .or-item > p { margin: 0; }
+.or-dash .or-paper blockquote > :last-child > p { margin: 0; }
+.or-dash .or-paper blockquote { margin: 0 0 8px; padding: 1px 0 1px 12px; border-left: 3px solid var(--line-2); color: var(--ink-2); }
+.or-dash .or-paper pre { margin: 0 0 8px; padding: 10px 12px; background: var(--well); font: 0.78125rem/1.5 var(--mono); }
+.or-dash .or-paper :not(pre) > code { padding: 1px 5px; border-radius: 5px; background: var(--well); box-decoration-break: clone; }
+.or-dash .or-paper .or-roll { margin: 4px 0 8px; }
+.or-dash .or-paper .or-roll > table { width: 100%; font-size: 0.84375rem; }
+.or-dash .or-paper :is(th, td) { min-width: 0; padding: 7px 16px 7px 0; border: 0; border-top: 1px solid var(--line); vertical-align: top; }
+.or-dash .or-paper :is(th, td):last-child { padding-right: 0; }
+.or-dash .or-paper th { padding-top: 0; border: 0; background: none; color: var(--ink-3); font-size: 0.75rem; font-weight: 500; }
+.or-dash .or-paper hr { margin: 12px 0; border: 0; border-top: 1px solid var(--line); }
+.or-dash .wg--doc .or-paper { --gap: 14px; max-width: 660px; padding: 2px 6px 26px 2px; font-size: 1rem; line-height: 1.65; }
+.or-dash .wg--doc .or-paper :is(h1, h2, h3, h4, h5, h6) { margin: 18px 0 6px; font-size: 1rem; }
+.or-dash .wg--doc .or-paper h1 { margin: 4px 0 12px; font-size: 1.75rem; font-weight: 750; letter-spacing: -0.025em; line-height: 1.15; }
+.or-dash .wg--doc .or-paper h2 { margin: 24px 0 8px; font-size: 1.1875rem; letter-spacing: -0.012em; }
+.or-dash .wg--doc .or-paper blockquote { margin: 18px 0; padding: 2px 0 2px 16px; border-left-color: var(--hue); font-size: 1.125rem; font-style: italic; }
+/* A chart's words are no smaller in a narrow panel than on the page. */
+.or-dash .or-own .or-chart { font-size: 0.8em; }

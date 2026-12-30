@@ -16,6 +16,7 @@ import { RoutineFormView } from "../routines/RoutineForm.tsx";
 import { byRowRank, openRoutineForm, routinesHref, rowOfRoutine, useRoutineUi } from "../routines/routines.ts";
 import { DashCard, OldPanelCard, QueryControls } from "./dash.tsx";
 import { ArtifactFrame, FileDiff, isArtifact } from "./artifact.tsx";
+import { DashEdit } from "./DashEdit.tsx";
 import { ByAvatar, NarrowBar, useLivePoll, WidgetGrid } from "./grid.tsx";
 import { byName, hasQueries, widgetFilters, pagePost, routineName, when } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
@@ -111,31 +112,33 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
     );
     return bar ? frame : <div className="pg-body pg-body--art">{frame}</div>;
   }
-  const widgets = e ? e.widgets : p.widgets;
+  const { widgets } = p;
   const connected = hasQueries(p);
-  const filters = e ? {} : widgetFilters(p, r);
+  const filters = widgetFilters(p, r);
   // What its widgets show comes with the page (lib/side.ts's fullPage), the first time it opens: until then, they wait.
-  const waiting = !e && p.lean === true;
-  const inner = (
+  const waiting = p.lean === true;
+  const inner = e ? (
     <>
-      {connected && !e ? <QueryControls p={p} /> : null}
-      {!bar && !e && p.can_edit && !p.archived ? <Composer page={p.id} /> : null}
-      {e ? (
-        <form className="card pe-meta" onSubmit={(x) => x.preventDefault()}>
-          <span className="pe-emoji">
-            <input value={e.emoji} aria-label="Emoji" title="Emoji" onChange={(x) => changeEdit(() => ({ emoji: x.target.value }))} />
-          </span>
-          <input className="pe-title" value={e.title} aria-label="Title" onChange={(x) => changeEdit(() => ({ title: x.target.value }))} />
-          <input className="pe-about" value={e.about} placeholder="Description" aria-label="Description" onChange={(x) => changeEdit(() => ({ about: x.target.value }))} />
-        </form>
-      ) : null}
-      {!widgets.length && !e ? (
+      <form className="card pe-meta" onSubmit={(x) => x.preventDefault()}>
+        <span className="pe-emoji">
+          <input value={e.emoji} aria-label="Emoji" title="Emoji" onChange={(x) => changeEdit(() => ({ emoji: x.target.value }))} />
+        </span>
+        <input className="pe-title" value={e.title} aria-label="Title" onChange={(x) => changeEdit(() => ({ title: x.target.value }))} />
+        <input className="pe-about" value={e.about} placeholder="Description" aria-label="Description" onChange={(x) => changeEdit(() => ({ about: x.target.value }))} />
+      </form>
+      <DashEdit p={p} e={e} />
+    </>
+  ) : (
+    <>
+      {connected ? <QueryControls p={p} /> : null}
+      {!bar && p.can_edit && !p.archived ? <Composer page={p.id} /> : null}
+      {!widgets.length ? (
         <section className="card empty-card">
           <h2>No widgets yet.</h2>
         </section>
       ) : null}
       <NarrowBar p={p} filters={filters} />
-      {waiting && widgets.length ? <p className="muted pg-wait">Loading widgets…</p> : widgets.length || e ? <WidgetGrid p={p} widgets={widgets} edit={e} filters={filters} card={connected ? DashCard : undefined} /> : null}
+      {waiting && widgets.length ? <p className="muted pg-wait">Loading widgets…</p> : widgets.length ? <WidgetGrid p={p} widgets={widgets} filters={filters} card={connected ? DashCard : undefined} /> : null}
     </>
   );
   return bar ? inner : <div className={`pg-body pg-dash${e ? " is-editing" : ""}`}>{inner}</div>;

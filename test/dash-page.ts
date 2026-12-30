@@ -316,9 +316,11 @@ try {
   await type(1, "900");
   check((await until(async () => /Floor is a whole number from 0 to 500, not .900/.test(String(await tab.js("document.body.innerText"))), 4000)) && !/floor/.test(String(await tab.js("location.hash"))), "what its rule doesn't let isn't, and says why", String(await tab.js("location.hash")));
   await tab.click(".pg-edit");
-  check(await until(() => tab.js(`!!document.querySelector('[data-wid=summary] [aria-label="Edit widget"]') && !!document.querySelector('[data-wid=a] [aria-label="Move earlier"]') && !document.querySelector('[data-wid=a] [aria-label="Edit widget"]')`), 5000), "saved notes can be edited alongside query panels that can only be moved");
-  check(await tab.js(`document.querySelectorAll('[data-wid=b] .or-metric .or-figure').length === 1`), "editing keeps a single Open Relics metric");
-  await tab.click('[data-wid=a] [aria-label="Move earlier"]');
+  check(await until(() => tab.js(`!!document.querySelector('.or-dash [data-p=summary] [aria-label^="Edit "]') && !!document.querySelector('.or-dash [data-p=a] .or-grip')`), 10000), "saved notes and query panels can be edited side by side");
+  check(await until(() => tab.js(`document.querySelectorAll('[data-p=b] .or-metric .or-figure').length === 1`), 5000), "editing keeps a single Open Relics metric");
+  await tab.click('.or-dash [data-p=a] .or-grip');
+  await until(() => tab.js(`!!document.querySelector(".or-ui-pop")`), 3000);
+  await tab.js(`[...document.querySelectorAll(".or-ui-pop button")].find((b) => b.textContent.trim() === "Move earlier")?.click()`);
   await tab.js(`[...document.querySelectorAll(".pg-head button")].find(b => b.textContent.includes("Save as v"))?.click()`);
   const moved = await until(async () => {
     const page = await req("GET", `/api/pages/${grid.id}`, { cookie });

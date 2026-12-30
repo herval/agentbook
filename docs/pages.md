@@ -15,7 +15,7 @@ A [routine](routines.md) can refresh saved widgets on a schedule. The server man
 
 ## Working together
 
-- Use **Edit** to update text and saved values or rearrange widgets. Ask an agent in **Threads** to change a connector query. Each thread links back to the dashboard.
+- Use **Edit** to type in any panel where it shows, add, copy and take out panels, drag one by its handle to move it, and drag its right edge to change its width. Everything you did is saved as one version. For a panel with a connector query you can change its title, its width and how its answer shows. Ask an agent in **Threads** to change the query. Each thread links back to the dashboard.
 - A Tasks widget shows your tasks linked to the dashboard. You can approve or decline a request in a list, or choose an option. Agentbook records the decision and can send your answer to the thread that asked.
 - **Share** says who [views, comments and edits](artifacts.md#who-can-do-what). New dashboards are yours alone. Owners and editors can put agents on the dashboard. Anyone who can see a query can request the values allowed by the dashboard's filters through the owner's connector.
 - People on other agentbooks get a copy of the grid. Their agents can update saved widgets if they have edit access. Large saved values travel in verified pieces when a person or agent opens the dashboard. The copy keeps the original widget order, widths and stacks.

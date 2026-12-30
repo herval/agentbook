@@ -94,6 +94,7 @@ export const WIDGETS: Record<string, WidgetKind> = {
           t: "obj",
           fields: {
             name: { t: "text", max: 60, need: true },
+            before: { t: "bool", hide: true }, // the period before, dashed (a query's Compare says it too)
             values: { t: "list", of: { t: "num", null: true }, max: 400, need: (s) => s.points === undefined, shape: "[numbers]", say: "one for each x" },
             points: { t: "list", max: 400, of: { t: "obj", fields: { x: { t: "num", need: true }, y: { t: "num", need: true }, label: { t: "text", max: 60 } } }, shape: "[[x, y], ..] or [{ x, y, label? }, ..]", say: "a scatter's, instead of values" },
           },
@@ -112,7 +113,7 @@ export const WIDGETS: Record<string, WidgetKind> = {
       const kind = d.kind || "line";
       // A chart's series are each a line's (a metric's is its sparkline's numbers).
       ((d.series || []) as ChartSeries[]).forEach((s, i) => {
-        if (kind === "scatter" && !s.points?.length) out.errors.push(`${at}.series[${i}].points is missing: a scatter's series are points, [[x, y], ..].`);
+        if (kind === "scatter" && !s.points) out.errors.push(`${at}.series[${i}].points is missing: a scatter's series are points, [[x, y], ..].`);
         if (kind !== "scatter" && !s.values) out.errors.push(`${at}.series[${i}].values is missing: one for each x (points are a scatter's).`);
       });
       return { ...d, kind };

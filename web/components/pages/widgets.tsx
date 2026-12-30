@@ -99,7 +99,7 @@ export function WidgetBody({ w, pics = null, sortKey = "", act = null, tasks = n
     case "note":
     case "doc":
       return d.text != null && d.text !== "" ? (
-        <TextBlock collapseAfterRem={w.type === "note" ? 12 : undefined}>
+        <TextBlock className="wg-text" collapseAfterRem={w.type === "note" ? 12 : undefined}>
           <Markdown className={w.type === "note" ? "wg-note md" : "doc md"} text={String(d.text)} pics={pics} />
         </TextBlock>
       ) : <p className="muted">Empty.</p>;

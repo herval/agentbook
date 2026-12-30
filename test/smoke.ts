@@ -193,6 +193,11 @@ try {
   const piece = mermaidJs.match(/["']\.\/(chunk-[\w-]+\.js)["']/)?.[1];
   const pieceRes = piece ? await fetch(`${URL}/mermaid/${piece}`) : null;
   check(mermaidRes.ok && /^text\/javascript/.test(mermaidRes.headers.get("content-type")) && mermaidJs.length < 200_000 && pieceRes?.ok && appJs.includes('"/mermaid/mermaid.js"') && !appJs.includes("Syntax error in text"), "Mermaid goes out on its own and in pieces (mermaid/), for the page to load once a Mermaid diagram shows, not inside its script");
+  const editRes = await fetch(URL + "/edit/edit.js");
+  const editJs = await editRes.text();
+  const part = editJs.match(/["']\.\/([\w-]+\.js)["']/)?.[1];
+  const partRes = part ? await fetch(`${URL}/edit/${part}`) : null;
+  check(editRes.ok && /^text\/javascript/.test(editRes.headers.get("content-type")) && partRes?.ok && (await fetch(`${URL}/edit/edit.css`)).ok && appJs.includes('"/edit/edit.js"') && !appJs.includes("Drag to change the width"), "the editors go out on their own and in pieces (edit/), for the page to load once somebody edits, not inside its script");
   const appTag = appRes.headers.get("etag");
   const appAgain = await fetch(URL + "/app.js", { headers: { "if-none-match": appTag || "" } });
   check(appRes.headers.get("cache-control") === "no-cache" && !!appTag && appAgain.status === 304 && !(await appAgain.text()), "a browser that has the script asks again on each load and gets a 304, not all of it");

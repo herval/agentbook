@@ -4836,8 +4836,8 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 @keyframes wg-live { 50% { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .wg-live i { animation: none; } }
 .wg-by { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; color: var(--ink-3); font-size: 0.78125rem; }
-/* Open Relics panels inherit their surrounding page or thread's palette. */
-:is(.wg, .att, .rs-chart, .peek-t, .or-diagram, .or-chart) {
+/* Open Relics panels, and their editors, inherit their surrounding page or thread's palette. */
+:is(.wg, .att, .rs-chart, .peek-t, .or-diagram, .or-chart, .or-editor) {
   --or-accent: var(--hue, #2a78d6);
   --or-positive: var(--green);
   --or-negative: var(--red);
@@ -4900,28 +4900,9 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .doc.md ul, .doc.md ol { margin-bottom: 14px; }
 .doc.md img { max-height: 480px; }
 
-.is-editing .wg { box-shadow: var(--shadow), 0 0 0 1.5px var(--line-2); }
-.is-editing .wg:hover, .is-editing .wg.is-open { box-shadow: var(--shadow), 0 0 0 1.5px var(--ink-3); }
-.wg-tools { display: flex; align-items: center; gap: 1px; width: max-content; max-width: 100%; margin: -4px -6px 8px auto; padding: 2px; border-radius: 9px; background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 2px 6px rgba(18, 24, 33, 0.08); }
-.wg-tools .icon-btn { width: 28px; height: 28px; border-radius: 7px; }
-.wg-tools .icon-btn:disabled { opacity: 0.35; pointer-events: none; }
-.wg-tools svg.i { width: 16px; height: 16px; }
-.wg-width select { height: 1.75rem; padding: 0 4px; border: 0; border-radius: 7px; background: none; color: var(--ink-2); font: 600 0.78125rem var(--font); cursor: pointer; }
-.wg-width select:hover { background: var(--well); }
-.wg-add { display: flex; grid-column: span 12; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 16px; border: 1.5px dashed var(--line-2); border-radius: 18px; color: var(--ink-2); font-size: 0.875rem; }
-.wg-add b { margin-right: 4px; color: var(--ink); }
-.pe { display: grid; gap: 10px; }
-.pe-row { display: flex; flex-wrap: wrap; gap: 10px; }
-.pe-row .pe-field { flex: 1 1 120px; }
-.pe-field { display: grid; gap: 4px; color: var(--ink-3); font-size: 0.75rem; font-weight: 600; }
-.pe-field input, .pe-field select, .pe-text, .pe-meta input { width: 100%; min-width: 0; padding: 8px 10px; border: 0; border-radius: 9px; background: var(--well); color: var(--ink); font: 400 0.875rem var(--font); outline: none; }
-.pe-field input:focus, .pe-field select:focus, .pe-text:focus, .pe-meta input:focus { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ink); }
-.pe-text { min-height: 110px; line-height: 1.5; resize: vertical; }
-.pe-text--long { min-height: 320px; }
-.pe-text--code { min-height: 180px; font: 0.78125rem/1.5 var(--mono); }
-.pe-check { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 0.84375rem; }
-.pe-hint { margin: -4px 0 0; font-size: 0.78125rem; }
-.pe-acts { display: flex; gap: 6px; }
+/* a dashboard being edited: the form over its grid (its editor's own are in web/edit/edit.css) */
+.pe-meta input { width: 100%; min-width: 0; padding: 8px 10px; border: 0; border-radius: 9px; background: var(--well); color: var(--ink); font: 400 0.875rem var(--font); outline: none; }
+.pe-meta input:focus { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .pe-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; padding: 12px 14px; }
 .pe-meta .pe-emoji input { width: 52px; text-align: center; font-size: 1.25rem; }
 .pe-meta .pe-title { flex: 1 1 240px; font-weight: 650; font-size: 1rem; }

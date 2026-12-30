@@ -1,9 +1,9 @@
 // A page's widgets on it (app.ts widgetCard, widgetGrid): each in its card, with who last changed it and the routine
 // that keeps it; narrowed by the page's filters; a widget of its own in a sandboxed frame that hears the page; the
-// live routines that run while it's open; and editing it by hand.
+// live routines that run while it's open; and the start and the end of editing it by hand (DashEdit.tsx).
 import { DashboardGrid, HtmlPanel } from "@open-relics/react";
 import { useEffect, useRef, useState } from "react";
-import type { ComponentType, FormEvent, ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { post } from "../../lib/api.ts";
 import { agoText, clock, hue, hueVars } from "../../lib/format.ts";
 import { useKept } from "../../lib/frame-store.ts";
@@ -14,21 +14,20 @@ import { setDraft } from "../../lib/hooks.ts";
 import { pagePics } from "../../lib/markdown.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { PageEdit, PageLive, PageRow, Route } from "../../lib/types.ts";
-import type { By, Text, Widget, WidgetData, WidgetWidth } from "../../../plugin/shared/types.ts";
+import type { PageLive, PageRow, Route } from "../../lib/types.ts";
+import type { By, Text, Widget, WidgetData } from "../../../plugin/shared/types.ts";
 import { AskToOpen } from "../AskToOpen.tsx";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { TalkBtn } from "./comments.tsx";
 import { Icon } from "../Icon.tsx";
 import { PageTasks } from "../tasks/Lists.tsx";
-import { barHref, byName, dateOf, filterOf, keeperOf, narrowTo, onPageMachine, periodLabel, periodStart, routineEvery, routineName, widgetFilters, WIDTH_COLS, WIDTH_NAMES } from "./pages.ts";
+import { changesOf, filesOf, same, unfinished } from "./dash-files.ts";
+import { barHref, byName, dateOf, filterOf, keeperOf, narrowTo, onPageMachine, periodLabel, periodStart, routineEvery, routineName, widgetFilters, WIDTH_COLS } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
-import { changeEdit, editOf, getPageUi, reloadPage, setPageUi, usePageDetail, usePageUi } from "./state.ts";
+import { editOf, getPageUi, reloadPage, setPageUi, usePageDetail, usePageUi } from "./state.ts";
 import { chartSeriesHas, SERIES, WFilter, WidgetBody } from "./widgets.tsx";
 import type { ChartData, WidgetAct } from "./widgets.tsx";
 import { threadName } from "../../lib/agents.ts";
-
-type EditW = PageEdit["widgets"][number];
 
 export function ByAvatar({ p, by, size = "av--xs" }: { p: PageRec; by: By | null | undefined; size?: string }) {
   if (by?.user) return <PersonAvatar who={by.user} size={size} letter={by.user[0].toUpperCase()} />;
@@ -46,7 +45,7 @@ export function ByAvatar({ p, by, size = "av--xs" }: { p: PageRec; by: By | null
 // What a widget shows with the page's filters on it: its data narrowed (a value's own data, its rows, series, x's
 // or items that match, or for a time filter, the dates in the period), one tag saying what it's narrowed to, and
 // what to say when nothing's left.
-function narrowed(p: PageRec, w: Widget, filters: Record<string, string>): { data: WidgetData; tags: ReactNode[]; empty?: string | null } {
+export function narrowed(p: PageRec, w: Widget, filters: Record<string, string>): { data: WidgetData; tags: ReactNode[]; empty?: string | null } {
   const d = (w.data || {}) as WidgetData & { per?: Record<string, Record<string, WidgetData>>; match?: Record<string, string> };
   const on = Object.entries(filters).filter(([id]) => id !== w.id);
   if (!on.length || w.type === "filter" || w.type === "html") return { data: d, tags: [] };
@@ -209,6 +208,8 @@ interface WFrameProps {
   latest?: boolean;
   self?: unknown;
   height?: number;
+  // What's typed in it so far, while it's edited: the server has that by this name.
+  draft?: string;
 }
 export function WFrame(x: WFrameProps) {
   const on = theirsOn("page", x.p);
@@ -220,13 +221,30 @@ export function WFrame(x: WFrameProps) {
 function WFrameOpen(x: WFrameProps) {
   const { p, w } = x;
   const key = `${p.id}/${w.id}`;
-  const src = `/api/pages/${encodeURIComponent(p.id)}/frame/${encodeURIComponent(w.id)}${w.v ? `?v=${w.v}` : ""}`;
+  const src = `/api/pages/${encodeURIComponent(p.id)}/frame/${encodeURIComponent(w.id)}${x.draft ? `?draft=${x.draft}` : w.v ? `?v=${w.v}` : ""}`;
   const kept = useKept(key);
   const [gone, setGone] = useState("");
   // Its document went away while it's on the page: its code opened something else in its place.
   if (gone === src) return <p className="muted">Widget stopped after a redirect.</p>;
   if (kept === undefined) return <div className="wg-frame" style={{ height: `${heightOf(key, 160)}px` }} />;
   return <WIframe key={src} {...x} src={src} name={kept} gone={() => setGone(src)} />;
+}
+// One while its page is edited. `was`: it as it's saved, if it is (a panel's code is in its shape). With other code or
+// data than that, it's a draft, which gets an address first.
+export function DraftFrame({ p, was, id, title, data, self }: { p: PageRec; was?: Widget; id: string; title: string; data: WidgetData; self?: unknown }) {
+  const code = (d: WidgetData) => [d.html || "", d.css || "", d.js || "", d.data ?? null];
+  const saved = was?.type === "html" && same(code((was.query ? was.shape : was.data) as WidgetData), code(data)) ? was : null;
+  const said = saved ? "" : JSON.stringify({ title, data });
+  const [draft, setDraft] = useState("");
+  useEffect(() => {
+    if (!said) return;
+    let on = true;
+    void post<{ draft: string }>(`/api/pages/${encodeURIComponent(p.id)}/frame`, JSON.parse(said)).then((r) => on && r.ok && setDraft(r.data.draft));
+    return () => void (on = false);
+  }, [p.id, said]);
+  if (saved) return <WFrame p={p} w={saved} latest={false} self={self} />;
+  const w = { id, type: "html", title, data } as Widget;
+  return draft ? <WFrame p={p} w={w} latest={false} draft={draft} self={self} /> : <div className="wg-frame" style={{ height: `${data.height || 160}px` }} />;
 }
 // The frame itself, made once for an address, with the theme agentbook had and what it keeps in this browser as they were
 // then: it hears of a change after.
@@ -274,10 +292,11 @@ function frameState(pid: string) {
   const at = r.tab === "at" && ui.at?.page === p.id && ui.at.snapshot ? ui.at.snapshot.widgets : null;
   const now = (w: Widget) => (!at && !ed && liveOf(p, w)?.data) || w.data;
   const widgets = (ed?.widgets || at || p.widgets).map((w) => ({ id: w.id, type: w.type, title: w.title || "", data: w.type === "html" ? { data: (now(w) as { data?: unknown })?.data ?? null } : now(w) }));
-  const filters = ed ? {} : widgetFilters(p, r);
-  const ranges = Object.fromEntries(Object.entries(filters).filter(([id]) => (filterOf(p, id)?.data as { kind?: string })?.kind === "time").map(([id, v]) => [id, { from: new Date(periodStart(v)).toISOString(), to: new Date().toISOString() }]));
+  const filters = ed ? Object.fromEntries(Object.entries(ed.params).filter((x): x is [string, string] => typeof x[1] === "string")) : widgetFilters(p, r);
+  const by = ed ? { ...p, widgets: ed.widgets } : p;
+  const ranges = Object.fromEntries(Object.entries(filters).filter(([id]) => (filterOf(by, id)?.data as { kind?: string })?.kind === "time").map(([id, v]) => [id, { from: new Date(periodStart(v)).toISOString(), to: new Date().toISOString() }]));
   const L = ui.live[p.id];
-  return { key: `${p.version}|${at ? r.v : ""}|${ed ? "edit" : ""}|${JSON.stringify(filters)}|${L?.key === liveKey(p, r) && L.routines ? JSON.stringify(L.routines.map((x) => x.at)) : ""}`, filters, ranges, widgets };
+  return { key: `${p.version}|${at ? r.v : ""}|${ed ? `edit ${ed.n}` : ""}|${JSON.stringify(filters)}|${L?.key === liveKey(p, r) && L.routines ? JSON.stringify(L.routines.map((x) => x.at)) : ""}`, filters, ranges, widgets };
 }
 // Tell the frames on the page what's new, or one frame (that just started) all of it; and each, what was set in it
 // elsewhere.
@@ -329,16 +348,9 @@ export function askPage(pid: string, text: string) {
 /* ---------- a widget on its page ---------- */
 
 // Under a widget a routine keeps: which one, and when it last did; or that it's gone stale.
-function KeptLine({ p, w, edit }: { p: PageRec; w: Widget; edit: PageEdit | null }) {
+function KeptLine({ p, w }: { p: PageRec; w: Widget }) {
   const r = keeperOf(p, w.id);
   if (!r) return null;
-  if (edit)
-    return (
-      <p className="wg-rt">
-        <Icon name="repeat" />
-        <b>{r.name}</b>rewrites this {routineEvery(r)}
-      </p>
-    );
   if (r.stale)
     return (
       <p className="wg-rt wg-rt--stale">
@@ -363,6 +375,17 @@ function KeptLine({ p, w, edit }: { p: PageRec; w: Widget; edit: PageEdit | null
   );
 }
 
+// While it's edited: what a routine keeps is written over.
+export function RewritesLine({ p, id }: { p: PageRec; id: string }) {
+  const r = keeperOf(p, id);
+  return r ? (
+    <p className="wg-rt">
+      <Icon name="repeat" />
+      <b>{r.name}</b>rewrites this {routineEvery(r)}
+    </p>
+  ) : null;
+}
+
 // Deciding on a page: a version by you (see /api/pages/:id/act). An OK, a not now or a pick goes to the thread
 // that asked, as your message.
 const pageAct =
@@ -380,24 +403,21 @@ const pageAct =
 function useLitWidgets(p: PageRec): Set<string> {
   const r = useApp((s) => s.route);
   const detail = usePageDetail(p);
-  const editing = usePageUi((s) => s.edit?.pid === p.id);
-  const id = r.name === "page" && r.tab === "page" && !editing && r.thread;
+  const id = r.name === "page" && r.tab === "page" && r.thread;
   if (!id || !detail) return new Set();
   return new Set((detail.history || []).filter((v) => v.by?.post && onPageMachine(p, v.by.post) === id).flatMap((v) => (v.changes || []).map((c) => c.id).filter(Boolean)));
 }
 
 // What draws a widget's card, and what it's told: the page, the widget, whether it's the page as it is (`latest`:
-// not an older version, so what the latest version changed says so), the copy being edited by hand, whether it's
-// in a stack, and the page's filters.
+// not an older version, so what the latest version changed says so), whether it's in a stack, and the page's filters.
 export interface CardProps {
   p: PageRec;
-  w: EditW;
+  w: Widget;
   latest?: boolean;
-  edit?: PageEdit | null;
   stacked?: boolean;
   filters?: Record<string, string>;
 }
-export function WidgetCard({ p, w: given, latest = true, edit = null, stacked = false, filters = {} }: CardProps) {
+export function WidgetCard({ p, w: given, latest = true, stacked = false, filters = {} }: CardProps) {
   useApp((s) => s.rows);
   const L = usePageUi((s) => s.live[p.id]);
   const r = useApp((s) => s.route);
@@ -405,9 +425,9 @@ export function WidgetCard({ p, w: given, latest = true, edit = null, stacked = 
   let w = given;
   // A routine's refresh says so under the widget, not as news on it. A thread's change names the thread, and
   // opens it beside the page; so does the change of the thread open there.
-  const lit = latest && !edit && lits.has(w.id) ? threadRow(r.thread) : null;
+  const lit = latest && lits.has(w.id) ? threadRow(r.thread) : null;
   const by = lit || (w.by?.post ? threadRow(onPageMachine(p, w.by.post)) : null);
-  const news = latest && !edit && p.version > 1 && w.v === p.version && !w.by?.routine;
+  const news = latest && p.version > 1 && w.v === p.version && !w.by?.routine;
   const fresh =
     by && (lit || news) ? (
       <a className="wg-new wg-thr" href={barHref(p, by.id)} style={hueVars(by.agent)} title={`${lit && !news ? `Changed by ${threadName(by)}` : `Changed in v${w.v} by ${threadName(by)}`}: open its thread beside the page`}>
@@ -421,17 +441,16 @@ export function WidgetCard({ p, w: given, latest = true, edit = null, stacked = 
         Updated {agoText(w.at)}
       </span>
     ) : null;
-  const kept = latest && !p.archived && keeperOf(p, w.id) ? <KeptLine p={p} w={w} edit={edit} /> : null;
-  const open = edit?.open === w.id;
-  const live = latest && !edit ? liveOf(p, w, L, r) : null;
+  const kept = latest && !p.archived && keeperOf(p, w.id) ? <KeptLine p={p} w={w} /> : null;
+  const live = latest ? liveOf(p, w, L, r) : null;
   if (live?.data && w.type !== "html") w = { ...w, data: live.data };
-  const lc = latest && !edit ? <LiveChip p={p} w={w} got={live} /> : null;
+  const lc = latest ? <LiveChip p={p} w={w} got={live} /> : null;
   const hasLc = !!lc && (p.routines || []).some((x) => x.every?.kind === "live" && x.on && x.live_v && x.keeps.includes(w.id));
-  const view = edit ? { data: w.data, tags: [] as ReactNode[], empty: null } : narrowed(p, w, filters);
+  const view = narrowed(p, w, filters);
   const corner = hasLc ? lc : fresh;
-  const talk = latest && !edit ? <TalkBtn p={p} at={w.id} /> : null;
+  const talk = latest ? <TalkBtn p={p} at={w.id} /> : null;
   const head =
-    w.type === "doc" && !w.title && !open ? (
+    w.type === "doc" && !w.title ? (
       fresh || talk || view.tags.length ? (
         <div className="wg-h wg-h--doc">
           {view.tags}
@@ -449,257 +468,65 @@ export function WidgetCard({ p, w: given, latest = true, edit = null, stacked = 
     );
   const body =
     w.type === "html" ? (
-      <WFrame p={p} w={w} latest={latest && !edit} />
+      <WFrame p={p} w={w} latest={latest} />
     ) : w.type === "filter" ? (
-      <WFilter w={w} filters={edit ? {} : filters} onPick={(v) => narrowTo(p, w.id, v)} />
+      <WFilter w={w} filters={filters} onPick={(v) => narrowTo(p, w.id, v)} />
     ) : view.empty != null ? (
       <p className="muted">{view.empty}</p>
     ) : (
-      <WidgetBody w={{ ...w, data: view.data }} pics={pagePics(p)} sortKey={`${p.id}/${w.id}`} act={latest && !edit && p.can_edit && !p.archived ? pageAct(p, w.id) : null} tasks={<PageTasks p={p as unknown as PageRow} />} />
+      <WidgetBody w={{ ...w, data: view.data }} pics={pagePics(p)} sortKey={`${p.id}/${w.id}`} act={latest && p.can_edit && !p.archived ? pageAct(p, w.id) : null} tasks={<PageTasks p={p as unknown as PageRow} />} />
     );
   const wrote =
-    (w.type === "note" || w.type === "doc" || w.type === "html") && w.by && !open && !edit && !kept ? (
+    (w.type === "note" || w.type === "doc" || w.type === "html") && w.by && !kept ? (
       <p className="wg-by">
         <ByAvatar p={p} by={w.by} />
         {w.type === "html" ? "Made" : "Last written"} by {byName(p, w.by)}
       </p>
     ) : null;
-  const stale = kept && !edit && keeperOf(p, w.id)?.stale;
+  const stale = kept && keeperOf(p, w.id)?.stale;
   return (
-    <section className={`card wg wg--${w.type}${open ? " is-open" : ""}${stale ? " is-stale" : ""}${lit ? " is-lit" : ""}`} data-span={stacked ? undefined : WIDTH_COLS[w.width] || 6} data-wid={w.id} style={lit ? ({ "--lit": hue(lit.agent)[0] } as React.CSSProperties) : undefined}>
-      {edit && !open ? <WidgetTools w={w} edit={edit} /> : null}
-      {open ? null : head}
-      {open ? <WidgetEditor w={w} /> : body}
+    <section className={`card wg wg--${w.type}${stale ? " is-stale" : ""}${lit ? " is-lit" : ""}`} data-span={stacked ? undefined : WIDTH_COLS[w.width] || 6} data-wid={w.id} style={lit ? ({ "--lit": hue(lit.agent)[0] } as React.CSSProperties) : undefined}>
+      {head}
+      {body}
       {wrote}
-      {open ? null : kept}
+      {kept}
     </section>
   );
 }
 
-export function WidgetGrid({ p, widgets, card: Card = WidgetCard, edit = null, latest = true, filters = {} }: { p: PageRec; widgets: EditW[]; card?: ComponentType<CardProps> } & Omit<CardProps, "p" | "w" | "stacked">) {
+export function WidgetGrid({ p, widgets, card: Card = WidgetCard, latest = true, filters = {} }: { p: PageRec; widgets: Widget[]; card?: ComponentType<CardProps> } & Omit<CardProps, "p" | "w" | "stacked">) {
   const L = usePageUi((s) => s.live[p.id]);
   useEffect(() => tellFrames());
   void L;
   return (
     <DashboardGrid panels={widgets} className="wg-grid" stackClassName="wg-col"
-      renderPanel={(w, stacked) => <Card p={p} w={w} edit={edit} latest={latest} filters={filters} stacked={stacked} />}>
-      {edit ? <AddWidgetBar /> : null}
-    </DashboardGrid>
+      renderPanel={(w, stacked) => <Card p={p} w={w} latest={latest} filters={filters} stacked={stacked} />} />
   );
 }
 
 /* ---------- editing a page by hand ---------- */
 
-// The page being edited: a copy of its widgets you change here, sent as one version when you save. What an agent
-// writes meanwhile stays, except on the widgets you changed.
-const NEW_WIDGET: Record<string, { title: string; width?: WidgetWidth; data: WidgetData }> = {
-  note: { title: "Note", data: { text: "" } },
-  metric: { title: "A number", data: { value: "", unit: "" } },
-  list: { title: "List", data: { items: [] } },
-  tasks: { title: "What needs doing", width: "half", data: {} },
-  doc: { title: "", width: "two-thirds", data: { text: "" } },
-  link: { title: "Link", data: { url: "", title: "" } },
-  table: { title: "Table", data: { columns: ["Name", "Value"], rows: [] } },
-};
 export function startEdit(p: PageRec) {
   // Not from widgets the chrome sent without what they show, or from an older version than the page is (lib/side.ts's
   // fullPage): saving would write them back as that.
   if (p.lean) return;
-  setPageUi({ edit: { pid: p.id, base: p.version, widgets: structuredClone(p.widgets), original: structuredClone(p.widgets), removed: [], open: null, title: p.title, emoji: p.emoji, about: p.about || "" } });
-}
-export function WidgetTools({ w, edit }: { w: EditW; edit: PageEdit }) {
-  const i = edit.widgets.findIndex((x) => x.id === w.id);
-  // Swap it with the one before or after it.
-  const move = (by: number) =>
-    changeEdit((e) => {
-      const ws = [...e.widgets];
-      const a = ws.findIndex((x) => x.id === w.id);
-      const b = a + by;
-      if (a >= 0 && b >= 0 && b < ws.length) [ws[a], ws[b]] = [ws[b], ws[a]];
-      return { widgets: ws };
-    });
-  return (
-    <div className="wg-tools">
-      <button className="icon-btn" type="button" aria-label="Move earlier" title="Move earlier" disabled={i === 0} onClick={() => move(-1)}>
-        <Icon name="back" />
-      </button>
-      <button className="icon-btn" type="button" aria-label="Move later" title="Move later" disabled={i === edit.widgets.length - 1} onClick={() => move(1)}>
-        <Icon name="next" />
-      </button>
-      {!w.query ? (
-        <>
-          <label className="wg-width" title="Width">
-            <select aria-label="Width" value={w.width || "half"} onChange={(e) => changeEdit((x) => ({ widgets: x.widgets.map((y) => (y.id === w.id ? { ...y, width: e.target.value as WidgetWidth } : y)) }))}>
-              {WIDTH_NAMES.map(([k, l]) => (
-                <option key={k} value={k}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button className="icon-btn" type="button" aria-label="Edit widget" title="Edit widget" onClick={() => changeEdit(() => ({ open: w.id }))}>
-            <Icon name="pencil" />
-          </button>
-          <button className="icon-btn" type="button" aria-label="Remove widget" title="Remove widget" onClick={() => changeEdit((e) => ({ widgets: e.widgets.filter((x) => x.id !== w.id), removed: e.original.some((x) => x.id === w.id) ? [...e.removed, w.id] : e.removed }))}>
-            <Icon name="x" />
-          </button>
-        </>
-      ) : null}
-    </div>
-  );
-}
-// A list's items as lines: "text | what's under it".
-const listLines = (d: WidgetData) => (d.items || []).map((it) => `${it.text}${it.sub ? ` | ${it.sub}` : ""}`).join("\n");
-// A widget's editor: its title, and what it holds as its kind has it (a note's text, a number's fields, a list's
-// lines, a link's address), else its data as JSON.
-function WidgetEditor({ w }: { w: EditW }) {
-  const d = (w.data || {}) as WidgetData & { url?: string; title?: string };
-  const field = (key: string, label: string, value: unknown, placeholder?: string, first = false) => (
-    <label className="pe-field">
-      <span>{label}</span>
-      <input name={key} data-pe={key} defaultValue={String(value ?? "")} placeholder={placeholder} autoFocus={first} />
-    </label>
-  );
-  let body: ReactNode;
-  if (w.type === "note" || w.type === "doc") body = <textarea className={`pe-text${w.type === "doc" ? " pe-text--long" : ""}`} name="text" data-pe="text" autoFocus placeholder="Markdown: # headings, **bold**, - lists, [links](https://…)" defaultValue={String(d.text || "")} />;
-  else if (w.type === "metric")
-    body = (
-      <>
-        <div className="pe-row">
-          {field("value", "Value", d.value, undefined, true)}
-          {field("unit", "Unit", d.unit, "ms, %, $")}
-          {field("change", "Change", d.change, "+8%")}
-        </div>
-        <div className="pe-row">
-          {field("vs", "Compared to", d.vs, "since yesterday")}
-          <label className="pe-field">
-            <span>Good when it goes</span>
-            <select name="good" data-pe="good" defaultValue={d.good || ""}>
-              <option value="">Either way</option>
-              <option value="up">Up</option>
-              <option value="down">Down</option>
-            </select>
-          </label>
-        </div>
-      </>
-    );
-  else if (w.type === "list")
-    body = (
-      <>
-        <textarea className="pe-text" name="lines" data-pe="lines" autoFocus placeholder="One per line. | adds a note under it." defaultValue={listLines(d)} />
-        <p className="muted pe-hint">For what needs doing, add Tasks instead: they're on your Tasks list too.</p>
-      </>
-    );
-  else if (w.type === "tasks") body = <p className="muted pe-hint">These tasks are yours, on your Tasks list: add, tick and edit them on the page.</p>;
-  else if (w.type === "link")
-    body = (
-      <>
-        <div className="pe-row">
-          {field("url", "Address", d.url, "https://…", true)}
-          {field("title", "Name", d.title)}
-        </div>
-        {field("text", "A line about it", d.text)}
-      </>
-    );
-  else
-    body = (
-      <>
-        <textarea className="pe-text pe-text--code" name="json" data-pe="json" autoFocus spellCheck={false} defaultValue={JSON.stringify(d, null, 2)} />
-        <p className="muted pe-hint">The data, as the agent wrote it. Or ask an agent to change it.</p>
-      </>
-    );
-  // Done: what's in it goes on the copy being edited.
-  const done = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const next = applyEditor(new FormData(e.currentTarget), w);
-    if (next) changeEdit((x) => ({ widgets: x.widgets.map((y) => (y.id === w.id ? next : y)), open: null }));
-  };
-  // Cancel: a widget just added and never filled in goes again.
-  const cancel = () => changeEdit((x) => ({ widgets: w.fresh ? x.widgets.filter((y) => y.id !== w.id) : x.widgets, open: null }));
-  return (
-    <form className="pe" onSubmit={done}>
-      <label className="pe-field">
-        <span>Title</span>
-        <input name="title" data-pe="title" defaultValue={w.title || ""} />
-      </label>
-      {body}
-      <div className="pe-acts">
-        <button className="btn btn--dark btn--sm" type="submit">
-          Done
-        </button>
-        <button className="btn btn--sm" type="button" onClick={cancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
-  );
-}
-// Under the widgets while editing: add one of a kind.
-function AddWidgetBar() {
-  const kinds = [["note", "Note"], ["metric", "Number"], ["tasks", "Tasks"], ["list", "List"], ["doc", "Text"], ["link", "Link"], ["table", "Table"]];
-  // A new one, open to fill in.
-  const add = (kind: string) => {
-    const id = `${kind}-${Date.now().toString(36)}`;
-    const width = NEW_WIDGET[kind].width || ({ metric: "quarter", note: "third", list: "third", link: "third", table: "half" }[kind] as WidgetWidth) || "half";
-    const w = { id, type: kind, width, stack: null, ...structuredClone(NEW_WIDGET[kind]), fresh: true } as unknown as EditW;
-    changeEdit((e) => ({ widgets: [...e.widgets, w], open: id }));
-  };
-  return (
-    <div className="wg-add">
-      <b>Add a widget</b>
-      {kinds.map(([k, l]) => (
-        <button key={k} className="btn btn--sm btn--line" type="button" onClick={() => add(k)}>
-          <Icon name="plus" />
-          {l}
-        </button>
-      ))}
-    </div>
-  );
-}
-// What's in a widget's editor, on a copy of it. Null (with a toast) if it doesn't make sense.
-function applyEditor(form: FormData, w: EditW): EditW | null {
-  const val = (k: string) => String(form.get(k) ?? "");
-  const data = { ...w.data } as WidgetData & Record<string, unknown>;
-  const next: EditW = { ...w, title: val("title").trim(), data };
-  if (w.type === "note" || w.type === "doc") data.text = val("text");
-  else if (w.type === "metric") for (const k of ["value", "unit", "change", "vs", "good"]) data[k] = val(k).trim() || undefined;
-  else if (w.type === "list") {
-    // A list is things to read: what needs doing is Tasks. One that was a checklist before is a list now.
-    if (data.check) data.check = false;
-    data.items = val("lines")
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .map((l) => {
-        const [text, sub] = l.split(" | ");
-        return { text: text.trim(), ...(sub ? { sub: sub.trim() } : {}) };
-      });
-  } else if (w.type === "tasks") {
-    // Its tasks are on your list, not in it.
-  } else if (w.type === "link") for (const k of ["url", "title", "text"]) data[k] = val(k).trim() || undefined;
-  else {
-    try {
-      next.data = JSON.parse(val("json"));
-    } catch {
-      toast("That data isn't valid JSON.");
-      return null;
-    }
-  }
-  delete next.fresh;
-  return next;
+  const original = structuredClone(p.widgets);
+  setPageUi({ edit: { pid: p.id, files: filesOf(original, p.dash), widgets: original, original, n: 0, params: {}, title: p.title, emoji: p.emoji, about: p.about || "" } });
 }
 // Save: what changed, as one version (the widgets changed, the ones taken out, their order, and its title, emoji
 // and what it's about), or nothing when nothing did.
 export async function saveEdit(p: PageRec) {
+  // What's typed last goes in as its field is left, and a panel that nobody put anything in goes as the press gets there.
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  await new Promise((done) => setTimeout(done));
   const e = editOf(p);
   if (!e) return;
-  const before = new Map(e.original.map((w) => [w.id, JSON.stringify(w)]));
-  const widgets = e.widgets.filter((w) => before.get(w.id) !== JSON.stringify(w)).map(({ id, type, title, width, stack, data }) => ({ id, type, title, width, stack: stack || null, data }));
-  const order = e.widgets.map((w) => w.id);
-  const reordered = order.join("\n") !== e.original.filter((w) => !e.removed.includes(w.id)).map((w) => w.id).join("\n");
+  const change = changesOf(e.widgets, e.original);
   const meta = { title: e.title !== p.title ? e.title : undefined, emoji: e.emoji !== p.emoji ? e.emoji : undefined, about: e.about !== (p.about || "") ? e.about : undefined };
-  if (!widgets.length && !e.removed.length && !reordered && !meta.title && !meta.emoji && meta.about === undefined) return setPageUi({ edit: null });
-  const r = await post<{ changed?: boolean; version: number }>(`/api/pages/${encodeURIComponent(p.id)}/write`, { widgets, remove: e.removed, order: reordered ? order : undefined, ...meta });
+  if (!change && !meta.title && !meta.emoji && meta.about === undefined) return setPageUi({ edit: null });
+  const wrong = change && unfinished(change);
+  if (wrong) return toast(wrong);
+  const r = await post<{ changed?: boolean; version: number }>(`/api/pages/${encodeURIComponent(p.id)}/write`, { ...change, ...meta });
   if (!r.ok) return;
   setPageUi({ edit: null });
   toast(r.data.changed ? `Saved as v${r.data.version}.` : "Nothing changed.");
