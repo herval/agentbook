@@ -222,7 +222,7 @@ try {
     await open(name);
     assert(await until(() => js(`${menuRows(name)}.some(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)}))`), 20000), `${name}: no ${row} in ${await js(`${menuRows(name)}.map(e => e.textContent).join(" | ")`)}`);
     await js(`${menuRows(name)}.find(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)})).click()`);
-    assert(await until(() => js('!document.querySelector(".pk-menu")')), name + " menu closed");
+    assert(await until(() => js('!document.querySelector(".pk-menu")')), name + " menu closed: " + await screen());
   };
   const closePanel = async () => {
     await js(`(() => { if (chrome.sidePanel.close) void chrome.sidePanel.close({ tabId: ${tab.id} }); else window.close(); })()`).catch(() => {});
@@ -1048,7 +1048,11 @@ try {
   assert.match(await tool(fillFilter,away), /no chrome connected|no side panel (is )?open/i);
   assert.equal(await browserNow(), "Browser: Auto");
   console.log("PASS  The reopened panel rejoined the task and the grant ended with the turn");
+  // The turn is over, as the hub has it. The panel says so too, but only while it's in front: behind another tab it
+  // follows nothing, and shows what it last heard (use-thread.ts).
+  const atRest = async () => assert(await until(async () => (await req("GET", "/api/sessions/th-new-2", { cookie })).busy === false, 20000), await screen());
   const runAgain = async (message: string) => {
+    await atRest();
     assert(await until(() => js('!!document.querySelector(".compose-send:not(.cp-stop)") && !document.querySelector(".cp-stop,.run-bar")'), 20000), await screen());
     await choose("Browser", "Unattended");
     await type("ab-box", message);
@@ -1075,8 +1079,27 @@ try {
   await click(".run-bar button");
   await ended();
   console.log("PASS  Stop in a reopened panel revoked access during an unattended follow-up");
-  await js(`chrome.tabs.update(${pinned.id},{active:true})`);
+  await atRest();
+  // Stop before the hub has said which thread took the message: the agent is stopped once it has.
+  const interrupts = () => fs.readFileSync(codexLog, "utf8").split("\n").filter(l => l.includes('"turn/interrupt"') && l.includes("th-new-2")).length;
+  const interrupted = interrupts();
+  await w.js(`{ const real = fetch; globalThis.fetch = async (...a) => {
+    const r = await real(...a);
+    if (String(a[1]?.body).includes('"op":"say"')) { globalThis.fetch = real; await new Promise(done => setTimeout(done, 2000)); }
+    return r;
+  }; }`);
+  await choose("Browser", "Unattended");
+  await type("ab-box", "Compare the slow pages.");
+  await click(".compose-send:not(.cp-stop)");
+  assert(await sees(".confirm-run", 20000), await screen());
+  await click(".confirm-run .primary");
+  assert(await sees(".run-bar", 20000), await screen());
+  await click(".run-bar button");
+  await ended();
+  assert(await until(async () => interrupts() > interrupted, 20000), "Codex was never told to stop: " + await screen());
+  console.log("PASS  Stop while an unattended run was only starting stopped the agent too");
   await runAgain("Watch the slow results.");
+  await js(`chrome.tabs.update(${pinned.id},{active:true})`);
   await remote();
   const copies = (await targets()).filter(t => t.url === site + "/private");
   let stoppedByPage = false;
@@ -1105,6 +1128,7 @@ try {
   assert((await screen()).includes("limit reached"));
   console.log("PASS  The worker released the channel at 40 actions and rejected a late read");
   await stopOtherWork();
+  await atRest();
 
   // Transfer the approved selection and JPEG from the panel to the worker.
   const trialUrl = site + "/notes-trial";
