@@ -59,7 +59,7 @@ const store: StatStore = {
   questions: [asked("a", "permission", "allow", there(25, 9, 10), there(25, 9, 11)), asked("a", "permission", "deny", there(25, 9, 20), there(25, 9, 23)), asked("a", "choice", "Go", there(25, 9, 30), there(25, 9, 39)), asked("a", "choice", "Go", there(25, 9, 30), there(25, 9, 31), "gone"), asked("a", "choice", "", there(25, 9, 40), null)],
   cold: {
     rows: () => [asked("d", "choice", "Go", there(15, 10), there(15, 10, 5))],
-    messagesChunk: (after, limit) => rows.filter((r) => r.ord > after).slice(0, limit),
+    on: (_, post) => (opened.push(post), old.filter((m) => m.post === post)),
   },
 };
 const old: Message[] = [
@@ -75,20 +75,24 @@ const old: Message[] = [
   from("d", there(15, 10, 30)),
   reply("d", there(15, 13)),
   from("gone", there(25, 9)),
-  // More than one chunk of them.
+  // More of them than the server reads in one go.
   ...Array.from({ length: 600 }, () => from("d", there(16, 20))),
 ];
-const rows = old.map((item, i) => ({ ord: i + 1, item }));
-let rests = 0;
+const opened: string[] = [];
 // By the hour in UTC: 02:00 on the 25th is still the 24th there.
 const spent: Record<string, Spent> = {
   a: { "2026-12-25T02": { "claude-opus-5-6": [1e6, 0, 0, 0, 0] }, "2026-12-25T13": { "claude-opus-5-6": [0, 1e6, 0, 0, 0], "claude-opus-5-6+fast": [1e6, 0, 0, 0, 0] } },
   b: { "2026-12-24T13": { "gpt-9-nova": [500, 0, 0, 0, 0] } },
 };
-const threads = await gather(store, posts, { spentOf: (post) => spent[post] || null, rest: async () => void rests++ });
-assert.ok(rests >= 2, "it rests between chunks");
+const threads = await gather(store, posts, { spentOf: (post) => spent[post] || null });
+assert.deepEqual(opened, ["b", "c", "d"]);
 assert.equal(threads.find((t) => t.id === "d")?.said.length, 601);
-pass("a long history is read a chunk at a time, the server answering others in between");
+pass("a thread out of memory is read from the database, by itself, and no other is");
+let rests = 0;
+const hundred: StatStore = { messages: [], questions: [], cold: { rows: () => [], on: (_, post) => Array.from({ length: 100 }, () => from(post, there(25, 9))) } };
+await gather(hundred, Array.from({ length: 10 }, (_, i) => thread(`h${i}`, there(25, 9), H)), { rest: async () => void rests++ });
+assert.equal(rests, 3);
+pass("and the server answers others after every few");
 
 const week = statsOf(threads, "7", TZ, NOW);
 assert.deepEqual(week.now, { worked: 3 * H, threads: 3, said: 3, merged: 1, lines: 140, answered: 3, tokens: 3_000_500, cost: 4 + 20 + 8 });

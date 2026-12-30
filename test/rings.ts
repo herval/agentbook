@@ -1,18 +1,28 @@
 #!/usr/bin/env node
 // The thread map, from made-up threads: which agents and projects have a name and a colour of their own, who started a
-// thread and who wrote to it, its subagents, the day it's under (server/rings.ts), and where each circle goes
-// (web/components/people/rings-layout.ts): apart, inside the picture, clear of the names, the oldest in the middle and
-// what a thread started beside it, and all of it as high as a window has room for.
+// thread and who wrote to it, its subagents, the day it's under (server/rings.ts), its subagents of the steps kept in the
+// database (server/work.ts), and where each circle goes (web/components/people/rings-layout.ts): apart, inside the
+// picture, clear of the names, the oldest in the middle and what a thread started beside it, and all of it as high as a
+// window has room for.
 // Run: node test/rings.ts
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { Device } from "../server/relay.ts";
 import { ringsOf } from "../server/rings.ts";
 import { gather, statsOf } from "../server/stats.ts";
 import type { StatPost, StatThread, StatWork } from "../server/stats.ts";
+import { createWork } from "../server/work.ts";
 import type { RingsQ, StatsRange } from "../plugin/shared/api.ts";
+import { Storage } from "../plugin/shared/storage.ts";
+import { WorkTables } from "../plugin/shared/storage/work.ts";
 import type { Message, Session } from "../plugin/shared/types.ts";
 import { NAME, layoutRings } from "../web/components/people/rings-layout.ts";
 import type { Circle } from "../web/components/people/rings-layout.ts";
+import { closeSql, sql } from "./harness-sql.ts";
+import type { DatabaseSync } from "./harness-sql.ts";
 
 const pass = (what: string) => console.log(`PASS  ${what}`);
 const TZ = "America/Sao_Paulo"; // three hours behind UTC, all year
@@ -112,6 +122,38 @@ pass("it's under the day it began on, where the person is, and all time starts w
 const nobody = rings([], "all");
 assert.deepEqual([nobody.threads, nobody.agents, nobody.projects, nobody.bars.length], [[], [], [], 1]);
 pass("no threads, nothing to draw");
+
+// ---------- subagents in the database ----------
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-rings-"));
+const SCOPE = "device:d1";
+const tool = (title: string, more: Record<string, unknown> = {}) => ({ id: title, kind: "tool", title, at: ago(1), ...more });
+// Steps kept by an agentbook from before they had an index of their own.
+class Before extends WorkTables {
+  static schema = WorkTables.schema.slice(0, 1);
+}
+const storage = Storage.at(path.join(HOME, "storage.db"));
+storage.use(Before, SCOPE).saveSteps("a", { total: 4, steps: [tool("Read a.ts"), tool("Subagent: Read the log", { done: ago(1, 9, 1) }), tool("Ran it", { input: '"title":"Subagent: not one"' }), tool("Subagent: Still at work")] });
+const D = { id: "d1", store: { scope: SCOPE, storage } } as unknown as Device;
+const work = createWork();
+const keptOf = (post: string) => work.subagents(D, post).map((s) => [s.title, s.done && s.done - s.at]);
+assert.deepEqual(keptOf("a"), [["Read the log", 60_000], ["Still at work", 0]]);
+pass("a thread's subagents are those of its steps, of steps kept by an older agentbook too");
+work.apply(D, { t: "post.steps", post: "a", from: 3, total: 5, steps: [tool("Subagent: Still at work", { done: ago(1, 9, 5) }), tool("Subagent: One more")], plan: null, turn: 1 } as Parameters<typeof work.apply>[1]);
+work.apply(D, { t: "post.steps", post: "b", from: 0, total: 1, steps: [tool("Subagent: Of another thread")], plan: null, turn: 1 } as Parameters<typeof work.apply>[1]);
+assert.deepEqual([keptOf("a"), keptOf("b")], [[["Read the log", 60_000], ["Still at work", 300_000], ["One more", 0]], [["Of another thread", 0]]]);
+work.apply(D, { t: "post.steps", post: "a", from: 1, total: 2, steps: [tool("Read b.ts")], plan: null, turn: 2 } as Parameters<typeof work.apply>[1]);
+assert.deepEqual([keptOf("a"), keptOf("b").length, keptOf("none")], [[], 1, []]);
+pass("and follow its steps as they come, change and go");
+// What the database does with each question the tables ask it here.
+const db = sql(storage.file);
+const how: string[] = [];
+const asked = { prepare: (q: string) => (how.push(...db.prepare(`explain query plan ${q}`).all(SCOPE, "b").map((r) => String(r.detail))), db.prepare(q)) } as unknown as DatabaseSync;
+assert.equal(new WorkTables(asked, SCOPE).subagentSteps("b").length, 1);
+assert.deepEqual([how.length, /USING INDEX work_steps_subagents \(scope=\? AND post=\?\)/.test(how[0])], [1, true], how.join());
+pass("without going through its other steps");
+closeSql();
+storage.close();
+fs.rmSync(HOME, { recursive: true, force: true });
 
 // ---------- where the circles go ----------
 let seed = 7;
