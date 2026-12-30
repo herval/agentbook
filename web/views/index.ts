@@ -22,6 +22,7 @@ import { AgentRoutine } from "./agents/AgentRoutine.tsx";
 import { PersonPage } from "./people/PersonPage.tsx";
 import { PipelinePage } from "./people/PipelinePage.tsx";
 import { People } from "./people/People.tsx";
+import { ThreadMap } from "./people/ThreadMap.tsx";
 import { MachinePage } from "./machines/MachinePage.tsx";
 import { Connect } from "./machines/Connect.tsx";
 import { ImagePage } from "./machines/ImagePage.tsx";
@@ -54,6 +55,7 @@ export const VIEWS: Record<string, ComponentType> = {
   person: PersonPage,
   pipeline: PipelinePage,
   people: People,
+  threadmap: ThreadMap,
   machine: MachinePage,
   connect: Connect,
   image: ImagePage,

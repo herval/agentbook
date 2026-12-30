@@ -103,6 +103,7 @@ export const GO_SCREENS: [string, string, IconName, () => string, string, string
   ["connectors", "Connectors", "plug", () => connectorsHref(), "github linear datadog boat integrations", "Your settings"],
   ["vault", "Vault", "lock", () => myTab("settings/vault"), "keys api key secrets tokens passwords env environment variables credentials", "Your settings"],
   ["stats", "Stats", "bars", () => myTab("settings/stats"), "numbers usage tokens cost hours", "Your settings"],
+  ["threadmap", "Thread map", "bars", () => myTab("settings/stats/map"), "picture poster projects agents runs", "Your stats"],
   ["settings", "Your settings", "gear", () => myTab("settings"), "account signing in passkeys claude chatgpt connected apps", "Your profile"],
   ["themes", "Themes", "status", () => myTab("settings"), "appearance colors fonts logos trenchcoats"],
   ["connect", "Add agents", "plus", () => myTab("agents") + "?open=add", "machine agents install provider openclaw gateway"],

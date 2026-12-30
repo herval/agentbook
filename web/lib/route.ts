@@ -84,6 +84,8 @@ export function parseRoute(hash: string = location.hash): Route {
   // An agent's threads, a workspace's and a group's say which one is open there, as the Feed does: ?open=<thread>.
   const opened = new URLSearchParams(qs).get("open");
   if ((m = h.match(/^\/agents\/([^/?]+)(?:\/([^/?]+))?/))) return { name: "agent", id: m[1], tab: AGENT_TABS.includes(m[2]) ? m[2] : "threads", workspace: new URLSearchParams(qs).get("workspace") || null, open: opened };
+  // Every thread of yours as a picture, from Settings › Stats (views/people/ThreadMap.tsx).
+  if ((m = h.match(/^\/people\/([^/?]+)\/settings\/stats\/map\/?$/))) return { name: "threadmap", id: m[1], tab: "settings", sub: "stats" };
   // One thing of someone's elsewhere, as their agentbook sent it (#/people/<them>/things/<its id>).
   if ((m = h.match(/^\/people\/([^/?]+)\/things\/([^?]+)/))) return { name: "person", id: m[1], tab: "threads", thing: decodeURIComponent(m[2]) };
   if ((m = h.match(/^\/people\/([^/?]+)(?:\/(about|agents|pages|sees|contacts|routines|pipelines|workspaces|machines|settings))?(?:\/(agents|cloud-agents|phones|passkeys|connected-apps|connectors|vault|stats|pipelines))?/))) {
@@ -175,6 +177,8 @@ export const agentHref = (id: string | null, tab = "threads") => `#/agents/${enc
 export const personHref = (username: string, tab = "") => `#/people/${enc(username)}${tab ? `/${tab}` : ""}`;
 // Your passkeys in Settings, with one of them open.
 export const passkeysHref = (username: string, key = "") => personHref(username, `settings/passkeys${key ? `?open=${enc(key)}` : ""}`);
+export const statsHref = () => personHref(getApp().me.username, "settings/stats");
+export const threadMapHref = () => `${statsHref()}/map`;
 export const pipelinesHref = (page: PipelinePage = {}) => pipelineLink(getApp().me.username, page);
 export const theirThingHref = (username: string, id: string) => `#/people/${enc(username)}/things/${enc(id)}`;
 export function setupHref(username: string, open = "", machine?: string) {
