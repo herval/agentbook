@@ -1,4 +1,4 @@
-// One pipeline, where it's changed, a new one, or a run from before runs had a thread (#/people/<you>/pipelines?path=…,
+// One pipeline, where it's changed, a new one, or a run from before runs had a thread (#/people/<you>/pipelines?pipeline=…,
 // ?view=new, ?run=…). The list is a tab of your profile (PersonPage.tsx), and so is someone else's address of one.
 import { useEffect } from "react";
 import { Pipelines } from "../../components/pipelines/Pipelines.tsx";

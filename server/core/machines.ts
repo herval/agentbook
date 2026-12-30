@@ -1,11 +1,11 @@
 // Which machine each record belongs to (design/hubs-and-spokes.md): a page (dashboards too), note, group, routine,
-// task or workspace is one machine's, by its id on its person's agentbook account, as threads are their agent's
+// task, workspace or pipeline is one machine's, by its id on its person's agentbook account, as threads are their agent's
 // machine's. A hub's page keeps every machine's; a spoke's keeps its own only, and a machine that's a spoke and has no
 // page of its own asks a hub only of what's its own (machineView).
 //
 // - Who made it says whose it is: an agent's record is its agent's machine's; a routine, its agent's or its thread's;
-//   a task linked to a thread, that thread's; a workspace, the machine of the folder it was added with; anything made
-//   by hand on a page (a repo added as a workspace too), that page's own machine's.
+//   a task linked to a thread, that thread's; a workspace, the machine of the folder it was added with; a pipeline, its
+//   workspace's; anything made by hand on a page (a repo added as a workspace too), that page's own machine's.
 // - Stamped as it's made: every op that makes a record says `machine` (stamp, on this page's commit), so the log has
 //   it and a record never changes machines by itself. One made before records had machines gets one, once, by the
 //   same rules, as the page first runs this (upgrade).
@@ -169,7 +169,8 @@ function makerOf(op: Op): Maker | null {
 // An op about to be committed: one that makes a record says its machine, unless it says one already (a record that
 // came from another page, as it was made there).
 export function stamp<T extends Op>(op: T): T {
-  // A task or a workspace deleted for good: whose it was, as it goes from every page that has it (server/records.ts).
+  // A task, a workspace or a pipeline deleted for good: whose it was, as it goes from every page that has it
+  // (server/records.ts).
   if (op.t === "task.remove" && !("machine" in op)) {
     const t = state.tasks?.[(op as Extract<Op, { t: "task.remove" }>).tid];
     return t ? { ...op, machine: recordMachine(t) } : op;
@@ -178,11 +179,19 @@ export function stamp<T extends Op>(op: T): T {
     const w = state.workspaces?.[(op as Extract<Op, { t: "workspace.remove" }>).wid];
     return w ? { ...op, machine: recordMachine(w) } : op;
   }
+  if (op.t === "pipeline.remove" && !("machine" in op)) {
+    const p = state.pipelines?.[(op as Extract<Op, { t: "pipeline.remove" }>).pid];
+    return p ? { ...op, machine: recordMachine(p) } : op;
+  }
   // A doc's new text says which machine's page it's written on, so two that were apart know what of each other's they have
   // (plugin/shared/notes-hubs.ts).
   if (op.t === "note.create" || op.t === "note.write" || op.t === "note.settle") op = { hub: own().id, ...op };
   if (!MADE[op.t] || "machine" in op) return op;
   if (op.t === "workspace.add") return { ...op, machine: workspaceMachine((op as Extract<Op, { t: "workspace.add" }>).folders) };
+  if (op.t === "pipeline.save") {
+    const { pid, workspace } = op as Extract<Op, { t: "pipeline.save" }>;
+    return state.pipelines?.[pid] ? op : { ...op, machine: recordMachine(state.workspaces?.[workspace]) };
+  }
   if (op.t === "talk.create") return { ...op, machine: own().id };
   if (op.t === "thread.guest") {
     const host = (op as Extract<Op, { t: "thread.guest" }>).host;

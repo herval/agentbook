@@ -1,6 +1,6 @@
 // Local to the machine responsible for the launch. The transition and the
 // optimistic version check are one write, before any start or message.
-import type { DatabaseSync } from "./sqlite.ts";
+import { transaction, type DatabaseSync } from "./sqlite.ts";
 import { summary, type PipelineRecord as Run, type PipelineScheduleRecord as Schedule, type PipelineStatus, type PipelineSummary } from "../pipelines.ts";
 
 export class PipelineHistory {
@@ -23,6 +23,11 @@ export class PipelineHistory {
       primary key (root, path, stage)
     );
     create table pipeline_agents (id text primary key, harness text not null, name text not null);`,
+    // Pipelines are kept in their page's database since (saved-pipelines.ts), with who does their steps: a schedule is one
+    // of those pipelines'. On a row from before, `pipeline` is the file's path.
+    `alter table pipeline_schedules rename column path to pipeline;
+    drop table pipeline_picks;
+    drop table pipeline_agents;`,
   ];
   #db: DatabaseSync;
   constructor(db: DatabaseSync) {
@@ -39,10 +44,10 @@ export class PipelineHistory {
   }
 
   // A run one of a checkout's automations started that isn't over.
-  open(root: string, path: string, automation: string): string | undefined {
+  open(root: string, pipeline: string, automation: string): string | undefined {
     const row = this.#db.prepare(`select id from pipeline_runs where root = ?
-      and json_extract(summary, '$.path') = ? and json_extract(summary, '$.automation') = ?
-      and json_extract(summary, '$.status') in ('running', 'waiting') limit 1`).get(root, path, automation);
+      and json_extract(summary, '$.pipeline') = ? and json_extract(summary, '$.automation') = ?
+      and json_extract(summary, '$.status') in ('running', 'waiting') limit 1`).get(root, pipeline, automation);
     return row && String(row.id);
   }
 
@@ -69,13 +74,6 @@ export class PipelineHistory {
     return { runs, next: rows.length > runs.length ? `${last.updated}/${last.id}` : undefined };
   }
 
-  // A pipeline's newest there.
-  last(root: string, workspace: string, path: string): PipelineSummary | undefined {
-    const row = this.#db.prepare(`select summary from pipeline_runs where root = ? and workspace = ? and json_extract(summary, '$.path') = ?
-      order by updated desc, id desc limit 1`).get(root, workspace, path);
-    return row && JSON.parse(String(row.summary));
-  }
-
   save(r: Run, lookAfter = r.status === "running") {
     const s = JSON.stringify(summary(r));
     const data = JSON.stringify(r);
@@ -91,39 +89,26 @@ export class PipelineHistory {
     this.#db.prepare("update pipeline_runs set data = ? where id = ? and version = ?").run(JSON.stringify(r), r.id, r.version);
   }
 
-  picks(root: string, path: string): Record<string, string> {
-    return Object.fromEntries(this.#db.prepare("select stage, agent from pipeline_picks where root = ? and path = ?").all(root, path).map((row) => [String(row.stage), String(row.agent)]));
-  }
-
-  pick(root: string, path: string, picks: Record<string, string>) {
-    this.#db.prepare("delete from pipeline_picks where root = ? and path = ?").run(root, path);
-    const add = this.#db.prepare("insert into pipeline_picks(root,path,stage,agent) values(?,?,?,?)");
-    for (const [stage, agent] of Object.entries(picks)) add.run(root, path, stage, agent);
-  }
-
-  agent(id: string) {
-    return this.#db.prepare("select harness, name from pipeline_agents where id = ?").get(id) as { harness: string; name: string } | undefined;
-  }
-
-  know(id: string, harness: string, name: string) {
-    this.#db.prepare("insert into pipeline_agents(id,harness,name) values(?,?,?) on conflict(id) do update set harness=excluded.harness, name=excluded.name").run(id, harness, name);
-  }
-
   schedules(): Schedule[] {
-    return this.#db.prepare("select data from pipeline_schedules").all().map((row) => JSON.parse(String(row.data)));
+    return this.#db.prepare("select pipeline, data from pipeline_schedules").all().map((row) => ({ ...JSON.parse(String(row.data)), pipeline: String(row.pipeline) }));
   }
 
-  // One automation of a checkout has one schedule, whichever workspace turned it on.
+  // One automation of a pipeline has one schedule in a checkout, whichever workspace turned it on.
   keep(s: Schedule) {
-    this.#db.prepare(`insert into pipeline_schedules(root,path,automation,workspace,data) values(?,?,?,?,?)
-      on conflict(root,path,automation) do update set workspace=excluded.workspace, data=excluded.data`).run(s.root, s.path, s.automation, s.workspace, JSON.stringify(s));
+    this.#db.prepare(`insert into pipeline_schedules(root,pipeline,automation,workspace,data) values(?,?,?,?,?)
+      on conflict(root,pipeline,automation) do update set workspace=excluded.workspace, data=excluded.data`).run(s.root, s.pipeline, s.automation, s.workspace, JSON.stringify(s));
   }
 
-  drop(root: string, path: string, automation: string) {
-    this.#db.prepare("delete from pipeline_schedules where root = ? and path = ? and automation = ?").run(root, path, automation);
+  // What's on for a pipeline now, in place of what was.
+  replace(was: Schedule[], now: Schedule[]) {
+    transaction(this.#db, () => {
+      for (const s of was) this.#db.prepare("delete from pipeline_schedules where root = ? and pipeline = ? and automation = ?").run(s.root, s.pipeline, s.automation);
+      now.forEach((s) => this.keep(s));
+    });
   }
 
-  forget(workspace: string) {
-    this.#db.prepare("delete from pipeline_schedules where workspace = ?").run(workspace);
+  // Those of a workspace, or of a pipeline, that was deleted.
+  forget(what: "workspace" | "pipeline", id: string) {
+    this.#db.prepare(`delete from pipeline_schedules where ${what} = ?`).run(id);
   }
 }

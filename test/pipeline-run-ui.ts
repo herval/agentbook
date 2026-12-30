@@ -8,7 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnTied } from "./harness.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
-import { reviewCheckout } from "./harness-pipelines.ts";
+import type { PipelineRow } from "../plugin/shared/pipelines.ts";
+import { atWork, importAll, reviewCheckout } from "./harness-pipelines.ts";
 
 let fake: string, log: string;
 const app = await start("pipeline-run-ui", 6860, 20, (home) => {
@@ -33,12 +34,18 @@ const { project, req, hello, cookie, openTab, errors, end } = app;
 try {
   const ws = await req("POST", "/api/workspaces", { cookie, body: { name: "Review", folder: { machine: "work", path: project } } });
   const endpoint = `/api/workspaces/${ws.id}/pipelines`;
-  const source = await until(async () => (await req("GET", endpoint, { cookie })).checkouts?.find((s) => s.online && s.agents.length > 1));
+  const list = () => req("GET", "/api/pipelines", { cookie });
+  const source = await until(async () => (await list()).workspaces?.[0]?.checkouts.find((s) => s.online && s.agents.length > 1));
   assert.ok(source, "Machine registered, with Codex and Claude");
   const where = `machine=${source.machine}&folder=${source.folder}`;
-  const [pipeline] = (await req("GET", `${endpoint}?view=catalog&${where}`, { cookie })).pipelines;
+  await importAll((p, body) => req(body ? "POST" : "GET", p, { cookie, body }), ws.id);
+  const [pipeline]: PipelineRow[] = (await list()).pipelines;
+  // Without who does each step, which the page says: what it starts isn't one of these sent twice in 10 seconds, which their
+  // machine refuses.
+  const { picks: _, ...by } = atWork(pipeline, source);
+  const asRun = (id: string, input: string) => req("POST", endpoint, { cookie, body: { machine: source.machine, folder: source.folder, id, action: "run", version: 0, ...by, input } });
   const id = randomUUID();
-  const begin = await req("POST", endpoint, { cookie, body: { machine: source.machine, folder: source.folder, id, action: "run", version: 0, revision: pipeline.revision, path: pipeline.path, agent: "codex", input: "Is the focus kept?" } });
+  const begin = await asRun(id, "Is the focus kept?");
   assert.equal(begin.status, 200, JSON.stringify(begin));
 
   const mine = String(await until(async () => (await req("GET", `${endpoint}?view=run&${where}&id=${id}`, { cookie })).run?.thread));
@@ -208,10 +215,10 @@ try {
   check((await written()) === null, "and then the run has no box", String(await written()));
   check(!(await all(".pw-band button, .pw-convo button")).some((x) => /Stop|Go on|Retry|Approve|Send back/.test(x)), "a run that's over has nothing more to decide", JSON.stringify(await all(".pw-band button, .pw-convo button")));
   await pressed(".pw-band button", "Run again");
-  check(await until(async () => (await tab.js(`document.querySelector(".pipe-dialog textarea")?.value`)) === "Is the focus kept?") && /^Review a change Review · work \S+ Start$/.test(String(await text(".pipe-dialog"))), "Run again asks with what it was given", String(await text(".pipe-dialog")));
+  check(await until(async () => (await tab.js(`document.querySelector(".pipe-dialog textarea")?.value`)) === "Is the focus kept?") && (await text(".pipe-dialog")) === "Review a change Review · work Start", "Run again asks with what it was given", String(await text(".pipe-dialog")));
   await tab.shot("run-again");
   await pressed(".pipe-dialog button", "Start");
-  check(await until(async () => { const now = String(await tab.js("location.hash")); return now.startsWith("#/threads/") && !now.includes(encodeURIComponent(mine)) && (await text(".pw-band .pw-state")) === "Running"; }, 8000), "and that's a run of its own", String(await tab.js("location.hash")));
+  check(await until(async () => { const now = String(await tab.js("location.hash")); return now.startsWith("#/threads/") && !now.includes(encodeURIComponent(mine)) && (await text(".pw-band .pw-state")) === "Running"; }, 8000), "and that's a run of its own", `${await tab.js("location.hash")} ${await text(".pipe-dialog")}`);
   await pressed(".pw-band button", "Stop");
   // Archived, that one and its step come back as it goes on.
   const second = decodeURIComponent(String(await tab.js("location.hash")).slice("#/threads/".length).split("?")[0]);
@@ -232,7 +239,7 @@ try {
 
   // On a phone, with a thumb.
   const again = randomUUID();
-  assert.equal((await req("POST", endpoint, { cookie, body: { machine: source.machine, folder: source.folder, id: again, action: "run", version: 0, revision: pipeline.revision, path: pipeline.path, agent: "codex", input: "Does the menu open? Ask to approve the deploy." } })).status, 200);
+  assert.equal((await asRun(again, "Does the menu open? Ask to approve the deploy.")).status, 200);
   const thread = String(await until(async () => (await req("GET", `${endpoint}?view=run&${where}&id=${again}`, { cookie })).run?.thread));
   const phone = await openTab(cookie, 390, 844);
   await phone.go(`#/threads/${encodeURIComponent(thread)}?page=1&tab=${encodeURIComponent("step:verify")}`);
@@ -339,14 +346,14 @@ try {
   await theirs.go(`#/threads/${encodeURIComponent(thread)}?page=1`);
   assert.ok(await until(() => theirs.js(`!!document.querySelector(".pw-band .pw-node")`)), "The run, for someone else");
   check(await theirs.js(`!document.querySelector(".pw-band button:is(.btn, .pw-stop), .pw-ways, .pw-how, .pw-chip")`), "someone else's view of a run has no controls and no instructions");
-  const atWork = String(await theirs.js(`document.querySelector(".pw-live")?.innerText.replace(/\\s+/g, " ").trim() ?? null`));
-  check(/^Inspect the diff Working \d/.test(atWork), "nor what its step at work is doing, only that it's at work", atWork);
+  const live = String(await theirs.js(`document.querySelector(".pw-live")?.innerText.replace(/\\s+/g, " ").trim() ?? null`));
+  check(/^Inspect the diff Working \d/.test(live), "nor what its step at work is doing, only that it's at work", live);
   const sent = JSON.stringify(await req("GET", `/api/sessions/${encodeURIComponent(thread)}`, { cookie: guest }));
   check(/Ended without a result\./.test(String(await earlier(theirs))) && sent.includes("No access to the network.") && !/disclaimer|claude --/.test(sent), "nor why its machine ended one, only what the step's agent said", String(await earlier(theirs)));
   await theirs.shot("run-theirs");
   const [ours, seen] = await Promise.all([cookie, guest].map(async (who) => JSON.stringify((await req("GET", `/api/sessions/${encodeURIComponent(thread)}`, { cookie: who })).pipeline)));
-  const kept = ["run", "workspace", "path", "revision", "when", "post", "mode"].map((k) => `"${k}":`);
-  check(kept.every((k) => ours.includes(k) && !seen.includes(k)) && seen.includes('"name":"Inspect the diff"'), "nor the pipeline's file, its steps' threads and what sends a step on to another", seen);
+  const kept = ["run", "workspace", "pipeline", "v", "when", "post", "mode"].map((k) => `"${k}":`);
+  check(kept.every((k) => ours.includes(k) && !seen.includes(k)) && seen.includes('"name":"Inspect the diff"'), "nor which pipeline that is, its steps' threads and what sends a step on to another", seen);
   for (const [method, body] of [["GET", undefined], ["POST", { action: "retry", version: 1 }]] as const)
     check((await req(method, `/api/sessions/${encodeURIComponent(thread)}/pipeline`, { cookie: guest, body })).status === 403, `and ${method} on the run's route is refused`);
   check(!errors.length, "no errors on the page", errors.join("\n"));

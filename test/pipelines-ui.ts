@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnTied } from "./harness.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
-import { commitFactory, digest, earlier, opinion, reviewCheckout } from "./harness-pipelines.ts";
+import { atWork, commitFactory, digest, earlier, importAll, opinion, reviewCheckout } from "./harness-pipelines.ts";
 import { sql } from "./harness-sql.ts";
 import { whenText } from "../web/components/pipelines/when.ts";
 
@@ -55,12 +55,16 @@ try {
   check(await until(() => desktop.js(`!!document.querySelector('.pipes a[href="#/workspaces/new"]')`)), "empty Pipelines links to Add workspace");
   const ws = await req("POST", "/api/workspaces", { cookie, body: { name: "Review", folder: { machine: "work", path: project } } });
   const endpoint = `/api/workspaces/${ws.id}/pipelines`;
-  const source = await until(async () => (await req("GET", endpoint, { cookie })).checkouts?.find((s) => s.online && s.agents.some((a) => a.id === "codex")));
+  const source = await until(async () => (await req("GET", "/api/pipelines", { cookie })).workspaces?.find((w) => w.id === ws.id).checkouts.find((s) => s.online && s.agents.some((a) => a.id === "codex")));
   assert.ok(source, "Machine registered");
   const other = path.join(app.HOME, "dev", "second");
   reviewCheckout(other, "review + #1 & notes");
   const second = await req("POST", "/api/workspaces", { cookie, body: { name: "Website", repo: "fixture/website", folder: { machine: "work", path: other } } });
   assert.ok(second.id && second.id !== ws.id);
+  const bring = (workspace: string) => importAll((p, body) => req(body ? "POST" : "GET", p, { cookie, body }), workspace);
+  const [mine] = Object.values(await bring(ws.id));
+  const [theirs] = Object.values(await bring(second.id));
+  assert.ok(mine.id && theirs.id && mine.id !== theirs.id, "One of each workspace's own");
   await desktop.go(`#/workspaces/${ws.id}`);
   assert.ok(await until(() => desktop.js("!!document.querySelector('nav[aria-label=Workspace]')")));
   check(await desktop.js("!document.querySelector('nav[aria-label=Workspace]').innerText.includes('Pipelines')"), "Pipelines left the workspace tabs");
@@ -73,7 +77,7 @@ try {
   check(await until(() => desktop.js(`!!document.querySelector(".set-nav") && !document.querySelector(".set-nav").innerText.includes("Pipelines")`)), "no Pipelines entry inside Settings");
   assert.ok(await desktop.click(tab), "Pipelines immediately follows Routines on the profile");
   check(await until(() => desktop.js(`location.hash === "${pipelines}" && !!document.querySelector('${tab}.is-on') && !document.querySelector('.set-nav') && document.querySelectorAll(".pw-item").length === 2`)), "the profile tab lists both workspaces without a Settings panel");
-  check((await text(desktop, ".pw-item .pw-where-at")) === "Review · work", "each says which workspace and machine it's in", String(await text(desktop, ".pw-item .pw-where-at")));
+  check((await desktop.js(`[...document.querySelectorAll(".pw-item .pw-where-at")].map((x) => x.innerText).sort().join()`)) === "Review,Website", "each says which workspace it's in", String(await text(desktop, ".pw-item .pw-where-at")));
   await desktop.shot("profile-pipelines");
   const choose = (id: string) => desktop.js(`(() => {
     const picker = document.querySelector('.pipes select[aria-label=Workspace]');
@@ -81,18 +85,18 @@ try {
     picker.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
   await choose(second.id);
-  check(await until(() => desktop.js(`document.querySelectorAll(".pw-item").length === 1 && document.querySelector(".pw-item h2 a")?.href.includes("workspace=${second.id}")`)), "workspace filter keeps same-named pipelines distinct");
+  check(await until(() => desktop.js(`document.querySelectorAll(".pw-item").length === 1 && document.querySelector(".pw-item h2 a")?.href.endsWith("pipeline=${theirs.id}")`)), "workspace filter keeps same-named pipelines distinct");
   await choose(ws.id);
-  assert.ok(await until(() => desktop.js(`document.querySelector(".pw-item h2 a")?.href.includes("workspace=${ws.id}")`)));
+  assert.ok(await until(() => desktop.js(`document.querySelector(".pw-item h2 a")?.href.endsWith("pipeline=${mine.id}")`)));
   check((await row(desktop, ".pw-item")) === "Start > Inspect the diff > Verify findings > Review > Write the report" && !(await text(desktop, ".pw-last")), "a pipeline on the list has its row, and nothing about a run yet", await row(desktop, ".pw-item"));
   assert.ok(await desktop.click(".pw-item h2 a"), "Pipeline");
   check(await until(async () => (await row(desktop, ".pw-line--edit")) === "Start > Inspect the diff > Verify findings > Review > Write the report"), "and opens on it", await row(desktop, ".pw-line--edit"));
-  check((await text(desktop, ".crumbs")) === "Pipelines / Review · work" && !(await desktop.js(`!!document.querySelector('nav[aria-label=Profile]')`)), "on a page of its own", String(await text(desktop, ".crumbs")));
+  check((await text(desktop, ".crumbs")) === "Pipelines / Review" && !(await desktop.js(`!!document.querySelector('nav[aria-label=Profile]')`)), "on a page of its own", String(await text(desktop, ".crumbs")));
   await desktop.shot("profile-pipeline");
   assert.ok(await desktop.click('[data-step="verify"]'), "Select the second step");
-  check(await until(() => desktop.js(`document.querySelector('[data-f="prompt"]').value.includes('Trace a reproducible example')`)), "the form follows the selection in a pipeline with a +, # and & in the path");
+  check(await until(() => desktop.js(`document.querySelector('[data-f="prompt"]').value.includes('Trace a reproducible example')`)), "the form follows the selection");
   await begin(desktop, ".pw-ehead", "slow review of keyboard focus");
-  check(/^Review a change Review · work \S+ Start$/.test(String(await text(desktop, ".pipe-dialog"))), "Run says where it runs, and on which branch", String(await text(desktop, ".pipe-dialog")));
+  check((await text(desktop, ".pipe-dialog")) === "Review a change Review · work Start", "Run says where it runs", String(await text(desktop, ".pipe-dialog")));
   await desktop.shot("profile-run");
   await press(desktop, "Start", ".pipe-dialog");
   // Run opens the run's thread. What's below is about the page a run had before that, so each run here is made one from then.
@@ -117,7 +121,7 @@ try {
   const pending = await report("verify", 2);
   assert.equal(pending.status, 200);
   assert.match(pending.instruction, /profile under Pipelines → Runs/);
-  check(await until(() => desktop.js("!!document.querySelector('.pipe-decision')")), "the running map updates without a reload");
+  check(await until(() => desktop.js("!!document.querySelector('.pipe-decision')")), "the running map updates without a reload", String(await text(desktop, ".pipes")));
   // The box a message is written in, where only the two buttons decide.
   const words = () => desktop.js("document.querySelector('.pipe-decision ab-box')?.value ?? null") as Promise<string | null>;
   const status = async () => (await req("GET", `${endpoint}?view=run&machine=work&folder=${source.folder}&id=${id}`, { cookie })).run?.status;
@@ -161,9 +165,8 @@ try {
   check(await until(() => phone.js(`document.querySelector(".pipe-list .pipe-select")?.hash === ${JSON.stringify(hash)} && document.documentElement.scrollWidth <= innerWidth`)), "All workspaces shows the run with the right target on a phone");
   // Another run, approved: what you wrote goes with the click, and the box empties.
   const folder = `machine=work&folder=${source.folder}`;
-  const catalog = await req("GET", `${endpoint}?view=catalog&${folder}`, { cookie });
   const next = crypto.randomUUID();
-  assert.equal((await req("POST", endpoint, { cookie, body: { machine: "work", folder: source.folder, action: "run", id: next, agent: "codex", version: 0, input: "slow second look", revision: catalog.revision, path: catalog.pipelines[0].path } })).status, 200);
+  assert.equal((await req("POST", endpoint, { cookie, body: { machine: "work", folder: source.folder, action: "run", id: next, version: 0, input: "slow second look", ...atWork(mine, source) } })).status, 200);
   earlier(db, next);
   const nextRun = () => req("GET", `${endpoint}?view=run&${folder}&id=${next}`, { cookie }).then((r) => r.run);
   const nextThread = await until(async () => (await nextRun())?.post);
@@ -182,24 +185,30 @@ try {
   const untracked = await req("POST", "/api/workspaces", { cookie, body: { repo: "fixture/website", folder: { machine: "work", path: app.HOME } } });
   assert.equal(untracked.id, second.id);
   await phone.go(pipelines + "?workspace=" + second.id);
-  check(await until(() => phone.js(`document.querySelectorAll('.pipes select[aria-label=Checkout] option').length === 3 &&
-    document.querySelector(".pipe-issue")?.innerText.includes("No Git commit") && document.querySelector(".pw-item .pw-where-at")?.innerText.includes("/second") &&
-    document.documentElement.scrollWidth <= innerWidth`)), "a non-Git folder leaves the other checkout accessible");
+  await press(phone, "Import", ".pipes");
+  check(await until(() => phone.js(`document.querySelectorAll(".pw-item").length === 1 && document.querySelectorAll(".pipe-dialog .pv-row").length === 1 &&
+    document.querySelector(".pipe-unread")?.textContent.includes("No Git commit") && document.documentElement.scrollWidth <= innerWidth`)), "a folder that's no repository leaves what the other has to import", String(await text(phone, ".pipe-dialog")));
   await phone.shot("profile-checkouts-phone");
-  await phone.go(pipelines + "?workspace=" + second.id + "&machine=work&folder=gone&path=factory.yaml");
-  check(await until(() => phone.js(`document.querySelector(".pipes")?.innerText.includes("Checkout unavailable") && !document.querySelector(".pw-editor")`)), "a removed checkout never opens a different copy of a pipeline");
+  await phone.go(pipelines + "?workspace=" + second.id + "&machine=work&folder=gone&run=" + id);
+  check(await until(() => phone.js(`document.querySelector(".pipes")?.innerText.includes("Checkout unavailable") && !document.querySelector(".pipe-workflow")`)), "a removed checkout never opens a run of another");
+  // Links from before agentbook kept pipelines say which file it is, here one with a +, # and & in its path.
+  const byPath = (file: string, at: string) => phone.go(`${pipelines}?workspace=${second.id}&machine=work&folder=${at}&path=${encodeURIComponent(file)}`);
+  await byPath(theirs.path, "gone");
+  check(await until(() => phone.js(`location.hash.includes("pipeline=${theirs.id}") && !!document.querySelector(".pw-editor")`)), "an old link opens what was imported from that file", String(await phone.js("location.hash")));
+  await byPath("factory.yaml", "gone");
+  check(await until(async () => (await text(phone, ".pipe-blank")) === "Not imported yet. factory.yaml"), "or says that nothing was", String(await text(phone, ".pipe-blank")));
   await desktop.cdp("Page.bringToFront");
   await desktop.go(`#/threads/${encodeURIComponent(run)}`);
   check(await until(() => desktop.js(`[...document.querySelectorAll('a')].some(a => a.textContent === "View run" && a.hash === ${JSON.stringify(hash)})`)), "a new notification links directly to the same run on the Pipelines tab");
   // One with two agents, run from the list. Its old page says who has each step, and opens that one's thread.
   commitFactory(project, "second-opinion", opinion("herval", "agentbook"));
-  const wide = `${pipelines}?workspace=${ws.id}&${folder}`;
+  assert.deepEqual(Object.keys(await bring(ws.id)), ["Review a change", "Second opinion"]);
+  const wide = `${pipelines}?workspace=${ws.id}`;
   await desktop.go(wide);
   const lines = (tab: typeof desktop) => tab.js(`[...document.querySelectorAll(".pipe-node .pipe-line")].map((n) => n.innerText.replace(/\\s+/g, " "))`) as Promise<string[]>;
   await until(() => desktop.js(`document.querySelectorAll(".pw-item").length === 2`));
   await named(desktop);
-  // The run was ended on its old page, so the list has it as that says.
-  check(/^(Completed|Running|Rejected) \S+/.test(String(await text(desktop, `${item("Review a change")} .pw-last`))) && !(await text(desktop, `${item("Second opinion")} .pw-last`)), "the list says how each one's last run went", String(await text(desktop, `${item("Review a change")} .pw-last`)));
+  check(/^(Running|Needs you) \S+/.test(String(await text(desktop, `${item("Review a change")} .pw-last`))) && !(await text(desktop, `${item("Second opinion")} .pw-last`)), "the list says how each one's last run went", String(await text(desktop, `${item("Review a change")} .pw-last`)));
   await desktop.shot("pipeline-list-two");
   await begin(desktop, item("Second opinion"), "Go slow: why is the sky blue?");
   fs.writeFileSync(path.join(fake, "next.txt"), "sess-doubt");
@@ -233,14 +242,14 @@ try {
   await phone.shot("pipeline-two-timeline-phone");
   assert.ok(await phone.click(".pipe-log button:nth-child(2)"), "The second visit");
   await phone.shot("pipeline-two-step-phone");
-  // One the repository has a schedule for, off until that's turned on for this machine.
+  // One that has a schedule, off until that's turned on for this machine.
   commitFactory(project, "digest", digest("0 9 * * 1-5", "herval", "agentbook"));
-  const digestHash = wide + "&path=" + encodeURIComponent(".agents/pipelines/digest/factory.yaml");
+  const { "Daily digest": daily } = await bring(ws.id);
+  const digestHash = `${pipelines}?pipeline=${daily.id}`;
   const words9 = whenText(["0 9 * * 1-5"]);
   await desktop.cdp("Page.bringToFront");
   await desktop.go(digestHash);
-  // What's said of a schedule: in the editor, and on the page of a pipeline that can't be changed there.
-  const panel = async (tab: Tab) => (await text(tab, ".pw-starts, .pipe-schedule")) || "";
+  const panel = async (tab: Tab) => (await text(tab, ".pw-starts")) || "";
   check(await until(async () => (await under(desktop, "")) === `${words9} · Off`), "Start says when the pipeline would start, and that it's off", await under(desktop, ""));
   assert.ok(await desktop.click('.pw-line--edit [data-step=""]'), "Start");
   check((await desktop.js(`document.querySelector('[data-f="input"]').value`)) === "What changed since yesterday? Go slow." && /Runs on work$/.test(await panel(desktop)), "under the row: what the schedule starts it with, and its switch", await panel(desktop));
@@ -259,70 +268,86 @@ try {
   await named(desktop);
   check((await text(desktop, `${item("Daily digest")} .pw-last`)) === words9, "the list says which pipeline starts by itself, and when", String(await text(desktop, `${item("Daily digest")} .pw-last`)));
   await desktop.shot("pipeline-schedule-list");
-  const overdue = async (next: string) => {
+  // The machine's own record of the schedule, as something else that happened there would have left that.
+  const schedule = async (change: object) => {
     const { data } = db.prepare("select data from pipeline_schedules").get();
-    db.prepare("update pipeline_schedules set data = ?").run(JSON.stringify({ ...JSON.parse(String(data)), next }));
+    db.prepare("update pipeline_schedules set data = ?").run(JSON.stringify({ ...JSON.parse(String(data)), ...change }));
     await app.restart("agentbook-cli");
-    const path = encodeURIComponent(".agents/pipelines/digest/factory.yaml");
-    assert.ok(await until(async () => (await req("GET", `${endpoint}?view=definition&${folder}&path=${path}`, { cookie })).schedules?.morning.last?.at === next), "The machine looked at what was due");
   };
+  const last = async (at: string) => assert.ok(await until(async () => (await req("GET", `/api/pipelines/${daily.id}`, { cookie })).pipeline?.on[0]?.last?.at === at), "The machine looked at what was due");
+  const overdue = (next: string) => schedule({ next }).then(() => last(next));
   await overdue("2026-01-05T09:00:00.000Z");
   const byItself = await until(async () => (await req("GET", `${endpoint}?view=runs&${folder}`, { cookie })).runs?.find((r) => r.automation && r.post));
   assert.ok(byItself, "A scheduled run");
-  earlier(db, byItself.id);
   assert.equal((await reportOn(byItself.post, byItself.id, "gather", 1)).status, 200);
+  // Skipped while that one waits.
+  await overdue("2026-01-06T09:00:00.000Z");
   await phone.cdp("Page.bringToFront");
+  await phone.go(digestHash);
+  assert.ok(await phone.click('.pw-line--edit [data-step=""]'), "Start on a phone");
+  check(await until(async () => /Skipped .+\. The run before was still open\./.test(await panel(phone))) && await phone.js("document.documentElement.scrollWidth <= innerWidth"), "a skipped start says so", await panel(phone));
+  await phone.shot("pipeline-schedule-skipped-phone");
+  assert.ok(await phone.click(".pw-starts a.btn"), "The run it waited for");
+  check(await until(() => phone.js(`location.hash.startsWith("#/threads/") && document.querySelector(".post")?.innerText.includes("Publish the digest?")`)), "with a link to the run it waited for", String(await phone.js("location.hash")));
+  // Its old page.
+  earlier(db, byItself.id);
   await phone.go(wide + "&view=runs");
   check(await until(() => phone.js(`[...document.querySelectorAll(".pipe-row")].filter((r) => r.innerText.includes("Scheduled")).map((r) => r.querySelector("strong").innerText).join() === "Daily digest"`)), "Runs says which one a schedule started");
   await phone.shot("pipeline-schedule-runs-phone");
   assert.ok(await phone.click(".pipe-row"), "The scheduled run");
   check(await until(() => phone.js(`document.querySelector(".pipe-heading .pipe-meta")?.innerText.includes("Scheduled") && document.querySelector(".pipe-decision")?.innerText.includes("Publish the digest?") && !document.querySelector(".pipe-start")`)), "and so does the run, which waits on your OK as any other");
   await phone.shot("pipeline-schedule-run-phone");
-  // Skipped while that one waits, then stopped by a commit that can't run.
-  await overdue("2026-01-06T09:00:00.000Z");
-  await phone.go(digestHash);
-  assert.ok(await phone.click('.pw-line--edit [data-step=""]'), "Start on a phone");
-  check(await until(async () => /Skipped .+\. The run before was still open\./.test(await panel(phone))) && await phone.js("document.documentElement.scrollWidth <= innerWidth"), "a skipped start says so", await panel(phone));
-  await phone.shot("pipeline-schedule-skipped-phone");
-  assert.ok(await phone.click(".pw-starts a.btn"), "The run it waited for");
-  check(await until(() => phone.js(`location.hash.includes("run=${byItself.id}")`)), "with a link to the run it waited for");
   assert.ok(await phone.click(".pipe-decision ab-box"));
   await phone.type("Publish");
   assert.ok(await phone.click(".pipe-decision [type=submit]"));
   assert.ok(await until(() => phone.js(`!!document.querySelector(".pipe-state.is-succeeded")`)), "The scheduled run ends");
-  const daily = digest("0 9 * * *", "herval", "agentbook");
-  const broken = "factory.yaml · Unknown target start → gone.";
-  commitFactory(project, "digest", { ...daily, "factory.yaml": daily["factory.yaml"].replace("to: gather", "to: gone") });
-  await overdue("2026-01-07T09:00:00.000Z");
+  // The machine goes off in the middle of a start.
+  const broken = "The start was interrupted.";
+  await schedule({ last: { at: "2026-01-07T09:00:00.000Z", run: "none" } });
+  await last("2026-01-07T09:00:00.000Z");
   await phone.go(digestHash);
-  check(await until(async () => new RegExp(`Didn't start .+\\. ${broken}`).test(await panel(phone)) && !/Next /.test(await panel(phone)) && await phone.js(`!!document.querySelector(".pipe-inspect.show .pipe-switch input:checked")`)), "a pipeline whose newest commit can't run opens on its schedule, which says why and stays on", await panel(phone));
+  assert.ok(await phone.click('.pw-line--edit [data-step=""]'), "Start again on a phone");
+  check(await until(async () => new RegExp(`Didn't start .+\\. ${broken} Next `).test(await panel(phone)) && await phone.js(`!!document.querySelector(".pw-starts .pipe-switch input:checked")`)), "a start that came to nothing says why, and the schedule stays on", await panel(phone));
   await phone.shot("pipeline-schedule-broken-phone");
+  const missed = `${pipelines}?${query}&pipeline=${daily.id}`;
   await desktop.cdp("Page.bringToFront");
   await desktop.go("#/");
   const need = `[...document.querySelectorAll(".rail-need-row")].find((r) => r.innerText.includes("Pipeline didn't start"))`;
-  check(await until(() => desktop.js(`${need}?.innerText.includes("Daily digest") && ${need}.innerText.includes(${JSON.stringify(broken)}) && ${need}.hash === ${JSON.stringify(digestHash)}`)), "Needs you has the start that didn't happen, with a link to the pipeline", String(await desktop.js(`document.querySelector(".rail-need-row")?.outerHTML.slice(0, 900)`)));
+  check(await until(() => desktop.js(`${need}?.innerText.includes("Daily digest") && ${need}.innerText.includes(${JSON.stringify(broken)}) && ${need}.hash === ${JSON.stringify(missed)}`)), "Needs you has the start that didn't happen, with a link to the pipeline", String(await desktop.js(`document.querySelector(".rail-need-row")?.outerHTML.slice(0, 900)`)));
   await desktop.shot("pipeline-schedule-needs");
-  assert.ok(await desktop.js(`(() => { const all = [...document.querySelectorAll("button, a")].find((b) => b.innerText.trim() === "Open Inbox"); all?.click(); return !!all; })()`), "Open Inbox");
-  check(await until(() => desktop.js(`(() => { const card = document.querySelector(".inbox-card--top"); return card?.innerText.includes("Pipeline didn't start") && card.innerText.includes(${JSON.stringify(broken)}) && card.querySelector(".inbox-card-dock a")?.innerText.trim() === "Open pipeline" && card.querySelector(".inbox-card-dock a").hash === ${JSON.stringify(digestHash)}; })()`)), "and so does the Inbox", String(await desktop.js("location.hash + ' ' + (document.querySelector('.inbox-card--top')?.innerText || document.body.innerText).slice(0, 600)")));
-  await desktop.shot("pipeline-schedule-inbox");
-  await desktop.go("#/");
-  const git = commitFactory(project, "digest", daily);
   await overdue("2026-01-08T09:00:00.000Z");
-  check(await until(() => desktop.js(`!${need}`)), "a start from a commit that can run takes it off Needs you");
-  // Gone from the newest commit, a pipeline's schedule can still be turned off.
-  git("rm", "-rq", ".agents/pipelines/digest");
-  git("commit", "-qm", "No digest");
+  check(await until(() => desktop.js(`!${need}`)), "the next start takes it off Needs you");
+  // One that was turned on before agentbook kept pipelines starts nothing: it had no version signed.
+  db.prepare("update pipeline_schedules set pipeline = ?").run(daily.path);
+  await schedule({ definition: undefined, last: undefined });
+  const again = "Import the pipeline, then turn the schedule on again.";
+  const from = `${missed.split("&pipeline=")[0]}&path=${encodeURIComponent(daily.path)}`;
+  check(await until(() => desktop.js(`${need}?.innerText.includes("Daily digest") && ${need}.innerText.includes(${JSON.stringify(again)}) && ${need}.hash === ${JSON.stringify(from)}`)), "Needs you has a schedule from before that, and what to do", String(await desktop.js(`document.querySelector(".rail-need-row")?.outerHTML.slice(0, 900)`)));
+  await desktop.js(`${need}.click()`);
+  check(await until(() => desktop.js(`location.hash.includes("pipeline=${daily.id}") && !!document.querySelector(".pw-editor")`)), "which opens the pipeline that was imported from that file", String(await desktop.js("location.hash")));
+  assert.ok(await desktop.click('.pw-line--edit [data-step=""]'), "Start once more");
+  assert.ok(await desktop.click(".pw-starts .pipe-switch"), "On again");
+  check(await until(async () => (await under(desktop, "")) === words9), "where the schedule is turned on again", await panel(desktop));
+  await desktop.go("#/");
+  check(await until(() => desktop.js(`!!document.querySelector(".rail-need-row") && !${need}`)), "and needs you no more", String(await desktop.js(`${need}?.innerText`)));
+  // On the Inbox, where what has waited longest is on top.
+  await schedule({ last: { at: "2026-01-09T09:00:00.000Z", run: "none" } });
+  assert.ok(await until(() => desktop.js(`(() => { const all = ${need} && [...document.querySelectorAll("button, a")].find((b) => b.innerText.trim() === "Open Inbox"); all?.click(); return !!all; })()`)), "Open Inbox");
+  check(await until(() => desktop.js(`(() => { const card = document.querySelector(".inbox-card--top"); return card?.innerText.includes("Pipeline didn't start") && card.innerText.includes(${JSON.stringify(broken)}) && card.querySelector(".inbox-card-dock a")?.innerText.trim() === "Open pipeline" && card.querySelector(".inbox-card-dock a").hash === ${JSON.stringify(missed)}; })()`)), "the Inbox has a start that didn't happen too", String(await desktop.js("location.hash + ' ' + (document.querySelector('.inbox-card--top')?.innerText || document.body.innerText).slice(0, 600)")));
+  await desktop.shot("pipeline-schedule-inbox");
+  // Deleted, and no machine starts any more.
   await phone.cdp("Page.bringToFront");
-  await phone.go(hash);
   await phone.go(digestHash);
-  check(await until(() => phone.js(`document.querySelector(".pipes h2")?.innerText === "Pipeline unavailable" && document.querySelector(".pipe-schedule")?.innerText.includes("Not in the newest commit.")`)), "a schedule outlives a pipeline that's gone from the newest commit", await panel(phone));
-  await phone.shot("pipeline-schedule-gone-phone");
-  assert.ok(await phone.click(".pipe-switch"), "Turn off");
-  check(await until(() => phone.js(`document.querySelector(".pipe-issue")?.innerText.includes("No factory at the selected path.") && !document.querySelector(".pipe-schedule")`)), "and is turned off there", String(await phone.js(`document.querySelector(".pipes").innerText`)));
+  await press(phone, "More", ".pipe-machine");
+  await press(phone, "Delete", ".pw-more");
+  check((await text(phone, ".pipe-dialog")) === "Daily digest Deletes 1 version and 1 schedule. No undo. Delete" && await phone.js("document.documentElement.scrollWidth <= innerWidth"), "Delete says what goes with the pipeline", String(await text(phone, ".pipe-dialog")));
+  await phone.shot("pipeline-delete-phone");
+  await press(phone, "Delete", ".pipe-dialog");
+  check(await until(() => phone.js(`location.hash === "${pipelines}" && document.querySelectorAll(".pw-item").length === 3 && !document.querySelector(".pipes").innerText.includes("Daily digest")`)) && await until(async () => !db.prepare("select 1 from pipeline_schedules").all().length), "and then the list is without that, and its machine has no schedule", String(await text(phone, ".pipes")));
   // One with a step in Full access: Run says which, and on a run's old page what the step made is shown where you approve.
   const drawn = digest("0 9 * * *", "herval", "agentbook");
   commitFactory(project, "drawn", { ...drawn, "workers/writer/worker.md": "---\nworkerRole: foreman\nx-agentbook-mode: full\n---\nYou draw." });
-  const drawnHash = wide + "&path=" + encodeURIComponent(".agents/pipelines/drawn/factory.yaml");
+  const drawnHash = `${pipelines}?pipeline=${(await bring(ws.id))["Daily digest"].id}`;
   await desktop.cdp("Page.bringToFront");
   await desktop.go(drawnHash);
   await begin(desktop, ".pw-ehead", "slow drawing");
@@ -359,7 +384,7 @@ try {
   await visitor.go(hash);
   check(await until(() => visitor.js(`!!document.querySelector("nav[aria-label=Profile]") &&
     !document.querySelector('nav[aria-label=Profile] a[href$="/pipelines"], .pipes') &&
-    !performance.getEntriesByType("resource").some(r => r.name.includes("${endpoint}"))`)), "opening someone else's profile never shows or fetches private pipelines");
+    !performance.getEntriesByType("resource").some(r => /\\/api\\/(.+\\/)?pipelines/.test(r.name))`)), "opening someone else's profile never shows or fetches private pipelines");
   check(!errors.length, "no page errors", JSON.stringify(errors).slice(0, 400));
 } catch (e) {
   check(false, "Pipelines in the browser", e.stack || e.message);

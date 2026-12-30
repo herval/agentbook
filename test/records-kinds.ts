@@ -7,12 +7,16 @@
 // the one here that isn't the same (a group's threads, from before they went) is taken. A page names the agents and
 // threads in it (who made it and wrote each version) by their machines, and one taken before it did is put right,
 // its versions too, once its machine's page sends it again. And one page of the hubs tells a group what a thread in it
-// did. A group goes with every file in its folder, and keeps both versions of one two pages wrote at once. A task another page changed is heard as taken, once, so its issue closes from the page with its connector.
+// did. A group goes with every file in its folder, and keeps both versions of one two pages wrote at once. A pipeline goes
+// with its versions, the one in use however old, and two pages that saved one apart keep both of theirs. A task another
+// page changed is heard as taken, once, so its issue closes from the page with its connector.
 // Run: node test/records-kinds.ts
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { Pipeline } from "../plugin/shared/pipelines.ts";
+import type { PipelineVersion, SavedPipeline } from "../plugin/shared/saved-pipelines.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string): void => {
@@ -38,6 +42,7 @@ sayHubs(() => [ME, PEER.machine]);
 // The other page: what it was sent, and what it answers (`says`: the kinds it takes; undefined, an older page's).
 let says: string[] | undefined;
 type Sent = { kind: string; id: string; gone?: boolean; record?: Record<string, unknown> };
+const at0Flow = "2026-01-02T00:00:00.000Z";
 let got: Sent[][] = [];
 // The records another page changed, as this page took them.
 const taken: string[] = [];
@@ -156,6 +161,40 @@ try {
   const theirF3 = { ...structuredClone(f3), sha: "f".repeat(64), by: { machine: "beta" } };
   check(records.take(kitFrom([theirF3]), { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && filed("f3.md") === "00,ff", `two versions of a file made in the same millisecond on two pages are both kept (${filed("f3.md")})`);
   check(records.take(kitFrom([theirF3, { ...structuredClone(f3), id: `${f3.id}~${Date.parse(f3.at)}` }]), { machine: PEER.machine, hub: true, kinds: ALL }) === 0 && filed("f3.md") === "00,ff", "and the same two, as the other page names them, change nothing here");
+
+  // ---------- a pipeline, with its versions ----------
+  const flow = (prompt: string): Pipeline => ({ name: "Review", graph: { worker: "w", start: [{ stage: "read" }], stages: [{ id: "read", name: "Read", worker: "w", prompt, gates: [], to: [{ stage: "end" }] }] }, team: [{ id: "w", lead: true, instructions: "", harness: "codex", model: "" }] });
+  const saved = (n: number, more: object = {}) => commit({ t: "pipeline.save", pid: "review", owner: "u1", workspace: "wapp", version: { id: `rv${n}`, definition: flow(`Read ${n}.`) }, ...more });
+  saved(1, { path: ".agents/pipelines/review/factory.yaml", picks: { machine: PEER.machine, agents: { read: "codex-2" } } });
+  check(state.pipelines.review?.machine === state.workspaces.wapp.machine, `a pipeline is its workspace's machine's (${state.pipelines.review?.machine})`);
+  for (let n = 2; n <= 30; n++) saved(n);
+  commit({ t: "pipeline.use", pid: "review", version: "rv1" });
+  type Flowing = Sent & { record: SavedPipeline; rows: { pipeline_versions: PipelineVersion[] } };
+  const flows = async () => (await send()).filter((r) => r.kind === "pipelines") as unknown as Flowing[];
+  const [sentFlow] = await flows();
+  const idsOf = (rows: PipelineVersion[]) => rows.map((v) => v.id.slice(2)).join();
+  check(sentFlow?.record.live === "rv1" && idsOf(sentFlow.rows.pipeline_versions) === `1,${Array.from({ length: 20 }, (_, i) => i + 11)}`, `it goes with its latest versions, and the one in use though that's older (${idsOf(sentFlow?.rows.pipeline_versions || [])})`);
+  check(sentFlow.record.picks[PEER.machine].read === "codex-2" && !(sentFlow as { refs?: object }).refs, "and who does its steps on each machine, as that machine calls them");
+  // Beta's person saved it too while the two were apart: this page's later use of v1 stands, with both versions there.
+  const apart: Flowing = structuredClone(sentFlow);
+  Object.assign(apart.record, { live: "beta-31", changed: "2026-01-01T00:00:00.000Z" });
+  apart.rows.pipeline_versions.push({ ...apart.rows.pipeline_versions.at(-1), id: "beta-31", v: 31, at: new Date().toISOString() });
+  const fromPeer = (r: object) => records.take([r], { machine: PEER.machine, hub: true, kinds: ALL });
+  const versions = () => state.pipeline_versions.filter((v) => v.pipeline === "review");
+  check(fromPeer(apart) === 1 && state.pipelines.review.live === "rv1" && versions().length === 31 && versions().at(-1).id === "beta-31", `an older copy's new version is kept, and what's in use here stays (${state.pipelines.review.live}, ${versions().length})`);
+  check(fromPeer(apart) === 0, "once");
+  apart.record.changed = new Date(Date.now() + 90e3).toISOString();
+  check(fromPeer(apart) === 1 && state.pipelines.review.live === "beta-31" && versions().length === 31, "a later copy says which is in use");
+  await flows();
+  commit({ t: "pipeline.remove", pid: "review" });
+  const [without] = await flows();
+  check(without?.gone && !versions().length, `deleted, it goes as gone, and its versions with it (${JSON.stringify(without)})`);
+  check(fromPeer(sentFlow) === 0 && !state.pipelines.review && !versions().length, "a copy from before doesn't bring it back");
+  // One of beta's, deleted there.
+  const theirFlow = structuredClone(sentFlow);
+  Object.assign(theirFlow, { id: "digest", record: { ...sentFlow.record, id: "digest", machine: PEER.machine, live: "d1" }, rows: { pipeline_versions: [{ id: "d1", pipeline: "digest", v: 1, at: at0Flow, definition: flow("Gather.") }] } });
+  check(fromPeer(theirFlow) === 1 && state.pipelines.digest?.machine === PEER.machine && state.pipeline_versions.some((v) => v.id === "d1"), "beta's own is taken");
+  check(fromPeer({ kind: "pipelines", id: "digest", gone: true, record: { id: "digest", machine: PEER.machine, changed: new Date().toISOString() } }) === 1 && !state.pipelines.digest && !state.pipeline_versions.length, "and goes from here too once beta's page says so");
 
   // ---------- ids each page has of its own ----------
   // Both machines have a "claude": here alpha's is "claude" and beta's "beta~claude"; beta's page has it the other way.

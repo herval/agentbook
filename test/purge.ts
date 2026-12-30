@@ -25,12 +25,15 @@ function fill(store: Store, who: string, machine: string) {
   store.commit({ t: "group.create", gid: id("group"), owner: who, name: "Crew", machine } as never);
   store.commit({ t: "note.create", nid: id("note"), owner: who, title: "Notes", text: "", machine } as never);
   store.commit({ t: "task.add", tid: id("task"), owner: who, text: "Feed the hens", rank: 0, pages: [], posts: [], sent: [], machine } as never);
+  store.commit({ t: "workspace.add", wid: id("workspace"), owner: who, name: "Farm", folders: [], machine } as never);
+  store.commit({ t: "pipeline.save", pid: id("pipeline"), owner: who, workspace: id("workspace"), version: { id: id("version"), definition: { name: "Count the hens" } }, machine } as never);
   store.commit({ t: "fpost.put", fid: id("post"), owner: who, by: { source: id("source") }, fields: { title: "Deployed" }, machine } as never);
   store.commit({ t: "fsource.put", sid: id("source"), owner: who, name: "Deploys", hash: `hash of ${who}'s key`, machine } as never);
 }
-const kinds = ["pages", "groups", "notes", "tasks", "feed_posts", "feed_sources"] as const;
-const left = (store: Store) => kinds.map((k) => `${k}: ${Object.keys(store.state[k]).map((x) => x.split("-")[1]).sort().join("+") || "none"}`).join(", ");
-const all = (who: string) => kinds.map((k) => `${k}: ${who}`).join(", ");
+const kinds = ["pages", "groups", "notes", "tasks", "workspaces", "pipelines", "feed_posts", "feed_sources"] as const;
+const whose = (ids: string[]) => ids.map((x) => x.split("-")[1]).sort().join("+") || "none";
+const left = (store: Store) => [...kinds.map((k) => `${k}: ${whose(Object.keys(store.state[k]))}`), `versions: ${whose(store.state.pipeline_versions.map((v) => v.id))}`].join(", ");
+const all = (who: string) => [...kinds, "versions"].map((k) => `${k}: ${who}`).join(", ");
 // The database as it is on the disk, read as agentbook reads it when it starts.
 const again = (file: string) => createStore({ file });
 
@@ -52,7 +55,7 @@ const again = (file: string) => createStore({ file });
     blobs: { forget: () => 0 } as never,
   });
   const kept = again(file);
-  check(left(kept) === all("bo") && gone.posts === 1, "an account deleted takes all of its own with it, its feed's posts and the keys that post there too, and nobody else's", [left(kept), gone]);
+  check(left(kept) === all("bo") && gone.posts === 1 && gone.pipelines === 1, "an account deleted takes all of its own with it, its feed's posts and the keys that post there too, and nobody else's", [left(kept), gone]);
   check(!JSON.stringify(kept.state).includes("ada") && !kept.since(0).some((op) => JSON.stringify(op).includes("ada")), "and is nowhere in the database, what it read included", Object.entries(kept.state).filter(([, v]) => JSON.stringify(v)?.includes("ada")).map(([k]) => k));
 }
 {
@@ -62,7 +65,7 @@ const again = (file: string) => createStore({ file });
   fill(store, "there", "m2");
   const gone = purgeRecords({ store, keep: (m) => m === null || m === "m1" });
   const kept = again(file);
-  check(left(kept) === all("here") && gone.posts === 1, "a machine made a spoke keeps what's its own and none of another's", [left(kept), gone]);
+  check(left(kept) === all("here") && gone.posts === 1 && gone.pipelines === 1, "a machine made a spoke keeps what's its own and none of another's", [left(kept), gone]);
 }
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);

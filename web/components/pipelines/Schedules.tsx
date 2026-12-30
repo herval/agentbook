@@ -1,38 +1,43 @@
-// What starts a pipeline by itself: each of the repository's schedules, which its owner turns on for the checkout the page
-// is on.
-import type { Pipeline, PipelineSchedule } from "../../../plugin/shared/pipelines.ts";
+// What starts a pipeline by itself: its schedules, which its owner turns on for a checkout. The machine there keeps the
+// version they signed as they did, and starts that one, until they sign another.
+import type { PipelineWhole } from "../../../plugin/shared/pipelines.ts";
+import { post } from "../../lib/api.ts";
 import { dayTime } from "../../lib/format.ts";
+import { toast } from "../../lib/toast.ts";
 import { Icon } from "../Icon.tsx";
-import { href, useCommand, type Location } from "./data.ts";
-import { title } from "./diagram.ts";
-import { FullAccess, type Ready } from "./RunDialog.tsx";
+import { address, cantRun, endpoint, href, isAt, located, runId, useCommand, type Location } from "./data.ts";
+import { readyRow } from "./RunDialog.tsx";
 import { whenText } from "./when.ts";
 
-type On = Record<string, PipelineSchedule>;
-type Source = { path: string; revision: string };
-type Props = { loc: Location; source: Source; refresh: () => void };
+export type Kept = PipelineWhole["pipeline"];
+// The ones that can be on: the version in use has them, and they ask for nothing that isn't here.
+const able = (p: Kept) => (p.definition.automations || []).filter((a) => !a.needs.length).map((a) => a.id);
+// These on at a place from now on, and the rest off: started as the version in use has them, by who does the steps there.
+const turned = (p: Kept, loc: Location, on: string[]) => ({ action: "schedule", pipeline: p.id, use: p.live, on, ...(on.length ? readyRow(p, loc).who : {}) });
 
-const Switch = ({ label, on, off = false, turn }: { label: string; on: boolean; off?: boolean; turn: () => void }) => (
-  <label className="switch switch--flush pipe-switch">
-    <b>{label}</b>
-    <input type="checkbox" role="switch" checked={on} disabled={off} onChange={turn} />
-    <span className="track" aria-hidden="true" />
-  </label>
-);
-
-// One the newest commit has, turned on or off at once, with when it next starts and how that went the last time. `who`:
-// who does the steps, none where it can't start.
-export function Turn({ loc, source: { path, revision }, refresh, id, schedule: s, label, who }: Props & { id: string; schedule?: PipelineSchedule; label: string; who: Ready["who"] | null }) {
+type Props = { p: Kept; loc: Location; id: string; refresh: () => void };
+// One of them at a place, turned on or off at once, with when it starts next and how that went the last time.
+export function Turn({ p, loc, id, refresh }: Props) {
   const { send, busy, error } = useCommand(loc);
-  const turn = async () => {
-    const change = s ? { action: "unschedule", agent: Object.values(s.agents)[0] } : { action: "schedule", ...who };
-    if (await send({ ...change, id, version: 0, path, revision })) refresh();
+  const here = p.on.filter((s) => isAt(loc, s));
+  const s = here.find((x) => x.automation === id);
+  const others = here.filter((x) => x !== s).map((x) => x.automation);
+  const has = able(p);
+  const signs = async (fields: object) => {
+    if (await send(fields)) refresh();
   };
+  // Off, the others stay as they were signed. On, all of them go by the version in use.
+  const turn = () => signs(s ? { action: "schedule", pipeline: p.id, use: p.live, on: others } : turned(p, loc, [...others.filter((x) => has.includes(x)), id]));
+  const why = cantRun(loc) || (s ? "" : readyRow(p, loc).missing);
   const last = s?.last;
   return (
     <>
-      <Switch label={label} on={!!s} off={busy || (!s && !who)} turn={() => void turn()} />
-      {error && <div role="alert" className="pipe-error">{error}</div>}
+      <label className="switch switch--flush pipe-switch">
+        <b>Runs on {loc.place}</b>
+        <input type="checkbox" role="switch" checked={!!s} disabled={busy || !!why} onChange={() => void turn()} />
+        <span className="track" aria-hidden="true" />
+      </label>
+      {(error || why) && <div role={error ? "alert" : undefined} className="pipe-error">{error || why}</div>}
       {last?.error && <div className="pipe-error">Didn't start {dayTime(last.at)}. {last.error}</div>}
       {last?.skipped && <div>Skipped {dayTime(last.at)}. The run before was still open.</div>}
       {last?.run && (last.error || last.skipped) && (
@@ -41,54 +46,51 @@ export function Turn({ loc, source: { path, revision }, refresh, id, schedule: s
           View run
         </a>
       )}
-      {s && who && <div>Next {dayTime(s.next)}</div>}
+      {s && <div>Next {dayTime(s.next)}{s.v !== p.v && `, on v${s.v}`}</div>}
+      {s && s.v !== p.v && has.includes(id) && (
+        <button type="button" className="btn btn--line btn--sm" disabled={busy || !!cantRun(loc)} onClick={() => void signs(turned(p, loc, [...others.filter((x) => has.includes(x)), id]))}>
+          Use v{p.v}
+        </button>
+      )}
     </>
   );
 }
-
-// Those still on that the newest commit hasn't got: a commit can bring one back, so its owner turns it off.
-export function Gone({ loc, source, schedules, refresh }: Props & { schedules: On }) {
-  const { send, busy, error } = useCommand(loc);
-  return (
-    <>
-      {Object.entries(schedules).map(([id, s]) => (
-        <section key={id} className="pipe-schedule">
-          <Switch label={whenText(s.crons)} on off={busy} turn={async () => {
-            if (await send({ action: "unschedule", id, agent: Object.values(s.agents)[0], version: 0, ...source })) refresh();
-          }} />
-          <div className="pipe-error">Not in the newest commit.</div>
-          {error && <div role="alert" className="pipe-error">{error}</div>}
-        </section>
-      ))}
-    </>
-  );
+// At the place that's picked, and wherever else it's on.
+export function Turns({ places, ...props }: Props & { places: Location[] }) {
+  const { p, loc, id } = props;
+  const others = places.filter((l) => !isAt(l, loc.source) && p.on.some((s) => s.automation === id && isAt(l, s)));
+  return [loc, ...others].map((l) => <Turn key={l.place} {...props} loc={l} />);
 }
 
-// All of them, beside the map of a pipeline that can't be changed here. `ready`: none where it can't run either.
-export function Schedules({ pipeline: { automations = [] }, schedules = {}, ready, ...props }: Props & { pipeline: Pipeline; schedules?: On; ready: Ready | null }) {
-  const gone = Object.fromEntries(Object.entries(schedules).filter(([id]) => !automations.some((a) => a.id === id)));
-  return (
-    <div className="pipe-info">
-      <h3>Start</h3>
-      {automations.map((a) => {
-        const words = whenText(a.crons);
-        return (
-          <section key={a.id} className="pipe-schedule">
-            {automations.length > 1 && <h4>{a.name || title(a.id)}</h4>}
-            {(ready && !a.needs.length) || schedules[a.id] ? <Turn {...props} id={a.id} schedule={schedules[a.id]} label={words} who={ready && !ready.missing && !a.needs.length ? ready.who : null} /> : <b>{words}</b>}
-            {a.needs.length > 0 && <div className="pipe-group">{a.needs.map((n) => <span className="chip" key={n}>{n}</span>)}</div>}
-            {a.input && (
-              <div>
-                <h4>Input</h4>
-                <div className="pipe-text">{a.input}</div>
-              </div>
-            )}
-            <code>{a.file}</code>
-          </section>
-        );
-      })}
-      {ready && automations.length > 0 && <FullAccess steps={ready.full} />}
-      <Gone {...props} schedules={gone} />
-    </div>
-  );
+// Those still on that the version in use hasn't got: a machine that was off as that was saved starts them.
+export function Gone({ p, places, refresh }: { p: Kept; places: Location[]; refresh: () => void }) {
+  const has = (p.definition.automations || []).map((a) => a.id);
+  return p.on.filter((s) => !has.includes(s.automation)).map((s) => {
+    const loc = places.find((l) => isAt(l, s));
+    return loc && (
+      <section key={`${loc.place} ${s.automation}`} className="pw-starts">
+        <b>{whenText(s.crons)}</b>
+        <div className="pipe-error">Not in v{p.v}.</div>
+        <Turn p={p} loc={loc} id={s.automation} refresh={refresh} />
+      </section>
+    );
+  });
+}
+
+// Another version is in use, or other agents do the steps at `loc`: each machine that has a schedule on gets that, signed.
+// `on`: the ones to turn on there besides. Where one doesn't, a toast says why.
+export async function follow({ pipeline: p, workspace, checkouts }: PipelineWhole, loc?: Location, on: string[] = []) {
+  const has = able(p);
+  let failed = "";
+  for (const at of located(workspace, checkouts)) {
+    const here = !!loc && isAt(at, loc.source);
+    const had = p.on.filter((s) => isAt(at, s));
+    if (!here && had.every((s) => s.v === p.v)) continue;
+    const next = [...new Set([...had.map((s) => s.automation), ...(here ? on : [])])].filter((id) => has.includes(id));
+    if (!had.length && !next.length) continue;
+    const why = cantRun(at) || (next.length ? readyRow(p, at).missing : "");
+    const r = why ? null : await post(endpoint(at.workspace), { ...address(at), id: runId(), version: 0, ...turned(p, at, next) }, { quiet: true });
+    if (!r?.ok) failed ||= `${had.length ? `The schedule on ${at.place} still starts v${had[0].v}` : `The schedule isn't on at ${at.place}`}: ${why || r.data.error}`;
+  }
+  if (failed) toast(failed);
 }

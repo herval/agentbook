@@ -3,10 +3,12 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { factory } from "../plugin/cli/pipelines/factory.ts";
 import { createRunThreads } from "../plugin/cli/pipelines/thread.ts";
 import type { FileOp, LaunchOp, MessageOp, Op, QuestionOp, SessionOp } from "../plugin/shared/ops.ts";
+import { readPipeline } from "../plugin/shared/pipeline-draft.ts";
 import { harnessOf } from "../plugin/shared/pipelines.ts";
-import type { PipelineFile } from "../plugin/shared/pipelines.ts";
+import type { Pipeline, PipelineCheckout, PipelineFile, PipelineRow, PipelineWhole, PipelinesFound } from "../plugin/shared/pipelines.ts";
 import { applyLaunch } from "../plugin/shared/reducers/launches.ts";
 import { applyMessage } from "../plugin/shared/reducers/messages.ts";
 import { applyFile, applyQuestion } from "../plugin/shared/reducers/questions.ts";
@@ -41,13 +43,36 @@ export const runsOn = (state: State, commit: (op: Op) => void = (op) => record(s
   fileAt: (f: PipelineFile) => f.path || null,
 });
 
-// A run as a machine kept one before runs had a thread of their own, in that machine's storage.db.
+// A run as a machine kept one before runs had a thread of their own, in that machine's storage.db: of a file, at a commit.
 export function earlier(db: DatabaseSync, id: string) {
   const row = db.prepare("select data, summary from pipeline_runs where id = ?").get(id);
-  const { thread, agents, ...r } = JSON.parse(String(row.data)), { thread: _, ...summary } = JSON.parse(String(row.summary));
-  if (!thread) throw Error("The run has no thread of its own.");
+  const was = (x: string) => {
+    const { thread, pipeline, v, ...r } = JSON.parse(x);
+    if (!thread) throw Error("The run has no thread of its own.");
+    return pipeline ? { ...r, path: ".agents/pipelines/earlier/factory.yaml", revision: "e".repeat(40) } : r;
+  };
+  const { agents, ...r } = was(String(row.data)), summary = was(String(row.summary));
   r.agents = Object.fromEntries(r.definition.graph.stages.map((s) => [s.worker, agents[s.id]]));
   db.prepare("update pipeline_runs set data = ?, summary = ? where id = ?").run(JSON.stringify(r), JSON.stringify(summary), id);
+}
+
+// What agentbook keeps of a pipeline with these files, once it's imported.
+export const imported = async (files: Record<string, string>): Promise<Pipeline> =>
+  readPipeline(await factory("factory.yaml", "", { paths: Object.keys(files), read: async (file) => files[file] }));
+
+// agentbook has none of a workspace's pipelines until they're imported: each that its checkouts have now, by its name.
+// `send`: a request of its owner's, with what's sent or without, which gives back the answer.
+export async function importAll(send: (endpoint: string, body?: object) => Promise<any>, workspace: string) {
+  const at = `/api/workspaces/${workspace}/pipelines`;
+  const { found }: PipelinesFound = await send(`${at}/found?again=1`);
+  const out: Record<string, PipelineWhole["pipeline"]> = {};
+  for (const { name, path: file, machine, folder } of found) out[name] = (await send(`${at}/import`, { machine, folder, path: file })).pipeline;
+  return out;
+}
+// The version of one that's in use, and who does each step at a checkout as nobody picked: its first agent of that kind.
+export function atWork({ id, live, start, steps }: PipelineRow, { agents }: Pick<PipelineCheckout, "agents">) {
+  const picks = Object.fromEntries(steps.map((s) => [s.stage, agents.find((a) => a.harness === s.harness)?.id]));
+  return { pipeline: id, use: live, agent: picks[start], picks };
 }
 
 const gitIn = (project: string) => (...args: string[]) => execFileSync("git", [

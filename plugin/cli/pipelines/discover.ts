@@ -5,7 +5,8 @@ import { promisify } from "node:util";
 import { isAbsolute } from "node:path";
 import { inRepo } from "../../lib/common.ts";
 import { sha256 } from "../../shared/hash.ts";
-import type { Pipeline, PipelineCard, PipelineCatalog } from "../../shared/pipelines.ts";
+import type { FoundPipeline, PipelineCatalog } from "../../shared/pipelines.ts";
+import type { PipelineOrigin } from "../../shared/saved-pipelines.ts";
 import { cardOf, factory } from "./factory.ts";
 import { repoKey } from "../../shared/repos.ts";
 
@@ -14,25 +15,24 @@ const MAX_FACTORIES = 40;
 const MAX_FILES = 160;
 const MAX_FILE = 64 * 1024;
 const MAX_FACTORY = 256 * 1024;
+// The folders a factory can have beside its factory.yaml.
+const FOLDERS = ["imports", "automations", "workers", "runners", "scorers", "routers", "webhooks", "benchmarks", "skills"];
+const INSIDE = new RegExp(`^(?:${FOLDERS.join("|")})/`);
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const valid = (s: string) => !!s && s.length <= 1200 && !/[\0-\x1f\\]/.test(s) && s.split("/").every((part) => !!part && part !== "." && part !== "..");
 
 const flags = ["--no-pager", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
-function options(root: string, env: Record<string, string> = {}) {
+function options(root: string) {
   if (!isAbsolute(root)) throw Error("Choose a Git checkout.");
   return {
     cwd: root, timeout: 10000,
-    env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", ...env },
+    env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" },
   };
 }
 
-export async function git(root: string, args: string[], { maxBuffer = 64 * 1024, input, env }: { maxBuffer?: number; input?: string; env?: Record<string, string> } = {}) {
+async function git(root: string, args: string[], maxBuffer = 64 * 1024) {
   if (!inRepo(root)) throw Error("Not a Git checkout.");
-  const run = exec("git", [...flags, ...args], { ...options(root, env), encoding: "buffer", maxBuffer });
-  // It can be done before it has read all of it.
-  run.child.stdin.on("error", () => {});
-  run.child.stdin.end(input);
-  return (await run).stdout;
+  return (await exec("git", [...flags, ...args], { ...options(root), encoding: "buffer", maxBuffer })).stdout;
 }
 
 type ReadBlob = (oid: string) => Promise<Buffer>;
@@ -85,7 +85,7 @@ async function withBlobs<T>(root: string, use: (read: ReadBlob) => Promise<T>) {
 }
 
 // The commit a checkout has now.
-export async function newest(root: string) {
+async function newest(root: string) {
   try {
     const revision = (await git(root, ["rev-parse", "--verify", "HEAD^{commit}"])).toString().trim();
     if (/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(revision)) return revision;
@@ -93,13 +93,13 @@ export async function newest(root: string) {
   throw Error("No Git commit in the workspace folder.");
 }
 
-// `expected`: the commit it still has to have. `at`: another one to read, that no branch has yet (save.ts).
-export async function checkout(root: string, expected?: string, at?: string) {
-  const revision = at || await newest(root);
+// `expected`: the commit it still has to have.
+export async function checkout(root: string, expected?: string) {
+  const revision = await newest(root);
   let tree: Buffer;
   if (expected && expected !== revision) throw Error("The checkout changed. Refresh and review the new commit.");
   try {
-    tree = await git(root, ["ls-tree", "-rz", revision, "--", "."], { maxBuffer: 32 * 1024 * 1024 });
+    tree = await git(root, ["ls-tree", "-rz", revision, "--", "."], 32 * 1024 * 1024);
   } catch {
     throw Error("Couldn't list the Git tree within 10 seconds and 32 MB.");
   }
@@ -118,14 +118,11 @@ export async function checkout(root: string, expected?: string, at?: string) {
   const priority = (s: string) => s === "factory.yaml" || s.startsWith(".agents/pipelines/") ? 0 : 1;
   manifests.sort((a, b) => priority(a) - priority(b) || a.localeCompare(b));
 
-  // A definition, and the files it was read from, by their paths in its folder. `paths`: those in the folders it can have.
+  // A definition, as its files have it.
   async function open(path: string, readBlob: ReadBlob) {
     if (!manifests.includes(path)) throw Error("No factory at the selected path.");
     const prefix = path.slice(0, -"factory.yaml".length);
-    const paths: string[] = [];
-    for (const name of objects.keys()) {
-      if (name.startsWith(prefix) && /^(?:imports|automations|workers|runners|scorers|routers|webhooks|benchmarks|skills)\//.test(name.slice(prefix.length))) paths.push(name.slice(prefix.length));
-    }
+    const paths = [...objects.keys()].filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length)).filter((name) => INSIDE.test(name));
     if (paths.length > MAX_FILES) throw Error("More than 160 files in factory folders.");
     let bytes = 0;
     const seen = new Map<string, string>();
@@ -155,36 +152,38 @@ export async function checkout(root: string, expected?: string, at?: string) {
       return contents;
     }
     const p = await factory(path, revision, { paths, read });
-    p.digest = sha256(JSON.stringify([...seen].sort(([a], [b]) => a < b ? -1 : 1)));
+    const digest = sha256(JSON.stringify([...seen].sort(([a], [b]) => a < b ? -1 : 1)));
     if (p.repositories.length === 1 && (!origin || origin !== repoKey(p.repositories[0]))) p.needs.push("Matching Git origin");
     if (Buffer.byteLength(JSON.stringify(p)) > MAX_FACTORY * 2) throw Error(`${path} · The pipeline is over 512 KB.`);
-    return { definition: p, paths, files: Object.fromEntries(seen) };
+    return { ...p, digest };
   }
-  // `more`: what else its card says of one.
-  async function catalog(readBlob: ReadBlob, more?: (p: Pipeline) => Partial<PipelineCard>): Promise<PipelineCatalog> {
-    const pipelines = [];
+  const branch = ref.replace(/^refs\/heads\//, "");
+  // The last commit that changed a factory's folder: which version of the pipeline this is, and since when.
+  async function last(path: string): Promise<Omit<PipelineOrigin, "digest"> | undefined> {
+    const folder = path.slice(0, -"/factory.yaml".length);
+    const [commit, at, subject] = (await git(root, ["log", "-1", "--format=%H%x00%cI%x00%s", revision, "--", ...(folder ? [folder] : ["factory.yaml", ...FOLDERS])])).toString().trimEnd().split("\0");
+    return at ? { commit, at: new Date(at).toISOString(), ...(subject ? { subject: subject.slice(0, 200) } : {}), ...(branch ? { branch } : {}) } : undefined;
+  }
+  async function catalog(readBlob: ReadBlob): Promise<PipelineCatalog> {
+    const pipelines: FoundPipeline[] = [];
     for (const path of manifests.slice(0, MAX_FACTORIES)) {
       try {
-        const { definition } = await open(path, readBlob);
-        const p = cardOf(definition);
-        pipelines.push({ ...p, name: p.name.slice(0, 160), description: p.description?.slice(0, 300), ...more?.(definition) });
+        const p = await open(path, readBlob);
+        pipelines.push({ ...cardOf(p), digest: p.digest, name: p.name.slice(0, 160), description: p.description?.slice(0, 300) });
       } catch (e) {
-        pipelines.push({ path, revision, name: path, workers: 0, stages: 0, gates: 0, problems: [e.message.slice(0, 300)], needs: [] });
+        pipelines.push({ path, name: path, stages: 0, problems: [e.message.slice(0, 300)], needs: [] });
       }
     }
-    return { revision, pipelines, more: manifests.length > MAX_FACTORIES };
+    const since = await Promise.all(pipelines.map((p) => last(p.path).catch(() => undefined)));
+    return { revision, branch, pipelines: pipelines.map((p, i) => ({ ...p, ...since[i] })), more: manifests.length > MAX_FACTORIES };
   }
   return {
-    revision,
-    // Where a commit made here goes: none while no branch is checked out.
-    branch: ref.replace(/^refs\/heads\//, ""),
-    // Its GitHub repository, as its origin writes it: a workflow made here is for that one.
-    repository: origin?.startsWith("github.com/") ? url.match(/([^/:]+\/[^/]+?)(?:\.git)?\/*$/)?.[1] : undefined,
-    has: (path: string) => manifests.includes(path),
-    // Whether anything of that commit is at a path, or in it.
-    taken: (at: string) => [...objects.keys()].some((name) => name === at || name.startsWith(at + "/")),
-    open: (path: string) => withBlobs(root, (read) => open(path, read)),
-    definition: (path: string) => withBlobs(root, async (read) => (await open(path, read)).definition),
-    catalog: (more?: Parameters<typeof catalog>[1]) => withBlobs(root, (read) => catalog(read, more)),
+    catalog: () => withBlobs(root, catalog),
+    // One to import, and which version of the pipeline that is.
+    async read(path: string) {
+      const definition = await withBlobs(root, (blob) => open(path, blob));
+      const from = await last(path);
+      return { definition, ...(from ? { from: { ...from, digest: definition.digest } } : {}) };
+    },
   };
 }

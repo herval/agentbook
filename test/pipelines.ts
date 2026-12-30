@@ -5,12 +5,13 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { sql } from "./harness-sql.ts";
-import { commitFactory, digest, opinion, reviewCheckout } from "./harness-pipelines.ts";
+import { atWork, commitFactory, digest, importAll, opinion, reviewCheckout } from "./harness-pipelines.ts";
 import { makePasskey } from "./fake-passkey.ts";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { PipelineCheckout, PipelineList, PipelinesFound, PipelineWhole } from "../plugin/shared/pipelines.ts";
 import { stateOf } from "./harness-state.ts";
 import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
 
@@ -84,27 +85,34 @@ try {
     }
     return request(to, { ...fields, signed: signature }, expected);
   };
-  await until(async () => (await request(endpoint)).checkouts.some((c) => c.online && c.agents.some((a) => a.id === "codex")), "No active Codex agent");
-  const { machine, folder } = (await request(endpoint)).checkouts[0];
+  const pipelines = async () => await request("/api/pipelines") as PipelineList;
+  const whole = async (key: string) => await request(`/api/pipelines/${key}`) as PipelineWhole;
+  const spots = async (key = ws.id): Promise<PipelineCheckout[]> => (await pipelines()).workspaces.find((w) => w.id === key).checkouts;
+  await until(async () => (await spots()).some((c) => c.online && c.agents.some((a) => a.id === "codex")), "No active Codex agent");
+  const [here] = await spots();
+  const { machine, folder } = here;
   const query = `${endpoint}?machine=${machine}&folder=${folder}&view=`;
-  await request(query.replace(folder, "unrelated") + "catalog", undefined, 404);
-  const catalog = await request(query + "catalog");
-  assert.equal(catalog.pipelines.length, 1);
-  const pipeline = catalog.pipelines[0];
-  assert.deepEqual(pipeline.problems, []);
-  assert.deepEqual(pipeline.needs, []);
-  // What the list draws its row from: each step with who has it here, and no run yet.
-  assert.deepEqual([pipeline.start, pipeline.steps.map((s) => [s.name, s.agent, s.mode, s.gates.join()]), pipeline.missing, pipeline.last], ["inspect", [
+  await request(query.replace(folder, "unrelated") + "runs", undefined, 404);
+  // What the repository has isn't agentbook's until it's imported.
+  assert.deepEqual((await pipelines()).pipelines, []);
+  const { found: [there, ...others], unread } = await request(`${endpoint}/found?again=1`) as PipelinesFound;
+  assert.deepEqual([there.name, there.problems, there.needs, there.machine, there.folder, there.id, there.newer, others, unread], ["Review a change", [], [], machine, folder, undefined, undefined, [], []]);
+  await request(`${endpoint}/import`, { machine, folder: "unrelated", path: there.path }, 404);
+  const got = await request(`${endpoint}/import`, { machine, folder, path: there.path }) as PipelineWhole;
+  const review = got.pipeline;
+  assert.deepEqual([review.workspace, review.v, review.versions, review.path, review.on, got.workspace, got.checkouts.map((c) => c.root)], [ws.id, 1, 1, there.path, [], { id: ws.id, name: "Agentbook" }, [here.root]]);
+  // What the list draws its row from: each step with the kind of agent it's for, and no run yet.
+  const [row] = (await pipelines()).pipelines;
+  assert.deepEqual([row.id, row.live, row.start, row.steps.map((s) => [s.name, s.harness, s.mode, s.gates.join()]), row.last], [review.id, review.live, "inspect", [
     ["Inspect the diff", "codex", "plan", ""], ["Verify findings", "codex", "plan", "Review"], ["Write the report", "codex", "plan", ""],
-  ], undefined, undefined]);
-  assert.match(pipeline.asks, /^A local Git range/);
-  const definition = (await request(query + "definition&path=" + encodeURIComponent(pipeline.path))).definition;
-  assert.equal(definition.graph.stages.length, 3);
+  ], undefined]);
+  assert.match(row.asks, /^A local Git range/);
+  assert.deepEqual([review.definition.graph.stages.length, "definition" in row], [3, false]);
   assert.equal(calls("thread/start").length, 0);
-  console.log("PASS  owner checkout only, discovery and preview start no agents");
+  console.log("PASS  owner checkout only, importing one and reading what's kept start no agents");
 
   const id = randomUUID();
-  const base = { machine, folder, id, revision: pipeline.revision, path: pipeline.path, agent: "codex" };
+  const base = { machine, folder, id, pipeline: review.id, use: review.live, agent: "codex" };
   const start = { ...base, action: "run", version: 0, input: "start during poll, linger over the last commit, idle before completion" };
   const detail = async (key = id) => (await request(query + "run&id=" + key)).run;
   const threadAt = async (post: string) => (await request("/api/sessions/" + encodeURIComponent(post)));
@@ -114,7 +122,12 @@ try {
     await until(async () => (post = (await detail(key)).post) && (await threadAt(post)).busy, "No thread at work on the step");
     return "codex:" + post.split("~").at(-1);
   };
-  await signed({ ...start, revision: "0".repeat(40) }, 409);
+  await request(endpoint, { ...start, use: "0".repeat(32) }, 404);
+  await request(endpoint, { ...start, pipeline: "0".repeat(32) }, 404);
+  // What's signed is the whole version, and nothing else starts with that signature.
+  const { sign: whatRuns } = await request(endpoint, start, 428);
+  assert.deepEqual([whatRuns.args.pipeline, whatRuns.args.v, whatRuns.args.definition], [review.id, 1, review.definition]);
+  await request(endpoint, { ...start, input: "Something else", signed: { envelope: whatRuns, sig: phone.sign(whatRuns, site) } }, 409);
   await signed(start);
   const first = await detail();
   assert.equal(first.status, "running", first.error);
@@ -163,8 +176,9 @@ try {
   assert.equal(done.visits[2].result, "Focus on line 17");
   assert.equal(calls("turn/steer").length, 0);
   assert.deepEqual([calls("thread/start").length, calls("turn/start").length, new Set([proc, checking, writing]).size], [3, 3, 3]);
-  const newest = (await request(query + "catalog")).pipelines[0].last;
-  assert.deepEqual([newest.id, newest.thread, newest.status, newest.updated], [id, gate.thread, "succeeded", done.updated], "the list links the last run's thread");
+  const newest = (await pipelines()).pipelines[0].last;
+  assert.deepEqual([newest.id, newest.thread, newest.status, newest.machine, newest.folder], [id, gate.thread, "succeeded", machine, folder], "the list links the last run's thread");
+  assert.deepEqual([done.pipeline, done.v, done.path, done.revision], [review.id, 1, undefined, undefined]);
   console.log("PASS  each step has a thread of its own, told what came before and what its person said");
 
   const lost = { ...start, id: randomUUID(), input: "End without reporting" };
@@ -229,7 +243,7 @@ try {
   await recordHeld(1, { status: "failed" });
   const startedBefore = calls("thread/start").length;
   await server.restart("agentbook-cli");
-  await until(async () => (await request(endpoint)).checkouts.find((c) => c.machine === machine)?.online, "No machine after restart");
+  await until(async () => (await spots()).find((c) => c.machine === machine)?.online, "No machine after restart");
   assert.deepEqual(await detail(paused.id), waiting);
   await until(() => !copies("chart.md").length, "A copy the server has stayed on the machine");
   const answer = { ...paused, action: "reject", answer: "Do not proceed", version: waiting.version };
@@ -279,7 +293,7 @@ try {
     assert.equal(fs.readFileSync(path.join(home, "cli", "files", itsCopy), "utf8"), "Line 17 loses focus.");
   }
   console.log("PASS  a file a step handed over is there for the next one as it was, however long its approval waits");
-  assert.deepEqual([(await detail(asked.id)).visits[1].decisions.map((d) => [d.gate, d.by, d.answer]), (await own()).effective], [[["review", "tester", ""]], "working"]);
+  assert.deepEqual([(await detail(asked.id)).visits[1].decisions.map((d) => [d.gate, d.by, d.answer]), (await own()).effective], [[["Review", "tester", ""]], "working"]);
   await sent(at + "/messages", { text: "Start with the worst one" });
   await until(() => calls("turn/steer").some((c) => c.params.threadId === last.slice(6) && JSON.stringify(c.params).includes("Start with the worst one")), "The step at work never got the message");
   assert.equal((await own()).messages.at(-1).text, "Start with the worst one");
@@ -351,9 +365,7 @@ try {
 
   // A second worker on Claude Code: a thread each, and a loop back to the first.
   commitFactory(project, "second-opinion", opinion("herval", "agentbook"));
-  const two = await request(query + "catalog");
-  const duo = two.pipelines.find((p) => p.name === "Second opinion");
-  assert.deepEqual([...duo.problems, ...duo.needs], []);
+  const duo = (await importAll(request, ws.id))["Second opinion"];
   const claude = path.join(env.FAKE_CLAUDE_DIR, "calls.jsonl");
   const ran = () => (fs.existsSync(claude) ? fs.readFileSync(claude, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []).filter((c) => c.args.includes("--bg"));
   const session = randomUUID();
@@ -362,10 +374,11 @@ try {
     input: JSON.stringify({ session_id: session, cwd: project, ...input }), stdio: ["pipe", "ignore", "inherit"],
     env: { ...env, AGENTBOOK_PID: String(pid), CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_JOB_DIR: path.join(env.CLAUDE_CONFIG_DIR, "jobs", session.slice(0, 8)) },
   });
-  const pair = { ...base, id: randomUUID(), revision: two.revision, path: duo.path, action: "run", version: 0, input: "linger over the sky" };
-  await signed(pair, 409);
-  await request(endpoint, { ...pair, agents: { writer: "codex", checker: "missing" } }, 409);
-  await signed({ ...pair, agents: { writer: "codex", checker: "claude" } });
+  const pair = { machine, folder, id: randomUUID(), ...atWork(duo, here), action: "run", version: 0, input: "linger over the sky" };
+  assert.deepEqual(pair.picks, { draft: "codex", check: "claude" });
+  await signed({ ...pair, picks: undefined }, 409);
+  await request(endpoint, { ...pair, picks: { draft: "codex", check: "missing" } }, 409);
+  await signed(pair);
   const writer = (await detail(pair.id)).post;
   const turns = () => calls("turn/start").filter((c) => c.params.threadId === writer.split("~").at(-1));
   assert.match(JSON.stringify(turns()[0].params), /Run Second opinion · Write/);
@@ -413,67 +426,90 @@ try {
 
   // On a schedule, once its owner has signed for that. The machine starts the runs, and no page is asked.
   commitFactory(project, "digest", digest("0 9 * * 1-5", "herval", "agentbook"));
-  const news = (await request(query + "catalog")).pipelines.find((p) => p.name === "Daily digest");
-  assert.deepEqual([...news.problems, ...news.needs, ...(news.crons || [])], []);
-  const morning = { ...base, id: "morning", revision: news.revision, path: news.path, version: 0 };
-  const view = async () => (await request(query + "definition&path=" + encodeURIComponent(news.path))).schedules.morning;
+  const news = (await importAll(request, ws.id))["Daily digest"];
+  assert.deepEqual([news.v, news.on], [1, []]);
+  const morning = { machine, folder, id: randomUUID(), pipeline: news.id, use: news.live, action: "schedule", version: 0, on: ["morning"], agent: "codex" };
+  const view = async () => (await whole(news.id)).pipeline.on[0];
+  await signed({ ...morning, agent: "claude" }, 409);
+  await signed({ ...morning, on: ["evening"] }, 409);
   assert.equal(await view(), undefined);
-  await signed({ ...morning, action: "schedule", agent: "claude" }, 409);
-  await signed({ ...morning, action: "schedule" });
-  assert.ok(Date.parse((await view()).next) > Date.now());
-  assert.deepEqual((await request(query + "catalog")).pipelines.find((p) => p.path === news.path).crons, ["0 9 * * 1-5"]);
+  await signed(morning);
+  const { next: due, ...turned } = await view();
+  assert.ok(Date.parse(due) > Date.now());
+  assert.deepEqual(turned, { v: 1, automation: "morning", crons: ["0 9 * * 1-5"], machine, folder });
   const threads = calls("thread/start").length;
   const db = sql(path.join(home, "storage.db"));
   // The machine is off since before the start was due, and on again after.
   async function overdue(at: string) {
     const kept = () => JSON.parse(String(db.prepare("select data from pipeline_schedules").get().data));
-    // A look at a new commit that's still under way writes the machine's own copy over this.
+    // A look that's still under way writes the machine's own copy over this.
     await until(async () => {
       db.prepare("update pipeline_schedules set data = ?").run(JSON.stringify({ ...kept(), next: at }));
       await new Promise((resolve) => setTimeout(resolve, 500));
       return kept().next === at;
     }, "The machine keeps writing the schedule");
     await server.restart("agentbook-cli");
-    await until(async () => (await request(endpoint)).checkouts.find((c) => c.machine === machine)?.online, "No machine after restart");
+    await until(async () => (await spots()).find((c) => c.machine === machine)?.online, "No machine after restart");
   }
   const scheduled = async () => (await request(query + "runs")).runs.filter((r) => r.automation);
   await overdue("2026-01-05T09:00:00.000Z");
   await until(async () => (await scheduled())[0]?.post, "No scheduled run");
   const [digested] = await scheduled();
-  assert.deepEqual([digested.automation, digested.name, digested.input, digested.status], ["morning", "Daily digest", "What changed since yesterday? Go slow.", "running"]);
+  assert.deepEqual([digested.automation, digested.name, digested.v, digested.input, digested.status], ["morning", "Daily digest", 1, "What changed since yesterday? Go slow.", "running"]);
   assert.deepEqual((await view()).last, { at: "2026-01-05T09:00:00.000Z", run: digested.id });
   const finish = async ({ id, post }) => {
     await request(`/api/procs/${encodeURIComponent("codex:" + post.split("~").at(-1))}/pipeline-step`, { run: id, version: 1, stage: "gather", result: "Nothing new", status: "done" });
-    await signed({ ...morning, id, revision: (await detail(id)).revision, action: "approve", version: 2, answer: "Publish" });
+    await signed({ ...base, id, action: "approve", version: 2, answer: "Publish" });
     assert.equal((await detail(id)).status, "succeeded");
   };
   await finish(digested);
   assert.deepEqual([(await scheduled()).length, calls("thread/start").length], [1, threads + 1], "one start for however many went by");
-  // From then on it goes by the newest commit, here one that can't run and then one that can.
-  const daily = digest("0 9 * * *", "herval", "agentbook");
-  commitFactory(project, "digest", { ...daily, "factory.yaml": daily["factory.yaml"].replace("to: gather", "to: gone") });
-  assert.deepEqual((await view()).crons, ["0 9 * * *"]);
+  // The one that's signed is the one that starts, whatever the repository has since, or the pipeline.
+  commitFactory(project, "digest", digest("0 9 * * *", "herval", "agentbook"));
+  const { found: since } = await request(`${endpoint}/found?again=1`) as PipelinesFound;
+  assert.deepEqual(since.filter((f) => f.newer).map((f) => [f.id, f.name]), [[news.id, "Daily digest"]]);
+  const daily = (await importAll(request, ws.id))["Daily digest"];
+  assert.deepEqual([daily.id, daily.v, daily.versions, daily.on.map((s) => [s.v, s.crons[0]])], [news.id, 2, 2, [[1, "0 9 * * 1-5"]]]);
+  const newer = { ...morning, use: daily.live };
+  await signed(newer);
+  assert.deepEqual([(await view()).v, (await view()).crons], [2, ["0 9 * * *"]]);
+  // A drive that isn't plugged in: its person hears of the start, which waits for the folder.
+  fs.renameSync(project, project + "-away");
   await overdue("2026-01-06T09:00:00.000Z");
   const agentOf = async () => (await stateOf(request)).agents.find((a) => a.name === "Codex");
   await until(async () => (await agentOf()).pipelines?.length, "Nobody hears of the missed start");
   const [stuck] = (await agentOf()).pipelines;
-  assert.deepEqual([stuck.name, stuck.at, stuck.error], ["Daily digest", "2026-01-06T09:00:00.000Z", "factory.yaml · Unknown target start → gone."]);
-  assert.equal(stuck.link, "#/people/tester/pipelines?" + new URLSearchParams({ workspace: ws.id, machine, folder, path: news.path }));
+  assert.deepEqual([stuck.name, stuck.at, stuck.error], ["Daily digest", "2026-01-06T09:00:00.000Z", `No folder at ${project}.`]);
+  assert.equal(stuck.link, "#/people/tester/pipelines?" + new URLSearchParams({ workspace: ws.id, machine, folder, pipeline: news.id }));
   assert.equal((await scheduled()).length, 1);
-  commitFactory(project, "digest", daily);
-  await overdue("2026-01-07T09:00:00.000Z");
-  await until(async () => (await scheduled()).length === 2 && (await scheduled())[0].post, "No run of the newest commit");
-  assert.equal((await scheduled())[0].revision, (await request(query + "catalog")).revision);
+  fs.renameSync(project + "-away", project);
+  await until(async () => (await scheduled()).length === 2 && (await scheduled())[0].post, "No run once the folder is back");
+  assert.equal((await scheduled())[0].v, 2);
   await finish((await scheduled())[0]);
   await until(async () => !(await agentOf()).pipelines, "Still on the bell");
-  await signed({ ...morning, action: "unschedule" });
+  // Back to the older one, which is what starts once that's signed too.
+  const { pipeline: older } = await request(`/api/pipelines/${news.id}/use`, { version: news.live }) as PipelineWhole;
+  assert.deepEqual([older.v, older.live, older.versions, older.on[0].v], [1, news.live, 2, 2]);
+  await signed(morning);
+  assert.deepEqual([(await view()).v, (await view()).crons], [1, ["0 9 * * 1-5"]]);
+  // Off takes nobody to do the steps.
+  await signed({ ...morning, on: [], agent: undefined });
   assert.equal(await view(), undefined);
-  await signed({ ...morning, action: "schedule", revision: (await request(query + "catalog")).revision });
-  console.log("PASS  a schedule its owner signed for starts one overdue run after a restart, and goes by the newest commit from then on");
+  await signed(morning);
+  console.log("PASS  a schedule starts the version its owner signed: one overdue run after a restart, a newer one once that's signed, and the older one again");
 
+  // The repository's file can break, or go. The pipeline that came from it stays as it is.
   fs.writeFileSync(path.join(project, ".agents/pipelines/review-change/factory.yaml"), "schemaVersion: old\n");
   git("commit", "-qam", "Change the factory");
-  await signed({ ...start, id: randomUUID(), input: "New request on a stale revision" }, 409);
+  const { found: broken } = await request(`${endpoint}/found?again=1`) as PipelinesFound;
+  assert.match(broken.find((f) => f.id === review.id).problems[0], /schemaVersion/);
+  assert.match((await request(`${endpoint}/import`, { machine, folder, path: there.path }, 409)).error, /schemaVersion/);
+  git("rm", "-rq", ".agents/pipelines/review-change");
+  git("commit", "-qm", "Remove the factory");
+  assert.ok(!(await request(`${endpoint}/found?again=1`) as PipelinesFound).found.some((f) => f.path === there.path));
+  assert.deepEqual((await whole(review.id)).pipeline.definition, review.definition);
+  const { sign: still } = await request(endpoint, { ...start, id: randomUUID() }, 428);
+  assert.deepEqual(still.args.definition, review.definition);
   assert.equal((await detail()).definition.graph.stages.length, 3);
   assert.equal((await request(query + "runs")).runs.length, 9);
   const mine = cookie;
@@ -482,9 +518,14 @@ try {
   assert.ok(cookie);
   await request(query + "run&id=" + id, undefined, 404);
   await request(endpoint, start, 404);
+  assert.deepEqual(await pipelines(), { workspaces: [], pipelines: [] });
+  const one = `/api/pipelines/${review.id}`;
+  for (const to of [one, `${one}/versions`, `${endpoint}/found`]) await request(to, undefined, 404);
+  for (const [to, body] of [[one, {}], [`${one}/use`, { version: review.live }], [`${one}/delete`, {}], [`${endpoint}/import`, { machine, folder, path: news.path }], ["/api/pipelines", { workspace: ws.id }]] as const) await request(to, body, 404);
   cookie = "";
-  await request(endpoint, undefined, 401);
-  console.log("PASS  live revision check, historical graph and private history");
+  await request("/api/pipelines", undefined, 401);
+  await request(one, undefined, 401);
+  console.log("PASS  what's kept outlives the file it came from, and is its owner's alone");
 
   // A folder of the repository's: its machine only lists the repository.
   cookie = mine;
@@ -500,17 +541,21 @@ try {
   const { sign: trust } = await request("/api/workspaces", plain, 428);
   const notes = await request("/api/workspaces", { ...plain, signed: { envelope: trust, sig: phone.sign(trust, site) } });
   const beside = `/api/workspaces/${notes.id}/pipelines`;
-  const [spot] = (await request(beside)).checkouts;
-  const { revision } = await request(`${beside}?machine=${machine}&folder=${spot.folder}&view=catalog`);
-  await signed({ ...morning, folder: spot.folder, action: "schedule", revision }, 200, beside);
+  const [spot] = await spots(notes.id);
+  const inside = (await importAll(request, notes.id))["Daily digest"];
+  assert.ok(inside.id !== news.id && inside.workspace === notes.id, "another folder's, with the same path in there");
+  await signed({ ...morning, folder: spot.folder, pipeline: inside.id, use: inside.live }, 200, beside);
   const kept = () => db.prepare("select workspace from pipeline_schedules order by workspace").all().map((r) => r.workspace);
   assert.deepEqual(kept(), [ws.id, notes.id].sort());
   await request(`/api/workspaces/${notes.id}/delete`, {});
   await until(() => kept().length === 1, "A deleted folder's schedule is still on");
   assert.deepEqual(kept(), [ws.id]);
+  await request(`/api/pipelines/${inside.id}`, undefined, 404);
+  assert.deepEqual((await pipelines()).pipelines.map((p) => p.name), ["Daily digest", "Review a change", "Second opinion"]);
   await request(`/api/workspaces/${ws.id}/delete`, {});
   await until(() => !kept().length, "A deleted workspace's schedule is still on");
-  console.log("PASS  a deleted workspace's schedules are gone from the machine");
+  assert.deepEqual(await pipelines(), { workspaces: [], pipelines: [] });
+  console.log("PASS  a deleted workspace's pipelines go with it, and their schedules from the machine");
 } finally {
   server.kill();
   fake.kill();

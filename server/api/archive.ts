@@ -14,7 +14,7 @@ import { NOT_HEADS } from "./prs.ts";
 import { titleOf } from "./cli.ts";
 import { cloudLink } from "./machines.ts";
 import { vaultStamp } from "./vault.ts";
-import { mainsKept } from "./workspaces.ts";
+import { foldersOn, mainsKept } from "./workspaces.ts";
 import { flagsSoon } from "./task-ship.ts";
 import { guestPost, guestPutAway } from "./guests.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
@@ -180,7 +180,7 @@ function archiveClean(p: PostRef, slept: boolean, by: string | null) {
 // `main`: the checkouts there whose main branch it keeps up to date (api/workspaces.ts).
 export function machinePrefs(D: Device) {
   const { private_terminals, agent_thread_titles } = prefsOf(ownerOf(D)?.id);
-  return { private_terminals, agent_thread_titles, git_github: !!gitGithub(D), cloud: !!cloudLink(D), vault: vaultStamp(D), main: mainsKept(D), ...idleHold(D) };
+  return { private_terminals, agent_thread_titles, git_github: !!gitGithub(D), cloud: !!cloudLink(D), vault: vaultStamp(D), main: mainsKept(D), workspaces: foldersOn(D), ...idleHold(D) };
 }
 function idleHold(D: Device) {
   const link = cloudLink(D);

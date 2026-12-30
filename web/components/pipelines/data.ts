@@ -1,44 +1,48 @@
+// What the pipelines' pages read and send. A pipeline, its versions and the list are the server's own to answer. What a
+// repository has, a run's steps and an answer to "Ask for a change" are on a machine, at one of the workspace's checkouts.
 import { useEffect, useRef, useState } from "react";
 import { post } from "../../lib/api.ts";
 import { pipelinesHref } from "../../lib/route.ts";
 import { signedOut } from "../../lib/session.ts";
-import type { Draft, DraftStep } from "../../../plugin/shared/pipeline-draft.ts";
-import type { Pipeline, PipelineCheckout, PipelinePage, PipelineSchedule, PipelineStatus } from "../../../plugin/shared/pipelines.ts";
+import type { PipelineCheckout, PipelinePage, PipelineRow, PipelineStatus } from "../../../plugin/shared/pipelines.ts";
 
-export type Location = { workspace: string; source: PipelineCheckout; label: string };
-// A workspace's checkouts, each named, by its folder too where one of its machines has two.
-export const located = (w: { id: string; name: string } | undefined, checkouts: PipelineCheckout[] = []): Location[] => !w ? [] : checkouts.map((source) => {
+/* ---------- where ---------- */
+
+// `label`: the workspace and the machine. `place`: the machine alone, for where the workspace is said already. Each with
+// the folder where one of its machines has two.
+export type Location = { workspace: string; source: PipelineCheckout; label: string; place: string };
+export const located = (w: { id: string; name: string }, checkouts: PipelineCheckout[]): Location[] => checkouts.map((source) => {
   const two = checkouts.some((s) => s.machine === source.machine && s.folder !== source.folder);
-  return { workspace: w.id, label: [w.name, source.machine, ...(two ? [source.root] : [])].join(" · "), source };
+  const place = [source.machine, ...(two ? [source.root] : [])].join(" · ");
+  return { workspace: w.id, label: `${w.name} · ${place}`, place, source };
 });
+type At = { workspace: string; source: Pick<PipelineCheckout, "machine" | "folder"> };
+export const address = ({ source: { machine, folder } }: At) => ({ machine, folder });
+export const isAt = ({ source }: Location, x: { machine?: string; folder?: string }) => source.machine === x.machine && source.folder === x.folder;
+
+// Why nothing starts there now.
+export const cantRun = ({ source: s }: Location) => (!s.online ? `${s.machine} is offline.` : s.older ? `Update agentbook-cli on ${s.machine}.` : "");
+// Where a pipeline goes when nobody says: one the address names, else where a schedule of its is on, else where it last
+// ran. A machine that's off, or can't run one, only where there's no other.
+export function placeFor(p: Pick<PipelineRow, "on" | "last">, all: Location[], at: { machine?: string; folder?: string } = {}): Location | undefined {
+  const rank = (l: Location) => (l.source.online ? 0 : 8) + (l.source.older ? 4 : 0) + (p.on.some((s) => isAt(l, s)) ? 0 : p.last && isAt(l, p.last) ? 1 : 2);
+  return all.find((l) => isAt(l, at)) || [...all].sort((a, b) => rank(a) - rank(b))[0];
+}
+
+/* ---------- addresses ---------- */
+
+export const LIST = "/api/pipelines";
+export const kept = (id: string, more = "") => `${LIST}/${encodeURIComponent(id)}${more}`;
 export const endpoint = (workspace: string) => `/api/workspaces/${encodeURIComponent(workspace)}/pipelines`;
-export function address({ source: { machine, folder } }: Location) {
-  return { machine, folder };
-}
-export function href(loc: Location, page: Pick<PipelinePage, "path" | "run" | "history" | "make"> = {}) {
-  return pipelinesHref({ workspace: loc.workspace, ...address(loc), ...page });
-}
-export function request(loc: Location, view: string, extra: Record<string, string> = {}) {
-  return endpoint(loc.workspace) + "?" + new URLSearchParams({ ...address(loc), view, ...extra });
-}
+// What a workspace's repository has. `again`: read now, not up to a minute ago.
+export const inRepo = (workspace: string, again = false) => `${endpoint(workspace)}/found${again ? "?again=1" : ""}`;
+export const request = (loc: At, view: string, extra: Record<string, string> = {}) => `${endpoint(loc.workspace)}?${new URLSearchParams({ ...address(loc), view, ...extra })}`;
+export const href = (loc: Location, page: Pick<PipelinePage, "run" | "make"> = {}) => pipelinesHref({ workspace: loc.workspace, ...address(loc), ...page });
+export const pipelineAt = (id: string, loc?: Location) => pipelinesHref({ pipeline: id, ...(loc ? address(loc) : {}) });
 
 export const labels: Record<PipelineStatus, string> = {
   running: "Running", waiting: "Needs you", succeeded: "Completed", failed: "Failed", stopped: "Stopped", rejected: "Rejected",
 };
-
-// One, as its machine reads it. `definition`: none once the newest commit hasn't got one whose schedule is still on.
-// `revision`: that commit. `branch`: where an edit would be committed, "" while none is checked out. `agents`: who has
-// each step, by its id, `picks` those its person picked, and `missing` why nobody has one of them.
-export type Defined = {
-  definition?: Pipeline; revision?: string; branch?: string; schedules?: Record<string, PipelineSchedule>;
-  agents?: Record<string, string>; picks?: Record<string, string>; missing?: string;
-};
-
-// Before a step had an effort and four kinds of access, a draft said only whether one changes files. An older
-// agentbook-cli takes one like that (`sent`) and gives one back, and an older page can have kept one (`whole`).
-type Older = DraftStep & { edits?: boolean };
-export const sent = ({ source }: Location, d: Draft) => (source.older ? { ...d, steps: d.steps.map((s): Older => ({ ...s, edits: s.mode !== "plan" })) } : d);
-export const whole = (d: Draft): Draft => ({ ...d, steps: d.steps.map(({ edits, ...s }: Older) => ({ ...s, effort: s.effort ?? "", mode: s.mode ?? (edits ? "auto" : "plan") })) });
 
 /* ---------- what's sent ---------- */
 
@@ -47,22 +51,21 @@ export function runId() {
   return crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
 }
 
-type Sent = { id?: string; thread?: string; warning?: string; gone?: boolean; revision?: string; branch?: string; path?: string; digest?: string; stale?: string };
-// `send` gives back what the machine answered, or nothing where the command failed. `failed` hears why.
-export function useCommand(loc: Location) {
+// What's sent one at a time, and why the last one failed. `send` gives back the answer, or nothing where there's none.
+export function useSend() {
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function send(fields: object, failed: (error: string) => void = setError): Promise<Sent | null> {
+  async function send<T extends object>(url: string, fields: object, failed: (error: string, data?: Record<string, unknown>) => void = setError): Promise<T | null> {
     if (lock.current) return null;
     lock.current = true;
     setBusy(true);
     setError("");
     try {
-      const r = await post<Sent>(endpoint(loc.workspace), { ...address(loc), ...fields }, { quiet: true });
-      if (!r.ok) throw Error(r.data.error || `${loc.source.machine} didn't answer.`);
-      if (r.data.warning) setError(r.data.warning);
-      return r.data;
+      const r = await post<T>(url, fields, { quiet: true });
+      if (r.ok) return r.data;
+      failed(r.data.error || "agentbook didn't answer.", r.data as Record<string, unknown>);
+      return null;
     } catch (e) {
       failed(e.message);
       return null;
@@ -74,13 +77,31 @@ export function useCommand(loc: Location) {
   return { send, busy, error, setError };
 }
 
+type Sent = { id?: string; thread?: string; warning?: string; gone?: boolean };
+// The same, to the machine of a checkout.
+export function useCommand(loc: Location) {
+  const { send: to, ...now } = useSend();
+  async function send(fields: object, failed?: (error: string) => void): Promise<Sent | null> {
+    const r = await to<Sent>(endpoint(loc.workspace), { ...address(loc), id: runId(), version: 0, ...fields }, failed);
+    if (r?.warning) now.setError(r.warning);
+    return r;
+  }
+  return { send, ...now };
+}
+
 /* ---------- what's read ---------- */
 
 type Answer<T> = { data?: T; error?: string };
 
-// A Save whose page was left before that was done: what's open now may have been read before the commit.
+// Something was saved from a page that was left before that was done: what's open now may have been read before that.
 const SAVED = "pipelines:saved";
 export const savedAway = () => window.dispatchEvent(new Event(SAVED));
+// Whether the page something was sent from is still open.
+export function useHere() {
+  const here = useRef(true);
+  useEffect(() => () => void (here.current = false), []);
+  return here;
+}
 
 // Limit simultaneous reads across checkouts. The order of the results follows
 // the URLs, never the order machines answer in. Only live runs need another read.

@@ -1,14 +1,13 @@
 // The map: a box for each step and approval, and the arrows between them, measured once the boxes are on the page. It
-// shows a pipeline that can't be changed here, and a run from before runs had a thread.
+// shows a run from before runs had a thread.
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../Icon.tsx";
 import { labels } from "./data.ts";
 import { wire, type Box, type Diagram, type Point } from "./diagram.ts";
 
-// `start`: what Start says of its schedule, "" while there's none. `line`: what a box says under its name. `chip`: and
-// beside it.
-export function Drawing({ map, start = "", active, line, chip, onPick }: {
-  map: Diagram; start?: string; active: string;
+// `line`: what a box says under its name. `chip`: and beside it.
+export function Drawing({ map, active, line, chip, onPick }: {
+  map: Diagram; active: string;
   line: (p: Point) => ReactNode; chip?: (p: Point) => ReactNode; onPick: (key: string) => void;
 }) {
   const board = useRef<HTMLDivElement>(null);
@@ -36,7 +35,7 @@ export function Drawing({ map, start = "", active, line, chip, onPick }: {
     for (const el of buttons) observer.observe(el);
     draw();
     return () => observer.disconnect();
-  }, [map, !!start]);
+  }, [map]);
   useLayoutEffect(() => {
     const el = board.current?.querySelector<HTMLElement>("[aria-pressed=true]");
     const container = board.current?.parentElement;
@@ -61,17 +60,13 @@ export function Drawing({ map, start = "", active, line, chip, onPick }: {
           })}
         </svg>
         {map.points.map((point) => {
-          const { key, stage, title, gate, status } = point;
-          if (key === "start" && start) return <button type="button" key={key} data-point={key} aria-pressed={active === key} className="pipe-node pipe-start" onClick={() => onPick(key)}>
-            <span className="pipe-step"><Icon name="clock" /></span>
-            <span className="pipe-row-text"><strong>{title}</strong><span className="pipe-line">{start}</span></span>
-          </button>;
+          const { key, title, gate, status } = point;
           if (point.terminal) return <span data-point={key} key={key} className={`pipe-end ${status || ""}`}>{title}</span>;
           return <button type="button" key={key} data-point={key} aria-pressed={active === key}
             className={`pipe-node ${gate ? "gate" : ""} is-${status || "pending"}`} onClick={() => onPick(key)}>
             <span className="pipe-step">
               {status === "succeeded" ? <Icon name="check" /> : status === "failed" || status === "rejected" ? <Icon name="alert" /> :
-                gate ? <Icon name="hand" /> : !stage ? <Icon name="agents" /> : stage.scope ? <Icon name="grid" /> : String(point.order).padStart(2, "0")}
+                gate ? <Icon name="hand" /> : String(point.order).padStart(2, "0")}
             </span>
             <span className="pipe-row-text">
               <strong>{title}</strong>

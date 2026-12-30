@@ -6,8 +6,8 @@
 //   then the devices themselves, so they're not listed anywhere.
 // - What they made on the server: their pages (with their versions, and the threads that were on them lose the
 //   link), routines (with their code and runs), groups (with their notes, files, events and threads), notes (with
-//   their versions), threads they started themselves (with their guests), WIPs, tasks and workspaces, the posts on
-//   their feed and the keys that post there; and their name comes off the contributors of other people's pages and
+//   their versions), threads they started themselves (with their guests), WIPs, tasks and workspaces, pipelines (with
+//   their versions), the posts on their feed and the keys that post there; and their name comes off the contributors of other people's pages and
 //   out of other people's groups. One with an Owner of its own
 //   here (plugin/shared/roles.ts) isn't deleted: whoever has been one longest has it now. The log of the ops
 //   that made them is cut back to the checkpoint, so none of it stays in the database.
@@ -52,6 +52,7 @@ export interface Purged {
   wips: number;
   tasks: number;
   workspaces: number;
+  pipelines: number;
   posts: number;
   blobs: number;
 }
@@ -69,9 +70,9 @@ export interface PurgeArgs {
   log?: (line: string) => void;
 }
 
-// -> what went: { machines, threads, pages, routines, groups, notes, talks, wips, tasks, workspaces, posts, blobs }.
+// -> what went: { machines, threads, pages, routines, groups, notes, talks, wips, tasks, workspaces, pipelines, posts, blobs }.
 export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null, machineOf = () => null, isRemote = () => false, log = () => {} }: PurgeArgs): Purged {
-  const gone: Purged = { machines: 0, threads: 0, pages: 0, routines: 0, groups: 0, notes: 0, talks: 0, wips: 0, tasks: 0, workspaces: 0, posts: 0, blobs: 0 };
+  const gone: Purged = { machines: 0, threads: 0, pages: 0, routines: 0, groups: 0, notes: 0, talks: 0, wips: 0, tasks: 0, workspaces: 0, pipelines: 0, posts: 0, blobs: 0 };
 
   /* ---------- their machines ---------- */
   const posts = new Set<string>(); // the page's ids of their machines' threads
@@ -201,6 +202,10 @@ export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null
   const workspaces = pick(s.workspaces, (w) => w.owner === uid);
   drop(s.workspaces, workspaces);
   gone.workspaces = workspaces.length;
+  const pipelines = new Set(pick(s.pipelines, (p) => p.owner === uid));
+  drop(s.pipelines, [...pipelines]);
+  gone.pipelines = pipelines.size;
+  keepUnless(s, "pipeline_versions", (v) => pipelines.has(v.pipeline));
   // Files kept with the store (not blobs), theirs: their bytes go with their records.
   // (A file record has no owner of its own: only one that carries one is theirs.)
   const theirs = (f: State["files"][number]) => "owner" in f && f.owner === uid;
@@ -218,7 +223,7 @@ export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null
 }
 
 // A page whose machine became a spoke (design/hubs-and-spokes.md) keeps only what belongs to its own machine: every
-// other machine's pages (dashboards too), notes, groups, routines, tasks, workspaces, posts on the feed and the keys
+// other machine's pages (dashboards too), notes, groups, routines, tasks, workspaces, pipelines, posts on the feed and the keys
 // that post there go, with what hangs off them (versions, code, runs, a group's notes and files), and the links to
 // threads it dropped (`posts`, their machines' gone with relay.destroy; `agents`, their agents). `keep`: whether a
 // record's machine is its own (null: the page's own). The ops that made them go from the log too. -> how many of each
@@ -246,6 +251,9 @@ export function purgeRecords({ store, keep, posts = new Set<string>(), agents = 
   for (const t of Object.values(s.tasks || {})) if (Array.isArray(t.posts)) t.posts = t.posts.filter((p) => !posts.has(p.post));
   const workspaces = pick(s.workspaces, not);
   drop(s.workspaces, workspaces);
+  const pipelines = new Set(pick(s.pipelines, not));
+  drop(s.pipelines, [...pipelines]);
+  keepUnless(s, "pipeline_versions", (v) => pipelines.has(v.pipeline));
   const talks = pick(s.talks, not);
   drop(s.talks, talks);
   const fposts = pick(s.feed_posts, (p) => not(p as { machine?: string | null }));
@@ -258,5 +266,5 @@ export function purgeRecords({ store, keep, posts = new Set<string>(), agents = 
   drop(s.agent_people, pick(s.agent_people, (x) => agents.has(x.agent)));
   store.checkpoint(true);
   store.pruneLog(0);
-  return { pages: pages.size, notes: notes.size, groups: groups.size, routines: routines.size, tasks: tasks.length, workspaces: workspaces.length, talks: talks.length, posts: fposts.length };
+  return { pages: pages.size, notes: notes.size, groups: groups.size, routines: routines.size, tasks: tasks.length, workspaces: workspaces.length, pipelines: pipelines.size, talks: talks.length, posts: fposts.length };
 }

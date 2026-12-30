@@ -118,8 +118,7 @@ async function work(dir: string, id: string, pid: number) {
   const picture = await call("POST", `/api/procs/${HOST}-${pid}/apis/call`, { api: "openai.image", input: { prompt: "a bean", n: 1 }, dir, here: true });
   const branches = await get(`/api/branches?root=${encodeURIComponent(dir)}`);
   const ws = (await call("POST", "/api/workspaces", { folder: { path: dir }, name: id })).id;
-  const [at] = (await get(`/api/workspaces/${ws}/pipelines`)).checkouts || [];
-  const pipelines = await get(`/api/workspaces/${ws}/pipelines?${new URLSearchParams({ view: "catalog", machine: at?.machine, folder: at?.folder })}`);
+  const pipelines = await get(`/api/workspaces/${ws}/pipelines/found`);
   const worktree = await call("POST", "/api/launch", { agent: "claude", root: dir, prompt: "Again, on its own", worktree: true });
   await sleep(1500); // the page's folders are looked at in the background
   const folder = (await stateOf(get)).folders?.find((f) => f.root === dir);
@@ -138,7 +137,7 @@ try {
   check(p.picture.saved?.[0]?.path.startsWith(path.join(plain, ".agentbook", "api")), "a picture it made is saved there", p.picture);
   check(p.folder && !p.folder.branch && !p.folder.branches && !p.folder.wip, "the page shows the folder with no branch", p.folder);
   check(p.branches.status === 404 && p.branches.error === `${plain} isn't a git checkout.`, "asked for its branches, it has none", p.branches);
-  check(p.pipelines.status === 409 && p.pipelines.error === "No Git commit in the workspace folder.", "nor pipelines", p.pipelines);
+  check(!p.pipelines.found?.length && p.pipelines.unread?.[0]?.error === "No Git commit in the workspace folder.", "nor pipelines to import", p.pipelines);
   check(p.worktree.status === 409 && p.worktree.error === "Garden plan isn't a git checkout, so it has no branches to pick from.", "nor a worktree for a new thread", p.worktree);
   check(!asked(plain).length, "and git wasn't run there once", asked(plain).join("\n      "));
 
@@ -146,7 +145,7 @@ try {
   const r = await work(repo, "app", 8102);
   check(r.thread?.root === repo && r.thread.branch === "main", "a thread in a repo is on its branch", r.thread);
   check(r.line?.changes.reach?.changed === 1, "its turn says how far the change reaches", r.line);
-  check(r.folder?.branch === "main" && r.branches.branch === "main" && r.pipelines.status === 200 && r.worktree.status === 200, "its branch, its pipelines and a worktree are there", { folder: r.folder, branches: r.branches, pipelines: r.pipelines, worktree: r.worktree });
+  check(r.folder?.branch === "main" && r.branches.branch === "main" && r.pipelines.unread?.length === 0 && r.worktree.status === 200, "its branch, its pipelines and a worktree are there", { folder: r.folder, branches: r.branches, pipelines: r.pipelines, worktree: r.worktree });
   check(fs.readFileSync(path.join(repo, ".git", "info", "exclude"), "utf8").includes(".agentbook/api/"), "a picture it made is kept out of the repo's commits");
   check(asked(repo).length > 5, "and git was asked", asked(repo));
 } finally {

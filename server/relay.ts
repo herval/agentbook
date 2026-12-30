@@ -27,7 +27,6 @@ import path from "node:path";
 import { COMMANDS, INFO, MIN_PROTOCOL, READS, check, infoKind, opFrom, OPS, PROTOCOL, stateFrom } from "../plugin/shared/protocol.ts";
 import { machineName } from "../plugin/shared/ids.ts";
 import { cloudSessionId, codexTaskId } from "../plugin/shared/cloud-refs.ts";
-import { turnsOn } from "../plugin/shared/pipeline-draft.ts";
 import { markRuns } from "../plugin/shared/routine-feed.ts";
 import { createStore, FAILED_START_KEPT_MS, liveNow, publicState, type KeptRows, type Store } from "../plugin/shared/store.ts";
 import { CHECK_ROWS, checkKept } from "../plugin/shared/touched.ts";
@@ -36,6 +35,7 @@ import type { Avatar, CodeRun, Iso, Loop, RoutineRef } from "../plugin/shared/ty
 import type { OpKind, OpOf } from "../plugin/shared/ops.ts";
 import type { Mode, RuntimeId } from "../plugin/shared/runtimes.ts";
 import type { BotMaker } from "../plugin/shared/bots.ts";
+import type { PipelineSchedule } from "../plugin/shared/pipelines.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { BlobTables } from "./storage/blobs.ts";
 import { RelayTables } from "./storage/relay.ts";
@@ -116,6 +116,7 @@ export type DeviceInfo = {
   machine?: MachineInfo;
   folders?: FoldersInfo;
   pace?: PaceInfo;
+  pipelines?: { schedules: PipelineSchedule[] };
   [post: `post:${string}`]: PostInfo;
   [agent: `agent:${string}`]: AgentInfo;
 };
@@ -1023,7 +1024,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     let agent: unknown = null;
     // A pipeline's run starts a thread for each agent it names, as their steps come up. After that its machine checks the
     // next step's: the one named here has the step before.
-    const opens = kind === "post.pipeline" && (args?.action === "run" || args?.action === "schedule" || args?.action === "ask" || turnsOn(args?.draft));
+    const opens = kind === "post.pipeline" && (args?.action === "run" || args?.action === "ask" || (args?.action === "schedule" && !!args.definition));
     if (opens && (args.agents || args.picks)) {
       for (const each of [...Object.values(args.agents || {}), ...Object.values(args.picks || {})]) {
         const error = startError(D, kind, { ...args, agent: each, agents: undefined, picks: undefined });

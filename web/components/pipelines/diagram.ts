@@ -1,12 +1,12 @@
 import { stageTitle, title } from "../../../plugin/shared/pipelines.ts";
-import type { Pipeline, PipelineGate, PipelineRun, PipelineScope, PipelineStage, PipelineStatus, PipelineVisit, PipelineWorker } from "../../../plugin/shared/pipelines.ts";
+import type { PipelineGate, PipelineRun, PipelineStage, PipelineStatus, PipelineVisit, PipelineWorker } from "../../../plugin/shared/pipelines.ts";
 
 export type Point = {
   key: string; title: string; worker?: PipelineWorker; stage?: PipelineStage; gate?: PipelineGate;
   status?: PipelineStatus; visits?: number; role?: string; terminal?: boolean; order?: number;
 };
 export type Edge = { from: string; to: string; condition?: string; taken?: boolean };
-export type Diagram = { points: Point[]; edges: Edge[]; start: string };
+export type Diagram = { points: Point[]; edges: Edge[] };
 
 export { stageTitle, title };
 
@@ -18,24 +18,17 @@ export function attemptStatus(v: PipelineVisit, run: PipelineRun): PipelineStatu
 
 // A stage visited repeatedly stays one node. Its visits and each edge taken
 // come from the log, never from the current definition or the stage's position.
-export function diagram(p: Pick<Pipeline, "team">, scope?: PipelineScope, run?: PipelineRun): Diagram {
+export function diagram(run: PipelineRun): Diagram {
+  const { team, graph: scope } = run.definition;
   const points: Point[] = [];
   const edges: Edge[] = [];
-  if (!scope) {
-    const lead = p.team.find((t) => t.lead);
-    for (const w of [...p.team].sort((a, b) => Number(b.lead) - Number(a.lead))) {
-      points.push({ key: w.id, title: title(w.id), role: w.lead ? "Foreman" : "Worker", worker: w });
-      if (!w.lead) for (const from of w.spawnableBy ?? (lead ? [lead.id] : [])) edges.push({ from, to: w.id, condition: "May delegate" });
-    }
-    return { points, edges, start: lead?.id || points[0]?.key };
-  }
   points.push({ key: "start", title: "Start", terminal: true });
-  for (const e of scope.start) edges.push({ from: "start", to: e.stage, condition: e.when, taken: run?.visits[0]?.stage === e.stage });
+  for (const e of scope.start) edges.push({ from: "start", to: e.stage, condition: e.when, taken: run.visits[0].stage === e.stage });
   for (const [index, s] of scope.stages.entries()) {
-    const visits = run?.visits.filter((v) => v.stage === s.id) || [];
+    const visits = run.visits.filter((v) => v.stage === s.id);
     const last = visits.at(-1);
-    const active = run?.stage === s.id;
-    const worker = p.team.find((w) => w.id === s.worker);
+    const active = run.stage === s.id;
+    const worker = team.find((w) => w.id === s.worker);
     const status = active && !last?.result ? run.status : last?.result ? "succeeded" : undefined;
     points.push({ key: s.id, title: stageTitle(scope, s.id), order: index + 1, stage: s, worker, role: s.worker, status, visits: visits.length });
     let prev = s.id;
@@ -49,8 +42,8 @@ export function diagram(p: Pick<Pipeline, "team">, scope?: PipelineScope, run?: 
     }
     s.to.forEach((edge, index) => edges.push({ from: prev, to: edge.stage, condition: edge.when, taken: visits.some((v) => v.edge === index) }));
   }
-  points.push({ key: "end", title: "End", terminal: true, status: run?.status === "succeeded" ? "succeeded" : undefined });
-  return { points, edges, start: scope.start[0]?.stage };
+  points.push({ key: "end", title: "End", terminal: true, status: run.status === "succeeded" ? "succeeded" : undefined });
+  return { points, edges };
 }
 
 export type Box = { x: number; y: number; w: number; h: number };

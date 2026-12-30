@@ -13,7 +13,8 @@ import { toast } from "../../lib/toast.ts";
 import { RunFace } from "../bar/SettingsChip.tsx";
 import { Icon } from "../Icon.tsx";
 import { WordsBox } from "../WordsBox.tsx";
-import { request, runId, sent, useCommand, useReads, whole, type Location } from "./data.ts";
+import { Changes } from "./Changes.tsx";
+import { request, runId, useCommand, useReads, type Location } from "./data.ts";
 import { howSays } from "./how.tsx";
 import { adopt, done, type Done } from "./steps.ts";
 import { Face, whoOf } from "./who.tsx";
@@ -25,21 +26,18 @@ export type Asked = { now?: { id: string; words: string }; last?: string; thread
 type Told = { draft?: Draft; done?: Done[]; said?: string; error?: string };
 
 const WORDS = 6000;
-// The changes said one by one. More than that, the row shows.
-const SAID = 3;
-
 // How its machine starts one (asks.ts there): on its own model, only reading.
 const ASKS = { model: "", effort: "low", mode: "plan" as const };
 // Claude Code where the machine has one, else Codex.
 const asker = (loc: Location) => ASKED.map((h) => loc.source.agents.find((a) => a.harness === h)).find(Boolean);
 
 type Props = {
-  loc: Location; page: string; path: string; revision: string; draft: Draft; was: Draft | null;
+  loc: Location; page: string; draft: Draft; was: Draft | null;
   asked: Asked; keep: (asked: Asked) => void; apply: (next: Draft, sel?: string) => void; undo: () => void;
 };
-export function useAsk({ loc, page, path, revision, draft, was, asked, keep, apply, undo }: Props) {
+export function useAsk({ loc, page, draft, was, asked, keep, apply, undo }: Props) {
   const agent = asker(loc);
-  const box = `pipeline:${[loc.workspace, loc.source.machine, loc.source.folder, page].join(":")}`;
+  const box = `pipeline:${page}`;
   const [told, tell] = useState<Told>({});
   const { send, error } = useCommand(loc);
   const { now, last, threads } = asked;
@@ -57,7 +55,7 @@ export function useAsk({ loc, page, path, revision, draft, was, asked, keep, app
     if (answer.status === "lost") return over({ error: `agentbook restarted on ${loc.source.machine}. Ask again.` });
     if (answer.error) return over({ error: answer.error });
     if (!answer.draft) return over({ said: answer.said || "Nothing changed." });
-    const next = adopt(whole(answer.draft), draft, was);
+    const next = adopt(answer.draft, draft, was);
     const all = done(next, draft);
     apply(next, all.find((x) => x.at)?.at);
     over({ draft: next, done: all });
@@ -69,7 +67,7 @@ export function useAsk({ loc, page, path, revision, draft, was, asked, keep, app
     if (long) return toast(long), { ok: false };
     const start = async (after?: string) => {
       const id = runId();
-      const r = await send({ action: "ask", id, version: 0, agent: agent.id, path, revision, draft: sent(loc, draft), input, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(after ? { after } : {}) });
+      const r = await send({ action: "ask", id, agent: agent.id, draft, input, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(after ? { after } : {}) });
       return r && { ...r, id };
     };
     tell({});
@@ -80,7 +78,7 @@ export function useAsk({ loc, page, path, revision, draft, was, asked, keep, app
     return { ok: !!r };
   }
   function stop() {
-    void send({ action: "stop", id: now.id, version: 0, agent: agent.id, path, revision });
+    void send({ action: "stop", id: now.id, agent: agent.id });
     over({}, true);
   }
   // The edit is over, saved or not.
@@ -94,7 +92,7 @@ export function useAsk({ loc, page, path, revision, draft, was, asked, keep, app
   const changed = !now && told.draft === draft ? told.done : undefined;
   const said = wrong ? <span className="pipe-error">{wrong}</span>
     : now ? <span>{thread ? <a href={threadHref(thread)}>Working</a> : "Working"}</span>
-      : changed ? <span>{changed.slice(0, SAID).map((x, i) => <Said key={i} {...x} />)}{changed.length > SAID && <span>{changed.length - SAID} more</span>}</span>
+      : changed ? <Changes all={changed} />
         : told.said && <span>{told.said}</span>;
   return {
     asking: !!now, end,
@@ -115,7 +113,3 @@ export function useAsk({ loc, page, path, revision, draft, was, asked, keep, app
     </div>,
   };
 }
-
-const Said = ({ did, name, after, to }: Done) => <span>
-  {did} <b>{name}</b>{after && <> after <b>{after}</b></>}{to && (did === "Renamed" ? <> to <b>{to}</b></> : `: ${to}`)}
-</span>;
