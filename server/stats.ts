@@ -31,11 +31,18 @@ type Span = [from: number, to: number];
 export interface StatThread {
   id: string;
   title: string;
-  agent: { id: string; name: string } | null;
+  agent: { id: string; name: string; kind?: string } | null;
   model: string | null;
   workspaces: string[];
+  // The folder it's in, by its name.
+  repo?: string;
+  // The thread that started it, those that wrote to it (and how often), and its subagents (rings.ts).
+  from?: string | null;
+  talks: Map<string, number>;
+  subs: { title: string; at: number; done: number }[];
   started: number;
   worked: number;
+  steps: number;
   lines: { at: number; add: number }[];
   said: number[];
   turns: Span[];
@@ -51,14 +58,22 @@ export interface StatStore {
   cold?: { messagesChunk(after: number, limit: number): { ord: number; item: Message }[]; rows(part: "questions", posts: null): Question[] } | null;
 }
 // A thread to count: its record, by its id on its machine, and what the page knows of it.
-export type StatPost = Pick<StatThread, "id" | "title" | "agent" | "model" | "workspaces"> & { s: Session };
+export type StatPost = Pick<StatThread, "id" | "title" | "agent" | "model" | "workspaces" | "repo" | "from"> & { s: Session };
+// What of its work the server reads: the tokens a thread used, and its subagents. `idOf`: the page's id for a thread
+// one of its messages names. `rest` lets the server answer others between chunks of a long history.
+export interface StatWork {
+  spentOf?: (post: string) => Spent | null;
+  subsOf?: (post: string) => StatThread["subs"];
+  idOf?: (post: string) => string;
+  rest?: () => Promise<void>;
+}
 
 const ms = (t: string | null | undefined): number => Date.parse(t || "") || 0;
-// What one message says here: when, and whether it opens a turn (`human`), and is one you wrote.
-type Heard = { at: number; human: boolean; yours: boolean };
+// What one message says here: when, and whether it opens a turn (`human`), and is one you wrote, or a thread did (`by`).
+type Heard = { at: number; human: boolean; yours: boolean; by?: string };
 const heard = (m: Message): Heard => {
   const human = m.from === "human";
-  return { at: ms(m.at), human, yours: human && YOURS.has(m.via) && m.own !== "" && !m.routine && !m.ping && !m.hook && !m.poll };
+  return { at: ms(m.at), human, yours: human && YOURS.has(m.via) && m.own !== "" && !m.routine && !m.ping && !m.hook && !m.poll, ...(m.ping?.from_post ? { by: m.ping.from_post } : {}) };
 };
 
 export function turnsOf(started: number, said: Pick<Heard, "at" | "human">[]): Span[] {
@@ -78,9 +93,8 @@ export function turnsOf(started: number, said: Pick<Heard, "at" | "human">[]): S
 const spentIn = (spent: Spent | null): StatThread["spent"] =>
   Object.entries(spent || {}).flatMap(([hour, models]) => Object.entries(models).map(([as, n]) => ({ at: hourAt(hour), model: plainModel(as), tokens: sum(n), cost: priceOf(as, n) })));
 
-// The threads of one machine. `spentOf`: the tokens one used. `rest` lets the server answer others between chunks of a
-// long history.
-export async function gather(store: StatStore, posts: StatPost[], spentOf: (post: string) => Spent | null = () => null, rest = () => new Promise<void>((r) => setImmediate(r))): Promise<StatThread[]> {
+// The threads of one machine.
+export async function gather(store: StatStore, posts: StatPost[], { spentOf = () => null, subsOf = () => [], idOf = (x) => x, rest = () => new Promise((r) => setImmediate(r)) }: StatWork = {}): Promise<StatThread[]> {
   const ids = new Set(posts.map((p) => p.s.id));
   const said = new Map<string, Heard[]>();
   const add = (to: Map<string, Heard[]>, m: Message) => {
@@ -109,10 +123,15 @@ export async function gather(store: StatStore, posts: StatPost[], spentOf: (post
   for (const { s, ...p } of posts) {
     const list = said.get(s.id) || [];
     const merged = Object.values(s.prs || {}).filter((x) => !x.off && x.how !== "branch" && x.gh?.state === "merged" && x.gh.closed);
+    const talks: StatThread["talks"] = new Map();
+    for (const { by } of list) if (by) talks.set(idOf(by), (talks.get(idOf(by)) || 0) + 1);
     out.push({
       ...p,
+      talks,
+      subs: subsOf(s.id),
       started: ms(s.started),
       worked: s.stats?.worked_ms || 0,
+      steps: s.stats?.steps || 0,
       lines: (s.updates || []).filter((u) => u.changes?.add).map((u) => ({ at: ms(u.at), add: u.changes.add })),
       said: list.filter((m) => m.yours).map((m) => m.at),
       turns: turnsOf(ms(s.started), list),
@@ -157,7 +176,7 @@ export function clockIn(tz: string): (t: number) => number {
     return t + off;
   };
 }
-const dayOf = (local: number): number => Math.floor(local / DAY);
+export const dayOf = (local: number): number => Math.floor(local / DAY);
 const dateOf = (day: number): string => new Date(day * DAY).toISOString().slice(0, 10);
 // Weeks start on Monday (day 0 was a Thursday).
 const mondayOf = (day: number): number => Math.floor((day + 3) / 7) * 7 - 3;
@@ -166,6 +185,16 @@ const monthOf = (day: number): number => {
   return dayOf(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
 };
 const nextMonth = (day: number): number => monthOf(monthOf(day) + 31);
+// The bars from one day to another, each its first day and the next one's: a day, or a week or a month over a long time.
+type Bin = [day: number, next: number];
+export function binsOf(from: number, to: number): { by: StatsQ["by"]; bins: Bin[] } {
+  const by = to - from < 62 ? "day" : to - from < 60 * 7 ? "week" : "month";
+  const next = by === "day" ? (d: number) => d + 1 : by === "week" ? (d: number) => d + 7 : nextMonth;
+  const bins: Bin[] = [];
+  for (let d = by === "day" ? from : by === "week" ? mondayOf(from) : monthOf(from); d <= to; d = next(d)) bins.push([d, next(d)]);
+  return { by, bins };
+}
+export const barOf = ([day, next]: Bin, today: number): { from: string; to: string } => ({ from: dateOf(day), to: dateOf(Math.min(next - 1, today)) });
 
 export function middle(list: number[]): number | null {
   if (!list.length) return null;
@@ -333,13 +362,11 @@ export function statsOf(threads: StatThread[], range: StatsRange, tz: string, no
 
   // All time's bars start where there's time to show: history can go back months further than that.
   const from = range === "all" ? [...perDay].reduce((d, [x, worked]) => (worked > 0 ? Math.min(d, x) : d), today) : start;
-  const by = today - from < 62 ? "day" : today - from < 60 * 7 ? "week" : "month";
+  const { by, bins } = binsOf(from, today);
   const bars: StatsQ["bars"] = [];
-  const binStart = by === "day" ? (d: number) => d : by === "week" ? mondayOf : monthOf;
-  const binNext = by === "day" ? (d: number) => d + 1 : by === "week" ? (d: number) => d + 7 : nextMonth;
-  for (let d = binStart(from); d <= today; d = binNext(d)) {
-    const bar = { from: dateOf(d), to: dateOf(Math.min(binNext(d) - 1, today)), worked: 0, tokens: 0, cost: 0 };
-    for (let x = d; x < binNext(d); x++) {
+  for (const bin of bins) {
+    const bar = { ...barOf(bin, today), worked: 0, tokens: 0, cost: 0 };
+    for (let x = bin[0]; x < bin[1]; x++) {
       bar.worked += perDay.get(x) || 0;
       bar.tokens += spentOn.get(x)?.tokens || 0;
       bar.cost += spentOn.get(x)?.cost || 0;

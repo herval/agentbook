@@ -170,6 +170,8 @@ export interface RuntimeInfo {
   id: RuntimeId;
   // Its name, as a person reads it: "Codex".
   name: string;
+  // Who makes it, when that says more than its name: "OpenAI".
+  maker?: string;
   // Where its threads run, when that's a place of its own: "Codex Cloud", "claude.ai".
   place?: string;
   // Its threads' procs start with one of these, then ":": the first is what new threads get, the rest are older names.
@@ -235,6 +237,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
   "claude-code": {
     id: "claude-code",
     name: "Claude Code",
+    maker: "Anthropic",
     procs: [],
     // Claude Code auto-backgrounds MCP tool calls at 120 s (telling the agent it can keep working and later waking
     // a second turn when the poll ends), while agentbook already wakes idle sessions when an answer arrives. So
@@ -247,6 +250,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
   codex: {
     id: "codex",
     name: "Codex",
+    maker: "OpenAI",
     procs: ["codex"],
     // Codex's MCP client drops tool calls after 60 s, so ab_ask returns at once by default and caps explicit waits at 45 s.
     caps: { ...LOCAL, askWaitMax: 45, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", limits: "own", updates: true, installs: true, mcps: "connected" },
@@ -286,6 +290,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
   dsh: {
     id: "dsh",
     name: "DeepSeek Harness",
+    maker: "DeepSeek",
     procs: ["dsh"],
     caps: { ...LOCAL, delivery: { midTurn: "hold", idle: "send" }, models: true, switchesMode: "now", modes: MODES, installs: true },
     about: "Agent in DeepSeek Harness",
@@ -298,6 +303,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
   antigravity: {
     id: "antigravity",
     name: "Antigravity",
+    maker: "Google",
     procs: ["agy"],
     caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, askWaitMax: 300, tools: "sure", models: true, switchesMode: "now", modes: MODES, fullApart: true, installs: true, mcps: "configured" },
     about: "Coding agent in Antigravity CLI",
@@ -311,6 +317,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
   grok: {
     id: "grok",
     name: "Grok",
+    maker: "xAI",
     procs: ["grok"],
     caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, askWaitMax: 300, tools: "sure", models: true, efforts: true, switchesMode: "now", modes: ["ask", "auto", "full"], commands: "wait", updates: true, installs: true, mcps: "configured" },
     about: "Coding agent in Grok CLI",
@@ -333,6 +340,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
   "claude-agent": {
     id: "claude-agent",
     name: "Claude Agent",
+    maker: "Anthropic",
     procs: ["claude-agent", "managed"],
     caps: { ...LOCAL, discovers: "own", where: "repo", localFiles: false, attach: "upload", askWait: 300, askWaitMax: 300, tools: "sure", guests: false, routines: false },
     about: "Agent in Anthropic's cloud",
@@ -353,6 +361,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
   devin: {
     id: "devin",
     name: "Devin",
+    maker: "Cognition",
     procs: ["devin"],
     caps: { ...LOCAL, discovers: "own", where: "repo", localFiles: false, attach: "upload", tools: "none", writesPages: false, comments: false, guests: false, routines: false, mcps: false },
     about: "Agent in Devin's cloud",
@@ -411,6 +420,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
   "claude-cloud": {
     id: "claude-cloud",
     name: "Claude Code",
+    maker: "Anthropic",
     place: "claude.ai",
     procs: ["claudecloud"],
     caps: { ...LOCAL, discovers: "own", where: "repo", localFiles: false, tools: "none", writesPages: false, comments: false, delivery: { midTurn: "steer", idle: "send" }, guests: false, routines: false, mcps: false },
@@ -419,6 +429,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
   "codex-cloud": {
     id: "codex-cloud",
     name: "Codex",
+    maker: "OpenAI",
     place: "Codex Cloud",
     procs: ["codexcloud"],
     caps: { ...LOCAL, where: "repo", localFiles: false, tools: "none", writesPages: false, comments: false, guests: false, routines: false, replies: false, applies: true, mcps: false },

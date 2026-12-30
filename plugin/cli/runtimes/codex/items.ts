@@ -42,6 +42,13 @@ export interface CodexItem {
   status?: string;
   [k: string]: unknown;
 }
+// An item of a thread's, as thread/items/list says it: the turn it's in, and when it started and ended, in ms.
+export interface CodexItemEntry {
+  turnId: string;
+  item: CodexItem;
+  startedAtMs?: number | null;
+  completedAtMs?: number | null;
+}
 // What thread/start, thread/resume, thread/fork and thread/read answer: the thread, and what it runs with.
 export interface CodexThreadReply {
   thread?: CodexThread;

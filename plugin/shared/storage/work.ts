@@ -5,6 +5,7 @@
 import { scoped, transaction } from "./sqlite.ts";
 import type { DatabaseSync } from "./sqlite.ts";
 import type { SpentKept } from "../tokens.ts";
+import type { Tally } from "../tally.ts";
 
 // What agentbook-cli sent its server of a post's work (plugin/cli/work.ts): its steps, its plan, its turn, its
 // pictures and its changes, each as it was sent, so only what changed goes next time.
@@ -15,6 +16,14 @@ export interface WorkSent {
   images: Record<string, number>;
   changes: Record<string, string>;
   changesAt?: string;
+}
+
+// What a thread came to before the part of it agentbook-cli follows, as it last counted that (plugin/cli/counts.ts): of a
+// Claude Code thread, the lines of its transcript (`file`, its name) that begin before byte `to`.
+export interface Counted {
+  tally: Tally;
+  file?: string;
+  to?: number;
 }
 
 export class WorkTables {
@@ -75,6 +84,15 @@ export class WorkTables {
     return had?.since || now;
   }
 
+  /* ---------- the steps agentbook-cli counted (work, under its own scope) ---------- */
+
+  counted(post: string): Counted | null {
+    return (this.work(post, "counted")?.data as Counted | undefined) || null;
+  }
+  keepCounted(post: string, counted: Counted): void {
+    this.saveWork(post, "counted", counted);
+  }
+
   /* ---------- what the page keeps of a post's work (work_steps, work) ---------- */
 
   // A post's steps from `from` on, and its plan and turn: the steps it had past them, or past `total`, go. All or
@@ -89,6 +107,10 @@ export class WorkTables {
   }
   steps(post: string): unknown[] {
     return (this.#q("select data from work_steps where scope = ? and post = ? order by i").all(this.#scope, post) as { data: string }[]).map((r) => JSON.parse(r.data));
+  }
+  // Those of them with some words in them, as they're kept.
+  stepsWith(post: string, words: string): unknown[] {
+    return (this.#q("select data from work_steps where scope = ? and post = ? and instr(data, ?) order by i").all(this.#scope, post, words) as { data: string }[]).map((r) => JSON.parse(r.data));
   }
   // The rest of a post's work, by key ("plan", "images:<step>", "picture:<url>", "changes:<scope>", "spent"): written over.
   saveWork(post: string, key: string, data: unknown, at = new Date().toISOString()): void {

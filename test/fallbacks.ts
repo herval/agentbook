@@ -34,7 +34,9 @@ const check = (cond: unknown, label: string, extra: unknown = "") => {
   if (!cond) failures++;
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async <T>(fn: () => T | Promise<T>, ms = 12000): Promise<T> => {
+// Long, for a slow machine: Claude Code is asked to take a thread over within 3 seconds here, and after more than 12 on
+// some of GitHub's.
+const until = async <T>(fn: () => T | Promise<T>, ms = 45000): Promise<T> => {
   const end = Date.now() + ms;
   for (;;) {
     const v = await fn();
@@ -381,6 +383,7 @@ try {
   await set([{ agent: "codex", model: "gpt-6-luna" }], true, "codex");
   const luna = await codexThread("Say you hit the usage limit, on this model");
   const onLuna = await until(() => codexTurns(luna).find((x) => x.params.model === "gpt-6-luna"));
+  await until(async () => !(await detail(luna)).failed); // once Codex's answer says that turn began
   const same = await detail(luna);
   check(/on another model/.test(JSON.stringify(onLuna?.params?.input || "")) && same.fallback?.model === "gpt-6-luna" && !elsewhere(same.fallback) && !same.failed, "or the same thread goes on, on another of Codex's models", [same.fallback, same.failed]);
   await set([{ agent: "claude" }], true, "codex");
@@ -438,12 +441,16 @@ try {
   stop("fb-cut", "rate_limit", LIMIT);
   check(await until(() => codexLog().filter((x) => x.method === "thread/start").length > asks), "Codex is asked to take over, and says nothing yet");
   fs.rmSync(HOLD);
+  // And one for which another is still being picked, however slow the machine: its agent's limits are being read.
+  claudeApi.usage = () => new Promise<never>(() => {});
   await work("fb-restart");
   stop("fb-restart", "rate_limit", LIMIT);
-  await until(async () => (await detail("fb-restart")).fallback, 3000);
+  const picking = await until(async () => (await detail("fb-restart")).fallback);
+  check(picking && !picking.agent, "and for another thread the next is still being picked", picking);
   const gone = new Promise((r) => server.once("exit", r));
   server.kill("SIGKILL");
   await gone;
+  claudeApi.usage = full;
   await start();
   const after = await until(async () => {
     const d = await detail("fb-restart").catch(() => null);

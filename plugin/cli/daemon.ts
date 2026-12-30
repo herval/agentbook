@@ -106,6 +106,7 @@ import { cleanPath } from "../shared/groups.ts";
 import { ATTACHABLE, cleanData, noteLines } from "../shared/widgets.ts";
 import { LIMITS as SHAPE_LIMITS, localPictures, shapeOf, withDraft } from "../shared/shapes.ts";
 import { reachOf } from "./reach.ts";
+import { createCounts } from "./counts.ts";
 import { createWork, WORK_OPS } from "./work.ts";
 import { HELD_SAYS, createHeldVerdicts } from "./held-verdicts.ts";
 import { createWebPages, webSaid } from "./web-pages.ts";
@@ -283,7 +284,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const a = state.agents[id];
     return a?.config_dir && AGENT_CONFIGS[a.kind] && !isDefaultAgentConfig(a.kind as RuntimeId, a.config_dir) ? { id: a.id, name: a.name, kind: a.kind as RuntimeId, configDir: a.config_dir } : undefined;
   };
-  const transcripts = createTranscripts({ configDir: s => state.agents[s.agent]?.config_dir || null });
+  const transcripts = createTranscripts({ configDir: s => state.agents[s.agent]?.config_dir || null, midway: (s, d) => counts.midway(s, d) });
+  const counts = createCounts({ store, locate: transcripts.locate, following: transcripts.following, runtimeOf: (s) => rtOf(s), log });
   const changes = createChanges({ load: transcripts.load });
   let uplink = null; // set once the server is known (setUplink)
   // Your other machines' pages it sends its threads to as well (main.ts keepPeers): what changes goes to them too.
@@ -512,6 +514,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         if (save) saveSnapshot(state.sessions[id]);
         if (id) work.touch(id, { changes: !!save });
       },
+      counted: (id, tally, files) => counts.save(id, tally, files),
       undelivered: (post, events, why) => undelivered(post, events, why),
       ack: (oids) => void commit({ t: "outbox.ack", oids }),
       base: {
@@ -6546,6 +6549,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     setTimeout(() => checkUpdates(), Number(process.env.AGENTBOOK_UPDATE_CHECK_START_MS || 20e3)).unref();
     // The work of the last two weeks' posts, for a server that doesn't have it yet.
     if (uplink) setTimeout(() => work.backfill(), 3000).unref();
+    void counts.fillIn();
     syncRuntime()
       .then(pickUpAll)
       .then(() => fallbacks.recover())
