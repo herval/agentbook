@@ -19,8 +19,11 @@ export interface SentStep {
   title?: string;
   turn?: number;
   at?: Iso | null;
+  done?: Iso | null;
   url?: string;
 }
+// How every runtime's adapter names the step that starts a subagent (plugin/cli/transcript.ts, runtimes/codex/items.ts).
+const SUBAGENT = "Subagent: ";
 // What a post changed in a scope, as its machine sent it: each file it changed with its hunks (diff.ts's capped:
 // `more`, the lines left out), their totals, and its commits. A step's scope ("s:<id>") has only its files.
 export interface ScopeChanges {
@@ -84,6 +87,9 @@ export function createWork({ onPicture = () => {} }: { onPicture?: (D: Device, o
     if (!plan) return null;
     return { steps: tables(D).steps(post) as SentStep[], plan: plan.data.plan, turn: plan.data.turn };
   }
+  // The subagents it started, of the steps its machine sent: what each was for, and from when to when.
+  const subagents = (D: Device, post: string): { title: string; at: number; done: number }[] =>
+    (tables(D).stepsWith(post, `"title":"${SUBAGENT}`) as SentStep[]).map((s) => ({ title: s.title.slice(SUBAGENT.length), at: Date.parse(s.at || "") || 0, done: Date.parse(s.done || "") || 0 }));
   // A picture its agent saw on a step: { sha, type, size }, or null.
   const image = (D: Device, post: string, step: string, i: number): StepImage | null => (get(D, post, `images:${step}`)?.data as StepImage[] | undefined)?.[i] || null;
   // A picture its agent named by its path: { sha, type, size }, or { status, error } for why its machine couldn't
@@ -101,5 +107,5 @@ export function createWork({ onPicture = () => {} }: { onPicture?: (D: Device, o
   const version = (D: Device, post: string): number => changed.get(`${D.id}\n${post}`) || 0;
   // Every blob a machine's work names (to keep when cleaning up).
   const blobsOf = (D: Device): string[] => [...(tables(D).workWith("images:") as StepImage[][]).flatMap((list) => list.map((x) => x.sha)), ...(tables(D).workWith("picture:") as PictureKept[]).map((p) => p.sha).filter(Boolean)];
-  return { apply, steps, image, picture, changes, spent, version, blobsOf };
+  return { apply, steps, subagents, image, picture, changes, spent, version, blobsOf };
 }
