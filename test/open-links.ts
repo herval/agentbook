@@ -5,7 +5,8 @@
 //     for non-contacts, targeted connection `want` pull-on-miss, and uniform 404 for unshared, revoked, non-contact, or
 //     nonexistent items;
 //   - the links the server gives out (server/core/links.ts): the relay's, never its own address, and they open here;
-//   - in a real browser, where there is one: Copy link, and a link clicked in the page opens there, not in a new tab.
+//   - in a real browser, where there is one: Copy link, and a link clicked in the page opens there, not in a new tab,
+//     nor on the relay when it's cmd- or middle-clicked.
 // Run: node test/open-links.ts
 
 import { spawnSync } from "node:child_process";
@@ -314,6 +315,24 @@ try {
       check(await until(() => tab.js(`location.hash === ${JSON.stringify(placeOf("thread", talk.id))}`), 5000), "clicked, the link opens the thread in the same tab");
       const tabs = (await tab.cdp("Target.getTargets")).result?.targetInfos?.filter((x: Json) => x.type === "page" && /\/open/.test(x.url));
       check(!tabs?.length && (await tab.js("window.opened")) === 0, "and no tab opens on the relay");
+
+      // Cmd-, ctrl- and middle-clicked, the browser (or the app around the page) opens the tab: at this page's address, not
+      // the relay's, and the link is the relay's again after, for Copy Link.
+      await tab.js(`location.hash = ${JSON.stringify(placeOf("task", task))}`);
+      check(await until(() => tab.js(`!!(${link})`), 5000), "the task's link again");
+      const goes = (type: string, how: object) => tab.js(`(async () => {
+        const a = ${link}, was = [a.getAttribute("href"), a.getAttribute("target")];
+        let went = null;
+        addEventListener(${JSON.stringify(type)}, (e) => { went = [a.getAttribute("href"), a.getAttribute("target"), e.defaultPrevented]; e.preventDefault(); }, { once: true });
+        a.dispatchEvent(new MouseEvent(${JSON.stringify(type)}, { bubbles: true, cancelable: true, composed: true, ...${JSON.stringify(how)} }));
+        await new Promise((r) => setTimeout(r, 20));
+        return JSON.stringify({ went, back: a.getAttribute("href") === was[0] && a.getAttribute("target") === was[1], relay: was[0].includes("/open#") });
+      })()`);
+      const newTab = JSON.stringify({ went: [placeOf("thread", talk.id), null, false], back: true, relay: true });
+      for (const [what, type, how] of [["cmd-click", "click", { metaKey: true }], ["ctrl-click", "click", { ctrlKey: true }], ["middle-click", "auxclick", { button: 1 }]] as const) {
+        const got = await goes(type, how);
+        check(got === newTab, `a ${what} on the link opens its tab here (${got})`);
+      }
       await tab.shot("open-links");
       check(!browser.errors.length, `no errors on the page ${browser.errors.join("\n")}`);
     } finally {

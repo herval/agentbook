@@ -56,14 +56,31 @@ export function openWeb(raw: unknown) {
 
 // A click on a share link anywhere on the page (a task, a feed post, a doc) opens it here. Through the relay it would
 // come back to this same agentbook in a new tab, and out of an installed app into the browser. A cmd-, ctrl-, shift- or
-// alt-click still goes through it, and a link in text you're writing isn't followed.
+// middle-click is the browser's or the app's to answer, with a tab or a window of its own: for that one click the link
+// has its address on this page, which the app keeps to itself. An alt-click still goes to the relay, and a link in text
+// you're writing isn't followed.
 export function initLinks() {
-  document.addEventListener("click", (e) => {
-    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !(e.target instanceof Element)) return;
-    const a = e.target.closest<HTMLElement>("a[href]");
-    const here = a && !a.isContentEditable && hereHref(a.getAttribute("href") || "");
+  const click = (e: MouseEvent) => {
+    // In a shadow root (a package's preview), the page hears of the click as one on the root's host.
+    const at = e.composedPath()[0];
+    if (e.defaultPrevented || e.button > 1 || e.altKey || !(at instanceof Element)) return;
+    const a = at.closest<HTMLElement>("a[href]");
+    const href = a?.getAttribute("href") || "";
+    const here = a && !a.isContentEditable && hereHref(href);
     if (!here) return;
-    e.preventDefault();
-    go(here);
-  });
+    if (!e.button && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      e.preventDefault();
+      return go(here);
+    }
+    // Without its target, a cmd-click's tab opens behind this one, as any link's of the page does.
+    const target = a.getAttribute("target");
+    a.setAttribute("href", here);
+    a.removeAttribute("target");
+    setTimeout(() => {
+      a.setAttribute("href", href);
+      if (target !== null) a.setAttribute("target", target);
+    });
+  };
+  document.addEventListener("click", click);
+  document.addEventListener("auxclick", click);
 }
