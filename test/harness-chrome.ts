@@ -14,19 +14,23 @@ const CHROME = process.env.CHROME || (process.platform === "darwin" ? "/Applicat
 export const SHOT_DIR = process.env.AGENTBOOK_SHOT_DIR || "";
 export const hasChrome = !!CHROME && fs.existsSync(CHROME);
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// What a frame's script answers when it threw (`frame` below): no answer to anything asked of the frame.
+const THREW = "threw: ";
+const threw = (v: unknown) => typeof v === "string" && v.startsWith(THREW);
 export const until = async <T>(f: () => Promise<T>, ms = 20e3): Promise<T | null> => {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     const v = await f().catch(() => null);
-    if (v) return v;
+    if (v && !threw(v)) return v;
     await sleep(150);
   }
   return null;
 };
 let failures = 0;
 export const check = (cond: unknown, label: string, more = "") => {
-  console.log(`${cond ? "PASS" : "FAIL"}  ${label}${!cond && more ? `\n      ${more}` : ""}`);
-  if (!cond) failures++;
+  const ok = cond && !threw(cond);
+  console.log(`${ok ? "PASS" : "FAIL"}  ${label}${!ok && (more || cond) ? `\n      ${more || cond}` : ""}`);
+  if (!ok) failures++;
 };
 const KEYS: Record<string, number> = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, ArrowDown: 40, ArrowUp: 38 };
 
@@ -123,7 +127,7 @@ export async function browserFor(name: string, URL: string, cookie: string, exte
     const sid = (await send("Target.attachToTarget", { targetId: t.targetId, flatten: true })).result?.sessionId;
     const js = async (expression: string) => {
       const { result } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true }, sid);
-      return result?.exceptionDetails ? `threw: ${result.exceptionDetails.exception?.description || result.exceptionDetails.text}` : result?.result?.value;
+      return result?.exceptionDetails ? `${THREW}${result.exceptionDetails.exception?.description || result.exceptionDetails.text}` : result?.result?.value;
     };
     await send("Runtime.enable", {}, sid);
     const mouse = (type: string, x: number, y: number, more: object = {}) => send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, ...more }, sid);

@@ -54,7 +54,7 @@ const fileAt = async (p: string) => {
 
 // ---------- paged through ----------
 await on(`${at} === "1 / 6" && document.querySelectorAll("#strip .th").length === 7`, "a deck opens on its first slide, with each of its slides down the side");
-await on(`document.documentElement.dataset.edition === "cutout" && getComputedStyle(document.querySelector("#acts .dark")).borderTopLeftRadius === "2px"`, "the Slides toolbar uses Cutout");
+await on(`document.documentElement.dataset.edition === "cutout" && getComputedStyle(document.querySelector("#acts .go")).borderTopLeftRadius === "2px"`, "the Slides toolbar uses Cutout");
 await on(`getComputedStyle(${slide}.querySelector("h1")).fontSize !== "32px" && !document.querySelector("#acts [aria-label='Add slide']").hidden`, "drawn with what its slides share, for someone who can change them");
 await a.shot("slides");
 const coverPaint = `getComputedStyle(${slide}.querySelector("h1")).color`;
@@ -101,7 +101,7 @@ check(/<aside>/.test(await fileAt("slides/cover.html")), "with the rest of the s
 check((await f.js(at)) === "1 / 6" && !(await t.frame(/api\/artifact/, taken)), "and the deck wasn't opened anew for it");
 await f.js(`(() => { const n = document.querySelector("#notes"); n.focus(); n.value = "Say it <slowly>"; n.dispatchEvent(new Event("input")); n.blur(); })()`);
 await tap("Slide");
-await on(`document.querySelectorAll(".menu button").length === 5`, "a slide's menu");
+await on(`[...document.querySelectorAll(".pop .mi")].map((b) => b.textContent).join() === "Duplicate,Move later,Hide,Delete"`, "a slide's menu");
 await a.shot("slides-menu");
 await tap("Duplicate");
 await on(`${at} === "2 / 7" && ${slide}.querySelector("h1").textContent === "Harbour ferry, at night"`, "Duplicate puts a copy after it");
@@ -223,6 +223,32 @@ if (pf) {
   f = pf;
   await on(`${at} === "1 / 2" && ${slide}.querySelector("h2").textContent === "The plan"`, "with its own two, and the hidden one");
   await a.shot("slides-pptx");
+}
+
+// ---------- one that says less than the format asks ----------
+const loose: Record<string, string> = {
+  "deck.json": '{ "title": "Loose", "order": ["a", "b", "a"], "size": "4 : 3" }',
+  "deck.css": "h1{color:#a00}.big h1{font-size:90px}body section h1{font-size:50px}",
+  "slides/a.html": '<section class="big"><h1>No id</h1><p style="margin-top:20px">And a second line</p></section>',
+  "slides/b.html": '<!-- As sent. -->\n<section id="other"><h1>Another id</h1><img alt="" src="../media/dot.svg" data-crop="2 0% 0%" style="width:200px;height:100px"></section>',
+  "media/dot.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#14606b"/></svg>',
+};
+const { id: other } = await t.req("POST", "/api/pages/artifact", { cookie: me, body: { files: Object.fromEntries(Object.entries(loose).map(([p, s]) => [p, Buffer.from(s).toString("base64")])), title: "Loose" } });
+const asKept = async (p: string) => (await t.req("GET", `/api/pages/${other}/files?path=${encodeURIComponent(p)}`, { cookie: me })).file?.text as string;
+await a.cdp("Page.bringToFront");
+await a.go(`#/pages/${other}`);
+const lf = await nextFrame();
+if (lf) {
+  f = lf;
+  await on(`${at} === "1 / 2" && document.querySelector("#stage .sl").offsetWidth === 1440 && getComputedStyle(${slide}.querySelector("h1")).fontSize === "90px"`, "a deck with a slide twice in its order, and slides with no id of theirs, opens all the same");
+  await key("ArrowDown");
+  await on(`${at} === "2 / 2" && ${slide}.querySelector("img").naturalWidth === 40 && getComputedStyle(${slide}.querySelector("img")).objectViewBox.startsWith("inset(0% 50% 50% 0%")`, "with a picture by its path from the slide's own folder, cut as it says");
+  await on(`!document.querySelector("#acts [aria-label='Add slide']").hidden`, "to change by hand");
+  await press("h1");
+  await f.js(`(() => { const h = ${slide}.querySelector("h1"); getSelection().selectAllChildren(h); document.execCommand("insertText", false, "Mine"); h.blur(); })()`);
+  await on(`document.querySelector("#said").textContent === "Saved"`, "a word changed is saved", 12000);
+  check((await asKept("deck.json")) === loose["deck.json"] && (await asKept("slides/a.html")) === loose["slides/a.html"], "and the files nobody changed are as they were sent", `${await asKept("deck.json")} ${await asKept("slides/a.html")}`);
+  check((await asKept("slides/b.html")) === loose["slides/b.html"].replace('id="other"', 'id="b"').replace("Another id", "Mine"), "the one that was changed has its own id now, and all else in it as sent", await asKept("slides/b.html"));
 }
 
 // ---------- in one file ----------

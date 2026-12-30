@@ -12,7 +12,6 @@ import { openWeb } from "../../lib/links.ts";
 import { theirsOn, useMayOpen } from "../../lib/open-theirs.ts";
 import { noteHref, pageHref } from "../../lib/route.ts";
 import { heardMade } from "../../lib/side.ts";
-import { useApp } from "../../lib/store.ts";
 import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
 import { editorProps, frameTheme } from "../../lib/live-frames.ts";
 import { toast } from "../../lib/toast.ts";
@@ -89,7 +88,6 @@ function OpenArtifact({ p, v = null }: { p: PageRec; v?: number | null }) {
   const end = useChrome((s) => s.fullEnd);
   const dash = useDash(ref, p);
   const data = useArtifactData(p, v);
-  const part = useApp((s) => (s.route.name === "page" && s.route.id === p.id ? s.route.in || null : null));
   useBridge(ref, p, v, data, {
     shown: () => own.current.saved || own.current.loaded,
     saving: (on, stay) => {
@@ -105,10 +103,11 @@ function OpenArtifact({ p, v = null }: { p: PageRec; v?: number | null }) {
     hear: dash.hear,
   });
   useEffect(() => onThemeChange(() => { if (ref.current) frameTheme(ref.current); }), []);
-  // Where it opens is fixed when its link comes: a later #name of its own is its frame's, not a new load.
+  // Where it opens is fixed when its link comes: a later #name of its own is its frame's, not a new load. A new version
+  // opens where the one before was.
   const kept = useKept(p.id);
   const src = useRef<{ url: string; src: string; name: string } | null>(null);
-  if (url && kept !== undefined && src.current?.url !== url) src.current = { url, name: kept, src: `${url}?theme=${effectiveTheme()}${isDashPage(p) ? filtersIn(p) : ""}${part ? `#${enc(part)}` : ""}` };
+  if (url && kept !== undefined && src.current?.url !== url) src.current = { url, name: kept, src: `${url}?theme=${effectiveTheme()}${isDashPage(p) ? filtersIn(p) : ""}${partOf(p) ? `#${enc(partOf(p))}` : ""}` };
   if (error)
     return (
       <p className="muted art-wait" role="alert">
@@ -129,13 +128,18 @@ function OpenArtifact({ p, v = null }: { p: PageRec; v?: number | null }) {
     </div>
   );
 }
+// Where the address says it's at.
+function partOf(p: PageRec): string {
+  const [path, qs = ""] = location.hash.split("?");
+  return path.startsWith(pageHref(p)) ? new URLSearchParams(qs).get("in") || "" : "";
+}
 // Its #name, in agentbook's address as ?in=<name> (replacing the address, not adding to its history: Back leaves the
 // page, as it does from any other).
 function keepPart(p: PageRec, v: number | null, hash: string) {
   if (v) return;
   const name = decodeURIComponent(String(hash || "")).slice(0, 200);
   const [path, qs = ""] = location.hash.split("?");
-  if (!path.startsWith(`#/pages/${enc(p.id)}`)) return;
+  if (!path.startsWith(pageHref(p))) return;
   const q = new URLSearchParams(qs);
   setPageUi({ part: name });
   if ((q.get("in") || "") === name) return;
