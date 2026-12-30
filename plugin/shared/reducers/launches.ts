@@ -15,18 +15,43 @@ export function helloLaunch(state: Pick<State, "launches">, key: string, op: { l
   return resumed || Object.values(state.launches).find((l) => l.session && !l.post && !l.error && String(key).startsWith(l.session)) || (told && !told.named && !told.resume && !told.post ? told : null);
 }
 
-// How long a thread picked up with what you sent shows as working before its turn starts, when nothing more is heard:
-// a wake takes a second or two, and one that fails says so (launch.fail).
+// How long a thread picked up with what you sent, or just started with it, shows as working before its turn starts, when
+// nothing more is heard: a wake takes a second or two, and one that fails says so (launch.fail).
 export const WAKE_SHOWN_MS = 60e3;
-// Whether a resume is on its way for a thread, with what was written to it: agentbook is waking it, and its turn hasn't
-// started. It's over once its turn starts (`turn_started`; its prompt shows a moment before), it fails, it's put to
-// sleep (archived: `slept`; a process that ends as agentbook wakes it doesn't count, as the thread doesn't sleep then),
-// or its session says hello for a slash command, which can start no turn.
-export const wakes = (s: Pick<Session, "id" | "turn_started" | "failed" | "slept">, l: Launch, now = Date.now()): boolean =>
-  !!l.resume && l.post === s.id && !l.error && !(l.arrived && l.prompt?.startsWith("/")) && !((s.turn_started || "") >= l.at) && !((s.failed?.at || "") >= l.at) && !((s.slept || "") >= l.at) && now - Date.parse(l.at) < WAKE_SHOWN_MS;
-// The resumes that can still be waking a thread: those of the last minute, a few at most. A machine keeps every resume it
-// ever made, thousands, so a list of its threads picks these out once, rather than each thread going through them all.
-export const wakesNow = (launches: Record<string, Launch>, now = Date.now()): Launch[] => Object.values(launches).filter((l) => l.resume && l.post && !l.error && now - Date.parse(l.at) < WAKE_SHOWN_MS);
+type Woken = Pick<Session, "id" | "agent" | "launch" | "state" | "asleep" | "started" | "turn_started" | "failed" | "slept">;
+// Whether a resume or a start is on its way for a thread, with what was written to it: agentbook is waking it, and its
+// turn hasn't started. A resume's is over once its turn starts (`turn_started`; its prompt shows a moment before), it
+// fails, it's put to sleep (archived: `slept`; a process that ends as agentbook wakes it doesn't count, as the thread
+// doesn't sleep then), or its session says hello for a slash command, which can start no turn.
+export const wakes = (s: Woken, l: Launch, now = Date.now()): boolean =>
+  l.resume
+    ? l.post === s.id && !l.error && !(l.arrived && l.prompt?.startsWith("/")) && !((s.turn_started || "") >= l.at) && !((s.failed?.at || "") >= l.at) && !((s.slept || "") >= l.at) && now - Date.parse(l.at) < WAKE_SHOWN_MS
+    : opens(s, l, now);
+// The same for a new thread, before its first turn: Claude Code says it's idle as it opens, seconds before it takes the
+// prompt it was started with. Its minute is from when its session was there, as getting that far can take longer (a big
+// worktree). Not one with no turn to come: a slash command's, or a cloud session's coming here (`teleport`).
+const opens = (s: Woken, l: Launch, now: number): boolean =>
+  !s.turn_started && !s.failed && !s.asleep && s.state !== "done" && !l.error && !l.teleport && !!l.prompt && !l.prompt.startsWith("/") && (l.post ? l.post === s.id : unnamed(l) && !s.launch && l.agent === s.agent && s.started >= l.at) && now - Math.max(Date.parse(l.at), Date.parse(s.started)) < WAKE_SHOWN_MS;
+// A start Claude Code hasn't named yet (launch.started). Its session can say hello a moment before that, and nothing says
+// then whose it is: one of that agent's that began since, with no turn yet, is taken for it.
+const unnamed = (l: Launch): boolean => !!l.named && !l.session && !l.post;
+// The resumes and starts that can still be waking a thread: those of the last minute or so, a few at most. A machine keeps
+// every one it ever made, thousands, so a list of its threads picks these out once, rather than each thread going through
+// them all.
+export const wakesNow = ({ launches, sessions }: Pick<State, "launches" | "sessions">, now = Date.now()): Launch[] =>
+  Object.values(launches).filter((l) => {
+    if (l.error) return false;
+    const { post } = l;
+    if (!post) return unnamed(l);
+    return l.resume ? now - Date.parse(l.at) < WAKE_SHOWN_MS : !!sessions[post] && wakes(sessions[post], l, now);
+  });
+// The threads those are waking.
+export const wokenBy = ({ sessions }: Pick<State, "sessions">, launches: Launch[], now = Date.now()): Set<string> => {
+  const woken = new Set(launches.flatMap((l) => l.post || []));
+  const coming = launches.filter((l) => !l.post);
+  if (coming.length) for (const s of Object.values(sessions)) if (coming.some((l) => wakes(s, l, now))) woken.add(s.id);
+  return woken;
+};
 
 // A session takes over the launch it answers: the placeholder goes, and its files join the post. (One started in a
 // group joins it on the server, which keeps groups.)

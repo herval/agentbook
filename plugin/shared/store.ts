@@ -37,7 +37,7 @@ import { CHECK_ROWS, checkKept, Touched } from "./touched.ts";
 import { presetName } from "./presets.ts";
 import { applyAgent } from "./reducers/agents.ts";
 import { applyFollow } from "./reducers/follows.ts";
-import { applyLaunch, helloLaunch, wakes, wakesNow } from "./reducers/launches.ts";
+import { applyLaunch, helloLaunch, wakes, wakesNow, wokenBy } from "./reducers/launches.ts";
 import { applyMessage } from "./reducers/messages.ts";
 import { applyFile, applyQuestion, applyTodo } from "./reducers/questions.ts";
 import { applyServer } from "./reducers/server.ts";
@@ -929,8 +929,8 @@ export function liveNow(s: Pick<Session, "state" | "turn_started">, live: LiveLi
 // rests, is done too, unless it asked you something: either way it isn't running, and writing to it picks it back up. One with
 // work going on its own between turns (`going`: a shell watching a CI run, a monitor) is working on that. One an API
 // error stopped needs you (`stopped`), and so does one whose turn ended saying it needs you or is blocked (`asking`,
-// endedAsking), until you write to it, dismiss it or archive it. One being woken with what you sent is working on that
-// (`waking`), though its turn starts a moment later.
+// endedAsking), until you write to it, dismiss it or archive it. One being woken with what you sent, or just
+// started with it, is working on that (`waking`), though its turn starts a moment later.
 // `open`: its open questions; `going`: what it has going between turns; `asking`: what its last turn ended asking.
 export function effective(s: Progress, open: number, going = 0, asking: unknown = null, waking = false): "done" | "needs" | "working" | "idle" {
   if (waking && !open && s.state !== "waiting") return "working";
@@ -952,7 +952,8 @@ export function stateOf(was: Session, open: number, going: number, said: Message
   // A pipeline's run asks at its approvals, and is over when the run is, whatever a step's last words were.
   const ended = s.pipeline || step ? null : endedAsking(said);
   const asking = ended && !dismissed(s, ended.at) ? ended : null;
-  const waking = !s.busy && launches.some((l) => wakes(s, l));
+  // A new thread whose agent said something had its first turn, whether or not that one's start was heard of.
+  const waking = !s.busy && launches.some((l) => wakes(s, l) && (l.resume || !said?.some((m) => m.from === "agent")));
   const e = effective(s, open, going, asking, waking);
   if (waking && e === "working") return { effective: e, waking: true };
   if (e === "needs") {
@@ -973,12 +974,12 @@ const titleOf = (s: Session, pages: Record<string, Page> = {}): string => s.titl
 type Work = { id: string; kind: string; title: string; started: Iso }[] | null;
 type Going = (s: Session) => Work;
 // Each thread's row, kept from one publicState to the next (`kept`, one per store): the same object while nothing in it
-// changed. `at`: its thread's number then (touched.ts); the rest, what a row takes from elsewhere. One a resume may be
-// waking is made each time: that shows for a while (WAKE_SHOWN_MS).
+// changed. `at`: its thread's number then (touched.ts); the rest, what a row takes from elsewhere. One a resume or
+// a start may be waking is made each time: that shows for a while (WAKE_SHOWN_MS).
 interface KeptRow { at: number; work: Work; step: boolean; page: string | null; row: ReturnType<ReturnType<typeof rowMaker>> }
 export type KeptRows = Map<string, KeptRow>;
 // Makes the rows of some of a store's threads (`some`; all of them without), going through its history once.
-function rowMaker(state: State, resumes: Launch[], some: Set<string> | null = null) {
+function rowMaker(state: State, waking: Launch[], some: Set<string> | null = null) {
   const open: Record<string, number> = {};
   const asked: Record<string, Question[]> = {};
   for (const q of state.questions) {
@@ -1000,7 +1001,7 @@ function rowMaker(state: State, resumes: Launch[], some: Set<string> | null = nu
     // the messages it shows from the server, cardRuns).
     const { skills, skill_uses, mcps, mcp_uses, runs, ...rest } = s;
     const said = out ? out.last_messages : latestSaid(msgs, filesBy[s.id] || []);
-    const how = stateOf(s, open[s.id], work?.length, out ? said : msgs, resumes, step);
+    const how = stateOf(s, open[s.id], work?.length, out ? said : msgs, waking, step);
     return {
       ...rest,
       title: titleOf(s, state.pages),
@@ -1022,8 +1023,8 @@ function rowMaker(state: State, resumes: Launch[], some: Set<string> | null = nu
 }
 export function publicState(state: State, { going = () => null, kept = null }: { going?: Going; kept?: KeptRows | null } = {}) {
   const pageOf = postPages(state);
-  const resumes = wakesNow(state.launches);
-  const woken = new Set(resumes.map((l) => l.post));
+  const waking = wakesNow(state);
+  const woken = wokenBy(state, waking);
   const { touched } = state;
   const now = Object.values(state.sessions).map((s) => ({ s, work: s.state !== "done" && !s.asleep ? going(s) : null, step: stepTurn(state, s), page: pageOf[s.id] || null, at: touched?.at(s.id) ?? 0 }));
   const had = new Map<string, KeptRow>();
@@ -1032,7 +1033,7 @@ export function publicState(state: State, { going = () => null, kept = null }: {
       const k = kept.get(n.s.id);
       if (k && k.at === n.at && k.work === n.work && k.step === n.step && k.page === n.page && !woken.has(n.s.id)) had.set(n.s.id, k);
     }
-  const row = rowMaker(state, resumes, had.size && !CHECK_ROWS ? new Set(now.filter((n) => !had.has(n.s.id)).map((n) => n.s.id)) : null);
+  const row = rowMaker(state, waking, had.size && !CHECK_ROWS ? new Set(now.filter((n) => !had.has(n.s.id)).map((n) => n.s.id)) : null);
   const sessions = now.map(({ s, work, step, page, at }) => {
     const k = had.get(s.id);
     if (k && CHECK_ROWS) checkKept(`thread ${s.id}'s row`, k.row, row(s, work, step, page));
@@ -1096,7 +1097,7 @@ function wayOf(state: State, s: Session, step: boolean) {
   const key = s.id;
   const open = state.questions.reduce((n, q) => n + (q.post === key && !q.answered ? 1 : 0), 0);
   // Only what was started for it can be waking it, and nothing is while its turn runs.
-  const launches = s.busy ? [] : Object.values(state.launches).filter((l) => l.post === key);
+  const launches = s.busy ? [] : Object.values(state.launches).filter((l) => !l.post || l.post === key);
   return stateOf(s, open, 0, state.messages.filter((m) => m.post === key && !m.queued), launches, step);
 }
 // One post, in full.
