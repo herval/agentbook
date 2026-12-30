@@ -96,6 +96,8 @@ function TasksPanel({ c, x, state }: { c: ConnSeen; x: ConnCtx; state: RowState 
   const parts = github ? [c.states?.includes("issues") || synced.length ? "Issues" : "", c.states?.includes("reviews") ? "PR reviews" : ""].filter(Boolean) : states;
   const what = !comesIn ? "Nothing" : `${parts.join(", ") || "All assigned"}${github && c.teams?.length ? ` in ${c.teams.join(", ")}` : ""}`;
   const who = c.who || (c.key_env ? `Key from ${c.key_env}` : k ? "" : `Unknown kind "${c.kind}"`);
+  // Each row its form changes opens the form, as Edit does.
+  const edit = k ? () => openForm(c.id) : undefined;
   return (
     <ConnPanel c={c} cat={categoryOf(x, c.kind)} state={state} sync="Sync now" editable={!!k} after={c.agents ? <AgentsPart c={c} /> : null}>
       {who || again ? (
@@ -134,8 +136,8 @@ function TasksPanel({ c, x, state }: { c: ConnSeen; x: ConnCtx; state: RowState 
           <GhMissingAlerts x={x} />
         </SetRow>
       ) : null}
-      <SetRow name="Into your Tasks" sub={c.count != null && !c.error && comesIn ? `${c.count} open` : null} end={what} />
-      {github ? ghWs.length ? <SetRow name="Workspaces" end={`${synced.length} of ${ghWs.length} on`} open={() => openForm(c.id)} /> : null : <SetRow name="Teams" end={c.teams?.length ? c.teams.join(", ") : kindText(c.kind).teamsEmpty} />}
+      <SetRow name="Into your Tasks" sub={c.count != null && !c.error && comesIn ? `${c.count} open` : null} end={what} open={edit} />
+      {github ? ghWs.length ? <SetRow name="Workspaces" end={`${synced.length} of ${ghWs.length} on`} open={edit} /> : null : <SetRow name="Teams" end={c.teams?.length ? c.teams.join(", ") : kindText(c.kind).teamsEmpty} open={edit} />}
       {comesIn && dest ? (
         <SetRow
           name="Destination"
@@ -149,7 +151,7 @@ function TasksPanel({ c, x, state }: { c: ConnSeen; x: ConnCtx; state: RowState 
           }
         />
       ) : null}
-      {comesIn ? <SetRow name="Ticking a task" end={c.close ? "Closes the issue" : "Leaves the issue open"} /> : null}
+      {comesIn ? <SetRow name="Ticking a task" end={c.close ? "Closes the issue" : "Leaves the issue open"} open={edit} /> : null}
       {err ? (
         <li>
           <p className="auth-err" role="alert">

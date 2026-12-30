@@ -355,6 +355,12 @@ try {
   await tab.key("Escape", 27);
   check(await tab.sees(`!${DLG}`), "Escape closes it");
   await open_(tab, "Linear");
+  for (const name of ["Into your Tasks", "Teams", "Ticking a task"]) {
+    await tab.js(click(DLG, name));
+    check(await tab.sees(`${TITLE} === 'Edit Linear'`), `pressing ${name} opens Edit too`);
+    await tab.js(click(DLG, "Back"));
+    await tab.sees(`${TITLE} === 'Linear'`);
+  }
   await tab.js(click(DLG, "Edit"));
   await tab.sees(`${TITLE} === 'Edit Linear'`);
   await tab.js(type("teams", "ENG"));
