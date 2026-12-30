@@ -54,7 +54,7 @@ const gh = {
       ],
       diffs: { 41: diffOf([["cart.js", ["const total = sum(items);"]]]) },
       issues: [
-        { id: "I_1", number: 1, title: "Fix the cart total", assignees: ["alice"], updatedAt: new Date().toISOString() },
+        { id: "I_1", number: 1, title: "Fix the cart total", body: "Tax is added twice.", assignees: ["alice"], updatedAt: new Date().toISOString() },
         { id: "I_2", number: 2, title: "Bob's issue", assignees: ["bob"], updatedAt: new Date().toISOString() },
       ],
     },
@@ -176,6 +176,21 @@ try {
   const peekDiff = await alice.get(`/api/pulls/diff?workspace=${hersToo.id}&number=7&path=plan.md&sha=${hisDetail.sha}`);
   const aliceSees = (await stateOf(alice.get)).text + peekDetail.text + peekDiff.text;
   check(hersToo.status === 200 && /can't see it/.test(tried) && peekDetail.status >= 400 && peekDiff.status >= 400 && !/secret plan|The secret plan/.test(aliceSees), "alice adding his private repo sees nothing of it: GitHub doesn't show it to her, and his diff, read moments before, isn't handed to her");
+
+  // ---------- a thread started on an issue's task is told the issue, read as whoever starts it ----------
+  {
+    await alice.post("/api/people/oscar/contact", { act: "ask" });
+    await oscar.post("/api/people/alice/contact", { act: "yes" });
+    await alice.post(`/api/tasks/${own.id}/people`, { user: "oscar", role: "edit" });
+    const n = calls().length;
+    const went = await oscar.post("/api/launch", { agent: "claude", prompt: "What would this take?", task: own.text, on_task: own.id });
+    const began = path.join(env.FAKE_CLAUDE_DIR, "calls.jsonl");
+    const told = await until(async () => (fs.existsSync(began) ? fs.readFileSync(began, "utf8").split("\n").filter(Boolean) : []).map((l) => (JSON.parse(l).args as string[]).find((a) => a.startsWith("What would this take?"))).find(Boolean));
+    const read = callsSince(n).filter((c) => /on Issue \{ body \}/.test(c.query || ""));
+    check(went.status === 200 && told?.includes(`acme/shop#1, ${own.source.url}`) && told.includes("Tax is added twice."), "a thread oscar starts on alice's issue, which she shared with him, is told the issue: its key, its link and its description");
+    check(read.length === 1 && read[0].as === "oscar", "read with his own token, never hers");
+    await alice.post(`/api/tasks/${own.id}/people`, { user: "oscar", remove: true });
+  }
 
   // ---------- ticking: an issue closes there, a review just ticks ----------
   const n2 = calls().length;

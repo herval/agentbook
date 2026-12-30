@@ -48,6 +48,7 @@ export interface GhIssue {
   // Logins.
   assignees?: string[];
   updatedAt?: string;
+  body?: string;
 }
 // A token's person: the repos it sees (every one when none are listed); `write: false` for one that may only read.
 export interface GhPerson {
@@ -371,6 +372,12 @@ function graphql(data: GhData, me: GhPerson, q: string, vars: Vars): { answer: A
       }
       return null;
     });
+  // An issue's description, or a pull request's, for a thread that starts on its task.
+  if (/ node\(id: \$id\) \{ \.\.\. on Issue \{ body \}/.test(q)) {
+    const one = visible().flatMap(([slug, r]) => [...(r.issues || []).filter((x) => x.id === vars.id), ...(r.pulls || []).filter((x) => pullId(slug, x) === vars.id)])[0] as { body?: string } | undefined;
+    if (!one) return { answer: { data: { node: null }, errors: [{ type: "NOT_FOUND", message: `Could not resolve to a node with the global id of '${vars.id}'` }] }, changed };
+    out.data.node = { body: one.body || "" };
+  }
   // Closing an issue, or opening it again.
   const change = q.match(/(closeIssue|reopenIssue)\(/);
   if (change) {

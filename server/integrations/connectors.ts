@@ -48,12 +48,13 @@ import { LONG_AGO } from "../../plugin/shared/marks.ts";
 import { githubRepo } from "../../plugin/shared/prs.ts";
 import type { Frame } from "../../plugin/shared/dashboards.ts";
 import type { Storage } from "../../plugin/shared/storage.ts";
-import type { PanelQuery, State, TaskSource } from "../../plugin/shared/types.ts";
+import type { PanelQuery, State, Task, TaskSource } from "../../plugin/shared/types.ts";
 import type { TaskOp } from "../../plugin/shared/ops.ts";
 import type { RoutineOp } from "../../plugin/shared/routines.ts";
 import type { RoutineWatch } from "../../plugin/shared/types.ts";
 import { mcpConf, newMcp } from "../../plugin/shared/mcp-servers.ts";
 import type { McpConf } from "../../plugin/shared/mcp-servers.ts";
+import type { IssueBody } from "../../plugin/shared/task-note.ts";
 import { createWatching } from "./watching.ts";
 import { ENDED, refreshSignin, signinOf } from "./mcp-signin.ts";
 import type { McpSignin } from "./mcp-signin.ts";
@@ -203,6 +204,8 @@ export interface ConnectorKind {
   pull?(c: ConnectorConf): Promise<SourceItem[] | null>;
   lookup?(c: ConnectorConf, ids: string[]): Promise<SourceItem[]>;
   goneWhy?(item: SourceItem | undefined, c?: ConnectorConf): string;
+  // An issue's description, as it is there now ("" for none), for a thread that starts on its task.
+  body?(c: ConnectorConf, id: string): Promise<string>;
   // Watchers' questions, all of a connector's at once (watching.ts).
   query?(c: ConnectorConf, asks: WatchAsk[]): Promise<Record<string, WatchAnswer>>;
   closes?(source: TaskSource): boolean;
@@ -245,6 +248,8 @@ const LEASE_RENEW_MS = Number(process.env.AGENTBOOK_CONNECTOR_LEASE_RENEW_SEC ||
 const LEASE_WAIT_MS = Number(process.env.AGENTBOOK_CONNECTOR_LEASE_WAIT_SEC || 90) * 1000;
 // A removed connector is remembered this long, so a hub that was away doesn't bring it back.
 const GONE_MS = 30 * 86400e3;
+// How long a thread that starts on an issue's task waits for its description, before it starts without.
+const BODY_MS = Number(process.env.AGENTBOOK_CONNECTOR_BODY_MS || 4000);
 
 const words = (v: unknown): string[] => (Array.isArray(v) ? v : typeof v === "string" ? v.split(/[\s,]+/) : []).map((x) => String(x).trim()).filter(Boolean);
 
@@ -1180,6 +1185,20 @@ export function createConnectors(host: ConnectorsHost) {
       }
     },
     ticked,
+    // A task's issue, for a thread this person starts on it: what its tool is called, and its description, read there
+    // now with a connector of their own, never the key of someone who shared the task with them. Null for a description
+    // they have nothing to read with (no connector of its kind, or one that's off or signed out).
+    async issueOf(t: Task, uid: string): Promise<{ tool: string; body: IssueBody }> {
+      const kind = KINDS[t.source.kind];
+      const tool = kind?.name || t.source.kind;
+      const able = mine(uid).filter((x) => x.kind === t.source.kind && !x.off && !x.locked && keyOf(x) && !expired(x));
+      const c = able.find((x) => t.owner === uid && x.id === t.source.connector) || able[0];
+      if (!c || !kind.body) return { tool, body: null };
+      let timer: NodeJS.Timeout;
+      const late = new Promise<IssueBody>((r) => (timer = setTimeout(() => r({ error: `${tool} took too long` }), BODY_MS)));
+      const read = kind.body({ ...c, key: keyOf(c) }, t.source.id).then((text): IssueBody => ({ text: text.trim() }), (e): IssueBody => ({ error: e.message }));
+      return { tool, body: await Promise.race([read, late]).finally(() => clearTimeout(timer)) };
+    },
     // Watchers (watching.ts): each one's last check, Test, and the hooks api/routines.ts gives it.
     watching,
     // A watcher of theirs changed, or was turned on or off: its connector checks it soon.
