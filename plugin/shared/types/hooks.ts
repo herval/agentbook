@@ -65,3 +65,6 @@ export interface HookWake {
   id: string;
   expired?: boolean;
 }
+// What that hook waited for, as the machine that took the wake keeps it on its message (message.add's `wait`), so the
+// page can draw it with the threads, pull requests or tasks themselves (plugin/shared/wakes.ts).
+export type HookWait = Pick<Hook, "on" | "until" | "all" | "subjects" | "by" | "say">;

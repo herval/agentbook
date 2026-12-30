@@ -156,6 +156,7 @@ import type { stayUp } from "./crash.ts";
 import type { Worker } from "./workers.ts";
 import type { FormFile, FileRecord, Hook, Launch, Loop, Message, OutboxEntry, OutboxEvent, PostPr, Question, Session, SubRef } from "../shared/types.ts";
 import { HOOKS_MAX, waitingFor } from "../shared/hooks.ts";
+import { wakeFields } from "../shared/wakes.ts";
 import type { Logged, Op, OpKind, OpOf } from "../shared/ops.ts";
 import { CODE_ROOT } from "../shared/bundle.ts";
 import { cardPicture, chromePath, designReport, lookAt, lookReport, VIEWS } from "./artifact-look.ts";
@@ -4440,7 +4441,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // `note`: what the pages and widgets it names showed, which its agent gets with it (the thread keeps what you wrote).
     // A pipeline may have stopped while delivery was waiting. Only the internal caller can supply the ticket.
     if (pending && !pending.valid()) return no(409, "The pipeline stopped before delivery.");
-    commit({ t: "message.add", post, ...(pending ? { mid: pending.mid } : {}), from: "human", via: ping ? "ping" : hook ? "hook" : poll ? "poll" : "dash", text, files, ...(note && !command && !ping && !hook && !poll ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(hook ? { hook } : {}), ...(poll ? { poll } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}), ...(typeof own === "string" ? { own } : {}) });
+    commit({ t: "message.add", post, ...(pending ? { mid: pending.mid } : {}), from: "human", via: ping ? "ping" : hook ? "hook" : poll ? "poll" : "dash", text, files, ...(note && !command && !ping && !hook && !poll ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...wakeFields(hook), ...(poll ? { poll } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}), ...(typeof own === "string" ? { own } : {}) });
     if (waits) return { held: true };
     if (queue) return { went: true };
     // One idle with nothing to take it gets it as its runtime reaches it (Claude Code's in a terminal: a nudge).

@@ -85,8 +85,11 @@ ab_when({ stop: "wh-…" })      // or "all"
 - **It wakes the thread the way a message does**: idle, it resumes; ended, it resumes as a routine's message resumes
   one; working, it gets it once its turn ends. A machine that's off gets it when it's back. It isn't its person
   writing: it doesn't bring an archived thread back, become its prompt, or reset its peer pings.
-- **On the page**, a wake shows as agentbook's ("Done waiting", "Stopped waiting" at a dead end, "Timed out waiting",
-  ab_when), not as yours, and the thread's side has a **Waits for** card: each hook, its deadline and note, and Stop.
+- **On the page**, a wake is a card, in the queue and in the conversation: each thread, pull request or task it waited
+  for by its bird or icon, how that came out ("Finished", "Merged", "Closed, not merged", "No question by 15:00") and
+  what was said, then the thread's own `say`, on two lines until you open it. The words its agent gets with it aren't
+  there. The last one a thread takes before you write in it says so. The thread's side has a **Waits for** card: each
+  hook, its deadline and note, and Stop.
 
 ## Loops
 
@@ -130,11 +133,18 @@ there: a watcher never fires on a chain it's in, nothing fires three deep, one r
   thread has; `watchPrs` then reads the ones live hooks name (`hookPrs`) as often as a thread's open one, until it's
   merged or closed; `prChanged` hands each read to `hookPrRead`, which keeps its card and, for one no thread has, turns
   what changed into what happened.
-- **web**: the wake's bubble (Bubble.tsx), the Waits for card (Side.tsx).
+- **plugin/shared/wakes.ts**: `wakeOf` reads a wake's message back for the page. The gate keeps what the hook waited for
+  beside it (`waitOf`), as `message.add`'s `wait`: a field of its own and not one in `hook`, which a server that hasn't
+  updated would refuse with the message. A wake from before `wait` is read from its words alone, and one whose words
+  don't read shows them as they are.
+- **web**: the wake's card (WakeCard.tsx, in Bubble.tsx, ReplyBox.tsx's queue and ChatConvo.tsx), the Waits for card
+  (Side.tsx).
 - **test/hooks.ts**: the shared module, the gate, and end to end: a thread woken by another finishing its turn (with
   its verdict and its own note), by a task ticked off, by its deadline, by a pull request no thread has being merged on
   GitHub (a stand-in for it), by one closed instead, and by two threads of which one is archived after its turn; stopped
-  by the agent and from the page; what it can't wait for, refused.
+  by the agent and from the page; what it can't wait for, refused; every line a wake can carry, read back.
+- **test/wakes-ui.ts**: the cards and a ping's bubble in a browser: the conversation, the queue, the feed's card, the chat
+  and the Workbench, on a computer and a phone.
 
 Not built yet:
 

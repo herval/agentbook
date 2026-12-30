@@ -12,8 +12,10 @@ import { fileURLToPath } from "node:url";
 import { createGate } from "../plugin/cli/gate.ts";
 import { PING_MAX_HOPS } from "../plugin/shared/guests.ts";
 import { DEAD_ENDS, deadline, eventsOf, HOOK_HEAD, HOOK_MISSED, hookHeader, MAX_DAYS, prNow, prWhat, saysMissed, settles, taskNow, threadNow, UNTIL, waitingFor, wakeText, whenInput } from "../plugin/shared/hooks.ts";
-import type { HookLook } from "../plugin/shared/hooks.ts";
-import type { Hook, HookWhat, Session } from "../plugin/shared/types.ts";
+import type { HookLook, Settled } from "../plugin/shared/hooks.ts";
+import { opFrom } from "../plugin/shared/protocol.ts";
+import type { Hook, HookOn, HookWait, HookWhat, Session } from "../plugin/shared/types.ts";
+import { waitOf, wakeFields, wakeOf } from "../plugin/shared/wakes.ts";
 import { pull } from "./fake-gh-pulls.ts";
 import { startGitHub } from "./fake-github.ts";
 import { type Agentbook, spawnAgentbook, testPort } from "./harness.ts";
@@ -109,6 +111,89 @@ const check = (cond: unknown, label: string, extra: unknown = ""): void => {
   check(half.text === "Not all of what you waited for:\n- Claude rook finished its turn\n- Claude ibis was archived" && half.missed && !went(hook, rook, rook).missed, "waiting for all, one at a dead end is not", JSON.stringify(half));
 }
 
+// ---------- 3b. A wake, read back for the page to draw ----------
+{
+  const NOW = "2026-12-13T12:00:00.000Z";
+  const made = (on: HookOn, until: HookWhat, subjects: [string, string][], extra: Partial<Hook> = {}): Hook => ({ id: "wh-1", on, until, subjects: subjects.map(([key, label]) => ({ key, label })), all: false, say: "Deploy it", by: "2026-12-20T15:00:00.000Z", at: NOW, ...extra });
+  // As the machine's gate puts one together, with what it waited for beside it (`old`: without, as before).
+  const woke = (h: Hook, happened: Settled[], { expired = false, hop = 1, old = false } = {}) => {
+    const body = wakeText(h, happened, { expired });
+    return wakeOf({ text: `${hookHeader(h, { expired, missed: !expired && saysMissed(body), hop, max: 6 })}\n\n${body}`, hook: { id: h.id, ...(expired ? { expired } : {}) }, ...(old ? {} : { wait: waitOf(h) }) });
+  };
+  const brief = (w: ReturnType<typeof wakeOf>) => w && [w.end, ...w.items.map((x) => [x.name, x.title, x.what, x.who, x.line].join("|"))].join(" / ");
+  const RECORD = "https://github.com/acme/shop/pull/12";
+  const pr = made("pr", "merged", [[RECORD, "#12 (Record the zoom)"]]);
+  const rook = made("thread", "idle", [["g-rook", "Claude rook 2"]]);
+  const lines: [string, Hook, string, HookWhat, string][] = [
+    ["a merge", pr, "Merged #12 into `main`", "merged", "met / #12|Record the zoom|merged||"],
+    ["someone else's merge", pr, "@maria merged #12 into `main`", "merged", "met / #12|Record the zoom|merged|@maria|"],
+    ["one that stood merged already", pr, "#12 (Record the zoom) is merged", "merged", "met / #12|Record the zoom|merged||"],
+    ["closed instead", pr, "#12 was closed without merging", "closed", "missed / #12|Record the zoom|closed||"],
+    ["failed checks", made("pr", "checks_failed", [[RECORD, "#12 (Record the zoom)"]]), "2 checks failed on #12: `test`, `lint`", "checks_failed", "met / #12|Record the zoom|checks_failed||test, lint"],
+    ["checks that pass", made("pr", "checks_pass", [[RECORD, "#12 (Record the zoom)"]]), "Checks pass on #12 again", "checks_pass", "met / #12|Record the zoom|checks_pass||"],
+    ["an approval", made("pr", "approved", [[RECORD, "acme/shop#12 (Record the zoom)"]]), "@maria approved #12", "approved", "met / acme/shop#12|Record the zoom|approved|@maria|"],
+    ["changes asked for", made("pr", "changes_requested", [[RECORD, "#12"]]), "@maria asked for changes on #12: 2 threads", "changes_requested", "met / #12||changes_requested|@maria|2 threads"],
+    ["conflicts", made("pr", "conflicts", [[RECORD, "#12"]]), "#12 conflicts with `main` now", "conflicts", "met / #12||conflicts||"],
+    ["comments", made("pr", "commented", [[RECORD, "#12"]]), "@maria and @bo commented on #12", "commented", "met / #12||commented|@maria and @bo|"],
+    ["a turn's end", rook, 'Claude rook 2 finished its turn: "Cut to 41 s: "tight""', "idle", 'met / Claude rook 2||idle||Cut to 41 s: "tight"'],
+    ["one that wasn't working", rook, "Claude rook 2 isn't working: its turn ended", "idle", "met / Claude rook 2||idle||"],
+    ["a turn an error ended", rook, "Claude rook 2's turn ended with an error: Overloaded", "idle", "met / Claude rook 2||failed||Overloaded"],
+    ["a thread's question", made("thread", "needs_you", [["g-rook", "Claude rook 2"]]), 'Claude rook 2 asks its person: "Which one?"', "needs_you", "met / Claude rook 2||needs_you||Which one?"],
+    ["a thread that ended", rook, "Claude rook 2 ended (killed)", "gone", "missed / Claude rook 2||gone||killed"],
+    ["an archived thread", rook, "Claude rook 2 was archived", "archived", "missed / Claude rook 2||archived||"],
+    ["a task sent", made("task", "sent", [["t1", "Ship it, and tell them"]]), 'The task "Ship it, and tell them" was sent to an agent (codex)', "sent", "met / Ship it, and tell them||sent||"],
+    ["a task ticked off", made("task", "done", [["t1", "Ship it, and tell them"]]), 'The task "Ship it, and tell them" was ticked off by its person', "done", "met / Ship it, and tell them||done||"],
+    ["a task removed", made("task", "done", [["t1", "Ship it"]]), 'The task "Ship it" was removed', "removed", "missed / Ship it||removed||"],
+  ];
+  for (const [what, h, text, happened, want] of lines) {
+    const settled = [{ label: h.subjects[0].label, text, what: happened }];
+    const now = woke(h, settled);
+    const old = woke(h, settled, { old: true });
+    check(brief(now) === want && now.items[0].key === h.subjects[0].key && now.say === "Deploy it", `a wake reads back: ${what}`, brief(now));
+    check(brief(old) === want && old.items[0].key === null && old.say === "Deploy it", `and from its words alone: ${what}`, brief(old));
+  }
+  // Every line a wake can carry reads back: what ops say, and how things stand (server/api/hooks.ts, NOW_TEXT).
+  const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../server/api/hooks.ts"), "utf8");
+  const NOW_TEXT = JSON.parse(`{${/NOW_TEXT[^=]*= \{ (.*?) \};/.exec(src)[1].replace(/(\w+): "/g, '"$1": "')}}`) as Record<HookWhat, string>;
+  const unread: string[] = [];
+  for (const on of ["pr", "thread", "task"] as const)
+    for (const until of UNTIL[on])
+      for (const what of [until, ...(DEAD_ENDS[on][until] || [])]) {
+        if (!NOW_TEXT[what]) continue;
+        const label = on === "pr" ? "#12 (Record the zoom)" : on === "thread" ? "Claude rook 2" : "Ship it";
+        const w = woke(made(on, until, [["k", label]]), [{ label, text: `${label} ${NOW_TEXT[what]}`, what }]);
+        if (w?.items[0]?.what !== what || w.end !== (what === until ? "met" : "missed")) unread.push(`${on} ${until} ${what}: ${brief(w)}`);
+      }
+  check(!unread.length, "how each stands reads back too", unread.join("; "));
+
+  const three = made("thread", "idle", [["g-a", "Claude rook 2"], ["g-b", "Scout ibis"], ["g-c", "Claude finch"]], { all: true });
+  const all = woke(three, [{ label: "", text: 'Claude rook 2 finished its turn: "One"', what: "idle" }, { label: "", text: "Scout ibis finished its turn", what: "idle" }, { label: "", text: "Claude finch isn't working: its turn ended", what: "idle" }]);
+  check(all?.items.map((x) => `${x.key} ${x.name}`).join() === "g-a Claude rook 2,g-b Scout ibis,g-c Claude finch", "one that waited for three says each", brief(all));
+  const any = woke({ ...three, all: false }, [{ label: "", text: "Scout ibis finished its turn", what: "idle" }]);
+  check(any?.items.length === 1 && any.items[0].key === "g-b", "one that waited for any of them says the one that did", brief(any));
+  const late = woke(three, [{ label: "", text: "Scout ibis finished its turn", what: "idle" }], { expired: true });
+  check(late?.end === "expired" && late.by === three.by && late.items.map((x) => `${x.name} ${x.what}`).join() === "Scout ibis idle,Claude rook 2 null,Claude finch null", "at its deadline: what did happen, then what didn't", brief(late));
+  const lateOld = woke(three, [], { expired: true, old: true });
+  check(lateOld?.by === "2026-12-20T15:00:00Z" && lateOld.items.map((x) => x.name).join() === "Claude rook 2,Scout ibis,Claude finch", "and from its words alone, its deadline too", JSON.stringify(lateOld));
+  const twoPrs = made("pr", "merged", [["u1", "#11 (Rows, one or two)"], ["u2", "#9 (Zoom)"]]);
+  check(woke(twoPrs, [], { expired: true, old: true })?.items.map((x) => `${x.name} ${x.title}`).join("; ") === "#11 Rows, one or two; #9 Zoom", "two pull requests come apart at their numbers, whatever their titles hold", JSON.stringify(woke(twoPrs, [], { expired: true, old: true })));
+
+  // A note with blank lines, and one that quotes a wake.
+  const note = "First this.\n\nThen that.\n\nNot what you waited for: a joke";
+  for (const old of [false, true]) check(woke({ ...pr, say: "First this.\n\nThen that." }, [{ label: "", text: "Merged #12 into `main`", what: "merged" }], { old })?.say === "First this.\n\nThen that.", `a note keeps its blank lines${old ? ", from its words alone too" : ""}`);
+  check(woke({ ...pr, say: note }, [{ label: "", text: "Merged #12 into `main`", what: "merged" }])?.say === note, "and one that reads like a wake is still the note");
+  check(woke({ ...pr, say: null }, [{ label: "", text: "Merged #12 into `main`", what: "merged" }])?.say === "", "one with no note has none");
+  check(woke(pr, [{ label: "", text: "Merged #12 into `main`", what: "merged" }], { hop: 6 })?.last === true && woke(pr, [{ label: "", text: "Merged #12 into `main`", what: "merged" }], { hop: 5 })?.last === false, "the sixth of six is the last");
+  check(woke(pr, [{ label: "", text: "Something nobody taught it", what: "merged" }]) === null && wakeOf({ text: "hello", hook: { id: "wh-1" } }) === null, "words it can't read are left to be shown as they are");
+
+  // On its message: beside `hook`, so a server from before it drops that and keeps the rest.
+  const kept = wakeFields({ id: "wh-1", wait: waitOf(pr) });
+  check(JSON.stringify(kept.hook) === '{"id":"wh-1"}' && kept.wait?.subjects[0].key === RECORD && JSON.stringify(wakeFields(null)) === "{}", "the wait goes beside the hook, never in it", JSON.stringify(kept));
+  const args = { post: "p1", mid: "m1", from: "human", via: "hook", text: "x", ...kept };
+  const sent = opFrom({ kind: "message.add", seq: 1, at: NOW, args: { ...args, wait: { ...kept.wait, later: 1 }, laterToo: 1 } } as Json) as Json;
+  check(!sent.error && (sent.op?.wait as HookWait)?.on === "pr" && !("later" in sent.op.wait), "a message takes it, without what a newer machine adds", JSON.stringify(sent));
+}
+
 // ---------- 4. The machine's gate ----------
 {
   const gateHome = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-hook-gate-"));
@@ -127,6 +212,8 @@ const check = (cond: unknown, label: string, extra: unknown = ""): void => {
   const w1 = wake("wh-a");
   const r1 = await gate.check(w1);
   check(r1 === null && w1.args.queue === true && HOOK_HEAD.test(String(w1.args.text)) && String(w1.args.text).includes("You said, when you made it: Deploy it") && String(w1.args.text).endsWith("- Merged #12 into `main`"), "a wake with its own hook goes in, queued, under the machine's header with the thread's note", r1?.error || String(w1.args.text));
+  check((w1.args.hook as Json).wait?.subjects?.[0]?.label === "#12", "with what it waited for, for the page", JSON.stringify(w1.args.hook));
+  check(!!(await gate.check(wake("wh-a", { hook: { id: "wh-a", wait: { on: "pr", until: "merged", subjects: [] } } }))), "which only the machine says: a wake that brings its own is refused");
   check(taken.join() === "wh-a", "taking it ends the hook");
   check(!!(await gate.check(wake("wh-a"))), "the same hook can't wake it twice");
   make("wh-x");
@@ -291,6 +378,10 @@ try {
   const detail = await owner.get("/api/sessions/sess-wait");
   const wakes = (detail.messages || []).filter((m: Json) => m.via === "hook");
   check(wakes.length === 3 && wakes.every((m: Json) => m.hook?.id), "the thread shows each wake as a hook's", JSON.stringify((detail.messages || []).map((m: Json) => m.via)));
+  const [turn, ticked, timed] = wakes.map((m: Json) => wakeOf(m as never));
+  check(turn?.items[0].key === (await owner.get("/api/sessions/sess-work")).id && turn.items[0].line === "Schema migrated" && turn.say === "Review the migration", "the page can open the thread that woke it", JSON.stringify(wakes[0]));
+  check(ticked?.items[0].key === task.id && ticked.items[0].what === "done", "and the task", JSON.stringify(wakes[1]));
+  check(timed?.end === "expired" && timed.items[0].what === null && !!timed.by, "and says what didn't happen by its deadline", JSON.stringify(wakes[2]));
 
   // A pull request no thread of theirs has: read from GitHub as its person, and again while the hook waits for it.
   const noGithub = await waiter.post("/thread/when", { pr: "https://github.com/acme/shop/pull/77", until: "merged" });

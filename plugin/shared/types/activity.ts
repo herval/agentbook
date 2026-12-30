@@ -5,7 +5,7 @@ import type { McpAsked } from "../mcp-servers.ts";
 import type { VaultAsked } from "../vault.ts";
 import type { DoneBy, Iso, RoutineRef, Visibility } from "./common.ts";
 import type { PingRef } from "./guests.ts";
-import type { HookWake, PollWake } from "./hooks.ts";
+import type { HookWait, HookWake, PollWake } from "./hooks.ts";
 import type { TurnShape } from "./shapes.ts";
 import type { RunState, SubRef, ThreadLife } from "./threads.ts";
 
@@ -243,8 +243,9 @@ export interface Message {
   ext?: string;
   routine?: RoutineRef;
   ping?: PingRef;
-  // A hook of its thread's own that woke it (ab_when, hooks.ts).
+  // A hook of its thread's own that woke it (ab_when, hooks.ts), and what that waited for.
   hook?: HookWake;
+  wait?: HookWait;
   // What it's told of a poll (polls.ts): to vote, or how one it asked closed. Not the owner's words.
   poll?: PollWake;
   // Of its text, what its person wrote, when that isn't all of it: "" for a button its agent made, or their line over
