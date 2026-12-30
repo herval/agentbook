@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // What a thread's page shows as its agent works, in a real browser (headless Chrome): Working as soon as you send, while
-// agentbook still wakes the thread, with no Stop for a turn that hasn't started; a Codex reply growing in its
-// conversation as it's written, said there once and not on the live line too; then the reply, in its place.
+// agentbook still wakes the thread, with no Stop for a turn that hasn't started, and said once, not in the box too; a
+// Codex reply growing in its conversation as it's written, said there once and not on the live line too; then the reply,
+// in its place.
 // (What the server sends and how fast: live-steps.ts.)
 // Run: node test/live-steps-ui.ts   (needs Chrome: CHROME=<path>; AGENTBOOK_SHOT_DIR=<folder>: pictures of each)
 
@@ -15,6 +16,8 @@ import { spawnTied } from "./harness.ts";
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(TEST, "..", "plugin");
 const ID = "bg-wakes";
+const ASLEEP = "bg-asleep";
+const ENDED = "bg-ended";
 let env: NodeJS.ProcessEnv = {};
 let fakeCodex: ReturnType<typeof spawnTied> | null = null;
 const t = await start("live-steps-ui", 5160, 20, (home) => {
@@ -27,9 +30,9 @@ const t = await start("live-steps-ui", 5160, 20, (home) => {
   return env;
 });
 const { req, cookie, HOME, URL, project } = t;
-const hook = (event: string, input: object) =>
+const hook = (event: string, input: object, pid = 7000) =>
   new Promise<void>((done, fail) => {
-    const mine: NodeJS.ProcessEnv = { ...process.env, ...env, AGENTBOOK_HOME: HOME, AGENTBOOK_URL: URL, AGENTBOOK_PORT: new globalThis.URL(URL).port, AGENTBOOK_PID: "7000" };
+    const mine: NodeJS.ProcessEnv = { ...process.env, ...env, AGENTBOOK_HOME: HOME, AGENTBOOK_URL: URL, AGENTBOOK_PORT: new globalThis.URL(URL).port, AGENTBOOK_PID: String(pid) };
     for (const k of ["AGENTBOOK_HUB", "AGENTBOOK_OWNER", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_LABEL", "CLAUDE_JOB_DIR", "CLAUDE_PID"]) delete mine[k];
     const child = spawn(process.execPath, [path.join(ROOT, "hooks", "hook.ts"), event], { env: mine, stdio: ["pipe", "ignore", "ignore"], timeout: 15000 });
     child.on("error", fail).on("exit", () => done());
@@ -85,6 +88,38 @@ try {
   await tab.shot("waking");
   check(first?.live === "Working" && first.at - sent < 1200, "Working shows as soon as you send, while the thread is still being woken", JSON.stringify(first));
   check(!!first && !first.stop, "with no Stop, as no turn has started");
+
+  // ---------- one that's asleep, and one that has ended ----------
+  // Claude Code takes 5 seconds to start each again.
+  const listed = path.join(HOME, "fake-claude", "agents.json");
+  for (const [i, id] of [ASLEEP, ENDED].entries()) {
+    await hook("SessionStart", { session_id: id, source: "startup" }, 7001 + i);
+    await hook("UserPromptSubmit", { session_id: id, prompt: "Work on it" }, 7001 + i);
+    await hook("Stop", { session_id: id, stop_hook_active: false, last_assistant_message: "Done." }, 7001 + i);
+  }
+  await hook("SessionEnd", { session_id: ENDED, reason: "prompt_input_exit" }, 7002);
+  fs.writeFileSync(listed, JSON.stringify([...JSON.parse(fs.readFileSync(listed, "utf8")), { id: ASLEEP, sessionId: ASLEEP, kind: "background", state: "done", cwd: project, name: ASLEEP }]));
+  for (const [id, is, words] of [[ASLEEP, "asleep", "wake"], [ENDED, "ended", "resume"]]) {
+    const there = await until(async () => {
+      const s = await req("GET", `/api/sessions/${id}`, { cookie });
+      return id === ASLEEP ? s.asleep : s.state === "done";
+    });
+    fs.writeFileSync(path.join(HOME, "fake-claude", "slow-resume.txt"), "5000");
+    await tab.go(`#/threads/${id}`);
+    const offers = await until(() => tab.js(`!!document.querySelector('${box(id)} [data-ph^="Write to ${words} "]')`));
+    await write(id, "Go on");
+    const bars = `[...document.querySelectorAll(".live")].map((e) => e.innerText.trim())`;
+    await until(async () => (await tab.js(bars)).length > 0);
+    const seenBars = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      seenBars.add(JSON.stringify(await tab.js(bars)));
+      await sleep(100);
+    }
+    await tab.shot(is);
+    check(there && offers && [...seenBars].join() === '["Working"]', `written to, one that's ${is} says Working once, and nothing in the box`, JSON.stringify({ there: !!there, offers, bars: [...seenBars] }));
+    check(!(await tab.js(`!!document.querySelector(".ended")`)), "nor that it has ended");
+    await until(async () => (await req("GET", `/api/sessions/${id}`, { cookie })).busy, 8000);
+  }
 
   // ---------- a Codex reply, as it's written ----------
   await until(async () => (await req("GET", "/api/sessions/th-live", { cookie })).rt?.name === "Codex");
