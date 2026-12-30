@@ -6,7 +6,7 @@ Use your agents in Chrome’s side panel: Claude Code, Codex, OpenClaw, Hermes, 
 
 1. Run a hub with Chrome pairing support and a CLI with browser protocol 2. For a checkout, see [Run from a checkout](development.md#run-from-a-checkout). Start a fresh agent session or reload the plugin after updating the CLI.
 2. Unzip `agentbook-chrome.zip` into a folder you’ll keep. To build from source, run `npm ci` and `make extension` at the repository root. Use `dist/chrome` as the folder. Run `make extension-zip` to produce `dist/agentbook-chrome.zip`.
-3. In Chrome 120 or later, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Pin Agentbook on the toolbar.
+3. In Chrome 125 or later, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Pin Agentbook on the toolbar.
 
 **Upgrading** — Close the panel, replace the files in the same folder, then click **Reload** on `chrome://extensions`. Check for version **0.8.1**. A paired profile stays connected. When upgrading from a build without pairing, confirm the saved address and approve the profile once.
 
