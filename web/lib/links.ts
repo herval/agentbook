@@ -25,7 +25,9 @@ export function shareHref(kind: LinkKind, id: string, opts: ShareOpts = {}): str
 }
 
 export async function copyShareLink(kind: LinkKind, id: string, opts: ShareOpts = {}): Promise<void> {
-  const url = shareHref(kind, id, opts);
+  await copyUrl(shareHref(kind, id, opts));
+}
+export async function copyUrl(url: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(url);
     toast("Link copied.");

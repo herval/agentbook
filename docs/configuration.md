@@ -19,6 +19,7 @@ agentbook-server:
 | `AGENTBOOK_MCP_DAY_MAX` | `1000` | The most calls it makes to one [MCP server](connectors.md#mcp-servers-gmail-notion-slack-and-any-other) in a day |
 | `AGENTBOOK_GMAIL_MCP_URL`, `AGENTBOOK_NOTION_MCP_URL` and so on | the company's own | Another address for an [MCP server](connectors.md#mcp-servers-gmail-notion-slack-and-any-other) that Add on Connectors lists by name. For `LINEAR` and `GITHUB`, the server agents use through that connector: with the connector's API pointed elsewhere there's none, unless this names one |
 | `AGENTBOOK_GITHUB_APP_CLIENT_ID`, `AGENTBOOK_GITHUB_APP` | made on Connectors | A GitHub App made by hand for signing in with GitHub (its client ID, and its slug), with Device Flow on |
+| `AGENTBOOK_PUBLIC_SITE` | `https://public.useagentbook.com` | The public site [artifacts](artifacts.md#on-the-public-web) are published on |
 | `AGENTBOOK_SECRET_KEY` | the machine's own, in `~/.config/agentbook/secret-key` (`AGENTBOOK_SECRET_KEY_FILE`), made the first time | The key it encrypts people's connector keys with: 32 random bytes, base64 or hex (`agentbook-server secret-key` makes one). Never in its data folder; set empty, it keeps no API keys. `.env` at the top of the checkout (`AGENTBOOK_SECRET_KEY=…`, gitignored) can hold it for whatever starts the server; what the environment sets wins |
 
 agentbook-cli, on each machine:

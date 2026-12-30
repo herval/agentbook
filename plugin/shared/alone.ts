@@ -246,7 +246,8 @@ export class Inliner {
 /* ---------- the document ---------- */
 
 // It loads nothing from elsewhere and sends nothing out, as in agentbook, where its frame has no network.
-export const ALONE_CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'unsafe-inline' data: blob:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src data: blob:; worker-src data: blob:; frame-src data: blob:; object-src data: blob:; form-action 'none'; base-uri 'none'">`;
+export const ALONE_POLICY = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'unsafe-inline' data: blob:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src data: blob:; worker-src data: blob:; frame-src data: blob:; object-src data: blob:; form-action 'none'; base-uri 'none'";
+export const ALONE_CSP = `<meta http-equiv="Content-Security-Policy" content="${ALONE_POLICY}">`;
 // Code in a script tag, which nothing in it breaks out of.
 export const codeIn = (js: string): string => js.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--");
 

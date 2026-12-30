@@ -18,6 +18,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import type { SealedRow } from "../server/storage/public-site.ts";
 import type { Json } from "./harness-types.ts";
 
 let failures = 0;
@@ -77,6 +78,8 @@ interface Page {
   copy: Copier;
   // Their presence key (server/presence.ts), as the page has it.
   presence: string | null;
+  // Its sealed copies on the public site.
+  sealed: SealedRow[];
   sent: string[];
   secret: string;
 }
@@ -90,7 +93,7 @@ function page(name: string, machine: string): Page {
   const meta = new Map<string, string>();
   const secret = newKey();
   const sealer = createSecrets(secret);
-  const p = { name, machine, file, storage, people: storage.use(PeopleTables), accounts, state, meta, connection: { state: "elsewhere" as const, db: null, key: null, home: ALPHA, checks: 0 }, presence: null, sent: [] as string[], secret } as unknown as Page;
+  const p = { name, machine, file, storage, people: storage.use(PeopleTables), accounts, state, meta, connection: { state: "elsewhere" as const, db: null, key: null, home: ALPHA, checks: 0 }, presence: null, sealed: [] as SealedRow[], sent: [] as string[], secret } as unknown as Page;
   const usernameFor = (handle: string) => {
     if (!accounts.byUsername(handle)) return handle;
     for (let n = 2; ; n++) if (!accounts.byUsername(`${handle}-${n}`)) return `${handle}-${n}`;
@@ -126,6 +129,7 @@ function page(name: string, machine: string): Page {
       return new Response(JSON.stringify(r), { status: "error" in r ? r.status : 200 });
     },
     isHub: (m) => HUBS.includes(m),
+    sealed: { rows: () => p.sealed, take: (rows) => void (p.sealed = rows) },
     presence: { key: () => p.presence, take: (k) => void (typeof k === "string" && (p.presence = k)) },
     changed: () => {},
     log: () => {},
@@ -172,6 +176,7 @@ try {
   alpha.connection.db!.send("acct-bob", "records", { items: [] }, "feed");
 
   alpha.presence = "presence-1";
+  alpha.sealed = [{ item: "page:p-1", id: "i".repeat(22), key: "k".repeat(43), rev: 3, up: 3, sha: "s", made_of: "m", readers: '["acct-bob"]', at: null, why: null }];
   alpha.copy.soon(0);
   const bobThere = await until(() => beta.people.byAcct("acct-bob"));
   check(bobThere?.user_id === "u-bob" && beta.people.byAcct("acct-carol")?.user_id === "u-carol", "beta has bob and carol, with the ids alpha gave them");
@@ -182,6 +187,7 @@ try {
   check(beta.people.spacePerson("task:k-1", "u-bob")?.role === "view" && beta.people.spaceIn("u-bob", "group:g-2")?.role === "own", "with the role of each invite, so bob's yes on beta makes him a Viewer there too");
   check(JSON.stringify(beta.people.contactSees()) === JSON.stringify(alpha.people.contactSees()) && beta.people.contactSeesNew().length === 2, "and what bob sees of oscar's, so beta running the connection doesn't tell of all of it as new");
   check(beta.people.emailInvite("c".repeat(24))?.relay_id === "r-1" && beta.people.inviteIn("u-carol")?.code === "k".repeat(24) && beta.people.inviteIn("u-carol")?.answered === 1, "and oscar's invite by email waiting, and the code carol's invite by email gave him, which he's answered, so beta knows both");
+  check(JSON.stringify(beta.sealed) === JSON.stringify(alpha.sealed) && !gamma.sealed.length, "and where alpha's sealed copies on the public site are, for beta to keep them up to date");
   const kept = JSON.parse(beta.meta.get("door_copy") || "{}");
   check(String(kept.key).startsWith("sealed:v1:") && kept.x === CONNECTION_KEY.x, "beta keeps the connection's key sealed");
   check(createSecrets(alpha.secret).open(kept.key, `door-key:${ACCT}`).why === "other", "with its own secret key, not alpha's");

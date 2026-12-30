@@ -14,6 +14,7 @@ import { effectiveTheme } from "../../lib/theme.ts";
 import { useKept } from "../../lib/frame-store.ts";
 import { answerFrame, editorProps, heightOf, liveFrame, tellFrame, themed } from "../../lib/live-frames.ts";
 import type { PageType } from "../../../plugin/shared/artifact-type.ts";
+import { when } from "../pages/pages.ts";
 import { useMayOpen } from "../../lib/open-theirs.ts";
 import { AskToOpen } from "../AskToOpen.tsx";
 
@@ -58,7 +59,8 @@ function TheirWidget({ username, page, w }: TheirWidgetProps) {
 }
 
 // An artifact of theirs: its files are fetched from their agentbook as it opens, then it's framed from what came.
-type Opened = { url?: string; opening?: boolean; have?: number; of?: number };
+// `copy`: the one they left on the public site, from when.
+type Opened = { url?: string; opening?: boolean; have?: number; of?: number; copy?: { at: string } };
 interface TheirArtifactProps {
   kind: PageType;
   username: string;
@@ -103,5 +105,14 @@ function TheirArtifact({ username, id, title, kind }: TheirArtifactProps) {
         <p className="muted">{got.error || (got.data?.of ? `Opening… ${got.data.have} of ${got.data.of} files came from their agentbook.` : "Opening…")}</p>
       </div>
     );
-  return <iframe ref={ref} {...editorProps(kind)} className="art-frame" name={name.current} sandbox="allow-scripts" src={`${got.data.url}?theme=${effectiveTheme()}`} title={title} />;
+  const frame = <iframe ref={ref} {...editorProps(kind)} className="art-frame" name={name.current} sandbox="allow-scripts" src={`${got.data.url}?theme=${effectiveTheme()}`} title={title} />;
+  if (!got.data.copy) return frame;
+  return (
+    <>
+      <p className="art-copy" role="status">
+        @{username}’s agentbook is offline. Copy from {when(got.data.copy.at)}.
+      </p>
+      {frame}
+    </>
+  );
 }

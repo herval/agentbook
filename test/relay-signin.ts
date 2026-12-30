@@ -74,7 +74,7 @@ await new Promise((r) => relayServer.once("listening", r));
 relay.url = `http://127.0.0.1:${(relayServer.address() as AddressInfo).port}`;
 
 // ---------- a browser ----------
-function browser() {
+function browser(page = PAGE) {
   const jar = new Map<string, string>();
   const header = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
   const take = (r: Response) => {
@@ -91,14 +91,14 @@ function browser() {
     jar,
     get,
     async json(method: string, p: string, body?: unknown): Promise<Json> {
-      const r = take(await fetch(PAGE + p, { method, headers: { cookie: header(), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }));
+      const r = take(await fetch(page + p, { method, headers: { cookie: header(), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }));
       return { status: r.status, ...((await r.json().catch(() => ({}))) as Json) };
     },
     // The page's button, the relay, and back: where the page sends the browser at the end.
     async signIn(next?: string): Promise<string> {
-      const q = new URLSearchParams({ origin: PAGE });
+      const q = new URLSearchParams({ origin: page });
       if (next) q.set("next", next);
-      const start = await get(`${PAGE}/api/auth/relay/start?${q}`);
+      const start = await get(`${page}/api/auth/relay/start?${q}`);
       const toRelay = start.headers.get("location") || "";
       if (!toRelay.startsWith(relay.url)) return toRelay;
       const back = (await get(toRelay)).headers.get("location") || "";
@@ -190,6 +190,31 @@ try {
     none.kill();
     await sleep(300);
     fs.rmSync(nobodyHome, { recursive: true, force: true });
+  }
+  // ---------- a username picked on the relay ----------
+  for (const [where, claims, certificate, is] of [
+    ["the sign-in's token", { username: "countess" }, "x.y.z", "countess"],
+    ["the machine's certificate, when the token has none", {}, `x.${part({ username: "lady-ada" })}.z`, "lady-ada"],
+    ["neither, when what's there can't be one", { username: "Ada Lovelace!" }, "x.y.z", "ada"],
+  ] as const) {
+    const port = testPort(4770);
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-relay-username-"));
+    fs.writeFileSync(path.join(home, "machine.json"), fs.readFileSync(path.join(HOME, "machine.json"), "utf8").replace('"certificate":"x.y.z"', `"certificate":${JSON.stringify(certificate)}`));
+    const page = `http://127.0.0.1:${port}`;
+    const named = spawnAgentbook({ env: { ...env, AGENTBOOK_HOME: home, AGENTBOOK_PORT: String(port), AGENTBOOK_TEST_PEOPLE: "0" }, stdio: "ignore" });
+    try {
+      await up(page);
+      relay.tamper = { ...claims };
+      const b = browser(page);
+      await b.signIn();
+      const user = (await b.json("GET", "/api/auth/me")).user;
+      check(user?.username === is && user.display_name === "Ada Lovelace", `a new agentbook's username comes from ${where} (${user?.username})`);
+    } finally {
+      relay.tamper = {};
+      named.kill();
+      await sleep(300);
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   }
   // ---------- official relay cutover: machine.json normalization & dual-issuer verification ----------
   const migHome = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-relay-mig-"));

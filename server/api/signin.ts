@@ -10,6 +10,8 @@
 
 import crypto from "node:crypto";
 import { ACCOUNT, SIGNIN_RELAY } from "../config.ts";
+import { HOME } from "../../plugin/shared/home.ts";
+import { machineLogin } from "../../plugin/shared/machine-login.ts";
 import { createVerifier, RelayTokenError } from "../../plugin/shared/relay-verify.ts";
 import { accounts, log } from "../core/state.ts";
 import { fail, route } from "../core/http.ts";
@@ -35,6 +37,14 @@ const safeHash = (raw: string | null): string | undefined => {
   return raw;
 };
 const stateCookie = (state: string, seconds: number, https: boolean) => `${COOKIE}=${state}; Path=/api/auth/relay; HttpOnly; SameSite=Lax; Max-Age=${seconds}${https ? "; Secure" : ""}`;
+// The account's username as this machine's own certificate says it, for a relay whose tokens don't.
+function usernameIn(certificate: string | undefined): string | undefined {
+  try {
+    return JSON.parse(Buffer.from(certificate!.split(".")[1], "base64url").toString("utf8")).username;
+  } catch {
+    return undefined;
+  }
+}
 // A page's origin, when `raw` is only that (as the browser's location.origin says it).
 function originOf(raw: string | null): string | null {
   try {
@@ -87,7 +97,7 @@ route("GET", "/api/auth/relay/done", async (req, res, { query }) => {
     return back("other-account");
   }
   const had = accounts.byId(ACCOUNT.person);
-  const r = had ? { user: had } : accounts.createWith({ sub: who.sub, email: who.email, name: who.name, email_private: who.email_private }, "admin", ACCOUNT.person);
+  const r = had ? { user: had } : accounts.createWith({ sub: who.sub, email: who.email, name: who.name, email_private: who.email_private, username: who.username || usernameIn(machineLogin(HOME)?.certificate) }, "admin", ACCOUNT.person);
   if (r.error) return back("failed");
   if (r.user.disabled || r.user.deleted) return back("off");
   log(`sign-in: @${r.user.username} with ${who.provider}${had ? "" : ", this machine's account's person, made now"}`);

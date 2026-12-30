@@ -134,7 +134,7 @@ const SETTLED = ["open", "undone", "kept"];
 const suggestion = (o: NoteSuggestion, n: NoteSuggestion): NoteSuggestion => (SETTLED.indexOf(o.state) > SETTLED.indexOf(n.state) ? o : n);
 const ref = (o: NoteRef, n: NoteRef): NoteRef => ({ ...o, ...n, how: o.how === "named" ? "named" : n.how, at: later(o.at, n.at) });
 // What applyNote (notes.ts) says it set, and when.
-const SET = ["parent", "workspace", "page", "tab", "look", "guide", "picture", "archived", "visibility", "people", "met"] as const;
+const SET = ["parent", "workspace", "page", "tab", "look", "guide", "picture", "site", "archived", "visibility", "people", "met"] as const;
 
 export interface TwoNotes {
   note: Note;

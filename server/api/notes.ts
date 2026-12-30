@@ -175,6 +175,7 @@ export function noteFor(req: Viewer, n: Note, known = noteKnown(req), full = fal
     out.ties = noteTies(n).filter((t) => known.post(t.id));
   }
   if (mine) return out;
+  delete out.site;
   const by = known.by;
   const last = (l) => l && { ...l, by: by(l.by), ...(l.accepted ? { accepted: { ...l.accepted, by: by(l.accepted.by) } } : {}) };
   Object.assign(out, {

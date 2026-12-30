@@ -3,6 +3,16 @@
 // plugin/contacts-connection/spawn.ts's spawnConnection through here; a page running without one (agentbook-server on
 // its own) has none.
 
+import crypto from "node:crypto";
+import path from "node:path";
+
+// Where the page and the connection nudge each other: a socket in its folder, or in /tmp when its path there is too long
+// for one.
+export function nudgeSocket(dir: string): string {
+  const p = path.join(dir, "nudge.sock");
+  return p.length < 100 ? p : path.join("/tmp", `agentbook-contacts-${crypto.createHash("sha256").update(dir).digest("hex").slice(0, 16)}.sock`);
+}
+
 export interface ConnectionProcess {
   pid: number | undefined;
   // Resolves once it exited, with its code.
