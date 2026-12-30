@@ -26,6 +26,11 @@ export interface Counted {
   to?: number;
 }
 
+// How every runtime's adapter names the step that starts a subagent (plugin/cli/transcript.ts, runtimes/codex/items.ts).
+// Few steps are one, so there's an index of only those, and another name for them needs another index.
+export const SUBAGENT = "Subagent: ";
+const STARTS_ONE = `instr(data, '"title":"${SUBAGENT}')`;
+
 export class WorkTables {
   static id = "work";
   static schema = [
@@ -34,6 +39,7 @@ export class WorkTables {
       scoped("work_steps", "post text not null, i integer not null, data text not null", "post, i"),
       scoped("work", "post text not null, key text not null, data text not null, at text not null", "post, key"),
     ].join("\n"),
+    `create index work_steps_subagents on work_steps (scope, post, i) where ${STARTS_ONE};`,
   ];
 
   #db: DatabaseSync;
@@ -108,9 +114,9 @@ export class WorkTables {
   steps(post: string): unknown[] {
     return (this.#q("select data from work_steps where scope = ? and post = ? order by i").all(this.#scope, post) as { data: string }[]).map((r) => JSON.parse(r.data));
   }
-  // Those of them with some words in them, as they're kept.
-  stepsWith(post: string, words: string): unknown[] {
-    return (this.#q("select data from work_steps where scope = ? and post = ? and instr(data, ?) order by i").all(this.#scope, post, words) as { data: string }[]).map((r) => JSON.parse(r.data));
+  // Those of them that start a subagent, without reading the others.
+  subagentSteps(post: string): unknown[] {
+    return (this.#q(`select data from work_steps where scope = ? and post = ? and ${STARTS_ONE} order by i`).all(this.#scope, post) as { data: string }[]).map((r) => JSON.parse(r.data));
   }
   // The rest of a post's work, by key ("plan", "images:<step>", "picture:<url>", "changes:<scope>", "spent"): written over.
   saveWork(post: string, key: string, data: unknown, at = new Date().toISOString()): void {

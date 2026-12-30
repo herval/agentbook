@@ -130,6 +130,7 @@ export interface ColdHistory {
   warm(post: string): void;
   file(fid: string): void;
   rows<P extends HistoryPart>(part: P, posts?: Set<string> | null): State[P];
+  on<P extends HistoryPart>(part: P, post: string): State[P]; // one thread's, still out of memory
   row<P extends HistoryPart>(part: P, id: string): State[P][number] | null;
   messagesChunk(afterOrd: number, limit: number): { ord: number; post: string | null; item: Message }[];
 }

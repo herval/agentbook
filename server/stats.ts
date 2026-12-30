@@ -22,7 +22,7 @@ import type { Spent } from "../plugin/shared/tokens.ts";
 const DAY = 86400e3;
 const HOUR = 3600e3;
 const ROWS = 5; // the agents, models and workspaces named; the rest are one row
-const CHUNK = 250; // messages read from the database at a time
+const CHUNK = 250; // messages read before the server answers others
 const ALL = 0.95; // the part of a range's time with its tokens counted from which it's compared with another's
 const YOURS = new Set(["dash", "terminal", "side", "local"]);
 const ANSWERED = new Set(["human", "comment", "terminal"]);
@@ -55,12 +55,12 @@ export interface StatThread {
 export interface StatStore {
   messages: Message[];
   questions: Question[];
-  cold?: { messagesChunk(after: number, limit: number): { ord: number; item: Message }[]; rows(part: "questions", posts: null): Question[] } | null;
+  cold?: { on(part: "messages", post: string): Message[]; rows(part: "questions", posts: null): Question[] } | null;
 }
 // A thread to count: its record, by its id on its machine, and what the page knows of it.
 export type StatPost = Pick<StatThread, "id" | "title" | "agent" | "model" | "workspaces" | "repo" | "from"> & { s: Session };
 // What of its work the server reads: the tokens a thread used, and its subagents. `idOf`: the page's id for a thread
-// one of its messages names. `rest` lets the server answer others between chunks of a long history.
+// one of its messages names. `rest` lets the server answer others between chunks of the threads' messages.
 export interface StatWork {
   spentOf?: (post: string) => Spent | null;
   subsOf?: (post: string) => StatThread["subs"];
@@ -95,24 +95,13 @@ const spentIn = (spent: Spent | null): StatThread["spent"] =>
 
 // The threads of one machine.
 export async function gather(store: StatStore, posts: StatPost[], { spentOf = () => null, subsOf = () => [], idOf = (x) => x, rest = () => new Promise((r) => setImmediate(r)) }: StatWork = {}): Promise<StatThread[]> {
-  const ids = new Set(posts.map((p) => p.s.id));
-  const said = new Map<string, Heard[]>();
-  const add = (to: Map<string, Heard[]>, m: Message) => {
-    if (m.queued || !ids.has(m.post)) return;
-    const had = to.get(m.post);
-    if (had) had.push(heard(m));
-    else to.set(m.post, [heard(m)]);
-  };
-  for (let after = 0; store.cold; await rest()) {
-    const rows = store.cold.messagesChunk(after, CHUNK);
-    for (const r of rows) add(said, r.item);
-    if (rows.length < CHUNK) break;
-    after = rows.at(-1).ord;
-  }
   // A thread's history is in memory whole or not at all, and newer there than its rows.
-  const inMemory = new Map<string, Heard[]>();
-  for (const m of store.messages) add(inMemory, m);
-  for (const [post, list] of inMemory) said.set(post, list);
+  const inMemory = new Map<string, Message[]>();
+  for (const m of store.messages) {
+    const had = inMemory.get(m.post);
+    if (had) had.push(m);
+    else inMemory.set(m.post, [m]);
+  }
   const answers = new Map<string, StatThread["answers"]>();
   for (const q of [...store.questions, ...(store.cold?.rows("questions", null) || [])]) {
     if (!q.answered || !ANSWERED.has(q.by || "")) continue;
@@ -120,8 +109,12 @@ export async function gather(store: StatStore, posts: StatPost[], { spentOf = ()
     answers.set(q.post, [...(answers.get(q.post) || []), { at: ms(q.answered), ms: Math.max(0, ms(q.answered) - ms(q.asked)), permission, allowed: permission && q.value !== "deny" }]);
   }
   const out: StatThread[] = [];
+  let read = 0;
   for (const { s, ...p } of posts) {
-    const list = said.get(s.id) || [];
+    // The others' are read a thread at a time: all of a machine's at once would hold up the server for seconds when
+    // they aren't in the computer's cache.
+    const history = inMemory.get(s.id) || store.cold?.on("messages", s.id) || [];
+    const list = history.filter((m) => !m.queued).map(heard);
     const merged = Object.values(s.prs || {}).filter((x) => !x.off && x.how !== "branch" && x.gh?.state === "merged" && x.gh.closed);
     const talks: StatThread["talks"] = new Map();
     for (const { by } of list) if (by) talks.set(idOf(by), (talks.get(idOf(by)) || 0) + 1);
@@ -139,7 +132,10 @@ export async function gather(store: StatStore, posts: StatPost[], { spentOf = ()
       answers: answers.get(s.id) || [],
       spent: spentIn(spentOf(s.id)),
     });
-    if (out.length % CHUNK === 0) await rest();
+    read += history.length + 1;
+    if (read < CHUNK) continue;
+    read = 0;
+    await rest();
   }
   return out;
 }

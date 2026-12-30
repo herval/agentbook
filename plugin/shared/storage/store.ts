@@ -399,6 +399,10 @@ export class StoreTables {
   rows(part: StorePart, keep?: (post: string | null) => boolean): object[] {
     return this.#rows(part, { keep }).map((r) => r.x);
   }
+  // Those on one post, by the part's index of posts.
+  rowsOn(part: StorePart, post: string): object[] {
+    return this.#rows(part, { post }).map((r) => r.x);
+  }
   // A thread's history back in memory: its rows in a paged part, as items checkpoints know (written as they read).
   pageIn(part: StorePart, post: string): object[] {
     return this.#rows(part, { post }).map(({ id, x, data }) => {
