@@ -44,14 +44,19 @@ export function saysOf(t: TaskRow, c: TaskChange): Said {
   const owner = t.owner_name;
   const src = (t.source || {}) as { connector?: string; kind?: string };
   const srcWho: Who = { name: connectorName(src), brand: src.kind || "plug" };
+  const to = c.to === me() ? "you" : `@${c.to}`;
   switch (c.kind) {
     case "added":
+      if (c.by === "agent" && (t.lead || c.to)) return { who: threadWho(c.post), head: `booked a task${c.to ? ` for ${to}` : ""}`, line: `booked the task${c.to ? ` for ${to}` : ""}` };
       if (c.by === "agent") {
         const whom = taskMine(t) ? "you" : `@${owner}`;
         return { who: threadWho(c.post), head: `left ${whom} a task`, line: `left it for ${whom}` };
       }
       if (c.by === "sync") return { who: srcWho, head: `brought in ${t.source?.key || "an issue"}`, line: `brought it in${t.source?.key ? ` (${t.source.key})` : ""}` };
+      if (c.to) return { who: personWho(owner), head: `added a task for ${to}`, line: `added the task for ${to}` };
       return { who: personWho(owner), head: "added a task", line: "added it" };
+    case "given":
+      return { who: c.by === "agent" ? threadWho(c.post) : personWho(owner), head: `gave ${to} a task`, line: `gave ${to} the task` };
     case "sent": {
       const to = agentName(c.agent) || "an agent";
       return { who: personWho(c.user || owner), head: `sent a task to ${to}`, line: `sent it to ${to}`, to: c.post && sessionById(c.post) ? c.post : null };

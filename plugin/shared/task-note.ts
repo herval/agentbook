@@ -25,8 +25,9 @@ export interface StartTask {
 const flat = (x: string) => x.replace(/^…|…$/g, "").replace(/\s+/g, " ").trim();
 
 // `prompt`: what the person wrote, which may say some of it already (an empty box sends the task as it's written).
-// `person`: whose words those are. "" when there's nothing to add.
-export function taskNote(list: StartTask[], prompt: string, person: string): string {
+// `person`: whose words those are, unless a thread of theirs started it (`by`): its name, and whether that ticks the task
+// off, since the agent it started can't. "" when there's nothing to add.
+export function taskNote(list: StartTask[], prompt: string, person: string, by?: { name: string; ticks: boolean }): string {
   const said = flat(prompt);
   return list
     .map(({ task, from, tool = "", body = null }) => {
@@ -34,7 +35,7 @@ export function taskNote(list: StartTask[], prompt: string, person: string): str
       const note = (task.note || "").trim();
       const s = task.source;
       const lines: string[] = [];
-      if (from && (s || !said.includes(flat(title)))) lines.push(`agentbook: ${person} started this thread from the task "${title}" on their Tasks, so "this" or "here" in what they wrote means that task. ab_tasks lists it first: tick it off there once it's done.`);
+      if (from && (s || !said.includes(flat(title)))) lines.push(`agentbook: ${by?.name || person} started this thread from the task "${title}" on ${by ? `${person}'s` : "their"} Tasks, so "this" or "here" in ${by ? "the prompt" : "what they wrote"} means that task. ab_tasks lists it first${by?.ticks ? `, and ${by.name} ticks it off` : ": tick it off there once it's done"}.`);
       if (from && note && !said.includes(flat(note))) lines.push(`The task's body:\n${note}`);
       if (!s) return lines.join("\n\n");
       lines.push(`${from ? "It" : `agentbook: the task "${title}"`} comes from ${tool}: ${s.key}, ${s.url}`);

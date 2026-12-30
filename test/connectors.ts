@@ -208,11 +208,11 @@ try {
 
   // ---------- a thread started on one is told its issue ----------
   // What Claude Code was given to start with: what they wrote, and what agentbook says with it.
-  const given = async (body: object, had = "") => {
+  const given = async (body: object, had = "", start = (b: object) => me.post("/api/launch", { agent: "claude", ...b })) => {
     const file = path.join(env.FAKE_CLAUDE_DIR, "calls.jsonl");
     const lines = () => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean) : []);
     const n = lines().length;
-    const r = await me.post("/api/launch", { agent: "claude", ...body });
+    const r = await start(body);
     const got = await until(() => lines().slice(n).map((l) => (JSON.parse(l).args as string[]).find((a) => a.includes(had || (body as { prompt: string }).prompt))).find(Boolean));
     return { status: r.status, lid: r.lid, text: got || "" };
   };
@@ -225,6 +225,10 @@ try {
     check((await until(async () => (await task("ENG-1")).sent.some((e) => e.launch === typed.lid))) && linear.calls.some((c) => c.op === "AgentbookBody" && c.who === "me"), "read there as you, and the thread goes on the task");
     const named = await given({ prompt: `Look into @task:${t.id} first` });
     check(named.text.includes(`ENG-1, ${t.source.url}`) && named.text.includes("Safari drops the cookie"), "so is one whose words name the task");
+    await req("POST", "/api/hello", { body: { proc: "p-lead", label: "ibis", agent: "Claude", session_id: "s-lead", cwd: path.join(HOME, "shop") } });
+    const led = await given({ do: "start", task: t.id, prompt: "Plan the fix for the sign-in page" }, "", (b) => req("POST", "/api/procs/p-lead/threads", { body: b }));
+    check(led.status === 200 && new RegExp(`Claude ibis started this thread from the task "${t.text}" on oscar's Tasks`, "i").test(led.text) && led.text.includes(`ENG-1, ${t.source.url}`) && led.text.includes("Safari drops the cookie"), "and one that another thread starts on it");
+    check(/lists it first, and Claude ibis ticks it off\./.test(taskNote([{ task: t, from: true, tool: "Linear", body: null }], "Go", "oscar", { name: "Claude ibis", ticks: true })), "which ticks it off, where the agent it started can't");
     linear.down(true);
     const down = await given({ prompt: "What about this one?", task: t.text, on_task: t.id });
     linear.down(false);

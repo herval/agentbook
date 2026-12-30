@@ -20,7 +20,11 @@ import type { May, Role } from "../../plugin/shared/roles.ts";
 import type { Group, Note, Page, Task } from "../../plugin/shared/types.ts";
 import type { Acting, User } from "../accounts.ts";
 import { groupOwner, uidInGroup } from "../api/groups.ts";
+import { leadChanges } from "../api/lead-asks.ts";
+import type { LeadSays } from "../api/lead-asks.ts";
 import { agentInGroup, agentOn, agentWorksOn, groupWith, heldAgent, offTask, personOf } from "./acting.ts";
+import { roleByGoal } from "./reach.ts";
+import type { Thing } from "./reach.ts";
 import { accounts, firstAdmin, state } from "./state.ts";
 
 type Who = Pick<User, "id" | "username" | "as"> | null | undefined;
@@ -31,10 +35,11 @@ const itsGroup = (kind: "page" | "note", x: { id: string; archived?: unknown }, 
 };
 // What an agent was given, at most what its person may: the whole of it is its owner's alone.
 const lesser = (may: May | null, given: Role | null): May | null => (!may || !given ? null : atLeast(may, given) ? given : may);
-// For someone asking by themselves, what they may; for an agent of theirs, no more than it was given.
-const capped = (u: { as?: Acting }, may: May | null, given: (agent: string | null) => Role | null): May | null => {
+// For someone asking by themselves, what they may; for an agent of theirs, no more than it was given, or than its thread
+// has for a goal's sake (./reach.ts).
+const capped = (u: { as?: Acting }, may: May | null, kind: Thing, id: string, given: (agent: string | null) => Role | null): May | null => {
   const agent = may ? heldAgent(u) : undefined;
-  return agent === undefined ? may : lesser(may, given(agent));
+  return agent === undefined ? may : lesser(may, most(given(agent), roleByGoal(u.as, kind, id)));
 };
 const most = (a: Role | null, b: Role | null): Role | null => (a && b ? stronger(a, b) : a || b);
 
@@ -47,7 +52,7 @@ export function pageMay(u: Who, p: Page | null | undefined): May | null {
   if (!u || !p) return null;
   const owner = pageOwner(p);
   const may = owner === u.id ? "manage" : (pageRole(p, u.username) ?? (pageGroup(p, u.id) ? "view" : null));
-  return capped(u, may, (agent) => agentPageRole(agent, p));
+  return capped(u, may, "page", p.id, (agent) => agentPageRole(agent, p));
 }
 // What an agent was given on one, whoever asks with it (null: nobody knows which).
 export function agentPageRole(agent: string | null, p: Page | null | undefined): Role | null {
@@ -97,7 +102,7 @@ export function noteGroup(n: Note, uid: string): Group | null {
 export function noteMay(u: Pick<User, "id" | "as"> | null | undefined, n: Note | null | undefined): May | null {
   if (!u || !n) return null;
   const may = n.owner === u.id ? "manage" : (noteRole(u.id, n) ?? (noteGroup(n, u.id) ? "view" : null));
-  return capped(u, may, (agent) => agentNoteRole(agent, n));
+  return capped(u, may, "note", n.id, (agent) => agentNoteRole(agent, n));
 }
 // What an agent was given on one, as a page's (agentPageRole): on it, or on one it's inside of, whichever lets it do more.
 export function agentNoteRole(agent: string | null, n: Note | null | undefined): Role | null {
@@ -127,14 +132,15 @@ export const noteKeepers = (n: Note): string[] => [n.owner, ...[...noteRoles(n)]
 export function groupMay(u: Who, g: Group | null | undefined): May | null {
   if (!u || !g) return null;
   const may = groupOwner(g) === u.id ? "manage" : groupRole(g, u.username);
-  return capped(u, may, (agent) => agentOn(g, agent));
+  return capped(u, may, "group", g.id, (agent) => agentOn(g, agent));
 }
 
 /* ---------- tasks ---------- */
 
-export const taskRole = (uid: string | null | undefined, t: Pick<Task, "people"> | null | undefined): Role | null => {
+// What someone on it may do there: their role's, and no less than an Editor's while it's for them.
+export const taskRole = (uid: string | null | undefined, t: Pick<Task, "people" | "for"> | null | undefined): Role | null => {
   const x = uid ? (t?.people || []).find((p) => p.user === uid) : null;
-  return x ? roleOf(x) : null;
+  return x ? (t!.for === uid ? stronger(roleOf(x), "edit") : roleOf(x)) : null;
 };
 // Someone on it, what their role says; whoever is in its group views it. A to-do its
 // thread keeps is its owner's alone.
@@ -142,7 +148,7 @@ export const taskGroup = (t: Task, uid: string): Group | null => (!t.scope && t.
 export function taskMay(u: Who, t: Task | null | undefined): May | null {
   if (!u || !t) return null;
   const may = t.owner === u.id ? "manage" : (taskRole(u.id, t) ?? (taskGroup(t, u.id) ? "view" : null));
-  return capped(u, may, (agent) => agentTaskRole(agent, t));
+  return capped(u, may, "task", t.id, (agent) => agentTaskRole(agent, t));
 }
 // What an agent was given on one: itself; else it changes the ones it works on (given to it, made by it, with a thread of
 // its own on them), unless it was taken off; and does in a group's tasks, and a page's, what it does in the group or on
@@ -185,9 +191,12 @@ export const notThereYet = (o: Parameters<typeof notThere>[0], what: string, id:
   status: 404,
 });
 // What one hears when its person may do what it can't there: it was given less, or only sees it by its group.
-// Null when it's its person who may not.
-export function agentMayNot(o: User, name: string, may: (u: User) => May | null, need: "comment" | "edit"): { error: string; status: number } | null {
+// Null when it's its person who may not. A lead's asks its person first (../api/lead-asks.ts), on the artifact or the doc.
+export function agentMayNot(o: User, on: { kind: "page" | "note"; id: string; title: string }, may: (u: User) => May | null, need: "comment" | "edit"): LeadSays | null {
   if (heldAgent(o) === undefined || !atLeast(may(personOf(o)), need)) return null;
+  const led = leadChanges(o, on.kind, on.id, on.title);
+  if (led) return led;
+  const name = on.title;
   const who = o.display_name || o.username;
   const yours = may(o);
   return { error: `You're ${aRole(yours ? roleFrom(yours) : "view")} on "${name}", so you can't ${need === "edit" ? "change" : "comment on"} it: ${who} can make you ${aRole(need === "edit" ? "edit" : "comment")} under Share there.${yours === "comment" ? " Until then, say what you'd change with ab_note_comment, or ab_note_suggest on a doc." : ""}`, status: 403 };

@@ -8,6 +8,7 @@
 // result: the digest counts them on their step, and reads them back when someone looks.
 
 import { textOf, typedPart } from "../shared/text.ts";
+import { goalAsk, goalOpen, sameGoal } from "../shared/goals.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -312,6 +313,42 @@ function noteRan(d, e, text) {
     last.md = t;
     d.changed = true;
   }
+}
+
+// Its goal (/goal), as Claude Code writes it down: set (`sentinel`), then each check of it as a round ends, with the
+// reason, and what it took once it's met. `over`: when the turn its rounds are in was over, which only a line of its own
+// says. A session taken up again has it set again, and it's the one it had.
+const GOAL_CHECKS = 20;
+export interface GoalNoted {
+  text: string;
+  set: string;
+  state: "on" | "done" | "over" | "cleared";
+  // Since when it isn't on any more.
+  at?: string;
+  checks: { at: string; met: boolean; why: string | null }[];
+  rounds: number;
+  over?: string;
+}
+function noteGoal(d, a, at) {
+  const text = String(a.condition || "");
+  if (!text) return;
+  d.changed = true;
+  if (d.goal?.state !== "on" || d.goal.text !== text) d.goal = { text, set: at, state: "on", checks: [], rounds: 0 };
+  const g: GoalNoted = d.goal;
+  if (a.sentinel) return;
+  g.checks = [...g.checks, { at, met: !!a.met && !a.unfinished, why: a.reason ? String(a.reason) : null }].slice(-GOAL_CHECKS);
+  g.rounds = Number(a.iterations) || g.rounds + 1;
+  if (!a.met) return;
+  // (The tokens and the time it says with that are from when the session was last taken up, not the whole goal's.)
+  Object.assign(g, { state: a.unfinished ? "over" : "done", at });
+}
+const goalOff = (e) => e.commandRun?.command === "goal" && goalAsk(`/goal ${e.commandRun.args || ""}`)?.do === "clear";
+// The goal of the conversation a side thread was made from. Claude Code has the copy go on with it as well, and only
+// one that's set in the side thread is its own.
+function lentGoal(d, e) {
+  const a = e.type === "attachment" && e.attachment?.type === "goal_status" && !e.isSidechain ? e.attachment : null;
+  if (a) d.lent = a.met ? null : String(a.condition || "") || null;
+  else if (goalOff(e)) d.lent = null;
 }
 
 // The images in a tool's result: a screenshot (Chrome, computer use), a picture it Read, one an MCP tool made.
@@ -666,7 +703,7 @@ function take(d, e, cwd, span) {
   if (e.type === "attachment" && e.attachment?.type === "deferred_tools_delta" && !e.isSidechain) return void noteMcps(d, e.attachment);
   if (e.type === "attachment" && e.attachment?.type === "mcp_instructions_delta" && !e.isSidechain) return void nameMcps(d, e.attachment.addedNames);
   if (d.copied) {
-    if (!(d.midway || isPrompt(e)) || !(String(e.timestamp || "") >= d.since)) return;
+    if (!(d.midway || isPrompt(e)) || !(String(e.timestamp || "") >= d.since)) return lentGoal(d, e);
     d.copied = false;
   }
   if (e.type === "ai-title" && e.aiTitle) return void (d.ai_title = short(e.aiTitle, 120));
@@ -680,7 +717,19 @@ function take(d, e, cwd, span) {
   }
   if (e.type === "pr-link" && e.prUrl) return void (d.prs[e.prUrl] = { url: e.prUrl, number: e.prNumber, repo: e.prRepository, at: d.prs[e.prUrl]?.at || e.timestamp, how: "opened" });
   if (e.type === "system" && e.subtype === "stop_hook_summary") return void closingOver(d);
-  if (e.type === "system" && e.subtype === "turn_duration") return void (d.worked += Number(e.durationMs) || 0);
+  if (e.type === "system" && e.subtype === "turn_duration") {
+    if (d.goal) Object.assign(d.goal, { over: e.timestamp || new Date().toISOString() });
+    return void (d.worked += Number(e.durationMs) || 0);
+  }
+  if (e.type === "attachment" && e.attachment?.type === "goal_status" && !e.isSidechain) {
+    if (d.since && !e.attachment.sentinel && d.goal?.state !== "on" && !(d.own && sameGoal(d.own, e.attachment.condition))) return lentGoal(d, e);
+    d.lent = null;
+    return void noteGoal(d, e.attachment, e.timestamp || new Date().toISOString());
+  }
+  if (goalOff(e)) {
+    d.lent = null;
+    if (d.goal) d.goal = { ...d.goal, state: "cleared", at: e.timestamp || new Date().toISOString() };
+  }
   if (e.type === "attachment" && e.attachment?.type === "skill_listing") return void (d.skills = parseSkills(e.attachment.content));
   if (e.type === "system" && e.subtype === "scheduled_task_fire") return void (d.fire = e);
   // A notice queued for it (when what it left running stopped), and one handed to it mid-turn.
@@ -1099,7 +1148,8 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
       return null;
     }
     delete quiet[s.id];
-    d = digests[s.id] = Object.assign(blank(file), { since, copied: !!since });
+    // (`own`: the goal it has on its thread. Read from its middle, nothing says that was set in it.)
+    d = digests[s.id] = Object.assign(blank(file), { since, copied: !!since, own: since && goalOpen(s.goal) ? s.goal.text : null });
     begin(s, d);
     followSubs(d, s.cwd);
     return d;
@@ -1171,6 +1221,21 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     if (!d) return null;
     follow(d, (e, span) => take(d, e, s.cwd, span));
     return d.interrupted || null;
+  }
+
+  // Its goal, as its transcript says right now (GoalNoted); null for one that never had one.
+  function goal(s): GoalNoted | null {
+    const d = digest(s);
+    if (!d) return null;
+    follow(d, (e, span) => take(d, e, s.cwd, span));
+    return d.goal || null;
+  }
+  // The goal a side thread's conversation came with, while Claude Code has it go on with that one, or null.
+  function lent(s): string | null {
+    const d = digest(s);
+    if (!d) return null;
+    follow(d, (e, span) => take(d, e, s.cwd, span));
+    return d.lent || null;
   }
 
   // When its latest turn's prompt came, as its transcript says right now; null if it has none, or Esc cut that turn off.
@@ -1349,5 +1414,5 @@ export function createTranscripts({ configDir = (_session: { agent?: string }) =
     return { ask: w.ask, replies: w.replies };
   }
 
-  return { locate, digest, following: (s) => !!digests[s.id], poll, live, web, interrupted, prompted, closings, promptedBetween, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCalls, mcpCall, images, pasted, pictures, taskTitle, left, over, lastOver, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
+  return { locate, digest, following: (s) => !!digests[s.id], poll, live, web, interrupted, goal, lent, prompted, closings, promptedBetween, caller, callFrom, wrapUp, snapshot, skills, mcps, mcpCalls, mcpCall, images, pasted, pictures, taskTitle, left, over, lastOver, spawns, ran, workers, load: loadEdit, forget: (key) => (delete digests[key], delete quiet[key]) };
 }

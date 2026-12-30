@@ -16,7 +16,9 @@ const COMPOSE_PICKS = { agentPick: "string", wsPick: "string", gatewayPick: "obj
 export const GATEWAY_WS = "~gateway";
 
 // What's picked in a box that keeps its picks for it alone, as a preset keeps a thread's settings: only what's picked there.
-export type BoxPicks = Partial<Omit<Preset, "bird" | "made" | "ws">> & { ws?: string | null };
+// One a task is written in has two more: the person it's for, by username, instead of an agent, and its day ("2027-01-08").
+// "" for none.
+export type BoxPicks = Partial<Omit<Preset, "bird" | "made" | "ws">> & { ws?: string | null; person?: string; day?: string };
 
 export interface ComposePicks {
   // The workspace picked in the composer, or "" for none; null: not picked yet.

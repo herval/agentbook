@@ -11,11 +11,12 @@ import { mine } from "./host.ts";
 import type { ClaudeHost } from "./host.ts";
 import type { Replies } from "./replies.ts";
 import type { Supervisor } from "./supervisor.ts";
+import type { GoalRounds } from "./goal.ts";
 
 export type Follow = ReturnType<typeof createFollow>;
-export function createFollow(h: ClaudeHost, cc: Pick<Supervisor, "commanded"> & { replies: Replies }) {
+export function createFollow(h: ClaudeHost, cc: Pick<Supervisor, "commanded"> & { replies: Replies; rounds: GoalRounds }) {
   const { state, store, commit, log, transcripts, started, pageChanged, work, saveSnapshot, unsaved, changesSent, queueOf, turnStopped } = h;
-  const { commanded, replies } = cc;
+  const { commanded, replies, rounds } = cc;
   const turnGoing = (s: Session) => s.busy || ["working", "waiting"].includes(s.state);
 
   // Send now, to a Claude Code session in the middle of a turn: its PostToolUse hook hands Claude what you sent at
@@ -91,8 +92,12 @@ export function createFollow(h: ClaudeHost, cc: Pick<Supervisor, "commanded"> & 
       const sent = said.findLast((m) => m.from === "human" && m.command === r.name && !m.queued && Date.parse(m.at) <= Date.parse(r.at) + 5e3);
       if (!sent || Date.parse(r.at) - Date.parse(sent.at) > 10 * 60e3) continue;
       if (said.some((m) => m.from === "agent" && m.command === r.name && m.at >= sent.at)) continue;
-      const text = r.md || (r.out ? fenced(r.out) : "");
-      if (!text) continue;
+      // (That its goal was set or cleared, its thread shows.)
+      const text = r.name === "goal" && r.args ? "" : r.md || (r.out ? fenced(r.out) : "");
+      if (!text) {
+        if (r.name === "goal" && commanded.get(s.id)?.name === "goal") commanded.delete(s.id);
+        continue;
+      }
       commit({ t: "message.add", post: s.id, from: "agent", via: "dash", text, command: r.name, ext: `cmd:${r.id}`, when: r.outAt || r.at });
       if (commanded.get(s.id)?.name === r.name) commanded.delete(s.id);
     }
@@ -142,6 +147,7 @@ export function createFollow(h: ClaudeHost, cc: Pick<Supervisor, "commanded"> & 
     for (const key of new Set([...changed, ...replies.waiting])) replies.catchUp(key, { patient: true });
     for (const key of changed) saveWhere(state.sessions[key]);
     for (const key of changed) saveInterrupt(state.sessions[key]);
+    for (const key of changed) rounds.saveGoal(state.sessions[key]);
     // Its work goes up as it happens, what it changed every few seconds while it works.
     for (const key of changed) work.touch(key, { changes: Date.now() - (changesSent.get(key) || 0) > 10e3 && !!changesSent.set(key, Date.now()) });
     if (changed.length) pageChanged();
@@ -156,7 +162,8 @@ export function createFollow(h: ClaudeHost, cc: Pick<Supervisor, "commanded"> & 
     const at = transcripts.interrupted(s);
     if (!at || Date.parse(at) < Date.parse(s.turn_started)) return;
     // Esc says "wait for me" as Stop does (post.stop): its queue holds.
-    if (queueOf(s.id).length && !s.queue_paused) commit({ t: "session.paused", post: s.id, paused: "stopped" });
+    if (queueOf(s.id).some((m) => !m.goal) && !s.queue_paused) commit({ t: "session.paused", post: s.id, paused: "stopped" });
+    h.goals().stopped(s.id);
     turnStopped(s.id);
   }
 

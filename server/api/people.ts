@@ -9,6 +9,7 @@ import { prunePictures } from "../avatars.ts";
 import { ACCOUNT, PUBLIC_URL, SIGNIN_RELAY, TRUST_PROXY } from "../config.ts";
 import { purgeUser } from "../purge.ts";
 import { forgetYes } from "./thread-yes.ts";
+import { forgetLeads } from "./lead-asks.ts";
 import { onSite } from "./site-hooks.ts";
 import { tidyApps } from "./app-data.ts";
 import type { IncomingMessage } from "node:http";
@@ -240,6 +241,7 @@ function deleteAccount(u: User) {
   if (!r) return null;
   disconnectBrowsers(u.id);
   forgetYes(u.id);
+  forgetLeads(u.id);
   onSite.forgetPublic(u.id);
   for (const c of connectors.list(u.id).connectors) {
     try {

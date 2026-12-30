@@ -47,7 +47,7 @@ function isIt(m: Pick<StoredMessage, "text" | "files">, said: Said, first = fals
 }
 // Something a thread was told, which it goes on from: not a hook of its own, a poll, a slash command, what went on the
 // side, or one that didn't get there (yet).
-const told = (m: StoredMessage) => m.from === "human" && !m.hook && !m.poll && !m.command && m.via !== "side" && !m.queued && !m.failed;
+const told = (m: StoredMessage) => m.from === "human" && !m.hook && !m.poll && !m.goal && !m.command && m.via !== "side" && !m.queued && !m.failed;
 
 // Where what was said under a post of `t`'s from `at` on can have gone, when it doesn't say: that thread, those that had
 // the post before it (`before`), the others in the conversations of those (those that left them too), and the threads
@@ -170,7 +170,7 @@ export function withAnswers(req: Viewer, p: PostRow, { all = false, read = new M
       let i = -1;
       const off = (j: number) => Math.abs(Date.parse(ms[j].at) - Date.parse(said.at));
       ms.forEach((m, j) => {
-        if (m.from !== "human" || m.ping || m.hook || m.poll || m.routine || used.has(m) || (opening && j !== first) || Date.parse(m.at) < since || !isIt(m, said, j === first)) return;
+        if (m.from !== "human" || m.ping || m.hook || m.poll || m.goal || m.routine || used.has(m) || (opening && j !== first) || Date.parse(m.at) < since || !isIt(m, said, j === first)) return;
         if (i < 0 || off(j) < off(i)) i = j;
       });
       if (i < 0) continue;

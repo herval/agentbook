@@ -22,6 +22,7 @@ export interface UnreadThreadLike {
   effective?: string;
   turn_ended?: Iso | null;
   ended?: Iso | null;
+  goal?: { state: string; since: Iso } | null;
   asking?: { kind?: string; at?: Iso } | null;
   last_messages?: { from?: string; by?: string | null; at?: Iso; queued?: boolean }[];
 }
@@ -52,6 +53,8 @@ export function notableOf(
   // Turn finished (or session ended) marks the thread notable without reacting to mid-stream ticks.
   if (s.effective !== "working") {
     best = newer(best, s.turn_ended || null, "turn");
+    // Its goal was met, or stopped at a limit, which its agent says a moment after the turn.
+    if (s.goal?.state === "done" || s.goal?.state === "over") best = newer(best, s.goal.since, "turn");
   }
 
   for (const n of postNews) {

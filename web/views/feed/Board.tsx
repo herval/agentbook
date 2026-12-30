@@ -37,7 +37,7 @@ import { StartError } from "../../components/StartError.tsx";
 import { TaskAdd } from "../../components/TasksCard.tsx";
 import { TaskCard, taskLane } from "../../components/tasks/Board.tsx";
 import { SharedTaskCard } from "../../components/tasks/SharedTask.tsx";
-import { forgetTicked, inScope, oneOf, openTasks, pageById, setUi, taskGroups, taskLaunches, tasksLens, theirTasks, useTasksUi } from "../../components/tasks/tasks.ts";
+import { forgetTicked, inHand, inScope, oneOf, openTasks, pageById, setUi, taskGroups, taskLaunches, tasksLens, theirTasks, useTasksUi } from "../../components/tasks/tasks.ts";
 import { sessionById } from "../../components/worktrees/wips.ts";
 import { ArchiveLaunch } from "../../components/ThreadRow.tsx";
 import type { AskingThread } from "../../components/bar/bell.ts";
@@ -173,13 +173,14 @@ function going(t: TaskRow, st: AppState): boolean {
   return threads.some((s) => s && !s.archived && !s.talk && boardLane(s, st) !== "done") || taskLaunches(t, st.data?.launches).some((l) => !l.error);
 }
 // Your open tasks with none going, in your order, as the bar and the search narrow them, then the ones of contacts you're on.
+// Not what a thread with a goal booked and starts itself.
 function useTodo(scope: Scope) {
   useApp((s) => s.data);
   useApp((s) => s.rows);
   const words = useChrome((c) => c.q).toLowerCase().split(/\s+/).filter(Boolean);
   const said = (...text: (string | null | undefined)[]) => words.every((w) => text.join(" ").toLowerCase().includes(w));
   return {
-    tasks: openTasks().filter((t) => !t.done && !going(t, getApp()) && inScope(tasksLens.of, t, scope) && said(t.text, t.note, t.source?.key)),
+    tasks: openTasks().filter((t) => !t.done && !inHand(t) && !going(t, getApp()) && inScope(tasksLens.of, t, scope) && said(t.text, t.note, t.source?.key)),
     theirs: theirTasks("todo", scope).filter((x) => said(x.title)),
   };
 }
@@ -305,9 +306,9 @@ function BoardAsk({ t }: { t: Thread }) {
     );
   const asker = q.post === t.id ? t : (t.guests || []).find((g) => g.id === q.post) || t;
   const choices = choicesOf(q);
-  // A call to an MCP server is answered where all it would send is, and a change to your Vault where its keys are: in the
-  // thread.
-  const inline = q.mcp || q.vault ? false : q.kind === "permission" || q.kind === "approve" || (q.kind === "choice" && choices.length <= 3 && choices.every((c) => c.label.length <= SHORT));
+  // A call to an MCP server is answered where all it would send is, a change to your Vault where its keys are, and a plan
+  // where its steps are: in the thread.
+  const inline = q.mcp || q.vault || q.goal_steps?.length ? false : q.kind === "permission" || q.kind === "approve" || (q.kind === "choice" && choices.length <= 3 && choices.every((c) => c.label.length <= SHORT));
   return (
     <div className="bcard-ask">
       {q.kind === "permission" ? (

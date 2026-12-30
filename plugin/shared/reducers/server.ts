@@ -259,14 +259,14 @@ export function applyServer(state: State, op: ServerOp, now: Iso): void {
     }
     case "news.add": {
       // News for a person's bell (server only, server/news.ts): what a thread of theirs did that's worth hearing
-      // about, { kind: "turn" | "pr" | "flag", post, text, … }. `key` says what it's about: said once, however many
+      // about, { kind: "turn" | "goal" | "pr" | "flag", post, text, … }. `key` says what it's about: said once, however many
       // threads say it (a pull request's line again an hour later is news again: its checks failed a second time).
       // Their newest 50.
       if (!op.user || !Array.isArray(op.items)) break;
       const list = ((state.news ||= {})[op.user] ||= []);
       const same = (x, y) => y.key === x.key && (x.kind !== "pr" || Date.parse(now) - Date.parse(y.at) < 3600e3);
       for (const x of op.items) {
-        if (!x?.post || !["turn", "pr", "flag"].includes(x.kind) || (x.key && list.some((y) => same(x, y)))) continue;
+        if (!x?.post || !["turn", "goal", "pr", "flag"].includes(x.kind) || (x.key && list.some((y) => same(x, y)))) continue;
         list.push({ ...x, text: String(x.text || ""), at: now });
       }
       list.splice(0, Math.max(0, list.length - 50));

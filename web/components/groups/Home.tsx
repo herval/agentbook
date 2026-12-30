@@ -2,6 +2,7 @@
 // in it; who's in it, its files and what it's for on the left; its tasks, its WIP and its artifacts on the
 // right. Ported from the old page's groupTimeline, groupAddThread, groupLeft, groupRight, groupTasks and groupWipCard.
 import { useState } from "react";
+import { goalSleeps, goalWord } from "../../../plugin/shared/goals.ts";
 import { pickFile, post } from "../../lib/api.ts";
 import { ago, agoText, hueVars, plural } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
@@ -163,7 +164,7 @@ function WhoCard({ g }: { g: GroupRow }) {
     const ask = theirs.find((s) => s.effective === "needs");
     const live = theirs.find((s) => s.effective === "working");
     if (ask) return <small className="sun">{threadName(ask)} needs you</small>;
-    if (live) return <small>{`${threadName(live)}: ${live.doing || "working"}`}</small>;
+    if (live) return <small>{`${threadName(live)}: ${goalSleeps(live) && !live.waking ? goalWord(live.goal!, "asleep", me) : live.doing || "working"}`}</small>;
     return <small>{theirs.length ? `${plural(theirs.length, "thread")} here` : none}</small>;
   };
   const owner = g.owner || "?";

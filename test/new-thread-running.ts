@@ -158,6 +158,7 @@ check(of() && !of({}, {}, NOW + WAKE_SHOWN_MS), "a new thread waits for its firs
 check(of({}, { at: ago(3 * WAKE_SHOWN_MS) }), "from when its session was there, however long that took");
 check(!of({ turn_started: ago(500) }) && !of({ failed: { error: "login", text: "", at: ago(500) } as unknown as Session["failed"] }) && !of({ asleep: true }) && !of({ state: "done" }), "not once its turn started, nor when it failed, sleeps or ended");
 check(!of({}, { prompt: "/login" }) && !of({}, { teleport: "session_1" }) && !of({}, { error: "no" }) && !of({ id: "s2" }), "nor for a slash command, a cloud session coming here, a start that failed, or another thread's");
+check(of({}, { prompt: "/goal The docs build without a warning" }) && !of({}, { prompt: "/goal clear" }), "but for /goal with what to reach, which always starts a turn");
 const unnamed = { post: null, session: null, arrived: false } as unknown as Partial<Launch>;
 check(of({ launch: null }, unnamed) && !of({ launch: null, started: ago(9000) }, unnamed) && !of({ launch: null, agent: "codex" }, unnamed) && !of({}, unnamed), "one Claude Code hasn't named yet: a session of that agent's that began since, and answers no other start");
 

@@ -73,7 +73,7 @@ const ms = (t: string | null | undefined): number => Date.parse(t || "") || 0;
 type Heard = { at: number; human: boolean; yours: boolean; by?: string };
 const heard = (m: Message): Heard => {
   const human = m.from === "human";
-  return { at: ms(m.at), human, yours: human && YOURS.has(m.via) && m.own !== "" && !m.routine && !m.ping && !m.hook && !m.poll, ...(m.ping?.from_post ? { by: m.ping.from_post } : {}) };
+  return { at: ms(m.at), human, yours: human && YOURS.has(m.via) && m.own !== "" && !m.routine && !m.ping && !m.hook && !m.poll && !m.goal, ...(m.ping?.from_post ? { by: m.ping.from_post } : {}) };
 };
 
 export function turnsOf(started: number, said: Pick<Heard, "at" | "human">[]): Span[] {

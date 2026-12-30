@@ -29,7 +29,9 @@ export function createPickup(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "wak
   const LOGIN = "authentication_failed";
   const PICKUP_SEC = String(process.env.AGENTBOOK_PICKUP_SEC || "20,60,300,900,1800,3600").split(",").map(Number).filter((n) => n >= 0);
   const MAX_PICKUPS = 3;
-  const cut = new Map(); // post -> { step, pickups, timer, at }: the next wait in PICKUP_SEC, resumes so far, the next try
+  // post -> { step, pickups, timer, at, over }: the next wait in PICKUP_SEC, resumes so far, the next try, and whether that
+  // was the last
+  const cut = new Map();
   const resumable = (s: Session) => !!s?.failed && s.state !== "done" && !s.busy && s.state !== "waiting" && mine(s) && (s.asleep ? s.sleep_reason !== "Archived" : claude.background(s.session_id));
   // (One another agent has taken over is that agent's to go on with, and so is what a fallback had before another did.)
   const pickable = (s: Session) => resumable(s) && !held(s.fallback) && (PASSING_ERRORS.has(s.failed.error) || s.failed.error === LOGIN) && !relieved(state, s.id);
@@ -43,7 +45,7 @@ export function createPickup(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "wak
     if (fresh) c.step = 0;
     else if (c.timer) return;
     clearTimeout(c.timer);
-    Object.assign(c, { timer: null, at: null });
+    Object.assign(c, { timer: null, at: null, over: false });
     cut.set(post, c);
     const sec = PICKUP_SEC[c.step];
     // An expired login doesn't pass with time: it waits for you to sign in again.
@@ -51,7 +53,10 @@ export function createPickup(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "wak
     else if (sec != null && c.pickups < MAX_PICKUPS) {
       c.step++;
       pickUpIn(post, c, sec);
-    } else if (!fresh) h.gaveUp(post);
+    } else {
+      c.over = true;
+      if (!fresh) h.gaveUp(post);
+    }
     pageChanged();
   }
   function dropCut(post: string) {

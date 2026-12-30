@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import { currentAgentConfig, isDefaultAgentConfig } from "../../agent-context.ts";
 import { PERMISSION_MODES } from "../../../lib/common.ts";
+import { goalCommand } from "../../../shared/goals.ts";
 import { RUNTIMES } from "../../../shared/runtimes.ts";
 import { plural } from "../../../shared/text.ts";
 import { wakeFields } from "../../../shared/wakes.ts";
@@ -18,6 +19,8 @@ import type { createDetached } from "../../detached.ts";
 import type { Runtime, RuntimeRow, SlashCommands } from "../runtime.ts";
 import { createFollow } from "./follow.ts";
 import type { Follow } from "./follow.ts";
+import { createGoalRounds } from "./goal.ts";
+import type { GoalRounds } from "./goal.ts";
 import { createClaudePast } from "./history.ts";
 import { createHooks } from "./hooks.ts";
 import type { ClaudeHost, Route } from "./host.ts";
@@ -32,12 +35,13 @@ import type { Supervisor } from "./supervisor.ts";
 // Claude Code's machinery, its parts sharing what each keeps (the threads being woken or put to sleep, those cut off):
 // the supervisor's (supervisor.ts), the pickups' (pickup.ts), the replies' (replies.ts) and the transcripts' (follow.ts). Its hooks' routes go
 // in where agentbook-cli's other routes are (`hooks`).
-export type ClaudeParts = Supervisor & Pickup & Follow & { replies: Replies };
+export type ClaudeParts = Supervisor & Pickup & Follow & { replies: Replies; rounds: GoalRounds };
 export function createClaudeMachinery(h: ClaudeHost) {
   const cc = {} as ClaudeParts;
   Object.assign(cc, createSupervisor(h, cc));
   Object.assign(cc, createPickup(h, cc));
   cc.replies = createReplies(h);
+  cc.rounds = createGoalRounds(h);
   Object.assign(cc, createFollow(h, cc));
   return Object.assign(cc, { hooks: (route: Route) => createHooks(h, cc, route) });
 }
@@ -153,8 +157,9 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
     owns: (agent) => config ? agent === config.id : (state.agents[agent]?.kind || "claude-code") === "claude-code" && (!state.agents[agent]?.config_dir || isDefaultAgentConfig("claude-code", state.agents[agent].config_dir)),
     connect: () => {},
     health: () => ({ enabled: process.env.AGENTBOOK_CLAUDE_CODE !== "0", connected: claude.listedAt() > 0 }),
-    // A new session in the background, under Claude Code's supervisor, which says its id once it has started it.
-    start: async (req) => commit({ t: "launch.started", lid: req.lid, session: (await claude.start({ cwd: req.cwd, prompt: req.prompt, lid: req.lid, model: req.model, effort: req.effort, mode: req.mode, locked: req.locked, dirs: req.dirs })).id }),
+    // A new session in the background, under Claude Code's supervisor, which says its id once it has started it. A goal is
+    // its whole prompt: what it's told beside that comes with the rest of what a session hears as it starts.
+    start: async (req) => commit({ t: "launch.started", lid: req.lid, session: (await claude.start({ cwd: req.cwd, prompt: req.goal ? goalCommand(req.goal.text) : req.prompt, lid: req.lid, model: req.model, effort: req.effort, mode: req.mode, locked: req.locked, dirs: req.dirs })).id }),
     // What you send reaches a session through its hooks, at its next step or turn; one in the background that's idle
     // or asleep has no turn to end, so agentbook wakes it with it (deliver).
     send: () => Promise.reject(new Error("Claude Code's sessions take what you send through their hooks")),
@@ -242,7 +247,7 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
     },
     // Writing on an ended thread resumes its conversation in the background (`claude --resume … --bg`), with your
     // message as its next prompt. Its thread comes back when it starts.
-    resume: async (s, { text, files, note = null, routine = null, ping = null, hook = null, poll = null, command = null, own = undefined }) => {
+    resume: async (s, { text, files, note = null, routine = null, ping = null, hook = null, poll = null, goal = false, command = null, own = undefined }) => {
       if (!s.session_id || state.agents[s.agent]?.kind !== "claude-code") return no(409, "This thread has ended, and agentbook can't resume it.");
       // Claude Code resumes from the transcript, which a session writes once something is said in it (and Claude Code
       // clears out old ones): without it, `--resume` starts and then fails.
@@ -256,7 +261,7 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
         const back = command ? null : h.restored.get(s.id);
         cc.resumed(s, await claude.resume({ sessionId: s.session_id, cwd, prompt: h.withFiles([text, note, back].filter(Boolean).join("\n\n"), files), lid, label: s.label, ...cc.picksOf(s), dirs: h.extraDirs(s) }));
         if (back) h.restored.delete(s.id);
-        commit({ t: "message.add", post: s.id, from: "human", via: ping ? "ping" : hook ? "hook" : poll ? "poll" : "dash", text, files, resume: lid, ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...wakeFields(hook), ...(poll ? { poll } : {}), ...(command ? { command } : {}), ...(typeof own === "string" ? { own } : {}) });
+        commit({ t: "message.add", post: s.id, from: "human", via: ping ? "ping" : hook ? "hook" : poll ? "poll" : goal ? "goal" : "dash", ...(goal ? { goal } : {}), text, files, resume: lid, ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...wakeFields(hook), ...(poll ? { poll } : {}), ...(command ? { command } : {}), ...(typeof own === "string" ? { own } : {}) });
         cc.resumes.add(lid);
         if (command) cc.commanded.set(s.id, { name: command, bare: text.trim() === `/${command}`, at: Date.now() });
         return { lid, resumed: true };
@@ -329,6 +334,13 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
     files: {
       images: async (s, step) => transcripts.images(s, step),
       pictures: (s) => transcripts.pictures(s),
+    },
+    // Its rounds are held as each one ends, by its Stop hook (goal.ts); what's said next goes on with the goal.
+    goals: {
+      has: (s) => {
+        const g = transcripts.goal(s);
+        return g ? (g.state === "on" ? { text: g.text, set: g.set } : null) : undefined;
+      },
     },
     // Its slash commands: a session that agentbook wakes or resumes takes them (one open in a terminal only there).
     commands: {

@@ -24,6 +24,7 @@
 // group.item, group.archive, group.visibility, group.seen, group.news) with applyGroup(), and
 // tells a group about its tasks with taskNews(); routes check what goes into them.
 
+import { openingLine, withLead } from "./goals.ts";
 import { levelOf } from "./visibility.ts";
 import { pictureField } from "./picture-field.ts";
 import type { Thread } from "./api.ts";
@@ -55,6 +56,8 @@ export interface GroupReader {
   gid?: string;
   // It's a bot that reads it, with its own tools (botserver/tools.ts).
   bot?: boolean;
+  // Who a task is for, and the day it's booked for, in words: "for Codex, Fri, Jan 8".
+  booked?: (t: Task) => string;
 }
 type WipGiven = Pick<GroupWip, "id" | "kind" | "title" | "ref" | "repo"> & { url?: string | null };
 // The ops applyGroup applies (below).
@@ -364,7 +367,7 @@ function inStep(state: State, post: string): void {
   s.group_seen = m ? m.seen : null;
 }
 
-const titleOf = (s: Pick<Thread, "title" | "ai_title" | "prompt">): string => s.title || s.ai_title || (s.prompt ? s.prompt.split("\n")[0] : "") || "New thread";
+const titleOf = (s: Pick<Thread, "title" | "ai_title" | "prompt">): string => s.title || s.ai_title || openingLine(s.prompt || "") || "New thread";
 // A WIP, in a few words: 'pull request #12 "Retry the sync" (https://…)', 'the branch fix-sync in erp-sync ("…")', 'the
 // WIP "Cut the cloud bill" (3 pull requests and a branch)'.
 const wipName = (w: WipGiven): string => (w.kind === "set" ? `the WIP "${line(w.title, 90)}"${w.ref && w.ref !== w.id ? ` (${line(w.ref, 90)})` : ""}` : w.kind === "pr" ? `pull request ${w.ref} "${line(w.title, 90)}"${w.url ? ` (${w.url})` : ""}` : `the branch ${w.ref}${w.repo ? ` in ${w.repo}` : ""}${w.title && w.title !== w.ref ? ` ("${line(w.title, 90)}")` : ""}`);
@@ -376,22 +379,23 @@ const itemName = (state: Pick<GroupRead, "pages">, kind: "page" | "note", it: Pi
 // What a post in a group did that the others should hear, from one of its machine's ops: a result, a question
 // waiting on you, finishing. `who`: the post's name ("heron (Codex)"). -> { kind, text } or null.
 // `op`: one of a machine's ops (store.ts).
-export function postNews(op: { t: string; changes?: unknown; text?: string; kind?: string; title?: string }, who: string): { kind: string; text: string } | null {
+export function postNews(op: { t: string; changes?: unknown; text?: string; kind?: string; title?: string; lead?: string }, who: string): { kind: string; text: string } | null {
   if (op.t === "session.update" && !op.changes && op.text) return { kind: "result", text: `${who}: ${line(op.text, 300)}` };
-  if (op.t === "question.ask" && op.kind !== "permission" && op.title) return { kind: "waiting", text: `${who} is waiting for an answer: ${line(op.title, 200)}` };
+  if (op.t === "question.ask" && op.kind !== "permission" && op.title && !op.lead) return { kind: "waiting", text: `${who} is waiting for an answer: ${line(op.title, 200)}` };
   if (op.t === "session.gone") return { kind: "done", text: `${who} finished.` };
   return null;
 }
 
-// A task added to a group (or moved into it), or ticked off or back, as a line in its feed. `t`: the task as it now
-// is; `op`: what changed it, with `who` (its words for whoever did it) and `by` (the post that did, if one did).
-// `op.by`, `op.from`: the thread that did it.
-export function taskNews(state: Pick<State, "sessions" | "agents" | "groups" | "group_events">, t: Task | null | undefined, kind: "added" | "done" | "undone", op: { seq: number; who?: string; by?: string | null; from?: string | null }, now: Iso): void {
+// A task added to a group (or moved into it), ticked off or back, or given to someone or another day, as a line in its
+// feed. `t`: the task as it now is; `op`: what changed it, with `who` (its words for whoever did it), `what` (who it's for
+// and when: "for Codex, Fri, Jan 8") and `by` (the post that did, if one did). `op.by`, `op.from`: the thread that did it.
+export function taskNews(state: Pick<State, "sessions" | "agents" | "groups" | "group_events">, t: Task | null | undefined, kind: "added" | "booked" | "done" | "undone", op: { seq: number; who?: string; by?: string | null; from?: string | null; what?: string }, now: Iso): void {
   const gid = t?.group;
   if (!gid || !state.groups?.[gid]) return;
   const who = op.who || (op.by ? byName(state, { post: op.by }) : "someone");
-  const what = { added: "added a task", done: "ticked off a task", undone: "put a task back" }[kind];
-  groupEvent(state, gid, { seq: op.seq, at: now, post: op.by || op.from || null, kind: "task", text: `${who} ${what}: ${line(t.text, 200)}` });
+  const what = { added: "added a task", booked: "booked a task", done: "ticked off a task", undone: "put a task back" }[kind];
+  const said = kind === "added" || kind === "booked" ? op.what : null;
+  groupEvent(state, gid, { seq: op.seq, at: now, post: op.by || op.from || null, kind: "task", text: `${who} ${what}${said ? ` ${line(said, 120)}` : ""}: ${line(t.text, 200)}` });
 }
 
 /* ---------- reading it ---------- */
@@ -464,6 +468,7 @@ const indent = (text: unknown, pad = "  "): string =>
 function standing(state: Pick<State, "questions">, s: Thread, person: string): string {
   const open = state.questions.some((q) => q.post === s.id && !q.answered);
   if (s.state === "done" && !(s.rests && open)) return "done";
+  if (!open && state.questions.some((q) => q.post === s.id && withLead(q))) return "waiting for the thread that leads it";
   if (open || s.state === "waiting") return `waiting for ${person}`;
   if (s.busy || s.state === "working") return s.doing ? `working (${line(s.doing, 70)})` : "working";
   return s.asleep ? "asleep" : "idle";
@@ -478,7 +483,10 @@ function postLine(state: GroupRead, s: Session, person: string, f: GroupReader =
   const latest = latestResult(s);
   return `${whose(s, f)}${byName(state, { post: s.id })} "${line(titleOf(s), 80)}": ${standing(state, s, s.owner && s.owner !== f.username ? s.owner : person)}.${latest ? ` Latest: ${line(latest, 140)}` : ""}`;
 }
-const taskLine = (state: Pick<State, "agents">, t: Task): string => `[${t.id}] ${line(t.text, 160)}${t.agent && state.agents[t.agent] ? ` (for ${state.agents[t.agent].name})` : ""}`;
+const taskLine = (state: Pick<State, "agents">, t: Task, f: GroupReader): string => {
+  const to = f.booked ? f.booked(t) : t.agent && state.agents[t.agent] ? `for ${state.agents[t.agent].name}` : "";
+  return `[${t.id}] ${line(t.text, 160)}${to ? ` (${to})` : ""}`;
+};
 // Who's in it, the reading post's person first, then its owner when that's someone else. `f.owner`: its owner's username.
 const memberNames = (g: Group, person: string, f: GroupReader = {}): string[] => [person, ...(f.owner && f.username && f.owner !== f.username ? [`${f.owner} (its owner)`] : []), ...g.members.map((m) => m.user).filter((n) => n && n !== person && n !== f.username && n !== f.owner)];
 // The people in it (its owner, and the ones its owner put in it), when there are any besides its owner: who reads
@@ -510,7 +518,7 @@ export function groupBlock(state: GroupRead, post: string, f: GroupReader): stri
   if (brief) out.push(`The group's brief${g.brief_by?.user ? `, from ${g.brief_by.user}` : ""}:`, indent(brief.length > 2000 ? `${brief.slice(0, 1999)}…` : brief));
   out.push(shown.length ? `The other threads in it:\n${shown.map((x) => `  ${postLine(state, x, person, f)}`).join("\n")}${others.length > shown.length ? `\n  and ${plural(others.length - shown.length, "more")}: ab_group_read lists them` : ""}` : "No other threads in it yet.");
   const tasks = tasksOf(state, g.id);
-  if (tasks.length) out.push(`The group's tasks (${tasks.length} open, in ${f.owner || person}'s order):\n${tasks.slice(0, 8).map((t) => `  ${taskLine(state, t)}`).join("\n")}${tasks.length > 8 ? `\n  and ${plural(tasks.length - 8, "more")}: ab_group_read lists them` : ""}${ownersPost(f) ? "\nTick one off with ab_tasks once it's really done." : ""}`);
+  if (tasks.length) out.push(`The group's tasks (${tasks.length} open, in ${f.owner || person}'s order):\n${tasks.slice(0, 8).map((t) => `  ${taskLine(state, t, f)}`).join("\n")}${tasks.length > 8 ? `\n  and ${plural(tasks.length - 8, "more")}: ab_group_read lists them` : ""}${ownersPost(f) ? "\nTick one off with ab_tasks once it's really done." : ""}`);
   const ws = wipsOf(state, g.id);
   if (ws.length) out.push(`The branches and pull requests ${f.owner || person} put in the group:\n${ws.slice(-8).map((w) => `  ${wipName(w)}`).join("\n")}${ws.length > 8 ? `\n  and ${plural(ws.length - 8, "more")}: ab_group_read lists them` : ""}`);
   const pages = itemsOf(state, g.id, "page");
@@ -538,7 +546,7 @@ export function groupOverview(state: GroupRead, post: string, f: GroupReader): s
   out.push(`Other threads (${others.length}):`, ...(others.length ? others.slice(0, 30).map((x) => `  ${postLine(state, x, person, f)}`) : ["  none yet"]));
   if (others.length) out.push(f.bot ? "  Read one with read: group, and thread, its name." : '  Read one with ab_group_read({ thread: "<its name>" }).');
   const tasks = tasksOf(state, g.id);
-  out.push("", `Tasks (${tasks.length} open):`, ...(tasks.length ? tasks.slice(0, 30).map((t) => `  ${taskLine(state, t)}`) : ["  none yet"]));
+  out.push("", `Tasks (${tasks.length} open):`, ...(tasks.length ? tasks.slice(0, 30).map((t) => `  ${taskLine(state, t, f)}`) : ["  none yet"]));
   const ws = wipsOf(state, g.id);
   out.push("", `WIP ${f.owner || person} put in it (${ws.length}):`, ...(ws.length ? ws.map((w) => `  ${wipName(w)}`) : ["  none yet"]));
   for (const kind of ["page", "note"] as const) {
@@ -566,7 +574,7 @@ export function postForGroup(state: GroupRead, s: Thread, { person, steps = [], 
   const prs = Object.values(s.prs || {}).filter((p) => p.url && !p.off);
   if (prs.length) out.push(`Pull requests: ${prs.map((p) => p.url).join(", ")}`);
   for (const a of Object.values(s.attachments || {})) if (a.type === "note" && a.data?.text) out.push(`Note "${a.title || a.key}": ${line(a.data.text, 600)}`);
-  const msgs = state.messages.filter((m) => m.post === s.id && !m.poll).slice(-6);
+  const msgs = state.messages.filter((m) => m.post === s.id && !m.poll && !m.goal).slice(-6);
   if (msgs.length) out.push(`Last messages:\n${msgs.map((m) => `  ${m.from === "human" ? person || "the person" : wholeName(s.label, state.agents[s.agent]?.name)}: ${saidWith(m.text ? line(m.text, 300) : "", filesOf?.(m) || [])}`).join("\n")}`);
   if (steps.length) out.push(`Steps lately:\n${steps.slice(-20).map((t) => `  ${line(t, 140)}`).join("\n")}`);
   return out.join("\n");

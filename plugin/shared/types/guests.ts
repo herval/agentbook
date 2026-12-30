@@ -12,6 +12,8 @@ export interface PingRef {
   max_hops?: number;
   // From a thread on Admin (../admin.ts), by its id on its machine, which both are on.
   admin?: string;
+  // From one that leads by a goal (../goals.ts), the same.
+  lead?: string;
   // From the thread that started this one (../subthreads.ts), by its id on their machine.
   starter?: string;
 }

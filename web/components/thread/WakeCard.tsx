@@ -188,7 +188,7 @@ function Then({ id, label, text }: { id: string; label: string; text: string }) 
 }
 
 // Its person hasn't written since: while that's so, nothing wakes it again (PING_MAX_HOPS).
-const unwritten = (m: Message, s: Thread | ThreadDetail, queue: Message[]) => ![...((s as ThreadDetail).messages || []), ...queue].some((x) => x.from === "human" && x.at > m.at && !x.hook && !x.ping && !x.poll && !x.routine);
+const unwritten = (m: Message, s: Thread | ThreadDetail, queue: Message[]) => ![...((s as ThreadDetail).messages || []), ...queue].some((x) => x.from === "human" && x.at > m.at && !x.hook && !x.goal && !x.ping && !x.poll && !x.routine);
 
 // `queue`: what waits with it, in the queue. `compact`: on a card in the feed, the first of what it waited for and how
 // many more, without the plan.

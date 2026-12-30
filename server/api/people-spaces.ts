@@ -145,6 +145,7 @@ export function fullAccessIn(space: string): No | null {
 // Someone put in one of yours from its people route: someone elsewhere is asked first; taken out before they said
 // yes, the ask is taken back. Someone in it already, or taken out after they said yes, goes as anyone does.
 let applying = 0;
+elsewhere.remote = (uid) => connection.isRemote(uid);
 elsewhere.ask = (space, name, uid, remove, role) => {
   if (!connection.isRemote(uid)) return null;
   const u = accounts.byId(uid)!;

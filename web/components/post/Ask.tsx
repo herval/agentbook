@@ -31,8 +31,9 @@ import { peekOf } from "../worktrees/PageText.tsx";
 import { AskForm } from "./AskForm.tsx";
 import { AskPage } from "./AskPage.tsx";
 import { McpCall } from "./McpCall.tsx";
+import { PlanSteps } from "./PlanSteps.tsx";
 import { VaultAsk } from "./VaultAsk.tsx";
-import { ANSWER_MAX } from "../../../plugin/shared/agent-answers.ts";
+import { ANSWER_MAX, approvals } from "../../../plugin/shared/agent-answers.ts";
 import { MCP_ALLOW, MCP_ALWAYS, MCP_ANSWERS, MCP_DENY } from "../../../plugin/shared/mcp-servers.ts";
 import { RUN_ASKS } from "../../../plugin/shared/pipelines.ts";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
@@ -96,12 +97,14 @@ const useMulti = create<Record<string, string[]>>(() => ({}));
 // What a question is about, as it is (the command, the message to send, the link to open), with its URLs as links:
 // every kind of question shows it, not only a yes/no, and still once it's answered (Answered). A call to an MCP server
 // is shown by its arguments' names; its `preview` is the same as JSON, for a page that doesn't know them. A change to your
-// Vault, by the keys as they are now.
+// Vault, by the keys as they are now. A lead's plan, by its steps.
 export const AskPreview = ({ q }: { q: Question }) =>
   q.mcp ? (
     <McpCall call={q.mcp} />
   ) : q.vault && !q.answered ? (
     <VaultAsk q={q} />
+  ) : q.goal_steps?.length ? (
+    <PlanSteps steps={q.goal_steps} />
   ) : q.preview ? (
     <pre className="cmd">
       <LinkUrls text={q.preview} />
@@ -126,7 +129,7 @@ function AskShot({ q }: { q: Question }) {
   ) : null;
 }
 // What a question offers to pick, as its buttons say and the answer it sends: a permission prompt's Allow and Deny,
-// an MCP call's three, an approval's two (Approve and Reject unless it named them), or its options.
+// an MCP call's three, an approval's (Approve and Reject unless it named them), or its options.
 export const choicesOf = (q: Question): { label: string; value: string; detail?: string | null }[] =>
   q.mcp
     ? MCP_ANSWERS.map((x) => ({ label: x, value: x }))
@@ -137,7 +140,7 @@ export const choicesOf = (q: Question): { label: string; value: string; detail?:
         { label: "Deny", value: "deny" },
       ]
     : q.kind === "approve"
-      ? [q.options[0]?.label || "Approve", q.options[1]?.label || "Reject"].map((x) => ({ label: x, value: x }))
+      ? approvals(q).map((x) => ({ label: x, value: x }))
       : (q.options || []).map((o) => ({ label: o.label, value: o.label, detail: o.detail }));
 
 // One of them on its card: what it says, and what that means.
@@ -252,19 +255,17 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
       </>
     );
   } else if (q.kind === "approve") {
-    const [yes, no] = choicesOf(q).map((c) => c.label);
     body = (
       <>
         {onPage ? null : <AskShot q={q} />}
         {detail}
         <AskPreview q={q} />
         <div className="ask-acts">
-          <button className="btn btn--dark" type="button" onClick={() => answer(yes)}>
-            <Coded text={yes} />
-          </button>
-          <button className="btn" type="button" onClick={() => answer(no)}>
-            <Coded text={no} />
-          </button>
+          {choicesOf(q).map((c, i) => (
+            <button className={i ? "btn" : "btn btn--dark"} type="button" key={c.value} onClick={() => answer(c.value)}>
+              <Coded text={c.label} />
+            </button>
+          ))}
         </div>
         {hint}
       </>

@@ -100,7 +100,8 @@ export function applyPicks(p: PresetPicks, { place, agentId, tpKey, alone, draft
   const root = folderFor(ws, p.agent)?.root;
   if (alone) {
     const own: BoxPicks = { agent: p.agent, model: p.model || "", effort: p.effort || "", mode: p.mode || "", ws, branch: p.branch || "", ...(place.where == null ? { where: p.where || "" } : {}) };
-    setCompose((s) => ({ presetPick: { ...s.presetPick, [draft]: preset }, taskPicks: { ...s.taskPicks, [tpKey]: own } }));
+    // (In a task's box it's for that agent now, on the day picked there.)
+    setCompose((s) => ({ presetPick: { ...s.presetPick, [draft]: preset }, taskPicks: { ...s.taskPicks, [tpKey]: { ...own, person: "", ...(s.taskPicks[tpKey]?.day != null ? { day: s.taskPicks[tpKey].day } : {}) } } }));
     return startAdmin(draft, null);
   }
   setCompose((s) => {

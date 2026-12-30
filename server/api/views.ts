@@ -13,6 +13,7 @@ import { searchWords } from "../../plugin/shared/search.ts";
 import { pageRole, pageTalk } from "../../plugin/shared/pages.ts";
 import { roleOf, threadRoleOf } from "../../plugin/shared/roles.ts";
 import type { Role } from "../../plugin/shared/roles.ts";
+import { goalRuns, leads } from "../../plugin/shared/goals.ts";
 import { groupRole } from "../../plugin/shared/groups.ts";
 import { taskRole } from "../core/may.ts";
 import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
@@ -92,6 +93,7 @@ interface BellLine {
   needs?: boolean;
   space?: string;
   quote?: string;
+  mine?: boolean;
 }
 // One machine's part of the page as a person sees it (machineSeen's): policy.ts's viewFor, all of it for its owner
 // and what's shared with them for others, with the page's ids. The page's view gathers its rows from each machine's.
@@ -662,12 +664,17 @@ export function viewForReq(req: Viewer, keep = true): View {
   const links = [...(shelf?.links || []), ...linksOf(rest)];
   v.workspaces = req.user ? Object.values(state.workspaces).filter((w) => w.owner === req.user.id).map((w) => workspaceView(w, links)) : [];
   v.tasks = req.user ? tasksFor(req.user.id, v).filter((t) => agentSeesTask(req.user, state.tasks[t.id])) : [];
+  // Each that the thread which booked it starts by itself, while that one's goal goes on.
+  const inHand = (t: Pick<Task, "for" | "done" | "lead">) => {
+    const s = !t.for && !t.done && t.lead ? postRef(t.lead)?.s : null;
+    return !!s && leads(s) && goalRuns(s.goal) && !s.archived;
+  };
   // When each last moved up the feed (task-changes.ts), and whether its card is off it (`feed_archived`): ticked off
   // (until it's reopened), or archived by you since it last moved.
   for (const t of v.tasks) {
     const moved = taskMoved(t);
     const off = put[`task:${t.id}`];
-    Object.assign(t, { moved }, t.done || (off != null && off >= (moved || "")) ? { feed_archived: true } : {});
+    Object.assign(t, { moved }, t.done || (off != null && off >= (moved || "")) ? { feed_archived: true } : {}, inHand(t) ? { in_hand: true } : {});
   }
   // Posts on their feed, and on their groups' (feed-posts.ts).
   v.fposts = req.user ? postsFor(req.user.id).filter((p) => agentSeesPosted(req.user, state.feed_posts[p.id])) : [];
@@ -775,9 +782,9 @@ export function partPlace(t: Task, x) {
 }
 export function taskSeenBy(t: Task, uid: string) {
   const name = (id) => accounts.byId(id)?.username || null;
-  const { ranks, ...rest } = t;
+  const { ranks, told, given, ...rest } = t;
   const by = (list) => (list || []).map((e) => (e.user ? { ...e, user: name(e.user) } : e));
-  const out = { ...rest, posts: by(t.posts), sent: by(t.sent), mine: t.owner === uid, owner_name: name(t.owner), done_user: t.done_user ? name(t.done_user) : null, ...(t.reopened ? { reopened: { ...t.reopened, user: t.reopened.user ? name(t.reopened.user) : null } } : {}), people: (t.people || []).map((x) => ({ user: name(x.user), role: roleOf(x), at: x.at })).filter((x) => x.user), agents: undefined, ...(taskRole(uid, t) ? { role: taskRole(uid, t) } : {}) };
+  const out = { ...rest, for: t.for ? name(t.for) : null, ...(given ? { given: { ...given, to: name(given.to) } } : {}), posts: by(t.posts), sent: by(t.sent), mine: t.owner === uid, owner_name: name(t.owner), done_user: t.done_user ? name(t.done_user) : null, ...(t.reopened ? { reopened: { ...t.reopened, user: t.reopened.user ? name(t.reopened.user) : null } } : {}), people: (t.people || []).map((x) => ({ user: name(x.user), role: roleOf(x), at: x.at, ...(x.booked ? { booked: x.booked } : {}) })).filter((x) => x.user), agents: undefined, ...(taskRole(uid, t) ? { role: taskRole(uid, t) } : {}) };
   if (t.owner === uid) return out;
   const o = { user: accounts.byId(uid) };
   return { ...out, parts: taskParts(t, null, { work: true }), rank: ranks?.[uid] ?? t.rank, workspace: null, agent: null, run: null, pages: (t.pages || []).filter((e) => pageSeen(o, e.page)), group: t.group && groupSeen(o, state.groups[t.group]) ? t.group : null };

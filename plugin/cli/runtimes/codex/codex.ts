@@ -63,10 +63,11 @@ import { codexRoutines } from "./automations.ts";
 import { codexHome, createModelReader } from "./models.ts";
 import { createCodexLogs } from "../../log-tokens.ts";
 import { createCommands } from "./commands.ts";
+import { createCodexGoals } from "./goal.ts";
 import { AppError } from "../../../shared/mcp-app-resource.ts";
 import { codexApps, mcpToolApproval } from "./mcp-apps.ts";
 import { equip, modeSettings, offerTools, turnModeSettings } from "./tools.ts";
-import { cwdOf, errorOf, failed, heartbeatOf, iso, ownTurns, PLAN, serverIn, settingsOf, stepOf, unwrap } from "./items.ts";
+import { cwdOf, errorOf, failed, heartbeatOf, iso, ownTurns, PLAN, serverIn, settingsOf, stepOf, toolOf, unwrap } from "./items.ts";
 import type { CodexConfigRead, CodexInput, CodexItem, CodexItemEntry, CodexList, CodexMcpStatus, CodexModel, CodexSettings, CodexSkill, CodexThread, CodexThreadReply, CodexTurn } from "./items.ts";
 import type { AnswerEvent, McpServerSeen, McpState, OutboxEvent, PermissionEvent, Session } from "../../../shared/types.ts";
 import type { Worker } from "../../workers.ts";
@@ -101,6 +102,8 @@ const HEARD = 2000;
 
 // How long Stop waits for Codex to say which turn a message started.
 const STARTING_MS = 10_000;
+// How soon a round of its goal shows that was starting as the goal was held.
+const ROUND_MS = 300;
 // What agentbook keeps of a thread it follows: its folder, whether it's subscribed to its events, the turn it's running
 // (how many turns it heard start or end, `turnsHeard`, and how many messages are on their way to start one, `starting`),
 // the messages agentbook sent it (by their client ids), what it last said in this turn, its digest, when its history was
@@ -386,7 +389,7 @@ export function createCodex(): Runtime {
         const title = stepOf(item, cwd);
         if (!title) continue;
         const over = item.status ? item.status !== "inProgress" : !!end;
-        steps.push({ id: item.id, kind: "tool", tool: item.type, at, title, ...serverIn(item), ...(over ? { done: end || at } : {}), ...(over && failed(item) ? { error: errorOf(item) } : {}) });
+        steps.push({ id: item.id, kind: "tool", tool: toolOf(item), at, title, ...serverIn(item), ...(over ? { done: end || at } : {}), ...(over && failed(item) ? { error: errorOf(item) } : {}) });
       }
     }
     const n = steps.filter((x) => x.kind === "tool").length;
@@ -454,6 +457,7 @@ export function createCodex(): Runtime {
       // Within its turn: waiting on you, or working again.
       if (post(id).state !== st) ctx.emit({ e: "fact", op: { t: "session.status", post: id, state: st, text } });
     } else if (status.type === "idle") {
+      if (goals.between(id)) return; // the next round is about to start (goal.ts)
       revive(id);
       // A poll or reconnect can recover a missed completion. Retire the
       // old ID before releasing the queue, never a still-unannounced turn.
@@ -639,8 +643,13 @@ export function createCodex(): Runtime {
         th.broke = false;
         th.turnsHeard++;
         th.lastSay = th.saying = null;
+        goals.started(id);
         ctx.emit({ e: "turn.start", thread: id });
         return changed(id);
+      case "thread/goal/updated":
+        return goals.heard(id, p.goal);
+      case "thread/goal/cleared":
+        return goals.cleared(id);
       case "turn/completed": {
         worked(d, p.turn);
         hear(th, (into) => worked(into, p.turn));
@@ -651,10 +660,14 @@ export function createCodex(): Runtime {
         th.turnsHeard++;
         const error = p.turn?.error?.message;
         const failed = error ? codexFailed(error) : null;
+        const closing = th.saying?.text.trim() ? th.saying.text : th.lastSay;
         if (error) say(id, `Stopped: ${codexWhy(error, ctx.machine)}`);
         else sayLast(id, th);
         th.lastSay = th.saying = null;
-        if (post(id).busy) ctx.emit({ e: "turn.end", thread: id, text: failed ? short(codexWhy(error, ctx.machine), 200) : p.turn?.status === "interrupted" ? "Stopped" : "Finished, waiting for your next message", ...(failed ? { failed } : {}) });
+        const cut = !!error || !!th.broke || p.turn?.status === "interrupted";
+        const text = failed ? short(codexWhy(error, ctx.machine), 200) : p.turn?.status === "interrupted" ? "Stopped" : "Finished, waiting for your next message";
+        // A round of its goal, with another to follow, isn't its turn over (goal.ts).
+        goals.over(id, closing, { cut, end: () => void (post(id)?.busy && !th.turn && ctx.emit({ e: "turn.end", thread: id, text, ...(failed ? { failed } : {}) })) });
         if (th.broke) setStatus(id, { type: "systemError" });
         th.broke = false;
         return snapshot(id);
@@ -752,14 +765,14 @@ export function createCodex(): Runtime {
       if (!title) return;
       let step = d.byId.get(item.id);
       if (!step) {
-        step = { id: item.id, turn: d.turn, at, kind: "tool", tool: item.type, title, ...serverIn(item) };
+        step = { id: item.id, turn: d.turn, at, kind: "tool", tool: toolOf(item), title, ...serverIn(item) };
         d.steps.push(step);
         d.byId.set(item.id, step);
         d.tools++;
         if (item.type === "mcpToolCall") countMcp((d.mcp_uses ||= {}), `mcp__${mcpKey(item.server)}__${item.tool}`, item.arguments);
       } else step.title = title;
       if (item.type === "fileChange" && (live || item.status === "inProgress")) th.changes = { ...(th.changes || {}), [item.id]: item.changes as { path: string }[] };
-      const call = item.type === "mcpToolCall" && { turn: d.turn, n: d.tools, tool: `mcp__${item.server}__${item.tool}`, input: item.arguments };
+      const call = item.type === "mcpToolCall" && { turn: d.turn, n: d.tools, tool: toolOf(item), input: item.arguments };
       if (call && !completed) webAsked(d, call);
       if (completed) {
         step.done = at;
@@ -920,8 +933,10 @@ export function createCodex(): Runtime {
 
   /* ---------- its slash commands (commands.ts) ---------- */
 
+  const goals = createCodexGoals({ ctx: () => ctx, call, follow, loaded: (id) => !!threads.get(id)?.subscribed });
   const commands = createCommands({
     ctx: () => ctx,
+    goals,
     call,
     connect,
     follow,
@@ -933,7 +948,7 @@ export function createCodex(): Runtime {
     adopt: (t) => ensurePost(t, { active: true }),
   });
 
-  async function start({ cwd, prompt, shown = prompt, lid, model, effort, mode, dirs = [] }: StartRequest) {
+  async function start({ cwd, prompt, shown = prompt, lid, model, effort, mode, dirs = [], goal }: StartRequest) {
     startFolder(cwd);
     await connect();
     // What it's told about agentbook stays with the thread, as its developer instructions.
@@ -949,6 +964,8 @@ export function createCodex(): Runtime {
     ensurePost(t, { lid });
     ctx.emit({ e: "message", thread: t.id, from: "human", via: "dash", text: shown, resume: lid });
     await sendTurn(t.id, prompt, { effort });
+    // Its rounds go on from this turn.
+    if (goal) await goals.set(t.id, goal.text);
     return { id: t.id, model: th.settings?.model, effort: effort || th.settings?.effort };
   }
 
@@ -985,6 +1002,10 @@ export function createCodex(): Runtime {
     const th = thread(id);
     // A message on its way to Codex, or still to be handed over: Stop is for the turn it starts, once Codex says which.
     for (const until = Date.now() + STARTING_MS; !th.turn && (th.starting || ctx.pending(id).length) && Date.now() < until; ) await new Promise((r) => setTimeout(r, 25));
+    // Between two rounds of its goal, which is held by now (post.stop): there's none to stop, but one that was starting
+    // already.
+    for (const until = Date.now() + ROUND_MS; !th.turn && goals.between(id) && Date.now() < until; ) await new Promise((r) => setTimeout(r, 25));
+    if (!th.turn && goals.rest(id)) return;
     let turnId = th.turn;
     // After a CLI restart, resume reports an active thread without replaying turn/started.
     // Ask for just the latest turn ID. A newer turn must never inherit this Stop.
@@ -1264,6 +1285,7 @@ export function createCodex(): Runtime {
     fork: { side },
     models: { list: () => modelReader.get() },
     commands: { list: (s) => commands.list(s), run: (id, text, name) => commands.run(id, text, name) },
+    goals: goals.driver,
     // A message for one that's running goes from its parent, whose collaboration tools reach it (Codex refuses one from
     // outside): followup_task delivers it at the agent's next message boundary, by its task name or its id.
     workers: { list: workersOf, steps: workerStepsOf, stop: stopWorker, reach: (_thread, w) => `followup_task with target: "${w.agent || w.id}"` },

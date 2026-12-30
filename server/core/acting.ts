@@ -29,7 +29,7 @@ import { versionOf } from "../../plugin/shared/routines.ts";
 import { conversationOf, outOfMemory } from "../../plugin/shared/store.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import { threadsLinked } from "./links.ts";
-import { runsThread, startedThread } from "./reach.ts";
+import { roleByGoal, runsThread, startedThread, underGoal } from "./reach.ts";
 import { log, relay, state, store } from "./state.ts";
 import type { PostRef } from "./types.ts";
 
@@ -117,9 +117,14 @@ const agentOfThread = (id: string | null | undefined): string | null => {
   const p = id ? postRef(id) : null;
   return p ? relay.idOf(p.D, p.s.agent) : null;
 };
-// The tasks an agent works on without being put on them: given to it, made by it, or with a thread of its own on them.
-export const agentWorksOn = (t: Task, id: string | null | undefined): boolean =>
-  !!id && (t.agent === id || agentOfThread(t.from) === id || (t.sent || []).some((e) => e.agent === id) || [...putIn(t)].some((post) => agentOfThread(post) === id));
+// The agents that work on a task without being put on it: it was given to them, they made it, or have a thread of their
+// own on it. Not for a thread that one with a goal brought in (TaskSent.brought), which sees the task by the goal, nor for
+// the agent such a thread booked it for (Task.lead).
+export function workOn(t: Task): Set<string> {
+  const brought = new Set((t.sent || []).flatMap((e) => (e.brought && e.post ? [e.post] : [])));
+  return new Set([t.lead ? null : t.agent, agentOfThread(t.from), ...(t.sent || []).map((e) => (e.brought ? null : e.agent)), ...[...putIn(t)].map((post) => (brought.has(post) ? null : agentOfThread(post)))].filter((id): id is string => !!id));
+}
+export const agentWorksOn = (t: Task, id: string | null | undefined): boolean => !!id && workOn(t).has(id);
 // Whether a person took it off one, which what it did there doesn't undo.
 export const offTask = (t: Task, id: string | null | undefined): boolean => !!id && !!t.agents?.some((a) => a.agent === id && a.off);
 // The agents on a task: put on it, working on it, or in the group it's in.
@@ -129,7 +134,7 @@ export function agentOnTask(t: Task, id: string | null): boolean {
 }
 export const agentSeesTask = (u: { as?: Acting } | null | undefined, t: Task): boolean => {
   const id = heldAgent(u);
-  return id === undefined || agentOnTask(t, id);
+  return id === undefined || agentOnTask(t, id) || !!roleByGoal(u!.as, "task", t.id);
 };
 // Posts on a feed, its polls too: its own, and what's posted to a group it's in.
 export const agentSeesPosted = (u: { as?: Acting } | null | undefined, p: FeedPost | undefined): boolean => {
@@ -204,7 +209,7 @@ export function saidAt(p: PostRef): { text: string; at: string }[] {
   const l = p.s.launch ? st.launches[p.s.launch] : null;
   const out: { text: string | null | undefined; at: string }[] = [{ text: l?.routine ? ownPrompt(l.routine.id) : l ? (l.own ?? l.prompt) : p.s.launch ? "" : p.s.prompt, at: l?.at || p.s.started || "" }];
   for (const m of [...outOfMemory(st, "messages", new Set([p.local])), ...conversationOf(st, p.local)]) {
-    if (m.from !== "human" || m.user || m.ping || m.poll || m.hook) continue;
+    if (m.from !== "human" || m.user || m.ping || m.poll || m.hook || m.goal) continue;
     out.push({ text: m.routine ? ownPrompt(m.routine.id) : (m.own ?? m.text), at: m.at });
   }
   for (const q of st.questions) if (q.post === p.local && q.answered && q.by === "human" && !q.options.some((o) => o.label === q.value)) for (const text of q.fields ? typedIn(q.fields, q.answers) : [q.value]) out.push({ text, at: q.answered });
@@ -242,16 +247,17 @@ export function namedThreads(post: string | null | undefined): { at: Set<string>
 }
 // Whether the agent a request is held to sees a thread (`id`, the page's) its person does: `p`, its ref, when a machine
 // has it (a person's own thread has none).
-// One on Admin sees every thread it runs, and any thread those it started, whatever agent they're of (./reach.ts).
+// One on Admin sees every thread it runs, one with a goal those that's about, and any thread those it started, whatever
+// agent they're of (./reach.ts).
 export function agentSees(u: { as?: Acting } | null | undefined, id: string, p: PostRef | null = postRef(id)): boolean {
   const agent = heldAgent(u);
   if (agent === undefined) return true;
   // The thread that asks is its own, whoever it says it is.
   if (u!.as!.post === id) return true;
   const by = p && postRef(u!.as!.post);
-  if (by && (runsThread(by, p) || startedThread(by, p))) return true;
+  if (by && (runsThread(by, p) || underGoal(by, p) || startedThread(by, p))) return true;
   if (!agent) return false;
   if (p && relay.idOf(p.D, p.s.agent) === agent) return true;
   const gid = state.group_posts[id]?.group;
-  return (!!gid && agentInGroup(state.groups[gid], agent)) || threadsOf(agent).has(id) || namedThreads(u!.as!.post).all.has(id);
+  return (!!gid && (agentInGroup(state.groups[gid], agent) || !!roleByGoal(u!.as, "group", gid))) || threadsOf(agent).has(id) || namedThreads(u!.as!.post).all.has(id);
 }

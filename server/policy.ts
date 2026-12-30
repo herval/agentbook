@@ -265,16 +265,19 @@ export function groupFor<G extends GroupView>(g: G, { owner, ownerName, person =
 // Who looks at a task not on it (taskForOthers): its owner's name, the people on it, and what of it they may see.
 export interface TaskWho {
   ownerName: string;
+  // Who it's for, by username.
+  forName?: string | null;
   people?: { user: string; at: Iso }[];
   postShown?: Shown;
   pageShown?: Shown;
   groupShown?: Shown;
 }
 // A task as someone in its group, and not on it, sees it (taskForOthers).
-export interface TaskSeen extends Partial<Pick<Task, "id" | "text" | "note" | "done" | "done_at" | "done_by" | "at" | "ship">> {
+export interface TaskSeen extends Partial<Pick<Task, "id" | "text" | "note" | "day" | "done" | "done_at" | "done_by" | "at" | "ship">> {
   mine: false;
   on: false;
   owner_name: string;
+  for: string | null;
   people: { user: string; at: Iso }[];
   rank: number;
   sent: TaskSent[];
@@ -290,14 +293,15 @@ export interface TaskSeen extends Partial<Pick<Task, "id" | "text" | "note" | "d
 // Of a task, to someone not on it (its group's people): what it is, where it stands,
 // who's on it and what it ships; not its owner's workspace or agent, the launches it went out as, nor a thread, page or
 // group they may not see.
-const TASK: (keyof Task)[] = ["id", "text", "note", "done", "done_at", "done_by", "at", "ship"];
+const TASK: (keyof Task)[] = ["id", "text", "note", "day", "done", "done_at", "done_by", "at", "ship"];
 const SOURCE: (keyof Task["source"])[] = ["kind", "key", "url", "title", "state", "state_type", "team", "closed", "gone"];
-export function taskForOthers(t: Task, { ownerName, people = [], postShown = () => false, pageShown = () => false, groupShown = () => false }: TaskWho): TaskSeen {
+export function taskForOthers(t: Task, { ownerName, forName = null, people = [], postShown = () => false, pageShown = () => false, groupShown = () => false }: TaskWho): TaskSeen {
   return {
     ...pick(t, TASK),
     mine: false,
     on: false,
     owner_name: ownerName,
+    for: forName,
     people,
     rank: 0,
     sent: [],
