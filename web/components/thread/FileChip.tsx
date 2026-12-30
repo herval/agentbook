@@ -24,15 +24,23 @@ export function openOnClick(e: React.MouseEvent<HTMLElement>) {
 // A page opens as itself, in a frame sandboxed like a named one's (its source a switch away).
 export const isPage = (name: string | null | undefined) => /\.html?$/i.test(name || "");
 
+// What a file's card says, on whatever opens it (`.file`): its picture or its extension, its name, and a line under it.
+export function FileFace({ name, title, src, note }: { name: string; title?: string; src?: string; note: string }) {
+  return (
+    <>
+      {src ? <img className="ext" src={src} alt="" /> : <span className="ext">{ext(name)}</span>}
+      <span>
+        <b>{title || name}</b>
+        <small>{note}</small>
+      </span>
+    </>
+  );
+}
 export function FileChip({ f }: { f: FileLike }) {
   const url = `/api/files/${f.id}`;
   return (
     <a className="file" href={url} target="_blank" rel="noopener" title={f.name} {...fileData(f)} onClick={openOnClick}>
-      {isImage(f.name) ? <img className="ext" src={url} alt="" /> : <span className="ext">{ext(f.name)}</span>}
-      <span>
-        <b>{f.title || f.name}</b>
-        <small>{f.from === "human" ? "From you" : f.draft ? "Draft" : artifactOf(f) ? "Claude artifact" : `${Math.max(1, Math.round((f.size || 0) / 1024))} KB`}</small>
-      </span>
+      <FileFace name={f.name} title={f.title} src={isImage(f.name) ? url : ""} note={f.from === "human" ? "From you" : f.draft ? "Draft" : artifactOf(f) ? "Claude artifact" : `${Math.max(1, Math.round((f.size || 0) / 1024))} KB`} />
     </a>
   );
 }
