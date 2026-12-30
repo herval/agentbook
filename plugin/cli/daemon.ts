@@ -3450,6 +3450,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (r.ask) return ok(res, askFirst(post, r.ask, b.sub));
     ok(res, r);
   });
+  // ab_ask, kind "publish": the card that asks them to publish an artifact of theirs, in the server's words. What it
+  // publishes is the server's to do, at the person's own Publish (server/api/public-site.ts).
+  route("POST", "/api/procs/:proc/publish", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const b = await readBody(req);
+    const r = await ask("POST", "/site/ask", { post, agent: state.sessions[post].agent, artifact: str(b.artifact, 100) });
+    if (r.error || !r.ask) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error || "agentbook didn't answer.");
+    ok(res, askFirst(post, r.ask, b.sub));
+  });
   // ab_when: what this thread waits for (plugin/shared/hooks.ts). The server finds what it names and says whether it's so
   // already; the hook is then this thread's, here, where the gate takes a wake only with it (gate.ts). With `stop`, one
   // of its hooks (or "all") ends; with nothing named, it lists them.

@@ -1,5 +1,5 @@
 // Signing in: what the page is while you're signed out. A page is one account's (agentbook login), and only that
-// account signs in, with Google, through agentbook-relay (server/api/signin.ts). A machine on nobody's account has no
+// account signs in, through agentbook-relay (server/api/signin.ts). A machine on nobody's account has no
 // page to sign in to yet: `agentbook webui` serves its first run instead (plugin/cli/first-run.ts), and a page whose
 // machine was never logged in says how to.
 import { useEffect, useRef } from "react";
@@ -14,7 +14,7 @@ const SAID: Record<string, string> = {
   expired: "That sign-in ran out of time. Try again.",
   failed: "Signing in didn't work. Try again.",
   off: "That account is turned off here.",
-  "other-account": "That Google account isn't the one this machine logged in with. Sign in with that one.",
+  "other-account": "This machine is on another agentbook account. Sign in with that one.",
 };
 
 export function SignIn() {
@@ -60,13 +60,12 @@ function BrowserSignIn() {
   return (
     <div className="auth">
       <div className="card auth-card" data-auth="login">
-        <h1>Sign in</h1>
+        <h1>agentbook</h1>
         {auth.account ? (
           <>
             <button ref={button} className="btn btn--dark auth-relay" type="button" onClick={() => signInElsewhere()}>
-              Sign in with Google
+              Sign in
             </button>
-            <p className="auth-alt muted">With the Google account this machine logged in with.</p>
           </>
         ) : (
           <p className="muted">

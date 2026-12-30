@@ -16,6 +16,7 @@ import { Download } from "../Download.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
 import { usePending } from "../people/AskedElsewhere.tsx";
+import { PublicShare } from "../people/PublicShare.tsx";
 import { Share } from "../people/Share.tsx";
 import { when } from "../groups/groups.ts";
 import { noteMdToggle } from "./editor.tsx";
@@ -148,7 +149,7 @@ function NoteShare({ n }: { n: NoteFull }) {
       location.hash = artifactsHref("doc");
     });
   return (
-    <Share people={[...(n.mine === false ? [n.owner_name] : []), ...noteNames(n)].filter((u) => u !== me)} pending={pending.map((p) => p.user)} agents={(n.agents || []).map((a) => a.id)} can={isOwner(n)}>
+    <Share people={[...(n.mine === false ? [n.owner_name] : []), ...noteNames(n)].filter((u) => u !== me)} pending={pending.map((p) => p.user)} agents={(n.agents || []).map((a) => a.id)} everyone={!!n.site && !n.site.off} can={isOwner(n)}>
       {(close) => <Sharing
         kind="note"
         id={n.id}
@@ -167,6 +168,7 @@ function NoteShare({ n }: { n: NoteFull }) {
         most={n.mine !== false ? "own" : n.agents_most || null}
         opens={opens}
         leave={() => void leave()}
+        foot={n.mine !== false ? <PublicShare kind="note" id={n.id} version={n.version} /> : null}
         onChange={loadNote}
         small
         onClose={close}

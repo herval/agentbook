@@ -379,7 +379,7 @@ cmd_login() {
   if guest signed-in; then
     say "The VM '$NAME' is on your agentbook account already."
   else
-    say "Open the link below on any device, sign in with Google, and say yes to the code."
+    say "Open the link below on any device, sign in, and say yes to the code."
     vssh "$(tty_flag)" 'PATH="$HOME/.local/bin:$PATH"; ~/dev/agentbook/bin/agentbook login --no-start --name '"$(printf '%q' "$MACHINE")" || die "the login didn't finish: run agentbook-sandbox login again."
   fi
   guest_pw start || exit 1

@@ -459,11 +459,11 @@ export interface AuthInfo {
   // The composer's presets, kept with your account (plugin/shared/presets.ts): in the order they were saved, and when
   // a thread last started from each.
   presets?: { list: Preset[]; used: Record<string, string> };
-  // The page is its machine's account's (agentbook login): only that account signs in, with Google, through the
-  // relay (its providers, and its page, where the account's machines are).
+  // The page is its machine's account's (agentbook login): only that account signs in, through the relay
+  // (its page, where the account's machines are).
   account?: boolean;
   acct?: string | null;
-  relay?: { providers: { id: string; name: string }[]; url: string } | null;
+  relay?: { url: string } | null;
   // Nobody has signed in to it yet: the machine was just put on the account, its person signed in on the relay's
   // page a moment ago, and the page goes straight on to signing them in here (SignIn.tsx).
   first?: boolean;

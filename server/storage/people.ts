@@ -262,10 +262,17 @@ export class PeopleTables {
     if (o.uid) where.push("user_id = ?"), args.push(o.uid);
     return (this.#db.prepare(`select * from space_people${where.length ? ` where ${where.join(" and ")}` : ""} order by at`).all(...args) as SpacePersonRow[]).map((r) => ({ ...r }));
   }
+  // Told of everyone put in one of yours, taken out of it, or whose state there changed (`was` and `is`: null, not in it).
+  onSpace(f: (space: string, uid: string, was: string | null, is: string | null) => void): void {
+    this.#onSpace.push(f);
+  }
+  #onSpace: ((space: string, uid: string, was: string | null, is: string | null) => void)[] = [];
   // `role`: what they'd do there (undefined: as it was).
   setSpacePerson(space: string, uid: string, state: "asked" | "in" | null, at: string, role?: string | null): void {
+    const was = this.spacePerson(space, uid)?.state ?? null;
     if (!state) this.#db.prepare("delete from space_people where space = ? and user_id = ?").run(space, uid);
     else this.#db.prepare("insert into space_people (space, user_id, state, at, role) values (?, ?, ?, ?, ?) on conflict (space, user_id) do update set state = excluded.state, at = excluded.at, role = case when ? then excluded.role else space_people.role end").run(space, uid, state, at, role ?? null, role === undefined ? 0 : 1);
+    if (was !== state) for (const f of this.#onSpace) f(space, uid, was, state);
   }
   spaceIn(home: string, space: string): SpaceInRow | null {
     const r = this.#db.prepare("select * from spaces_in where home = ? and space = ?").get(home, space) as SpaceInRow | undefined;

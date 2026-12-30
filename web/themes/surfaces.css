@@ -26,7 +26,7 @@
   :is(.card, .pg-tile, .pin-cover, .inbox-card, .tl-card, .ob-card, .wb-replycard) { border-radius: var(--surface); }
   .card > .list-head:not(.list-head--bare) { border-start-start-radius: inherit; border-start-end-radius: inherit; }
   :is(.board-col, .pipe-node, .gate, .cn-repos, .machine-archived-panel, .acp-catalog-list, body:not(.is-full) .art-frame,
-      .ask, .rs-card, .rs-ex, .rs-block, .rs-tile, .rs-confirm, .rc-fail, .pr, .prl, .peek-doc, .peek-t, .att, .todo-list, .err-box,
+      .ask, .rs-card, .rs-ex, .rs-block, .rs-tile, .rc-fail, .pr, .prl, .peek-doc, .peek-t, .att, .todo-list, .err-box,
       .rt-prompt, .cmd, .wp-parts, .ct-row, .wg-tools, .pg-ref, .wip-threads--in, .inbox-asking-note, .post-hit, .wk-out-box,
       .thread, .artf, .subx, .set-needs, .rt-change, .rtf, .myrt-fixing, .vz-tile, .art-peek ul, .ver-banner) {
     border-radius: var(--ab-mini);

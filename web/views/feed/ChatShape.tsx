@@ -2,17 +2,17 @@
 // where its thread's page has one card (ReplyShape.tsx, whose parts these are). A picture, a chart or a draft is a bubble
 // of its own. Last is what its agent decided, each with the other ways beside it, and what's next, as lines to tick.
 //
-// What you pick goes together, as one message: with Send over the box (ChatPicks), or under what you write in the box.
+// What you pick goes in the box, a line each, and is sent from there (option-lines.ts).
 // On an older reply there's nothing to pick: what it decided and what's yours stay as words, and the rest of what was
 // next goes.
+import { useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import type { Message, Thread } from "../../lib/types.ts";
 import type { OpenItem, ShapeAct, TurnCall } from "../../../plugin/shared/types.ts";
 import { Icon } from "../../components/Icon.tsx";
-import { CardsBlock, CompareBlock, DraftCard, sendLabel, sendPicks, SlotsBlock } from "../../components/thread/reply-made.tsx";
+import { CardsBlock, CompareBlock, DraftCard, SlotsBlock } from "../../components/thread/reply-made.tsx";
 import type { ReplyCx } from "../../components/thread/reply-made.tsx";
 import { callWays, hasNextCard, nextOf, openWays, repeats } from "../../components/thread/reply-choices.ts";
-import type { ReplyChoicePlan } from "../../components/thread/reply-choices.ts";
 import { Md, MoveBlock, shownParts } from "../../components/thread/reply-shapes.tsx";
 import { pickWay, useReplyPicks } from "../../components/thread/reply-state.ts";
 import { ChecksBlock, ExcerptsBlock, PathBlock, useShape, YoursBlock } from "../../components/thread/ReplyShape.tsx";
@@ -78,7 +78,7 @@ function Next({ cx, calls, open, last }: { cx: ReplyCx; calls: TurnCall[]; open:
   const ticks = items.filter((x) => x.ways.length === 1);
   const ways = (kind: "calls" | "open", i: number, list: ShapeAct[]) =>
     list.map((a, k) => (
-      <Way key={k} on={on[kind]?.[i] === k} pick={() => pickWay(m.id, kind, i, on[kind]?.[i] === k ? null : k)}>
+      <Way key={k} on={on[kind]?.[i] === k} pick={() => cx.pick(() => pickWay(m.id, kind, i, on[kind]?.[i] === k ? null : k))}>
         {a.label}
       </Way>
     ));
@@ -128,7 +128,7 @@ function Next({ cx, calls, open, last }: { cx: ReplyCx; calls: TurnCall[]; open:
                 {repeats(a.label, o.text) ? null : <b>{a.label} </b>}
                 <Md cx={cx} text={o.text} />
               </span>
-              <input type="checkbox" checked={on.open?.[i] === 0} onChange={() => pickWay(m.id, "open", i, on.open?.[i] === 0 ? null : 0)} />
+              <input type="checkbox" checked={on.open?.[i] === 0} onChange={() => cx.pick(() => pickWay(m.id, "open", i, on.open?.[i] === 0 ? null : 0))} />
             </label>
           ))}
         </div>
@@ -137,23 +137,25 @@ function Next({ cx, calls, open, last }: { cx: ReplyCx; calls: TurnCall[]; open:
   );
 }
 
-// Over the box: the one button that sends all you've picked. Its row is there, empty, while there's something to pick, so
-// picking moves nothing.
-export function ChatPicks({ cx, plan }: { cx: ReplyCx; plan: ReplyChoicePlan }) {
-  const n = plan.picked.length;
-  if (!plan.batch) return null;
-  return (
-    <div className="quick-row" data-chat-picks={n}>
-      {plan.parallel ? (
-        <button className="quick" type="button" data-chat-parallel="" onClick={() => void sendPicks(cx, plan, plan.parallel)}>
-          In parallel
-        </button>
-      ) : null}
-      {n ? (
-        <button className="quick quick--send" type="button" data-chat-send="" onClick={() => void sendPicks(cx, plan)}>
-          {sendLabel(plan)}
-        </button>
-      ) : null}
-    </div>
-  );
+// The room over the box while there's something to pick. The box grows into that first, a line of it for each pick, so
+// what you pick next hardly moves.
+const ROOM = 50;
+export function PicksRoom() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const room = ref.current;
+    const reply = room?.nextElementSibling;
+    if (!reply) return;
+    const fit = () => {
+      const box = reply.querySelector<HTMLElement>(".text-box");
+      const words = box?.querySelector("ab-box");
+      const grew = words ? box.offsetHeight - parseFloat(getComputedStyle(words).minHeight) : 0;
+      room.style.height = `${Math.max(0, ROOM - Math.max(0, grew))}px`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(reply);
+    return () => ro.disconnect();
+  }, []);
+  return <div className="cm-room" ref={ref} />;
 }

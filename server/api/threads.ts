@@ -2,6 +2,7 @@ import { formAnswers } from "../../plugin/shared/forms.ts";
 import type { ScopeChanges } from "../work.ts";
 import { browserAnswered, endBrowsing } from "./browser-yes.ts";
 import { yesAnswered } from "./thread-yes.ts";
+import { onSite } from "./site-hooks.ts";
 import { changeAnswered } from "./vault.ts";
 import { browserNote } from "../../plugin/shared/browser.ts";
 import { privateBrowserThread } from "./browser.ts";
@@ -659,5 +660,9 @@ route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {
     if (!b.skip) browserAnswered(req.user.id, post, q, str(b.value, 2000));
     yesAnswered(req.user.id, post, q, b.skip ? null : str(b.value, 2000));
   };
+  // Publish on an agent's ask puts the artifact on the public site, by whoever pressed it here. One that can't go says why,
+  // and the question stays.
+  const cannot = q.post ? await onSite.publishAnswered(req.user.id, relay.idOf(r.D, q.post), q, b.skip ? null : str(b.value, 2000)) : null;
+  if (cannot) return fail(res, cannot.status, cannot.error);
   await steer(req, res, r.D, "post.answer", { post: q.post, qid: q.id, ...(b.skip ? { skip: true } : { value: str(b.value, 2000) }), user: viewerName(req), ...(mode ? { mode } : {}), ...(change ? { vault: true } : {}) }, { sending });
 });

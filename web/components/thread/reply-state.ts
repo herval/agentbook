@@ -1,7 +1,7 @@
 // What a reply's card keeps while you're on the page (the old S.acted, S.cardPick, S.slotPick, S.msgOpen, S.open,
-// S.baAt): which of its buttons went ahead, the choices you picked before confirming (drafts, cards, time slot,
-// compare option, lines of its card, to-do answers), what's open, and where a before-and-after's handle is. Gone when
-// you reload, as before.
+// S.baAt): which of its buttons went ahead, the choices you picked and haven't sent (drafts, cards, time slot, compare
+// option, lines of its card, to-do answers; their lines are in the box: option-lines.ts), what's open, and where a
+// before-and-after's handle is. Gone when you reload, as before.
 import { create } from "zustand";
 import { EMPTY_PICKS } from "./reply-choices.ts";
 import type { ReplyPicks } from "./reply-choices.ts";
@@ -47,11 +47,11 @@ export function markActed(keys: string[], on: boolean) {
   setR({ acted: next });
 }
 
-
 // Unsent choices picked on a reply, updated per message id.
+export const picksNow = (mid: string) => R().picks[mid] || EMPTY_PICKS;
 export const useReplyPicks = (mid: string) => useReply((s) => s.picks[mid] || EMPTY_PICKS);
 function updatePicks(mid: string, fn: (cur: ReplyPicks) => ReplyPicks) {
-  const cur = R().picks[mid] || EMPTY_PICKS;
+  const cur = picksNow(mid);
   setR({ picks: { ...R().picks, [mid]: fn(cur) } });
 }
 export function toggleDraftPick(mid: string, i: number) {

@@ -1,4 +1,4 @@
-// People and how they sign in: the page's person (the one who signs in, with Google through the relay: api/signin.ts)
+// People and how they sign in: the page's person (the one who signs in, through the relay: api/signin.ts)
 // and the people this page knows of; browser sign-ins (a cookie whose token is stored only as a hash); and devices:
 // the machines a person connected, each with its own token, approved on the page with a short code.
 //
@@ -82,7 +82,11 @@ export interface DevicePoll {
 export interface Elsewhere {
   sub: string;
   email?: string;
+  // The address hides theirs, so its name is nobody's.
+  email_private?: boolean;
   name?: string;
+  // The one they picked on the relay, when they have.
+  username?: string;
 }
 // A person to make: a username and a name to show.
 interface Asked {
@@ -241,10 +245,12 @@ export function createAccounts(storage: Storage) {
 
   /* ---------- signing in through the relay (plugin/shared/relay-verify.ts): no password ---------- */
 
-  // A username for someone who came from elsewhere: their email's name, or their name, made to fit, and free
-  // (ada, ada-2…).
+  // A username for someone who came from elsewhere: the one they have on the relay; else their email's name, or their
+  // name, made to fit, and free (ada, ada-2…). With an address that hides theirs, their name or none.
   function usernameFor(identity: Elsewhere): string {
-    const from = String(identity.email || "").split("@")[0] || String(identity.name || "");
+    const theirs = String(identity.username || "").toLowerCase();
+    if (USERNAME.test(theirs) && !rows.usernameTaken(theirs)) return theirs;
+    const from = (identity.email_private ? "" : String(identity.email || "").split("@")[0]) || String(identity.name || "");
     let base = from.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, 24);
     if (base.length < 2) base = "person";
     let name = base;

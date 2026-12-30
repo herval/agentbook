@@ -6,9 +6,10 @@ import crypto from "node:crypto";
 import { disconnectBrowsers } from "./browsers.ts";
 import { clientAddress } from "../accounts.ts";
 import { prunePictures } from "../avatars.ts";
-import { ACCOUNT, PUBLIC_URL, RELAY_PROVIDERS, SIGNIN_RELAY, TRUST_PROXY } from "../config.ts";
+import { ACCOUNT, PUBLIC_URL, SIGNIN_RELAY, TRUST_PROXY } from "../config.ts";
 import { purgeUser } from "../purge.ts";
 import { forgetYes } from "./thread-yes.ts";
+import { onSite } from "./site-hooks.ts";
 import { tidyApps } from "./app-data.ts";
 import type { IncomingMessage } from "node:http";
 import type { User } from "../accounts.ts";
@@ -60,12 +61,11 @@ export const address = (req: IncomingMessage) => clientAddress(req, TRUST_PROXY)
 export const isPagePerson = (req: Viewer) => req.user?.role === "admin";
 const pagePersonOnly = (req: Viewer, res: Res) => (isPagePerson(req) ? true : void fail(res, 403, "Only this page's person can do that."));
 
-// Who's signed in. `account`: the page is its machine's account's (agentbook login), which signs in with Google
-// through the relay (`relay`: its providers, and its own page, where the account's machines are), and is the only one
-// who does. A page whose machine isn't logged in has nobody to sign in.
+// Who's signed in. `account`: the page is its machine's account's (agentbook login), which signs in through
+// the relay (`relay`: its own page, where the account's machines are), and is the only one who does. A page whose machine isn't logged in has nobody to sign in.
 route("GET", "/api/auth/me", (req, res) => {
   const user = accounts.sessionUser(cookieToken(req));
-  ok(res, { user, ...(user ? { prefs: prefsOf(user.id), presets: presetsOf(user.id), acct: ACCOUNT?.account ?? null } : {}), account: !!ACCOUNT, relay: ACCOUNT && SIGNIN_RELAY ? { providers: RELAY_PROVIDERS, url: SIGNIN_RELAY } : null, ...(!user && ACCOUNT && !accounts.byId(ACCOUNT.person) ? { first: true } : {}) });
+  ok(res, { user, ...(user ? { prefs: prefsOf(user.id), presets: presetsOf(user.id), acct: ACCOUNT?.account ?? null } : {}), account: !!ACCOUNT, relay: ACCOUNT && SIGNIN_RELAY ? { url: SIGNIN_RELAY } : null, ...(!user && ACCOUNT && !accounts.byId(ACCOUNT.person) ? { first: true } : {}) });
 });
 
 // A phone or a Mac with the app that signs out gets no notifications until it signs in again.
@@ -240,6 +240,7 @@ function deleteAccount(u: User) {
   if (!r) return null;
   disconnectBrowsers(u.id);
   forgetYes(u.id);
+  onSite.forgetPublic(u.id);
   for (const c of connectors.list(u.id).connectors) {
     try {
       connectors.remove(c.id, u.id);

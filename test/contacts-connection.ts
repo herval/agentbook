@@ -14,9 +14,11 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import type { BiStream, Connection, Endpoint } from "@number0/iroh";
 import { fakeRelay } from "./fake-relay.ts";
 import { PageSide } from "../plugin/shared/contacts-connection/db.ts";
+import { nudgeSocket } from "../plugin/shared/contacts-connection/process.ts";
 import { recordHolds } from "../plugin/shared/contacts-connection/sign.ts";
 import { spawnConnection, irohModule, type ConnectionProcess } from "../plugin/contacts-connection/spawn.ts";
 import { ALPN, frame, unframe, VERSION, type Message } from "../plugin/shared/contacts-connection/wire.ts";
@@ -231,6 +233,18 @@ try {
   await sleep(1000);
   check(!inbox(alice, "ask").some((r) => r.body.note === "for dave only"), "and what was for dave never reached it");
   check(bob.page.sentOf(forDave, dave) === null && bob.page.waitingFor(dave) === 1, "it waits, unsent");
+
+  // ---------- started again after it was killed ----------
+  // In a folder whose path is too long for a socket, its socket is in /tmp, which it may write to but not clear.
+  const far = path.join(BASE, "f".repeat(90), "door");
+  const left = nudgeSocket(far);
+  spawnSync(process.execPath, ["-e", "require('net').createServer().listen(process.argv[1], () => process.kill(process.pid, 'SIGKILL'))", left]);
+  const held = fs.existsSync(left);
+  const again = spawnConnection({ dir: far, account: crypto.randomUUID(), relay: relay.url, iroh: { mode: "local", dir: IROH_DIR }, log: (l) => lines.push(`far: ${l}`) })!;
+  const farPage = await until(() => (fs.existsSync(path.join(far, "door.db")) ? new PageSide(path.join(far, "door.db")) : null));
+  check(left.startsWith("/tmp/") && held && (await until(() => Number(farPage?.self("pid")) === again.pid && farPage?.self("why") === "")), "one that was killed starts again, with its socket left in /tmp");
+  farPage?.close();
+  await again.stop();
 
   // ---------- held to its folder ----------
   const secret = path.join(BASE, "storage.db");

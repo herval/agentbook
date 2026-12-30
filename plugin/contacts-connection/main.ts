@@ -23,6 +23,7 @@ import net from "node:net";
 import path from "node:path";
 import type { BiStream, Connection, Endpoint } from "@number0/iroh";
 import { ConnectionSide, type OutboxRow, type Person } from "../shared/contacts-connection/db.ts";
+import { nudgeSocket } from "../shared/contacts-connection/process.ts";
 import { commentRecord, signRecord } from "../shared/contacts-connection/sign.ts";
 import { ALPN, frame, LIMITS, MAX_BYTES, unframe, VERSION, WHO, type Kind, type Message } from "../shared/contacts-connection/wire.ts";
 import { createVerifier, connectionProofInput, type ConnectionClaims } from "../shared/relay-verify.ts";
@@ -105,10 +106,7 @@ const myHandle = () => db.config("handle");
 // ---------- the page, told and telling ----------
 // The page connects to a unix socket in this folder and says "outbox" (or "config"); this says "inbox". Neither
 // carries anything: what changed is in door.db.
-const SOCK = (() => {
-  const p = path.join(DIR, "nudge.sock");
-  return p.length < 100 ? p : path.join("/tmp", `agentbook-contacts-${crypto.createHash("sha256").update(DIR).digest("hex").slice(0, 16)}.sock`);
-})();
+const SOCK = nudgeSocket(DIR);
 db.setSelf("socket", SOCK);
 const pages = new Set<net.Socket>();
 const nudger = net.createServer((sock) => {

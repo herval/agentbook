@@ -54,7 +54,7 @@ export async function pastSetup(tab: { js: (s: string) => Promise<any> }) {
 
 // `test` with the two of them, then everything stopped and removed. `ports`: where their bands start (harness-ports.ts);
 // a third is carol's.
-export async function twoContacts(name: string, ports: [number, number, number?], test: (o: { alice: Who; bob: Who; carol: Who | null; stop: (w: Who) => Promise<void>; start: (w: Who) => Promise<void> }) => Promise<void>): Promise<never> {
+export async function twoContacts(name: string, ports: [number, number, number?], test: (o: { alice: Who; bob: Who; carol: Who | null; stop: (w: Who) => Promise<void>; start: (w: Who) => Promise<void>; relay: Awaited<ReturnType<typeof fakeRelay>> }) => Promise<void>): Promise<never> {
   if (!irohModule()) {
     console.log("SKIP  iroh isn't installed here (npm install)");
     process.exit(0);
@@ -165,7 +165,7 @@ export async function twoContacts(name: string, ports: [number, number, number?]
       await post(alice, `/api/people/${w.name}/contact`, { act: "yes" });
       check(await until(async () => ((await get(w, "/api/contacts")).contacts || []).some((c: Json) => c.user === "alice")), `alice and ${w.name} are contacts`);
     }
-    await test({ alice, bob, carol, stop, start });
+    await test({ alice, bob, carol, stop, start, relay });
   } catch (e) {
     check(false, `ran to the end: ${(e as Error).stack}`);
   } finally {

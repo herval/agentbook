@@ -99,3 +99,17 @@ test("a side thread or a guest still starting is on its parent's card, not on to
   assert.deepEqual(keys(feed([parent, other], {}, launches)), ["launch:l3", "thread:quail", "thread:egret"]);
   assert.deepEqual(keys(feed([other], {}, launches)), ["launch:l1", "launch:l2", "launch:l3", "thread:quail"], "its parent isn't on the feed");
 });
+
+test("a subthread that couldn't start has no card of its own, wherever its parent is", () => {
+  const error = "It's outside the folders this machine shares.";
+  const failed: FeedLaunch[] = [
+    { id: "l1", agent: "a1", side_of: "egret", error },
+    { id: "l2", agent: "a2", guest_of: "egret", error },
+    { id: "l3", agent: "a1", started_from: "egret", error },
+    { id: "l4", agent: "a1", error },
+  ];
+  assert.deepEqual(keys(feed([parent, other], {}, failed)), ["launch:l4", "thread:quail", "thread:egret"], "one of your own has, to try again");
+  assert.deepEqual(keys(feed([{ ...parent, archived: true }, other], {}, failed)), ["launch:l4", "thread:quail"], "its parent archived");
+  assert.deepEqual(keys(feed([other], {}, failed)), ["launch:l4", "thread:quail"], "its parent not there");
+  assert.deepEqual(keys(feed([parent, other], {}, [{ id: "l3", agent: "a1", started_from: "egret" }])), ["thread:quail", "thread:egret"], "nor has one an agent asked for, still starting");
+});

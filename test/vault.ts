@@ -16,6 +16,8 @@ import { makePasskey, signPayload } from "./fake-passkey.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 import { createSecrets, newKey } from "../server/secrets.ts";
+import { createVault } from "../server/vault.ts";
+import { Storage } from "../plugin/shared/storage.ts";
 import { learnHanded, maskHandedDeep, redactDeep } from "../plugin/cli/redact.ts";
 import { formsOf } from "../plugin/cli/vault-mask.ts";
 import { askedWords, hintOf, keyRefs, nameError, parseEnv, runsVault, vaultAsked } from "../plugin/shared/vault.ts";
@@ -431,6 +433,24 @@ try {
 } finally {
   server.kill();
   fs.rmSync(readDir, { recursive: true, force: true });
+}
+
+// ---------- looked for in what's about to go where others see it (server/public-site.ts) ----------
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-vault-holds-"));
+  const storage = new Storage(path.join(dir, "v.db"));
+  const mine = createVault({ storage, secrets: createSecrets(newKey()) });
+  const value = 'pk"<live>&0123456789+/x';
+  mine.add("u-1", { name: "SHOP_KEY", value });
+  mine.add("u-1", { name: "SHORT", value: "abc" });
+  const found = (text: string, who = "u-1") => mine.holds(who, [text]).names.join();
+  const ways = { "as it is": value, "in JSON": JSON.stringify({ a: value }), "in HTML": value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"), "in an address": encodeURIComponent(value), "in base64": Buffer.from(`xy${value}z`).toString("base64") };
+  for (const [how, text] of Object.entries(ways)) check(found(`before ${text} after`) === "SHOP_KEY", `a key's value ${how} is found, by the key's name alone`);
+  check(found("nothing here, abc") === "" && found(value, "u-2") === "", "nothing is found where there's none, for a value too short, or for someone else's key");
+  const other = createVault({ storage, secrets: createSecrets(newKey()) });
+  check(other.holds("u-1", [value]).unread.join() === "SHOP_KEY,SHORT" && !other.holds("u-1", [value]).names.length, "with another secret key, the keys that couldn't be looked for are named");
+  storage.close?.();
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 if (failures) {
   console.log(`\n${failures} failed`);
