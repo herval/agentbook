@@ -489,11 +489,19 @@ try {
   // (His own groups, routines, notes and images for cloud machines are his, like his workspaces and tasks; `added`, what someone put him in, and
   // `dismissed`, what was taken off Needs you, `ui`, which code the page should be running, for
   // his bell; `machines_gone`, his own machines logged out; `prefs`, his settings; `online`, which of his contacts are;
-  // `presets`, his composer's.)
-  const extra = Object.keys(bobState).filter((k) => !["status", "headers", "text", "seq", "machine", "added", "dismissed", "unread_counts", "ui", "agents", "sessions", "pages", "notes", "questions", "launches", "folders", "cloning", "live", "machines", "workspaces", "tasks", "connectors", "images", "boxes", "github", "groups", "routines", "preview", "ws_running", "machines_gone", "prefs", "online", "presets"].includes(k));
+  // `presets`, his composer's; `invited`, whom he invited, and `asked`, who waits for something of his.)
+  const extra = Object.keys(bobState).filter((k) => !["status", "headers", "text", "seq", "machine", "added", "dismissed", "unread_counts", "ui", "agents", "sessions", "pages", "notes", "questions", "launches", "folders", "cloning", "live", "machines", "workspaces", "tasks", "connectors", "images", "boxes", "github", "groups", "routines", "preview", "ws_running", "machines_gone", "prefs", "online", "presets", "invited", "asked"].includes(k));
   check(Object.keys(bobState.prefs).sort().join() === "agent_thread_titles,auto_archive,invisible,private_terminals,theme" && bobState.prefs.theme === "cutout", "only bob's active settings reach his page");
   check(JSON.stringify(bobState.online) === '["alice"]' && JSON.stringify((await stateOf(oscar.get)).online) === "[]", `and he sees that alice, his contact, is online, not that oscar is; nor does oscar see anyone (${JSON.stringify(bobState.online)})`);
   check(!extra.length && bobState.questions.every((q) => q.post === "b1"), `and the page's state has nothing else: no drivers, no home folder, no questions but his own${extra.length ? ` (has ${extra.join(", ")})` : ""}`);
+  // Whom someone invited, and what waits for them, is theirs to see alone.
+  await join("nina");
+  await alice.post("/api/people/nina/contact", { act: "ask" });
+  const club = (await alice.post("/api/groups", { name: "PRIVATE-club" })).id;
+  const held = await alice.post(`/api/invited/group/${club}`, { user: "nina", role: "view" });
+  const [aliceNow, bobNow] = [await stateOf(alice.get), await stateOf(bob.get)];
+  check(held.status === 200 && aliceNow.invited?.[0]?.user === "nina" && aliceNow.asked?.[`group:${club}`]?.[0]?.user === "nina" && !bobNow.invited.length && !Object.keys(bobNow.asked).length, `whom alice invited, and what waits for them, is on her page alone (${held.status} ${held.error || ""} ${JSON.stringify([aliceNow.invited, aliceNow.asked, bobNow.invited, bobNow.asked])})`);
+  await alice.post("/api/people/nina/contact", { act: "take_back" });
   check(!hers.pinned && herState.sessions.find((s) => s.id === "a2")?.pinned, "alice's pins are hers");
   check(bobState.machines.some((m) => m.name === "laptop") && !bobState.machines.find((m) => m.name === "laptop")?.home, "now alice shares a post with him, her laptop is in bob's list, without its home folder");
   check(bobState.pages.some((p) => p.id === asharedPage.id && p.by?.post === null && p.by?.agent === null && p.owner === "alice") && !bobState.pages.some((p) => p.id === apage.id), "the page alice shares shows as hers, not which post wrote it; her other page doesn't");

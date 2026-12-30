@@ -103,6 +103,9 @@ export function takeRows(rows: Thread[] | null | undefined) {
 }
 export const allRows = (s: AppState = getApp()): Thread[] => [...Object.values(s.rows), ...Object.values(s.more).filter((r) => !s.rows[r.id])];
 
+// Someone you invited by email goes by the address until they accept, wherever a username would be.
+export const isAddress = (user: string) => user.includes("@");
+export const calledBy = (user: string) => (isAddress(user) ? user : `@${user}`);
 // A person, by their username: you, or someone with an account here.
 export const ME = "@me";
 const fallbackPeople = new Map<string, Person>();

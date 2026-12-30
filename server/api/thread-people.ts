@@ -14,13 +14,16 @@ import type { LaunchPeople } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { agentPeopleRows, contactOf, notContact, seesAgent } from "../core/follows.ts";
+import { invitedBy, isAddress, isAway, waitWith } from "../core/invited.ts";
 import { noRole } from "../core/may.ts";
 import type { Viewer } from "../core/http.ts";
 import { agentRef, isOwner, ownerOf, viewerName } from "../core/refs.ts";
 import type { Device } from "../relay.ts";
-import { notReached, syncRel } from "./contacts-connection.ts";
+import { connection, notReached, syncRel } from "./contacts-connection.ts";
 
 type Picked = LaunchPeople["people"];
+// Someone you invited who hasn't accepted: the thread waits for them (./invited.ts).
+type Waits = { who: string; role: Role }[];
 const ROLES = ROLES_ON.thread;
 
 // Someone put on an agent of yours, with what they may do on the threads it starts (`role`: Viewer, Commenter or Owner;
@@ -45,12 +48,25 @@ route("POST", "/api/agents/:id/people", async (req, res, { params }) => {
   ok(res, { people: agentPeopleRows(id) });
 });
 
-// The people picked for a thread that's about to start ([{ user, role }], by username), checked: `people`, or why not.
-export function peoplePicked(uid: string, asked: unknown): { people?: Picked; error?: string; status?: number } {
+// The people picked for a thread that's about to start ([{ user, role }], by username, or the address of an invite by
+// email), checked: `people`, and those who get it once they accept your invite (`waits`), or why not.
+export function peoplePicked(uid: string, asked: unknown): { people?: Picked; waits?: Waits; error?: string; status?: number } {
   if (!Array.isArray(asked) || asked.length > 100) return { error: "100 people at most.", status: 400 };
   const people: Picked = [];
+  const waits: Waits = [];
+  const invited = asked.length ? invitedBy(uid) : [];
   for (const x of asked) {
-    const u = accounts.byUsername(str(x?.user, 80).trim().replace(/^@/, ""));
+    const user = str(x?.user, 254).trim().replace(/^@/, "");
+    const who = invited.find((i) => i.user === user)?.who;
+    if (who) {
+      if (x.role != null && !ROLES.includes(x.role as Role)) return { error: noRole(ROLES), status: 400 };
+      const off = isAway(who) ? connection.whyNot() : null;
+      if (off) return { error: off, status: 409 };
+      if (!waits.some((w) => w.who === who)) waits.push({ who, role: threadRoleOf(x) });
+      continue;
+    }
+    if (isAddress(user)) return { error: `Your invite to ${user} was accepted or ran out. Take ${user} off Share, then send again.`, status: 409 };
+    const u = accounts.byUsername(user);
     if (!u || u.deleted) return { error: "No one by that name here.", status: 404 };
     if (x.role != null && !ROLES.includes(x.role as Role)) return { error: noRole(ROLES), status: 400 };
     const role = threadRoleOf(x);
@@ -58,14 +74,14 @@ export function peoplePicked(uid: string, asked: unknown): { people?: Picked; er
     if (why) return { error: why, status: 409 };
     if (u.id !== uid && !people.some((p) => p.user === u.id)) people.push({ user: u.id, role });
   }
-  return { people };
+  return { people, waits };
 }
 
 // A cloud session pulled here (threads.ts) with people picked. What teleports is a start like any other, and has them by
 // its launch. A Codex Cloud task (`task`: its id) has no launch, but the id of the thread it becomes: they're kept by
 // that, or go on the thread now when it's here already. `sending` and `after` are steer's; `over` is for once it's
 // answered: with nothing pulled, nobody's kept.
-export function pullPeople(req: Viewer, D: Device, people: Picked, task: string | null) {
+export function pullPeople(req: Viewer, D: Device, people: Picked, task: string | null, waits: Waits = []) {
   const post = task ? relay.idOf(D, task) : null;
   const here = !!task && !!D.store.state.sessions[task];
   let kept: string | null = null;
@@ -74,12 +90,14 @@ export function pullPeople(req: Viewer, D: Device, people: Picked, task: string 
       if (here) return;
       kept = post || relay.idOf(D, String(args.lid));
       commit({ t: "launch.people", lid: kept, people, by: viewerName(req) });
+      waitWith(req.user!.id, `launch:${kept}`, waits);
     },
     after() {
       kept = null;
       if (!here) return;
       const on = state.thread_people?.[post!]?.people || [];
       for (const p of people) if (!on.some((x) => x.user === p.user)) commit({ t: "thread.people", post: post!, user: p.user, role: p.role, by: viewerName(req) });
+      waitWith(req.user!.id, `thread:${post}`, waits);
       syncRel();
     },
     over() {

@@ -10,7 +10,7 @@ import { setDraft } from "../../lib/hooks.ts";
 import { canEdit } from "../../lib/may.ts";
 import { markRead, markUnread } from "../../lib/read.ts";
 import { agentHref, go, groupHref, noteHref, pageHref, personHref, taskHref, threadHref, threadOwnHref, workspaceHref } from "../../lib/route.ts";
-import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
+import { agentOf, calledBy, getApp, personOf, threadRow, useApp } from "../../lib/store.ts";
 import { statusSubOf } from "../../lib/sub-status.ts";
 import { statusSubVerb } from "../../lib/subs.ts";
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -363,9 +363,11 @@ function putRows(s: Thread): MenuRow[] {
   const later = rest.length > PUT_TASKS + 1 ? new Set(rest.slice(PUT_TASKS)) : new Set<TaskRow>();
   const groups = (d?.groups || []).filter((y) => !y.archived && canEdit(y));
   const pages = (d?.pages || []).filter((y) => !y.archived && (y.mine || y.can_edit));
-  // Your contacts, the ones on it first.
+  // Your contacts, the ones on it first; then those you invited, who get it once they accept.
   const sees = new Set((s.people || []).map((x) => x.user));
   const people = contactsOf(getApp().people).sort((a, b) => Number(sees.has(b.username)) - Number(sees.has(a.username)));
+  const waits = new Set((d?.asked?.[`thread:${s.id}`] || []).map((x) => x.user));
+  const invited = (d?.invited || []).map((x) => x.user).filter((u) => !sees.has(u) && !people.some((p) => p.username === u));
   const rows = <Y extends { id: string }>(kind: string, list: Y[], cur: Y | null | undefined, name: (y: Y) => string, face: (y: Y) => React.ReactNode): MenuRow[] =>
     list.map((y) => ({ value: `${kind}|${y.id}`, text: name(y), face: face(y), on: y === cur, title: y === cur ? `Remove from ${name(y)}` : cur ? `Moves the thread out of ${name(cur)}` : "" }));
   return [
@@ -386,10 +388,11 @@ function putRows(s: Thread): MenuRow[] {
           )),
         ]
       : []),
-    ...(people.length
+    ...(people.length || invited.length
       ? [
           { divider: "Person" },
           ...people.map((u) => ({ value: `person|${u.username}`, text: u.display_name || u.username, note: `@${u.username}`, face: <PersonAvatar who={u.username} size="av--xs" />, on: sees.has(u.username), title: sees.has(u.username) ? `Remove @${u.username}` : "" })),
+          ...invited.map((u) => ({ value: `person|${u}`, text: personOf(u).display_name || u, note: waits.has(u) ? "Pending" : "Invited", face: <PersonAvatar who={u} size="av--xs av--pending" />, on: waits.has(u), title: waits.has(u) ? `Remove ${calledBy(u)}` : "" })),
         ]
       : []),
     { divider: "" },
@@ -467,21 +470,26 @@ function PutMenu({ thread: s }: { thread: Thread }) {
   const groups = useApp((st) => st.data?.groups);
   const pages = useApp((st) => st.data?.pages);
   const people = useApp((st) => st.people);
-  const rows = useMemo(() => putRows(s), [s, tasks, groups, pages, people]);
+  const invited = useApp((st) => st.data?.invited);
+  const waits = useApp((st) => st.data?.asked?.[`thread:${s.id}`]);
+  const rows = useMemo(() => putRows(s), [s, tasks, groups, pages, people, invited, waits]);
   // Someone picked in it gets a role next, in a menu in its place.
   const at = useRef<HTMLSpanElement>(null);
   const [who, setWho] = useState<string | null>(null);
   const it = { kind: "thread" as const, id: s.id };
   const pick = (v: string) => {
     if (!v.startsWith("person|")) return void putPick(s, v);
-    const on = s.people?.find((x) => x.user === v.slice(7));
-    if (on) void share(it, on.user, null, { was: threadRoleOf(on) });
-    else setWho(v.slice(7));
+    const user = v.slice(7);
+    const on = s.people?.find((x) => x.user === user);
+    const waiting = waits?.find((x) => x.user === user);
+    if (on) void share(it, user, null, { was: threadRoleOf(on) });
+    else if (waiting) void share(it, user, null, { was: waiting.role, invited: true });
+    else setWho(user);
   };
   return (
     <span className="put-at" ref={at}>
       <MenuPick id={`put:${s.id}`} label="Task, group, page or person" title="Add to" face={<Icon name="plus" />} rows={rows} none find what="task, group, page or person" btnClass="put-add" menuClass="put-menu" unpick onPick={pick} />
-      {who ? <RoleAsk at={at} who={whoIs(who, people?.find((u) => u.username === who))} roles={rolesFor("thread")} on={null} sure={(r) => roleOpens(`@${who}`, r, null, {})} onGive={(r) => void share(it, who, r)} onClose={() => setWho(null)} /> : null}
+      {who ? <RoleAsk at={at} who={whoIs(who, people?.find((u) => u.username === who))} roles={rolesFor("thread")} on={null} sure={(r) => roleOpens(calledBy(who), r, null, {})} onGive={(r) => void share(it, who, r, { invited: !!invited?.some((x) => x.user === who) })} onClose={() => setWho(null)} /> : null}
     </span>
   );
 }

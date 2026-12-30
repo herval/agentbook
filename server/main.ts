@@ -97,6 +97,7 @@ import { feedSoon, wirePeopleThings } from "./api/people-things.ts";
 import { wirePeopleComments } from "./api/people-comments.ts";
 import { wirePeopleSpaces } from "./api/people-spaces.ts";
 import "./api/sees.ts";
+import "./api/invited.ts";
 import "./api/open.ts";
 import "./api/signin.ts";
 import { startPublicSite } from "./api/public-site.ts";

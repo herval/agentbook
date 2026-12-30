@@ -29,6 +29,7 @@ import { atLeast } from "../../plugin/shared/roles.ts";
 import { flagsSoon } from "./task-ship.ts";
 import { putOn, routineOn } from "./agents-on.ts";
 import { peoplePicked } from "./thread-people.ts";
+import { waitWith } from "../core/invited.ts";
 
 // A thread to start (/api/launch): what to say, to which agent on which machine, and where. `task`: the task it's for,
 // by its words.
@@ -214,6 +215,7 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   const sending = (a: Record<string, unknown>) => {
     const id = relay.idOf(D, String(a.lid || lid));
     if (shareWith) commit({ t: "launch.people", lid: id, people: shareWith, by: viewerName(req) });
+    waitWith(req.user!.id, `launch:${id}`, picked?.waits);
     if (admin) started = holdStart(id, onTasks);
   };
   try {
