@@ -26,6 +26,7 @@ const { Storage } = await import("../plugin/shared/storage.ts");
 const { createRelay } = await import("../server/relay.ts");
 const { AccountTables } = await import("../server/storage/accounts.ts");
 const { StoreTables } = await import("../plugin/shared/storage/store.ts");
+const { WorkTables } = await import("../plugin/shared/storage/work.ts");
 const { PAGE_TABLES } = await import("../server/storage/page.ts");
 const { writeBefore } = await import("./harness-before.ts");
 const { closeSql, DatabaseSync, sql } = await import("./harness-sql.ts");
@@ -85,7 +86,7 @@ try {
   check(same(D.store.state, want.device), "each machine's copy, from devices/<id>.db, as device:<id>");
   check(same(sql(storage.file).prepare("select device, local, global from ids order by 1, 2").all(), ids), "and the relay's ids, from relay.db");
   const modules = Object.fromEntries(sql(storage.file).prepare("select module, version from schema").all().map((r) => [r.module, r.version]));
-  check(modules.store === StoreTables.schema.length && modules.uplink === 1 && modules.work === 1 && modules.accounts === AccountTables.schema.length && modules.relay === 1, `each table module's tables made once, at its version (${Object.keys(modules).sort()})`);
+  check(modules.store === StoreTables.schema.length && modules.uplink === 1 && modules.work === WorkTables.schema.length && modules.accounts === AccountTables.schema.length && modules.relay === 1, `each table module's tables made once, at its version (${Object.keys(modules).sort()})`);
   const adopted = storage.adopted().map((a) => `${path.relative(HOME, a.file)} ${a.scope ?? "-"}`).sort();
   check(adopted.join() === "cli/agentbook.db cli,server/agentbook.db server,server/devices/d1.db device:d1,server/relay.db -", `each file is marked folded, once (${adopted})`);
   check(olds.every((f, i) => hash(f) === was[i]), "and every one is left as it was, byte for byte");

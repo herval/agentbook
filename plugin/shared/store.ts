@@ -265,6 +265,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       warm: (post) => warm(post),
       file: warmFile,
       rows: (part, posts) => (cold.size ? tables.rows(part, (p) => cold.has(p) && (!posts || posts.has(p))) : []),
+      on: (part, post) => tables.rowsOn(part, post),
       row: (part, id) => tables.rowById(part, id),
       messagesChunk: (afterOrd, limit) => tables.messagesChunk(afterOrd, limit),
     },
