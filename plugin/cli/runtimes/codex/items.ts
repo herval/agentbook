@@ -104,6 +104,8 @@ export interface CodexGoal {
   timeUsedSeconds?: number;
   tokensUsed?: number;
   tokenBudget?: number;
+  createdAt?: number;
+  updatedAt?: number;
 }
 // An MCP server, as mcpServerStatus/list says it: whether it's up, and its tools.
 export interface CodexMcpStatus {
@@ -215,6 +217,8 @@ export function stepOf(item, cwd) {
       return null;
   }
 }
+// What a step's tool is called: an MCP server's as in every agent here (mcp__server__tool), else Codex's kind of item.
+export const toolOf = (item): string => (item.type === "mcpToolCall" ? `mcp__${item.server}__${item.tool}` : item.type);
 // The MCP server on Connectors it called (ab_mcp), for its step to say (transcript.ts stepLink).
 export const serverIn = (item): { server?: string } => (item.type === "mcpToolCall" ? stepLink(item.tool, item.arguments) : {});
 export const failed = (item) => item.status === "failed" || item.status === "declined" || (item.type === "commandExecution" && item.exitCode != null && item.exitCode !== 0) || !!item.error;

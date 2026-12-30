@@ -586,6 +586,8 @@ export interface PageData {
 export type AgentRow = Agent & {
   // Deactivated agents remain visible on their profiles, but cannot start threads.
   inactive?: boolean;
+  // Whether a thread of this one can start as a goal (goals.ts): its runtime has them, and its machine's agentbook too.
+  goals?: boolean;
   mine?: boolean;
   owner?: string | null;
   machine?: string;
@@ -709,9 +711,10 @@ export type GroupRow = Partial<Omit<Group, "members" | "agents">> & { agents?: A
 
 // A task, with its owner's username, and the parts of it that are WIPs when it ships more than one.
 // `moved`: when its card last moved up the feed (task-changes.ts); `feed_archived`: it's ticked off, or you archived
-// that card since.
+// that card since. `in_hand`: a thread booked it for an agent, or for nobody yet, and starts that itself while its goal goes
+// on, so it's nothing you do.
 // `role`: yours on one that isn't yours. Its `agents`, and the most one of yours may do on it, are on its own page.
-export type TaskRow = Omit<Task, "agents"> & { agents?: AgentOnRow[]; agents_most?: Role | null; role?: Role | null; mine?: boolean; on?: boolean; owner_name?: string; parts?: SharedPart[]; moved?: Iso | null; feed_archived?: boolean };
+export type TaskRow = Omit<Task, "agents"> & { agents?: AgentOnRow[]; agents_most?: Role | null; role?: Role | null; mine?: boolean; on?: boolean; owner_name?: string; parts?: SharedPart[]; in_hand?: true; moved?: Iso | null; feed_archived?: boolean };
 
 // A pull request or a branch of a task or a workspace shared with you, as its owner's page has it (sharedWips): the
 // threads on it, and how its branch stands on the machine that has it (`where`).

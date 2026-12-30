@@ -11,7 +11,7 @@ import { ADMIN } from "../../../plugin/shared/admin.ts";
 import { presetId, samePreset } from "../../../plugin/shared/presets.ts";
 import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
 import type { Preset } from "../../../plugin/shared/types.ts";
-import { Avatar, YouAvatar } from "../Avatar.tsx";
+import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { groupThreads } from "../groups/groups.ts";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
@@ -190,7 +190,8 @@ export function launchAt({ data, picks, lists, hereWs = null, gatewayAt = "", ga
 }
 
 // What the row needs of its composer besides: who can be picked, where a thread can go, and whose picks these are (`tpKey`:
-// a box that keeps its agent and workspace for it alone; `alone`: all of its picks).
+// a box that keeps its agent and workspace for it alone; `alone`: all of its picks). A task's: the people it can be for, by
+// username, and the one it's for instead of an agent.
 export interface LaunchModel extends Omit<ReturnType<typeof launchAt>, "mode"> {
   mode: StartMode | null;
   agentId: string | null;
@@ -208,6 +209,8 @@ export interface LaunchModel extends Omit<ReturnType<typeof launchAt>, "mode"> {
   pageValue: string;
   place: PresetPlace;
   chosen: string | undefined;
+  people?: string[];
+  person?: string;
 }
 
 // The chips: how it runs (`runChip`: presets, agent, model, effort, access and where it's posted), the workspace and
@@ -219,7 +222,8 @@ export interface LaunchModel extends Omit<ReturnType<typeof launchAt>, "mode"> {
 // agent can be who it's for, and it's put somewhere rather than posted.
 export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Record<string, string> }, { keepFocus = false, holdsFocus = false, agentOnly = false, task = false, addWorkspace }: { keepFocus?: boolean; holdsFocus?: boolean; agentOnly?: boolean; task?: boolean; addWorkspace: (added: (id: string) => void) => void }) {
   const { canYou, you, nobody, places, circles, onto, into, pick, draft, ws, checkout, branch, model, effort, mode, pageValue } = m;
-  const name = nobody && !pick ? "Any agent" : m.name;
+  const called = (u: string) => (u === getApp().me?.username ? "You" : `@${u}`);
+  const name = m.person ? called(m.person) : nobody && !pick ? "Any agent" : m.name;
   // Offer exactly the agents in this box's Agent menu. Two presets can differ only in where they start. Keep the
   // one picked here while its settings match, otherwise only light up a preset saved for this destination. A task's picks
   // don't say which preset they came from: any with its settings.
@@ -285,17 +289,24 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
   // How it runs: one chip, with each setting in the panel it opens. A thread of yours has nothing to set but who, nor has a
   // task for any agent.
   const says: RunSays = nobody
-    ? { agent: you ? null : pick, icon: "bot", name: you ? "You" : name }
+    ? { agent: you ? null : pick, person: m.person, icon: "bot", name: you ? "You" : name }
     : { agent: pick, name: agentOf(pick).name || name, model: model?.shown, effort: effort?.pick ? { id: effort.pick, levels: effort.levels, at: effort.at } : null, mode: mode?.pick };
   const machine = nobody ? null : agentMachine(agentOf(pick));
-  const anyone: MenuRow[] = [{ value: "", text: "Any agent", face: <Icon name="bot" />, on: !pick }, ...(nobody && pick ? [{ value: pick, text: name, face: <Avatar agent={pick} size="av--xs" />, on: true }] : [])];
+  const anyone: MenuRow[] = [
+    { value: "", text: "Any agent", face: <Icon name="bot" />, on: !pick && !m.person },
+    ...(m.people || []).map((u) => ({ value: `@${u}`, text: called(u), face: <PersonAvatar who={u} size="av--xs" />, on: u === m.person })),
+    ...(nobody && pick ? [{ value: pick, text: name, face: <Avatar agent={pick} size="av--xs" />, on: true }] : []),
+  ];
+  // Who a task is for: a person ("@ana"), or an agent and how that starts. Never both.
+  const forWhom = (v: string) => setBoxPicks(m.tpKey!, v.startsWith("@") ? { agent: "", person: v.slice(1) } : { ...pickedOn(current, "agent", v), person: "" });
   const who = agentSetting({
     says,
+    label: task ? "For" : undefined,
     first: task ? anyone : canYou ? [{ value: "~you", text: "You", face: <YouAvatar size="av--xs" />, on: you }] : [],
     agents: m.agents,
     here: getApp().data?.machine,
     on: (id) => id === pick,
-    onPick: (v) => picked("agent", v),
+    onPick: (v) => (task ? forWhom(v) : picked("agent", v)),
   });
   const settings: Setting[] = agentOnly
     ? [who]

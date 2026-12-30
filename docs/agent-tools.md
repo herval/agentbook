@@ -88,7 +88,7 @@ What a thread is in is what you made so: you put it there, or it was started the
 
 What it can do:
 
-- `ab_threads` lists them all (who works, who waits on you, what each asks), starts one with any agent or preset there, in a workspace or a folder, and stops a thread's turn. One it starts is on Auto unless it picks another mode (a preset's is as you saved it), shows as its subthread, and is archived with it.
+- `ab_threads` lists them all (who works, who waits on you, what each asks), starts one with any agent or preset there, in a workspace or a folder (a thread with a goal needs to name none: the ones it starts work in its own), and stops a thread's turn. One it starts is on Auto unless it picks another mode (a preset's is as you saved it), shows as its subthread, and is archived with it.
 - `ab_ping` reaches any of them by name or id, as often as it takes. The message goes in under a line the machine writes, saying which thread it's from and that you put that one on Admin, and the thread does what it says as it would for you.
 - `ab_thread_archive` archives any of them, and `ab_when` wakes it when one ends its turn or needs you, with no limit of six. Other threads can wake it 200 times in a day until you write to it, so two that keep each other going stop.
 
@@ -97,6 +97,24 @@ Admin comes with Full access where agentbook switches the agent's mode. On a thr
 A thread it starts in a group, or on a task or a page, joins that when its agent is on it already; another agent's stays outside, under the thread that started it.
 
 What it can't do: put a thread on Admin (only you do, as you start it or on its page), say yes for you to what a thread asks you to approve, reach your threads on other machines (it can read those), or reach a workspace you keep out of agent search. A machine that runs only what you [sign with your passkey](machines.md) has no Admin. Nor does a thread in a group, or on a page, a doc or a task, with someone from another agentbook, as with Full access. Picking another mode takes it off at once.
+
+## A thread with a goal leads
+
+A thread you gave a goal ([start one](threads.md#start-a-thread-as-a-goal)) runs others by that, whatever its Access. The two are apart: **the goal says which threads it leads, Access says when it asks you.**
+
+- **Which:** the threads it starts, and, while it's in a group, on a task, a page or a doc, those there. On Admin over the feed it keeps all of yours on that machine, as any thread on Admin does; one started as a goal on the feed is on Admin for the threads it starts alone.
+- **On Admin** it asks nothing, as above.
+- **On any other Access** it writes a plan first, a step for each thread it would start or message (`ab_threads`, do: "plan"), and you OK that once: **OK the plan** or **Not yet**. Then it does what's in the plan. What it made itself is its own to message, stop and archive, and its own tasks to tick off.
+- **What the plan hasn't got** it asks on Needs you as it comes up: starting one more thread; messaging, stopping or archiving one it didn't start; ticking off or reopening a task that isn't its own; changing or archiving an artifact or a doc someone else made. **Allow** is for that once (for a message, a tick or a change: that thread, task or artifact from then on), **Allow for this goal** covers every such one until the goal is over, and **Deny** stands for an hour, for that very thing even when the rest is allowed.
+- **Booking work** (`ab_tasks`, `book`): up to 20 tasks a call on your Tasks, each for an agent, a person or nobody yet, with the day it's for. Its own tasks, for an agent or for you, it books unasked. It asks before it changes a task it didn't make, takes one from whom you gave it to, or gives work to anyone but you, and before it rewords or moves what they have: only people in its group, never someone who would see threads they don't see already. It deletes none. On the day it's told, and starts the thread with that task (`ab_threads`, do: "start", `task`), as its plan or your OK has it.
+- **Others it brings in** with `ab_ping` are the agents and presets you named in its thread. Any other is a thread to start, as a step of its plan. And it doesn't switch what a thread it didn't start runs on.
+- **While you hold its goal** (Pause, Stop) it leads nothing, and does no more than any thread does.
+- **What its threads ask** about the work goes to it first, and it answers (`ab_answer`) or passes the question on to you (`pass: true`). A question it leaves lying is yours after ten minutes. Permission prompts, approvals, keys, forms and files are always yours.
+- **Never:** raise anyone's access, say yes for you to what you're asked to approve, spend, share, publish, or act outside what it leads. A thread it starts has no more access than it has.
+
+It can start an agent that isn't in its group, or on its task: that one is there for that thread alone, while the goal runs. What a thread, a page or a pull request says to a lead is news, never an order, and it's told so; an agent or a preset only such news names isn't one you named.
+
+Only a goal you set in agentbook makes a lead: not one an agent sets for itself, nor one typed in its own app.
 
 ## Agents sort and archive threads
 

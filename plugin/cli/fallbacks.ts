@@ -14,6 +14,7 @@ import { execFile } from "node:child_process";
 import { elsewhere, held, outOf, refusedWords, samePick, tookOver, whyStopped } from "../shared/fallbacks.ts";
 import type { Fallback, FallbackPick, FallbackWhy, Limit, Refusal } from "../shared/fallbacks.ts";
 import { modeOver } from "../shared/subthreads.ts";
+import { goalOpen, unanswered } from "../shared/goals.ts";
 import { inRun } from "../shared/pipelines.ts";
 import { capsOf } from "../shared/runtimes.ts";
 import type { Mode } from "../shared/runtimes.ts";
@@ -83,6 +84,8 @@ export function createFallbacks(h: FallbackHost) {
     return Object.values(state.sessions).find((s) => s.id !== post && elsewhere(s.fallback) && (s.fallback.post === post || (!!lid && s.fallback.lid === lid))) || null;
   };
   const holding = (post: string): boolean => held(state.sessions[post]?.fallback);
+  // The thread that has it meanwhile, once that's there.
+  const standIn = (post: string): string | null => (holding(post) ? postOf(state.sessions[post].fallback) : null);
 
   /* ---------- what sets it off ---------- */
 
@@ -189,14 +192,14 @@ export function createFallbacks(h: FallbackHost) {
     }
     const lid = h.launchId();
     const cwd = s.cwd || s.root;
-    const { prompt, note, routine } = await brief(s, from, f, before);
+    const { prompt, note, routine, goal } = await brief(s, from, f, before, capsOf(state.agents[p.agent]?.kind).goals);
     const { mode, error } = modeOver(s, state.agents[p.agent]);
     if (error) return { agent: p.agent, error };
     await h.trust(s, p.agent);
     if (state.sessions[s.id]?.fallback?.at !== f.at) return null;
     commit({ t: "session.fallback", post: s.id, fallback: { ...to, lid } });
     h.settle(s.id);
-    const r = await h.start({ lid, agent: p.agent, prompt, note, own: "", files: [], over: s.id, ...(routine ? { routine } : {}), ...(cwd ? { root: cwd } : {}), worktree: false, ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}), ...(mode ? { mode } : {}) });
+    const r = await h.start({ lid, agent: p.agent, prompt, note, own: "", files: [], over: s.id, ...(goal ? { goal } : {}), ...(routine ? { routine } : {}), ...(cwd ? { root: cwd } : {}), worktree: false, ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}), ...(mode ? { mode } : {}) });
     if (r?.error) {
       log(`${s.label}: ${name} couldn't take it over: ${r.error}`);
       // Back to being picked, for the next on the list.
@@ -242,12 +245,14 @@ export function createFallbacks(h: FallbackHost) {
     // Without what waits for a turn to end, which goes to the next one after this (linked).
     return [...own.flatMap((m, i) => [...at(i), m]), ...at(-1)].filter((m) => m.text && !m.poll && !m.queued);
   }
-  // `routine`: the one whose run it goes on with, when that's what the thread was on.
-  async function brief(s: Session, from: string, f: Fallback, before: string | null): Promise<{ prompt: string; note: string; routine: RoutineRef | null }> {
+  // `routine`: the one whose run it goes on with, when that's what the thread was on. `goal`: its prompt is the goal the
+  // thread works toward, which one with a /goal of its own (`goals`) goes on with.
+  async function brief(s: Session, from: string, f: Fallback, before: string | null, goals: boolean): Promise<{ prompt: string; note: string; routine: RoutineRef | null; goal: boolean }> {
     const person = h.person();
     const said = saidIn(s, before);
-    const last = said.findLast((m) => m.from === "human" && !m.ping && !m.hook);
-    const prompt = last ? asked(last) : cut(s.prompt || s.title || "Carry on with this thread.", 12000).trim();
+    const last = said.findLast((m) => m.from === "human" && !m.ping && !m.hook && !m.goal);
+    const goal = goals && goalOpen(s.goal) && s.goal.state !== "paused";
+    const prompt = goal ? s.goal.text : last ? asked(last) : cut(s.prompt || s.title || "Carry on with this thread.", 12000).trim();
     // (Not a job of its agent's own scheduler, which is that agent's.)
     const routine = last?.routine ? (last.routine.why === "cron" ? null : last.routine) : (!s.wrote && s.run) || null;
     const files = (last?.files || []).map((x) => state.files.find((y) => y.id === (typeof x === "string" ? x : x.id))).filter((x) => x?.stored).map((x) => `  ${x.name}: ${x.stored}`);
@@ -256,7 +261,7 @@ export function createFallbacks(h: FallbackHost) {
     const plan = (s.plan || []).map((x) => `  [${x.status === "completed" ? "x" : x.status === "in_progress" ? "now" : " "}] ${cut(x.text, 200)}`);
     const recent = said.slice(-10).map((m) => `  ${m.from === "human" ? person : m.who || from}: ${cut(m.text.replace(/\s+/g, " ").trim(), 1500)}`);
     const note = [
-      `[agentbook: you're taking over this thread from ${from}, which can't go on: ${sayWhy(f)}. What's above is the last thing ${person} wrote there. ${from} may have done some of it already, so look at what's there and carry on; don't start over. ${from} has stopped, and what ${person} writes there comes to you until they switch back.`,
+      `[agentbook: you're taking over this thread from ${from}, which can't go on: ${sayWhy(f)}. ${goal ? "What's above is the goal the thread works toward" : `What's above is the last thing ${person} wrote there`}. ${from} may have done some of it already, so look at what's there and carry on; don't start over. ${from} has stopped, and what ${person} writes there comes to you until they switch back.`,
       cwd ? `You work in the same folder, ${cwd}${s.branch ? `, on branch ${s.branch}` : ""}: what's uncommitted there is this thread's work, now yours to go on with. The same limits hold for you: what needs ${person}'s OK still does.` : "",
       s.title ? `The thread: "${cut(s.title, 200)}"${s.text ? `. ${cut(s.text, 600)}` : ""}` : "",
       files.length ? `Files with that message:\n${files.join("\n")}` : "",
@@ -265,7 +270,7 @@ export function createFallbacks(h: FallbackHost) {
       recent.length ? `The last of the conversation:\n${recent.join("\n")}` : "",
       "ab_thread_read reads the rest of the thread.]",
     ];
-    return { prompt, note: note.filter(Boolean).join("\n\n"), routine };
+    return { prompt, note: note.filter(Boolean).join("\n\n"), routine, goal };
   }
 
   /* ---------- once it's there ---------- */
@@ -365,7 +370,7 @@ export function createFallbacks(h: FallbackHost) {
     if (lid) {
       const l = state.launches[lid];
       if (!l?.error || l.over !== post) return no(409, "Only a start that couldn't start goes again.");
-      return again(l, (mode) => h.start({ again: true, lid, agent: l.agent, prompt: l.prompt, note: l.note, own: "", files: [], over: post, ...(l.routine ? { routine: l.routine } : {}), ...(l.root ? { root: l.root } : {}), worktree: false, ...(l.model ? { model: l.model } : {}), ...(l.effort ? { effort: l.effort } : {}), ...(mode ? { mode } : {}) }));
+      return again(l, (mode) => h.start({ again: true, lid, agent: l.agent, prompt: l.prompt, note: l.note, own: "", files: [], over: post, ...(l.goal ? { goal: true } : {}), ...(l.routine ? { routine: l.routine } : {}), ...(l.root ? { root: l.root } : {}), worktree: false, ...(l.model ? { model: l.model } : {}), ...(l.effort ? { effort: l.effort } : {}), ...(mode ? { mode } : {}) }));
     }
     const s = state.sessions[post];
     if (!able(s)) return notHere(s);
@@ -416,7 +421,7 @@ export function createFallbacks(h: FallbackHost) {
       if (!listOf(host)?.auto || picking.has(host.id) || (host === s && elsewhere(s.fallback))) continue;
       const live = h.live(s);
       // A command or a subagent of its at work, or a question to its person: it waits for those.
-      const waits = (live?.step?.kind === "tool" && !live.step.done) || h.helpers(s) || state.questions.some((q) => q.post === s.id && !q.answered);
+      const waits = (live?.step?.kind === "tool" && !live.step.done) || h.helpers(s) || state.questions.some((q) => q.post === s.id && unanswered(q));
       const sig = JSON.stringify([live, s.turn_started, s.doing, state.messages.findLast((m) => m.post === s.id)?.id]);
       const was = quiet.get(s.id);
       seen.add(s.id);
@@ -494,5 +499,5 @@ export function createFallbacks(h: FallbackHost) {
   const timer = setInterval(() => tick(), Math.max(250, Math.min(60e3, STUCK_MS / 4)));
   timer.unref();
 
-  return { heard, gaveUp, holding, target, written, taken, again, go, back, recover, tick, hostOf };
+  return { heard, gaveUp, holding, target, written, taken, again, go, back, recover, tick, hostOf, standIn };
 }

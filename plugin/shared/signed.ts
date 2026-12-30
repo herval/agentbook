@@ -41,7 +41,7 @@ export interface SignedCommand {
 
 // The kinds a machine takes only when they're signed, once it keeps its owner's keys (gate.json can say otherwise):
 // each can run something, lose work, tell an agent something as its owner, or read what they keep elsewhere (ChatGPT).
-export const SIGNED_KINDS = ["post.start", "post.pipeline", "post.deliver", "post.side", "post.answer", "post.agent_answer", "post.mode", "post.notify", "folder.trust", "claude.full", "folder.restore", "workspace.clone", "wip.discard", "wip.clean", "cloud.pull", "post.apply", "post.run", "post.mcp_app", "page_routine.run", "routine.do", "openclaw.pair", "remote.connect", "bot.add", "bot.change", "bot.tell", "bot.address", "term.open", "term.lease", "claude.login", "cloud.setup", "seat.secret", "cli.update", "agent.create", "agent.dismiss", "agent.fallbacks", "runtime.install", "runtime.update", "runtime.channel", "runtime.configure", "runtime.login", "acp.install", "acp.configure", "acp.update", "history.pick", "chatgpt.list", "chatgpt.page", "chatgpt.site"];
+export const SIGNED_KINDS = ["post.start", "post.pipeline", "post.deliver", "post.side", "post.answer", "post.agent_answer", "post.mode", "post.goal", "post.goal_news", "post.notify", "folder.trust", "claude.full", "folder.restore", "workspace.clone", "wip.discard", "wip.clean", "cloud.pull", "post.apply", "post.run", "post.mcp_app", "page_routine.run", "routine.do", "openclaw.pair", "remote.connect", "bot.add", "bot.change", "bot.tell", "bot.address", "term.open", "term.lease", "claude.login", "cloud.setup", "seat.secret", "cli.update", "agent.create", "agent.dismiss", "agent.fallbacks", "runtime.install", "runtime.update", "runtime.channel", "runtime.configure", "runtime.login", "acp.install", "acp.configure", "acp.update", "history.pick", "chatgpt.list", "chatgpt.page", "chatgpt.site"];
 
 // Which of your machines are hubs, as your passkey signed it (mesh.hubs): their ids on the relay, sorted, and when.
 // Every machine sends its threads, and every page its records, to these and to no other machine (a spoke gets only
@@ -131,6 +131,8 @@ export function needsSignature(c: SignedCommand | null | undefined, kinds: strin
   // Ask and Plan take nothing away from what its owner allowed: only a mode that lets an agent go ahead unasked is
   // theirs to sign.
   if (c.kind === "post.mode" && (a.mode === "ask" || a.mode === "plan")) return false;
+  // Nor does holding a goal, or ending it, give its thread anything: a new one, other words or going on do.
+  if (c.kind === "post.goal" && (a.do === "pause" || a.do === "clear")) return false;
   if (c.kind === "page_routine.run" && reachesNothing(a.reach)) return false;
   return true;
 }

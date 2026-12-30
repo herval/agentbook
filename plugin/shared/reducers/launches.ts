@@ -1,3 +1,4 @@
+import { goalAsk, newGoal, sameGoal } from "../goals.ts";
 import type { LaunchOp } from "../ops.ts";
 import { isRun, startedWith } from "../routine-feed.ts";
 import type { Iso, Launch, Session, State } from "../types.ts";
@@ -41,7 +42,13 @@ export function adopt(state: State, l: Launch, key: string): void {
   // One a thread on Admin started: a subthread of that one, as any an agent starts.
   if (l.started_from && state.sessions[key] && l.started_from !== key) state.sessions[key].started_from = l.started_from;
   // Its person started it on Admin (../admin.ts).
-  if (l.admin && state.sessions[key]) Object.assign(state.sessions[key], { admin: true, ...(l.admin_in ? { admin_in: true } : {}) });
+  if (l.admin && state.sessions[key]) Object.assign(state.sessions[key], { admin: true, ...(l.admin_in ? { admin_in: true } : l.goal ? { admin_own: true } : {}) });
+  // And as a goal (../goals.ts): that's its own from the start. One that takes a thread over (`over`) goes on with that
+  // thread's as it stands, whoever set it; when that's gone meanwhile, with none its person gave it.
+  if (l.goal && state.sessions[key]) {
+    const theirs = l.over ? state.sessions[l.over]?.goal : null;
+    state.sessions[key].goal = theirs && sameGoal(theirs.text, l.goal) ? { ...theirs, set: l.at } : { ...newGoal(l.goal, l.over ? "app" : "you", l.at), set: l.at };
+  }
   // Posted as private or public, unlike its agent: the post keeps that.
   if (l.visibility && state.sessions[key] && state.sessions[key].visibility == null) state.sessions[key].visibility = l.visibility;
   // The mode it was started in: kept for when its session comes back (a runtime sets it again then).
@@ -67,6 +74,8 @@ export function adopt(state: State, l: Launch, key: string): void {
 // of it, what its person wrote: nothing of a routine's prompt, nor of one an agent wrote. Null for anything else.
 export function openingOf(l: Launch, text: string): { text: string; own?: string } | null {
   const prompt = l.prompt.trim();
+  // One started as a goal is given its prompt as `/goal …` (../goals.ts): the thread shows what its person wrote.
+  if (l.goal && goalAsk(text)?.do === "set") return { text: prompt, ...(l.own == null ? {} : { own: l.own }) };
   if (!text.startsWith(prompt)) return null;
   const own = l.own ?? (l.routine ? "" : undefined);
   return { text: l.noted ? prompt : text, ...(own === undefined ? {} : { own }) };
@@ -85,7 +94,7 @@ export function applyLaunch(state: State, op: LaunchOp, now: Iso): void {
       // let others operate an agent). `side_of`: a side thread's, the thread whose conversation it goes on from (claude --fork-session).
       // `started_from`: the thread on Admin that started it (../admin.ts). `admin`: its person started it on Admin.
       // `over`: the thread it takes over (../fallbacks.ts).
-      state.launches[op.lid] = { id: op.lid, agent: op.agent, root: op.root, cwd: op.cwd || null, branch: op.branch || null, prompt: op.prompt, files: op.files || [], at: now, post: op.post || null, resume: !!op.resume, named: !!op.named, teleport: op.teleport || null, mirrored: !!op.teleport, visibility: op.visibility || null, cloning: op.cloning || null, step: op.step || null, task: op.task || null, page: op.page || null, group: op.group || null, model: op.model || null, effort: op.effort || null, mode: op.mode || null, routine: op.routine || null, ...(op.noted ? { noted: true } : {}), ...(op.note ? { note: op.note } : {}), ...(typeof op.own === "string" ? { own: op.own } : {}), ...(op.user ? { user: op.user } : {}), ...(op.side_of ? { side_of: op.side_of } : {}), ...(op.started_from ? { started_from: op.started_from } : {}), ...(op.over ? { over: op.over } : {}), ...(op.admin ? { admin: true, ...(op.admin_in ? { admin_in: true } : {}) } : {}), ...(op.bird ? { bird: op.bird } : {}), error: null };
+      state.launches[op.lid] = { id: op.lid, agent: op.agent, root: op.root, cwd: op.cwd || null, branch: op.branch || null, prompt: op.prompt, files: op.files || [], at: now, post: op.post || null, resume: !!op.resume, named: !!op.named, teleport: op.teleport || null, mirrored: !!op.teleport, visibility: op.visibility || null, cloning: op.cloning || null, step: op.step || null, task: op.task || null, page: op.page || null, group: op.group || null, model: op.model || null, effort: op.effort || null, mode: op.mode || null, routine: op.routine || null, ...(op.noted ? { noted: true } : {}), ...(op.note ? { note: op.note } : {}), ...(typeof op.own === "string" ? { own: op.own } : {}), ...(op.user ? { user: op.user } : {}), ...(op.side_of ? { side_of: op.side_of } : {}), ...(op.started_from ? { started_from: op.started_from } : {}), ...(op.over ? { over: op.over } : {}), ...(op.admin ? { admin: true, ...(op.admin_in ? { admin_in: true } : {}) } : {}), ...(op.goal ? { goal: op.goal } : {}), ...(op.bird ? { bird: op.bird } : {}), error: null };
       break;
     }
     case "launch.cloned": {

@@ -12,6 +12,7 @@ import type { OutboxEntry, Session, State } from "../../../shared/types.ts";
 import type { createClaude } from "../../drivers/claude.ts";
 import type { createPidWatch } from "../../pid-watch.ts";
 import type { createTranscripts } from "../../transcript.ts";
+import type { Goals } from "../../goals.ts";
 
 // One of Claude Code's own threads on this machine that agentbook follows: not another runtime's, nor one in a cloud,
 // nor one its person stopped following (`off`), whose session it leaves alone (no transcript read, no pickup, no sleep).
@@ -56,6 +57,8 @@ export interface ClaudeHost {
   holdMs: (post: string) => number;
   // Claude's API still doesn't answer after its pickups: a fallback of its agent's can take it (cli/fallbacks.ts).
   gaveUp: (post: string) => void;
+  // The goals its threads have, by /goal (cli/goals.ts).
+  goals: () => Goals;
   // Where a thread resumes, its group's folder, and what changed in its group since it last heard.
   resumeDir: (s: Session) => string;
   extraDirs: (s: Session) => string[];

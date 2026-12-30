@@ -1094,11 +1094,17 @@ a.av:hover, .post-head a:hover { text-decoration: none; }
 /* an option of a new post: what it's set to, quiet on its default */
 .opt { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 2rem; padding: 0 5px 0 7px; border-radius: 9px; color: var(--ink-2); font-size: 0.8125rem; font-weight: 550; white-space: nowrap; cursor: pointer; }
 .opt:hover, .opt.is-set { background: var(--well); color: var(--ink); }
-.opt:has(select:focus-visible) { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.opt:has(:is(select, input):focus-visible) { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .opt svg.i { width: 16px; height: 16px; }
 .opt svg.caret { width: 14px; height: 14px; margin-left: -2px; color: var(--ink-3); }
 .opt .at { color: var(--ink-3); font-weight: 450; }
-.opt select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 1rem; cursor: pointer; }
+.opt select, .opt--day input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 1rem; cursor: pointer; }
+/* a task's day (tasks/Booked.tsx): the browser's date box lies over the chip, and the × over that */
+.opt--day input { min-width: 0; margin: 0; padding: 0; border: 0; -webkit-appearance: none; appearance: none; }
+.opt-x { position: relative; display: grid; place-items: center; width: 20px; height: 20px; margin: 0 -5px 0 -1px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-3); cursor: pointer; }
+.opt-x::after { content: ""; position: absolute; inset: -5px -4px -5px 0; }
+.opt-x:hover { background: var(--line); color: var(--ink); }
+.launch-opts .opt .opt-x svg.i { width: 12px; height: 12px; }
 .opt--static { padding-right: 10px; cursor: default; }
 .opt .opt-v { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .opt--static:hover { background: none; color: var(--ink-2); }
@@ -1145,6 +1151,12 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
 .compose--rail .compose-send:hover { background: color-mix(in srgb, var(--ink) 88%, var(--card)); }
 .compose--rail .compose-send:disabled { opacity: 0.45; pointer-events: none; }
 .compose--rail .compose-send svg.i { width: 15px; height: 15px; stroke-width: 2.3; }
+/* Start and its menu (StartButton.tsx): one button in two halves. */
+.start-split { display: inline-flex; flex: none; align-items: center; }
+.compose--rail .start-split > .compose-send { border-radius: 16px 0 0 16px; }
+.compose--rail .start-split .start-more { min-width: 0; margin-left: 0; padding: 0 8px 0 6px; border-radius: 0 16px 16px 0; box-shadow: inset 1px 0 0 color-mix(in srgb, currentColor 22%, transparent); }
+.start-more svg.i { transition: transform 0.15s; }
+.start-more[aria-expanded="true"] svg.i { transform: rotate(180deg); }
 .compose--rail .compose-bar { margin-top: 9px; padding-top: 0; border-top: 0; }
 :is(.compose--rail, .compose--task-new) .compose-opts { margin-left: 0; min-width: 0; }
 /* A new task's button stays beside its chips when a line under them says who'll see the task. */
@@ -1426,6 +1438,9 @@ body.compose-sheet-open { overflow: hidden; }
   font-weight: 600;
 }
 .compose--sheet .compose-send--pill svg.i { width: 14px; height: 14px; stroke-width: 2.3; }
+.compose--sheet .start-split { margin-left: auto; }
+.compose--sheet .start-split > .compose-send { margin: 0; padding-right: 12px; border-radius: 999px 0 0 999px; }
+.compose--sheet .start-split .start-more { margin: 0; padding: 0 12px 0 10px; border-radius: 0 999px 999px 0; }
 @keyframes compose-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes compose-rise { from { transform: translateY(28px); opacity: 0.6; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
@@ -1456,6 +1471,13 @@ body.compose-sheet-open { overflow: hidden; }
 /* In markdown, unless it's word for word (Ask.tsx's Detail). */
 .ask-text.md { color: var(--ink-2); font-size: 0.875rem; line-height: inherit; white-space: normal; }
 .ask .cmd { margin-top: 8px; max-height: 160px; overflow: auto; }
+/* A lead's plan: what each step is for, and who takes it. */
+.ask-steps { display: grid; gap: 9px; margin: 10px 0 0; padding: 0; list-style: none; }
+.ask-steps li { display: grid; grid-template-columns: 1.375rem minmax(0, 1fr); gap: 2px 0; font-size: 0.90625rem; line-height: 1.35; }
+.ask-steps li::before { grid-row: 1 / 3; color: var(--ink-3); font-variant-numeric: tabular-nums; content: attr(value); }
+.ask-steps b { font-weight: 550; overflow-wrap: anywhere; }
+.ask-steps span { display: flex; grid-column: 2; align-items: center; gap: 6px; min-width: 0; color: var(--ink-2); font-size: 0.8125rem; }
+.ask-steps .av { width: 16px; height: 16px; font-size: 8.5px; }
 .cmd .md-link { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(233, 237, 242, 0.55); }
 .cmd .md-link:hover { text-decoration-color: var(--on-ink); }
 .ask .poll-opt { background: light-dark(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.07)); }
@@ -3321,6 +3343,13 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .task.is-done .task-text { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line-2); }
 .task-text .chip { padding: 0 6px; font-size: 0.71875rem; vertical-align: 1px; text-decoration: none; }
 .task-text .chip--who { padding-left: 2px; }
+.task-text :is(.chip--who, .task-day.chip) { align-items: baseline; }
+.task-text :is(.chip--who, .task-day.chip) > :is(.av, svg.i) { align-self: center; }
+/* the day it's for: red once that's past */
+.task-day { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.task-day svg.i { flex: none; width: 12px; height: 12px; }
+.task-day.is-today { color: var(--ink); font-weight: 600; }
+.task-day.is-late, .wip-facts .is-late { color: var(--red); }
 .task-at { grid-column: 3; grid-row: 1; margin-top: 1px; color: var(--ink-3); font-size: 0.78125rem; white-space: nowrap; }
 .task:has(.task-at) { grid-template-columns: 18px minmax(0, 1fr) auto; }
 .task:hover .task-at { visibility: hidden; }
@@ -3458,9 +3487,11 @@ button.chip--track { border: 0; line-height: inherit; }
 .task-sub a { color: inherit; }
 .task-sub a:hover { color: var(--ink); text-decoration: none; }
 .task-sub .av { width: 16px; height: 16px; font-size: 8px; }
-.task-sub a.task-who { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); }
-.task-who b { font-weight: 600; }
+.task-sub a.task-who { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 5px; min-width: 42px; color: var(--ink-2); }
+.task-who b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
+.task-who .av { flex: none; }
 .task-src, .task-for-who { display: inline-flex; align-items: center; gap: 5px; }
+.task-sub .dot + .task-for-who { flex: none; }
 .task-where { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 220px; white-space: nowrap; }
 .task-sub .task-where { flex: 0 1 auto; }
 /* With a note to cut short, the note gives way first (the "2 of 4 merged" strip made room tight). */
@@ -3473,6 +3504,8 @@ button.chip--track { border: 0; line-height: inherit; }
 .task-peek:hover { color: var(--ink-2); }
 .task--line .task-st { grid-column: 3; grid-row: 2; display: flex; justify-content: flex-end; }
 .task--line .task-st:empty { display: none; }
+/* Nothing at the end of its second line: that goes on under the time. */
+.task--line:has(> .task-st:empty) .task-sub { grid-column: 2 / 4; }
 .task--line .task-note { grid-column: 2 / 4; margin-top: 4px; color: var(--ink-2); font-size: 0.8125rem; line-height: 1.45; }
 .src-mark { display: inline-grid; flex: none; place-items: center; width: 15px; height: 15px; color: var(--ink-3); }
 .src-mark svg { width: 14px; height: 14px; }
@@ -3894,6 +3927,7 @@ a.chip--src:hover, :is(.task-sub, .bcard-meta, .task-text, .wip-ref) a.chip--src
 .wf { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
 .wf > svg.i { flex: none; width: 14px; height: 14px; color: var(--ink-3); }
 .wf > span { min-width: 0; overflow-wrap: anywhere; }
+.wf > span:has(> .av) { display: inline-flex; align-items: center; gap: 6px; }
 .wf b { font-weight: 600; }
 .wf small { margin-left: 6px; color: var(--ink-3); font-size: 0.78125rem; }
 .wf .chip { margin-right: 4px; padding: 0 6px; font-size: 0.71875rem; }
@@ -4449,6 +4483,49 @@ a.task-text { cursor: pointer; }
 .md-img-gone { color: var(--ink-3); font-style: italic; }
 
 /* In a thread: who took it over, and why (components/post/Fallback.tsx) */
+/* A thread's goal, under its title (thread/GoalBar.tsx): how it stands and why, and the button that fits. A press on the
+   rest unfolds what's behind that, in the same box. */
+.goalbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; margin-top: 14px; padding: 0 10px 0 0; border: 1px solid var(--line-2); border-radius: 14px; background: var(--card); color: var(--ink); }
+.goalbar-t { display: flex; flex: 1; align-items: flex-start; gap: 8px; min-width: 0; margin: 0; padding: 9px 0 9px 10px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; text-align: left; }
+.goalbar-i { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin-top: 2px; border-radius: 9px; background: var(--well); }
+.goalbar-i svg.i { width: 17px; height: 17px; stroke-width: 2; }
+.goalbar-w { flex: 1; align-self: center; min-width: 0; }
+.goalbar-w > b { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; font-size: 0.875rem; font-weight: 600; line-height: 1.35; }
+.goalbar-n { display: inline-flex; flex: none; align-items: center; gap: 2px; } /* never the chevron alone on a line */
+.goalbar-w time { color: var(--ink-3); font-size: 0.8125rem; font-weight: 400; }
+.goalbar-w .pulse { --hue: var(--green); }
+.goalbar-w .chev { width: 13px; height: 13px; color: var(--ink-3); stroke-width: 2.4; transition: transform 0.15s; }
+.goalbar-t[aria-expanded="true"] .chev { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .goalbar-w .chev { transition: none; } }
+.goalbar-more { display: grid; flex: 1 0 100%; gap: 14px; min-width: 0; margin-right: -10px; padding: 12px; border-top: 1px solid var(--line-2); border-radius: inherit; border-top-left-radius: 0; border-top-right-radius: 0; background: var(--card); }
+.goal-said { margin: 0; font-size: 0.90625rem; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.goal-f { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.goal-f > span { color: var(--ink-3); font-size: 0.8125rem; }
+.goalbar-w > span { display: -webkit-box; overflow: hidden; color: var(--ink-2); font-size: 0.8125rem; line-height: 1.4; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.goalbar > .btn { position: relative; flex: none; }
+.goalbar > .btn::after { content: ""; position: absolute; inset: -7px -6px; }
+.goalbar.is-live .goalbar-i { background: var(--ink); color: var(--on-ink); }
+.goalbar:is(.is-needs, .is-stuck) { border-color: var(--sun-edge); background: var(--sun-card); }
+.goalbar:is(.is-needs, .is-stuck) .goalbar-i { background: var(--sun); color: var(--on-sun); }
+.goalbar.is-done .goalbar-i { background: color-mix(in srgb, var(--green) 14%, var(--card)); color: var(--green); }
+.goalbar.is-done .goalbar-i svg.i { stroke-width: 2.6; }
+:is(.wb-goal, .cm-goal, .bar-goal) { flex: none; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+:is(.wb-goal, .cm-goal, .bar-goal) .goalbar { margin-top: 0; }
+/* over a conversation that scrolls on its own: so does this, with Edit goal always in reach */
+:is(.wb-goal, .cm-goal, .bar-goal) .goalbar-more { max-height: 40vh; padding-bottom: 0; overflow-y: auto; overscroll-behavior: contain; }
+:is(.wb-goal, .cm-goal, .bar-goal) .goal-f { position: sticky; bottom: 0; margin: 0 -12px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--card); }
+.goal-words { width: 100%; padding: 9px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--card); color: inherit; font: inherit; font-size: 0.90625rem; resize: vertical; }
+.goal-words:focus { outline: none; border-color: var(--ink); }
+.goal-most { justify-self: start; }
+.goal-h { margin: 0; font-size: 0.84375rem; font-weight: 550; }
+.goal-h .muted { margin-left: 4px; font-weight: 400; }
+.goal-tasks { margin: 2px 0 -4px; }
+.goal-checks { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 12px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 0.84375rem; line-height: 1.45; }
+.goal-checks li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.goal-checks time { color: var(--ink-3); font-size: 0.8125rem; }
+.goal-checks span { overflow-wrap: anywhere; }
+.goal-checks .is-met span { color: var(--green); }
+
 .fbk-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; padding: 8px 0; border-block: 1px solid var(--line); color: var(--ink-2); font-size: 0.84375rem; }
 .fbk-line > svg.i { flex: none; width: 16px; height: 16px; }
 .fbk-line > span { flex: 1; min-width: 200px; }

@@ -211,6 +211,8 @@ try {
     tasks: () => [{}],
     "tasks/done": (x) => [{ ids: [x.task] }],
     "tasks/link": (x) => [{ ids: [x.task] }],
+    // From a thread with no goal, so it books none.
+    "tasks/book": (x) => [{ book: [{ text: "Mine", on: "1d" }] }, { book: [{ task: x.task, on: "1d" }] }, { book: [{ task: x.task, for: "me" }] }],
     show: () => [{}],
     context: () => [{ root: "/work/app" }],
     "pages/list": () => [{}],
@@ -219,6 +221,8 @@ try {
     "thread/ping": (x) => [{ to: x.thread, text: "hello" }, { to: "wren", text: "hello" }],
     "thread/answer": (x) => [{ thread: x.thread }, { thread: "wren" }, { thread: x.thread, answer: "Yes" }],
     "thread/archive": (x) => [{ thread: x.thread }, { thread: "wren" }],
+    // From a thread with no goal, so it leads nowhere.
+    "goal/where": () => [{}],
     // From a thread that isn't on Admin, so it lists none, starts none and stops none.
     "thread/run": (x) => [{ do: "list" }, { do: "stop", thread: x.thread }, { do: "stop", thread: "wren" }, { do: "start", prompt: "hello" }],
     "thread/search": () => [{ q: "zebras" }, { q: "zebras", everyone: true }],

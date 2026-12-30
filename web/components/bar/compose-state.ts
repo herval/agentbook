@@ -45,9 +45,19 @@ interface ComposeUi {
   // The boxes whose next thread starts on Admin, by their draft key: the agent that's picked for. It's for that one
   // thread, so unlike the other modes it isn't kept as what the agent's next one starts with, nor by a reload.
   adminAt: Record<string, string | null>;
+  // The boxes whose next thread starts as a goal (shared/goals.ts), for that one thread too: on Admin, unless an access was
+  // picked there since (`accessAt`).
+  goalAt: Record<string, boolean>;
+  accessAt: Record<string, boolean>;
 }
-export const useComposeUi = create<ComposeUi>(() => ({ cloudOpen: false, sheetOpen: null, branchLists: {}, sending: {}, gatewayAt: "", adminAt: {} }));
-export const startAdmin = (draft: string, agent: string | null) => useComposeUi.setState((s) => ({ adminAt: { ...s.adminAt, [draft]: agent } }));
+export const useComposeUi = create<ComposeUi>(() => ({ cloudOpen: false, sheetOpen: null, branchLists: {}, sending: {}, gatewayAt: "", adminAt: {}, goalAt: {}, accessAt: {} }));
+export const startAdmin = (draft: string, agent: string | null) => useComposeUi.setState((s) => ({ adminAt: { ...s.adminAt, [draft]: agent }, accessAt: { ...s.accessAt, [draft]: true } }));
+export const startGoal = (draft: string, on: boolean) => useComposeUi.setState((s) => ({ goalAt: { ...s.goalAt, [draft]: on }, accessAt: { ...s.accessAt, [draft]: false } }));
+// A thread started from the box: the next one is an ordinary one again.
+export function boxStarted(draft: string) {
+  startAdmin(draft, null);
+  startGoal(draft, false);
+}
 // Where a composer is, when that names a folder of its own (a workspace's page or filter, a page): a thread goes there
 // unless you pick the agent's gateway, which `gatewayAt` keeps for that place and agent alone, until a reload. Null
 // where nothing does, and the agent's own pick decides (compose.ts's gatewayPick).
@@ -211,8 +221,8 @@ export const MODE_ROWS: Record<Mode, { text: string; note: string }> = {
 // Admin (shared/admin.ts), the last of a thread's modes.
 export const ADMIN_ROW = { text: "Admin" };
 // Which threads it runs there: one in a group, on a task, a page or a doc, only those; on the feed, all of yours on its
-// machine.
-export const adminOver = (places: AdminPlace[] | null | undefined, machine: string) => (places?.length ? `runs the threads ${places.map((x) => `${x.kind === "group" ? "in" : "on"} ${x.name}`).join(" and ")}` : `runs all your threads on ${machine}`);
+// machine, or, started as a goal, those it starts (`goal`).
+export const adminOver = (places: AdminPlace[] | null | undefined, machine: string, goal = false) => (places?.length ? `runs the threads ${places.map((x) => `${x.kind === "group" ? "in" : "on"} ${x.name}`).join(" and ")}` : goal ? "runs the threads started for the goal" : `runs all your threads on ${machine}`);
 export const modeName = (m: Mode) => MODE_ROWS[m]?.text || m;
 export function launchMode(agentId: string, modePick: Record<string, string>) {
   const a = agentOf(agentId);
@@ -226,7 +236,7 @@ export function launchMode(agentId: string, modePick: Record<string, string>) {
 
 // How much a new thread may do, with Admin after its agent's own modes: over the group, tasks or page it starts on
 // (`places`), as the menu and the chip say (`where`). An app's own gateway, whose approvals are the app's, has Admin
-// alone. `on`: picked for this one.
+// alone. `on`: picked for this one. `goal`: it starts as one.
 export interface StartMode {
   pick: Mode | typeof ADMIN | "";
   def: Mode | "";
@@ -236,16 +246,16 @@ export interface StartMode {
   title?: string;
   rows: { value: string; text: string; note?: string; on: boolean }[];
 }
-export function startMode(agentId: string, mode: ReturnType<typeof launchMode>, places: AdminPlace[], on: boolean): StartMode | null {
+export function startMode(agentId: string, mode: ReturnType<typeof launchMode>, places: AdminPlace[], on: boolean, goal = false): StartMode | null {
   const a = agentOf(agentId);
   const machine = a.machine || data()?.machine || "";
   if (!takesAdmin(a.kind) || a.repos || machineInfo(machine).no_admin) return mode;
-  const over = adminOver(places, machine);
+  const over = adminOver(places, machine, goal);
   const row = { value: ADMIN, ...ADMIN_ROW, note: mode ? `never asks, ${over}` : over, on };
   const own = mode ? mode.rows.map((r) => (on ? { ...r, on: false } : r)) : [{ value: "", text: `Set in ${isRuntimeId(a.kind) ? RUNTIMES[a.kind].name : agentName(agentId)}`, on: !on }];
   const rows = [...own, row];
   if (!on) return mode ? { ...mode, rows } : { pick: "", def: "", full: false, shown: "Mode", rows };
-  return { pick: ADMIN, def: mode?.def || "", full: true, shown: ADMIN_ROW.text, where: places.length ? places.map((x) => `${x.kind === "group" ? "in" : "on"} ${x.name}`).join(" and ") : `on ${machine}`, title: `Admin: ${row.note}`, rows };
+  return { pick: ADMIN, def: mode?.def || "", full: true, shown: ADMIN_ROW.text, where: places.length ? places.map((x) => `${x.kind === "group" ? "in" : "on"} ${x.name}`).join(" and ") : goal ? "for the goal" : `on ${machine}`, title: `Admin: ${row.note}`, rows };
 }
 
 // Who a new thread starts shared with: its agent's people, or, once you've changed that here, who you picked, for this one

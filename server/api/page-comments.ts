@@ -149,7 +149,7 @@ export function pageCommentForAgent(o: User, me: Asker, b) {
   const id = str(b.page, 120);
   const p = state.pages[id];
   if (!p || !pageReachable(p, o)) return notThere(o, "page", id, "ab_page_list");
-  const own = agentMayNot(o, p.title, (u) => pageMay(u, p), "comment");
+  const own = agentMayNot(o, { kind: "page", id: p.id, title: p.title }, (u) => pageMay(u, p), "comment");
   // A Viewer answers in the comments that are its own to answer.
   const asked = own && p.comments?.find((x) => x.id === str(b.comment, 60));
   if (!atLeast(pageMay(o, p), "comment") && !(asked && answersIn(asked, me))) return own || { error: `"${p.title}" is @${accounts.byId(pageOwner(p))?.username || "someone"}'s, and ${o.display_name || o.username} can view it, not comment on it, and so can you: tell ${o.display_name || o.username} what you'd say.`, status: 403 };

@@ -4,6 +4,7 @@ import type { Mode } from "../runtimes.ts";
 import type { Avatar } from "./agents.ts";
 import type { Iso, Visibility } from "./common.ts";
 import type { Fallback } from "../fallbacks.ts";
+import type { BookedNext, Goal } from "../goals.ts";
 import type { Hook } from "./hooks.ts";
 import type { PipelineCourse } from "../pipelines.ts";
 import type { TurnShape } from "./shapes.ts";
@@ -48,6 +49,10 @@ export interface Session {
   failed?: SessionFailure | null;
   // Who took it over when its agent couldn't go on, until it's switched back (fallbacks.ts).
   fallback?: Fallback;
+  // The end it goes toward, by its agent's own /goal, and how that stands (../goals.ts); and what the work it booked for
+  // later waits for next, as its server says.
+  goal?: Goal;
+  booked?: BookedNext | null;
   ended: Iso | null;
   end_reason: string | null;
   // Ended, but only let go of by its runtime (a Codex thread quiet for an hour, or one its daemon unloaded as it
@@ -135,9 +140,11 @@ export interface Session {
   mode?: Mode | null;
   // On Admin: beside its mode, it runs its person's other threads on its machine (starts, messages, stops and archives
   // them; ../admin.ts). Its person's to turn on, and off by picking any mode. `admin_in`: turned on inside a group, a
-  // task, a page or a doc, so it runs that one's threads, and is off once it's in none.
+  // task, a page or a doc, so it runs that one's threads, and is off once it's in none. `admin_own`: started as a goal on
+  // the feed (../goals.ts), so it runs only those it starts, and what's in the group its person puts it in.
   admin?: boolean;
   admin_in?: boolean;
+  admin_own?: boolean;
   // The effort it runs at, when agentbook knows it: the one it started on or was switched to.
   effort?: string | null;
   // The session ids (or their starts) of the copies Claude Code made of it on a resume.

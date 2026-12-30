@@ -7,6 +7,7 @@ import { ThemedThread } from "./page-ui.ts";
 import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
 import { HOOK_HEADER, HOOK_MISSED } from "../../../plugin/shared/hooks.ts";
+import { newsLines } from "../../../plugin/shared/goals.ts";
 import { postHref } from "../post/FeedPostCard.tsx";
 import { post } from "../../lib/api.ts";
 import { waits } from "../../lib/agents.ts";
@@ -343,6 +344,34 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
           </div>
           <div className="cmt-meta">
             <span>{clock(m.at)}</span>
+            <Undelivered m={m} s={t} />
+          </div>
+        </div>
+      </div>
+    );
+  }
+  // News for its goal (plugin/shared/goals.ts), as agentbook saw it: not anyone's words to it either.
+  if (m.goal) {
+    const text = newsLines(m.text).join("\n");
+    const long = !card && linesOf(text) > 16;
+    const isOpen = long && open;
+    return (
+      <div className={`cmt cmt-rt cmt-ping ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} data-goal-news={m.id}>
+        <span className="av av--sm av--rt">
+          <Icon name="target" />
+        </span>
+        <div className="cmt-wide">
+          <div className="cmt-bub">
+            <b>News for the goal</b>
+            <p className="plain">{plainParts(text, { from: s.id })}</p>
+          </div>
+          <div className="cmt-meta">
+            <span>{clock(m.at)}</span>
+            {long && (
+              <button type="button" data-more={m.id} aria-expanded={isOpen} onClick={() => toggleMsgOpen(m.id)}>
+                {isOpen ? "Show less" : "Show all"}
+              </button>
+            )}
             <Undelivered m={m} s={t} />
           </div>
         </div>

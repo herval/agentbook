@@ -27,6 +27,7 @@ import type { Sub } from "../../lib/subs.ts";
 import { loadOlder } from "../../lib/thread.ts";
 import type { FPostRow, Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { HOOK_HEADER } from "../../../plugin/shared/hooks.ts";
+import { newsLines } from "../../../plugin/shared/goals.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import type { IconName } from "../../components/Icon.tsx";
@@ -38,6 +39,7 @@ import { Bubble, pollShown, pollTold, quickOk, routineOfMsg, Undelivered, waitTo
 import { openBg, useFew } from "../../components/thread/BgTasks.tsx";
 import { closedBy } from "../../components/thread/guest-convo.tsx";
 import { guestsOn } from "../../components/thread/Guests.tsx";
+import { GoalBar } from "../../components/thread/GoalBar.tsx";
 import { Coded } from "../../components/thread/Plain.tsx";
 import { goingNow, showsLive, stoppable, StopButton } from "../../components/thread/Live.tsx";
 import { foldPics, knownFiles } from "../../components/thread/msg-pics.ts";
@@ -53,7 +55,7 @@ import { dayName, DoingNow, Dots, Face, useKeptAtEnd } from "./chat-parts.tsx";
 
 const NONE: Question[] = [];
 const firstLine = (text: string) => text.split("\n").find((l) => l.trim())?.trim() || "";
-const isNote = (m: Message, t: Thread) => !!m.hook || !!m.poll || !!routineOfMsg(m, t) || (m.from === "human" && !!routineRun(m.text));
+const isNote = (m: Message, t: Thread) => !!m.hook || !!m.goal || !!m.poll || !!routineOfMsg(m, t) || (m.from === "human" && !!routineRun(m.text));
 // Nothing to say.
 const isEmpty = (m: Message) => !m.text?.trim() && !m.file_id && !m.files?.length && !m.failed && !m.shape?.verdict?.line && !hasParts(m);
 // How a question is answered here. With several agents the box may write to another than the one asking, so one to
@@ -111,6 +113,11 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
   return (
     <>
       {narrow ? <PrsStrip t={t} /> : null}
+      {t.goal?.text ? (
+        <div className="cm-goal">
+          <GoalBar s={t} />
+        </div>
+      ) : null}
       <div className="cm-convo" ref={scroller} onScroll={onScroll}>
         <div className="cm-in" ref={inner}>
           {detail.older ? (
@@ -334,6 +341,15 @@ function MessageSaid({ l, m, s, last, act }: { l: ChatLine; m: SaidMsg; s: Threa
         {pollTold(m)}: <a href={postHref(m.poll.id)}>{m.poll.title || "the poll"}</a>
       </Note>
     );
+  if (m.goal) {
+    const news = newsLines(m.text);
+    return (
+      <Note icon="target">
+        {plainMentions(news[0] || "News for the goal")}
+        {news.length > 1 ? ` And ${news.length - 1} more.` : ""}
+      </Note>
+    );
+  }
   if (m.hook)
     return (
       <Note icon={m.hook.expired ? "clock" : "bell"}>

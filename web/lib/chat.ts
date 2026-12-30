@@ -87,7 +87,7 @@ export function lastLine(t: Thread, open: Question | null = null, subs: Sub[] = 
   if (ask?.poll) return { who: "", text: `${ask.poll.what === "result" ? "Poll closed" : "Asked to vote"}: ${ask.poll.title || "a poll"}`, at: ask.at };
   const ran = routineRun(ask ? ask.text : t.prompt);
   if (ran) return { who: "", text: `${ran} ran`, at: ask?.at || t.started || t.updated || "" };
-  if (ask) return { who: ask.routine || ask.ping || ask.hook ? "" : "you", text: plainLine(ask.text || ""), at: ask.at };
+  if (ask) return { who: ask.routine || ask.ping || ask.hook || ask.goal ? "" : "you", text: plainLine(ask.text || ""), at: ask.at };
   return { who: t.prompt || (t.talk && t.text) ? "you" : "", text: plainLine(t.prompt || t.text || ""), at: t.started || t.updated || "" };
 }
 // The list: pinned ones first, then by when each last had something said in it, the latest on top.

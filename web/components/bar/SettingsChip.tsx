@@ -10,7 +10,7 @@ import { agentMachine, groupAgents } from "../../lib/agent-groups.ts";
 import { agentName } from "../../lib/agents.ts";
 import { agentOf } from "../../lib/store.ts";
 import type { AgentRow } from "../../lib/types.ts";
-import { Avatar, YouAvatar } from "../Avatar.tsx";
+import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
 import { MenuPick, PkMenu, PkRow, RenameRow, replacePk, useOverKeyboard } from "../MenuPick.tsx";
@@ -71,18 +71,21 @@ const ACCESS: Record<string, { icon: IconName; text: string }> = {
 const risky = (mode?: string | null) => mode === "full" || mode === ADMIN;
 
 export interface RunSays {
-  // Null for a thread of your own; "" for no picture, or `icon` in its place (Any agent).
+  // Null for a thread of your own; "" for no picture, or `icon` in its place (Any agent). `person`: someone a task is for
+  // instead, by username.
   agent: string | null;
+  person?: string;
   icon?: IconName;
   name: string;
   model?: string;
   effort?: { id: string; levels: number; at: number } | null;
   mode?: string | null;
 }
-const Face = ({ agent, icon }: Pick<RunSays, "agent" | "icon">) => (agent === null ? <YouAvatar size="av--xs" /> : agent ? <Avatar agent={agent} size="av--xs" /> : icon ? <Icon name={icon} /> : null);
-export const RunFace = ({ agent, icon, name, model, effort, mode }: RunSays) => (
+const Face = ({ agent, person, icon }: Pick<RunSays, "agent" | "person" | "icon">) =>
+  person ? <PersonAvatar who={person} size="av--xs" /> : agent === null ? <YouAvatar size="av--xs" /> : agent ? <Avatar agent={agent} size="av--xs" /> : icon ? <Icon name={icon} /> : null;
+export const RunFace = ({ agent, person, icon, name, model, effort, mode }: RunSays) => (
   <>
-    <Face agent={agent} icon={icon} />
+    <Face agent={agent} person={person} icon={icon} />
     <span className="opt-v opt-v--strong">{name}</span>
     {model && <span className="opt-v opt-model">{model}</span>}
     {effort && effort.at >= 0 && <EffortMeter levels={effort.levels} at={effort.at} />}
@@ -99,16 +102,16 @@ export const runWords = ({ name, model, effort, mode }: RunSays, full = name) =>
 /* ---------- the settings every thread has ---------- */
 
 // Who a box starts a thread with, or writes to, or a task is for. The list is the same in each: `first` (You, who's in
-// the thread, Any agent), then `agents` under their machines' names, those on `here` first. `over`: what's over a
-// machine's agents instead of its name. `value`: what picking one of them is heard as. `says`: who's picked, as the chip
+// the thread, Any agent and the people a task can be for), then `agents` under their machines' names, those on `here` first.
+// `label`: what the panel calls it. `over`: what's over a machine's agents instead of its name. `value`: what picking one of them is heard as. `says`: who's picked, as the chip
 // has them, with `note` beside the name.
-export function agentSetting({ says, note, first = [], agents, here, over, value = (id) => id, on, find, onPick }: { says: Pick<RunSays, "agent" | "icon" | "name">; note?: string; first?: MenuRow[]; agents: AgentRow[]; here?: string | null; over?: (machine: string | null) => string; value?: (id: string) => string; on: (id: string) => boolean; find?: boolean; onPick: (value: string) => void }): Setting {
+export function agentSetting({ says, label = "Agent", note, first = [], agents, here, over, value = (id) => id, on, find, onPick }: { says: Pick<RunSays, "agent" | "person" | "icon" | "name">; label?: string; note?: string; first?: MenuRow[]; agents: AgentRow[]; here?: string | null; over?: (machine: string | null) => string; value?: (id: string) => string; on: (id: string) => boolean; find?: boolean; onPick: (value: string) => void }): Setting {
   const groups = groupAgents(agents, here);
   const machine = says.agent ? agentMachine(agentOf(says.agent)) : null;
   const beside = [machine && `@ ${machine}`, note].filter(Boolean).join(" · ");
   return {
     key: "agent",
-    label: "Agent",
+    label,
     menuClass: "who-list",
     find,
     rows: [
@@ -121,7 +124,7 @@ export function agentSetting({ says, note, first = [], agents, here, over, value
     onPick,
     face: (
       <>
-        <Face agent={says.agent} icon={says.icon} />
+        <Face agent={says.agent} person={says.person} icon={says.icon} />
         <span className="opt-v">{says.name}</span>
         {beside && <small>{beside}</small>}
       </>

@@ -25,6 +25,8 @@ import { pageNewsFor } from "./pages.ts";
 import { bring } from "../page-bytes.ts";
 import { agentInGroup, agentsHeld, heldAgent, personOf } from "../core/acting.ts";
 import { groupMay, mayNot, noRole, noteMay, pageMay } from "../core/may.ts";
+import { roleByGoal } from "../core/reach.ts";
+import { agentStarted } from "../../plugin/shared/subthreads.ts";
 import { atLeast, isRole, isRoleOn, ROLES_ON } from "../../plugin/shared/roles.ts";
 import type { May, Role } from "../../plugin/shared/roles.ts";
 import { agentGroups, groupList, groupNamed } from "./agent-threads.ts";
@@ -32,6 +34,7 @@ import { threadOf } from "./routines.ts";
 import { threadNewsFor } from "./guests.ts";
 import { pollNewsFor } from "./polls.ts";
 import { taskNewsFor } from "./task-ship.ts";
+import { bookedWords } from "./tasks.ts";
 import { agentRows, mostFor } from "./agents-on.ts";
 
 
@@ -44,7 +47,7 @@ export const myGroup = (req: Viewer, g: Group) => !!req.user && !!g && groupOwne
 // Whether the agent a request is held to, when one asks (core/acting.ts), is in the group too.
 const agentMayIn = (u: User, g: Group) => {
   const agent = heldAgent(u);
-  return agent === undefined || agentInGroup(g, agent);
+  return agent === undefined || agentInGroup(g, agent) || !!roleByGoal(u.as, "group", g.id);
 };
 // The people in a group besides its owner, by username, and everyone in it (its owner first), by account id.
 export const groupPeople = (g: Group) => (g?.members || []).map((m) => m.user);
@@ -77,7 +80,7 @@ function whoIn(id: string, gid: string) {
 }
 // What a thread of `o`'s is told of who's in group `g` (groups.ts's `f`): its person's username, its owner's, and
 // that the people in it see its threads' work (always).
-const groupWho = (g: Group, o: User) => ({ username: o?.username || null, owner: accounts.byId(groupOwner(g))?.username || null, work: true });
+const groupWho = (g: Group, o: User) => ({ username: o?.username || null, owner: accounts.byId(groupOwner(g))?.username || null, work: true, booked: bookedWords });
 // The state groups.ts reads: the server's groups, with the threads in them (and any other thread a line names),
 // their agents and what they ask, from their machines, by the page's ids. `messagesOf`: one thread's messages too.
 export function groupState({ messagesOf = null } = {}) {
@@ -115,9 +118,13 @@ export function groupFacts(post: string, gid: string, { kind = null as string | 
   if (!g) return null;
   return groupBlock(gs, post, { gid: g.id, link: groupLink(g.id), dir: GROUP_DIR(dir, g.id), person: o?.display_name || o?.username || null, folder: capsOf(kind).groupFolders, tools: capsOf(kind).tools === "sure", ...groupWho(g, o) });
 }
+// Whether a thread hears of its group: any its person put there does, and one an agent started, while its agent is in the
+// group or the goal it's for goes on (`o`: its person, as it asks).
+export const hearsGroup = (p: PostRef | null, g: Group | null | undefined, o: User | null): boolean => !!g && (!p || !agentStarted(p.s) || seesGroup(o, g));
 // What changed in a thread's group since it last heard, as one message to hand it with what it gets anyway; null
 // when nothing did. Marks it told.
-function groupNewsFor(post: string) {
+function groupNewsFor(post: string, o: User) {
+  if (!hearsGroup(postRef(post), state.groups[state.group_posts[post]?.group], o)) return null;
   const n = newsFor(groupState(), post);
   if (!n) return null;
   commit({ t: "group.seen", post, upto: n.upto });
@@ -208,9 +215,11 @@ export function blobOk(D: Device, sha) {
 // `putBy`: the thread that put it in, another one's agent (ab_group_add), as the group's lines name it.
 export async function groupPost(gid: string, p: PostRef, by, { wait = 15e3, launch = null, putBy = null as string | null } = {}) {
   const left = state.group_posts[p.id]?.group;
-  // Its agent is in the group with it: for good, whichever of its threads comes or goes.
+  // Its agent is in the group with it: for good, whichever of its threads comes or goes. But for one an agent started
+  // there, which puts none in: a lead's sees the group itself for as long as that goal goes on (core/reach.ts).
   const agent = relay.idOf(p.D, p.s.agent);
-  if (gid && state.groups[gid] && !agentInGroup(state.groups[gid], agent)) commit({ t: "group.agents", gid, set: [{ agent, by: by?.user || null }] });
+  const brought = !by && !!launch && agentStarted(p.s);
+  if (gid && state.groups[gid] && !agentInGroup(state.groups[gid], agent) && !brought) commit({ t: "group.agents", gid, set: [{ agent, by: by?.user || null }] });
   commit({ t: "group.post", gid, post: p.id, agent: relay.idOf(p.D, p.s.agent), who: whoIn(p.id, gid), title: titleOf(p.s), by, ...(launch ? { launch } : {}), ...(left && left !== gid ? { left } : {}), ...(putBy ? { put_by: putBy } : {}) });
   await relay.command(p.D, "post.group", { post: p.local, gid: state.group_posts[p.id]?.group || null }, { by: ownerOf(p.D)?.username || null, wait }).catch(() => null);
 }
@@ -496,7 +505,7 @@ export async function groupAsk(D: Device, o: User, me: Asker, what, b) {
   // The ones the agent that asks is in (`named`), or its machine's folders, one for each group an agent on it is in.
   if (what === "group/list" && b.named) return { groups: agentGroups(o).map((g) => ({ id: g.id, name: g.name, url: groupLink(g.id) })) };
   if (what === "group/list") return { groups: Object.values(state.groups).filter((g) => uidInGroup(g, o.id)).map((g) => (machineIn(D, g) ? { id: g.id, archived: !!g.archived, files: groupFileList(g.id) } : { id: g.id, archived: true, files: [] })) };
-  if (what === "group/news") return { text: me.post ? [groupNewsFor(me.post), await taskNewsFor(me.post).catch(() => null), pageNewsFor(me.post), threadNewsFor(me.post), pollNewsFor(me.post)].filter(Boolean).join("\n\n") || null : null };
+  if (what === "group/news") return { text: me.post ? [groupNewsFor(me.post, o), await taskNewsFor(me.post).catch(() => null), pageNewsFor(me.post), threadNewsFor(me.post), pollNewsFor(me.post)].filter(Boolean).join("\n\n") || null : null };
   if (what === "group/file") {
     // A version from the machine's folder: what an agent wrote with ab_group_write, or with its own tools.
     const g = state.groups[str(b.gid, 80)];

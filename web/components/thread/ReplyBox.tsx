@@ -844,7 +844,9 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, under,
 // What you queued for when its turn ends, under the live line, in the order it goes: each with Send now, Edit (back
 // into your box, out of the queue) and Remove on hover; clicking one edits it. The line above says when they go, or
 // what holds them. `compact` (a card in the feed): the next one, with the same buttons, and how many more.
-export function QueueTray({ s, queue, compact = false }: { s: Thread; queue: Message[]; compact?: boolean }) {
+// (News for its goal waits there too, which isn't yours: it shows once it's in.)
+export function QueueTray({ s, queue: all, compact = false }: { s: Thread; queue: Message[]; compact?: boolean }) {
+  const queue = all?.filter((m) => !m.goal);
   // Its agent's question holds the next one only when it was asked after you wrote that: one asked before, your reply
   // sets aside as it goes in (as the machine does: releaseNext in cli/daemon.ts). A routine's run, a ping or a slash
   // command isn't a reply, and waits for any.

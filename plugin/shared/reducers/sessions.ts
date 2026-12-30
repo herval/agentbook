@@ -1,3 +1,4 @@
+import { unanswered } from "../goals.ts";
 import { BIRDS } from "../ids.ts";
 import { reEsc } from "../text.ts";
 import { isRuntimeId, RUNTIMES } from "../runtimes.ts";
@@ -209,7 +210,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       for (const [proc, key] of Object.entries(state.procs)) if (key === op.post) delete state.procs[proc];
       // Nothing can answer its questions any more. One that rests is picked up with your answer, so what it asked with
       // ab_ask stays open: only what its process was holding a turn for goes.
-      for (const q of state.questions) if (q.post === op.post && !q.answered && (!op.rests || q.kind === "permission" || q.hook || q.blocks)) Object.assign(q, { answered: now, value: null, by: "gone" });
+      for (const q of state.questions) if (q.post === op.post && unanswered(q) && (!op.rests || q.kind === "permission" || q.hook || q.blocks)) Object.assign(q, { answered: now, value: null, by: "gone" });
       if (untouched(state, post)) delete state.sessions[op.post];
       break;
     }
@@ -221,7 +222,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       if (!post || post.state === "done") break;
       Object.assign(post, { asleep: true, slept: now, sleep_reason: op.reason || null, state: "idle", ...(post.busy ? { turn_over: post.turn_started } : {}), busy: false });
       for (const [proc, key] of Object.entries(state.procs)) if (key === op.post) delete state.procs[proc];
-      for (const q of state.questions) if (q.post === op.post && !q.answered && (q.kind === "permission" || q.hook)) Object.assign(q, { answered: now, value: null, by: "gone" });
+      for (const q of state.questions) if (q.post === op.post && unanswered(q) && (q.kind === "permission" || q.hook)) Object.assign(q, { answered: now, value: null, by: "gone" });
       touch(post, now);
       break;
     }
@@ -314,7 +315,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       if (!post || !!post.off === op.off) break;
       if (op.off) {
         Object.assign(post, { off: now, busy: false, doing: null, ...(post.state === "done" ? {} : { state: "idle" }) });
-        for (const q of state.questions) if (q.post === op.post && !q.answered) Object.assign(q, { answered: now, value: null, by: "gone" });
+        for (const q of state.questions) if (q.post === op.post && unanswered(q)) Object.assign(q, { answered: now, value: null, by: "gone" });
       } else post.off = null;
       post.rev = (post.rev || 0) + 1;
       break;
@@ -328,6 +329,13 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
     case "session.wip": {
       // The task a post is on that ships more than it does, as its server says: it hears that task's news (task-ship.ts).
       if (post) post.wip = op.sid || null;
+      break;
+    }
+    case "session.booked": {
+      // What the work a lead booked waits for next, as its server says (goals.ts's BookedNext): its goal sleeps until then.
+      if (!post) break;
+      if (op.next) post.booked = op.next;
+      else delete post.booked;
       break;
     }
     case "session.paged": {
@@ -392,6 +400,13 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       touch(post, now);
       break;
     }
+    case "session.goal": {
+      if (!post) break;
+      if (op.goal) post.goal = op.goal;
+      else delete post.goal;
+      touch(post, now);
+      break;
+    }
     case "session.pipeline": {
       if (!post || !op.pipeline) break;
       post.pipeline = op.pipeline;
@@ -428,20 +443,23 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       // a pick of the same. A mode its transcript says leaves a pick for another waiting.
       if (!post) break;
       const [pickKey, nowKey, nowValue] = op.t === "session.mode" ? (["mode_pick", "mode", op.mode] as const) : (["effort_pick", "effort", op.effort] as const);
-      const was = `${post[pickKey] || ""}|${post[nowKey] || ""}|${!!post.admin}|${!!post.admin_in}`;
+      const all = () => `${post[pickKey] || ""}|${post[nowKey] || ""}|${!!post.admin}|${!!post.admin_in}|${!!post.admin_own}`;
+      const was = all();
       // Admin, on or off with a mode's pick, or on its own.
       if (op.t === "session.mode" && op.admin != null) {
         if (op.admin) post.admin = true;
         else delete post.admin;
         if (op.admin && op.admin_in) post.admin_in = true;
         else delete post.admin_in;
+        if (op.admin && op.admin_own) post.admin_own = true;
+        else delete post.admin_own;
       }
       if ("pick" in op) post[pickKey] = (op.pick || null) as never;
       if (nowValue) {
         post[nowKey] = nowValue as never;
         if (post[pickKey] === nowValue) post[pickKey] = null;
       }
-      if (`${post[pickKey] || ""}|${post[nowKey] || ""}|${!!post.admin}|${!!post.admin_in}` !== was) touch(post, now);
+      if (all() !== was) touch(post, now);
       break;
     }
     case "session.fold": {

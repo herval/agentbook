@@ -10,6 +10,7 @@ import type { OutboxEntry, State } from "../../shared/types.ts";
 import { runtimeOfProc, runtimeOfThread } from "../../shared/runtimes.ts";
 import { deliverer } from "./delivery.ts";
 import type { FactOp, Runtime, RuntimeContext, RuntimeEvent } from "./runtime.ts";
+import type { GoalSeen } from "../goals.ts";
 
 // What the daemon hands the core: its store, and what of agentbook runtimes use (RuntimeContext, less what the core
 // adds).
@@ -20,6 +21,8 @@ export interface CoreHost {
   settle(post: string): void;
   // A post changed: the page is told, and with `save`, its snapshot is kept and its work sent.
   changed(id?: string, save?: boolean): void;
+  // What an agent's own /goal says of its goal now (../goals.ts).
+  goal?(post: string, goal: GoalSeen): void;
   // What a post came to from its start, worked out later: kept as of when it last moved.
   counted(id: string, tally: Tally, files?: number): void;
   undelivered(post: string, events: OutboxEntry[], why: string): void;
@@ -222,6 +225,8 @@ export function createThreads(host: CoreHost, runtimes: Runtime[]) {
       }
       case "changed":
         return void host.changed(e.thread, e.save);
+      case "goal":
+        return void host.goal?.(e.thread, e.goal);
       case "counted":
         return void host.counted(e.thread, e.tally, e.files);
       case "gone":

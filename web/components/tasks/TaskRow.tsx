@@ -14,6 +14,7 @@ import { Icon } from "../Icon.tsx";
 import { linked } from "../thread/Plain.tsx";
 import { canEdit, isOwner } from "../../lib/may.ts";
 import { sessionById } from "../worktrees/wips.ts";
+import { DayTag, ForSmall, ForWho, saysFor } from "./Booked.tsx";
 import { GroupChip, PageChip, WsChip } from "./Chips.tsx";
 import { BrandIcon } from "./connectors.tsx";
 import { ShipStrip, ships } from "./Ship.tsx";
@@ -52,10 +53,12 @@ export function TaskTick({ t, title = false, doneSays, undo = false }: { t: Task
     </button>
   );
 }
-// The faces of everyone else on a shared task, with whose it is on one that isn't yours.
-export function TaskFaces({ t, whose = true }: { t: TaskRow; whose?: boolean }) {
+// The faces of everyone else on a shared task, with whose it is on one that isn't yours. `but`: the one it's for, where
+// that's said beside them.
+const facesOf = (t: TaskRow, but?: string | null) => taskPeople(t).filter((u) => u !== me() && (u !== but || u === t.owner_name));
+export function TaskFaces({ t, whose = true, but }: { t: TaskRow; whose?: boolean; but?: string | null }) {
   useApp((s) => s.me);
-  const others = taskPeople(t).filter((u) => u !== me());
+  const others = facesOf(t, but);
   if (!others.length) return null;
   const rest = others.filter((u) => u !== t.owner_name);
   const title = taskMine(t) ? `Shared with ${atNames(others)}` : `@${t.owner_name}'s, shared with you${rest.length ? ` and ${atNames(rest)}` : ""}`;
@@ -229,7 +232,7 @@ export function TaskEditForm({ t }: { t: TaskRow }) {
   const key = `task-${t.id}`;
   const [text, setText] = useDraft(key);
   const [note, setNote] = useDraft(`${key}-note`);
-  const picks = useTaskChips(key, taskPicksOf(t), { holdsFocus: true, editing: t.id });
+  const picks = useTaskChips(key, taskPicksOf(t), { holdsFocus: true, editing: t.id, dayOnly: !taskMine(t) });
   const at = useTasksUi((s) => s.taskEditAt);
   const form = useRef<HTMLFormElement>(null);
   const [noteH, setNoteH] = useState<number | null>(null);
@@ -275,7 +278,7 @@ export function TaskEditForm({ t }: { t: TaskRow }) {
           setNoteH(e.target.scrollHeight);
         }}
       />
-      {taskMine(t) ? <div className="task-for">{picks?.chips}</div> : null}
+      <div className="task-for">{picks?.chips}</div>
     </form>
   );
 }
@@ -395,7 +398,8 @@ export function TaskRowItem({ t, chip = true, cut = 90, short = false, page = tr
         <span className="task-text">
           <a className="task-t" href={taskHref(t)}>
             {t.text}
-          </a>
+          </a>{" "}
+          <DayTag t={t} chip />
           {t.source ? (
             <>
               {" "}
@@ -420,16 +424,8 @@ export function TaskRowItem({ t, chip = true, cut = 90, short = false, page = tr
               <GroupChip g={gr} />
             </>
           ) : null}
-          {t.agent ? (
-            <>
-              {" "}
-              <span className="chip chip--who">
-                <Avatar agent={t.agent} size="av--xs" />
-                {agentName(t.agent)}
-              </span>
-            </>
-          ) : null}{" "}
-          <TaskFaces t={t} />
+          {" "}
+          <ForWho t={t} /> <TaskFaces t={t} but={t.for} />
         </span>
       )}
       {editing ? null : <TaskAt t={t} short={short} />}
@@ -482,12 +478,14 @@ export function SrcMark({ s }: { s: TaskRow["source"] }) {
     );
   return svg(<circle cx="7" cy="7" r="5.6" fill="none" stroke="#a3abb5" strokeWidth="1.5" />);
 }
+// How a thread's title says it made this one: a to-do for you, or work it booked.
+const leftBy = (t: TaskRow, by: string) => `${t.lead ? "Booked" : "Left for you"} by ${by}`;
 export function TaskMark({ t }: { t: TaskRow }) {
   if (t.source) return <TaskSource t={t} showKey={false} />;
   const from = t.from && sessionById(t.from);
   if (from)
     return (
-      <a className="task-mark" href={threadHref(from.id)} title={`Left for you by ${threadName(from)}`}>
+      <a className="task-mark" href={threadHref(from.id)} title={leftBy(t, threadName(from))}>
         <Avatar agent={from.agent ?? "claude"} size="av--xs" />
       </a>
     );
@@ -581,12 +579,15 @@ export function TaskState({ t }: { t: TaskRow }) {
   );
 }
 
-// The line under a task's title, the same shape on every task: who left it to you (or ticked it off), the issue it
-// came from and its state there, where it lives, which agent it's for, then the start of its body, cut at the
-// edge; clicking that shows all of it.
+// The line under a task's title, the same shape on every task: its day, who left it to you (or ticked it off), the issue
+// it came from and its state there, where it lives, who it's for, then the start of its body, cut at the edge; clicking
+// that shows all of it.
 function TaskSub({ t, open, scope }: { t: TaskRow; open: boolean; scope?: Scope }) {
   const bits: ReactNode[] = [];
-  if (taskPeople(t).some((u) => u !== me())) bits.push(<TaskFaces t={t} />);
+  if (t.day && !t.done) bits.push(<DayTag t={t} />);
+  const who = saysFor(t) ? t.for : null;
+  if (saysFor(t)) bits.push(<ForSmall t={t} />);
+  if (facesOf(t, who).length) bits.push(<TaskFaces t={t} but={who} />);
   if (tickedByOther(t)) bits.push(<TickedByPerson t={t} />);
   else if (t.done && t.done_by === "agent") {
     const s = t.done_post && sessionById(t.done_post);
@@ -608,7 +609,7 @@ function TaskSub({ t, open, scope }: { t: TaskRow; open: boolean; scope?: Scope 
     );
     bits.push(
       s ? (
-        <a className="task-who" href={threadHref(s.id)} style={hueVars(s.agent)} title={`Left for you by ${threadName(s)}`}>
+        <a className="task-who" href={threadHref(s.id)} style={hueVars(s.agent)} title={leftBy(t, threadName(s))}>
           {who}
         </a>
       ) : (
@@ -635,12 +636,6 @@ function TaskSub({ t, open, scope }: { t: TaskRow; open: boolean; scope?: Scope 
   }
   if (whereOf(t, scope)) bits.push(<TaskWhere t={t} scope={scope} />);
   if (ships(t) && shipOfTask(t).ss.counts.total >= 2) bits.push(<ShipStrip t={t} />);
-  if (t.agent && !t.done && !sentOn(t))
-    bits.push(
-      <span className="task-for-who" title={`It goes to ${agentName(t.agent)} when you send it`}>
-        for <Avatar agent={t.agent} size="av--xs" />
-      </span>,
-    );
   if (t.source?.error) bits.push(<span className="task-err">{t.source.error}</span>);
   else if (t.done && t.source?.gone) bits.push(<span>{t.source.gone}</span>);
   const note = t.note?.trim();

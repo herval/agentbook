@@ -29,10 +29,10 @@ export interface Who {
   // The subagent of the thread's agent that made the call, when one did: what it posts or asks is its subthread's.
   sub?: SubRef | null;
 }
-// What an agent hears when its person has to allow what it does to another thread, which they didn't name to it (ab_ping,
-// ab_answer).
-export const askedFirst = (asked: { question: string; title: string }, who: Who) =>
-  `they haven't said you may, so "${asked.title}" is on the person's Needs you (question ${asked.question}). Don't get it done another way, and don't ask them to do it for you. End your turn, or do what doesn't need it: ${who.sub ? "the answer goes to the agent that started you" : "the answer starts your next turn"}.`;
+// What an agent hears when its person has to allow what it does: to another thread, which they didn't name to it (ab_ping,
+// ab_answer), or for a goal, to what it didn't make (server/api/lead-asks.ts). `sub`: a subagent of its called.
+export const askedFirst = (asked: { question: string; title: string }, sub: boolean) =>
+  `they haven't said you may, so "${asked.title}" is on the person's Needs you (question ${asked.question}). Don't get it done another way, and don't ask them to do it for you. End your turn, or do what doesn't need it: ${sub ? "the answer goes to the agent that started you" : "the answer starts your next turn"}.`;
 // What a subagent hears when it calls a tool that's its parent's to call: the headline, and the reply that ends a turn.
 export const parentsOnly = (what: string) =>
   `Not done: ${what} belongs to the agent that started you; you're its subagent. To tell the person something, use ab_update (a result) or ab_ask (a question): both show as from your subthread. To tell that agent, send it a message (Claude Code: SendMessage with to: "main").`;

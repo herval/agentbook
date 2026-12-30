@@ -14,7 +14,7 @@ import { Avatar, PersonAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { ASKING_WORDS, dismiss, failingWords, useBellLists } from "../../components/bar/bell.ts";
 import type { AskingThread, BellLine, Failing } from "../../components/bar/bell.ts";
-import { dismissInvite, inviteHref, inviteWhat, openedInvite } from "../../components/bar/invites.tsx";
+import { dismissInvite, inviteHref, inviteIcon, inviteWhat, openedInvite } from "../../components/bar/invites.tsx";
 import { dismissable, dismissAsk } from "../../components/thread/DismissAsk.tsx";
 import { Coded } from "../../components/thread/Plain.tsx";
 
@@ -89,6 +89,7 @@ function FailingRow({ f }: { f: Failing }) {
 
 // Who, what, and when; an ask is answered where it opens (their profile, with Accept and Decline), or in the Inbox.
 function InviteRow({ x }: { x: BellLine }) {
+  const icon = inviteIcon(x);
   return (
     <Dismissable
       title={x.title}
@@ -98,12 +99,12 @@ function InviteRow({ x }: { x: BellLine }) {
       }}
     >
       <a className="rail-need-row" data-invite={x.kind} href={inviteHref(x)} onClick={() => openedInvite(x)}>
-        {x.by || x.kind !== "sees" ? (
-          <PersonAvatar who={x.by} size="av--xs" />
-        ) : (
+        {icon ? (
           <span className="rail-need-ico">
-            <Icon name="eye" />
+            <Icon name={icon} />
           </span>
+        ) : (
+          <PersonAvatar who={x.by} size="av--xs" />
         )}
         <span className="rail-need-txt">
           <b>{x.title}</b>

@@ -11,6 +11,7 @@
 // each running Claude Code process to the post it's on; hooks and the MCP server address it by process.
 
 import { held } from "./fallbacks.ts";
+import { goalRests, goalWhy, openingLine, unanswered, withLead } from "./goals.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { goesInReply, isPicture, lifeKept, lifeOf } from "./life.ts";
@@ -232,7 +233,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
     const count = new Map<string, number>();
     for (const m of state.messages) count.set(m.post, (count.get(m.post) || 0) + 1);
     const stays = new Set<string>();
-    for (const q of state.questions) if (!q.answered) stays.add(q.post);
+    for (const q of state.questions) if (unanswered(q)) stays.add(q.post);
     for (const m of state.messages) if (m.queued || m.failed) stays.add(m.post);
     const lately = (p: string): number => Math.max(used.get(p) || 0, Date.parse(state.sessions[p]?.updated) || 0);
     const now = Date.now();
@@ -303,6 +304,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "session.group":
       case "session.wip":
       case "session.paged":
+      case "session.booked":
       case "session.when":
       case "session.visibility":
       case "session.where":
@@ -316,6 +318,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "session.mode":
       case "session.effort":
       case "session.fallback":
+      case "session.goal":
       case "session.fold":
       case "session.snapshot":
         applySession(state, op, ctx);
@@ -343,6 +346,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
         applyLaunch(state, op, now);
         break;
       case "question.ask":
+      case "question.pass":
       case "question.answer":
         applyQuestion(state, op, ctx);
         break;
@@ -377,6 +381,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "task.add":
       case "task.scope":
       case "task.edit":
+      case "task.told":
       case "task.done":
       case "task.sync":
       case "task.move":
@@ -567,8 +572,9 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       if (rec && "home" in op && rec.home === undefined) rec.home = (o.home as string | null) ?? null;
     }
     // Not the agents on one: that list is put together with another page's on its own (agents-on.ts), so a page that was
-    // away while the thing changed elsewhere doesn't have the later copy by saying who's on it.
-    if (op.t !== "record.put" && op.t !== "page.agents" && op.t !== "note.agents" && op.t !== "group.agents" && op.t !== "task.agents")
+    // away while the thing changed elsewhere doesn't have the later copy by saying who's on it. Nor that a task's day was
+    // told, the same (days.ts): one ticked off elsewhere before 9:00 would be open again.
+    if (op.t !== "record.put" && op.t !== "page.agents" && op.t !== "note.agents" && op.t !== "group.agents" && op.t !== "task.agents" && op.t !== "task.told")
       for (const [kind, id] of recordsOfOp(op)) {
         const rec = (state[kind] as Record<string, { changed?: string }> | undefined)?.[id];
         if (rec) rec.changed = now;
@@ -866,11 +872,13 @@ function picturesOf(out: FeedSummary | null | undefined, files: FileRecord[]): {
 // expired, its account, a usage limit, a refused request) stops it until someone does something, so it needs you.
 export const PASSING_ERRORS = new Set(["server_error", "overloaded"]);
 // What of a thread says whether it stopped, and how far along it is: a whole one, or a view's row of one.
-type Progress = Partial<Pick<Session, "state" | "busy" | "asleep" | "rests" | "archived" | "failed" | "dismissed" | "fallback">>;
+type Progress = Partial<Pick<Session, "state" | "busy" | "asleep" | "rests" | "archived" | "failed" | "dismissed" | "fallback" | "goal">>;
 // Whether you dismissed what it asked then, or the error that stopped it then (session.flag's `dismissed`).
 const dismissed = (s: Progress, at: Iso): boolean => !!s.dismissed && s.dismissed >= at;
 // Not one another agent has taken over, or is about to (fallbacks.ts).
 const stopped = (s: Progress): boolean => !held(s.fallback) && !s.busy && !s.archived && !!s.failed && !PASSING_ERRORS.has(s.failed.error) && !dismissed(s, s.failed.at);
+// Its goal goes nowhere (goals.ts), and waits for your word: until you write to it, or dismiss that.
+const stuck = (s: Progress): boolean => !s.busy && !s.archived && s.goal?.state === "stuck" && !dismissed(s, s.goal.since);
 // What stopped it, in a line: the first thing Claude Code said, without the link it gives.
 const stopLine = (f: SessionFailure): string => (f.text || "An API error ended its turn").split(/(?<=\.)\s/)[0].replace(/\s*\(https?:[^)]*\)/, "");
 
@@ -930,7 +938,8 @@ export function liveNow(s: Pick<Session, "state" | "turn_started">, live: LiveLi
 // work going on its own between turns (`going`: a shell watching a CI run, a monitor) is working on that. One an API
 // error stopped needs you (`stopped`), and so does one whose turn ended saying it needs you or is blocked (`asking`,
 // endedAsking), until you write to it, dismiss it or archive it. One being woken with what you sent is working on that
-// (`waking`), though its turn starts a moment later.
+// (`waking`), though its turn starts a moment later. One whose goal is on (goals.ts) goes on by itself, asleep until there's
+// news or not, and is idle when that's a day to come or a person; one whose goal is stuck needs you.
 // `open`: its open questions; `going`: what it has going between turns; `asking`: what its last turn ended asking.
 export function effective(s: Progress, open: number, going = 0, asking: unknown = null, waking = false): "done" | "needs" | "working" | "idle" {
   if (waking && !open && s.state !== "waiting") return "working";
@@ -939,7 +948,8 @@ export function effective(s: Progress, open: number, going = 0, asking: unknown 
   // It can't go on until you do.
   if (stopped(s)) return "needs";
   if (s.busy || s.state === "working" || (going && !s.asleep)) return "working";
-  if (asking && !s.archived) return "needs";
+  if ((asking || stuck(s)) && !s.archived) return "needs";
+  if (s.goal?.state === "on" && !goalRests(s.goal) && !s.archived && (!s.failed || PASSING_ERRORS.has(s.failed.error))) return "working";
   return s.asleep || s.state === "done" ? "done" : "idle";
 }
 // Its state (`effective`), when it isn't a question or a prompt that makes it need you what does (`asking`, for the
@@ -957,15 +967,15 @@ export function stateOf(was: Session, open: number, going: number, said: Message
   if (waking && e === "working") return { effective: e, waking: true };
   if (e === "needs") {
     if (open || s.state === "waiting") return { effective: e };
-    return { effective: e, asking: stopped(s) ? { kind: "stopped", line: stopLine(s.failed), at: s.failed.at } : asking };
+    return { effective: e, asking: stopped(s) ? { kind: "stopped", line: stopLine(s.failed), at: s.failed.at } : asking || (stuck(s) ? { kind: "stuck", line: goalWhy(s.goal, "stuck"), at: s.goal.since } : null) };
   }
-  if ((e === "idle" || e === "done") && !s.archived && (s.pipeline ? s.pipeline.status === "succeeded" : endedDone(said))) return { effective: e, finished: true };
+  if ((e === "idle" || e === "done") && !s.archived && s.goal?.state !== "on" && (s.pipeline ? s.pipeline.status === "succeeded" : endedDone(said))) return { effective: e, finished: true };
   return { effective: e };
 }
 
 // Without a title of its own, its runtime's name for it or else its prompt's first line, with the pages and widgets
 // either names in words (a name agentbook gave it at the start is that first line too: OpenClaw's).
-const titleOf = (s: Session, pages: Record<string, Page> = {}): string => s.title || (s.ai_title ? plainMentions(s.ai_title, pages) : null) || (s.prompt ? plainMentions(s.prompt.split("\n")[0], pages).slice(0, 120) : null) || "New thread";
+const titleOf = (s: Session, pages: Record<string, Page> = {}): string => s.title || (s.ai_title ? plainMentions(s.ai_title, pages) : null) || (s.prompt ? plainMentions(openingLine(s.prompt), pages).slice(0, 120) : null) || "New thread";
 
 // The feed: every post in summary, plus what needs you. Full conversations load per session. `going(s)`: what a
 // session has going between its turns, as its runtime knows it ([{ id, kind, title, started }]).
@@ -1000,7 +1010,7 @@ function rowMaker(state: State, resumes: Launch[], some: Set<string> | null = nu
     // the messages it shows from the server, cardRuns).
     const { skills, skill_uses, mcps, mcp_uses, runs, ...rest } = s;
     const said = out ? out.last_messages : latestSaid(msgs, filesBy[s.id] || []);
-    const how = stateOf(s, open[s.id], work?.length, out ? said : msgs, resumes, step);
+    const how = stateOf(s, open[s.id], work?.length, (asked[s.id] || []).some(withLead) ? [] : out ? said : msgs, resumes, step);
     return {
       ...rest,
       title: titleOf(s, state.pages),
@@ -1092,12 +1102,16 @@ export function effectiveOf(state: State, key: string): ReturnType<typeof effect
   else kept.delete(key);
   return way.effective;
 }
+// What stateOf reads of a thread's conversation: nothing while its lead has a question of its (goals.ts), whose answer it
+// goes on with, whatever its last turn ended on.
+export const saidFor = (state: Pick<State, "messages" | "questions">, post: string): Message[] =>
+  state.questions.some((q) => q.post === post && withLead(q)) ? [] : state.messages.filter((m) => m.post === post && !m.queued);
 function wayOf(state: State, s: Session, step: boolean) {
   const key = s.id;
   const open = state.questions.reduce((n, q) => n + (q.post === key && !q.answered ? 1 : 0), 0);
   // Only what was started for it can be waking it, and nothing is while its turn runs.
   const launches = s.busy ? [] : Object.values(state.launches).filter((l) => l.post === key);
-  return stateOf(s, open, 0, state.messages.filter((m) => m.post === key && !m.queued), launches, step);
+  return stateOf(s, open, 0, saidFor(state, key), launches, step);
 }
 // One post, in full.
 // `going`: what it has going between its turns, as publicState's.
@@ -1116,7 +1130,7 @@ export function sessionDetail(state: State, key: string, { going = () => null }:
     title: titleOf(s, state.pages),
     own_title: s.title,
     open_questions: open,
-    ...stateOf(s, open, work?.length, messages.filter((m) => !m.queued), Object.values(state.launches), stepTurn(state, s)),
+    ...stateOf(s, open, work?.length, questions.some(withLead) ? [] : messages.filter((m) => !m.queued), Object.values(state.launches), stepTurn(state, s)),
     ...(work?.length ? { going: work } : {}),
     messages,
     files,

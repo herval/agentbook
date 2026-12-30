@@ -23,6 +23,8 @@ import { execFile, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import { createPipelines } from "./pipelines/runner.ts";
 import { createFallbacks } from "./fallbacks.ts";
+import { createGoals, didSteps, lasting } from "./goals.ts";
+import type { Goals } from "./goals.ts";
 import { fallbacksFrom } from "../shared/fallbacks.ts";
 import type { Limit } from "../shared/fallbacks.ts";
 import { PIPELINE_FILES, RUN_ASKS, harnessOf, inRun, pipelineLink, runPost } from "../shared/pipelines.ts";
@@ -44,7 +46,11 @@ import { hermesHomeLive } from "./runtimes/hermes/profile.ts";
 import { createThreads } from "./runtimes/threads.ts";
 import { capsOf, isDrivenProc, isMode, RETIRED, RUNTIMES } from "../shared/runtimes.ts";
 import { ADMIN, adminFacts, takesAdmin } from "../shared/admin.ts";
+import { isDay } from "../shared/days.ts";
+import { GOAL_MAX, goalCommand, goalGiven, goesIn, LEAD_ASKS, leadAsks, leadFacts, leads, unanswered, withLead } from "../shared/goals.ts";
+import type { GoalStep } from "../shared/goals.ts";
 import { startedBy } from "../shared/subthreads.ts";
+import { wakes, wakesNow } from "../shared/reducers/launches.ts";
 import type { Mode } from "../shared/runtimes.ts";
 import type { Replies } from "./runtimes/claude-code/replies.ts";
 import { createClaudeCode, createClaudeMachinery, createCloudRuntime } from "./runtimes/claude-code/claude-code.ts";
@@ -91,8 +97,8 @@ import { MAIN_CHECK_MS, checkMain, installOf, mainAhead, mainSaid, maybeUpdate, 
 import { newestOf } from "../shared/versions.ts";
 import { createGroupFiles } from "./group-files.ts";
 import { forgetLeftovers } from "./leftovers.ts";
-import { agentMayAnswer, answerFrom } from "../shared/agent-answers.ts";
-import { artifactLinks } from "../shared/mentions.ts";
+import { agentMayAnswer, answerFrom, questionText } from "../shared/agent-answers.ts";
+import { artifactLinks, oneLine } from "../shared/mentions.ts";
 import { docExports } from "./artifact.ts";
 import { claudeBoard, readsBoard } from "./claude-board.ts";
 import { dataOf, dataRead, readsData } from "./claude-data.ts";
@@ -101,6 +107,7 @@ import { bookRead, sheetOf } from "./claude-sheet.ts";
 import { lastPart } from "./session-record.ts";
 import { createChatGpt, Why } from "./chatgpt.ts";
 import { localDisk } from "./tools/disk.ts";
+import { askedFirst } from "./tools/tool.ts";
 import type { GptPage, GptSite } from "../shared/chatgpt.ts";
 import { filesFromDisk, refusal } from "./artifact-files.ts";
 import { cleanPath } from "../shared/groups.ts";
@@ -358,6 +365,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     promptFor: (events) => promptFor(events),
     holdMs: (post) => holdMs(post),
     gaveUp: (post) => fallbacks.gaveUp(post),
+    goals: () => goals,
     resumeDir: (s) => resumeDir(s),
     extraDirs: (s) => extraDirs(s),
     pathRefusal: (dir, post) => gate.pathRefusal(dir, { post }),
@@ -391,6 +399,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const { STEERS, syncSteer } = claudeCode;
   // A thread by its whole name, "Claude kite", in what a person is told.
   const calledIn = (s: Pick<Session, "label" | "agent" | "pipeline"> | undefined): string => (s ? s.pipeline?.name || wholeName(s.label, state.agents[s.agent]?.name) : "");
+  const threadName = (post: string): string => calledIn(state.sessions[post]).slice(0, 80) || "Another agent";
   const gitCache = new Map();
   // A folder's repository, its branch and its checkout, read once per folder.
   const gitInfoOf = (cwd: string) => {
@@ -516,6 +525,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         if (save) saveSnapshot(state.sessions[id]);
         if (id) work.touch(id, { changes: !!save });
       },
+      goal: (post, goal) => goals.seen(post, goal),
       counted: (id, tally, files) => counts.save(id, tally, files),
       undelivered: (post, events, why) => undelivered(post, events, why),
       ack: (oids) => void commit({ t: "outbox.ack", oids }),
@@ -547,6 +557,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         mcpForAll: (agent) => ({ url: `${SELF_URL}/api/mcp?${new URLSearchParams({ agent, key: mcpKey(`agent:${agent}`) })}` }),
         // Whether its person agreed to that, for Codex, at login (a machine from before that question: yes).
         codexTools: () => gate.settings().codex_tools !== false,
+        goalHeld: (post, now) => goals.held(post, now),
         historyFrom,
         spent: (post) => work.spent(post),
         pastSince,
@@ -1287,22 +1298,39 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // What holds a queued message: a question asked after you wrote it, which you may want to answer first. One asked
   // before it, your reply sets aside as it goes in. A routine's run, a ping, a hook's wake or a slash command isn't a
   // reply: any question holds it.
-  const reply = (m: Message) => m.from === "human" && !m.routine && !m.ping && !m.hook && !m.poll && !m.command;
-  const holds = (post: string, m: Message) => state.questions.some((q) => q.post === post && asking(q) && (!reply(m) || Date.parse(q.asked) > Date.parse(m.at)));
+  const reply = (m: Message) => m.from === "human" && !m.routine && !m.ping && !m.hook && !m.poll && !m.goal && !m.command;
+  // (News for its goal does go in: a question about one thing doesn't keep a lead from the threads it runs.)
+  const holds = (post: string, m: Message) => !m.goal && state.questions.some((q) => q.post === post && asking(q) && (!reply(m) || Date.parse(q.asked) > Date.parse(m.at)));
   // Work it has going between its turns (a shell pushing or watching CI, a monitor, a subagent), which the page shows
   // as working: it hears back when that's done, in a turn of its own, and what you queue waits for that turn too. As
-  // its runtime says this moment, when it can (goingOf's list can be a refresh old).
-  const goingNow = (s: Session) => {
+  // its runtime says this moment, when it can (goingOf's list can be a refresh old). With a goal that goes on (or for
+  // news of one, `goal`), only what's sure to end counts: a server it left running would hold its rounds for good.
+  const goingNow = (s: Session, goal = false) => {
     const rt = !s.busy && !s.cloud && !s.asleep ? rtOf(s) : null;
-    return !!rt && (rt.goingNow ? rt.goingNow(s) : !!goingOf(s));
+    if (!rt || !(rt.goingNow ? rt.goingNow(s) : goingOf(s))) return false;
+    const left = goal || s.goal?.state === "on" ? rt.going?.(s) || [] : [];
+    return !left.length || left.some((g) => !lasting(g, s));
   };
   function releaseNext(post: string) {
     const s = state.sessions[post];
-    const [next] = queueOf(post);
-    if (!next || !s || s.busy || s.state === "done" || s.queue_paused || fallbacks.holding(post) || holds(post, next) || goingNow(s)) return;
+    if (!s || s.busy || s.state === "done" || fallbacks.holding(post)) return;
+    const next = queueOf(post).find((m) => goesIn(s, m));
+    if (!next || holds(post, next) || goingNow(s, next.goal)) return;
     if (store.pending(post).some((o) => o.event.type !== "permission")) return;
     if (reply(next)) setAside(post);
     commit({ t: "message.release", post, mid: next.id });
+  }
+  // Between two rounds of its goal (cli/goals.ts): what waits for its turn to end goes in there, with that turn going on.
+  // A slash command goes alone, once the rounds are held.
+  function releaseRound(post: string) {
+    const s = state.sessions[post];
+    if (!s?.busy || s.goal?.state !== "on" || fallbacks.holding(post)) return;
+    for (const m of queueOf(post)) {
+      if (!goesIn(s, m)) continue;
+      if (m.command || holds(post, m)) return;
+      if (reply(m)) setAside(post);
+      commit({ t: "message.release", post, mid: m.id });
+    }
   }
   // One of them sent now: it goes at once, as Send now's do (an ended thread its runtime resumes resumes with it), and
   // the queue goes on.
@@ -1338,6 +1366,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (op.t === "session.hello") waking.delete(state.procs[op.proc]);
     // (Before the next message of its queue goes in, below.)
     queueMicrotask(() => fallbacks.heard(op));
+    queueMicrotask(() => goals.heard(op));
     if (op.t !== "outbox.ack" && state.outbox.some(queued)) setTimeout(deliverQueued, 50);
     if (op.post && (op.t === "session.gone" || (op.t === "session.status" && op.turn))) wake(op.post);
     // A process moved to another post (/clear, resume): its delivery loop must re-poll for the new one.
@@ -1358,7 +1387,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (op.t === "session.gone" || op.t === "session.sleep" || op.t === "session.fold") work.touch(op.post, { changes: true, now: true });
     // Its queue: the next one goes in once its turn is over (or what held it lets go), and one that ended holds it.
     const asked = op.t === "question.answer" ? state.questions.find((q) => q.id === op.qid)?.post : null;
-    if (asked || (op.post && ["session.status", "session.paused", "message.drop"].includes(op.t))) setTimeout(() => releaseNext(asked || op.post), 0);
+    if (asked || (op.post && ["session.status", "session.paused", "session.goal", "message.drop"].includes(op.t))) setTimeout(() => releaseNext(asked || op.post), 0);
     if (op.t === "session.gone" && queueOf(op.post).length && !state.sessions[op.post]?.queue_paused) setTimeout(() => commit({ t: "session.paused", post: op.post, paused: "ended" }), 0);
     if (STEERS.has(op.t)) syncSteer();
     // A thread that said hello, ended or fell asleep: local_key may turn on now (keyOnWhenDone).
@@ -1391,7 +1420,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   setInterval(() => {
     const now = Date.now();
     for (const q of state.questions) {
-      if (q.answered || !q.until || Date.parse(q.until) > now) continue;
+      if (!unanswered(q) || !q.until || Date.parse(q.until) > now) continue;
       if (q.default != null && q.default !== "") commit({ t: "question.answer", qid: q.id, value: q.default, by: "default" });
     }
   }, 15000).unref();
@@ -1968,12 +1997,18 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
   setInterval(() => uplink && learnNames().catch(() => {}), 120e3).unref();
 
+  // What of that gets a thread's work on, and when each last did some: its steps don't show agentbook's own tools, and a
+  // goal goes by what a round did (cli/goals.ts).
+  const ACTS = /^\/(tasks\/(done|link|book)|todos|(pages|dashboards|routines|notes)\/write|notes\/(import|suggest|comment)|artifacts\/(write|data|sheet)|group\/(edit|file|add)|thread\/(ping|answer|archive)|(polls|fposts)\/put|apis\/call|browser\/action)$/;
+  const acted = new Map<string, string>();
   // The server's answer to something only it knows (tasks, pages, the feed), or { error } when it can't be
   // reached: what agents write still goes up later, but what they read needs the server now.
   async function ask(method, route, body, ms?: number) {
     if (!uplink) return { error: "this machine isn't logged in to an agentbook-server" };
     try {
-      return await uplink.ask(method, route, body, ms);
+      const r = await uplink.ask(method, route, body, ms);
+      if (body?.post && !r?.error && !r?.ask && (ACTS.test(route) || (route === "/thread/run" && !["list", undefined].includes(body.do)))) acted.set(body.post, new Date().toISOString());
+      return r;
     } catch (e) {
       return { error: e.message, status: e.status || 503 };
     }
@@ -2023,6 +2058,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       background: background || !s || (!claudeThread(s) && !s.cloud) || (!!l && !l.teleport),
       live: kind === "claude-code" && !!s?.channel,
       task: l?.task || c.task || null,
+      task_led: !l?.task && !!c.task_led,
       page: c.page || null,
       pages: capsOf(kind).writesPages ? c.pages || [] : null,
       repo: g.repo,
@@ -2041,14 +2077,29 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       keys: Array.isArray(c.keys) ? c.keys : [],
       vault_cli: vaultCliShown(),
       // What it's held to is its server's to say, and so is that it's out of that, and off.
-      admin: !!(s || l)?.admin && c.admin !== false && { where: c.admin?.where || null },
+      admin: !!(s || l)?.admin && c.admin !== false && { where: c.admin?.where || null, own: s ? !!s.admin_own : !!l.goal && !l.admin_in },
+      // A goal its person set has it lead, where its server says.
+      goal: goalGiven(s) || (!s && l?.goal) ? { goal: s?.goal || { text: l.goal }, where: c.lead?.where || null, asks: !((s || l).admin && c.admin !== false), all: !!s && runsAll(s) } : null,
+      beside: besideWhose(s, l),
       mcps: notItsOwn(Array.isArray(c.mcps) ? c.mcps : [], agentId, s),
       untrusted: hosted(),
     });
     // It says whether it's on Admin, so a switch it hadn't heard of yet is told.
     if (post) adminNews.delete(post);
-    return lost ? `${lost}\n\n${told}` : told;
+    const beside = (l && besideGoal.get(l.id)) || "";
+    if (l) besideGoal.delete(l.id);
+    return [lost, told, beside].filter(Boolean).join("\n\n");
   }
+  // A side thread's conversation is a copy: the thread it's of, and that one's goal, which stays there.
+  function besideWhose(s: Session | null | undefined, l: Launch | null) {
+    const from = state.sessions[l?.side_of || (s?.side_at && s.started_from) || ""];
+    return from?.goal && from.goal.state !== "done" && !goalGiven(s) ? { label: from.label, agent: state.agents[from.agent]?.name || null, goal: from.goal.text } : null;
+  }
+  // On Admin over the feed, by its person's own pick: all their threads here.
+  const runsAll = (s: Session): boolean => !!s.admin && !s.admin_in && !s.admin_own;
+  // What a thread started as a goal is told besides it, by its start: its agent takes the goal alone, so this goes with
+  // the rest of what its session is told as that begins.
+  const besideGoal = new Map<string, string>();
   // The servers on Connectors its agent doesn't have itself, by name: by what this thread listed as its own, or, as one
   // starts, by its agent's newest that did. One its agent has that isn't signed in there doesn't count.
   function notItsOwn(there: { name?: unknown; server?: unknown }[], agent: string | null | undefined, s: Session | undefined): string[] {
@@ -2068,7 +2119,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // Close a session's permission prompts, and Claude's questions a hook was waiting on, once something else
   // settled them: the terminal, or stopping the turn they were for.
   function settlePermissions(post: string, by) {
-    for (const q of state.questions) if (q.post === post && (q.kind === "permission" || q.hook) && !q.answered) commit({ t: "question.answer", qid: q.id, value: null, by });
+    for (const q of state.questions) if (q.post === post && (q.kind === "permission" || q.hook) && unanswered(q)) commit({ t: "question.answer", qid: q.id, value: null, by });
   }
 
   function turnStopped(post: string) {
@@ -2084,7 +2135,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // the thread in Needs you while its agent went on with your reply, and held what you'd queued. Its agent hears that
   // you replied instead, right before your reply. A slash command isn't a reply, so it leaves those open.
   function setAside(post: string, { asks = true } = {}) {
-    for (const q of state.questions) if (q.post === post && !q.answered && (q.kind === "permission" || q.hook || q.blocks || (asks && !q.routine))) commit({ t: "question.answer", qid: q.id, value: q.kind === "permission" ? "deny" : null, by: "comment" });
+    for (const q of state.questions) if (q.post === post && unanswered(q) && (q.kind === "permission" || q.hook || q.blocks || (asks && !q.routine))) commit({ t: "question.answer", qid: q.id, value: q.kind === "permission" ? "deny" : null, by: "comment" });
   }
 
 
@@ -2118,7 +2169,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const wait = Math.min(Number(query.get("wait") || 0), 55);
     const deadline = Date.now() + wait * 1000;
     const idleOnly = query.get("idle") === "1";
-    if (idleOnly && !idleNow(post)) return ok(res, { events: [], idle: false });
+    // A round of its goal is over, and whether its turn is too comes with the check of that round.
+    const round = idleOnly && claudeCode.rounds.checking(post);
+    while (idleOnly && claudeCode.rounds.checking(post) && Date.now() < deadline && !res.destroyed) await new Promise((r) => setTimeout(r, 300));
+    if (idleOnly && !idleNow(post)) return ok(res, { events: [], idle: false, ...(round ? { left: true } : {}) });
     let closed = false;
     let stop = () => {};
     if (idleOnly) wakers.set(post, { n: (wakers.get(post)?.n || 0) + 1, at: Date.now() });
@@ -2128,6 +2182,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (idleOnly) wakers.set(post, { n: Math.max(0, (wakers.get(post)?.n || 1) - 1), at: Date.now() });
     });
     const taking = query.get("ack") === "1";
+    // Its Stop hook, as a round of its goal ends.
+    if (query.get("round") === "1") releaseRound(post);
     const take = () => {
       // A background session switching models takes what you sent when agentbook wakes it on the new one.
       const held = (wait > 0 && holdMs(post) > 0) || switching(state.sessions[post]);
@@ -2172,7 +2228,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (subs) events = [...events, { oid: null, post, event: { type: "note", text: subs } }];
     }
     // `open=1` (ab_inbox): the post's own questions still waiting on the person, not its permission prompts.
-    const open = query.get("open") === "1" ? state.questions.filter((q) => q.post === post && !q.answered && q.kind !== "permission").map((q) => ({ id: q.id, title: q.title })) : null;
+    const open = query.get("open") === "1" ? state.questions.filter((q) => q.post === post && unanswered(q) && q.kind !== "permission").map((q) => ({ id: q.id, title: q.title, ...(withLead(q) ? { lead: threadName(q.lead) } : {}) })) : null;
     ok(res, { events, ...(open ? { open } : {}), ...(idleOnly ? { idle: idleNow(post) } : {}) });
   });
 
@@ -2529,6 +2585,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = postOf(res, params.proc);
     if (!post) return;
     if (!b.title) return fail(res, 400, "title is required");
+    // What a lead asks first is asked by agentbook, in its server's words (askFirst): a yes to that lets it do things.
+    if (String(b.key || "").trim().startsWith(LEAD_ASKS)) return fail(res, 400, `A key can't start with "${LEAD_ASKS}": agentbook keeps those for what it asks itself.`);
     const page = webSaid(b.url);
     if (page.error) return fail(res, 400, page.error);
     keepPictures(post, b.detail);
@@ -2557,6 +2615,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // "multi": a poll where you pick several (the answer is their labels, joined with ", ").
     const kinds = ["permission", "approve", "choice", "multi", "text", "file"];
     const kind = kinds.includes(b.kind) ? b.kind : b.options?.length ? "choice" : "text";
+    // About the work, it's its lead's to answer first (cli/goals.ts); an OK, a key, a form and a file are its person's.
+    const lead = agentMayAnswer({ kind }) ? goals.firstToAsk(post) : null;
     const op = commit({
       t: "question.ask",
       post,
@@ -2573,8 +2633,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       other: !!b.other, // a poll that takes an answer of your own too
       ...(page.web !== undefined ? { web: page.web } : {}), // the web page it's about, as its agent says
       ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}), // one of its subagents asked it
+      ...(lead ? { lead } : {}),
     });
-    ok(res, { id: op.qid });
+    ok(res, { id: op.qid, ...(lead ? { lead: threadName(lead) } : {}) });
   });
 
   // A post as the person's tasks know it: its key, the launch it came from, its agent, and where it works.
@@ -2611,9 +2672,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const ids = [...new Set((Array.isArray(b.ids) ? b.ids : [b.ids]).filter((x) => typeof x === "string" && x.trim()).map((x) => str(x.trim(), 100)))].slice(0, 50);
     if (!ids.length) return fail(res, 400, "Say which tasks, by their ids.");
     const r = await ask("POST", route, { ...agentMe(post), ids, ...extra(b) });
-    ok(res, { ...extra(b), results: r.error ? ids.map((id) => ({ id, error: r.error })) : r.results });
+    if (r.error) return ok(res, { ...extra(b), results: ids.map((id) => ({ id, error: r.error })) });
+    // Those it leads and may not tick by itself: its person is asked first, or said no (server/api/lead-asks.ts).
+    const why = r.ask ? `not ticked yet, since ${askedFirst(askFirst(post, r.ask, b.sub).asked, !!subRef(b.sub))} Once it's allowed, make the same call again` : r.no || "";
+    ok(res, { ...extra(b), results: why ? r.results.map((x) => (r.led?.includes(x.id) ? { ...x, refused: why, error: why } : x)) : r.results });
   }
   // Tick (`done`, the default) or untick tasks by id.
+  // Work for later, or for someone (server/api/task-booking.ts): its person may be asked first.
+  route("POST", "/api/procs/:proc/tasks/book", async (req, res, { params }) => {
+    const b = await readBody(req);
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    await askOr(res, "POST", "/tasks/book", { ...agentMe(post), book: b.book, sub: b.sub }, undefined, "tasks");
+  });
   route("POST", "/api/procs/:proc/tasks/done", (req, res, { params }) => agentTaskIds(req, res, params, "/tasks/done", (b) => ({ done: b.done !== false })));
   // Link the agent's post to tasks by id (`linked: false` unlinks it).
   route("POST", "/api/procs/:proc/tasks/link", (req, res, { params }) => agentTaskIds(req, res, params, "/tasks/link", (b) => ({ linked: b.linked !== false })));
@@ -2738,6 +2809,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const title = str(b.title) || String(got.doc!.name || "").trim() || "Claude sheet";
       const made = await ask("POST", "/artifacts/write", { post, agent: state.sessions[post].agent, write: b.into ? { artifact: str(b.into), summary: "Brought again from claude.ai", files } : { title, from: url, files } }, 60e3);
       if (made.error) return fail(res, made.status && made.status < 500 ? made.status : 502, made.error);
+      if (made.ask) return askedInstead(res, askFirst(post, made.ask, b.sub), b.sub);
       return ok(res, { id: made.id, version: made.version, url: made.url, kind: "sheet", title, tabs: sheet.tabs, rows: sheet.rows, notes: sheet.notes });
     }
     // A whiteboard (claude-board.ts): its database again, with a board in it.
@@ -2749,6 +2821,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const title = str(b.title) || w.title || "Claude whiteboard";
       const made = await ask("POST", "/artifacts/write", { post, agent: state.sessions[post].agent, write: b.into ? { artifact: str(b.into), summary: "Brought again from claude.ai", files } : { title, from: url, files } }, 60e3);
       if (made.error) return fail(res, made.status && made.status < 500 ? made.status : 502, made.error);
+      if (made.ask) return askedInstead(res, askFirst(post, made.ask, b.sub), b.sub);
       return ok(res, { id: made.id, version: made.version, url: made.url, kind: "whiteboard", title, elements: w.elements, notes: w.notes });
     }
     // A dashboard (claude-data.ts): its database was read, where a doc has none.
@@ -2760,6 +2833,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const agent = state.sessions[post].agent;
       const made = await ask("POST", "/artifacts/write", { post, agent, write: b.into ? { artifact: str(b.into), summary: "Brought again from claude.ai", files } : { title: str(b.title) || d.title, from: url, files } }, 60e3);
       if (made.error) return fail(res, made.status && made.status < 500 ? made.status : 502, made.error);
+      if (made.ask) return askedInstead(res, askFirst(post, made.ask, b.sub), b.sub);
       const notes = [...d.notes];
       // Its rows, the person's own under the id they have here.
       let kept = 0;
@@ -2799,11 +2873,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const until = Date.now() + Math.min(Number(query.get("wait") || 0), 55) * 1000;
     let closed = false;
     res.on("close", () => (closed = true));
-    while (!find()?.answered && !closed && Date.now() < until) await new Promise((r) => setTimeout(r, 300));
+    while (find() && unanswered(find()) && !closed && Date.now() < until) await new Promise((r) => setTimeout(r, 300));
     if (closed) return;
     const q = find();
     if (!q) return fail(res, 404, "No such question");
-    ok(res, q);
+    // (One its lead has first is open, to who asked it.)
+    ok(res, withLead(q) ? { ...q, answered: null } : q);
   });
 
   // --- pages and their routines, kept on the server (ab_page_list, ab_page_read, ab_page_write, ab_routine_*) ---
@@ -2812,8 +2887,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const askOr = async (res, method, route, body, ms?: number, what: string | null = null) => {
     const r = await ask(method, route, body, ms);
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    // Its person is asked first, and nothing was done (server/api/lead-asks.ts).
+    if (r.ask) return askedInstead(res, askFirst(body.post, r.ask, body.sub), body.sub);
     ok(res, what && hosted() ? { ...r, from_server: what } : r);
   };
+  // What the agent hears then: the same from every tool (mcp.ts).
+  const askedInstead = (res, { asked }: ReturnType<typeof askFirst>, sub: unknown) => fail(res, 409, `Not done yet: ${askedFirst(asked, !!subRef(sub))} Once it's allowed, make the same call again: that does it.`, { code: "asked" });
   // The names (and notes) of the keys in its person's Vault the agent may use (ab_vault), and where its commands run
   // agentbook-cli from to use them: never a value.
   route("GET", "/api/procs/:proc/vault", async (req, res, { params }) => {
@@ -3442,9 +3521,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   });
   // What a thread does to another its person didn't name to it (ab_ping, ab_answer): they're asked, in the server's
   // words, and it takes the yes from them (server/api/thread-yes.ts).
-  function askFirst(post: string, a: { key: string; title: string; detail: string; preview: string; options: string[] }, sub: unknown) {
-    const op = commit({ t: "question.ask", post, kind: "approve", title: String(a.title), detail: String(a.detail), preview: String(a.preview), options: options(a.options), default: null, until: null, key: String(a.key), web: null, ...(subRef(sub) ? { sub: subRef(sub) } : {}) });
-    return { asked: { question: op.qid, title: a.title } };
+  function askFirst(post: string, a: { key: string; title: string; detail: string; preview: string; options: string[]; goal_steps?: GoalStep[] }, sub: unknown) {
+    const steps = Array.isArray(a.goal_steps) ? a.goal_steps.slice(0, 20) : [];
+    const op = commit({ t: "question.ask", post, kind: "approve", title: String(a.title), detail: String(a.detail), preview: String(a.preview), options: options(a.options), default: null, until: null, key: String(a.key), web: null, ...(steps.length ? { goal_steps: steps } : {}), ...(subRef(sub) ? { sub: subRef(sub) } : {}) });
+    return { asked: { question: op.qid, title: String(a.title), ...(steps.length ? { plan: true } : {}) } };
   }
   // ab_ping: send a message to another agent sharing this thread, or to another thread of its person's.
   route("POST", "/api/procs/:proc/thread/ping", async (req, res, { params }) => {
@@ -3461,6 +3541,21 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = postOf(res, params.proc);
     if (!post) return;
     const b = await readBody(req);
+    // What a thread it leads asks it first is answered here, or goes on to its person (cli/goals.ts).
+    const mine = goals.hasFirst(post, str(b.thread, 300), str(b.question, 100));
+    const asker = mine[0] ? threadName(mine[0].post) : "";
+    if (b.pass === true) {
+      if (!mine.length) return fail(res, 404, `No question of "${str(b.thread, 300)}" waits for you: what's with ${personNamed()} already, they answer.`);
+      for (const q of mine) goals.pass(q);
+      return ok(res, { text: `Passed on: ${mine.map((q) => `"${oneLine(q.title, 200)}"`).join(", ")} ${mine.length === 1 ? "is" : "are"} on ${personNamed()}'s Needs you now, and ${asker} hears the answer in its own thread.` });
+    }
+    const said = str(b.answer, 4000).trim();
+    if (said && mine.length > 1) return fail(res, 400, `${asker} has ${mine.length} questions open: say which (question).\n${mine.map((q) => questionText(q, personNamed())).join("\n")}`);
+    if (said && mine.length) {
+      const done = await commands["post.agent_answer"]({ post: mine[0].post, qid: mine[0].id, value: said, who: threadName(post) });
+      if (done.error) return fail(res, done.status || 400, done.error);
+      return ok(res, { text: `Answered ${asker}'s question "${oneLine(mine[0].title, 200)}" with "${oneLine(mine[0].value, 200)}". ${asker} goes on with that in its own thread.` });
+    }
     const r = await ask("POST", "/thread/answer", { post, agent: state.sessions[post].agent, thread: b.thread, question: b.question, answer: b.answer, asks: true });
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
     if (r.ask) return ok(res, askFirst(post, r.ask, b.sub));
@@ -3549,7 +3644,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = postOf(res, params.proc);
     if (!post) return;
     const b = await readBody(req);
-    await askOr(res, "POST", "/thread/run", { ...b, post, agent: state.sessions[post].agent, as: b.agent, ...(b.thread ? { thread: localThread(b.thread) } : {}) }, 95e3, "threads");
+    const body = { ...b, post, agent: state.sessions[post].agent, as: b.agent, ...(b.thread ? { thread: localThread(b.thread) } : {}) };
+    if (b.do !== "plan") return askOr(res, "POST", "/thread/run", body, 95e3, "threads");
+    // A lead's plan (shared/goals.ts), which its person OKs once.
+    const r = await ask("POST", "/thread/run", body);
+    if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    if (!r.ask) return ok(res, r);
+    const { asked } = askFirst(post, r.ask, b.sub);
+    const steps = (r.ask.goal_steps || []) as GoalStep[];
+    const first = steps.find((s) => !s.post)?.n;
+    ok(res, { text: `Your plan is on ${personNamed()}'s Needs you (question ${asked.question}), and nothing has started. End your turn: their answer starts your next one. Once they OK it, ${[first ? `start each thread with its step (ab_threads({ do: "start", step: ${first}, agent, prompt }))` : "", steps.some((s) => s.post) ? "message the others with ab_ping" : ""].filter(Boolean).join(" and ")}. If they say not yet, change it by what they write, and send it again.` });
   });
   // ab_thread_archive: archive this thread, or one it started.
   route("POST", "/api/procs/:proc/archive", async (req, res, { params }) => {
@@ -3600,11 +3704,35 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         log(`couldn't tell whether ${dir} is trusted: ${e.message}`);
       }
     },
-    stop: (post, force = false) => commands["post.stop"]({ post, force }),
+    stop: (post, force = false) => commands["post.stop"]({ post, force, keep: true }),
     live: (s) => liveOf(s),
     helpers: (s) => workersOf(s).some((w) => w.state === "running"),
     settle: (post) => dropCut(post),
     release: (post) => releaseNext(post),
+  });
+
+  // The goals its threads have (cli/goals.ts): held while there's nothing to do but wait, and woken with what happened.
+  const goals: Goals = createGoals({
+    state, commit, log,
+    person: () => personNamed(),
+    driver: (s) => (s.cloud || s.off ? null : rtOf(s)?.goals) || null,
+    hostOf: (post) => fallbacks.hostOf(post),
+    away: (post) => fallbacks.holding(post),
+    standIn: (post) => fallbacks.standIn(post),
+    asking: (q) => asking(q),
+    ready: (s) => commandsReady(s),
+    going: (s) => (s.cloud || s.asleep ? [] : rtOf(s)?.going?.(s) || []),
+    resuming: (s) => wakesNow(state.launches).some((l) => wakes(s, l)),
+    retries: (s) => cut.get(s.id)?.over === false,
+    did: async (s, since) => {
+      const did = didSteps((await rtOf(s)?.read(s.id))?.steps, since);
+      if (Object.values(state.launches).some((l) => l.started_from === s.id && l.at > since)) return "changed";
+      return did === "talked" && (acted.get(s.id) || "") > since ? "ran" : did;
+    },
+    acted: (post, since) => (acted.get(post) || "") > since,
+    say: (post, text) => commands["post.deliver"]({ post, text, goal: true, queue: true }),
+    type: (post, text, { same = false } = {}) => commands["post.deliver"]({ post, text, command: "goal", same }),
+    wake: (post) => gate.goalWake(post),
   });
 
   const runThreads = createRunThreads({
@@ -4382,7 +4510,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // runs them from here; elsewhere it goes as words.
   // `own`: of `text`, what you wrote, when that isn't all of it (a message's `own`).
   commands["post.deliver"] = async (args, c = null, from = {}, pending?: { mid: string; valid: () => boolean }) => {
-    const { post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, poll = null, queue = false, own = undefined } = args;
+    // `goal`: news for its goal, from this machine (cli/goals.ts). `same`: a `/goal` that's the goal it has, in other words.
+    const { post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, poll = null, goal = false, queue = false, own = undefined, same = false } = args;
     let { command = null } = args;
     let s = state.sessions[post];
     if (!s) return no(404, "No such thread");
@@ -4396,7 +4525,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       return sent;
     }
     // Taken over by a fallback, it hears nothing its person writes: that one does, as words.
-    if (!ping && !poll) {
+    if (!ping && !poll && !goal) {
       const to = await fallbacks.target(post);
       if (to === "starting") return no(409, "The fallback is still starting. Send again in a moment.");
       if (to) return commands["post.deliver"]({ ...args, post: to, command: null }, c, from, pending);
@@ -4426,25 +4555,39 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (blocked) return no(409, blocked);
     const files = await fetchFiles(refs, post, undefined, from);
     if (!text && !files.length) return no(400, "Write something, or attach a file.");
+    // A goal typed to it is on its thread before its agent has it.
+    if (command === "goal" && rtOf(s)?.goals) {
+      const done = await goals.typed(post, text, { same });
+      if (done) return done;
+    }
     // An ended thread its runtime resumes (Claude Code's) resumes with your message. Another picks it up by itself.
-    if (s.state === "done" && rtOf(s)?.resume && !resuming(s)) return resume(s, text, files, command ? null : note, routine, command, ping, hook, poll, own);
+    if (s.state === "done" && rtOf(s)?.resume && !resuming(s)) return resume(s, text, files, command ? null : note, routine, command, ping, hook, poll, own, goal);
     // A command waits for the turn to end whichever way it was sent, where its runtime's never go into a turn that's
     // running (Claude Code's and Codex's; OpenClaw queues one itself).
     const between = command && rtOf(s)?.info.caps.commands === "wait";
-    const waits = ((queue || between) && s.busy && !s.cloud) || (queue && goingNow(s));
-    if (!routine && !ping && !hook && !poll && !waits) setAside(post, { asks: !command });
+    const waits = ((queue || between) && s.busy && !s.cloud) || (queue && goingNow(s, goal));
+    if (!routine && !ping && !hook && !poll && !goal && !waits) setAside(post, { asks: !command });
     // Queued while its agent waits in ab_ask for your answer: the wait ends now, with word that you replied instead, so
     // its turn can end and your reply go in, rather than after the wait runs out.
-    if (waits && !routine && !ping && !hook && !poll && !command) for (const q of state.questions) if (q.post === post && asking(q) && mcp.awaited(q.id)) commit({ t: "question.answer", qid: q.id, value: null, by: "comment" });
+    if (waits && !routine && !ping && !hook && !poll && !goal && !command) for (const q of state.questions) if (q.post === post && asking(q) && mcp.awaited(q.id)) commit({ t: "question.answer", qid: q.id, value: null, by: "comment" });
     // `note`: what the pages and widgets it names showed, which its agent gets with it (the thread keeps what you wrote).
     // A pipeline may have stopped while delivery was waiting. Only the internal caller can supply the ticket.
     if (pending && !pending.valid()) return no(409, "The pipeline stopped before delivery.");
-    commit({ t: "message.add", post, ...(pending ? { mid: pending.mid } : {}), from: "human", via: ping ? "ping" : hook ? "hook" : poll ? "poll" : "dash", text, files, ...(note && !command && !ping && !hook && !poll ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(hook ? { hook } : {}), ...(poll ? { poll } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}), ...(typeof own === "string" ? { own } : {}) });
+    commit({ t: "message.add", post, ...(pending ? { mid: pending.mid } : {}), from: "human", via: ping ? "ping" : hook ? "hook" : poll ? "poll" : goal ? "goal" : "dash", text, files, ...(goal ? { goal: true } : {}), ...(note && !command && !ping && !hook && !poll ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(hook ? { hook } : {}), ...(poll ? { poll } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}), ...(typeof own === "string" ? { own } : {}) });
+    if (command === "goal") void tellLead(post);
     if (waits) return { held: true };
     if (queue) return { went: true };
     // One idle with nothing to take it gets it as its runtime reaches it (Claude Code's in a terminal: a nudge).
     return (await rtOf(s)?.reach?.(s)) || {};
   };
+  // A goal given to a thread that's there has it lead (shared/goals.ts). A Claude Code session starts again to take one,
+  // and is told so as it does (contextFor); any other gets it as a note, which the goal's first round takes in.
+  async function tellLead(post: string) {
+    const s = state.sessions[post];
+    if (!leads(s) || rtOf(s)?.id === "claude-code") return;
+    const r = await ask("POST", "/goal/where", { post }).catch((): null => null);
+    if (leads(state.sessions[post])) commit({ t: "event.deliver", post, event: { type: "note", text: `agentbook: ${leadFacts(personNamed(), s.goal, { where: r?.where || null, asks: !s.admin, all: runsAll(s) })}` } });
+  }
   // What you sent on the side: a side thread, a new Claude Code session that goes on from this
   // thread's conversation so far with what you wrote, in the background, in the same folder, while this thread goes on
   // as it was (busy, idle or ended) and never hears of it. This thread shows what you sent, with the side thread's
@@ -4683,7 +4826,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   commands["post.answer"] = async ({ post, qid, value = null, skip = false, archived = false, user = null, file = null, mode = null, saved = null, vault: changed = false, answers = null, files: sent = [] }, _c = null, from = {}) => {
     const q = state.questions.find((x) => x.id === qid && x.post === post);
     if (!q) return no(404, "No such question");
-    if (q.answered) return no(409, "Already answered");
+    if (!unanswered(q)) return no(409, "Already answered");
     // Its thread was archived: closed unanswered, and its agent hears why, as a skip.
     if (archived) commit({ t: "question.answer", qid, value: null, by: "archived" });
     else if (skip && String(q.key).startsWith(RUN_ASKS)) return no(409, "The run waits for your answer. Stop the run to leave this open.");
@@ -4736,7 +4879,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   commands["post.agent_answer"] = async ({ post, qid, value, who }) => {
     const q = state.questions.find((x) => x.id === qid && x.post === post);
     if (!q) return no(404, "No such question");
-    if (q.answered) return no(409, "Already answered");
+    if (!unanswered(q)) return no(409, "Already answered");
     if (!agentMayAnswer(q)) return no(403, "Only its person answers that question.");
     const a = answerFrom(q, value);
     if ("error" in a) return no(400, a.error);
@@ -4760,17 +4903,45 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   };
   // Stop what a session is doing, as Esc does in its terminal: its turn is cancelled and it waits for your
   // next message, through its runtime (a background Claude Code session's through `claude attach`).
-  commands["post.stop"] = async ({ post, force = false }) => {
+  // `keep`: its goal is to go on, with the one that takes the thread over or has it back.
+  commands["post.stop"] = async ({ post, force = false, keep = false }) => {
     const s = state.sessions[post];
     if (!s) return no(404, "No such thread");
     if (s.cloud) return no(409, "It runs in the cloud. Stop it there.");
+    // And its goal waits, until its person has it go on.
+    const goal = !keep && s.goal?.state === "on";
+    if (keep || goal) goals.stopped(post, keep);
+    if (goal && !s.busy && !force && s.state !== "waiting") return {};
     // Stopping says "wait for me": its queue holds rather than starting the next thing as the turn ends (and lets
-    // go again if nothing stopped).
-    const pausing = queueOf(post).length && !s.queue_paused;
+    // go again if nothing stopped). (News for its goal waits with that.)
+    const pausing = queueOf(post).some((m) => !m.goal) && !s.queue_paused;
     if (pausing) commit({ t: "session.paused", post, paused: "stopped" });
+    await goals.stopping(post);
     const r = await (force ? forceStop(s) : stopTurn(s, post));
     if (pausing && r.error) commit({ t: "session.paused", post, paused: null });
+    if (goal && r.error) await goals.act({ post, do: "resume" });
+    else if (r.error) await goals.stopping(post, true);
     return r;
+  };
+  // Its goal's bar: a new goal, its words, a pause, going on, a limit, or none any more.
+  commands["post.goal"] = async (args) => {
+    const to = await fallbacks.target(args.post);
+    if (to === "starting") return no(409, "The fallback is still starting. Send again in a moment.");
+    return goals.act({ ...args, post: to || args.post });
+  };
+  // What its server saw happen that a thread with a goal is woken for (server/api/goals.ts).
+  commands["post.goal_news"] = async ({ post, text }) => {
+    if (!state.sessions[post]) return no(404, "No such thread");
+    goals.tell(post, str(text, 4000).trim());
+    return {};
+  };
+  // What the work it booked waits for next, as its server says (server/api/task-days.ts).
+  commands["post.booked"] = async ({ post, next = null }) => {
+    if (!state.sessions[post]) return no(404, "No such thread");
+    if (next?.day && !isDay(next.day)) return no(400, "That isn't a day.");
+    // (Said again even when it's what this has already: then its server didn't know.)
+    commit({ t: "session.booked", post, next });
+    return {};
   };
   // Stop that Esc didn't do (its process hangs, or it never answers), where its runtime can (caps.forceStop: Claude
   // Code ends the process, even a frozen one, and the thread stays, asleep).
@@ -4834,7 +5005,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const was = !!s.admin;
     if (was) {
       commit({ t: "session.mode", post, admin: false });
-      tellAdmin(post, `agentbook: this thread is off Admin now: it no longer runs ${personNamed()}'s other threads. ab_threads has only those it started, and ab_ping to another they didn't name here asks them first.`);
+      tellAdmin(post, leads(s) ? `agentbook: this thread is off Admin now. It still leads by its goal, and asks first. ${leadAsks(personNamed())}` : `agentbook: this thread is off Admin now: it no longer runs ${personNamed()}'s other threads. ab_threads has only those it started, and ab_ping to another they didn't name here asks them first.`);
     }
     if (was && !mode && !s.mode_pick) return { mode: null };
     return switchMode(s, mode || null);
@@ -4859,9 +5030,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       r = await switchMode(s, "full");
       if ("error" in r) return r;
     }
-    if (!s.admin || !!s.admin_in !== !!where) {
-      commit({ t: "session.mode", post: s.id, admin: true, ...(where ? { admin_in: true } : {}) });
-      adminNews.set(s.id, `agentbook: ${adminFacts(personNamed(), MACHINE, where)}`);
+    // One that leads by a goal on the feed runs what it starts, there as on any other access (shared/goals.ts).
+    const own = !where && goalGiven(s);
+    if (!s.admin || !!s.admin_in !== !!where || !!s.admin_own !== own) {
+      commit({ t: "session.mode", post: s.id, admin: true, ...(where ? { admin_in: true } : own ? { admin_own: true } : {}) });
+      adminNews.set(s.id, `agentbook: ${adminFacts(personNamed(), MACHINE, where, own)}`);
     }
     return { ...r, admin: true };
   }
@@ -5818,21 +5991,24 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     return [prompt, attached.length ? `${ATTACHED}\n${attached.join("\n")}` : ""].filter(Boolean).join("\n\n");
   }
   // What a start's session is given: its prompt, what agentbook tells it with that, and its files.
-  const givenTo = (l: Launch, note?: string | null): string => withFiles([l.prompt, note].filter(Boolean).join("\n\n"), l.files || []);
+  const givenTo = (l: Launch, note?: string | null): string => (l.goal ? goalCommand(l.goal) : withFiles([l.prompt, note].filter(Boolean).join("\n\n"), l.files || []));
   const filesOf = (ids) => ids.map((fid) => state.files.find((f) => f.id === fid)).filter(Boolean).map((f) => ({ id: f.id, name: f.name, size: f.size, path: store.files.path(f.stored) }));
   const launchId = () => `l${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   // A launch's session, started in `cwd`: by its agent's driver, or by Claude Code in the background. `note`: what
   // the pages and widgets its prompt names showed (from the server); `dirs`: folders it can write besides its own
   // (its group's).
   // `routine`: the routine it's a run of, whose name it's called by from the start.
-  async function startSession({ agent, cwd, prompt, note = null, files = [], lid, model, effort, mode, locked = false, dirs = [], repo, routine = null, gateway = false }) {
+  // `goal`: its prompt is a goal, which its agent takes alone.
+  async function startSession({ agent, cwd, prompt, note = null, files = [], lid, model, effort, mode, locked = false, dirs = [], repo, routine = null, gateway = false, goal = false }) {
     const said = [prompt, note].filter(Boolean).join("\n\n");
     const rt = threads.runtimeOfAgent(agent) || byId("claude-code");
     const title = String(routine?.name || prompt.split("\n")[0]).trim().slice(0, 120) || undefined;
+    const as = goal ? { text: prompt, also: withFiles(note || "", files) } : undefined;
+    if (as?.also && rt.id === "claude-code") besideGoal.set(lid, as.also);
     // Its thread shows what you wrote (`shown`), not the note it was told with it.
     let on: unknown;
-    if (rt.info.caps.attach === "upload") on = await rt.start({ agent, cwd, prompt: said, ...(note ? { shown: prompt } : {}), title, files: filesOf(files), lid, model, effort, mode, dirs, repo });
-    else on = await rt.start({ agent, cwd, prompt: withFiles(said, files), ...(note ? { shown: withFiles(prompt, files) } : {}), title, lid, model, effort, mode, ...(locked ? { locked } : {}), dirs, ...(gateway ? { gateway } : {}) });
+    if (rt.info.caps.attach === "upload") on = await rt.start({ agent, cwd, prompt: said, ...(note ? { shown: prompt } : {}), title, files: filesOf(files), lid, model, effort, mode, dirs, repo, ...(as ? { goal: as } : {}) });
+    else on = await rt.start({ agent, cwd, prompt: withFiles(said, files), ...(note ? { shown: withFiles(prompt, files) } : {}), title, lid, model, effort, mode, ...(locked ? { locked } : {}), dirs, ...(gateway ? { gateway } : {}), ...(as ? { goal: as } : {}) });
     // What its runtime says it started on, when it says (Codex's does), for whoever asked for the start.
     const ran = (on || {}) as StartedOn;
     return { ...(ran.model ? { model: ran.model } : {}), ...(ran.effort ? { effort: ran.effort } : {}) };
@@ -5952,9 +6128,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const inTemp = !gateway && !root && !b.clone && (rtOfAgent(agent)?.info.caps.where ?? "folder") === "folder";
     if (inTemp && (b.worktree || b.branch || b.base || b.fresh)) return no(400, "Pick a folder for it to work in.");
     const lid = b.lid;
+    // Its prompt is a goal (shared/goals.ts), which its agent's own /goal takes.
+    const goal = b.goal === true;
+    if (goal && (gateway || !runtime?.info.caps.goals)) return no(409, `${gateway ? `${runtime?.info.name || "This agent"}'s gateway` : runtime?.info.name || "This agent"} has no goals.`);
+    if (goal && prompt.length > GOAL_MAX) return no(400, `A goal is ${GOAL_MAX.toLocaleString("en-US")} characters at most: this one is ${prompt.length.toLocaleString("en-US")}.`);
     // What it's told with its prompt. One whose app is given no context as it starts (contextFor) hears there that it's
-    // on Admin.
-    const note = [b.note, b.admin === true && runtime && NO_CONTEXT.has(runtime.id) && `agentbook: ${adminFacts(personNamed(), MACHINE, str(b.where, 1000).trim() || null)}`].filter(Boolean).join("\n\n") || null;
+    // on Admin, or that it leads.
+    const place = str(b.where, 1000).trim() || null;
+    const toldHere = runtime && NO_CONTEXT.has(runtime.id);
+    const note = [b.note, toldHere && b.admin === true && `agentbook: ${adminFacts(personNamed(), MACHINE, place, goal && !place)}`, toldHere && goal && !b.over && `agentbook: ${leadFacts(personNamed(), { text: prompt }, { where: place, asks: b.admin !== true })}`].filter(Boolean).join("\n\n") || null;
     // The server sends a start again when agentbook-cli stopped before answering it (restarted while `claude --bg`
     // ran): the session Claude Code started for it then is its own, rather than a second one.
     if (state.launches[lid] && !again) {
@@ -5989,7 +6171,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const started_from = typeof b.started_from === "string" && state.sessions[b.started_from] ? b.started_from : undefined;
     // The repo a thread that doesn't run here clones where it runs (Claude Agent, Devin): nothing's cloned here.
     const repo = rtOfAgent(agent)?.info.caps.where === "repo" ? str(b.repo, 1000).trim() || undefined : undefined;
-    const start = (cwd) => startSession({ agent, cwd, prompt, note, files, lid, model, effort, mode, locked: b.locked === true, dirs, repo, routine, gateway });
+    const start = (cwd) => startSession({ agent, cwd, prompt, note, files, lid, model, effort, mode, locked: b.locked === true, dirs, repo, routine, gateway, goal });
     // A repo this machine has no checkout of: clone it into the clone folder (or use a checkout of it already
     // there, or wait for the clone adding its workspace started), then start in it. A clone can take minutes, so
     // this answers right away and the post shows it cloning, then starting, or why it couldn't.
@@ -5997,7 +6179,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const url = cloneUrl(str(b.clone, 1000));
       if (!url) return no(400, "That isn't a repo agentbook can clone.");
       const job = cloneHere(url);
-      commit({ t: "launch.add", lid, agent, root: job.dir, prompt, files, named: claudeAgent(agent), cloning: job.exists ? null : job.repo, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, over, ...(admin ? { admin, ...(where ? { admin_in: true } : {}) } : {}) });
+      commit({ t: "launch.add", lid, agent, root: job.dir, prompt, files, named: claudeAgent(agent), cloning: job.exists ? null : job.repo, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, over, ...(goal ? { goal: prompt } : {}), ...(admin ? { admin, ...(where ? { admin_in: true } : {}) } : {}) });
       (async () => {
         const dir = await job.promise;
         if (!job.exists) commit({ t: "launch.cloned", lid });
@@ -6039,7 +6221,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // Who can see it, when it differs from its agent: kept on the post once its session registers.
     const visibility = isLevel(b.visibility) ? b.visibility : undefined;
     if (make) m = makeWorktree(root, cwd, onBranch, make);
-    commit({ t: "launch.add", lid, agent, root, cwd: cwd !== root ? cwd : undefined, branch: onBranch, prompt, files, named: claudeAgent(agent), visibility, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, note: over ? note : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, over, ...(admin ? { admin, ...(where ? { admin_in: true } : {}) } : {}), ...(m ? { step: WORKTREE_STEP } : {}) });
+    commit({ t: "launch.add", lid, agent, root, cwd: cwd !== root ? cwd : undefined, branch: onBranch, prompt, files, named: claudeAgent(agent), visibility, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, note: over ? note : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, over, ...(goal ? { goal: prompt } : {}), ...(admin ? { admin, ...(where ? { admin_in: true } : {}) } : {}), ...(m ? { step: WORKTREE_STEP } : {}) });
     // A new worktree is checked out first, which can take minutes (in a 62k-file monorepo), so this answers right
     // away and the post shows how far the checkout got (every second or so), then starting, or why it couldn't.
     if (m) {
@@ -6124,10 +6306,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
 
   // An ended thread taken up again with what you wrote, as its next prompt, by its runtime (Claude Code's: `claude
   // --resume … --bg`).
-  async function resume(s: Session, text, files, note = null, routine = null, command = null, ping = null, hook = null, poll = null, own: string | undefined = undefined) {
+  async function resume(s: Session, text, files, note = null, routine = null, command = null, ping = null, hook = null, poll = null, own: string | undefined = undefined, goal = false) {
     const rt = rtOf(s);
     if (!rt?.resume) return no(409, "This thread has ended, and agentbook can't resume it.");
-    return rt.resume(s, { text, files, note, routine, ping, hook, poll, command, own });
+    return rt.resume(s, { text, files, note, routine, ping, hook, poll, goal, command, own });
   }
 
   // An agent's routines and their runs: they're how it's set up, like its folders. Claude's are on claude.ai and
@@ -6391,6 +6573,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const s = state.sessions[post];
       return s?.admin && !s.cloud && !s.off ? { label: s.label, agent: state.agents[s.agent]?.name || null } : null;
     },
+    // Whether one leads by a goal its person set, while that runs (shared/goals.ts), the same.
+    leadOf: (post) => {
+      const s = state.sessions[post];
+      return s && leads(s) && !s.cloud && !s.off ? { label: s.label, agent: state.agents[s.agent]?.name || null } : null;
+    },
+    hasGoal: (post) => {
+      const s = state.sessions[post];
+      return goalGiven(s) && !s.cloud && !s.off;
+    },
     // Any of its threads, the same, and whether one started another (shared/subthreads.ts).
     threadOf: (post) => {
       const s = state.sessions[post];
@@ -6571,6 +6762,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       .catch(() => {});
     threads.connect();
     cloud.begin();
+    goals.recover();
     claudeRoutines.begin();
     groupFiles.start();
     linkDesktop().catch((e) => log(`desktop: ${e.message}`));

@@ -19,7 +19,7 @@ export function TaskComposer({ scope }: { scope: Scope }) {
   const picks = useTaskChips("task-compose", startPicks({ agent: oneOf(scope, "agent"), ws: oneOf(scope, "workspace"), where: page || (group ? `group:${group}` : "") }));
   const at = putIn(picks?.now.where);
   // Its first line is the task's title, the rest its body (the server splits them). It goes on top, and the box is
-  // empty for the next one, with the same picks. If it didn't go, what was in it comes back.
+  // empty for the next one, with the same picks but its day. If it didn't go, what was in it comes back.
   const send = async (raw: string) => {
     const text = (raw ?? getDraft("task-compose")).trim();
     if (!text || sending) return;
