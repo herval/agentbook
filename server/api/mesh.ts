@@ -39,6 +39,7 @@ import { fillAllAgents, foldersByAgent } from "./agents-on.ts";
 import * as marks from "./marks.ts";
 import { createProfile, PROFILE_FIELDS, PROFILE_PATH, type ProfileField } from "../profile.ts";
 import { onPresenceKey, presence } from "./presence.ts";
+import { onSite } from "./site-hooks.ts";
 import { AccountTables } from "../storage/accounts.ts";
 import { hasPicture, pictureBytes, prunePictures, savePicture } from "../avatars.ts";
 import { allAgents } from "./agents.ts";
@@ -102,6 +103,8 @@ export const meshStatus = (): MeshStatus => mesh.status();
 // Pages show what changed: the relay answered or didn't, or a link stopped trying.
 meshChanged.on("status", () => pushLive());
 meshChanged.on("changed", () => pushLive());
+// A fresh certificate for this machine from the relay, now (the public site takes one of the last day: ./public-site.ts).
+export const renewNow = (): Promise<void> => mesh.refresh();
 // The page's address changed (movePage in main.ts).
 export const pageMoved = (): Promise<void> => mesh.moved();
 // Retry, on Machines: a fresh certificate from the relay, and a hello to each of your machines, now.
@@ -510,6 +513,7 @@ const contactsCopy = createContactsCopy({
   fetch: (row, p, init) => mesh.peerFetch(row, p, init),
   isHub,
   presence,
+  sealed: { rows: () => onSite.sealedRows(), take: (rows) => onSite.takeSealed(rows) },
   changed: pushLive,
   log,
 });

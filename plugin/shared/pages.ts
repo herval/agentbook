@@ -25,7 +25,7 @@ import { statesOf, withState } from "./live-state.ts";
 import { WIDGET_MAX, WIDGETS, WIDTHS, cleanData, noteLines } from "./widgets.ts";
 import { isPanel, panelFrom, rangeLabel } from "./dashboards.ts";
 import { mb } from "./artifacts.ts";
-import type { ArtifactFiles, By, Iso, Launch, NoteComment, Page, PagePost, PageChange, PageRowChange, PageColor, PageContributor, PageDash, PageRows, PageSnapshot, PageVersion, PanelQuery, State, Widget, WidgetData, WidgetType, WidgetWidth } from "./types.ts";
+import type { ArtifactFiles, By, Iso, Launch, NoteComment, Page, PagePost, PageChange, PageRowChange, PageColor, PageContributor, PageDash, PageRows, PageSnapshot, PageVersion, PanelQuery, PublicCopy, State, Widget, WidgetData, WidgetType, WidgetWidth } from "./types.ts";
 
 // A widget as an agent or a person gives it (JSON), before widgetFrom checks it.
 export interface WidgetGiven {
@@ -73,6 +73,8 @@ export type PageOp =
   | { t: "page.color"; pid: string; color?: unknown }
   // Its picture, or none (null): its emoji again.
   | { t: "page.picture"; pid: string; picture?: unknown }
+  // Its public copy (server/api/public-site.ts), or none (null).
+  | { t: "page.site"; pid: string; site: PublicCopy | null }
   // A person put on it (`who.user`), or what they may do with it changed (`role`; none: as it was, and to edit for
   // someone new), or taken off; `who.agent`: an agent listed from before contributors were people, taken off.
   | { t: "page.contributor"; pid: string; who?: { agent?: string; user?: string } | null; role?: Role; remove?: boolean; by?: string | null }
@@ -556,6 +558,10 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
     }
     case "page.picture": {
       if (p) p.picture = pictureField(op.picture);
+      break;
+    }
+    case "page.site": {
+      if (p) p.site = op.site;
       break;
     }
     case "page.contributor": {

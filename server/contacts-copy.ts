@@ -28,6 +28,7 @@ import type { Contact } from "../plugin/shared/types.ts";
 import type { createAccounts } from "./accounts.ts";
 import type { ContactsConnection, ConnectionKey } from "./contacts-connection.ts";
 import type { Secrets } from "./secrets.ts";
+import type { SealedRow } from "./storage/public-site.ts";
 import type { CommentReplyRow, ContactSeesRow, EmailInviteRow, InviteInRow, PeopleTables, RemoteCommentRow, RemotePersonRow, RemoteRecordRow, SpaceInRow, SpacePersonRow } from "./storage/people.ts";
 
 export const CONTACTS_COPY_PATH = "/api/cli/mesh/door-copy";
@@ -59,6 +60,9 @@ export interface ContactsCopy {
   // Your invites by email waiting at the relay, and theirs to you not answered yet (a home before these has none).
   email_invites?: EmailInviteRow[];
   invites_in?: InviteInRow[];
+  // The sealed copies on the public site for people on other agentbooks, their keys opened (a home before these has
+  // none): the hub that takes the connection over keeps them up to date, and deletes them.
+  sealed?: SealedRow[];
   records: RemoteRecordRow[];
   outbox: Out[];
 }
@@ -85,6 +89,8 @@ interface Deps {
   isHub: (machine: string) => boolean;
   // What you ping agentbook-relay with, for your contacts to see you online (./presence.ts): every hub pings as you.
   presence?: { key: () => string | null; take: (key: unknown) => void };
+  // The sealed copies here (./api/public-site.ts).
+  sealed?: { rows: () => SealedRow[]; take: (rows: SealedRow[]) => void };
   // Something people see changed.
   changed: () => void;
   log: (line: string) => void;
@@ -143,6 +149,7 @@ export function createContactsCopy(d: Deps) {
       sees: d.people.contactSees().filter((r) => ids.has(r.user_id)),
       email_invites: d.people.emailInvites(),
       invites_in: d.people.invitesIn().filter((r) => ids.has(r.user_id)),
+      ...(d.sealed ? { sealed: d.sealed.rows() } : {}),
       records: d.people.records(),
       ...(presence ? { presence } : {}),
       outbox: db.waiting().map(({ to_acct, kind, body, dedupe }) => ({ to_acct, kind, body, dedupe })),
@@ -335,6 +342,8 @@ export function createContactsCopy(d: Deps) {
       }
       for (const x of d.people.invitesIn()) if (!ii.has(x.user_id)) d.people.dropInviteIn(x.user_id);
     }
+
+    if (c.sealed) d.sealed?.take(list<SealedRow>(c.sealed));
 
     // The key, sealed with this page's own secret key; without one, people and contacts only.
     let key: string | null = null;

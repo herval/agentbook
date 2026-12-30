@@ -159,7 +159,9 @@ export const FIELDS: Record<RecordType, Record<string, Field>> = {
   // with it, as one of its people (roles.ts), said whatever it is, so that one with none is an older agentbook's.
   // `asked`: to an Owner, who's asked onto it and hasn't answered; a task's, a group's and a doc's are the same.
   // `view`: what its connector panels' numbers are for, the range it opens on and what its variables pick.
-  page: { view: shape({ range: text(10), vars: list(shape({ label: text(60), value: text(200) }), 8) }), title: text(200), role: text(20), visibility: text(20), people: list(WHO, 50), asked: list(WHO, 50), emoji: text(16), about: text(2000), version: count, updated: when, widgets: list(WIDGET, PAGE_WIDGETS), kind: oneOf("artifact"), files: list(ART_FILE, ARTIFACT_FILES) },
+  // `copy`: an artifact's sealed copy on the public site, by its id there and the key that opens it, for while your
+  // agentbook is off (./api/public-site.ts): only to someone the copy is for.
+  page: { copy: shape({ id: text(22), key: text(43) }), view: shape({ range: text(10), vars: list(shape({ label: text(60), value: text(200) }), 8) }), title: text(200), role: text(20), visibility: text(20), people: list(WHO, 50), asked: list(WHO, 50), emoji: text(16), about: text(2000), version: count, updated: when, widgets: list(WIDGET, PAGE_WIDGETS), kind: oneOf("artifact"), files: list(ART_FILE, ARTIFACT_FILES) },
   // A task: its title, whether it's done, and the threads on it (their records' ids); for the people on it (`people`)
   // its note and pull requests too.
   task: { title: text(500), done: yes, done_at: when, updated: when, threads: list(text(200), 50), note: text(4000), role: text(20), visibility: text(20), people: list(WHO, 50), asked: list(WHO, 50), prs: list(PR, 20) },
@@ -349,9 +351,9 @@ const threadWho = (id: string, rows: Row[]): Someone[] => [
     return w ? [{ ...w, role: x.role as string }] : [];
   }),
 ];
-export function pageRecord(p: Row, named: Named, role: Role | null = null, people: Someone[] = [], asked: Someone[] = []): Rec {
+export function pageRecord(p: Row, named: Named, role: Role | null = null, people: Someone[] = [], asked: Someone[] = [], copy: { id: string; key: string } | null = null): Rec {
   // What someone on it may do, who else is, and who's asked.
-  const on = role ? { role, people, ...(asked.length ? { asked } : {}) } : {};
+  const on = role ? { role, people, ...(asked.length ? { asked } : {}), ...(copy ? { copy } : {}) } : {};
   if (p.kind === "artifact") {
     const files = Object.entries((p.files || {}) as Record<string, Row>).map(([path, f]) => ({ path, sha: f.sha, size: f.size, type: f.type }));
     // A Sheet's cells and a whiteboard's elements are its rows, so they go with it, as they were last kept (api/its-rows.ts).
@@ -457,7 +459,7 @@ export function recordsFor(viewer: User, me: User, handle: string, named: Named,
   }
   for (const p of v.pages as Row[]) if (!p.archived && (p.owner == null || p.owner === me.username)) {
     const role = pageRole(state.pages[p.id] || (p as Page), viewer.username);
-    out.push(pageRecord(state.pages[p.id] || p, named, role, role ? whoIn(`page:${p.id}`) : [], askedFor(`page:${p.id}`, role)));
+    out.push(pageRecord(state.pages[p.id] || p, named, role, role ? whoIn(`page:${p.id}`) : [], askedFor(`page:${p.id}`, role), p.kind === "artifact" && role ? copyOf(`page:${p.id}`, viewer.id) : null));
   }
   // Your tasks: one they're on (people-spaces.ts put them on it), with every thread on it; one in a group they're in, with
   // the threads on it they see.
@@ -471,6 +473,9 @@ export function recordsFor(viewer: User, me: User, handle: string, named: Named,
   const seen = new Set<string>();
   return out.filter((r) => !seen.has(keyOf(r)) && !!seen.add(keyOf(r)));
 }
+// The sealed copy of one of yours for someone it's for (./api/public-site.ts says).
+let copyOf: (item: string, uid: string) => { id: string; key: string } | null = () => null;
+export const copiesFor = (f: typeof copyOf) => void (copyOf = f);
 // Who's on a task (you, people elsewhere), and its pull requests, for the people on it.
 export type Someone = { acct: string; handle: string; role?: string; made?: boolean };
 let whoOf: (uid: string) => Someone | null = () => null;

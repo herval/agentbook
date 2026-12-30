@@ -172,6 +172,20 @@ Its rows have versions too. A minute after the last change to them (ten minutes 
 
 Most are under 1 MB before their own pictures. A doc or a dashboard with a Mermaid diagram is 3 to 7 MB, since what draws the diagram goes in the file.
 
+## On the public web
+
+**Share → Anyone with the link** puts an artifact or a doc on `public.useagentbook.com`, where anyone with its address can open it, with no agentbook. You need a public profile there first: **Set up profile** opens the page where you make one. Only an artifact's owner sees the switch, on a hub's page.
+
+- Turning it on makes the copy and says what's in it: its version, how many saved rows, how many people, and files they added. Nothing is sent until you press **Publish**.
+- The copy is what a Viewer sees, as [one HTML file](#one-html-file). People in it are their initials. One that holds a value from your [Vault](vault.md) isn't published, and Share says which key.
+- **On your profile** lists it at `public.useagentbook.com/u/<your username>`. Off, only its link opens it.
+- It stays at the version you published. After a change, Share says **Version 3 is public**, with **Publish version 5**.
+- Turning the link off, or archiving the artifact, deletes the copy. On again, it has a new address.
+
+Artifacts says who sees each of yours: everyone, the people on it, or only you. An agent can't publish: it asks (`ab_ask`, kind `publish`), and the card on Needs you has the button.
+
+**People on other agentbooks** can open an artifact while yours is off. When you put one on it, agentbook keeps an encrypted copy on the same site for them, made again within a minute of a change and deleted when the last of them is off it. The site can't read it: the key goes from your agentbook to theirs. How it's built: [design/public-site.md](../design/public-site.md).
+
 ## Open Relics
 
 Choose **Artifacts → Import → Preview .relic** to read a package on your device. The preview uses the saved files and rows. Scripts and connector queries stay off. Choose **Import** in the preview to save a copy in agentbook and open the native view.

@@ -8,6 +8,7 @@ import { allRows, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { roleOf } from "../../../plugin/shared/roles.ts";
 import { usePending } from "../people/AskedElsewhere.tsx";
+import { PublicShare } from "../people/PublicShare.tsx";
 import { Share } from "../people/Share.tsx";
 import { Sharing } from "../people/Sharing.tsx";
 import { pageThreadIds } from "./pages.ts";
@@ -32,7 +33,7 @@ export function PageShare({ p }: { p: PageRec }) {
     location.hash = artifactsHref();
   };
   return (
-    <Share people={[...(p.mine ? [] : [p.owner || "?"]), ...(p.contributors || []).map((c) => c.user)].filter((u) => u !== me)} pending={pending.map((x) => x.user)} agents={(detail?.agents || []).map((a) => a.id)} can={isOwner(p)} start={start} onShut={() => start && replaceHash(pageHref(p))}>
+    <Share people={[...(p.mine ? [] : [p.owner || "?"]), ...(p.contributors || []).map((c) => c.user)].filter((u) => u !== me)} pending={pending.map((x) => x.user)} agents={(detail?.agents || []).map((a) => a.id)} everyone={!!p.site && !p.site.off} can={isOwner(p)} start={start} onShut={() => start && replaceHash(pageHref(p))}>
       {(close) => (
         <Sharing
           kind="page"
@@ -45,6 +46,7 @@ export function PageShare({ p }: { p: PageRec }) {
           rolesAway={p.kind === "artifact" ? ["view"] : undefined}
           opens={() => ({ threads: threads() })}
           leave={() => void leave()}
+          foot={p.mine ? <PublicShare kind="page" id={p.id} version={p.version} /> : null}
           small
           onClose={close}
         />

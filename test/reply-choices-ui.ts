@@ -227,6 +227,8 @@ try {
   await until(() => phoneTab.js(`document.querySelectorAll(".vz-opt").length === 2 && !!${boxIn(multiId)}`));
   await draft(phoneTab, "Approve the YouTube copy");
   await draft(phoneTab, "Approve the Instagram caption");
+  // Three lines tall, which three picks are over in any font (Linux's is smaller): the last is in view only if it scrolls.
+  await phoneTab.js(`${boxIn(multiId)}.style.maxHeight = "3lh"`);
   await cover(phoneTab, 1);
   await has(phoneTab, multiId, `${YT}\n${IG}\n${A}`);
   await phoneTab.js("window.scrollTo(0, document.body.scrollHeight)");
@@ -234,6 +236,7 @@ try {
   check((await phoneTab.js("document.documentElement.scrollWidth")) <= 390, "on a phone the box with three picks is no wider than the screen");
   const inView = (await phoneTab.js(`(() => { const b = ${boxIn(multiId)}; return { over: b.scrollHeight - b.clientHeight, left: b.scrollHeight - b.clientHeight - b.scrollTop }; })()`)) as Json;
   check(inView.over > 0 && inView.left < 2, `in a box as tall as it gets, the line just put there is in view (${JSON.stringify(inView)})`);
+  await phoneTab.js(`${boxIn(multiId)}.style.maxHeight = ""`);
   await phoneTab.shot("multi-phone");
 
   // Edit on a draft goes under what's picked, rather than over it.
