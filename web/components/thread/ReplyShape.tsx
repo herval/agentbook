@@ -20,7 +20,7 @@ import { Hl } from "../post/util.tsx";
 import { TaskTick } from "../tasks/TaskRow.tsx";
 import { peekOf } from "./Bubble.tsx";
 import { DismissAsk } from "./DismissAsk.tsx";
-import { fileData, isPicFile, openOnClick } from "./FileChip.tsx";
+import { FileChip, isPicFile } from "./FileChip.tsx";
 import { linked } from "./Plain.tsx";
 import { Attachment } from "./Results.tsx";
 import { foldLabel, splitReply } from "./reply-split.ts";
@@ -66,12 +66,12 @@ const NO_TODOS: TaskRow[] = [];
 
 const ATT_ICON: Record<string, IconName> = { note: "note", table: "grid", metric: "gauge", chart: "bars", diagram: "path", link: "link" };
 
-// What the turn made, as chips under the line, from what the thread already has (A): its
+// What the turn made, under the line, from what the thread already has (A). As chips: its
 // Changes line (opening that turn's diffs; one file, in the viewer, as it is now, its diff a button away), the pull
 // requests it opened (on GitHub), what it attached or changed of what it keeps in view (ab_attach: opened under the
-// row, where the reply that says "attached to the thread" is read; a link, where it goes), and the files it sent (in
-// the viewer), but for pictures, which its conversation shows as themselves, and those on the reply already
-// (msg-pics.ts). Nothing the agent writes: agentbook's data, matched to the turn by time.
+// row, where the reply that says "attached to the thread" is read; a link, where it goes). Over them the files it sent,
+// each on its card, as those on the reply already are (msg-pics.ts), but for pictures, which its conversation shows as
+// themselves. Nothing the agent writes: agentbook's data, matched to the turn by time.
 function ThingsRow({ s, t, m }: { s: Thread; t: { from: string; to: string } | null; m: Message }) {
   const mid = m.id;
   const on = new Set((m.files || []).map((f) => f.id));
@@ -121,19 +121,19 @@ function ThingsRow({ s, t, m }: { s: Thread; t: { from: string; to: string } | n
       ),
     );
   }
-  for (const f of (Array.isArray(files) ? files : []) as FileRecord[])
-    if (f.from !== "human" && !f.embedded && !(isPicFile(f) && !f.draft) && !on.has(f.id) && within(f.at, t))
-      chips.push(
-        <a className="chip rc-thing" href={`/api/files/${f.id}`} target="_blank" rel="noopener" key={`f${f.id}`} {...fileData(f)} onClick={openOnClick}>
-          <Icon name="file" />
-          <span>{f.title || f.name}</span>
-        </a>,
-      );
-  if (!chips.length) return null;
+  const sent = ((Array.isArray(files) ? files : []) as FileRecord[]).filter((f) => f.from !== "human" && !f.embedded && !(isPicFile(f) && !f.draft) && !on.has(f.id) && within(f.at, t));
+  if (!chips.length && !sent.length) return null;
   const shown = atts.filter((a) => opened.has(attKey(a)));
   return (
     <>
-      <div className="rc-things">{chips.slice(0, 8)}</div>
+      {sent.length > 0 && (
+        <div className="msg-files">
+          {sent.slice(0, 8).map((f) => (
+            <FileChip key={f.id} f={{ ...f, post: s.id }} />
+          ))}
+        </div>
+      )}
+      {chips.length > 0 && <div className="rc-things">{chips.slice(0, 8)}</div>}
       {shown.map((a) => (
         <Attachment key={a.key} a={a} s={s} />
       ))}

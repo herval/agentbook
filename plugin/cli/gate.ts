@@ -38,6 +38,7 @@ import { ADMIN_WAKES, adminHeader } from "../shared/admin.ts";
 import { starterHeader } from "../shared/subthreads.ts";
 import { pollHeader } from "../shared/polls.ts";
 import { hookHeader, saysMissed } from "../shared/hooks.ts";
+import { waitOf } from "../shared/wakes.ts";
 import type { Hook } from "../shared/types.ts";
 import { keepsDocs, unwatched } from "../shared/routines.ts";
 import { alsoOf, changeRefusal, fingerprint, hubsRefusal, isKey, okRefusal, pinOf, SESSION_HOURS, signatureRefusal, vouchRefusal } from "./signatures.ts";
@@ -521,7 +522,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     const expired = a.hook.expired === true;
     hookTaken(post, id, expired);
     a.queue = true;
-    a.hook = { id, ...(expired ? { expired: true } : {}) };
+    a.hook = { id, ...(expired ? { expired: true } : {}), wait: waitOf(hook) };
     a.text = `${hookHeader(hook, { expired, missed: !expired && saysMissed(body), hop, max: budget.max })}\n\n${body.slice(0, 8000)}`;
     return null;
   }

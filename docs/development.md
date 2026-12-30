@@ -62,6 +62,7 @@ node test/mcp-apps.ts # Codex MCP Apps, tool visibility and server scope. mcp-ap
 node test/mcp-apps-claude.ts # Claude Code transcript, which calls show an app, folder trust and live calls with a simulated control pipe
 node test/start-error-ui.ts # why a thread or a subthread couldn't start, with Trust and retry, everywhere it shows: tabs, cards, rows, the board, the Workbench and the Chat (in a real browser)
 node test/plan-shown.ts # the plan Claude Code writes for the terminal's sidebar: on the reply, once however often it's written, and Claude told there's no sidebar
+node test/hooks.ts    # what a thread can wait for (ab_when), what wakes it and what it's told; wakes-ui.ts (those wakes as cards, and pings as their sender's, in the conversation and the queue, in a real browser)
 node test/lost-replies.ts # a reply its Stop hook couldn't get to agentbook: agentbook-cli too busy, off, its answer late, or the hook killed
 node test/backup-run-ui.ts # a routine's run whose agent is signed out and whose fallbacks can't start: both stay in its thread, Trust and retry has one take over, and the run makes one post; the same for a stuck thread and a guest (in a real browser)
 node test/claude-hangs.ts # Claude Code hanging as a thread wakes: the message says how long agentbook waited, and names a stuck keychain

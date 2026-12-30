@@ -9,13 +9,11 @@ import { agoText } from "../../lib/format.ts";
 import { isImage } from "../../lib/markdown.ts";
 import type { ChangedFile, Changes, Step, ThreadDetail } from "../../lib/types.ts";
 import { openPeek, openShot, peekSrc, peekUrl, shotsOf } from "../../lib/viewer.ts";
-import { Icon } from "../Icon.tsx";
-import type { IconName } from "../Icon.tsx";
-import { FileChip, fileData, openOnClick } from "./FileChip.tsx";
+import { FileChip, FileFace, fileData, openOnClick } from "./FileChip.tsx";
 import { Sec } from "./Sec.tsx";
 
 const SEEN = 12; // the pictures it saw, its latest, until you ask for all
-const THUMBS = 24; // pictures it made shown as themselves; the rest as rows
+const THUMBS = 24; // pictures it made shown as themselves; the rest on cards
 
 // Code, by its name: what Changes is for. Everything else it made is an asset.
 const CODE = /\.(m?[jt]sx?|c[jt]s|py|go|rs|rb|java|kts?|swift|c|cc|cpp|h|hpp|cs|php|sh|bash|zsh|fish|ps1|css|scss|sass|less|sql|ya?ml|toml|ini|lock|json|jsonc|xml|gradle|vue|svelte|astro|lua|pl|r|scala|clj|exs?|erl|hs|dart|tf|proto|mk|cfg|conf|patch|diff)$/i;
@@ -24,13 +22,6 @@ export const isCode = (p: string) => CODE.test(p) || CODE_NAMES.test(p);
 
 const baseName = (p: string) => p.split("/").filter(Boolean).pop() || p;
 const folderOf = (p: string) => p.split("/").slice(0, -1).join("/");
-function iconOf(p: string): IconName {
-  if (isImage(p)) return "image";
-  if (/\.(mp4|mov|webm|m4v|mkv|mp3|wav|m4a|aac|ogg|flac)$/i.test(p)) return "play";
-  if (/\.html?$/i.test(p)) return "globe";
-  if (/\.(md|mdx|txt|rtf|pdf|docx?|pages)$/i.test(p)) return "note";
-  return "file";
-}
 
 // A picture it made, as itself: its machine says where its bytes are (read.file's peek), then it loads from there.
 function PeekThumb({ post, path }: { post: string; path: string }) {
@@ -46,20 +37,13 @@ function PeekThumb({ post, path }: { post: string; path: string }) {
   return src ? <img src={src} alt="" loading="lazy" decoding="async" /> : <span className="as-ph" />;
 }
 
-function MadeRow({ s, f }: { s: ThreadDetail; f: ChangedFile }) {
-  const dir = folderOf(f.path);
+// Anything else it made, on the card a file it sent has: whether it's new, when, and the folder it's in.
+function MadeFile({ s, f }: { s: ThreadDetail; f: ChangedFile }) {
+  const note = [f.kind === "create" ? "New" : "Changed", f.at && agoText(f.at), baseName(folderOf(f.path))].filter(Boolean).join(" · ");
   return (
-    <li>
-      <button type="button" className="as-row" data-asset={f.path} title={f.path} onClick={() => openPeek(s.id, f.path)}>
-        <Icon name={iconOf(f.path)} />
-        <span className="as-name">
-          <b>{baseName(f.path)}</b>
-          {dir && <small>{tildeOn(s.machine, dir)}</small>}
-        </span>
-        <span className="as-how">{f.kind === "create" ? "new" : "changed"}</span>
-        {f.at && <time>{agoText(f.at)}</time>}
-      </button>
-    </li>
+    <button type="button" className="file" data-asset={f.path} title={tildeOn(s.machine, f.path)} onClick={() => openPeek(s.id, f.path)}>
+      <FileFace name={baseName(f.path)} note={note} />
+    </button>
   );
 }
 
@@ -73,7 +57,7 @@ export function AssetsPane({ s, chg, steps, fold }: { s: ThreadDetail; chg: Chan
   const changed = (chg?.files || []).filter((f) => f.kind !== "delete" && f.kind !== "gone");
   const made = changed.filter((f) => !isCode(f.path)).sort((a, b) => newest(a.at, b.at));
   const madePics = made.filter((f) => isImage(f.path) && !f.elsewhere).slice(0, THUMBS);
-  const madeRows = made.filter((f) => !madePics.includes(f));
+  const madeFiles = made.filter((f) => !madePics.includes(f));
   const seen = shotsOf(s.id, steps).reverse();
   const seenShown = allSeen ? seen : seen.slice(0, SEEN);
   const all = sent.length + made.length + seen.length;
@@ -124,12 +108,12 @@ export function AssetsPane({ s, chg, steps, fold }: { s: ThreadDetail; chg: Chan
                 ))}
               </div>
             )}
-            {madeRows.length > 0 && (
-              <ul className="as-rows">
-                {madeRows.map((f) => (
-                  <MadeRow key={f.path} s={s} f={f} />
+            {madeFiles.length > 0 && (
+              <div className="files-row as-files">
+                {madeFiles.map((f) => (
+                  <MadeFile key={f.path} s={s} f={f} />
                 ))}
-              </ul>
+              </div>
             )}
           </section>
         )}
