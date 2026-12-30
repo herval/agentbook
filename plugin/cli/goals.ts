@@ -707,6 +707,23 @@ export function createGoals(h: GoalsHost) {
     sweeping.unref?.();
   }
 
+  // A thread that starts with a goal is there.
+  function arrived(post: string | null | undefined): void {
+    const s = post ? state.sessions[post] : null;
+    if (!s?.goal || open.has(post)) return;
+    // One that takes a thread over goes on with that thread's goal, from where that one got to; and with none, once
+    // that's off it.
+    const host = h.hostOf(post);
+    if (host && !host.goal) void act({ post, do: "clear" }).catch((e) => log(`goals: ${s.label}: ${e.message}`));
+    else if (host?.goal && sameGoal(host.goal.text, s.goal.text) && host.goal.at !== s.goal.at) put(post, host.goal);
+    else if (goalOpen(s.goal)) {
+      open.add(post);
+      // One that starts with it goes on by itself.
+      if (!s.goal.checks?.length) held.set(post, false);
+      touch(post);
+    }
+  }
+
   function heard(op: { t: string; [k: string]: any }): void {
     if (op.t.startsWith("launch.") || op.t === "session.hello") overs = null;
     if (["session.goal", "session.flag", "session.off", "session.gone", "session.fallback"].includes(op.t)) sweepSoon();
@@ -725,23 +742,9 @@ export function createGoals(h: GoalsHost) {
       if (lead) tell(lead, `t:${op.post}`, { post: op.post, at: Date.now() });
       return;
     }
-    if (op.t === "session.hello") {
-      const post = state.procs[op.proc];
-      const s = state.sessions[post];
-      if (!s?.goal || open.has(post)) return;
-      // One that takes a thread over goes on with that thread's goal, from where that one got to; and with none, once
-      // that's off it.
-      const host = h.hostOf(post);
-      if (host && !host.goal) void act({ post, do: "clear" }).catch((e) => log(`goals: ${s.label}: ${e.message}`));
-      else if (host?.goal && sameGoal(host.goal.text, s.goal.text) && host.goal.at !== s.goal.at) put(post, host.goal);
-      else if (goalOpen(s.goal)) {
-        open.add(post);
-        // One that starts with it goes on by itself.
-        if (!s.goal.checks?.length) held.set(post, false);
-        touch(post);
-      }
-      return;
-    }
+    if (op.t === "session.hello") return arrived(state.procs[op.proc]);
+    // On a slow machine its session is there first, and has the goal only as its start hears which session that is.
+    if (op.t === "launch.started") arrived(state.launches[op.lid]?.post);
     if (!open.size) return;
     if (op.t === "session.when" && open.has(op.post)) {
       if (op.hook) hooks.set(op.hook.id, op.hook);

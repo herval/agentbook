@@ -370,6 +370,31 @@ try {
   check(/taken off/.test(lead.round("Checking the links.", "Links aren't checked yet") || ""), "the round it's on is the last");
   check((await wakeOf(lead.id)) === "/goal clear" && (await goalOf(lead.id)) === null, "and its agent's goal goes too, once that's over");
 
+  // ---------- there before its start is ----------
+  // Its session says hello, then Claude Code says which one it started, and only then comes its first prompt.
+  {
+    const words = "The footer is right";
+    fs.writeFileSync(path.join(FAKE, "next.txt"), "slow-0001");
+    fs.writeFileSync(path.join(FAKE, "slow.txt"), "1500");
+    const making = owner.post("/api/launch", { agent: "claude", root: project, prompt: words, goal: true, mode: "admin" });
+    const call = (await until(() => calls().find((c) => c.args.includes("--bg") && c.args[0].includes(words)))) as Json;
+    const slow = session("slow-0001", Object.fromEntries(Object.entries(call?.env || {}).filter(([k, v]) => /^AGENTBOOK_L/.test(k) && v)));
+    slow.hook("SessionStart", { source: "startup" });
+    check(!(await goalOf(slow.id)), "a session can be there before agentbook hears which one it started");
+    await making;
+    const g = await until(() => goalOf(slow.id));
+    check(g?.by === "you" && g.state === "on", "and has its goal from then on", JSON.stringify(g));
+    slow.prompt(call?.args[0]);
+    const { s: wren } = await launch("wren-0001", () => agent(slow).post("/threads", { do: "start", prompt: "Fix the footer links" }), "Fix the footer links");
+    await until(async () => (await thread(wren.id)).busy);
+    check(/1 thread it started is at work/.test(slow.round("Started one on the links.", "2 links are dead") || ""), "and waits for its threads", JSON.stringify(await goalOf(slow.id)));
+    await until(async () => !(await thread(slow.id)).busy);
+    wren.ends("Both links work.");
+    const heard = await until(() => calls().find((c) => c.args.includes("--resume") && c.args.includes(slow.id)));
+    check(/finished its turn: "Both links work\."/.test(heard?.args[0] || ""), "and hears from them", heard?.args[0]);
+    await tell(slow.id, { do: "clear" });
+  }
+
   // ---------- typed in a terminal ----------
   const own = session("own-0001");
   own.hook("SessionStart", { source: "startup" });
