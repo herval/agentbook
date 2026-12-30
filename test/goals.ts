@@ -384,13 +384,16 @@ try {
     await making;
     const g = await until(() => goalOf(slow.id));
     check(g?.by === "you" && g.state === "on", "and has its goal from then on", JSON.stringify(g));
+    const woken = () => calls().filter((c) => c.args.includes("--resume") && c.args.includes(slow.id));
+    await sleep(2500);
+    check(!woken().length, "its first turn may be a while coming: nothing nudges it before that", woken()[0]?.args[0]);
     slow.prompt(call?.args[0]);
     const { s: wren } = await launch("wren-0001", () => agent(slow).post("/threads", { do: "start", prompt: "Fix the footer links" }), "Fix the footer links");
     await until(async () => (await thread(wren.id)).busy);
     check(/1 thread it started is at work/.test(slow.round("Started one on the links.", "2 links are dead") || ""), "and waits for its threads", JSON.stringify(await goalOf(slow.id)));
     await until(async () => !(await thread(slow.id)).busy);
     wren.ends("Both links work.");
-    const heard = await until(() => calls().find((c) => c.args.includes("--resume") && c.args.includes(slow.id)));
+    const heard = await until(() => woken()[0]);
     check(/finished its turn: "Both links work\."/.test(heard?.args[0] || ""), "and hears from them", heard?.args[0]);
     await tell(slow.id, { do: "clear" });
   }

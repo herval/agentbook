@@ -502,7 +502,8 @@ export function createGoals(h: GoalsHost) {
     const n = was && was.check === check ? was.n : 0;
     const since = Math.max(Date.parse(s.turn_ended || "") || 0, Date.parse(g.since) || 0, was?.at || 0);
     const times = left.get(s.id) || 0;
-    const rest = !s.turn_ended ? FIRST_MS : going.length ? LEFT_MS * 2 ** Math.min(times, 4) : SETTLE_MS;
+    // (A session says it's idle as it starts, before its first turn.)
+    const rest = !s.turn_started ? FIRST_MS : going.length ? LEFT_MS * 2 ** Math.min(times, 4) : SETTLE_MS;
     const wait = since + rest - Date.now();
     if (wait > 0) return touch(s.id, Math.min(wait + 50, 60e3));
     // Two that led to no check: its agent has no such goal any more. It's set again, and if that does nothing either,
