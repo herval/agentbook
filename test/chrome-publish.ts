@@ -1,4 +1,4 @@
-// make extension-status and make extension-publish (scripts/chrome-publish.ts), with a stand-in for Google's API and a
+// make extension-status, extension-upload and extension-publish (scripts/chrome-publish.ts), with a stand-in for Google's API and a
 // repo of its own whose `make extension-zip` writes a stand-in package.
 
 import assert from "node:assert/strict";
@@ -103,7 +103,7 @@ try {
   store = { publishedItemRevisionStatus: revision("PUBLISHED", "0.8.0") };
   write("extension/panel.tsx", "x\n");
   r = await run();
-  assert.match(r.out, /builds only what's committed/);
+  assert.match(r.out, /built only from what's committed/);
   commit("Panel");
   version("0.8.0");
   commit("Back to 0.8.0");
@@ -126,6 +126,11 @@ try {
   assert.match(r.out, /Section 3 of docs\/chrome-web-store\.md changed since 0\.8\.0/);
   assert.deepEqual(calls, ["fetchStatus"]);
   upload = { uploadState: "SUCCEEDED", crxVersion: "0.9.0" };
+  r = await run(["--upload"]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(calls, ["fetchStatus", "upload"]);
+  assert.match(r.out, /0\.9\.0 is uploaded as a draft\. Nothing was submitted\./);
+  console.log("PASS  A draft goes up before the console has the new texts, and isn't submitted");
   publish = { code: 200, body: { state: "PENDING_REVIEW", warningInfo: { warnings: [{ reason: "BROAD_HOSTS", description: "Review can take longer." }] } } };
   r = await run(["--publish"], { TEXTS: "1" });
   assert.equal(r.code, 0, r.out);

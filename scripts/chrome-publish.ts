@@ -6,6 +6,8 @@
 //                                             Changes nothing, and asks Google for a token that can't.
 //   node scripts/chrome-publish.ts --publish  make extension-publish: builds extension/ as committed, uploads the
 //                                             package and submits it for review. It goes live once Google approves.
+//   node scripts/chrome-publish.ts --upload   make extension-upload: the same, without submitting. The console asks why
+//                                             a new permission is needed only once a package that has it is uploaded.
 //
 // CHROME_WEB_STORE_KEY: the JSON key of the publisher's service account, as `agentbook-cli vault run` puts it in.
 // TEXTS=1: the console already has section 3's texts, which the API can't change.
@@ -22,6 +24,7 @@ const MANIFEST = "extension/manifest.json";
 const GUIDE = "docs/chrome-web-store.md";
 const POLL_MS = Number(process.env.CHROME_WEB_STORE_POLL_MS) || 5000;
 const publishing = process.argv.includes("--publish");
+const uploading = publishing || process.argv.includes("--upload");
 
 type Revision = { state?: string; distributionChannels?: { crxVersion?: string }[] };
 type Status = { publishedItemRevisionStatus?: Revision; submittedItemRevisionStatus?: Revision; lastAsyncUploadState?: string; takenDown?: boolean; warned?: boolean };
@@ -59,7 +62,7 @@ async function signIn(scope: string) {
   return answer.access_token || fail(`Google didn't take CHROME_WEB_STORE_KEY: ${answer.error_description || answer.error || r.status}.`);
 }
 
-const token = await signIn(`https://www.googleapis.com/auth/chromewebstore${publishing ? "" : ".readonly"}`);
+const token = await signIn(`https://www.googleapis.com/auth/chromewebstore${uploading ? "" : ".readonly"}`);
 async function ask<T>(what: string, url: string, init: RequestInit = {}): Promise<T> {
   const r = await fetch(`${API}/${url}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` } });
   const text = await r.text();
@@ -86,11 +89,11 @@ if (sent && (sent !== live || sentState !== "PUBLISHED")) console.log(`Submitted
 console.log(`In ${MANIFEST}: ${version}`);
 if (now.warned) console.log("Google has a policy warning on the listing: see the console.");
 if (now.takenDown) console.log("Google took the listing down for a policy violation: see the console.");
-if (!publishing) process.exit(0);
+if (!uploading) process.exit(0);
 
 // What would go wrong, before anything is built or sent.
 if (now.takenDown) fail("Nothing was uploaded.");
-if (git("status", "--porcelain")) fail("make extension-publish builds only what's committed: commit or set aside the changes first.");
+if (git("status", "--porcelain")) fail("The package is built only from what's committed: commit or set aside the changes first.");
 if (sentState === "PENDING_REVIEW" || sentState === "STAGED") fail(`${sent} is ${SAYS[sentState]}. Nothing was uploaded: wait for that one, or cancel it in the console.`);
 const last = [live, sent].filter(Boolean).reduce((a, b) => (newer(b, a) ? b : a), "0");
 if (!newer(version, last)) fail(`The store has had ${last}: set a higher "version" in ${MANIFEST} and commit it.`);
@@ -98,10 +101,10 @@ if (!newer(version, last)) fail(`The store has had ${last}: set a higher "versio
 // The API takes the package alone. The description, the reasons for each permission and the reviewers' instructions are
 // typed into the console, so they stop this when they've changed since the last version sent.
 const texts = (at: string) => /^## 3\.[\s\S]*?(?=^## |(?![\s\S]))/m.exec(git("show", `${at}:${GUIDE}`))?.[0].trim() || "";
-if (process.env.TEXTS !== "1") {
+if (publishing && process.env.TEXTS !== "1") {
   const from = git("log", "--reverse", "--format=%H", `-S"version": "${last}"`, "--", MANIFEST).split("\n")[0];
   if (!from) fail(`Can't find the commit that set ${last} in ${MANIFEST}, to see whether the console's texts changed since. If the console has section 3 of ${GUIDE} as it is, run this again with TEXTS=1.`);
-  if (texts(from) !== texts("HEAD")) fail(`Section 3 of ${GUIDE} changed since ${last}, and the API can't change the console's texts. Nothing was uploaded.\nSee what changed: git diff ${from.slice(0, 7)} HEAD -- ${GUIDE}\nPaste it in the console and save the draft, then run this again with TEXTS=1.`);
+  if (texts(from) !== texts("HEAD")) fail(`Section 3 of ${GUIDE} changed since ${last}, and the API can't change the console's texts. Nothing was uploaded.\nSee what changed: git diff ${from.slice(0, 7)} HEAD -- ${GUIDE}\nPaste it in the console and save the draft, then run this again with TEXTS=1. For a permission the console doesn't list yet, run make extension-upload first.`);
 }
 
 execFileSync("make", ["--no-print-directory", "extension-zip"], { stdio: "inherit" });
@@ -115,6 +118,10 @@ for (let tries = 0; state === "IN_PROGRESS" && tries < 60; tries++) {
 }
 if (state !== "SUCCEEDED") fail(`The upload ended as ${state || "nothing Google names"}. Nothing was submitted.`);
 if (up.crxVersion && up.crxVersion !== version) fail(`Google read ${up.crxVersion} from the package, not ${version}. Nothing was submitted.`);
+if (!publishing) {
+  console.log(`${version} is uploaded as a draft. Nothing was submitted.`);
+  process.exit(0);
+}
 
 const done = await ask<{ state?: string; warningInfo?: { warnings?: { reason?: string; description?: string }[] } }>("submit the package, which is uploaded", `${NAME}:publish`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
 for (const w of done.warningInfo?.warnings || []) console.log(`Google warns: ${w.description || w.reason}`);

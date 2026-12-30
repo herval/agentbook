@@ -11,7 +11,7 @@ ifdef DEV
 export AGENTBOOK_PLUGIN_DIR := $(CURDIR)/plugin
 endif
 
-TARGETS := help install uninstall run dev start stop restart test linux typecheck build web extension extension-zip extension-store extension-status extension-publish mac mac-runtime mac-icons mac-release desktop desktop-runtime desktop-icons demo node cli release-notes release
+TARGETS := help install uninstall run dev start stop restart test linux typecheck build web extension extension-zip extension-store extension-status extension-upload extension-publish mac mac-runtime mac-icons mac-release desktop desktop-runtime desktop-icons demo node cli release-notes release
 .PHONY: $(TARGETS)
 
 # make cli <command> …: what follows `cli` goes to bin/agentbook-cli instead of being make's goals, so each
@@ -48,6 +48,7 @@ help:
 	@echo "make extension-zip  package the side panel in dist/agentbook-chrome.zip"
 	@echo "make extension-store  the Chrome Web Store's icons, tiles and screenshots in dist/chrome-web-store (CHROME: Chrome for Testing)"
 	@echo "make extension-status   the version on the Chrome Web Store and the one in review (CHROME_WEB_STORE_KEY)"
+	@echo "make extension-upload   upload the side panel as a draft, without submitting it"
 	@echo "make extension-publish  upload the side panel to the Chrome Web Store and submit it for review (docs/chrome-web-store.md, 4)"
 	@echo "make mac         agentbook for Mac, dist/mac/agentbook.app, with the agentbook it carries; signed for this Mac"
 	@echo "                 (OPEN=1 opens it; AGENTBOOK_KIT: agentbook-ios's Packages/AgentbookKit, docs/mac.md)"
@@ -134,6 +135,9 @@ extension-store: node
 
 extension-status: node
 	@node scripts/chrome-publish.ts
+
+extension-upload: node
+	@node scripts/chrome-publish.ts --upload
 
 extension-publish: node
 	@node scripts/chrome-publish.ts --publish
