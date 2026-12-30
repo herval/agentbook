@@ -1,7 +1,7 @@
 // Copying and opening stable canonical share links (plugin/shared/links.ts).
 // Uses `<relay>/open#<kind>/<acct>/<id>` whenever the server is signed in on a relay account, falling back to the
 // local origin URL only on standalone / test servers without a relay account.
-import { contentHash, contentLink, parseContentLink, placeOf, subQuery, type LinkKind } from "../../plugin/shared/links.ts";
+import { contentHash, contentLink, parseContentLink, placeOf, placeWithoutAcct, sameRelayOrigin, subQuery, type LinkKind } from "../../plugin/shared/links.ts";
 import { webUrl } from "./format.ts";
 import { go } from "./route.ts";
 import { getApp } from "./store.ts";
@@ -38,11 +38,14 @@ export async function copyUrl(url: string): Promise<void> {
 
 // Where a share link goes on this page, or null when the address isn't one (or is another relay's). One of your own
 // goes straight to the thing, as the Workbench and the chat open a thread in place by its address; someone else's is
-// looked up first (views/OpenLink.tsx).
+// looked up first (views/OpenLink.tsx). One with no account in it is taken for yours.
 export function hereHref(url: string): string | null {
+  if (!/^https?:/i.test(url)) return null;
   const auth = getApp().auth;
-  const ref = /^https?:/i.test(url) ? parseContentLink(url, auth?.relay?.url) : null;
-  if (!ref || "error" in ref) return null;
+  const relay = auth?.relay?.url;
+  const ref = parseContentLink(url, relay);
+  if (!ref) return relay && sameRelayOrigin(url, relay) && new URL(url).pathname === "/open" ? placeWithoutAcct(new URL(url).hash) : null;
+  if ("error" in ref) return null;
   return auth?.acct && ref.acct === auth.acct ? placeOf(ref.kind, ref.id) + subQuery(ref) : contentHash(ref);
 }
 
