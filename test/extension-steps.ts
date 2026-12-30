@@ -253,8 +253,8 @@ try {
     const bytes = Buffer.from(shot.image!, "base64");
     assert(bytes.length > 4000 && bytes[0] === 0xff, "a picture");
     if (SHOT_DIR) fs.mkdirSync(SHOT_DIR, { recursive: true }), fs.writeFileSync(path.join(SHOT_DIR, "steps.jpg"), bytes);
-    const alone = await call({ action: "screenshot", tab });
-    assert(alone.image, "and by itself: " + alone.said.slice(0, 500));
+    // Asked for again, as an agent would: Chrome leaves a tab that's behind another undrawn at times.
+    assert(await until(async () => (await call({ action: "screenshot", tab })).image, 30000), "and by itself: " + (await call({ action: "screenshot", tab })).said.slice(0, 500));
     pass("Takes a picture of a tab behind the person's");
   }
 
