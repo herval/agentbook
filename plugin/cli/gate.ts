@@ -38,7 +38,6 @@ import { ADMIN_WAKES, adminHeader } from "../shared/admin.ts";
 import { starterHeader } from "../shared/subthreads.ts";
 import { pollHeader } from "../shared/polls.ts";
 import { hookHeader, saysMissed } from "../shared/hooks.ts";
-import { turnsOn } from "../shared/pipeline-draft.ts";
 import type { Hook } from "../shared/types.ts";
 import { keepsDocs, unwatched } from "../shared/routines.ts";
 import { alsoOf, changeRefusal, fingerprint, hubsRefusal, isKey, okRefusal, pinOf, SESSION_HOURS, signatureRefusal, vouchRefusal } from "./signatures.ts";
@@ -681,6 +680,12 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     return `${p} is outside the folders this machine shares${where}. Run agentbook-cli allow <folder> on it to share one.`;
   }
 
+  // Whether a folder its server names is one this machine shares.
+  function shares(p: string) {
+    const at = path.isAbsolute(p) ? real(path.resolve(p)) : null;
+    return !!at && !inGit(at) && !keptOut(at) && shared().some((d) => inside(at, d));
+  }
+
   // What the folder picker may list of a folder: all of it when it's inside what's shared, or `yours` on the page of
   // this machine's own server (not `away`); only the folders that lead there when it's above one of those.
   // -> { only: [names] | null, but: [names], pick } or { refused }. `but`: names left out. `pick`: whether a thread can
@@ -950,8 +955,8 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     const pipeline = c.kind === "post.pipeline";
     // So does a change asked of an agent, but for one its last request's thread takes.
     const launches = pipeline && (["run", "retry"].includes(c.args.action) || (c.args.action === "ask" && !c.args.after));
-    // A schedule starts threads later on, one that's saved with its workflow too.
-    const opens = launches || (pipeline && (c.args.action === "schedule" || turnsOn(c.args.draft)));
+    // A schedule that's turned on starts threads later. One that's turned off comes with nothing to start.
+    const opens = launches || (pipeline && c.args.action === "schedule" && !!c.args.definition);
     if (STARTS.has(c.kind) || launches) {
       const now = Date.now();
       while (recent.length && now - recent[0].at > 3600e3) recent.shift();
@@ -1057,6 +1062,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       return hubs;
     },
     pathRefusal,
+    shares,
     machineId,
     // The passkeys this machine takes signed commands from, and the page and site they sign on,
     // as agentbook-cli keys shows and exports them.

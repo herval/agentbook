@@ -11,8 +11,10 @@ import { machineName } from "../../plugin/shared/ids.ts";
 import { cloneUrl, repoKey } from "../../plugin/shared/repos.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
+import type { SavedPipeline } from "../../plugin/shared/saved-pipelines.ts";
 import type { Workspace } from "../../plugin/shared/types.ts";
 import { commit, relay, state } from "../core/state.ts";
+import { recordMachine } from "../core/machines.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
@@ -259,6 +261,13 @@ export function mainsKept(D: Device): string[] {
     .map((f) => f.root)
     .sort();
 }
+// The folders on a machine that are workspaces of its owner's, wherever they are: that machine says which repository each
+// is a clone of, though nothing ever ran there (in its prefs too).
+export function foldersOn(D: Device): string[] {
+  const uid = ownerOf(D)?.id;
+  const mine = uid ? Object.values(state.workspaces).filter((w) => w.owner === uid) : [];
+  return [...new Set(mine.flatMap((w) => w.folders.filter((f) => f.machine === D.name).map((f) => f.path)))].sort();
+}
 // Whether this GitHub-backed workspace syncs its issues into Tasks: "off", "assigned", or "all".
 const ISSUE_SYNC = new Set(["off", "assigned", "all"]);
 route("POST", "/api/workspaces/:id/issues", async (req, res, { params }) => {
@@ -366,12 +375,37 @@ route("POST", "/api/pulls/reply", (req, res) =>
 );
 route("POST", "/api/pulls/resolve", (req, res) => pullWrite(req, res, (b, gh) => resolveThread(reviewThreadOf(b), b.resolved !== false, gh)));
 route("POST", "/api/pulls/comment", (req, res) => pullWrite(req, res, async (b, gh, a) => ({ comment: await commentOn(await pullNode(a.w.repo, a.number, gh), b.body, gh) })));
+// Each machine keeps the schedules that are on there: with the workspace each was turned on in, which isn't always the one
+// its pipeline is in now.
+const tellMachines = (owner: string, kind: "workspace.forget" | "pipeline.forget", args: Record<string, string>) => {
+  for (const D of relay.devices.values()) if (ownerOf(D)?.id === owner) relay.command(D, kind, args, { by: ownerOf(D).username || null, wait: 0 }).catch(() => {});
+};
+// No machine starts it any more.
+export function forgetPipeline(p: SavedPipeline) {
+  tellMachines(p.owner, "pipeline.forget", { pipeline: p.id });
+}
+export function removePipeline(p: SavedPipeline) {
+  forgetPipeline(p);
+  commit({ t: "pipeline.remove", pid: p.id });
+}
+// A workspace is deleted, here or on another page of its owner's (api/mesh.ts). Its pipelines stay with another one of the
+// same repository or folder: one of the same machine first, as that one's own page has no other's (server/records.ts).
+// With none, `last` says what becomes of each.
+export function emptied(w: Workspace, last: (p: SavedPipeline) => void) {
+  const others = (workspacesByCode(w.owner).get(codeOf(w)) || []).filter((x) => x.id !== w.id);
+  for (const p of Object.values(state.pipelines)) {
+    if (p.workspace !== w.id) continue;
+    const next = others.find((x) => recordMachine(x) === recordMachine(p)) || others[0];
+    if (next) commit({ t: "pipeline.save", pid: p.id, owner: p.owner, workspace: next.id });
+    else last(p);
+  }
+  tellMachines(w.owner, "workspace.forget", { workspace: w.id });
+}
 route("POST", "/api/workspaces/:id/delete", (req, res, { params }) => {
   const w = mineToEdit(req, res, params.id);
   if (!w) return;
   const hadSync = !!githubRepo(w.repo) && (w.sync_issues === "assigned" || w.sync_issues === "all");
-  // Each machine keeps the schedules turned on there, for any folder of the workspace.
-  for (const D of relay.devices.values()) if (ownerOf(D)?.id === w.owner) relay.command(D, "workspace.forget", { workspace: w.id }, { by: viewerName(req), wait: 0 }).catch(() => {});
+  emptied(w, removePipeline);
   commit({ t: "workspace.remove", wid: w.id });
   if (hadSync) connectors.syncKind(req.user.id, "github");
   ok(res);
@@ -388,6 +422,18 @@ export function wsFolders(w: Workspace) {
   }
   return out;
 }
+// What a workspace is of: its repository, which for one that was added as a folder is the one that's a checkout of, or the
+// folder alone.
+export const codeOf = (w: Workspace): string => w.repo || wsFolders(w).find(({ f }) => f.remote)?.f.remote || (w.folders?.length ? `${w.folders[0].machine}\0${w.folders[0].path}` : w.id);
+// Someone's workspaces by that. Two of the same are one, as when each of their machines' folders was added: what's in one
+// is in the other, and the oldest stands for both.
+export function workspacesByCode(owner: string): Map<string, Workspace[]> {
+  const out = new Map<string, Workspace[]>();
+  const mine = Object.values(state.workspaces).filter((w) => w.owner === owner);
+  for (const w of mine.sort((a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id))) out.set(codeOf(w), [...(out.get(codeOf(w)) || []), w]);
+  return out;
+}
+export const sameWorkspaces = (w: Workspace): Workspace[] => workspacesByCode(w.owner).get(codeOf(w));
 // Its owner's threads in it (run in one of its checkouts, or below), and their own threads (talks) that name it.
 export function wsThreadIds(w: Workspace, folders = wsFolders(w)) {
   const ids = new Set<string>();

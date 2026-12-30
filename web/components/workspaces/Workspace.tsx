@@ -5,12 +5,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { agentName, many, onGitHub, presence, repoName, tildeOn } from "../../lib/agents.ts";
-import { post } from "../../lib/api.ts";
+import { getJSON, post } from "../../lib/api.ts";
 import { agoText, hueVars, pageStyle, plural, webUrl } from "../../lib/format.ts";
 import { useDraft } from "../../lib/hooks.ts";
 import { agentHref, connectorsHref, pageHref, workspaceHref } from "../../lib/route.ts";
 import { agentOf, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
+import type { PipelineList } from "../../../plugin/shared/pipelines.ts";
 import type { WorkspaceIssueSync } from "../../../plugin/shared/types.ts";
 import { Avatar, ThingFace } from "../Avatar.tsx";
 import { Dialog } from "../Dialog.tsx";
@@ -204,7 +205,16 @@ export function WsSettings({ w, open, onClose, onRemoved }: { w: WsFull; open: b
   const data = useApp((s) => s.data);
   const [removing, setRemoving] = useState(false);
   const [savingSync, setSavingSync] = useState(false);
-  useEffect(() => void (open || setRemoving(false)), [open]);
+  // The pipelines that go with the workspace: none where another workspace has the same repository or folder.
+  const [goes, setGoes] = useState(0);
+  useEffect(() => {
+    if (!open) return setRemoving(false);
+    void getJSON<PipelineList>("/api/pipelines").then((all) => {
+      const same = all?.workspaces.find((x) => x.id === w.id)?.same;
+      const alone = all?.workspaces.filter((x) => x.same === same).length === 1;
+      setGoes(alone ? all.pipelines.filter((p) => p.workspace === w.id).length : 0);
+    });
+  }, [open, w.id]);
   const isGh = onGitHub(w);
   const slug = isGh ? repoName(w.repo) : "";
   const ghConn = (data?.connectors || []).find((c) => c.kind === "github" && !c.off) || null;
@@ -318,13 +328,13 @@ export function WsSettings({ w, open, onClose, onRemoved }: { w: WsFull; open: b
         <section className="modal-sec modal-row">
           <span>
             <b>Remove from your workspaces</b>
-            <small>Folders and threads stay as they are.</small>
+            {goes > 0 && <small>Deletes {plural(goes, "pipeline")}. No undo.</small>}
           </span>
           <span className="modal-acts">
             {removing ? (
               <>
                 <button className="btn btn--dark" type="button" onClick={remove}>
-                  Remove it
+                  Remove
                 </button>
                 <button className="btn" type="button" onClick={() => setRemoving(false)}>
                   Keep

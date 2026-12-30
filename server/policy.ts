@@ -155,10 +155,10 @@ const liveForOthers = (live: LiveLine | null | undefined, { pipeline }: { pipeli
 // Of an agent: who it is, what runs it, and how its posts others may see are going. Not its folders, models,
 // routines, or why agentbook can't reach it.
 const AGENT: (keyof AgentView)[] = ["id", "name", "kind", "runtime", "glyph", "created", "bio", "avatar", "avatar_default", "machine", "host", "offline", "inactive"];
-// A pipeline's run on its thread: its steps, by name, and how it went. Not the pipeline's file, when a step goes on to which
-// other (its agent is told that), the threads its steps ran in, which are their own to share, what they ran on, why its
-// machine ended one, or which agents did them, but for those they see.
-const courseForOthers = ({ run, workspace, folder, path, revision, error, ...c }: PipelineCourse, shown: Shown): PipelineCourse => ({
+// A pipeline's run on its thread: its steps, by name, and how it went. Not which of its owner's pipelines that is, when a
+// step goes on to which other (its agent is told that), the threads its steps ran in, which are their own to share, what they
+// ran on, why its machine ended one, or which agents did them, but for those they see.
+const courseForOthers = ({ run, workspace, folder, pipeline, v, path, revision, error, ...c }: PipelineCourse, shown: Shown): PipelineCourse => ({
   ...c,
   ...(error ? { error: c.visits.at(-1)?.error && !c.visits.at(-1).told ? NO_RESULT : error } : {}),
   stages: c.stages.map(({ model, effort, mode, to, ...s }) => ({ ...s, agent: s.agent && shown(s.agent) ? s.agent : null, to: to.map(({ stage }) => ({ stage })) })),

@@ -11,6 +11,7 @@ import path from "node:path";
 import { begin, type Start } from "../plugin/cli/pipelines/engine.ts";
 import { factory } from "../plugin/cli/pipelines/factory.ts";
 import { createPipelines } from "../plugin/cli/pipelines/runner.ts";
+import { readPipeline } from "../plugin/shared/pipeline-draft.ts";
 import { firstStage } from "../plugin/shared/pipelines.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
@@ -21,10 +22,10 @@ import { runsOn } from "./harness-pipelines.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-pipeline-recovery-"));
 const source = path.resolve(import.meta.dirname, "../.agents/pipelines/review-change");
-const definition = await factory("factory.yaml", "revision", {
+const definition = readPipeline(await factory("factory.yaml", "revision", {
   paths: ["workers/reviewer/worker.md"],
   read: (name) => fs.promises.readFile(path.join(source, name), "utf8"),
-});
+}));
 const database = path.join(root, "machine.db");
 let storage = new Storage(database);
 const stamp = (offset = 0) => new Date(Date.now() + offset).toISOString();
@@ -32,7 +33,7 @@ const stamp = (offset = 0) => new Date(Date.now() + offset).toISOString();
 function scenario(timeout = false) {
   const id = randomUUID();
   const post = "post-" + id;
-  const args: Start = { id, root, workspace: "app", action: "run", version: 0, revision: definition.revision, path: definition.path, agent: "codex" };
+  const args: Start = { id, root, workspace: "app", action: "run", version: 0, revision: "revision", path: "factory.yaml", agent: "codex" };
   // One from before a run had a thread of its own: its only worker has every step, in one thread.
   const { thread: _, ...r } = begin(args, definition, randomUUID());
   r.agents = { [firstStage(definition).worker]: "codex" };

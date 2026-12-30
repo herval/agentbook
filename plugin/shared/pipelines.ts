@@ -1,5 +1,5 @@
-// Plain data across the machine boundary. Identifiers come from the OFS tree. A run
-// carries a snapshot so an old map never borrows labels or edges from a new revision.
+// Plain data across the machine boundary. A pipeline is kept in the page's database (saved-pipelines.ts), and a run
+// carries a copy of the version it started, so an old map never borrows labels or edges from a newer one.
 import { nextUtc } from "./cron.ts";
 import { RUNTIMES, capsOf, isRuntimeId } from "./runtimes.ts";
 import type { Mode } from "./runtimes.ts";
@@ -14,11 +14,8 @@ export type PipelineStage = {
   inputs?: string;
   outputs?: string;
   prompt?: string;
-  file?: string;
   gates: PipelineGate[];
   to: PipelineEdge[];
-  scope?: PipelineScope;
-  extends?: string;
 };
 export type PipelineScope = { worker: string; start: PipelineEdge[]; stages: PipelineStage[] };
 export type PipelineWorker = {
@@ -26,7 +23,6 @@ export type PipelineWorker = {
   lead: boolean;
   description?: string;
   instructions: string;
-  spawnableBy?: string[];
   harness: string;
   model: string;
   // How hard that thinks, where it isn't the agent's own default.
@@ -36,8 +32,6 @@ export type PipelineWorker = {
   // all that an older page knows.
   mode?: Mode;
   edits?: true;
-  runner?: string;
-  secrets: string[];
 };
 // What a step runs on: an agent's app, its model, how hard that thinks and what the step may do without asking.
 export type PipelineHow = { harness: string; model: string; effort?: string; mode: Mode };
@@ -45,24 +39,24 @@ export const modeOf = (w: Pick<PipelineWorker, "edits" | "mode">): Mode => w.mod
 export const howOf = (w: PipelineWorker): PipelineHow => ({ harness: w.harness, model: w.model, ...(w.effort ? { effort: w.effort } : {}), mode: modeOf(w) });
 // What starts a workflow by itself: an automation with a schedule, and the input it gives. `name`: when it has one of its
 // own. `needs`: what keeps it from being turned on here.
-export type PipelineAutomation = { id: string; name?: string; file: string; crons: string[]; input: string; needs: string[] };
-// One its owner turned on for a checkout, as that machine tells the page. `crons`: by the newest commit that has it there.
-// `agents`: who did each step at the last look, by the step's id (or the worker's, on one from before that).
-// `last`: the newest start, by when it was due: its run, or why there's none, `skipped` while the run before was still
-// open (`run` is that one).
-export type PipelineSchedule = { crons: string[]; agents: Record<string, string>; next: string; last?: PipelineStart };
+export type PipelineAutomation = { id: string; name?: string; crons: string[]; input: string; needs: string[] };
+// One its owner turned on in a checkout, as that machine tells the page: whose it is (SavedPipeline), the version it
+// starts, and when it starts next. `last`: the newest start, by when it was due: its run, or why there's none, `skipped`
+// while the run before was still open (`run` is that one).
+export type PipelineSchedule = { pipeline: string; v: number; root: string; automation: string; crons: string[]; next: string; last?: PipelineStart };
 export type PipelineStart = { at: string; run?: string; skipped?: boolean; error?: string };
-export type PipelineSource = { path: string; revision: string };
-// `path`: one pipeline, where it's changed. `make`: a new one, from the template of that name, or "" to pick one.
-export type PipelinePage = { workspace?: string; machine?: string; folder?: string; path?: string; run?: string; history?: boolean; make?: string };
+// `pipeline`: one of them, where it's changed. `path`: the same by its file in the repository, as links from before
+// agentbook kept pipelines have it. `make`: a new one, from the template of that name, or "" to pick one.
+export type PipelinePage = { workspace?: string; machine?: string; folder?: string; pipeline?: string; path?: string; run?: string; history?: boolean; make?: string };
 
 // A machine can recover a run before the account has reconnected. In that
 // case the workspace link lets the page resolve the owner after sign-in.
-export function pipelineLink(username: string | null, { workspace, machine, folder, path, run, history, make }: PipelinePage) {
+export function pipelineLink(username: string | null, { workspace, machine, folder, pipeline, path, run, history, make }: PipelinePage) {
   const q = new URLSearchParams();
   if (username && workspace) q.set("workspace", workspace);
   if (machine) q.set("machine", machine);
   if (folder) q.set("folder", folder);
+  if (pipeline) q.set("pipeline", pipeline);
   if (path) q.set("path", path);
   if (run) q.set("run", run);
   if (history) q.set("view", "runs");
@@ -72,48 +66,55 @@ export function pipelineLink(username: string | null, { workspace, machine, fold
   return base + (q.size ? "?" + q : "");
 }
 
-export type PipelineCard = PipelineSource & {
+// What a run does: its steps, who's told what, and what starts it by itself.
+export type Pipeline = {
+  name: string;
+  description?: string;
+  graph: PipelineScope;
+  team: PipelineWorker[];
+  automations?: PipelineAutomation[];
+};
+// One a checkout's newest commit has, to import. `problems`: what's wrong in its files. `needs`: what they ask for that
+// isn't here. `digest`: of what's in those files, which `commit` was the last to change, at `at`. `about`: Git can't say
+// which commit that was there, only one that had them by then.
+export type FoundPipeline = {
+  path: string;
   name: string;
   description?: string;
   stages: number;
-  gates: number;
-  workers: number;
   problems: string[];
   needs: string[];
-  harness?: string;
-  model?: string;
-  // The agents its steps need, each once.
-  harnesses?: string[];
-  // Of the files the definition was read from.
   digest?: string;
-  // When its schedules that are on start it (PipelineAutomation.crons).
-  crons?: string[];
-  // Of one that can run here, as the list draws it: its first step, and all of them, each with the agent that would have
-  // it by that one's id on the machine; what the first asks for; and why nobody would do one of them. A machine whose
-  // agentbook-cli is older says none of it.
-  start?: string;
-  steps?: CourseStep[];
+  commit?: string;
+  at?: string;
+  about?: true;
+  subject?: string;
+};
+export type PipelineCatalog = { revision: string; branch?: string; pipelines: FoundPipeline[]; more?: boolean };
+// One a workspace's checkouts have, from the one with the newest: where that is, the pipeline it was imported as, if it
+// was, and whether it's newer than what was imported. Without `at` where no checkout's Git can say.
+export type PipelineToImport = Omit<FoundPipeline, "about"> & { machine: string; folder: string; branch?: string; id?: string; newer?: true };
+// One that's kept, as the list draws it: the version in use, by its number and its id, its first step and all of them, each
+// with the kind of agent it needs, and what the first asks for. `picks`: which agent has a step, by the machine's name and
+// the step's id. `on`: its schedules that are on, wherever.
+export type RowStep = CourseStep & { harness: string };
+export type PipelineRow = {
+  id: string;
+  workspace: string;
+  name: string;
+  v: number;
+  live: string;
+  path?: string;
+  start: string;
+  steps: RowStep[];
   asks?: string;
-  missing?: string;
+  picks?: Record<string, Record<string, string>>;
+  on: PipelineOn[];
   // Its newest run.
   last?: PipelineLast;
 };
-export type PipelineLast = { id: string; thread?: string; status: PipelineStatus; updated: string };
-export type Pipeline = PipelineCard & {
-  graph?: PipelineScope;
-  automations?: PipelineAutomation[];
-  team: PipelineWorker[];
-  repositories: string[];
-  resources: { kind: string; name: string; file: string; enabled?: boolean }[];
-};
-export type PipelineCatalog = {
-  revision: string;
-  pipelines: PipelineCard[];
-  more?: boolean;
-  // Where an edit is committed: none while no branch is checked out. `repository`: the one a new workflow is for.
-  branch?: string;
-  repository?: string;
-};
+export type PipelineOn = Omit<PipelineSchedule, "pipeline" | "root"> & { machine: string; folder: string };
+export type PipelineLast = { id: string; thread: string; status: PipelineStatus; updated: string; machine: string; folder?: string };
 export type PipelineStatus = "running" | "waiting" | "failed" | "stopped" | "rejected" | "succeeded";
 // A file a step hands over with its result, on its thread too: a picture to approve, a video. `path`: where the step has
 // it on its machine, which only that machine is told.
@@ -141,9 +142,15 @@ export type PipelineVisit = {
   edge?: number;
   reason?: string;
 };
-export type PipelineSummary = PipelineSource & {
+export type PipelineSummary = {
   id: string;
   name: string;
+  // Which pipeline's it is, and which version of that. One from before agentbook kept pipelines has its file, and the
+  // commit that was read from.
+  pipeline?: string;
+  v?: number;
+  path?: string;
+  revision?: string;
   // The thread that stands for all of the run, with one under it for each step. A run from before that has none: there
   // each worker has one thread, for all of its steps.
   thread?: string;
@@ -174,18 +181,22 @@ export type PipelineRun = PipelineSummary & {
 // `message`: the one that gave the step to a thread that was there already. `released`: when that thread took it, which
 // the outbox forgets after an hour and a step can outlast.
 export type PipelineRecord = PipelineRun & { root: string; workspace: string; lid: string; turnRequested: string; message?: string; released?: string };
-// A schedule as its machine keeps it: who turned it on, in which workspace, and what for. `revision`: the commit it was
-// last read from. `digest`: of the files its owner turned it on for, where a step in them changes files (Pipeline.digest).
+// A schedule as its machine keeps it: who turned it on, in which workspace, and what it starts, which is exactly what they
+// signed, with the agent of each step, by the step's id (`agent` has the first). One from before agentbook kept pipelines
+// has no `definition`, and its file's path as `pipeline`: it starts nothing.
 export type PipelineScheduleRecord = PipelineSchedule & {
-  digest?: string;
-  id: string; root: string; workspace: string; path: string; automation: string;
-  name: string; revision: string; agent: string; by: string; since: string;
+  id: string; workspace: string; name: string; input: string; definition?: Pipeline; agent: string; agents: Record<string, string>; by: string; since: string;
 };
 export function summary({ definition, agents, changed, visits, lid, root, workspace, turnRequested, message, released, error, ...s }: PipelineRecord): PipelineSummary {
   return { ...s, step: stageTitle(definition.graph, s.stage), input: s.input.slice(0, 220) };
 }
 // "back": to a step that ran before, from an approval. "change": what a step runs on, for this run.
 export type PipelineAction = "approve" | "reject" | "back" | "retry" | "stop" | "change";
+// What the page reads of them. `same`: the workspace that stands for those that are the same one, which a pipeline's row
+// names. `versions`: how many are kept. `unread`: the checkouts that couldn't be read, and why.
+export type PipelineList = { workspaces: { id: string; name: string; same: string; checkouts: PipelineCheckout[] }[]; pipelines: PipelineRow[] };
+export type PipelineWhole = { pipeline: PipelineRow & { definition: Pipeline; versions: number }; workspace: { id: string; name: string }; checkouts: PipelineCheckout[] };
+export type PipelinesFound = { found: PipelineToImport[]; unread: { machine: string; root: string; error: string }[] };
 export type PipelineCheckout = {
   machine: string;
   folder: string;
@@ -194,8 +205,7 @@ export type PipelineCheckout = {
   // `harness`: what a pipeline's file calls it (harnessOf). `page`: its id on the page, where another machine can have an
   // agent of the same id.
   agents: { id: string; name: string; harness: string; page: string }[];
-  // Its agentbook-cli is from before a step had an agent, an effort and a mode of its own: Codex and Claude Code do them,
-  // in Plan or Auto.
+  // Its agentbook-cli is from before agentbook kept pipelines, and runs none of these.
   older?: true;
 };
 
@@ -222,6 +232,8 @@ export type PipelineCourse = {
   run?: string;
   workspace?: string;
   folder?: string;
+  pipeline?: string;
+  v?: number;
   path?: string;
   revision?: string;
   name: string;
@@ -243,16 +255,16 @@ const courseStep = (graph: PipelineScope, s: PipelineStage, agent: string | unde
     to: s.to.map((e) => ({ stage: e.stage, ...(e.when ? { when: cut(e.when.trim(), 160) } : {}) })),
   };
 };
-// What the list draws of a pipeline (PipelineCard), which has no room for what each route is for. `agents`: who would do
-// each step, by the step's id.
-export function rowOf(p: Pipeline, agents: Record<string, string>): Pick<PipelineCard, "start" | "steps" | "asks"> {
+// What the list draws of a pipeline, which has no room for what each route is for.
+export function rowOf(p: Pipeline): Pick<PipelineRow, "start" | "steps" | "asks"> {
   const first = firstStage(p)!;
   const asks = first.inputs?.trim().slice(0, 400);
   return {
     start: first.id, ...(asks ? { asks } : {}),
-    steps: p.graph!.stages.map((s) => {
-      const step = courseStep(p.graph!, s, agents[s.id], p.team.find((w) => w.id === s.worker)!);
-      return { ...step, to: step.to.map(({ stage }) => ({ stage })) };
+    steps: p.graph.stages.map((s) => {
+      const w = p.team.find((x) => x.id === s.worker)!;
+      const step = courseStep(p.graph, s, undefined, w);
+      return { ...step, harness: w.harness, to: step.to.map(({ stage }) => ({ stage })) };
     }),
   };
 }
@@ -262,10 +274,11 @@ export const COURSE_BYTES = 64 * 1024;
 export const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 export function courseOf(r: PipelineRun & { workspace: string }, folder?: string): PipelineCourse {
   const c: PipelineCourse = {
-    run: r.id, workspace: r.workspace, ...(folder ? { folder } : {}), path: r.path, revision: r.revision,
+    run: r.id, workspace: r.workspace, ...(folder ? { folder } : {}),
+    ...(r.pipeline ? { pipeline: r.pipeline, v: r.v } : { path: r.path, revision: r.revision }),
     name: r.name, ...(r.automation ? { automation: r.automation } : {}), status: r.status, version: r.version,
     stage: r.stage, start: firstStage(r.definition)!.id, ...(r.error ? { error: cut(r.error, 400) } : {}),
-    stages: r.definition.graph!.stages.map((s) => courseStep(r.definition.graph!, s, stepAgent(r, s.id), workerOf(r, s.id))),
+    stages: r.definition.graph.stages.map((s) => courseStep(r.definition.graph, s, stepAgent(r, s.id), workerOf(r, s.id))),
     visits: r.visits.map(({ stage, agent, post, started, reported, finished, edge, error, told, decisions }) => ({
       stage, ...(agent ? { agent } : {}), ...(post ? { post } : {}), started, ...(reported ? { reported } : {}), ...(finished ? { finished } : {}),
       ...(edge != null ? { edge } : {}), ...(error ? { error: cut(error, 400) } : {}), ...(told ? { told } : {}),
@@ -341,14 +354,12 @@ export function nearMode(mode: Mode, modes: readonly Mode[]): Mode {
 }
 // The workers that have a step, in the steps' order. A foreman with none routes nothing here, so needs no agent.
 export function stepWorkers({ graph, team }: Pipeline): PipelineWorker[] {
-  return [...new Set((graph?.stages || []).map((s) => s.worker))].flatMap((id) => team.find((w) => w.id === id) || []);
+  return [...new Set(graph.stages.map((s) => s.worker))].flatMap((id) => team.find((w) => w.id === id) || []);
 }
-// Whether any step of it can change files.
-export const changesFiles = (p: Pipeline) => stepWorkers(p).some((w) => modeOf(w) !== "plan");
-export const firstStage = ({ graph }: Pipeline) => graph?.stages.find((s) => s.id === graph.start[0]?.stage);
+export const firstStage = ({ graph }: Pipeline) => graph.stages.find((s) => s.id === graph.start[0]?.stage);
 export const lastVisit = (run: PipelineRun) => run.visits.at(-1)!;
 export const stepName = (run: PipelineRun, id = run.stage) => stageTitle(run.definition.graph, id);
-export const runStage = (run: PipelineRun, id = run.stage) => run.definition.graph!.stages.find((s) => s.id === id)!;
+export const runStage = (run: PipelineRun, id = run.stage) => run.definition.graph.stages.find((s) => s.id === id)!;
 // The worker that has a step, as it is in this run.
 export function workerOf(run: PipelineRun, stage = run.stage): PipelineWorker {
   const w = run.definition.team.find((x) => x.id === runStage(run, stage).worker)!;

@@ -23,6 +23,7 @@ import type { TalkOp } from "./talks.ts";
 import type { MarkOp } from "./marks.ts";
 import type { TaskShipOp } from "./task-ship.ts";
 import type { FeedPostOp } from "./feed-posts.ts";
+import type { PipelineOp } from "./saved-pipelines.ts";
 import type { Fallback, FallbackPick } from "./fallbacks.ts";
 import type { PipelineCourse } from "./pipelines.ts";
 import type { Spent } from "./tokens.ts";
@@ -253,9 +254,9 @@ export type FollowOp =
 type CloudPatch = { [K in "v" | "image" | "secrets" | "setting" | "setup_error" | "updating" | "gone" | "login"]?: MachineCloud[K] | false | null };
 
 // The records that belong to a machine, by their part of the state.
-export type RecordKind = "pages" | "tasks" | "notes" | "routines" | "groups" | "workspaces" | "talks" | "thread_guests" | "thread_marks" | "feed_posts" | "feed_sources";
+export type RecordKind = "pages" | "tasks" | "notes" | "routines" | "groups" | "workspaces" | "talks" | "thread_guests" | "thread_marks" | "feed_posts" | "feed_sources" | "pipelines";
 // The rows that hang off them.
-export type RecordRows = "page_versions" | "note_versions" | "routine_code" | "routine_runs" | "group_notes" | "group_files" | "group_events";
+export type RecordRows = "page_versions" | "note_versions" | "routine_code" | "routine_runs" | "group_notes" | "group_files" | "group_events" | "pipeline_versions";
 export type ServerOp =
   // A person's bell: opened, cleared, or one line taken off it (`key`; `failed`, when what it was about happened).
   | { t: "bell.seen"; user: string }
@@ -347,7 +348,7 @@ export type AuditOp = { t: "machine.audit" } & AuditLine;
 
 /* ---------- all of them ---------- */
 
-export type Op = SessionOp | AgentOp | LaunchOp | QuestionOp | FileOp | MessageOp | TodoOp | WorkspaceOp | TaskOp | FollowOp | ServerOp | WorkOp | AuditOp | PageOp | NoteOp | RoutineOp | GroupOp | GuestOp | TalkOp | TaskShipOp | MarkOp | FeedPostOp;
+export type Op = SessionOp | AgentOp | LaunchOp | QuestionOp | FileOp | MessageOp | TodoOp | WorkspaceOp | TaskOp | FollowOp | ServerOp | WorkOp | AuditOp | PageOp | NoteOp | RoutineOp | GroupOp | GuestOp | TalkOp | TaskShipOp | MarkOp | FeedPostOp | PipelineOp;
 export type OpKind = Op["t"];
 export type OpOf<T extends OpKind> = Extract<Op, { t: T }>;
 // An op as the store logged it: numbered, and when (for one from a machine, when it happened there).

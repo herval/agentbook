@@ -6,9 +6,11 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { checkout } from "../plugin/cli/pipelines/discover.ts";
 import { factory } from "../plugin/cli/pipelines/factory.ts";
 import { action, begin, evidence, failed, instruction, report, type Start } from "../plugin/cli/pipelines/engine.ts";
+import { readPipeline } from "../plugin/shared/pipeline-draft.ts";
 import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { nextCron } from "../plugin/shared/cron.ts";
@@ -80,7 +82,7 @@ assert.ok((await altered(manifest.replace("workerDefaults:", "workerDefaults:\n 
 assert.ok((await altered(manifest.replace("first: {", "first: { when: High risk,"))).needs.includes("Conditional approvals"));
 const delegated = await parse({ ...valid, "factory.yaml": manifest.split("blueprint:")[0], "workers/intern/worker.md": "---\nspawnableBy: [lead]\n---\nReport." });
 assert.deepEqual(delegated.problems, []);
-assert.deepEqual(diagram(delegated).edges.map((e) => [e.from, e.to]), [["lead", "intern"]]);
+assert.deepEqual(delegated.team.find((w) => w.id === "intern").spawnableBy, ["lead"]);
 assert.ok(delegated.needs.includes("Worker delegation"));
 // A worker of its own for one step, on another harness and model.
 const checker = "---\nharness: { type: claude-code, model: claude-opus-5-6 }\n---\nDoubt the finding.";
@@ -88,7 +90,7 @@ const pair = { ...valid, "workers/checker/worker.md": checker, "factory.yaml": m
 const team = await parse(pair);
 assert.deepEqual(team.problems, []);
 assert.deepEqual(team.needs, []);
-assert.deepEqual(stepWorkers(team).map((w) => [w.id, w.harness, w.model]), [["lead", "codex", ""], ["checker", "claude-code", "claude-opus-5-6"]]);
+assert.deepEqual(stepWorkers(readPipeline(team)).map((w) => [w.id, w.harness, w.model]), [["lead", "codex", ""], ["checker", "claude-code", "claude-opus-5-6"]]);
 assert.deepEqual((await parse({ ...pair, "workers/checker/worker.md": checker.replace("claude-code", "devin") })).needs, ["Harness · Devin"]);
 // What a step is told includes its own worker's instructions, nobody else's.
 assert.deepEqual((await parse({ ...pair, "workers/idle/worker.md": "Wait. ".repeat(2000) })).needs, []);
@@ -200,12 +202,53 @@ assert.deepEqual(pipelines[0].needs, []);
 assert.match(pipelines.find((p) => p.path.startsWith("linked/")).problems[0], /regular file/);
 assert.match(pipelines.find((p) => p.path.startsWith("elsewhere/")).problems[0], /relative path/);
 assert.ok(!JSON.stringify(pipelines).includes("Never in the map"));
-assert.equal((await repo.definition(pipelines[0].path)).graph.stages[0].prompt, "Check once.");
-await assert.rejects(repo.definition("/etc/passwd"), /No factory/);
+const first = await repo.read(pipelines[0].path);
+assert.equal(first.definition.graph.stages[0].prompt, "Check once.");
+// Which commit made it what it is, on the list as when it's read.
+const { commit: made, at: madeAt, digest: is, subject } = pipelines[0];
+assert.deepEqual([made, subject, Number.isNaN(Date.parse(madeAt))], [String(git("rev-parse", "HEAD")).trim(), "OFS fixtures", false]);
+assert.deepEqual(first.from, { commit: made, at: madeAt, subject, digest: is, branch: String(git("branch", "--show-current")).trim() });
+await assert.rejects(repo.read("/etc/passwd"), /No factory/);
 await assert.rejects(checkout(dir, "f".repeat(40)), /checkout changed/);
 git("remote", "set-url", "origin", "git@github.com:other/sample.git");
-assert.ok((await (await checkout(dir)).definition(pipelines[0].path)).needs.includes("Matching Git origin"));
+assert.ok((await (await checkout(dir)).read(pipelines[0].path)).definition.needs.includes("Matching Git origin"));
+git("remote", "set-url", "origin", "git@github.com:example/sample.git");
 console.log("PASS  Git-only snapshots, layout discovery, path traversal, symlinks, revision and repository identity");
+
+// A commit that leaves a pipeline alone leaves its version alone. One that changes what's read of it doesn't.
+const card = async (at = dir) => {
+  const { digest, commit, at: when, about, subject } = (await (await checkout(at)).catalog()).pipelines[0];
+  return { digest, commit, at: when, about, subject };
+};
+write("README.md", "Nothing of the pipeline's");
+git("add", "README.md");
+git("commit", "-qm", "Readme");
+assert.deepEqual(await card(), { digest: is, commit: made, at: madeAt, about: undefined, subject });
+git("commit", "-qm", "The prompt", "--", ".agents/pipelines/check/stages/check.md");
+const next = await card();
+assert.deepEqual([next.subject, next.digest === is, next.commit === made], ["The prompt", false, false]);
+// The same words again, in another commit, are the same version.
+write(".agents/pipelines/check/stages/check.md", "Check once.");
+git("commit", "-qm", "Back", "--", ".agents/pipelines/check/stages/check.md");
+const back = await card();
+assert.deepEqual([back.subject, back.digest === is, back.commit === made], ["Back", true, false]);
+// A clone without its older files, or a history too long to look through: Git doesn't say which commit that was, only one
+// that had the files by then, and the pipeline is read all the same.
+write("README.md", "Nothing of the pipeline's either");
+git("commit", "-qm", "Readme again", "--", "README.md");
+const before = String(git("rev-parse", "HEAD~1^{tree}")).trim();
+const object = path.join(dir, ".git/objects", before.slice(0, 2), before.slice(2));
+fs.renameSync(object, object + "-away");
+const [head, headAt] = String(git("log", "-1", "--format=%H %cI")).trim().split(" ");
+const asOf = { digest: is, commit: head, at: new Date(headAt).toISOString(), about: true };
+assert.deepEqual(await card(), { ...asOf, subject: undefined });
+assert.deepEqual((await (await checkout(dir)).read(pipelines[0].path)).from, { ...asOf, branch: first.from.branch });
+fs.renameSync(object + "-away", object);
+assert.equal((await card()).subject, "Back");
+const shallow = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-shallow-"));
+execFileSync("git", ["clone", "-q", "--depth", "1", pathToFileURL(dir).href, shallow]);
+assert.deepEqual(await card(shallow), { ...asOf, subject: undefined });
+console.log("PASS  which version a repository has, by what the pipeline's own files say");
 
 // A batch reply is framed by byte count. Exercise a full-size multibyte
 // prompt, a rejected blob and a later factory in the same catalog.
@@ -218,7 +261,7 @@ for (const [name, prompt] of Object.entries({
 git("add", "cases");
 git("commit", "-qm", "Blob boundaries");
 const snapshot = await checkout(dir);
-const [listing, boundary] = await Promise.all([snapshot.catalog(), snapshot.definition("cases/b-boundary/factory.yaml")]);
+const [listing, { definition: boundary }] = await Promise.all([snapshot.catalog(), snapshot.read("cases/b-boundary/factory.yaml")]);
 const cases = listing.pipelines.filter((p) => p.path.startsWith("cases/"));
 assert.equal(cases.length, 4);
 assert.match(cases[0].problems[0], /64 KB/);
@@ -226,23 +269,25 @@ assert.deepEqual(cases[1].problems, []);
 assert.equal(boundary.graph.stages[0].prompt, fullPrompt);
 assert.match(cases[2].problems[0], /UTF-8/);
 assert.deepEqual(cases[3].problems, []);
-assert.equal((await snapshot.definition(cases[3].path)).graph.stages[0].prompt, "Read the diff.");
+assert.equal((await snapshot.read(cases[3].path)).definition.graph.stages[0].prompt, "Read the diff.");
 console.log("PASS  Git batch boundaries, concurrent reads and recovery after a rejected object");
 
-const a: Start = { id: "one-test-pipeline", root: dir, workspace: "ws", agent: "codex", path: definition.path, revision: definition.revision, action: "run", version: 0 };
-assert.throws(() => begin(a, delegated, "x"), /can't run: Worker delegation\.$/);
-const run = begin(a, definition, "launch");
+const a: Start = { id: "one-test-pipeline", root: dir, workspace: "ws", agent: "codex", pipeline: "review", v: 3, action: "run", version: 0 };
+assert.throws(() => readPipeline(delegated), /^Error: Review can't run here: Worker delegation\.$/);
+const review = readPipeline(definition), pairReview = readPipeline(team);
+const run = begin(a, review, "launch");
+assert.deepEqual([run.pipeline, run.v, "path" in run, "revision" in run], ["review", 3, false, false]);
 const step = (edge?: number, status: "done" | "failed" = "done") => report(run, { run: run.id, stage: run.stage, version: run.version, status, result: "Evidence", edge, reason: "First match" });
 const act = (what: Start["action"], edge?: number) => action(run, { ...a, version: run.version, action: what, edge, answer: "Decision" }, "owner");
 assert.throws(() => step(0));
 step(1);
 assert.throws(() => step(1));
 step();
-assert.equal(pendingGate(run).name, "first");
+assert.equal(pendingGate(run).name, "First");
 assert.throws(() => step());
 assert.throws(() => action(run, { ...a, action: "approve", version: 2 }, "owner"));
 act("approve");
-assert.equal(pendingGate(run).name, "second");
+assert.equal(pendingGate(run).name, "Second");
 assert.throws(() => act("approve", 3));
 assert.equal(lastVisit(run).decisions.length, 1);
 const copy = structuredClone(run);
@@ -259,12 +304,12 @@ step(2);
 assert.equal(run.status, "succeeded");
 assert.equal(run.visits.length, 4);
 assert.equal(run.visits[2].error, "Evidence");
-const graph = diagram(definition, definition.graph, run);
+const graph = diagram(run);
 assert.equal(graph.points.find((p) => p.key === "check").visits, 3);
-assert.ok(graph.edges.some((e) => e.from === "confirm/second" && e.to === "check" && e.taken));
+assert.ok(graph.edges.some((e) => e.from === "confirm/Second" && e.to === "check" && e.taken));
 const box = { x: 60, y: 12, w: 50, h: 70 };
 assert.ok(!wire(box, box, false, 1, 160).includes("NaN"));
-const limited = begin(a, definition, "launch");
+const limited = begin(a, review, "launch");
 for (let i = 1; i < PIPELINE_LIMIT; i++) {
   failed(limited, "Failed");
   action(limited, { ...a, version: limited.version, action: "retry" }, "owner");
@@ -277,10 +322,10 @@ console.log("PASS  human decisions, ordered multiple gates, replay protection, r
 // Two agents. A step of another worker's goes to that one's thread, and a
 // loop back takes up the thread that worker had.
 const both = { ...a, id: "two-agent-pipeline", agents: { lead: "codex", checker: "claude" } };
-assert.throws(() => begin({ ...both, agents: undefined }, team, "launch"), /A step of Review has no agent/);
-assert.throws(() => begin({ ...both, agents: { lead: "codex" } }, team, "launch"), /A step of Review has no agent/);
-assert.throws(() => begin({ ...both, agent: "claude" }, team, "launch"), /The first step of Review has another agent/);
-const duo = begin(both, team, "launch");
+assert.throws(() => begin({ ...both, agents: undefined }, pairReview, "launch"), /A step of Review has no agent/);
+assert.throws(() => begin({ ...both, agents: { lead: "codex" } }, pairReview, "launch"), /A step of Review has no agent/);
+assert.throws(() => begin({ ...both, agent: "claude" }, pairReview, "launch"), /The first step of Review has another agent/);
+const duo = begin(both, pairReview, "launch");
 const tell = (result: string, edge?: number) => report(duo, { run: duo.id, stage: duo.stage, version: duo.version, status: "done", result, edge, reason: "It was " + result });
 const act2 = (what: Start["action"], answer: string, edge?: number) => action(duo, { ...both, agent: duo.agent, version: duo.version, action: what, answer, edge }, "owner");
 duo.post = lastVisit(duo).post = "one";
@@ -326,12 +371,13 @@ console.log("PASS  each worker has an agent and a thread, and hears what the oth
 const file = path.join(base, "history.db");
 const db = new Storage(file);
 const records = db.use(PipelineHistory);
-const initial = begin(a, definition, "launch");
+const initial = begin(a, review, "launch");
 records.save(initial);
 assert.throws(() => records.save(initial));
 assert.equal(records.active().length, 1);
 const parallel = [records.get(a.id), records.get(a.id)];
-for (const r of parallel) action(r, { ...a, version: 1, action: "stop" }, "owner");
+// Whichever workspace says so: the one it was started from can be gone.
+for (const r of parallel) action(r, { ...a, workspace: "since", version: 1, action: "stop" }, "owner");
 records.save(parallel[0]);
 assert.throws(() => records.save(parallel[1]));
 db.close();
@@ -339,19 +385,21 @@ const reopened = new Storage(file);
 const history = reopened.use(PipelineHistory);
 assert.equal(history.get(a.id).status, "stopped");
 assert.equal(history.active().length, 0);
-assert.equal(history.list(dir, "other").runs.length, 0);
-assert.equal(history.list(dir, "ws").runs[0].version, 2);
-for (let i = 0; i < 55; i++) history.save({ ...initial, id: "same-millisecond-" + i, updated: "2050-01-02T00:00:00.000Z" });
-const page = history.list(dir, "ws");
+const beside = dir + "-beside";
+assert.equal(history.list(beside).runs.length, 0);
+assert.equal(history.list(dir).runs[0].version, 2);
+// A checkout's runs are in one list, whichever workspace each was started from.
+for (let i = 0; i < 55; i++) history.save({ ...initial, workspace: i % 2 ? "ws" : "another", id: "same-millisecond-" + i, updated: "2050-01-02T00:00:00.000Z" });
+const page = history.list(dir);
 assert.equal(page.runs.length, 50);
-const rest = history.list(dir, "ws", page.next);
+const rest = history.list(dir, page.next);
 assert.equal(rest.runs.length, 6);
 assert.equal(rest.next, undefined);
 assert.equal(new Set([...page.runs, ...rest.runs].map((s) => s.id)).size, 56);
-assert.deepEqual(history.list(dir, "ws", "", "stopped").runs.map((s) => s.id), [a.id]);
-// Both workspaces have more than one page, and their timestamps tie.
-for (let i = 55; i < 115; i++) history.save({ ...initial, workspace: "other", id: "same-millisecond-" + i, updated: "2050-01-02T00:00:00.000Z" });
-const combined = (before = "") => mergeHistory(["ws", "other"].map((workspace) => history.list(dir, workspace, before)));
+assert.deepEqual(history.list(dir, "", "stopped").runs.map((s) => s.id), [a.id]);
+// Both checkouts have more than one page, and their timestamps tie.
+for (let i = 55; i < 115; i++) history.save({ ...initial, root: beside, id: "same-millisecond-" + i, updated: "2050-01-02T00:00:00.000Z" });
+const combined = (before = "") => mergeHistory([dir, beside].map((root) => history.list(root, before)));
 const firstPage = combined();
 const secondPage = combined(firstPage.next);
 const thirdPage = combined(secondPage.next);
@@ -363,4 +411,4 @@ assert.equal(rows.filter((r) => r.source === 1).length, 60);
 assert.deepEqual(rows.map((r) => r.cursor), rows.map((r) => r.cursor).sort().reverse());
 console.log("PASS  all-workspace history keeps tied timestamps in order across checkout pages");
 reopened.close();
-console.log("PASS  atomic state transitions, restart recovery and workspace scoping");
+console.log("PASS  atomic state transitions, restart recovery and each checkout's own runs");

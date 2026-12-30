@@ -34,7 +34,7 @@ function pipelineParams(q: URLSearchParams) {
   return {
     machine: q.get("machine") || undefined,
     pipeline: {
-      folder: q.get("folder") || undefined, path: q.get("path") || undefined, run: q.get("run") || undefined, history: view === "runs",
+      folder: q.get("folder") || undefined, pipeline: q.get("pipeline") || undefined, path: q.get("path") || undefined, run: q.get("run") || undefined, history: view === "runs",
       make: view === "new" ? q.get("from") || "" : undefined,
     },
   };
@@ -95,8 +95,8 @@ export function parseRoute(hash: string = location.hash): Route {
     if (m[2] === "pipelines" || sub === "pipelines") {
       const at = pipelineParams(q);
       // One of them, a new one and an old run have a page of their own.
-      const { path, run, make } = at.pipeline;
-      return { name: path || run || make != null ? "pipeline" : "person", id: m[1], tab: "pipelines", old: sub === "pipelines", workspace: q.get("workspace"), ...at };
+      const { pipeline, path, run, make } = at.pipeline;
+      return { name: pipeline || path || run || make != null ? "pipeline" : "person", id: m[1], tab: "pipelines", old: sub === "pipelines", workspace: q.get("workspace"), ...at };
     }
     const machine = q.get("machine");
     if (sub === "agents" || sub === "cloud-agents") {
@@ -302,6 +302,6 @@ export const openOver = (id: string) => stepIn(openHref(getApp().route, id));
 export const shutOver = () => stepOut(openHref(getApp().route));
 // A screen is drawn anew when it shows another thing (another thread, agent, page), and kept as its tab or filters
 // change.
-export const viewKey = (r: { name: string; id?: string; kind?: string; acct?: string; pipeline?: { path?: string; run?: string; make?: string } }) =>
-  r.name === "open" ? `open:${r.kind ?? ""}:${r.acct ?? ""}:${r.id ?? ""}` : r.name === "pipeline" ? `pipeline:${r.pipeline?.path || r.pipeline?.run || `new:${r.pipeline?.make}`}` : `${r.name}:${r.id ?? ""}`;
+export const viewKey = (r: { name: string; id?: string; kind?: string; acct?: string; pipeline?: { pipeline?: string; path?: string; run?: string; make?: string } }) =>
+  r.name === "open" ? `open:${r.kind ?? ""}:${r.acct ?? ""}:${r.id ?? ""}` : r.name === "pipeline" ? `pipeline:${r.pipeline?.pipeline || r.pipeline?.path || r.pipeline?.run || `new:${r.pipeline?.make}`}` : `${r.name}:${r.id ?? ""}`;
 export const useRoute = () => useApp((s) => s.route);

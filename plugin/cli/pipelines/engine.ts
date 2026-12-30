@@ -6,8 +6,13 @@ import { PIPELINE_LIMIT, firstStage, howOf, lastVisit, modeOf, pendingGate, runS
 import type { Pipeline, PipelineAction, PipelineFile, PipelineHow, PipelineStage, PipelineVisit, PipelineRecord as Run } from "../../shared/pipelines.ts";
 
 export type Start = {
-  id: string; root: string; workspace: string; path: string; revision: string;
-  agent: string; version: number; action: PipelineAction | "run" | "schedule" | "unschedule" | "save" | "ask";
+  id: string; root: string; workspace: string;
+  // Which pipeline a run is of, the version, and what that is, whole. Or the file a page from before agentbook kept
+  // pipelines names, and the commit.
+  pipeline?: string; v?: number; definition?: unknown; path?: string; revision?: string;
+  agent: string; version: number; action: PipelineAction | "run" | "schedule" | "ask";
+  // The pipeline's schedules that are on from now on, by their automations.
+  on?: string[];
   // Which agent does each step, by the step's id, to start a run: `agent` has the first. `agents`: which one each worker
   // is, by the worker's, as a page from before a step had its own says it.
   picks?: Record<string, string>;
@@ -17,8 +22,8 @@ export type Start = {
   to?: string; how?: { agent: string; model?: string; effort?: string; mode?: string };
   // With "retry": Claude Code's warning about Full access, which stopped the step, is accepted for its agent.
   accept?: boolean;
-  // The edited workflow to save or to ask for a change to, and what it was read from (Pipeline.digest) unless it's new.
-  draft?: unknown; digest?: string;
+  // The edited workflow to ask for a change to.
+  draft?: unknown;
   // The request before, whose thread takes this one too, and the time zone of whoever asks.
   after?: string; zone?: string;
 };
@@ -41,16 +46,13 @@ function named(a: Pick<Start, "agent" | "agents" | "picks">, definition: Pipelin
 }
 
 export function begin(a: Start, definition: Pipeline, lid: string): Run {
-  if (definition.problems.length || definition.needs.length || !definition.graph || !stepWorkers(definition).length)
-    throw Error(`${definition.name} can't run: ${[...definition.problems, ...definition.needs][0] || "no steps"}.`);
-  if (definition.path !== a.path || a.revision !== definition.revision) throw Error(`${definition.name} changed. Reload the page.`);
   const { id: stage } = firstStage(definition);
   const agents = named(a, definition);
   if (Object.values(agents).some((id) => !id || typeof id !== "string")) throw Error(`A step of ${definition.name} has no agent. Reload the page.`);
   if (agents[stage] !== a.agent) throw Error(`The first step of ${definition.name} has another agent. Reload the page.`);
   const started = now();
   return {
-    id: a.id, thread: a.id, root: a.root, workspace: a.workspace, path: a.path, revision: a.revision, agent: a.agent, agents,
+    id: a.id, thread: a.id, root: a.root, workspace: a.workspace, ...(a.pipeline ? { pipeline: a.pipeline, v: a.v } : { path: a.path, revision: a.revision }), agent: a.agent, agents,
     lid, input: a.input?.trim() || "", name: definition.name, definition, status: "running",
     stage, started, turnRequested: started, updated: started, version: 1, visits: [{ stage, agent: a.agent, started, decisions: [] }],
   };
@@ -145,9 +147,10 @@ export function report(r: Run, b: Step) {
   changed(r);
 }
 
-// The agent a person's command names is the one that has the step from now on.
+// The agent a person's command names is the one that has the step from now on. The workspace says nothing of a run: the
+// one it was started from can be deleted, with another of the same repository going on.
 export function action(r: Run, a: Start, by: string) {
-  if (a.id !== r.id || a.version !== r.version || a.agent !== stepAgent(r) || a.path !== r.path || a.revision !== r.revision || a.root !== r.root || a.workspace !== r.workspace)
+  if (a.id !== r.id || a.version !== r.version || a.agent !== stepAgent(r) || a.root !== r.root)
     throw Error(r.thread ? `The run is at ${stepName(r)} now.` : "The run changed. Reload the page.");
   const gate = pendingGate(r);
   if (a.action === "approve") {

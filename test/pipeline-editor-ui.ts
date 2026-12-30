@@ -1,12 +1,16 @@
 #!/usr/bin/env node
-// Change a pipeline on its row in a desktop browser and on a phone, save it, run it, and find the commit in the repository.
+// Change a pipeline on its row in a desktop browser and on a phone, save that as the next version, and run it. The
+// repository it was imported from stays as it is.
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnTied } from "./harness.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
-import { commitFactory, digest, opinion, reviewCheckout } from "./harness-pipelines.ts";
+import { draftOf, type Draft } from "../plugin/shared/pipeline-draft.ts";
+import type { PipelineRow, PipelineWhole } from "../plugin/shared/pipelines.ts";
+import { commitFactory, digest, importAll, opinion, reviewCheckout } from "./harness-pipelines.ts";
+import { sql } from "./harness-sql.ts";
 
 let agent: ChildProcess;
 let fake: string;
@@ -30,16 +34,23 @@ type Tab = Awaited<ReturnType<typeof openTab>>;
 try {
   const git = commitFactory(project, "digest", digest("0 9 * * 1-5", "herval", "agentbook"));
   const said = (...args: string[]) => git(...args).toString().trim();
-  const branch = said("symbolic-ref", "--short", "HEAD");
   const ws = await req("POST", "/api/workspaces", { cookie, body: { name: "Review", folder: { machine: "work", path: project } } });
-  const endpoint = `/api/workspaces/${ws.id}/pipelines`;
-  const source = await until(async () => (await req("GET", endpoint, { cookie })).checkouts?.find((s) => s.online && ["codex", "claude"].every((id) => s.agents.some((a) => a.id === id))));
-  assert.ok(source, "Machine registered with both agents");
-  const base = `#/people/oscar/pipelines?workspace=${ws.id}&machine=work&folder=${source.folder}`;
-  const file = (name: string) => `.agents/pipelines/${name}/factory.yaml`;
-  const at = (name: string) => `${base}&path=${encodeURIComponent(file(name))}`;
-  const yaml = (name: string) => said("show", `HEAD:${file(name)}`);
-  const read = async (view: string, more = "") => req("GET", `${endpoint}?view=${view}&machine=work&folder=${source.folder}${more}`, { cookie });
+  const all = () => req("GET", "/api/pipelines", { cookie });
+  const has = (f: (agents: { id: string; name: string }[]) => boolean) => until(async () => (await all()).workspaces?.[0].checkouts.some((s) => s.online && f(s.agents)));
+  assert.ok(await has((agents) => ["codex", "claude"].every((id) => agents.some((a) => a.id === id))), "Machine registered with both agents");
+  const ids = Object.fromEntries(Object.entries(await importAll((p, body) => req(body ? "POST" : "GET", p, { cookie, body }), ws.id)).map(([name, p]) => [name, p.id]));
+  const base = `#/people/oscar/pipelines?workspace=${ws.id}`;
+  const at = (name: string) => `#/people/oscar/pipelines?pipeline=${ids[name]}`;
+  // As it's kept, whatever it's called since it was imported.
+  const kept = async (name: string): Promise<PipelineWhole["pipeline"]> => (await req("GET", `/api/pipelines/${ids[name]}`, { cookie })).pipeline;
+  const told = ({ definition: { graph } }: PipelineWhole["pipeline"], step: string) => graph.stages.find((s) => s.id === step)?.prompt;
+  // Saved elsewhere, as from another tab.
+  const elsewhere = async (name: string, prompt: string): Promise<PipelineWhole["pipeline"]> => {
+    const { id, live, definition } = await kept(name);
+    const draft: Draft = draftOf(definition);
+    draft.steps[0].prompt = prompt;
+    return (await req("POST", `/api/pipelines/${id}`, { cookie, body: { draft, was: live } })).pipeline;
+  };
 
   const text = (tab: Tab, sel: string) => tab.js(`document.querySelector(${JSON.stringify(sel)})?.innerText.replace(/\\s+/g, " ").trim()`) as Promise<string | undefined>;
   // The faces on the row, by name, and what's under each.
@@ -70,7 +81,7 @@ try {
   const issue = (tab: Tab) => text(tab, ".pw-editor > .pipe-issue");
   const value = (tab: Tab, box: string) => tab.js(`document.querySelector('[data-f="${box}"]')?.value`) as Promise<string | undefined>;
   // The tab is looked at again, which reads its pipeline once more: how many reads there were.
-  const reads = (tab: Tab) => tab.js(`performance.getEntriesByType("resource").filter((r) => r.name.includes("view=definition")).length`) as Promise<number>;
+  const reads = (tab: Tab) => tab.js(`performance.getEntriesByType("resource").filter((r) => /\\/api\\/pipelines\\/[^/]+$/.test(r.name)).length`) as Promise<number>;
   const back = async (tab: Tab) => {
     const had = await reads(tab);
     await tab.js(`Object.defineProperty(document, "hidden", { value: false, configurable: true }); document.dispatchEvent(new Event("visibilitychange"))`);
@@ -167,7 +178,7 @@ try {
   await desktop.go(base);
   await until(() => desktop.js(`document.querySelectorAll(".pw-item").length === 3`));
   check(!(await desktop.js(`[...document.querySelectorAll(".pw-item a")].some((a) => a.innerText.trim() === "Keep editing")`)), "and nothing is kept of it then");
-  await desktop.go(at("second-opinion"));
+  await desktop.go(at("Second opinion"));
   await until(async () => (await row(desktop)) === "Start > Write > Doubt");
   await add(desktop, "draft>check", "Step");
   await desktop.type("Look for sources");
@@ -180,18 +191,19 @@ try {
   await write(desktop, "inputs", "A question");
   const before = said("rev-parse", "HEAD");
   await press(desktop, "Save");
-  check(await until(async () => (await toast(desktop)).startsWith("Committed ")), "Save says so", await toast(desktop) || String(await issue(desktop)));
+  check(await until(async () => (await toast(desktop)) === "Saved as v2."), "Save says which version that made", await toast(desktop) || String(await issue(desktop)));
   await desktop.shot("editor-saved");
-  check(said("rev-parse", "HEAD~1") === before && (await toast(desktop)) === `Committed ${said("rev-parse", "HEAD").slice(0, 8)} to ${branch}.`, "with the commit it made on the branch", await toast(desktop));
-  const kept = yaml("second-opinion");
-  check(said("log", "-1", "--format=%s") === "Edit pipeline: Second opinion" && /step-1:\n\s+displayName: Look for sources\n\s+worker: worker-1\n\s+prompt: Find where each claim comes from\./.test(kept) && /inputs: A question/.test(kept) && said("status", "--porcelain") === "", "of the pipeline's own files", said("show", "--stat") + kept);
-  const worker = said("show", "HEAD:.agents/pipelines/second-opinion/workers/worker-1/worker.md");
-  check(/type: claude-code/.test(worker) && /reasoningLevel: high/.test(worker) && /x-agentbook-mode: auto/.test(worker), "which say who does the new step, with what effort and access", worker);
+  const made = await kept("Second opinion");
+  const added = made.definition.graph.stages.find((x) => x.id === "step-1");
+  const worker = made.definition.team.find((w) => w.id === added?.worker);
+  check(made.v === 2 && made.versions === 2 && added?.name === "Look for sources" && added.prompt === "Find where each claim comes from." && made.asks === "A question", "with what was changed", JSON.stringify(made.definition.graph));
+  check(worker?.harness === "claude-code" && worker.effort === "high" && worker.mode === "auto", "and who does the new step, with what effort and access", JSON.stringify(worker));
+  check(said("rev-parse", "HEAD") === before && said("status", "--porcelain") === "", "and the repository stays as it is");
   check(await until(async () => (await act(desktop, "Save")) === "off" && (await act(desktop, "Undo")) === null) && (await row(desktop)) === four, "the editor stays where it was, with nothing left to save", await row(desktop));
-  const schedules = async (name: string) => (await read("definition", `&path=${encodeURIComponent(file(name))}`)).schedules || {};
-  check(Object.keys(await schedules("second-opinion")).join() === "schedule-1" && await until(async () => /Runs on work Next /.test(String(await text(desktop, ".pw-starts"))) && await desktop.js(`document.querySelector(".pw-starts input[role=switch]").checked`)), "and its schedule is on", `${JSON.stringify(await schedules("second-opinion"))} ${await text(desktop, ".pw-starts")}`);
+  const on = async (name: string) => (await kept(name)).on.map((x) => `${x.automation} v${x.v}`).join();
+  check(await until(async () => (await on("Second opinion")) === "schedule-1 v2") && await until(async () => /Runs on work Next /.test(String(await text(desktop, ".pw-starts"))) && await desktop.js(`document.querySelector(".pw-starts input[role=switch]").checked`)), "and its schedule is on, with that version", `${await on("Second opinion")} ${await text(desktop, ".pw-starts")}`);
   assert.ok(await desktop.click(".pw-starts .switch"), "Its switch");
-  check(await until(async () => !Object.keys(await schedules("second-opinion")).length) && (await act(desktop, "Save")) === "off", "until its switch turns it off, with nothing to save for that");
+  check(await until(async () => !(await on("Second opinion"))) && (await act(desktop, "Save")) === "off", "until its switch turns it off, with nothing to save for that");
 
   /* ---------- taken out ---------- */
   await pick(desktop, "step-1");
@@ -204,21 +216,22 @@ try {
   for (let i = 0; i < 3; i++) await press(desktop, "Undo");
   check((await row(desktop)) === four && (await act(desktop, "Save")) === "off", "and comes back", await row(desktop));
 
-  /* ---------- somebody else's commit ---------- */
-  const conflict = async (from: string, to: string) => {
+  /* ---------- a version saved elsewhere ---------- */
+  const conflict = async (prompt: string) => {
     await write(desktop, "flow", "A second opinion");
-    commitFactory(project, "second-opinion", { "factory.yaml": yaml("second-opinion").replace(from, to) });
+    const { v } = await elsewhere("Second opinion", prompt);
     await press(desktop, "Save");
-    return until(async () => (await issue(desktop)) === `Commit ${said("rev-parse", "HEAD").slice(0, 8)} changed Second opinion. Overwrite`);
+    return until(async () => (await issue(desktop)) === `v${v} changed Second opinion. Save anyway`);
   };
-  check(await conflict("Write the answer.", "Write a short answer."), "a commit made meanwhile isn't written over unasked", String(await issue(desktop)));
+  check(await conflict("Write a short answer."), "a version saved meanwhile isn't gone over unasked", String(await issue(desktop)));
   await desktop.shot("editor-stale");
   await press(desktop, "Undo");
   await pick(desktop, "draft");
   check(await until(async () => (await value(desktop, "prompt")) === "Write a short answer.") && !(await issue(desktop)) && (await act(desktop, "Save")) === "off", "with this edit undone, that one shows", `${await value(desktop, "prompt")} ${await issue(desktop)}`);
-  assert.ok(await conflict("Write a short answer.", "Write a long answer."), String(await issue(desktop)));
-  await press(desktop, "Overwrite");
-  check(await until(async () => yaml("second-opinion").includes("name: A second opinion") && yaml("second-opinion").includes("prompt: Write a short answer.")), "Overwrite does", yaml("second-opinion").slice(0, 700));
+  assert.ok(await conflict("Write a long answer."), String(await issue(desktop)));
+  await press(desktop, "Save anyway");
+  const over = await until(async () => { const x = await kept("Second opinion"); return x.name === "A second opinion" && x; });
+  check(over && told(over, "draft") === "Write a short answer." && over.versions === 5, "Save anyway does, and that one is still among the versions", JSON.stringify(over).slice(0, 700));
 
   /* ---------- a new one, run as it's saved ---------- */
   await desktop.go(base);
@@ -236,7 +249,8 @@ try {
   await desktop.shot("editor-run");
   await press(desktop, "Save and start", ".pipe-dialog");
   check(await until(() => desktop.js(`location.hash.startsWith("#/threads/") && document.querySelector(".post-title")?.innerText === "A darker dark mode. Go slow."`)), "and then the run's thread is there", String(await desktop.js("location.hash")));
-  check(said("log", "-1", "--format=%s") === "Add pipeline: Plan it: twice!" && yaml("plan-it-twice").includes('name: "Plan it: twice!"'), "of the pipeline as it was saved, in a folder of its own", said("log", "-1", "--format=%s"));
+  const listed: PipelineRow[] = (await all()).pipelines;
+  check(listed.some((x) => x.name === "Plan it: twice!" && x.v === 1 && !x.path && x.last), "of the pipeline as it was saved", JSON.stringify(listed.map((x) => [x.name, x.v])));
   await desktop.shot("editor-started");
   await press(desktop, "Stop", ".pw-top");
   await until(() => desktop.js(`!!document.querySelector(".pw-top .is-stopped")`));
@@ -244,7 +258,7 @@ try {
   check(await until(async () => (await desktop.js(`document.querySelector('[data-f="flow"]')?.value`)) === "Plan it: twice!" && (await act(desktop, "Save")) === "off"), "Edit on the thread opens its pipeline");
 
   /* ---------- asked of an agent ---------- */
-  await desktop.go(at("digest"));
+  await desktop.go(at("Daily digest"));
   const whole = "Start > Gather > Publish";
   check(await until(async () => (await row(desktop)) === whole), "the digest is in its editor", await row(desktop));
   const asked = (words: string) => desktop.click(".pw-askbox ab-box").then(() => desktop.type(words)).then(() => press(desktop, "Send", ".pw-askbox"));
@@ -262,66 +276,60 @@ try {
   check(await until(() => desktop.js(`!!document.querySelector('.pw-did a[href*="#/threads/"]')`)), "Working opens the agent's thread");
   const post = String(await desktop.js(`decodeURIComponent(document.querySelector(".pw-did a").hash.split("/").pop())`));
   await desktop.shot("editor-asked");
-  // Somebody commits another version of the pipeline meanwhile, and a look back at the tab reads that one.
-  commitFactory(project, "digest", { "factory.yaml": yaml("digest").replace("Gather the news.", "Gather today's news.") });
-  const meanwhile = said("rev-parse", "HEAD").slice(0, 8);
+  // Another version is saved elsewhere meanwhile, and a look back at the tab reads that one.
+  const meanwhile = await elsewhere("Daily digest", "Gather today's news.");
   const had = await back(desktop);
   assert.ok(await until(async () => (await reads(desktop)) > had), "The pipeline is read again");
   await sleep(100);
   const handed = await req("POST", "/api/procs/box-edit/pipeline-edit", { body: { ask, workflow: { steps: [
     { id: "gather", gates: [], to: "facts" },
-    { id: "facts", name: "Check the facts", harness: "claude-code", prompt: "Look each claim up.", gates: [{ id: "gather/publish" }], to: "end" },
+    { id: "facts", name: "Check the facts", harness: "claude-code", prompt: "Look each claim up.", gates: [{ id: "gather/Publish" }], to: "end" },
   ] } } });
   assert.equal(handed.status, 200, handed.text);
   check(await until(async () => (await row(desktop)) === "Start > Gather > Check the facts > Publish"), "what came back is on the row", await row(desktop));
   check((await did()) === "Added Check the facts after Gather Undo" && (await act(desktop, "Save")) === "on", "with what was done, to be saved or not", String(await did()));
   await desktop.shot("editor-answered");
   await press(desktop, "Save");
-  check(await until(async () => (await issue(desktop)) === `Commit ${meanwhile} changed Daily digest. Overwrite`) && yaml("digest").includes("Gather today's news."), "which doesn't undo what somebody committed meanwhile", String(await issue(desktop)));
+  check(await until(async () => (await issue(desktop)) === `v${meanwhile.v} changed Daily digest. Save anyway`) && (await kept("Daily digest")).v === meanwhile.v, "which doesn't undo what was saved meanwhile", String(await issue(desktop)));
   await press(desktop, "Undo", ".pw-did");
   check((await row(desktop)) === whole && !(await did()), "one Undo takes all of that back", `${await row(desktop)} ${await did()}`);
-  check(await until(async () => (await value(desktop, "prompt")) === "Gather today's news.") && !(await issue(desktop)) && (await act(desktop, "Save")) === "off", "and shows what was committed", `${await value(desktop, "prompt")} ${await issue(desktop)}`);
+  check(await until(async () => (await value(desktop, "prompt")) === "Gather today's news.") && !(await issue(desktop)) && (await act(desktop, "Save")) === "off", "and shows what was saved", `${await value(desktop, "prompt")} ${await issue(desktop)}`);
   await req("POST", "/api/procs/box-edit/status", { body: { state: "idle", turn: "end" } });
   await asked("Only on Mondays");
   await until(async () => (await did()) === "Working Stop");
   await press(desktop, "Stop", ".pw-did");
   check(await until(async () => !(await did())) && (await desktop.js(`document.querySelector(".pw-askbox ab-box").value`)) === "Only on Mondays" && (await row(desktop)) === whole, "Stop leaves the row as it was, and the words to send again", String(await did()));
   check(starts().length === 1, "the next request goes to the same thread", String(starts().length));
-  await press(desktop, "Review · work", ".crumbs");
+  await press(desktop, "Pipelines", ".crumbs");
   check(await until(async () => (await req("GET", `/api/sessions/${encodeURIComponent(post)}`, { cookie })).archived === true), "left with nothing changed, the agent's thread is archived");
 
   /* ---------- on a machine with an older agentbook-cli ---------- */
   const old = await openTab();
-  // The server says which one is; the page then sends what that one knows.
+  // The server says which one is.
   await old.cdp("Page.enable");
   await old.cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const real = window.fetch;
-    window.sent = [];
     window.fetch = async (url, opts) => {
-      if (!String(url).includes("/pipelines")) return real(url, opts);
-      if (opts?.method === "POST") { window.sent.push(JSON.parse(opts.body)); return new Response(JSON.stringify({ error: "Heard." }), { status: 500 }); }
       const r = await real(url, opts);
+      if (!String(url).includes("/api/pipelines")) return r;
       const v = await r.json();
-      for (const s of v.checkouts || []) s.older = true;
-      for (const p of v.pipelines || []) for (const k of ["start", "steps", "asks", "missing", "last"]) delete p[k];
-      delete v.agents; delete v.picks; delete v.missing;
+      for (const x of [v, ...(v.workspaces || [])]) for (const s of x.checkouts || []) s.older = true;
       return new Response(JSON.stringify(v), { status: r.status });
     };
   })()` });
-  await old.go(base);
-  check(await until(() => old.js(`document.querySelectorAll(".pw-item").length === 4 && !document.querySelector(".pw-item .pw-band") && ![...document.querySelectorAll(".pw-item button")].some((b) => b.innerText.trim() === "Run")`)), "the list has what that one says");
-  await old.shot("older-list");
-  await old.go(at("second-opinion"));
-  check(await until(async () => (await row(old)) === four) && await old.js(`[...document.querySelectorAll(".pw-side .run-lbl")].map((x) => x.innerText).join()`) === "Model,Access,Next" && await old.js(`[...document.querySelectorAll('.pw-set [role=radio], .pw-set .seg button')].map((x) => x.innerText.trim()).join()`) === "Auto,Plan", "its editor has two kinds of access, and no effort", String(await old.js(`[...document.querySelectorAll(".pw-side .run-lbl, .pw-set .seg button")].map((x) => x.innerText).join()`)));
-  await press(old, "Auto", ".pw-side");
-  await press(old, "Save");
-  const wrote = await until(() => old.js(`window.sent[0] || null`)) as { draft: { steps: { id: string; edits: boolean }[] }; picks?: object };
-  check(wrote?.draft.steps.map((s) => `${s.id}:${s.edits}`).join() === "draft:true,step-1:true,check:false" && !wrote.picks, "and what's saved says which steps change files", JSON.stringify(wrote).slice(0, 400));
-  await press(old, "Undo");
+  const update = "Update agentbook-cli on work.";
+  await old.go(at("Second opinion"));
+  await until(async () => (await row(old)) === four);
   await press(old, "Run", ".pw-ehead");
-  await press(old, "Start", ".pipe-dialog");
-  const ran = await until(() => old.js(`window.sent[1] || null`)) as { agent: string; agents: Record<string, string>; picks?: object };
-  check(ran?.agent === "codex" && JSON.stringify(ran.agents) === JSON.stringify({ writer: "codex", "worker-1": "claude", checker: "claude" }) && !ran.picks && await until(async () => (await text(old, ".pipe-dialog .pipe-error")) === "Heard."), "a run names an agent for each worker", JSON.stringify(ran));
+  check(await until(async () => (await text(old, ".pipe-dialog .pipe-error")) === update) && await old.js(`document.querySelector(".pipe-dialog [type=submit]").disabled`), "nothing runs there, and Run says what to update", String(await text(old, ".pipe-dialog")));
+  await old.shot("older-run");
+  await press(old, "Close", ".pipe-dialog");
+  await pick(old, "");
+  check((await text(old, ".pw-starts"))?.includes(update) && await old.js(`document.querySelector(".pw-starts .pipe-switch input").disabled`), "nor by a schedule", String(await text(old, ".pw-starts")));
+  await pick(old, "draft");
+  await write(old, "prompt", "Write the answer in English.");
+  await press(old, "Save");
+  check(await until(async () => told(await kept("Second opinion"), "draft") === "Write the answer in English.") && await until(async () => (await toast(old)) === "Saved as v6."), "but a change is saved as anywhere", await toast(old));
 
   /* ---------- on a phone ---------- */
   const phone = await openTab(cookie, 390, 844);
@@ -329,7 +337,7 @@ try {
   await until(() => phone.js(`document.querySelectorAll(".pw-item").length === 4`));
   check(await fits(phone), "the list fits a phone");
   await phone.shot("phone-list");
-  await phone.go(at("review-change"));
+  await phone.go(at("Review a change"));
   check(await until(async () => (await row(phone)).startsWith("Start > Inspect the diff > Verify findings")) && await fits(phone), "and so does the editor", await row(phone));
   await phone.shot("phone-editor");
   await add(phone, "verify>verify/0");
@@ -357,7 +365,7 @@ try {
   /* ---------- a machine that takes its time, with two Claudes ---------- */
   fs.mkdirSync(path.join(app.HOME, "claude-work"));
   assert.equal((await req("POST", "/api/agents", { cookie, body: { machine: "work", kind: "claude-code", name: "Claude Work", config_dir: path.join(app.HOME, "claude-work") } })).status, 200);
-  assert.ok(await until(async () => (await req("GET", endpoint, { cookie })).checkouts?.find((s) => s.agents.some((a) => a.name === "Claude Work"))), "Another Claude");
+  assert.ok(await has((agents) => agents.some((a) => a.name === "Claude Work")), "Another Claude");
   const far = await openTab();
   // How late the page hears each answer, and how many it waits for.
   await far.cdp("Page.enable");
@@ -366,7 +374,7 @@ try {
     window.late = { read: 0, save: 0, open: 0 };
     window.fetch = async (url, opts) => {
       const mine = String(url).includes("/pipelines");
-      const ms = !mine ? 0 : opts?.method !== "POST" ? window.late.read : JSON.parse(opts.body).action === "save" ? window.late.save : 0;
+      const ms = !mine ? 0 : opts?.method !== "POST" ? window.late.read : /\\/api\\/pipelines(\\/[^/]+)?$/.test(String(url)) ? window.late.save : 0;
       window.late.open += Number(mine);
       try {
         const r = await real(url, opts);
@@ -379,8 +387,11 @@ try {
   })()` });
   const late = (more: object) => far.js(`Object.assign(window.late, ${JSON.stringify(more)})`);
   const heard = () => until(() => far.js("window.late.open === 0"), 8000);
-  const saved = async (tab: Tab, words: string) => until(async () => yaml("second-opinion").includes(words) && (await toast(tab)) === `Committed ${said("rev-parse", "HEAD").slice(0, 8)} to ${branch}.`, 8000);
-  await far.go(at("second-opinion"));
+  const saved = async (tab: Tab, words: string) => until(async () => {
+    const p = await kept("Second opinion");
+    return [p.name, told(p, "draft")].includes(words) && (await toast(tab)) === `Saved as v${p.v}.`;
+  }, 8000);
+  await far.go(at("Second opinion"));
   await until(async () => (await row(far)) === four);
   // A look back at the tab reads the pipeline once more. That's heard before what a Save then reads, or long after.
   for (const [words, before, after] of [["Answer in two lines.", 700, 700], ["Answer in three lines.", 1500, 0]] as const) {
@@ -402,17 +413,17 @@ try {
   await late({ read: 0, save: 900 });
   await write(far, "flow", "Two opinions");
   await press(far, "Save");
-  await press(far, "Review · work", ".crumbs");
+  await press(far, "Pipelines", ".crumbs");
   assert.ok(await until(() => far.js(`document.querySelectorAll(".pw-item").length === 4`)), "The list");
-  check(await saved(far, "name: Two opinions"), "a Save goes on once its page is left", await toast(far));
-  const listed = () => far.js(`[...document.querySelectorAll(".pw-item")].map((x) => x.querySelector("h2").innerText + ": " + x.querySelector(".pw-acts a").innerText.trim()).filter((x) => /opinion/.test(x)).join()`) as Promise<string>;
-  check(await until(async () => (await listed()) === "Two opinions: Edit"), "and the list has what was saved, with nothing left to go on with", await listed());
+  check(await saved(far, "Two opinions"), "a Save goes on once its page is left", await toast(far));
+  const opinions = () => far.js(`[...document.querySelectorAll(".pw-item")].map((x) => x.querySelector("h2").innerText + ": " + x.querySelector(".pw-acts a").innerText.trim()).filter((x) => /opinion/.test(x)).join()`) as Promise<string>;
+  check(await until(async () => (await opinions()) === "Two opinions: Edit"), "and the list has what was saved, with nothing left to go on with", await opinions());
   await press(far, "Two opinions");
   await until(async () => (await row(far)) === four);
   await late({ save: 0 });
   await write(far, "flow", "Three opinions");
   await press(far, "Save");
-  check(await saved(far, "name: Three opinions") && !(await issue(far)), "nor is the next one in the way of that", String(await issue(far)));
+  check(await saved(far, "Three opinions") && !(await issue(far)), "nor is the next one in the way of that", String(await issue(far)));
 
   await far.go(base + "&view=new");
   await until(() => far.js(`document.querySelectorAll(".pe-tpls button").length === 6`));
@@ -422,34 +433,44 @@ try {
   await far.type("Plan ahead");
   await late({ save: 900 });
   await press(far, "Save");
-  await press(far, "Review · work", ".crumbs");
-  await until(async () => /^Committed/.test(await toast(far)) && fs.existsSync(path.join(project, file("plan-ahead"))), 8000);
+  await press(far, "Pipelines", ".crumbs");
+  await until(async () => (await toast(far)) === "Saved." && (await all()).pipelines.some((x) => x.name === "Plan ahead"), 8000);
   await heard();
   await sleep(200);
-  check(await far.js(`document.querySelectorAll(".pw-item").length === 5 && !location.hash.includes("path=")`), "a new one that's saved doesn't take you back to its page", String(await far.js("location.hash")));
+  check(await far.js(`document.querySelectorAll(".pw-item").length === 5 && !location.hash.includes("pipeline=")`), "a new one that's saved doesn't take you back to its page", String(await far.js("location.hash")));
 
   // A schedule starts the version that's saved, on the agents that one has.
-  await far.go(at("digest"));
+  const db = sql(path.join(app.HOME, "storage.db"));
+  const signed = () => JSON.parse(String(db.prepare("select data from pipeline_schedules where automation = 'morning'").get()?.data || "null"));
+  await far.go(at("Daily digest"));
   await until(async () => (await row(far)) === whole);
   await pick(far, "gather");
   await press(far, "Claude", ".pw-agents");
   await pick(far, "");
   assert.ok(await far.click(".pw-starts .switch"), "Its switch");
-  check(await until(async () => (await schedules("digest")).morning?.agents?.gather === "codex"), "a schedule turns on with an edit that isn't saved", JSON.stringify(await schedules("digest")));
+  check(await until(async () => signed()?.agents.gather === "codex" && signed().v === meanwhile.v), "a schedule turned on with an edit that isn't saved goes by what is", JSON.stringify(signed()));
 
-  // Which Claude does a step isn't in the file, so there's nothing to commit, whatever was committed last.
-  await far.go(at("second-opinion"));
+  // Which Claude does a step is the machine's own, and makes no version.
+  await far.go(at("Second opinion"));
   await until(async () => (await row(far)) === four);
   await pick(far, "check");
-  fs.writeFileSync(path.join(project, "notes.txt"), "Notes\n");
-  said("add", "notes.txt");
-  said("commit", "-qm", "Notes");
-  const last = said("rev-parse", "HEAD");
+  const { v: last } = await kept("Second opinion");
   await press(far, "Claude Work", ".pw-agents");
   await press(far, "Save");
-  check(await until(async () => (await toast(far)) === "Saved.") && said("rev-parse", "HEAD") === last, "another Claude for a step is saved without a commit", await toast(far));
-  const { picks } = await read("definition", `&path=${encodeURIComponent(file("second-opinion"))}`);
-  check(/^claude-code-/.test(picks?.check || ""), "and kept on the machine", JSON.stringify(picks));
+  check(await until(async () => (await toast(far)) === "Saved.") && (await kept("Second opinion")).v === last, "another Claude for a step is saved without a version", await toast(far));
+  const { picks } = await kept("Second opinion");
+  check(/^claude-code-/.test(picks?.work?.check || ""), "and kept for the machine", JSON.stringify(picks));
+  // The step is Codex's in the next version, where that pick has no say.
+  const { id: opinionId, live, definition } = await kept("Second opinion");
+  const others: Draft = draftOf(definition);
+  Object.assign(others.steps.find((s) => s.id === "check"), { harness: "codex", model: "", effort: "" });
+  assert.equal((await req("POST", `/api/pipelines/${opinionId}`, { cookie, body: { draft: others, was: live } })).pipeline?.v, last + 1);
+  await far.go(base);
+  await until(() => far.js(`document.querySelectorAll(".pw-item").length === 5`));
+  await far.go(at("Second opinion"));
+  await until(async () => (await under(far, "check")).startsWith("Codex"));
+  await press(far, "Run", ".pw-ehead");
+  check(await until(() => far.js(`document.querySelector(".pipe-dialog [type=submit]")?.disabled === false`)) && !(await text(far, ".pipe-dialog .pipe-error")), "a Claude that was picked isn't in the way once Codex does the step", await text(far, ".pipe-dialog"));
   check(!errors.length, "no page errors", JSON.stringify(errors).slice(0, 900));
 } catch (e) {
   check(false, "Editing pipelines in the browser", e.stack || e.message);

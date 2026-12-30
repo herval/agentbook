@@ -1,13 +1,13 @@
-// A workflow as its editor has it: what a person, or the agent they ask, changes on the page, and what their machine
-// writes back to the repository's files (plugin/cli/pipelines/save.ts). Plain data, sent whole and signed. A step names
-// the agent it needs, not a worker: which worker that makes it is the machine's to work out.
-import { PIPELINE_LIMIT, harnessModes, howOf, nearMode, nextStart, takesHarness, title } from "./pipelines.ts";
-import type { Pipeline, PipelineAutomation, PipelineStage } from "./pipelines.ts";
+// A workflow as its editor has it: what a person, or the agent they ask, changes on the page, and what that makes of the
+// pipeline as it's kept (saved-pipelines.ts). Plain data. A step names the agent it needs, not a worker: which worker that
+// makes it is worked out here.
+import { PIPELINE_LIMIT, harnessModes, howOf, modeOf, nearMode, nextStart, takesHarness, title } from "./pipelines.ts";
+import type { Pipeline, PipelineAutomation, PipelineGate, PipelineStage, PipelineWorker } from "./pipelines.ts";
 import { isMode } from "./runtimes.ts";
 import type { Mode } from "./runtimes.ts";
 
 export type DraftEdge = { stage: string; when: string };
-// `id`: its own while it's edited, as its name is what the file knows it by.
+// `id`: its own while it's edited, as its name is what the pipeline knows it by.
 export type DraftGate = { id: string; name: string; prompt: string; outputs: string };
 export type DraftStep = {
   id: string;
@@ -15,8 +15,7 @@ export type DraftStep = {
   // The worker it had, or that of the step it was added beside, whose instructions its agent gets. "" in a new workflow.
   worker: string;
   harness: string;
-  // Which agent of that harness, by its id on its machine, which keeps that to itself: the files are for others to read
-  // too. None: the first there is.
+  // Which agent of that harness, by its id on the machine the editor is on. None: the first there is.
   agent?: string;
   // "" for the agent's own default, as `effort`'s.
   model: string;
@@ -28,7 +27,7 @@ export type DraftStep = {
   gates: DraftGate[];
   to: DraftEdge[];
 };
-// `crons`: in UTC, as the file has them. `on`: turned on as it's saved, which only one that wasn't there before is.
+// `crons`: in UTC. `on`: turned on as it's saved, which only one that wasn't there before is.
 export type DraftSchedule = { id: string; crons: string[]; input: string; on?: true };
 export type Draft = {
   name: string;
@@ -44,25 +43,18 @@ export type Draft = {
 export type PipelineAsk = { status: "working" | "done" | "failed" | "lost"; post?: string; draft?: Draft; said?: string; error?: string };
 
 export const DRAFT_BYTES = 256 * 1024;
-// What an approval says where nothing was typed: the format has none without a question and what decides it.
+// A definition, as big as one gets on its way to a machine (protocol.ts), in UTF-8.
+export const PIPELINE_BYTES = 512 * 1024;
+// What an approval says where nothing was typed.
 export const GATE_ASKS = "Ready to go on?";
 export const GATE_TAKES = "Approve, or say what to change.";
 const INPUT_MAX = 6000;
-// What fits beside a run's other instructions: a step as the file has it, and what its worker is told.
+// What fits beside a run's other instructions: a step, and what its worker is told.
 export const STEP_MAX = 7500;
 
-// The schedules the editor can change: one that asks for more than starting this workflow stays as it's written.
-export const editable = (a: PipelineAutomation) => a.needs.every((n) => n === "enabled: true");
-// Whether the editor has a place for everything in it: what it can't show, it doesn't touch.
-export const canEdit = (p: Pipeline) => !p.problems.length && !p.needs.length && !!p.graph?.stages.length;
+// The schedules the editor can change: one that asks for more than starting this workflow stays as it was imported.
+export const editable = (a: PipelineAutomation) => !a.needs.length;
 
-// Whether saving one turns a schedule on, which starts threads later.
-export function turnsOn(draft: unknown) {
-  const { schedules } = (draft || {}) as Partial<Draft>;
-  return Array.isArray(schedules) && schedules.some((s) => s?.on === true);
-}
-
-const name = (s: PipelineStage) => (s.name === s.id ? title(s.id) : s.name);
 // `picks`: which agent has a step, by the step's id, where its person picked one.
 export function draftOf(p: Pipeline, picks: Record<string, string> = {}): Draft {
   return {
@@ -72,10 +64,10 @@ export function draftOf(p: Pipeline, picks: Record<string, string> = {}): Draft 
       const worker = p.team.find((w) => w.id === s.worker);
       const { harness, model, effort = "", mode } = howOf(worker);
       return {
-        id: s.id, name: name(s), worker: worker.id, harness, ...(picks[s.id] ? { agent: picks[s.id] } : {}), model, effort, mode,
-        prompt: (s.prompt || "").trim(), inputs: (s.inputs || "").trim(), outputs: (s.outputs || "").trim(),
-        gates: s.gates.map((g) => ({ id: `${s.id}/${g.name}`, name: title(g.name), prompt: g.prompt.trim(), outputs: g.outputs.trim() })),
-        to: s.to.map((e) => ({ stage: e.stage, when: (e.when || "").trim() })),
+        id: s.id, name: s.name, worker: worker.id, harness, ...(picks[s.id] ? { agent: picks[s.id] } : {}), model, effort, mode,
+        prompt: s.prompt || "", inputs: s.inputs || "", outputs: s.outputs || "",
+        gates: s.gates.map((g) => ({ id: `${s.id}/${g.name}`, name: g.name, prompt: g.prompt, outputs: g.outputs })),
+        to: s.to.map((e) => ({ stage: e.stage, when: e.when || "" })),
       };
     }),
     schedules: (p.automations || []).filter(editable).map((a) => ({ id: a.id, crons: a.crons, input: a.input })),
@@ -89,7 +81,8 @@ export function nextId(kind: string, ...taken: string[]) {
 }
 
 // The steps a run can get to from its start.
-export function reached({ start, steps }: Pick<Draft, "start" | "steps">) {
+type Arrows = { id: string; to: { stage: string }[] }[];
+export function reached({ start, steps }: { start: string; steps: Arrows }) {
   const seen = new Set([start]);
   for (const id of seen) for (const e of steps.find((s) => s.id === id)?.to || []) seen.add(e.stage);
   return seen;
@@ -120,11 +113,58 @@ export function fault(d: Draft, { soon = false, told = () => d.instructions || "
       if (names.has(said)) return at("name", `${s.name} has two approvals called ${said}.`, g.id);
       names.add(said);
     }
-    // As long as the file's own step is (factory.ts).
+    // As long as what's kept of the step is (readPipeline).
     const over = JSON.stringify({ ...s, harness: undefined, agent: undefined, model: undefined, effort: undefined, mode: undefined, gates: s.gates.map(({ id, ...g }) => g) }).length + told(s.worker).length - STEP_MAX;
     if (over > 0) return at("prompt", `${s.name} is ${over} characters too long.`);
   }
   return null;
+}
+
+/* ---------- what it makes of the pipeline ---------- */
+
+// What a step's agent runs on: a step and a worker are the same agent where all of it is.
+type On = { harness: string; model: string; effort: string; mode: Mode };
+type Worker = On & { id: string; description?: string; instructions: string; lead: boolean };
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+// Who does each step. A worker all of whose steps go to another agent becomes that agent. One that keeps some gets a
+// second beside it, told the same, and one that's there already is taken before either. Another effort or another mode is
+// another agent too: a worker has one of each.
+function staff(d: Draft, team: PipelineWorker[]) {
+  const workers: Worker[] = team.map((w) => ({ id: w.id, description: w.description, harness: w.harness, model: w.model, effort: w.effort || "", mode: modeOf(w), instructions: w.instructions, lead: w.lead }));
+  const on = ({ harness, model, effort, mode }: On): On => ({ harness, model, effort, mode });
+  const fits = (w: On, s: On) => same(on(w), on(s));
+  const twin = (s: DraftStep, told: string) => workers.find((w) => fits(w, s) && w.instructions === told);
+  for (const w of workers) {
+    const steps = d.steps.filter((s) => s.worker === w.id);
+    const [first] = steps;
+    if (!first || fits(w, first) || !steps.every((s) => fits(first, s)) || twin(first, w.instructions)) continue;
+    Object.assign(w, on(first));
+  }
+  const of: Record<string, string> = {};
+  for (const s of d.steps) {
+    const own = workers.find((w) => w.id === s.worker);
+    const told = own?.instructions ?? d.instructions ?? "";
+    let w = own && fits(own, s) ? own : twin(s, told);
+    if (!w) {
+      w = { id: nextId("worker", ...workers.map((x) => x.id)), ...on(s), instructions: told, lead: !workers.length };
+      workers.push(w);
+    }
+    of[s.id] = w.id;
+  }
+  return { workers, of };
+}
+
+// The pipeline as a draft has it. `was`: the one the draft was made of, or null for a new one, which says what the editor
+// has no place for. A draft with nothing changed makes the same pipeline.
+export function pipelineOf(d: Draft, was: Pipeline | null): Pipeline {
+  const { workers, of } = staff(d, was?.team || []);
+  const automation = (id: string) => was?.automations?.find((a) => a.id === id);
+  return readPipeline({
+    name: d.name, description: was?.description, team: workers,
+    graph: { start: [{ stage: d.start }], stages: d.steps.map((s) => ({ ...s, worker: of[s.id], description: was?.graph.stages.find((x) => x.id === s.id)?.description })) },
+    automations: [...d.schedules.map((s) => ({ ...s, name: automation(s.id)?.name })), ...(was?.automations || []).filter((a) => !editable(a))],
+  });
 }
 
 /* ---------- one that came from elsewhere ---------- */
@@ -142,50 +182,126 @@ const list = (x: unknown, what: string, max: number) => {
     return v as Record<string, unknown>;
   });
 };
+const fields = (x: unknown) => (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
 export const MODEL = /^(?:[a-zA-Z0-9][\w.:@[\]/-]{0,79})?$/;
 export const EFFORT = /^[a-z]{0,20}$/;
 
-// A draft as it was sent, by a page or an agent: only what a draft has, each of its kind, every arrow to a step that's
-// there. Whether it says enough to be saved is fault's to tell.
-export function readDraft(x: unknown): Draft {
-  const d = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
-  const steps = list(d.steps, "steps", 60).map((s, i): DraftStep => {
-    const id = text(s.id, `steps[${i}].id`, 200);
-    const at = (field: string, max: number) => text(s[field] ?? "", `${id}.${field}`, max);
-    const harness = at("harness", 40), agent = at("agent", 200);
-    if (s.mode != null && !isMode(s.mode)) throw Error(`${id}.mode is one of plan, ask, auto, full.`);
-    const step = {
-      id, name: line(s.name ?? "", `${id}.name`), worker: at("worker", 200), harness, ...(agent ? { agent } : {}), model: at("model", 80), effort: at("effort", 20),
-      // An agent without the one that's asked for has the next.
-      mode: nearMode(isMode(s.mode) ? s.mode : s.edits === true ? "auto" : "plan", harnessModes(harness)),
-      prompt: at("prompt", STEP_MAX), inputs: at("inputs", STEP_MAX), outputs: at("outputs", STEP_MAX),
-      gates: list(s.gates ?? [], `${id}.gates`, 12).map((g, n) => ({
-        id: text(g.id ?? "", `${id}.gates[${n}].id`, 400) || `gate-${n + 1}`, name: line(g.name, `${id}.gates[${n}].name`),
-        prompt: text(g.prompt ?? "", `${id}.gates[${n}].prompt`, STEP_MAX), outputs: text(g.outputs ?? "", `${id}.gates[${n}].outputs`, STEP_MAX),
-      })),
-      to: list(s.to, `${id}.to`, 24).map((e, n) => ({ stage: text(e.stage, `${id}.to[${n}].stage`, 200), when: text(e.when ?? "", `${id}.to[${n}].when`, 1200) })),
-    };
-    if (!/^[^/\s](?:[^/]*[^/\s])?$/.test(id) || ["start", "end", "foreman"].includes(id)) throw Error(`“${id}” can't be a step's id.`);
-    if (!takesHarness(harness)) throw Error(`${id}.harness isn't an agent that can do a step.`);
-    if (!MODEL.test(step.model)) throw Error(`${id}.model isn't a model's name.`);
-    if (!EFFORT.test(step.effort)) throw Error(`${id}.effort isn't an effort level.`);
-    if (!step.to.length) throw Error(`${id}.to is empty. The last step goes to "end".`);
-    return step;
-  });
+// What a step or a worker runs on. An agent without the mode that's asked for has the next.
+function onOf(x: Record<string, unknown>, id: string): On {
+  const at = (field: string, max: number) => text(x[field] ?? "", `${id}.${field}`, max);
+  const harness = at("harness", 40), model = at("model", 80), effort = at("effort", 20);
+  if (x.mode != null && !isMode(x.mode)) throw Error(`${id}.mode is one of plan, ask, auto, full.`);
+  if (!takesHarness(harness)) throw Error(`${id}.harness isn't an agent that can do a step.`);
+  if (!MODEL.test(model)) throw Error(`${id}.model isn't a model's name.`);
+  if (!EFFORT.test(effort)) throw Error(`${id}.effort isn't an effort level.`);
+  return { harness, model, effort, mode: nearMode(isMode(x.mode) ? x.mode : x.edits === true ? "auto" : "plan", harnessModes(harness)) };
+}
+// What a step says, in a draft as in a pipeline.
+function saidBy(s: Record<string, unknown>, i: number) {
+  const id = text(s.id, `steps[${i}].id`, 200);
+  if (!/^[^/\s](?:[^/]*[^/\s])?$/.test(id) || ["start", "end", "foreman"].includes(id)) throw Error(`“${id}” can't be a step's id.`);
+  const at = (field: string, max: number) => text(s[field] ?? "", `${id}.${field}`, max);
+  const to = list(s.to, `${id}.to`, 24).map((e, n) => ({ stage: text(e.stage, `${id}.to[${n}].stage`, 200), when: text(e.when ?? "", `${id}.to[${n}].when`, 1200) }));
+  if (!to.length) throw Error(`${id}.to is empty. The last step goes to "end".`);
+  return { id, name: line(s.name ?? "", `${id}.name`), worker: at("worker", 200), prompt: at("prompt", STEP_MAX), inputs: at("inputs", STEP_MAX), outputs: at("outputs", STEP_MAX), to };
+}
+const gatesOf = (s: Record<string, unknown>, id: string) =>
+  list(s.gates ?? [], `${id}.gates`, 12).map((g, n) => ({
+    id: text(g.id ?? "", `${id}.gates[${n}].id`, 400), name: line(g.name, `${id}.gates[${n}].name`),
+    prompt: text(g.prompt ?? "", `${id}.gates[${n}].prompt`, STEP_MAX), outputs: text(g.outputs ?? "", `${id}.gates[${n}].outputs`, STEP_MAX),
+  }));
+// Every arrow goes to a step that's there.
+function joined(steps: Arrows, start: string) {
   if (!steps.length) throw Error("A pipeline has at least one step.");
   const ids = new Set(steps.map((s) => s.id));
   if (ids.size !== steps.length) throw Error("Two steps have the same id.");
   for (const s of steps) for (const e of s.to) if (e.stage !== "end" && !ids.has(e.stage)) throw Error(`${s.id} goes to ${e.stage}, which isn't a step.`);
-  const start = text(d.start, "start", 200);
   if (!ids.has(start)) throw Error(`start is ${start}, which isn't a step.`);
+}
+function cronsOf(x: unknown, what: string) {
+  const crons = (Array.isArray(x) ? x : []).map((c) => text(c, `${what}.crons`, 120).replace(/\s+/g, " "));
+  if (!crons.length || crons.length > 12) throw Error(`${what}.crons isn't a list of 1 to 12.`);
+  for (const c of crons) if (!nextStart([c])) throw Error(`“${c}” isn't a schedule: five fields in UTC, or @every 90m.`);
+  return crons;
+}
+
+// A draft as it was sent, by a page or an agent: only what a draft has, each of its kind, every arrow to a step that's
+// there. Whether it says enough to be saved is fault's to tell.
+export function readDraft(x: unknown): Draft {
+  const d = fields(x);
+  const steps = list(d.steps, "steps", 60).map((s, i): DraftStep => {
+    const { id, to, ...said } = saidBy(s, i);
+    const agent = text(s.agent ?? "", `${id}.agent`, 200);
+    return { id, ...said, ...(agent ? { agent } : {}), ...onOf(s, id), gates: gatesOf(s, id).map((g, n) => ({ ...g, id: g.id || `gate-${n + 1}` })), to };
+  });
+  const start = text(d.start, "start", 200);
+  joined(steps, start);
   const schedules = list(d.schedules ?? [], "schedules", 20).map((s, i): DraftSchedule => {
-    const crons = (Array.isArray(s.crons) ? s.crons : []).map((c) => text(c, `schedules[${i}].crons`, 120).replace(/\s+/g, " "));
-    if (!crons.length || crons.length > 12) throw Error(`schedules[${i}].crons isn't a list of 1 to 12.`);
-    for (const c of crons) if (!nextStart([c])) throw Error(`“${c}” isn't a schedule: five fields in UTC, or @every 90m.`);
     const id = text(s.id ?? "", `schedules[${i}].id`, 200);
-    return { id: id && !id.includes("/") ? id : `schedule-${i + 1}`, crons, input: text(s.input ?? "", `schedules[${i}].input`, INPUT_MAX), ...(s.on === true ? { on: true as const } : {}) };
+    return { id: id && !id.includes("/") ? id : `schedule-${i + 1}`, crons: cronsOf(s.crons, `schedules[${i}]`), input: text(s.input ?? "", `schedules[${i}].input`, INPUT_MAX), ...(s.on === true ? { on: true as const } : {}) };
   });
   if (new Set(schedules.map((s) => s.id)).size !== schedules.length) throw Error("Two schedules have the same id.");
   const instructions = text(d.instructions ?? "", "instructions", STEP_MAX);
   return { name: line(d.name, "name"), start, steps, schedules, ...(instructions ? { instructions } : {}) };
+}
+
+// A pipeline as it came: read from a repository's files on a machine, or signed to be run. Only what a run goes by is
+// taken, each of its kind and as the page says it, so whatever reads one that's kept needs no second look. Throws why it
+// can't run here.
+export function readPipeline(x: unknown): Pipeline {
+  const p = fields(x);
+  const name = line(p.name ?? "", "name");
+  const why = [p.problems, p.needs].flatMap((l) => (Array.isArray(l) ? l.filter((s) => typeof s === "string") : []))[0];
+  if (why) throw Error(`${name || "The pipeline"} can't run here: ${why.replace(/\.$/, "")}.`);
+  if (!name) throw Error("The pipeline has no name.");
+  const some = <K extends string>(field: K, value: string) => (value ? { [field]: value } as Record<K, string> : {});
+  const team = list(p.team, "team", 60).map((w, i): PipelineWorker => {
+    const id = text(w.id, `team[${i}].id`, 200);
+    const { effort, mode, ...on } = onOf(w, id);
+    return {
+      id, lead: w.lead === true, ...some("description", text(w.description ?? "", `${id}.description`, STEP_MAX)), instructions: text(w.instructions ?? "", `${id}.instructions`, 64 * 1024),
+      ...on, ...some("effort", effort), mode, ...(mode === "plan" ? {} : { edits: true as const }),
+    };
+  });
+  const leads = team.filter((w) => w.lead);
+  if (leads.length !== 1 || new Set(team.map((w) => w.id)).size !== team.length) throw Error("A pipeline has one lead, and no two workers with one id.");
+  const graph = fields(p.graph);
+  const stages = list(graph.stages, "steps", 60).map((s, i): PipelineStage => {
+    const { id, name, worker, prompt, inputs, outputs, to } = saidBy(s, i);
+    const told = team.find((w) => w.id === worker);
+    if (!told) throw Error(`${id} is for ${worker || "nobody"}, who isn't in the team.`);
+    if (!prompt) throw Error(`${name || id} has no instructions.`);
+    if (to.length > 1 && to.some((e) => !e.when)) throw Error(`${name || id} has a route with no condition.`);
+    const gates = gatesOf(s, id).map(({ name, prompt, outputs }): PipelineGate => ({ name: title(name), prompt: prompt || GATE_ASKS, outputs: outputs || GATE_TAKES }));
+    if (gates.some((g) => !g.name || /^\d+$/.test(g.name)) || new Set(gates.map((g) => g.name)).size !== gates.length) throw Error(`${name || id} has approvals that need names of their own.`);
+    const step = {
+      id, name: name && name !== id ? name : title(id), worker, ...some("description", text(s.description ?? "", `${id}.description`, STEP_MAX)), ...some("inputs", inputs), ...some("outputs", outputs), prompt, gates,
+      to: to.map((e) => ({ stage: e.stage, ...some("when", e.when) })),
+    };
+    const over = JSON.stringify(step).length + told.instructions.length - STEP_MAX;
+    if (over > 0) throw Error(`${step.name} is ${over} characters too long.`);
+    return step;
+  });
+  const start = text(list(graph.start, "start", 24)[0]?.stage, "start", 200);
+  joined(stages, start);
+  if (!reached({ start, steps: stages }).has("end")) throw Error("No step leads to End.");
+  const automations = list(p.automations ?? [], "schedules", 40).map((a, i): PipelineAutomation => {
+    const id = text(a.id, `schedules[${i}].id`, 200);
+    // One the file has off is off here as any is, until its person turns it on.
+    const needs = (Array.isArray(a.needs) ? a.needs : []).map((n) => text(n, `${id}.needs`, 300)).filter((n) => n !== "enabled: true");
+    return {
+      id, ...some("name", line(a.name ?? "", `${id}.name`)), needs,
+      ...(needs.length ? { crons: (Array.isArray(a.crons) ? a.crons : []).slice(0, 12).map((c) => String(c).slice(0, 120)), input: "" } : { crons: cronsOf(a.crons, id), input: text(a.input ?? "", `${id}.input`, INPUT_MAX) }),
+    };
+  });
+  if (new Set(automations.map((a) => a.id)).size !== automations.length) throw Error("Two schedules have the same id.");
+  // A worker with no step goes, unless that one leads the rest.
+  const busy = new Set(stages.map((s) => s.worker));
+  const out: Pipeline = {
+    name, ...some("description", text(p.description ?? "", "description", STEP_MAX)), team: team.filter((w) => w.lead || busy.has(w.id)),
+    graph: { worker: leads[0].id, start: [{ stage: start }], stages },
+    ...(automations.length ? { automations: [...automations.filter(editable), ...automations.filter((a) => !editable(a))] } : {}),
+  };
+  if (new TextEncoder().encode(JSON.stringify(out)).length > PIPELINE_BYTES) throw Error("The pipeline is over 512 KB.");
+  return out;
 }

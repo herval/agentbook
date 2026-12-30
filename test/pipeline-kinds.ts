@@ -11,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { commitFactory } from "./harness-pipelines.ts";
+import { atWork, commitFactory, importAll } from "./harness-pipelines.ts";
 import { stepIn } from "./fake-step.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
@@ -134,15 +134,15 @@ try {
   assert.match(added, /acp-[0-9a-f-]{36}/);
   const ws = await request("/api/workspaces", { name: "Sample", folder: { machine: "work", path: project } });
   const endpoint = `/api/workspaces/${ws.id}/pipelines`;
-  const checkout = await until(async () => {
-    const c = (await request(endpoint)).checkouts[0];
+  const checkout = async () => (await request("/api/pipelines")).workspaces.find((w) => w.id === ws.id).checkouts[0];
+  const { machine, folder } = await until(async () => {
+    const c = await checkout();
     return STEPS.every((s) => c?.agents.some((a) => a.harness === s.harness)) && c;
-  }, async () => `Not every agent is here: ${JSON.stringify((await request(endpoint)).checkouts)}`);
-  const { machine, folder } = checkout;
+  }, async () => `Not every agent is here: ${JSON.stringify(await checkout())}`);
   const query = `${endpoint}?machine=${machine}&folder=${folder}&view=`;
-  const catalog = await request(query + "catalog");
-  assert.deepEqual(catalog.pipelines.map((p) => [p.name, p.problems, p.needs]), ["Asking", "Careful", "Free", ...Object.keys(LOST).map((id) => `Only ${id}`), "Planned"].map((name) => [name, [], []]));
-  const called = (name: string) => catalog.pipelines.find((p) => p.name === name);
+  const kept = await importAll(request, ws.id);
+  assert.deepEqual(Object.keys(kept), ["Asking", "Careful", "Free", ...Object.keys(LOST).map((id) => `Only ${id}`), "Planned"]);
+  const called = (name: string) => kept[name];
 
   // Claude Code's session does as its hooks say, which the test runs in its place.
   const claudeCalls = path.join(fakes.claude, "calls.jsonl");
@@ -163,11 +163,9 @@ try {
     return flag;
   };
 
-  const start = async (p: Json, input = "Try every agent") => {
-    const read = await request(query + "definition&path=" + encodeURIComponent(p.path));
-    assert.equal(read.missing, "");
+  const start = async (p: typeof kept[string], input = "Try every agent") => {
     const id = randomUUID();
-    await request(endpoint, { action: "run", version: 0, machine, folder, id, revision: catalog.revision, path: p.path, agent: read.agents[read.definition.graph.stages[0].id], picks: read.agents, input });
+    await request(endpoint, { action: "run", version: 0, machine, folder, id, input, ...atWork(p, await checkout()) });
     return id;
   };
   const run = async (id: string) => (await request(query + "run&id=" + id)).run;
@@ -201,7 +199,7 @@ try {
   server.kill();
   await until(async () => !(await fetch(url + "/api/health").catch(() => null)), "The server never stopped");
   server = await begin({ FAKE_NO_MODES: "1" });
-  await until(async () => (await request(endpoint)).checkouts[0]?.online, "The machine never came back");
+  await until(async () => (await checkout())?.online, "The machine never came back");
   const prompts = () => [fakes.agy, fakes.dsh, fakes.hermes].map((d) => fs.readFileSync(path.join(d, "calls.jsonl"), "utf8").split("\n").filter((l) => l.includes('"session/prompt"')).length);
   const before = prompts();
   // A step that goes on in its thread has its session loaded again, in whatever mode its agent has by then: Auto, for

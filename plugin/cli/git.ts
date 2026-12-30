@@ -339,8 +339,17 @@ function checkoutOf(dir) {
   }
 }
 
-// The git checkouts right inside some folders (~/dev/*), the most recently used first. Linked worktrees
-// (a .git file, not a folder) belong to their main checkout, so they're left out.
+// When a git checkout was last used, or null for a folder that's none. A linked worktree (a .git file, not a folder)
+// belongs to its main checkout, so that's none either.
+export function checkoutAt(root: string): number | null {
+  try {
+    const st = fs.statSync(path.join(root, ".git"));
+    return st.isDirectory() ? st.mtimeMs : null;
+  } catch {
+    return null;
+  }
+}
+// The git checkouts right inside some folders (~/dev/*), the most recently used first.
 export function scanCheckouts(parents, limit = 60) {
   const found = new Map();
   for (const dir of parents) {
@@ -352,11 +361,8 @@ export function scanCheckouts(parents, limit = 60) {
     }
     for (const e of entries) {
       if (e.name.startsWith(".") || !(e.isDirectory() || e.isSymbolicLink())) continue;
-      const root = path.join(dir, e.name);
-      try {
-        const st = fs.statSync(path.join(root, ".git"));
-        if (st.isDirectory()) found.set(root, st.mtimeMs);
-      } catch {}
+      const root = path.join(dir, e.name), at = checkoutAt(root);
+      if (at != null) found.set(root, at);
     }
   }
   return [...found].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([root, at]) => ({ root, at: new Date(at).toISOString() }));

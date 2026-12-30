@@ -26,10 +26,12 @@ export type Run = Thread & { pipeline: PipelineCourse };
 // Whether a thread is a run, with its steps to draw: a list's row of one has only the pipeline's name.
 export const isRun = <T extends Thread | ThreadDetail>(s: T | null | undefined): s is T & { pipeline: PipelineCourse } => !!(s?.pipeline as PipelineCourse | undefined)?.stages;
 
-// Its pipeline, on the machine it runs on: its owner's to open.
+// Its pipeline, with the agents of the machine it runs on: its owner's to open. One from before agentbook kept pipelines
+// says which file it was read from.
 export function pipelineHref(s: Thread): string | null {
-  const { workspace, folder, path } = (s.pipeline || {}) as PipelineCourse;
-  return s.mine === false || !workspace || !path ? null : pipelinesHref({ workspace, machine: machineOf(s), folder, path });
+  const { workspace, folder, pipeline, path } = (s.pipeline || {}) as PipelineCourse;
+  const at = { machine: machineOf(s), folder };
+  return s.mine === false ? null : pipeline ? pipelinesHref({ pipeline, ...at }) : path ? pipelinesHref({ workspace, path, ...at }) : null;
 }
 // Who approves on one: you, or whose run it is.
 export const approver = (s: Thread) => (s.mine === false ? `@${postOwner(s)}` : "You");

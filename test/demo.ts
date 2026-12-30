@@ -19,6 +19,8 @@ import { startFakeMcp } from "./fake-mcp.ts";
 import { poolPort, spawnAgentbook, spawnTied } from "./harness.ts";
 import { banner, board, phone } from "./demo-shots.ts";
 import { stateOf } from "./harness-state.ts";
+import { draftOf } from "../plugin/shared/pipeline-draft.ts";
+import { templates } from "../web/components/pipelines/templates.ts";
 import type { CronRun, OcSession } from "./fake-openclaw-state.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -1150,6 +1152,15 @@ const dashyWs = await post("/api/workspaces", { folder: { path: path.join(DEV, "
 // and the pull request waiting for his review come in as tasks.
 const githubConn = await post("/api/connectors", { kind: "github", api_key: "github_pat_demo", states: ["issues", "reviews"], teams: "Acme-AI" });
 const monoWs = await post("/api/workspaces", { repo: MONO });
+// dashy's pipelines: three that a new one can start from, the first of them changed since, which is a second version.
+for (const { draft } of templates().slice(1, 4)) await post("/api/pipelines", { workspace: dashyWs.id, draft });
+{
+  const { id } = (await call("GET", "/api/pipelines")).pipelines.find((p) => p.name === "Review a change");
+  const { pipeline } = await call("GET", `/api/pipelines/${id}`);
+  const draft = draftOf(pipeline.definition);
+  draft.steps[0].prompt += "\nLook at the page on a phone too.";
+  await post(`/api/pipelines/${id}`, { draft, was: pipeline.live });
+}
 // Your tasks. Those for a workspace and an agent pick both in the composer when you send them.
 const releaseNotes = await post("/api/tasks", { text: "Write the release notes for 0.4" });
 // Linked from posts' pages: a task has any number of posts, and a post any number of tasks.

@@ -12,9 +12,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnAgentbook, testPort, cliKey } from "./harness.ts";
-import { commitFactory, digest } from "./harness-pipelines.ts";
+import { atWork, commitFactory, digest, importAll } from "./harness-pipelines.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
+import { draftOf } from "../plugin/shared/pipeline-draft.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(TEST, "..", "plugin");
@@ -168,13 +169,14 @@ try {
   for (const args of [["allow", sample], ["acp", "add", "Fake ACP", "--", process.execPath, path.join(TEST, "fake-acp.ts")]]) execFileSync(path.join(ROOT, "..", "bin", "agentbook-cli"), args, { env: lapEnv });
   const ws = await post(HUB, "/api/workspaces", { name: "Sample", folder: { machine: "laptop", path: sample } });
   const pipelines = `/api/workspaces/${ws.id}/pipelines`;
-  const here = await until(async () => (await get(HUB, pipelines)).checkouts?.find((c) => c.agents.some((a) => a.harness === "fake-acp")));
+  const spot = async () => (await get(HUB, "/api/pipelines")).workspaces?.find((w) => w.id === ws.id)?.checkouts[0];
+  const here = await until(async () => (await spot())?.agents.some((a) => a.harness === "fake-acp") && (await spot()));
   let list: Json = {};
-  await until(async () => (list = await get(HUB, `${pipelines}?view=catalog&machine=${here.machine}&folder=${here.folder}`)).pipelines?.length);
-  const { revision, pipelines: [{ path: file }] = [{}] } = list;
-  check(file, `its pipelines are read from it (${list.error || list.status})`);
+  await until(async () => (list = await get(HUB, `${pipelines}/found?again=1`)).found?.length);
+  const daily = (await importAll((p, body) => (body ? post(HUB, p, body) : get(HUB, p)), ws.id))["Daily digest"];
+  check(daily?.v === 1, `a pipeline of its repository's is imported from it (${JSON.stringify(list).slice(0, 300)})`);
   const rid = crypto.randomUUID();
-  await post(HUB, pipelines, { action: "run", version: 0, id: rid, machine: here.machine, folder: here.folder, revision, path: file, agent: here.agents.find((a) => a.harness === "fake-acp").id, input: "What's new?" });
+  await post(HUB, pipelines, { action: "run", version: 0, id: rid, machine: here.machine, folder: here.folder, input: "What's new?", ...atWork(daily, here) });
   const run = async () => (await get(HUB, `/api/sessions/${rid}`)).pipeline?.status;
   check(await until(async () => (await run()) === "waiting", 15000), `a pipeline's run on it waits for an OK (${await run()})`);
 
@@ -193,6 +195,16 @@ try {
   const oldFolders = await get(HUB, `/api/folders?machine=laptop&path=${encodeURIComponent(path.join(BASE, "dev"))}`);
   check(oldFolders.status === 200 && oldFolders.offline && oldFolders.as_of && oldFolders.folders?.some((f) => f.name === "app"), "what only it knows shows as it was last read, saying when");
   check(!(await stateOf((p) => get(HUB, p))).live?.["off-1"], "and nothing says what it's doing right now");
+  // A pipeline is the server's own: it's read, and changed, whatever its machines are up to. What runs one is.
+  const { pipeline: whole } = await get(HUB, `/api/pipelines/${daily.id}`);
+  const edit = draftOf(whole.definition);
+  edit.steps[0].prompt = "Gather the week's news.";
+  const saved = await post(HUB, `/api/pipelines/${daily.id}`, { draft: edit, was: whole.live, machine: "laptop" });
+  const listed = await get(HUB, "/api/pipelines");
+  check(saved.pipeline?.v === 2 && listed.pipelines.map((p) => `${p.name} v${p.v} ${p.last.status}`).join() === "Daily digest v2 waiting" && (await spot()).online === false, `its pipeline is there, and saved, all the same (${saved.error || JSON.stringify(listed.pipelines).slice(0, 300)})`);
+  const cant = await post(HUB, pipelines, { action: "run", version: 0, id: crypto.randomUUID(), machine: here.machine, folder: here.folder, input: "", ...atWork(saved.pipeline, here) });
+  const none = await get(HUB, `${pipelines}/found?again=1`);
+  check(cant.status === 409 && cant.error === "laptop is offline." && none.found?.length === 0, `but nothing runs there (${cant.error}), and nobody looks for a newer one`);
 
   // ---------- what you do while it's off ----------
   const msg = await post(HUB, "/api/sessions/off-1/messages", { text: "and the client too" });

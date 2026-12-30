@@ -26,6 +26,7 @@ import { createFallbacks } from "./fallbacks.ts";
 import { fallbacksFrom } from "../shared/fallbacks.ts";
 import type { Limit } from "../shared/fallbacks.ts";
 import { PIPELINE_FILES, RUN_ASKS, harnessOf, inRun, pipelineLink, runPost } from "../shared/pipelines.ts";
+import type { PipelineSchedule } from "../shared/pipelines.ts";
 import type { AgentRow } from "../shared/api.ts";
 import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
@@ -77,7 +78,7 @@ import { createGrokSignin } from "./grok-signin.ts";
 import { isProviderRuntime } from "../shared/runtime-providers.ts";
 import { acceptFullAccess, isTrusted, trustFolder } from "./claude-trust.ts";
 import { unaccepted } from "../shared/full-access.ts";
-import { branches, clone, cloneTarget, cloneUrl, commitsSince, currentBranch, goneFolder, placeOf, prepare, remoteIn, remoteOf, repoKey, restoreFolder, scanCheckouts, showCommit } from "./git.ts";
+import { branches, checkoutAt, clone, cloneTarget, cloneUrl, commitsSince, currentBranch, goneFolder, placeOf, prepare, remoteIn, remoteOf, repoKey, restoreFolder, scanCheckouts, showCommit } from "./git.ts";
 import { createGate, real, retiredThread } from "./gate.ts";
 import { alsoOf, pinOf, type Pinned } from "./signatures.ts";
 import { createRoutineRunner } from "./routines.ts";
@@ -162,6 +163,7 @@ import type { Seen } from "./artifact-look.ts";
 
 const MAX_BODY = 80 * 1024 * 1024;
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : []);
 
 // The routes this machine's sessions use, on loopback: the hooks, the MCP bridge, question long-polls, and
 // agentbook-cli's own commands. Everything else is the page's, on the server.
@@ -919,6 +921,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   interface Info {
     machine?: MachineInfo;
     pace?: { busy: boolean; started: string; setup?: ReturnType<typeof cloudSetup> };
+    pipelines?: { schedules: PipelineSchedule[] };
     folders?: { folders: ReturnType<typeof knownFolders>; cloning: { repo: string; dir: string; error: string | null }[] };
     [post: `post:${string}`]: PostInfo;
     [agent: `agent:${string}`]: AgentInfo;
@@ -980,8 +983,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (s.failed && cut.has(s.id)) p.pickup = cut.get(s.id).at || (s.failed.error === LOGIN ? "login" : undefined);
       out[`post:${s.id}`] = p;
     }
-    // The workflows a schedule should have started, and didn't (pipelines/schedules.ts), each on the agent with its first
-    // step. One whose agent is gone from here is on the first there is.
+    // The pipelines' schedules that are on here (pipelines/schedules.ts). And what one should have started, and didn't,
+    // each on the agent with its first step. One whose agent is gone from here is on the first there is.
+    if (started) out.pipelines = { schedules: pipelines.on() };
     const stuck = started ? pipelines.failing() : [];
     const stuckOn = (id: string) => (v.agents.find((a) => a.id === id) || v.agents[0])?.id;
     // An agent is the agent on this machine: its skills, plugins, projects and models are this machine's.
@@ -999,7 +1003,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (acpMeta) x.acp = acpMeta;
       x.routines = (routinesOfAgent(a.id)?.routines?.of(a.id) as AgentInfo["routines"]) || null; // what it does on a schedule (its routines, cron jobs, automations, loops)
       const failing = stuck.filter((s) => stuckOn(s.agent) === a.id);
-      if (failing.length) x.pipelines = failing.map(({ id, name, last, root, workspace, path: file }) => ({ id, name, at: last.at, error: last.error, link: pipelineLink(owner?.username, { workspace, machine: MACHINE, folder: sha256(root).slice(0, 16), path: file }) }));
+      if (failing.length) x.pipelines = failing.map(({ id, name, last, root, workspace, pipeline, definition }) => ({ id, name, at: last.at, error: last.error, link: pipelineLink(owner?.username, { workspace, machine: MACHINE, folder: sha256(root).slice(0, 16), ...(definition ? { pipeline } : { path: pipeline }) }) }));
       x.workspace = (d?.workspace?.of(a.id) as AgentInfo["workspace"]) || null; // its own folder (an OpenClaw agent's), and when it last did something there
       // Whether agentbook can reach it now (OpenClaw's agents, through its gateway): when it can't, it's offline.
       x.link = d?.remote?.link() || null;
@@ -1011,8 +1015,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     return out;
   }
 
-  // The folders this machine knows: where its sessions ran, and the git checkouts beside those and in the clone
-  // folder (~/dev/*), each with the repo it's a clone of, so a workspace finds its checkouts on every machine.
+  // The folders this machine knows: where its sessions ran, the git checkouts beside those and in the clone folder
+  // (~/dev/*), and its person's workspaces, each with the repo it's a clone of, so a workspace finds its checkouts on
+  // every machine.
   // Folders sessions ran in carry their branches; the others only the branch they're on, and the composer asks
   // for the rest when it needs them.
   const SCAN_MS = 60e3;
@@ -1050,12 +1055,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const byRoot = new Map(used.map((f): [string, Folder] => [f.root, f]));
     // A clone still going isn't a checkout yet, though its .git is there.
     const going = new Set([...cloning.values()].filter((c) => !c.error).map((c) => c.dir));
-    for (const c of scanned.list) if (!byRoot.has(c.root) && !going.has(c.root)) byRoot.set(c.root, { root: c.root, name: path.basename(c.root), sessions: 0, live: 0, last: c.at });
+    const add = (root: string, last: string) => byRoot.set(root, { root, name: path.basename(root), sessions: 0, live: 0, last });
+    const known = (root: string) => byRoot.has(root) || going.has(root);
+    for (const c of scanned.list) if (!known(c.root)) add(c.root, c.at);
+    // And its person's workspaces, as their server says, wherever each is.
+    for (const root of (prefs.workspaces || []) as string[]) {
+      const at = known(root) || !gate.shares(root) ? null : checkoutAt(root);
+      if (at != null) add(root, new Date(at).toISOString());
+    }
     let working: string[] | null = null;
     const many = { posts: branchesByRoot(), working: () => (working ||= workingDirs()) };
     return [...byRoot.values()].map((f) => {
-      const known = gitFacts(f.root);
-      return { ...f, machine: MACHINE, ...(known.remote || {}), branch: known.branch, ...((f.sessions && branchesOf(f.root)) || {}), ...(f.sessions ? { wip: wipOf(f.root, false, many) } : {}), ...(mains.get(f.root)?.why ? { main_stuck: mains.get(f.root).why } : {}) };
+      const facts = gitFacts(f.root);
+      return { ...f, machine: MACHINE, ...(facts.remote || {}), branch: facts.branch, ...((f.sessions && branchesOf(f.root)) || {}), ...(f.sessions ? { wip: wipOf(f.root, false, many) } : {}), ...(mains.get(f.root)?.why ? { main_stuck: mains.get(f.root).why } : {}) };
     });
   }
 
@@ -3643,7 +3655,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   reads["read.pipelines"] = (args) => pipelines.read(args).catch((e) => no(409, e.message));
   commands["post.pipeline"] = (args, c) => pipelines.command(args, c.by).catch((e) => no(409, e.message));
   commands["workspace.forget"] = ({ workspace }) => {
-    pipelines.forget(workspace);
+    pipelines.forget("workspace", workspace);
+    return {};
+  };
+  commands["pipeline.forget"] = ({ pipeline }) => {
+    pipelines.forget("pipeline", pipeline);
     return {};
   };
   route("POST", "/api/procs/:proc/pipeline-step", async (req, res, { params }) => {
@@ -4972,7 +4988,6 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   commands["history.seen"] = () => history.seen();
   commands["history.pick"] = async ({ days, out_agents = [], out_folders = [], codex_tools, claude_plugin }) => {
     if (days !== null && !(Number.isInteger(days) && days >= 0 && days <= 36500)) return no(400, "Pick a number of days, or all of them.");
-    const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : []);
     if (typeof codex_tools === "boolean") gate.agree({ codex_tools });
     // Claude Code's sessions show as they run once agentbook's plugin is in it: put in from this checkout.
     const plugin = claude_plugin === true ? installClaudePlugin(path.resolve(PLUGIN_ROOT, "..")) : null;
@@ -6700,7 +6715,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     },
     // Its owner's settings, as the server says with each poll.
     setPrefs(p) {
-      const next = { private_terminals: !!p?.private_terminals, agent_thread_titles: !!p?.agent_thread_titles, git_github: !!p?.git_github, cloud: !!p?.cloud, vault: typeof p?.vault === "string" ? p.vault : "", hold: Number(p?.hold) || 0, main: Array.isArray(p?.main) ? p.main.filter((x) => typeof x === "string") : [] };
+      const next = { private_terminals: !!p?.private_terminals, agent_thread_titles: !!p?.agent_thread_titles, git_github: !!p?.git_github, cloud: !!p?.cloud, vault: typeof p?.vault === "string" ? p.vault : "", hold: Number(p?.hold) || 0, main: strings(p?.main), workspaces: strings(p?.workspaces) };
       // Its person's Vault changed (a key added, replaced or removed): what was held goes, so the next command asks.
       const vaulted = next.vault !== (prefs.vault || "");
       if (vaulted) vaultHeld.clear();
@@ -6723,7 +6738,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       // The checkouts whose main branch is kept up to date: a new one now, and one that's off says no more of it.
       const was: string[] = prefs.main || [];
       const followed = next.main.join("\n") !== was.join("\n");
-      if (!terminals && !titles && !git && !paced && !vaulted && !held && !followed) return;
+      const placed = next.workspaces.join("\n") !== (prefs.workspaces || []).join("\n");
+      if (!terminals && !titles && !git && !paced && !vaulted && !held && !followed && !placed) return;
       prefs = next;
       if (followed) {
         const off = was.filter((root) => !next.main.includes(root) && mains.get(root)?.why);
@@ -6731,7 +6747,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         if (off.length) pageChanged();
         setTimeout(syncMains, 0).unref();
       }
-      if (paced) uplink?.infoChanged();
+      if (paced || placed) uplink?.infoChanged();
       if (terminals) {
         log(`private terminals: ${next.private_terminals ? "on: only threads started in agentbook are on it" : "off"}`);
         // Turned off: what was kept off gets its thread at its next hook.

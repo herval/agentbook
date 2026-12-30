@@ -8,13 +8,12 @@
 .pipes code, .pipe-form code { font: .75rem var(--mono); overflow-wrap: anywhere; }
 .pipes button:disabled, .pipe-form button:disabled { cursor: default; opacity: .55; }
 .pipes .btn, .pipe-form .btn { min-height: 34px; }
-.pipes select, .pipe-list-head input { padding: 7px 10px; min-width: 0; max-width: 100%; font: 500 .84rem var(--font); background: var(--card); color: var(--ink); border: 1px solid var(--line-2); border-radius: 9px; }
+:is(.pipes, .pipe-form) select, .pipe-list-head input { padding: 7px 10px; min-width: 0; max-width: 100%; font: 500 .84rem var(--font); background: var(--card); color: var(--ink); border: 1px solid var(--line-2); border-radius: 9px; }
 .pipe-tools, .pipe-heading, .pipe-list-head, .pipe-bar { display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
 .pipe-tools > nav, .pipe-group, .pipe-bar > span, .pipe-machine > span, .pipe-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .pipe-tools > nav { gap: 3px; }
 .pipe-tools > nav a:hover { text-decoration: none; }
 .pipe-machine { flex-wrap: nowrap; min-width: 0; max-width: 68%; }
-.pipe-machine:has(select + select) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; }
 .pipe-machine > span { display: block; font-size: .84rem; font-weight: 550; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pipe-machine > span svg { vertical-align: -.15em; margin-right: 6px; }
 .pipe-machine > button { flex: none; }
@@ -43,6 +42,7 @@ a.pipe-select:hover { text-decoration: none; }
 .pipe-issue { background: var(--card); display: flex; align-items: center; padding: 14px 20px; gap: 8px; font-size: .86rem; }
 .pipe-blank { display: grid; justify-items: center; text-align: center; gap: 12px; padding: 48px 20px; font-size: .9rem; overflow-wrap: anywhere; }
 .pipe-blank > svg.i { width: 28px; height: 28px; color: var(--ink-2); }
+.pipe-blank > .pw-acts { margin: 0; }
 .pipe-state { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 570; color: var(--ink-2); white-space: nowrap; }
 .pipe-state i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .pipe-state.is-waiting { color: var(--sun-ink); }
@@ -80,14 +80,6 @@ a.pipe-select:hover { text-decoration: none; }
 .pipe-node.is-running .pipe-step, .pipe-node.is-waiting .pipe-step { background: var(--sun); color: var(--on-sun); }
 .pipe-node.is-succeeded .pipe-step { color: white; background: var(--green-solid); }
 .pipe-node.is-failed .pipe-step, .pipe-node.is-rejected .pipe-step { color: white; background: var(--red-solid); }
-.pipe-node.pipe-start { width: min(100%, 278px); padding: 8px 14px; }
-.pipe-schedule { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.pipe-schedule + .pipe-schedule { border-top: 1px solid var(--line); padding-top: 16px; }
-.pipe-schedule h4 { margin: 0; }
-.pipe-schedule h4 + .pipe-text { margin-top: 5px; }
-.pipe-schedule b { font-weight: 550; }
-.pipe-schedule > .btn { justify-self: start; }
-.pipe-schedule > code { color: var(--ink-2); }
 .pipe-switch { align-items: center; justify-content: space-between; }
 .pipe-back { display: none; }
 .pipe-inspect { font-size: .875rem; max-height: min(calc(72vh + 49px), 809px); overflow-y: auto; border-left: 1px solid var(--line); }
@@ -106,8 +98,6 @@ a.pipe-select:hover { text-decoration: none; }
 .pipe-detail[open], .pipe-evidence { gap: 8px; }
 .pipe-detail code, .pipe-info > code { color: var(--ink-2); }
 .pipe-evidence { padding: 14px; border-radius: 12px; background: var(--well); }
-.pipe-resource { padding-top: 6px; font-size: .82rem; }
-.pipe-resource > span { display: block; font-size: .75rem; color: var(--ink-2); }
 .pipe-routes { display: grid; gap: 5px; }
 .pipe-routes button { display: grid; width: 100%; gap: 4px; font-size: .82rem; border: 0; border-radius: 10px; padding: 10px 12px; text-align: left; background: var(--well); color: var(--ink); overflow-wrap: anywhere; }
 .pipe-routes button:hover:not(:disabled) { background: var(--hover); }
@@ -122,6 +112,7 @@ a.pipe-select:hover { text-decoration: none; }
 .pipe-dialog { width: min(490px, calc(100% - 24px)); padding: 0; border: none; color: var(--ink); background: var(--card); border-radius: 18px; box-shadow: var(--shadow); }
 .pipe-form, .pipe-decision { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; padding: 20px 22px; font-size: .89rem; gap: 16px; overflow-wrap: anywhere; }
 .pipe-form .pipe-tools { flex-wrap: nowrap; }
+.pipe-dialog--wide { width: min(620px, calc(100% - 24px)); max-height: min(86vh, 860px); overflow-y: auto; }
 .pipe-form > .btn { justify-self: end; }
 .pipe-pairs { display: grid; gap: 6px 12px; grid-template-columns: auto minmax(0, 1fr); margin: 0; line-height: 1.5; font-size: .82rem; }
 .pipe-pairs dt { color: var(--ink-2); }
@@ -136,14 +127,11 @@ a.pipe-select:hover { text-decoration: none; }
 .pipes .cmt-in .btn { min-height: 0; }
 .pipe-form textarea { color: var(--ink); }
 
-/* Who does a step, on the map and on a row of the list. */
-.pe-who, .pe-team { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.pe-who { max-width: 100%; vertical-align: bottom; }
-.pe-faces { display: inline-flex; }
-.pe-who .av, .pe-team .av { flex: none; width: 16px; height: 16px; }
+/* Who does a step, on the map. */
+.pe-who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; vertical-align: bottom; }
+.pe-who .av { flex: none; width: 16px; height: 16px; }
 .pe-who > span:not(.av) { font-weight: 550; }
 .pe-who > i { overflow: hidden; color: var(--ink-3); font-style: normal; text-overflow: ellipsis; }
-.pe-team .av + .av { margin-left: -9px; box-shadow: 0 0 0 1.5px var(--card); }
 .pe-thread { justify-self: start; }
 
 /* What a new pipeline starts from. */
@@ -175,6 +163,25 @@ a.pipe-select:hover { text-decoration: none; }
 .pw-last > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .pw-last svg.i { flex: none; width: 14px; height: 14px; }
 .pw-where-at { margin-left: auto; }
+.pw-newer { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+/* what a repository has: one that's newer, over the editor, and all of them, to import */
+.pw-news { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 11px 16px; font-size: .88rem; }
+.pw-news > svg.i { flex: none; width: 16px; height: 16px; }
+.pw-news > span:not(.pipe-error) { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.pv-list { display: grid; grid-template-columns: minmax(0, 1fr); }
+.pv-row { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 0; }
+.pv-row + .pv-row, .pv-list + .pv-list { border-top: 1px solid var(--line); }
+.pv-list + .pv-list { padding-top: 16px; }
+.pv-row > svg.i { flex: none; width: 16px; height: 16px; margin: 0 5px; }
+.pv-row > :is(.btn, .chip) { flex: none; }
+.pv-row .pipe-error { font-size: .82rem; }
+.pv-v { flex: none; min-width: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.pv-what { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.pv-what :is(small, code) { color: var(--ink-2); font-size: .78rem; }
+.pw-changes > span + span::before { content: " · "; color: var(--ink-3); }
+.pipe-unread { color: var(--ink-2); font-size: .83rem; }
+.pipe-unread summary { cursor: pointer; }
+.pipe-unread div { margin-top: 8px; }
 
 /* ---------- the editor ---------- */
 .pw-title, .pw-h { min-width: 0; border: 0; border-bottom: 1px solid transparent; border-radius: 0; background: none; color: var(--ink); font: 700 1.35rem/1.3 var(--ab-head, var(--font)); letter-spacing: -.035em; text-overflow: ellipsis; }
@@ -271,7 +278,6 @@ a.pipe-select:hover { text-decoration: none; }
 .pw-did > .av { flex: none; width: 20px; height: 20px; }
 .pw-did > svg.i { flex: none; width: 16px; height: 16px; color: var(--red); }
 .pw-did > span:not(.av) { min-width: 0; overflow-wrap: anywhere; }
-.pw-did > span > span + span::before { content: " · "; color: var(--ink-3); }
 .pw-did > .btn { flex: none; margin-left: auto; }
 .pw-did .pulse { background: var(--pw-go); }
 
@@ -292,7 +298,6 @@ a.pipe-select:hover { text-decoration: none; }
   .pipe-heading > div:first-child { flex-basis: 100%; }
   .pipe-row, .pipe-select { gap: 9px; }
   .pipe-machine { max-width: 100%; }
-  .pipe-machine:has(select + select) { width: 100%; }
   .pipe-list-head input { flex: 1 0 100%; order: 1; }
   .pipe-list .pipe-row > svg.i { display: none; }
   .pipe-drawing { padding-left: 35px; padding-right: 35px; }

@@ -1,64 +1,97 @@
 // A pipeline, changed on its own row: a + on every arrow, and a form under it for the face that's picked. All of it is a
-// draft (plugin/shared/pipeline-draft.ts) until Save, which the pipeline's machine writes into the repository as one
-// commit. One that isn't finished is kept in this browser.
+// draft (plugin/shared/pipeline-draft.ts) until Save, which makes the next version of it (shared/saved-pipelines.ts). One
+// that isn't finished is kept in this browser.
 import { Fragment, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { draftOf, editable, fault, readDraft, STEP_MAX, turnsOn, type Draft, type Fault } from "../../../plugin/shared/pipeline-draft.ts";
-import { harnessName, PIPELINE_AGENT } from "../../../plugin/shared/pipelines.ts";
-import { getJSON } from "../../lib/api.ts";
+import { draftOf, editable, fault, readDraft, STEP_MAX, type Draft, type Fault } from "../../../plugin/shared/pipeline-draft.ts";
+import { harnessName, PIPELINE_AGENT, type PipelineWhole } from "../../../plugin/shared/pipelines.ts";
+import { pipelinesHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { EffortMeter, runWords } from "../bar/SettingsChip.tsx";
 import { Icon } from "../Icon.tsx";
 import { MenuPick, type MenuRow } from "../MenuPick.tsx";
 import { useAsk, type Asked } from "./AskBox.tsx";
-import { request, runId, savedAway, sent, useCommand, whole, type Defined, type Location } from "./data.ts";
+import { address, isAt, kept as keptAt, LIST, savedAway, useHere, useSend, type Location } from "./data.ts";
 import { GateForm, NameBox, StartForm, stepName, StepForm, type Change } from "./EditForm.tsx";
 import { howSays } from "./how.tsx";
 import { Row, type Face } from "./Row.tsx";
 import { placed, type Drawing, type Stop } from "./row.ts";
-import { readyDraft, RunButton, type Ready } from "./RunDialog.tsx";
+import { readyDraft, RunButton, type Which } from "./RunDialog.tsx";
+import { follow, type Kept as Saved } from "./Schedules.tsx";
 import { addGate, addStep, alike, arrowOf, keyOf, lineOf, picked, rowKey, same, selOf, takesGate, type Arrow, type Edited } from "./steps.ts";
 import { startText } from "./when.ts";
 import { doerOf } from "./who.tsx";
 
 /* ---------- one that isn't finished ---------- */
 
-// `was`: the pipeline as the edit began, and `digest` what it was read from. `asked`: what an agent was asked for.
-type Kept = { digest: string; was: Draft; draft: Draft; asked?: Asked };
-const keyFor = ({ workspace, source }: Location, page: string) => `agentbook.pipeline:${[workspace, source.machine, source.folder, page].join(":")}`;
+// `was`: the pipeline as the edit began, and `id` the version that was. `at`: where its steps' agents were picked, and
+// `away` those picked at other machines. `asked`: what an agent was asked for.
+type Kept = { id: string; at: { machine: string; folder: string }; was: Draft; draft: Draft; away?: Away; asked?: Asked };
+const keyFor = (page: string) => `agentbook.pipeline:${page}`;
 // Nothing for one this page can't read, as after somebody changed it by hand.
-export function keptEdit(loc: Location, page: string): Kept | null {
+export function keptEdit(page: string): Kept | null {
   try {
-    const kept = JSON.parse(localStorage.getItem(keyFor(loc, page))) as Kept;
-    if (!kept) return null;
+    const kept = JSON.parse(localStorage.getItem(keyFor(page))) as Kept;
+    if (!kept?.at) return null;
     for (const d of [kept.was, kept.draft]) readDraft(JSON.parse(JSON.stringify(d), (_, v) => (typeof v === "string" ? v.slice(0, STEP_MAX) : v)));
-    return { digest: String(kept.digest || ""), was: whole(kept.was), draft: whole(kept.draft), asked: Array.isArray(kept.asked?.threads) ? kept.asked : undefined };
+    return { ...kept, away: kept.away && typeof kept.away === "object" ? kept.away : {}, asked: Array.isArray(kept.asked?.threads) ? kept.asked : undefined };
   } catch {
     return null;
   }
 }
-function keep(loc: Location, page: string, kept: Kept | null) {
+export function keep(page: string, kept: Kept | null) {
   try {
-    if (kept) localStorage.setItem(keyFor(loc, page), JSON.stringify(kept));
-    else localStorage.removeItem(keyFor(loc, page));
+    if (kept) localStorage.setItem(keyFor(page), JSON.stringify(kept));
+    else localStorage.removeItem(keyFor(page));
   } catch {}
+}
+
+/* ---------- who does its steps ---------- */
+
+// Which of its kind has a step is each machine's own. A draft has the agents of the machine that's open, by the step.
+type Picks = Record<string, string>;
+const picksOf = (d: Draft): Picks => Object.fromEntries(d.steps.flatMap((s) => (s.agent ? [[s.id, s.agent]] : [])));
+const withPicks = (d: Draft, picks: Picks = {}): Draft => ({ ...d, steps: d.steps.map(({ agent: _, ...s }) => (picks[s.id] ? { ...s, agent: picks[s.id] } : s)) });
+// What was picked at the machines that aren't open, and isn't saved yet.
+type Away = Record<string, Picks>;
+type Held = Edited & { away: Away };
+// From one machine to another, with what's picked at the first still there on the way back. `saved`: what's saved for each.
+function moved<T extends Held>({ draft, away, ...x }: T, from: string, to: string, saved: (machine: string) => Picks | undefined) {
+  const { [to]: there = saved(to), ...others } = away;
+  const news = draft.steps.some((s) => (s.agent || "") !== (saved(from)?.[s.id] || ""));
+  return { ...x, draft: withPicks(draft, there), away: news ? { ...others, [from]: picksOf(draft) } : others };
 }
 
 /* ---------- the editor ---------- */
 
+// Where its steps' agents are picked and its schedules run. `named`: with the workspace, for one that has none yet.
+export function Place({ places, loc, setLoc, off = false, named = false }: { places: Location[]; loc: Location; setLoc: (loc: Location) => void; off?: boolean; named?: boolean }) {
+  const says = (l: Location) => (named ? l.label : l.place) + (l.source.online ? "" : " · Offline");
+  if (places.length < 2) return <span><Icon name="laptop" />{says(loc)}</span>;
+  return (
+    <select aria-label="Machine" disabled={off} value={places.findIndex((l) => l.workspace === loc.workspace && isAt(l, loc.source))} onChange={(e) => setLoc(places[Number(e.target.value)])}>
+      {places.map((l, i) => <option key={`${l.workspace} ${l.place}`} value={i}>{says(l)}</option>)}
+    </select>
+  );
+}
+
 type Props = {
+  places: Location[];
   loc: Location;
-  // The pipeline as its machine has it, or for a new one what it starts from, and the commit that goes on.
-  read?: Defined;
+  setLoc: (loc: Location) => void;
+  // The pipeline as it's kept, or for a new one what it starts from.
+  p?: Saved;
   template?: { id: string; draft: Draft };
-  revision: string;
-  branch: string;
-  // Saved, and read again: none where that couldn't be read.
-  saved: (path: string, read: Defined | null) => void;
+  saved: (all: PipelineWhole) => void;
   refresh?: () => void;
+  // Its workspace, and what goes over it: its versions, and a newer one from the repository.
+  name?: string;
+  tools?: ReactNode;
+  news?: ReactNode;
 };
-type Now = Edited & { past: Edited[] };
+type Now = Held & { past: Held[] };
 // The most Undo takes back.
 const PAST = 200;
 const PUT: MenuRow[] = [
@@ -66,25 +99,29 @@ const PUT: MenuRow[] = [
   { value: "gate", text: "Approval", face: <Icon name="hand" /> },
 ];
 
-export function Editor({ loc, read = {}, template, revision, branch, saved, refresh }: Props) {
-  const { definition: p, agents: given = {}, picks, schedules = {} } = read;
-  const page = p ? p.path : `new:${template.id}`;
-  const [kept] = useState(() => keptEdit(loc, page));
-  const [base, setBase] = useState(() => ({ was: kept?.was || (p ? draftOf(p, picks) : template.draft), digest: kept?.digest ?? p?.digest ?? "" }));
+export function Editor({ places, loc, setLoc, p, template, saved, refresh, name, tools, news }: Props) {
+  const page = p ? p.id : `new:${loc.workspace}:${template.id}`;
+  const { machine } = loc.source;
+  const picksAt = (m: string) => p?.picks?.[m];
+  const [kept] = useState(() => keptEdit(page));
+  const elsewhere = kept && kept.at.machine !== machine;
+  const [base, setBase] = useState(() => ({ was: elsewhere ? withPicks(kept.was, picksAt(machine)) : kept ? kept.was : p ? draftOf(p.definition, picksAt(machine)) : template.draft, id: kept?.id ?? p?.live ?? "" }));
   const [now, setNow] = useState<Now>(() => {
-    const draft = kept?.draft || base.was;
-    const sel = draft.start;
+    const sel = (kept?.draft || base.was).start;
+    const one: Held = { draft: kept?.draft || base.was, sel, away: kept?.away || {} };
+    const { draft, away } = elsewhere ? moved(one, kept.at.machine, machine, picksAt) : one;
     // One Undo takes back all of an edit that's gone on with.
-    return { draft, sel, past: same(draft, base.was) ? [] : [{ draft: base.was, sel }] };
+    return { draft, sel, away, past: same([draft, away], [base.was, {}]) ? [] : [{ draft: base.was, sel, away: {} }] };
   });
-  const { draft, past } = now;
-  const [asked, setAsked] = useState<Asked>(() => kept?.asked || { threads: [] });
+  const { draft, away, past } = now;
+  // An answer that's waited for is on the machine that was asked.
+  const [asked, setAsked] = useState<Asked>(() => (kept?.asked ? { ...kept.asked, now: kept.at.machine === machine ? kept.asked.now : undefined } : { threads: [] }));
   // After a Save that couldn't be: what's still missing shows until it's there.
   const [tried, setTried] = useState(false);
   const [stale, setStale] = useState("");
-  const [reading, setReading] = useState(false);
-  const { send, busy: sending, error, setError } = useCommand(loc);
-  const busy = sending || reading;
+  const [turning, setTurning] = useState(false);
+  const { send, busy: sending, error, setError } = useSend();
+  const busy = sending || turning;
   const card = useRef<HTMLElement>(null);
   // The next letter begins an Undo of its own: a box was just gone into, or something else changed.
   const fresh = useRef(true);
@@ -92,22 +129,31 @@ export function Editor({ loc, read = {}, template, revision, branch, saved, refr
   const sel = now.sel === "start" || picked(draft, now.sel).step ? now.sel : draft.start;
   const { step, gate } = picked(draft, sel);
   const was = p ? base.was : null;
-  const differs = !same(draft, base.was);
-  const told = (worker: string) => p?.team.find((w) => w.id === worker)?.instructions ?? draft.instructions ?? "";
+  const differs = !same([draft, away], [base.was, {}]);
+  const told = (worker: string) => p?.definition.team.find((w) => w.id === worker)?.instructions ?? draft.instructions ?? "";
   const stuck = fault(draft, { soon: true });
   const wrong = stuck || (tried ? fault(draft, { told }) : null);
 
-  useEffect(() => keep(loc, page, differs || asked.now ? { ...base, draft, asked } : null), [draft, base, asked]);
-  // Somebody committed another, and there's nothing here to lose: no edit, or one that's in that commit, as when another
-  // tab saved this. Not while an agent changes this one: what comes back is made from what was sent.
+  useEffect(() => keep(page, differs || asked.now ? { ...base, at: address(loc), draft, away, asked } : null), [page, machine, draft, away, base, asked]);
+  // Another version is in use, and there's nothing here to lose: no edit, or one that says the same, as when another tab
+  // saved this. Not while an agent changes this one: what comes back is made from what was sent.
   useEffect(() => {
-    if (!p || asked.now || p.digest === base.digest) return;
-    const next = draftOf(p, picks);
+    if (!p || asked.now || p.live === base.id) return;
+    const next = draftOf(p.definition, picksAt(machine));
     if (differs && !alike(draft, next)) return;
-    setBase({ was: next, digest: p.digest });
-    setNow({ draft: next, sel: next.start, past: [] });
+    setBase({ was: next, id: p.live });
+    setNow({ draft: next, sel: next.start, away, past: [] });
     setStale("");
-  }, [p?.digest, differs, asked.now]);
+  }, [p?.live, differs, asked.now]);
+  const at = useRef(machine);
+  useEffect(() => {
+    const from = at.current;
+    if (from === machine) return;
+    at.current = machine;
+    const here = <T extends Held>(x: T) => moved(x, from, machine, picksAt);
+    setBase((b) => ({ ...b, was: withPicks(b.was, picksAt(machine)) }));
+    setNow((n) => ({ ...here(n), past: n.past.map(here) }));
+  }, [machine]);
 
   // A new one's first question is what it's called.
   useEffect(() => {
@@ -121,12 +167,12 @@ export function Editor({ loc, read = {}, template, revision, branch, saved, refr
   }
   const change: Change = (next, { typed = false, focus: box } = {}) => {
     const { draft: to, sel: on } = "draft" in next ? next : { draft: next, sel };
-    const more = typed && !fresh.current ? past : [...past, { draft, sel }].slice(-PAST);
+    const more = typed && !fresh.current ? past : [...past, { draft, sel, away }].slice(-PAST);
     fresh.current = !typed;
     if (error) setError("");
     // Within the tap, so a box that's gone into brings up a phone's keyboard.
     flushSync(() => {
-      setNow({ draft: to, sel: on, past: more });
+      setNow({ draft: to, sel: on, away, past: more });
       if (tried && !fault(to, { told })) setTried(false);
     });
     if (box) focus(box);
@@ -137,21 +183,18 @@ export function Editor({ loc, read = {}, template, revision, branch, saved, refr
     if (last) setNow({ ...last, past: past.slice(0, -1) });
   };
   const asks = useAsk({
-    loc, page, path: p?.path || "", revision, draft, was, asked, keep: setAsked, undo,
+    loc, page, draft, was, asked, keep: setAsked, undo,
     apply(next, to = sel) {
       fresh.current = true;
-      setNow({ draft: next, sel: to, past: [...past, { draft, sel }].slice(-PAST) });
+      setNow({ draft: next, sel: to, away, past: [...past, { draft, sel, away }].slice(-PAST) });
     },
   });
   const { asking: waiting } = asks;
   // Left with nothing changed, the edit is over, and so are the threads it asked in.
   const over = useRef(() => {});
   over.current = () => !differs && !asked.now && asked.threads.length > 0 && asks.end();
-  const here = useRef(true);
-  useEffect(() => () => {
-    here.current = false;
-    over.current();
-  }, []);
+  const here = useHere();
+  useEffect(() => () => over.current(), []);
 
   // To the box that's missing something.
   const show = ({ step: id, gate: g, field }: Fault) => {
@@ -163,67 +206,45 @@ export function Editor({ loc, read = {}, template, revision, branch, saved, refr
     else if (field) focus(id ? field : "flow");
   };
 
-  const readyAt = (d: Draft, { definition, agents }: Defined) => readyDraft(loc, d, { path: definition?.path || "", revision: definition?.revision || revision }, agents);
-  const ready = readyAt(draft, read);
-  // The version that's saved, which a schedule that's turned on here starts.
-  const live = p ? readyAt(draftOf(p, picks), read) : null;
-  // Gives back what a run starts with then, or nothing where it couldn't be saved.
-  async function save(digest = base.digest): Promise<Ready | null> {
+  const ready = (l: Location) => readyDraft(l.source.machine === machine ? draft : withPicks(draft, away[l.source.machine] || picksAt(l.source.machine)), l);
+  // Gives back what a run starts then, or nothing where it couldn't be saved. `anyway`: over a version that's in use since.
+  async function save(anyway = false): Promise<Which | null> {
     const missing = fault(draft, { told });
     if (missing) return show(missing), null;
-    const on = turnsOn(draft);
-    if (on && ready.missing) return setError(ready.missing), null;
     setStale("");
-    // Who a schedule starts, by the step, or on an older agentbook-cli by their kind.
-    const who = { agent: ready.who.agent, ...(loc.source.older ? { agents: Object.fromEntries(draft.steps.map((s) => [s.harness, doerOf(loc, s, given)?.id])) } : { picks: ready.who.picks }) };
-    const r = await send({ action: "save", id: runId(), version: 0, path: p?.path || "", revision, agent: "", ...(on ? who : {}), draft: sent(loc, draft), digest });
-    // With that one read, undoing all of this edit shows it.
-    if (r?.stale) return setStale(r.stale), refresh?.(), null;
-    if (!r) return null;
-    // Nothing is left to save, whether or not this page is still open to hear of that. The ids that a Save gives come
-    // with the read after it.
-    keep(loc, page, null);
-    setBase({ was: draft, digest });
-    setNow({ draft, sel, past: [] });
+    const all = await send<PipelineWhole>(p ? keptAt(p.id) : LIST, { draft, picks: { ...away, [machine]: picksOf(draft) }, ...(p ? { was: base.id, ...(anyway ? { over: true } : {}) } : { workspace: loc.workspace }) }, (why, data) => {
+      if (!data?.stale) return setError(why);
+      setStale(why);
+      refresh?.();
+    });
+    if (!all) return null;
+    // Nothing is left to save, whether or not this page is still open to hear of that. The ids that a Save gives come back
+    // with what it saved.
+    const { pipeline: made } = all;
+    const next = draftOf(made.definition, made.picks?.[machine]);
+    keep(page, null);
+    setBase({ was: next, id: made.live });
+    setNow({ draft: next, sel: selOf(next, placed(lineOf(next, () => null)), rowKey(draft, sel)), away: {}, past: [] });
     asks.end();
     setAsked({ threads: [] });
-    // Who does the steps isn't in the file, so there's nothing to commit where only that changed.
-    toast(r.digest === digest ? "Saved." : `Committed ${r.revision.slice(0, 8)} to ${r.branch}.`);
     if (!here.current) savedAway();
-    setReading(true);
-    const then = await getJSON<Defined>(request(loc, "definition", { path: r.path })).catch(() => null);
-    setReading(false);
-    if (!then?.definition) {
-      if (here.current) saved(r.path, null);
-      return null;
-    }
-    const next = draftOf(then.definition, then.picks);
-    const at = rowKey(draft, sel);
-    setBase({ was: next, digest: then.definition.digest });
-    setNow({ draft: next, sel: selOf(next, placed(lineOf(next, () => null)), at), past: [] });
-    if (here.current) saved(r.path, then);
-    return then.definition.digest === r.digest ? readyAt(next, then) : null;
-  }
-  // Over what the newest commit has: this edit goes on as if it had begun there.
-  async function overwrite() {
-    try {
-      const newest = await getJSON<Defined>(request(loc, "definition", { path: p.path }));
-      if (!newest) return setError(`Couldn't read the newest commit on ${loc.source.machine}.`);
-      const { definition } = newest;
-      if (!definition) return setError(`${p.name} isn't in the newest commit.`);
-      setBase({ was: draftOf(definition, newest.picks), digest: definition.digest });
-      await save(definition.digest);
-    } catch (e) {
-      setError(e.message);
-    }
+    else if (p) saved(all);
+    toast(p && made.live !== p.live ? `Saved as v${made.v}.` : "Saved.");
+    setTurning(true);
+    await follow(all, { loc, on: draft.schedules.filter((s) => s.on).map((s) => s.id), machines: [machine, ...Object.keys(away)] });
+    setTurning(false);
+    // A new one's page opens once its schedules are on.
+    if (!here.current) savedAway();
+    else if (p) refresh();
+    else saved(all);
+    return { pipeline: made.id, use: made.live };
   }
 
   /* ---------- the row ---------- */
 
-  const plan = placed(lineOf(draft, (s) => doerOf(loc, s, given)?.page || null));
-  const automations = p?.automations || [];
-  const fixed = automations.filter((a) => !editable(a));
-  const starting = startText([...draft.schedules, ...fixed], Object.fromEntries([...draft.schedules.filter((s) => s.on || schedules[s.id]), ...fixed.filter((a) => schedules[a.id])].map((s) => [s.id, s])));
+  const plan = placed(lineOf(draft, (s) => doerOf(loc, s)?.page || null));
+  const fixed = (p?.definition.automations || []).filter((a) => !editable(a));
+  const starting = startText([...draft.schedules, ...fixed], Object.fromEntries(draft.schedules.filter((s) => s.on || p?.on.some((x) => x.automation === s.id)).map((s) => [s.id, s])));
   const first: Face = {
     name: "Start", note: <small>{starting || "Manually"}</small>,
     face: <span className="av av--run pw-start"><Icon name={starting ? "clock" : "play"} /></span>,
@@ -231,7 +252,7 @@ export function Editor({ loc, read = {}, template, revision, branch, saved, refr
   const of = ({ stage, gate: g }: Stop): Face => {
     const s = draft.steps.find((x) => x.id === stage);
     if (g != null) return { name: s.gates[g].name.trim() || "Approval", face: <YouAvatar size="" />, note: <small>You</small> };
-    const who = doerOf(loc, s, given);
+    const who = doerOf(loc, s);
     const name = stepName(draft, s);
     if (!who) return { name, face: <span className="av"><Icon name="bot" /></span>, note: <small className="pw-red">{harnessName(s.harness)}</small> };
     const says = howSays({ agent: who.page, model: s.model, effort: s.effort, mode: s.mode });
@@ -293,8 +314,19 @@ export function Editor({ loc, read = {}, template, revision, branch, saved, refr
     </>
   );
 
-  const props = { loc, draft, was, change, given };
-  return (
+  const props = { loc, draft, was, change };
+  return <>
+    <div className="pipe-tools">
+      <p className="crumbs"><a href={pipelinesHref()}>Pipelines</a><span className="sep">/</span>{name || "New pipeline"}</p>
+      <div className="pipe-group pipe-machine">
+        <Place places={places} loc={loc} off={busy || waiting} named={!p} setLoc={(l) => {
+          if (!p) keep(page, null);
+          setLoc(l);
+        }} />
+        {tools}
+      </div>
+    </div>
+    {news}
     <section className="card pw-editor" ref={card} onFocus={() => (fresh.current = true)} inert={busy}>
       <header className="pw-ehead" inert={waiting}>
         <Avatar agent={PIPELINE_AGENT} />
@@ -302,14 +334,14 @@ export function Editor({ loc, read = {}, template, revision, branch, saved, refr
         <span className="pw-acts">
           {past.length > 0 && <button type="button" className="icon-btn" aria-label="Undo" title="Undo" onClick={undo}><Icon name="undo" /></button>}
           <button type="button" className="btn btn--line" disabled={(!!p && !differs) || !!stuck || busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>
-          {!stuck && <RunButton loc={loc} ready={ready} branch={branch} before={p && !differs ? undefined : save} />}
+          {!stuck && <RunButton places={places} loc={loc} ready={ready} which={p && { pipeline: p.id, use: p.live }} before={p && !differs ? undefined : () => save()} />}
         </span>
       </header>
       {stale ? (
         <div className="pipe-issue" role="alert">
           <Icon name="alert" />
-          Commit {stale.slice(0, 8)} changed {p.name}.
-          <button type="button" className="btn btn--sm" onClick={() => void overwrite()}>Overwrite</button>
+          {stale}
+          <button type="button" className="btn btn--sm" onClick={() => void save(true)}>Save anyway</button>
         </div>
       ) : (wrong || error) && (
         <div className="pipe-issue" role="alert">
@@ -321,11 +353,11 @@ export function Editor({ loc, read = {}, template, revision, branch, saved, refr
         <section className="pw-band pw-band--edit" aria-label="Steps">
           <Row plan={plan} size="edit" first={first} of={of} at={rowKey(draft, sel)} tip pick={(key) => setNow({ ...now, sel: selOf(draft, plan, key) })} over={onWays} />
         </section>
-        {sel === "start" ? <StartForm {...props} automations={automations} fixed={fixed} on={schedules} source={p ? { path: p.path, revision: p.revision } : null} ready={ready} live={live} refresh={refresh} />
+        {sel === "start" ? <StartForm {...props} places={places} p={p} fixed={fixed} ready={ready(loc)} refresh={refresh} />
           : gate ? <GateForm key={sel} {...props} step={step} gate={gate} />
             : <StepForm key={sel} {...props} step={step} />}
       </div>
       {asks.foot}
     </section>
-  );
+  </>;
 }

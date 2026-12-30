@@ -22,7 +22,7 @@ export function State({ run }: { run: PipelineSummary }) {
   return <span className={`pipe-state is-${run.status}`}><i />{labels[run.status]}</span>;
 }
 
-// The page of a run from before runs had a thread, or on a machine whose agentbook-cli starts none. Any other's is that.
+// The page of a run from before runs had a thread. Any other's is that.
 export function RunPage({ loc, id }: { loc: Location; id: string }) {
   const remote = useRead<{ run: PipelineRun }>(request(loc, "run", { id }), ({ run }) =>
     run.status === "running" ? 1800 : run.status === "waiting" ? 5000 : 0);
@@ -50,7 +50,7 @@ export function RunPage({ loc, id }: { loc: Location; id: string }) {
           <div className="pipe-meta">
             <span>{dayTime(r.started)}</span>
             {r.automation && <span>Scheduled</span>}
-            <code><Icon name="commit" /> {r.revision.slice(0, 8)}</code>
+            <code><Icon name="commit" /> {revision.slice(0, 8)}</code>
             <span>{dur(Math.max(0, elapsed))}</span>
           </div>
         </div>
@@ -65,7 +65,7 @@ export function RunPage({ loc, id }: { loc: Location; id: string }) {
       {error && <div className="pipe-issue" role="alert">{error}</div>}
       {gate && <Decision key={version} run={r} busy={busy} act={act} />}
       {r.status === "succeeded" && <details className="pipe-result" open><summary>Result</summary><StepFiles files={files} post={lastVisit(r).post} /><div className="pipe-text">{result}</div></details>}
-      <WorkflowMap loc={loc} pipeline={r.definition} run={r} />
+      <WorkflowMap loc={loc} run={r} />
     </section>
   </>;
 }

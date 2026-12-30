@@ -1,4 +1,4 @@
-import { harnessModes, harnessName, nearMode, nextStart, stepWorkers, takesHarness, type Pipeline, type PipelineAutomation, type PipelineCard, type PipelineEdge, type PipelineScope, type PipelineStage } from "../../shared/pipelines.ts";
+import { harnessModes, harnessName, nearMode, nextStart, takesHarness, type FoundPipeline, type Pipeline, type PipelineAutomation, type PipelineEdge, type PipelineScope, type PipelineStage, type PipelineWorker } from "../../shared/pipelines.ts";
 import { EFFORT, MODEL, STEP_MAX } from "../../shared/pipeline-draft.ts";
 import { isMode } from "../../shared/runtimes.ts";
 import { resource, type Kind } from "./schema.ts";
@@ -7,6 +7,15 @@ type Fields = Record<string, any>;
 export type FactoryFiles = {
   paths: string[];
   read: (relative: string) => Promise<string>;
+};
+// A pipeline as its files have it, also one that can't run here: `problems` and `needs` say why. What can is taken from it
+// as it's imported (readPipeline). The rest is what a page from before agentbook kept pipelines shows of one.
+type Scope = Omit<PipelineScope, "stages"> & { stages: (PipelineStage & { file?: string; extends?: string; scope?: Scope })[] };
+export type Factory = Omit<Pipeline, "graph" | "team" | "automations"> & {
+  path: string; revision: string; stages: number; gates: number; workers: number; problems: string[]; needs: string[];
+  graph?: Scope; team: (PipelineWorker & { runner?: string; secrets: string[]; spawnableBy?: string[] })[]; automations?: (PipelineAutomation & { file: string })[];
+  repositories: string[]; resources: { kind: string; name: string; file: string; enabled?: boolean }[];
+  harness?: string; model?: string;
 };
 
 const extras: [Kind, RegExp][] = [
@@ -27,22 +36,22 @@ const overrides: [string, string][] = [
 // The longest input a run takes (protocol.ts's post.pipeline).
 const INPUT = 6000;
 
-export function cardOf(p: Pipeline): PipelineCard {
+export function cardOf(p: Factory): FoundPipeline {
   const { graph, team, repositories, resources, automations, ...card } = p;
-  const harnesses = [...new Set(stepWorkers(p).map((w) => w.harness))].filter(Boolean);
-  return harnesses.length ? { ...card, harnesses } : card;
+  const harnesses = [...new Set((graph?.stages || []).map((s) => team.find((w) => w.id === s.worker)?.harness))].filter(Boolean);
+  return harnesses.length ? { ...card, harnesses } as FoundPipeline : card;
 }
 
 // The one extension agentbook has: what a worker may do without asking, one of a thread's modes. With none it has Plan, or
-// the least an agent without that has. Full access never asks anyone, so whoever starts a run sees which steps have it,
-// and a schedule starts only the version its owner turned on or saved (schedules.ts).
-export const MODE = "x-agentbook-mode";
+// the least an agent without that has. Full access never asks anyone, so whoever imports or starts a pipeline sees which
+// steps have it.
+const MODE = "x-agentbook-mode";
 const extended = (fields: Fields): boolean => !!fields && typeof fields === "object" && Object.entries(fields).some(([key, value]) => key.startsWith("x-") || extended(value));
 
 // Parse each definition independently. A missing capability is different from a
 // broken reference. Both keep the map inspectable, and both block execution.
-export async function factory(path: string, revision: string, files: FactoryFiles): Promise<Pipeline> {
-  const p: Pipeline = {
+export async function factory(path: string, revision: string, files: FactoryFiles): Promise<Factory> {
+  const p: Factory = {
     path, revision, name: path.split("/").at(-2) || "Factory", team: [], resources: [], repositories: [],
     stages: 0, gates: 0, workers: 0, problems: [], needs: [],
   };
@@ -126,7 +135,7 @@ export async function factory(path: string, revision: string, files: FactoryFile
   if (!f.blueprint) needs("Worker delegation");
   if (f.blueprint?.extends) needs("Shared components");
 
-  async function graph(scope: Fields, parents: string[]): Promise<PipelineScope> {
+  async function graph(scope: Fields, parents: string[]): Promise<Scope> {
     const worker = scope.worker;
     const children = Object.keys(scope.stages);
     if (!parents.length && lead && worker !== lead.id) problem(`factory.yaml · ${worker} must be the foreman.`);
@@ -142,7 +151,7 @@ export async function factory(path: string, revision: string, files: FactoryFile
     }
     const start = edges("start", scope.start.to);
     if (start[0]?.when) needs("Conditional start");
-    const rows: PipelineStage[] = [];
+    const rows: Scope["stages"] = [];
     for (const [id, s] of Object.entries<Fields>(scope.stages)) {
       if (stages.has(id) || /^(start|end|foreman)$|\//.test(id)) problem(`factory.yaml · Invalid or repeated stage ${id}.`);
       stages.add(id);
@@ -150,7 +159,7 @@ export async function factory(path: string, revision: string, files: FactoryFile
       if (gates.some((g) => g.when)) needs("Conditional approvals");
       if (gates.some((g) => /^\d+$/.test(g.name))) needs("Numeric approval names");
       p.gates += gates.length;
-      const row: PipelineStage = {
+      const row: Scope["stages"][number] = {
         id, name: s.displayName || id, worker: s.worker || worker, description: s.description,
         inputs: s.inputs, outputs: s.outputs, gates, to: edges(id, s.to),
       };
@@ -200,7 +209,7 @@ export async function factory(path: string, revision: string, files: FactoryFile
       ...crons.map((cron: string) => !nextStart([cron]) && `Cron · ${cron.slice(0, 60)}`),
       input.length > INPUT && "Shorter input",
     ].filter(Boolean) as string[];
-    const automation: PipelineAutomation = { id, file, crons, input, needs: [...new Set(missing)] };
+    const automation: PipelineAutomation & { file: string } = { id, file, crons, input, needs: [...new Set(missing)] };
     if (r.displayName) automation.name = r.displayName;
     (p.automations ||= []).push(automation);
   }

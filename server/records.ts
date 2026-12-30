@@ -1,5 +1,5 @@
 // Records travel page to page (design/hubs-and-spokes.md): the pages (dashboards too), notes, groups, routines, tasks,
-// workspaces, and posts on the feed with the keys that post them, on this page go to the pages of your other machines, as threads do. Each record belongs to one machine
+// workspaces, pipelines, and posts on the feed with the keys that post them, on this page go to the pages of your other machines, as threads do. Each record belongs to one machine
 // (core/machines.ts), and goes to every hub's page, and to its own machine's page when that's another one: a spoke's
 // page gets its own records and no other machine's, and a hub's gets them all.
 //
@@ -23,8 +23,8 @@
 //   own, one per thread or agent, whose marks merge by when each was set (plugin/shared/marks.ts, api/marks.ts). A
 //   picture goes by its hash: a page without its bytes asks another page of yours for them.
 // - Deleted: pages, notes, groups, routines, your own threads and subthreads are archived (or marked gone), which
-//   travels as any change does. A task or a workspace deleted for good goes as `gone`, with when, and each page
-//   deletes its copy unless it changed it later.
+//   travels as any change does. A task, a workspace or a pipeline deleted for good goes as `gone`, with when, and each
+//   page deletes its copy unless it changed it later.
 // - A group goes with the threads in it (`posts`), which the page it reaches keeps as its own (group_posts): a thread
 //   that joins or leaves changes its group. A page that doesn't say it takes them (older code) gets them, and keeps
 //   them on the group, where nothing reads them; what it sends back of them isn't taken.
@@ -52,12 +52,13 @@ import type { AgentOn, HasAgents } from "../plugin/shared/agents-on.ts";
 import { mergeMarks } from "../plugin/shared/marks.ts";
 import { putNote } from "../plugin/shared/notes-hubs.ts";
 import { mergeRoutineOk, routineCodeGains } from "../plugin/shared/routines.ts";
+import type { SavedPipeline } from "../plugin/shared/saved-pipelines.ts";
 import type { Note, NoteVersion, RoutineCode, RoutineOk, Talk, ThreadMark } from "../plugin/shared/types.ts";
 import { commit, log, state, store } from "./core/state.ts";
 import { agentHere, agentRefOf, awayAgent, idHere, isAway, ownMachine, recordMachine, type Ref } from "./core/machines.ts";
 
 export const RECORDS_PATH = "/api/cli/mesh/records";
-const KINDS: RecordKind[] = ["pages", "notes", "routines", "groups", "tasks", "workspaces", "talks", "thread_guests", "thread_marks", "feed_posts", "feed_sources"];
+const KINDS: RecordKind[] = ["pages", "notes", "routines", "groups", "tasks", "workspaces", "talks", "thread_guests", "thread_marks", "feed_posts", "feed_sources", "pipelines"];
 // What a page takes, as it says: the kinds of record, a group's threads with it, and the ids a page or a note names
 // and a record's rows name, by their machines (`refs_all`: one that says so for the first time had taken those as
 // they were, another machine's "claude" as its own, so it's sent every record again and puts them right). One that
@@ -68,7 +69,7 @@ const TAKES: Takes[] = [...KINDS, "group_posts", "refs_all", "agents_on"];
 const BEFORE: Takes[] = ["pages", "notes", "routines", "groups", "tasks"];
 const kindsSaid = (x: unknown): Takes[] => (Array.isArray(x) ? TAKES.filter((k) => x.includes(k)) : BEFORE);
 // The ones deleted for good rather than archived: the op that deletes one, and its field for the record's id.
-const REMOVED: Partial<Record<RecordKind, [string, string]>> = { tasks: ["task.remove", "tid"], workspaces: ["workspace.remove", "wid"] };
+const REMOVED: Partial<Record<RecordKind, [string, string]>> = { tasks: ["task.remove", "tid"], workspaces: ["workspace.remove", "wid"], pipelines: ["pipeline.remove", "pid"] };
 // Of each kind of row, the latest that go with a record.
 const RECENT_ROWS = 20;
 const BATCH = 40;
@@ -203,6 +204,8 @@ interface Deps {
   marked?: (mark: ThreadMark) => void;
   // A record another page changed, as taken here (a task ticked there: api/mesh.ts closes its issue from here).
   taken?: (kind: RecordKind, id: string) => void;
+  // One another page deleted for good, as this one had it.
+  deleted?: (kind: RecordKind, was: { id: string }) => void;
 }
 
 // The kinds whose records say which agents are on them.
@@ -235,6 +238,8 @@ function travelling(kind: RecordKind, id: string): Travelling | null {
     const goes = new Set(mine.slice(-RECENT_ROWS));
     // Each of a group's files as it stands too, however long ago it changed: a folder may have more than that.
     if (part === "group_files") for (const v of new Map(mine.map((x) => [x.path, x])).values()) goes.add(v);
+    // The version of a pipeline that's in use too: an old one can be.
+    if (part === "pipeline_versions") for (const v of mine) if (v.id === (r as unknown as SavedPipeline).live) goes.add(v);
     if (mine.length) rows[part] = structuredClone(mine.filter((x) => goes.has(x)));
   }
   const record = structuredClone({ ...r, machine: recordMachine(r) }) as Obj;
@@ -261,7 +266,7 @@ function differs(kind: RecordKind, id: string, record: Obj, mine: Rec): boolean 
   return canonical(got) !== canonical(here);
 }
 
-export function createRecords({ peers, fetch, isHub, listed, marked, taken }: Deps) {
+export function createRecords({ peers, fetch, isHub, listed, marked, taken, deleted }: Deps) {
   // Each page's cursor: the seq of this page's log it took up to, whether it was a hub then (one made a hub since
   // gets everything it didn't before), and the kinds of record it said it takes (none said: BEFORE).
   const sent: Record<string, { seq: number; hub: boolean; kinds?: Takes[] }> = (() => {
@@ -377,7 +382,8 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken }: De
       const mine = recs[id];
       if (t.gone) {
         if (REMOVED[t.kind] && mine && recordMachine(mine) === m && String(mine.changed || "") <= String(t.record.changed || "")) {
-          commit(t.kind === "tasks" ? { t: "task.remove", tid: id, forget: true, machine: m } : { t: "workspace.remove", wid: id, machine: m });
+          commit(t.kind === "tasks" ? { t: "task.remove", tid: id, forget: true, machine: m } : t.kind === "pipelines" ? { t: "pipeline.remove", pid: id, machine: m } : { t: "workspace.remove", wid: id, machine: m });
+          deleted?.(t.kind, mine);
           n++;
         }
         continue;

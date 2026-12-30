@@ -17,7 +17,7 @@ import type { State } from "./types.ts";
 import type { OpKind, OpOf } from "./ops.ts";
 import { INSTALLABLE, CHANNELED, UPDATABLE } from "./runtimes.ts";
 import { MAKERS } from "./bots.ts";
-import { DRAFT_BYTES } from "./pipeline-draft.ts";
+import { DRAFT_BYTES, PIPELINE_BYTES } from "./pipeline-draft.ts";
 import { COURSE_BYTES } from "./pipelines.ts";
 import { PROVIDERS, SIGN_IN } from "./runtime-providers.ts";
 
@@ -477,8 +477,10 @@ export const INFO: Record<string, Spec> = {
   // A machine in a cloud sandbox: whether stopping it now would cut something off (`busy`), and when its
   // agentbook-cli started (`started`). Its server moves the sandbox's auto-stop by it (cloud.ts, "Sleeping").
   pace: OBJ(1024),
+  // The pipelines' schedules its owner turned on there (`schedules`), as each stands.
+  pipelines: OBJ(256 * 1024),
 };
-export const infoKind = (key: string): string | null => (key === "machine" || key === "folders" || key === "pace" ? key : key.startsWith("agent:") ? "agent" : key.startsWith("post:") ? "post" : null);
+export const infoKind = (key: string): string | null => (["machine", "folders", "pace", "pipelines"].includes(key) ? key : key.startsWith("agent:") ? "agent" : key.startsWith("post:") ? "post" : null);
 
 /* ---------- commands: what someone did on the page ---------- */
 
@@ -492,17 +494,19 @@ export const MESSAGE_MAX = 12000;
 // terminal opening), so it's held the same way.
 const FILE_REF: Spec = { type: "object", fields: { id: ID, name: S(300), "size?": N, "sha?": S(80), "type?": S(120) } };
 export const COMMANDS: Record<string, CommandSpec> = {
-  // `agent`: the current step's (at first, the first one's). `agents`: which agent each worker is, by the worker's id, to
-  // run a workflow with more than one. `id`: the run's, or, to turn a schedule on or off, the automation's. "save" commits
-  // `draft` (pipeline-draft.ts) over the workflow at `path` that was read as `digest`, or as a new one where `path` is "".
+  // `agent`: the current step's (at first, the first one's). `picks`: which agent does each step, by the step's id. "run"
+  // starts version `v` of `pipeline`, which is `definition` (saved-pipelines.ts), whole, so what's signed is what runs.
+  // "schedule" has the automations `on` of that start it by themselves in `root` from now on, and no other of them; it
+  // needs no `definition` with none. `id`: the run's, or one of its own. From a page from before
+  // agentbook kept pipelines, "run" has the workflow at `path` in the commit `revision`, `agents` by the worker's id.
   // "ask" has `agent` change `draft` as `input` says, on the thread that had the request `after`, if any. "stop" ends one too.
   // On a run with a thread of its own, "back" sends an approval's step back to the step `to`, and "change" has the step
   // `to` run on `how` from now on, in that run alone.
   "post.pipeline": { steer: true, now: true, expires: 120e3, fields: {
-    root: S(2000), workspace: ID, path: S(1200), revision: S(64), agent: ID, "agents?": { type: "object", values: ID, bytes: 8 * 1024 }, "picks?": { type: "object", values: ID, bytes: 16 * 1024 }, id: ID, version: N,
-    action: { type: "string", enum: ["run", "retry", "approve", "reject", "back", "change", "stop", "schedule", "unschedule", "save", "ask"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
+    root: S(2000), workspace: ID, "pipeline?": ID, "v?": N, "definition?": OBJ(PIPELINE_BYTES), "on?": ARR(S(200), 40), "path?": S(1200), "revision?": S(64), agent: ID, "agents?": { type: "object", values: ID, bytes: 8 * 1024 }, "picks?": { type: "object", values: ID, bytes: 16 * 1024 }, id: ID, version: N,
+    action: { type: "string", enum: ["run", "retry", "approve", "reject", "back", "change", "stop", "schedule", "ask"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
     "to?": S(200), "how?": { type: "object", fields: { agent: ID, "model?": S(80), "effort?": S(20), mode: S(10) } }, "accept?": B,
-    "draft?": OBJ(DRAFT_BYTES), "digest?": S(80), "after?": ID, "zone?": S(80),
+    "draft?": OBJ(DRAFT_BYTES), "after?": ID, "zone?": S(80),
   } },
   "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(MESSAGE_MAX), "own?": S(MESSAGE_MAX), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "gateway?": B, "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "bird?": S(40), "again?": B, "started_from?": ID, "admin?": B, "where?": S(1000), "ok?": OK, "wrote?": B } },
   // `queue`: while its turn runs, it waits for the turn to end.
@@ -562,6 +566,8 @@ export const COMMANDS: Record<string, CommandSpec> = {
   "wip.discard": { steer: true, expires: 600e3, fields: { root: S(2000), branch: S(300), "sha?": S(64) } },
   // A workspace its person deleted: no schedule turned on in it starts anything any more.
   "workspace.forget": { steer: true, expires: 30 * 86400e3, fields: { workspace: ID } },
+  // The same for one that was deleted.
+  "pipeline.forget": { steer: true, expires: 30 * 86400e3, fields: { pipeline: ID } },
   "workspace.clone": { steer: true, expires: 3600e3, fields: { url: S(1000) } },
   // A cloud machine runs its image's script on its own disk (an Update to a newer version): what agentbook-server
   // wrote for that version, which its owner signed. Not kept waiting long: an update is for a machine that's on.

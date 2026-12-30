@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// A workflow that starts on a schedule, on the machine that keeps the schedule:
-// what turns one on, what starts and when, and what doesn't. The clock is the
-// test's, and `tick` is what the machine does every few seconds.
+// A pipeline that starts on a schedule, on the machine that keeps the schedule: what turns one on, what starts and when,
+// and what doesn't. The clock is the test's, and `tick` is what the machine does every few seconds.
 import "./harness-tmp.ts";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,29 +11,26 @@ import { mock } from "node:test";
 import { createGate } from "../plugin/cli/gate.ts";
 import type { Start } from "../plugin/cli/pipelines/engine.ts";
 import { createPipelines } from "../plugin/cli/pipelines/runner.ts";
-import type { Draft } from "../plugin/shared/pipeline-draft.ts";
-import { draftOf } from "../plugin/shared/pipeline-draft.ts";
 import type { LaunchOp, SessionOp } from "../plugin/shared/ops.ts";
-import type { Pipeline, PipelineCatalog, PipelineSchedule, PipelineSummary } from "../plugin/shared/pipelines.ts";
+import type { Pipeline, PipelineSummary } from "../plugin/shared/pipelines.ts";
 import { applyLaunch } from "../plugin/shared/reducers/launches.ts";
 import { applySession } from "../plugin/shared/reducers/sessions.ts";
 import { Storage } from "../plugin/shared/storage.ts";
+import type { DatabaseSync } from "../plugin/shared/storage/sqlite.ts";
 import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
 import { emptyState } from "../plugin/shared/store.ts";
 import { makePasskey } from "./fake-passkey.ts";
-import { commitFactory, digest, runsOn } from "./harness-pipelines.ts";
+import { digest, imported, runsOn } from "./harness-pipelines.ts";
 
-const FILE = ".agents/pipelines/digest/factory.yaml";
 const FRIDAY = "2026-12-25T09:00:00.000Z", MONDAY = "2026-12-28T09:00:00.000Z", TUESDAY = "2026-12-29T09:00:00.000Z", WEDNESDAY = "2026-12-30T09:00:00.000Z";
 const at = (iso: string) => mock.timers.setTime(Date.parse(iso));
 mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-24T12:00:00Z") });
 
-function machine() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-pipeline-schedules-"));
-  const root = path.join(home, "sample");
-  const commit = (files: Record<string, string> = digest()) => commitFactory(root, "digest", files);
-  const git = commit();
-  let storage = new Storage(path.join(home, "machine.db"));
+const db = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-pipeline-schedules-")), "machine.db");
+function machine(file = db()) {
+  const root = path.join(path.dirname(file), "sample");
+  fs.mkdirSync(root);
+  let storage = new Storage(file);
   const state = emptyState();
   Object.assign(state.agents, { codex: { id: "codex", name: "Codex", kind: "codex" }, claude: { id: "claude", name: "Claude", kind: "claude-code" } });
   const started: Record<string, any>[] = [];
@@ -51,29 +48,26 @@ function machine() {
     },
   });
   let api = runner();
-  const revision = () => String(git("rev-parse", "HEAD")).trim();
-  const turn = (action: "schedule" | "unschedule", more: Partial<Start> = {}) =>
-    api.command({ action, id: "morning", version: 0, root, workspace: "app", path: FILE, revision: revision(), agent: "codex", ...more }, "owner");
-  const view = (args: object) => api.read({ root, workspace: "app", ...args } as Parameters<typeof api.read>[0]) as Promise<any>;
-  const read = async () => {
-    const { definition, schedules } = await view({ view: "definition", path: FILE }) as { definition: Pipeline; schedules: Record<string, PipelineSchedule> };
-    return { definition, schedule: schedules.morning };
-  };
-  const catalog = async () => await view({ view: "catalog" }) as PipelineCatalog;
-  const runs = (status?: string) => storage.use(PipelineHistory).list(root, "app", "", status).runs;
-  const answer = async (action: "approve" | "stop", { id, version, revision, agent }: PipelineSummary) => {
-    await api.command({ action, id, version, revision, agent, root, workspace: "app", path: FILE, answer: "Yes" }, "owner");
+  // What its owner signs on the page: the schedules `on` start this version from now on, and no other of the pipeline's
+  // does. With none of a version they're only turned off.
+  const sign = (definition: Pipeline | null, v = 1, on = ["morning"], more: Partial<Start> = {}) =>
+    api.command({ action: "schedule", id: randomUUID(), version: 0, root, workspace: "app", pipeline: "digest", v, on, agent: "codex", ...(definition ? { definition } : {}), ...more }, "owner");
+  const runs = (status?: string) => storage.use(PipelineHistory).list(root, "", status).runs;
+  const answer = async (action: "approve" | "stop", { id, version, agent }: PipelineSummary) => {
+    await api.command({ action, id, version, agent, root, workspace: "app", answer: "Yes" }, "owner");
   };
   const reopen = () => {
     storage.close();
-    storage = new Storage(path.join(home, "machine.db"));
+    storage = new Storage(file);
     api = runner();
     api.reconcile(true);
   };
   return {
-    root, state, git, commit, started, wrong, revision, turn, view, read, catalog, runs, reopen,
+    root, state, started, wrong, sign, runs, reopen,
+    // As the page hears of it, and as it's kept.
+    on: (automation = "morning") => api.on().find((s) => s.automation === automation),
+    kept: () => storage.use(PipelineHistory).schedules(),
     run: () => storage.use(PipelineHistory).get(runs()[0].id),
-    kept: () => storage.use(PipelineHistory).schedules()[0],
     api: () => api, changes: () => changes,
     allow: (f: typeof permit) => { permit = f; },
     tick: () => api.tick(),
@@ -97,68 +91,20 @@ function machine() {
   };
 }
 
-// A workflow that changes files starts only as its owner turned it on, or saved it since.
-{
-  const w = machine();
-  const works = (more: Record<string, string> = {}) => ({ ...digest(), "workers/writer/worker.md": "---\nworkerRole: foreman\nx-agentbook-mode: auto\n---\nYou write.", ...more });
-  const done = async () => { w.report(); await w.approve(); };
-  const why = () => w.api().failing().map((s) => s.last.error);
-  const again = "The pipeline changes files and has a new version. Turn the schedule off and on again.";
-  await w.turn("schedule");
-  at(MONDAY);
-  await w.tick();
-  assert.equal(w.started.length, 1);
-  await done();
-  // What was turned on only read. Now a step changes files.
-  w.commit(works());
-  at(TUESDAY);
-  await w.tick();
-  assert.deepEqual([w.started.length, why()], [1, [again]]);
-  await w.turn("unschedule");
-  await w.turn("schedule");
-  at(WEDNESDAY);
-  await w.tick();
-  assert.deepEqual([w.started.length, w.started[1].mode, w.started[1].locked, why()], [2, "auto", true, []]);
-  await done();
-  w.commit(works({ "workers/writer/worker.md": works()["workers/writer/worker.md"] + " Then post it." }));
-  at("2026-12-31T09:00:00.000Z");
-  await w.tick();
-  assert.deepEqual([w.started.length, why()], [2, [again]], "someone's commit isn't the owner's word");
-  await w.turn("unschedule");
-  await w.turn("schedule");
-  // Their own Save is.
-  const { definition } = await w.read();
-  await w.api().command({ action: "save", id: "save", version: 0, root: w.root, workspace: "app", path: FILE, revision: "", agent: "", draft: { ...draftOf(definition), name: "Digest" }, digest: definition.digest } as Start, "owner");
-  at("2027-01-01T09:00:00.000Z");
-  await w.tick();
-  assert.deepEqual([w.started.length, why()], [3, []]);
-  console.log("PASS  a schedule of a workflow that changes files stops at a version its owner hasn't turned on or saved");
-}
-
-mock.timers.setTime(Date.parse("2026-12-24T12:00:00Z"));
+const daily = await imported(digest());
 const m = machine();
 at(FRIDAY);
 await m.tick();
-assert.equal(m.runs().length, 0);
-const first = await m.read();
-assert.deepEqual(first.definition.automations, [{
-  id: "morning", name: "Every morning", file: "automations/morning/automation.md",
-  crons: ["0 9 * * 1-5"], input: "What changed since yesterday? Go slow.", needs: [],
-}]);
-assert.equal(first.schedule, undefined);
-console.log("PASS  a schedule in the repository starts nothing until its owner turns it on");
-
-await assert.rejects(m.turn("schedule", { revision: "0".repeat(40) }), /changed|commit|revision/i);
-await assert.rejects(m.turn("schedule", { agent: "claude" }), /Gather is for Codex, not Claude\./);
-await assert.rejects(m.turn("schedule", { id: "evening" }), /The schedule isn.t in the newest commit/);
-await assert.rejects(m.turn("schedule", { workspace: "" }), /Invalid/);
-assert.deepEqual(await m.turn("schedule"), { id: "morning" });
-const on = await m.read();
-assert.deepEqual(on.schedule, { crons: ["0 9 * * 1-5"], agents: { gather: "codex" }, next: MONDAY, last: undefined });
-const catalog = await m.catalog();
-assert.deepEqual(catalog.pipelines.map((p) => p.crons), [["0 9 * * 1-5"]]);
-assert.ok(!("automations" in catalog.pipelines[0]));
-assert.deepEqual([catalog.pipelines[0].steps?.map((s) => s.agent), catalog.pipelines[0].last], [["codex"], undefined]);
+assert.deepEqual([m.runs(), m.api().on(), m.api().failing()], [[], [], []]);
+await assert.rejects(m.sign(daily, 1, ["morning"], { agent: "claude" }), /Gather is for Codex, not Claude\./);
+await assert.rejects(m.sign(daily, 1, ["evening"]), /^Error: Daily digest has no such schedule\.$/);
+await assert.rejects(m.sign(daily, 1, ["morning"], { workspace: "" }), /Invalid/);
+await assert.rejects(m.sign({ ...daily, graph: { ...daily.graph, start: [{ stage: "gone" }] } }), /start is gone, which isn't a step/);
+const picky = { ...daily, automations: [{ ...daily.automations[0], needs: ["Worker overrides"] }] };
+await assert.rejects(m.sign(picky), /^Error: The schedule needs Worker overrides\.$/);
+assert.deepEqual(m.kept(), [], "nothing is on after any of them");
+await m.sign(daily);
+assert.deepEqual(m.on(), { pipeline: "digest", v: 1, root: m.root, automation: "morning", crons: ["0 9 * * 1-5"], next: MONDAY });
 at("2026-12-28T08:59:59.999Z");
 await m.tick();
 assert.equal(m.started.length, 0);
@@ -167,17 +113,15 @@ await Promise.all([m.tick(), m.tick()]);
 await m.tick();
 assert.equal(m.started.length, 1, "one start, however often the machine looks");
 const [run] = m.runs();
-assert.deepEqual((({ id, status }) => [id, status])((await m.catalog()).pipelines[0].last!), [run.id, "running"], "the list says how the newest run goes");
-assert.deepEqual([run.automation, run.input, run.agent, run.status, run.revision], ["morning", "What changed since yesterday? Go slow.", "codex", "running", m.revision()]);
-assert.deepEqual((await m.read()).schedule.last, { at: MONDAY, run: run.id });
-assert.equal((await m.read()).schedule.next, TUESDAY);
+assert.deepEqual([run.automation, run.input, run.agent, run.status, run.pipeline, run.v, run.path, run.revision], ["morning", "What changed since yesterday? Go slow.", "codex", "running", "digest", 1, undefined, undefined]);
+assert.deepEqual([m.on().last, m.on().next], [{ at: MONDAY, run: run.id }, TUESDAY]);
 m.report();
-console.log("PASS  one that's on starts a run when it's due, once");
+console.log("PASS  one that's on starts a run of the version its owner signed when it's due, once");
 
 at(TUESDAY);
 await m.tick();
 assert.equal(m.started.length, 1);
-assert.deepEqual((await m.read()).schedule.last, { at: TUESDAY, run: run.id, skipped: true });
+assert.deepEqual(m.on().last, { at: TUESDAY, run: run.id, skipped: true });
 assert.deepEqual(m.api().failing(), []);
 await m.approve();
 at(WEDNESDAY);
@@ -192,7 +136,7 @@ m.reopen();
 await m.tick();
 await m.tick();
 assert.equal(m.started.length, 3);
-assert.equal((await m.read()).schedule.next, "2027-01-04T09:00:00.000Z");
+assert.equal(m.on().next, "2027-01-04T09:00:00.000Z");
 m.report();
 await m.approve();
 fs.renameSync(m.root, m.root + "-away");
@@ -209,169 +153,169 @@ m.report();
 await m.approve();
 console.log("PASS  what came due while the machine was off, or its folder away, starts once");
 
-// What the workflow is comes from the commit the checkout has as a start is due, whoever made that.
-const worker = (says: string, more = "") => ({ "workers/writer/worker.md": `---\nworkerRole: foreman\n${more}---\n${says}` });
+// What it starts changes as its owner signs another version, and with that its times.
 const ran = () => m.started.length;
-const next = async () => (await m.read()).schedule.next;
-fs.writeFileSync(path.join(m.root, "README.md"), "Not the workflow's");
-m.git("add", "README.md");
-m.git("commit", "-qm", "Readme");
-await m.tick();
-assert.equal(await next(), "2027-01-05T09:00:00.000Z");
-m.commit(digest("30 7 * * *", "example", "sample", worker("You write in French.")));
-await m.tick();
-assert.equal(m.kept().next, "2027-01-05T07:30:00.000Z", "an earlier time is taken up with nobody looking");
+const french = await imported(digest("30 7 * * *", "example", "sample", { "workers/writer/worker.md": "---\nworkerRole: foreman\n---\nYou write in French." }));
+assert.equal(m.on().next, "2027-01-05T09:00:00.000Z");
+await m.sign(french, 2);
+assert.deepEqual([m.on().v, m.on().next, m.on().last.at], [2, "2027-01-05T07:30:00.000Z", "2027-01-04T09:00:00.000Z"], "an earlier time counts from now, and the last start is still known");
 at("2027-01-05T07:30:00.000Z");
 await m.tick();
-assert.equal(ran(), 5);
-const french = m.run();
-assert.deepEqual([french.revision, french.definition.team[0].instructions], [m.revision(), "You write in French."]);
+assert.deepEqual([ran(), m.run().v, m.run().definition.team[0].instructions], [5, 2, "You write in French."]);
 m.report();
 await m.approve();
-m.commit(digest("0 9 * * *", "example", "sample", { "automations/morning/automation.md": digest("0 9 * * *")["automations/morning/automation.md"].replace("Go slow.", "Go fast.") }));
-assert.deepEqual([await next(), (await m.catalog()).pipelines[0].crons], ["2027-01-05T09:00:00.000Z", ["0 9 * * *"]], "looking takes a commit up, too");
+const files = digest("0 9 * * *");
+const fast = await imported({ ...files, "automations/morning/automation.md": files["automations/morning/automation.md"].replace("Go slow.", "Go fast.") });
+await m.sign(fast, 3);
 at("2027-01-05T09:00:00.000Z");
 await m.tick();
-assert.deepEqual([ran(), m.run().input], [6, "What changed since yesterday? Go fast."]);
+assert.deepEqual([ran(), m.run().v, m.run().input], [6, 3, "What changed since yesterday? Go fast."]);
 m.report();
 await m.approve();
-m.commit({ ...digest("0 9 * * *", "example", "sample"), "factory.yaml": digest()["factory.yaml"].replace("      to: end\n", "      to: check\n    check: { worker: checker, prompt: Doubt., to: end }\n"), "workers/checker/worker.md": "---\nharness: { type: claude-code, model: \"\" }\n---\nYou doubt." });
+const pair = await imported({
+  ...files, "factory.yaml": files["factory.yaml"].replace("      to: end\n", "      to: check\n    check: { worker: checker, prompt: Doubt., to: end }\n"),
+  "workers/checker/worker.md": "---\nharness: { type: claude-code, model: \"\" }\n---\nYou doubt.",
+});
+await assert.rejects(m.sign(pair, 4), /A step of Daily digest has no agent/);
+assert.equal(m.on().v, 3, "one that can't be started leaves the one before on");
+const picks = { gather: "codex", check: "claude" };
+await m.sign(pair, 4, ["morning"], { picks });
 at("2027-01-06T09:00:00.000Z");
 await m.tick();
-assert.deepEqual([ran(), m.run().agents, m.run().input], [7, { gather: "codex", check: "claude" }, "What changed since yesterday? Go slow."], "a worker that's new gets the agent that fits");
-assert.deepEqual((await m.read()).schedule.agents, { gather: "codex", check: "claude" });
+assert.deepEqual([ran(), m.run().v, m.run().agents], [7, 4, picks]);
 await m.stop();
-console.log("PASS  a schedule stays on through commits, and a start is of the newest one");
-
-// A commit that can't run starts nothing. Its owner hears so at the first start that wasn't.
-const stuck = () => m.api().failing().map((s) => ({ name: s.name, agent: s.agent, ...s.last }));
-m.state.agents.claude.gone = true;
+// The older one again.
+await m.sign(fast, 3);
 at("2027-01-07T09:00:00.000Z");
 await m.tick();
-assert.deepEqual([ran(), stuck()], [7, [{ name: "Daily digest", agent: "codex", at: "2027-01-07T09:00:00.000Z", error: "Claude isn't active on this machine." }]]);
+assert.deepEqual([ran(), m.run().v, m.run().agents], [8, 3, { gather: "codex" }]);
+m.report();
+await m.approve();
+console.log("PASS  a schedule starts the version its owner signed last, an older one too");
+
+// Signed as a start is due: it still happens, unless its time is another now.
+at("2027-01-08T09:00:00.000Z");
+await m.sign(french, 5, ["morning"]);
+assert.equal(m.on().next, "2027-01-09T07:30:00.000Z");
+await m.tick();
+assert.equal(ran(), 8, "a start that was moved as it came due waits for its new time");
+await m.sign(fast, 6);
+at("2027-01-09T09:00:00.000Z");
+await m.sign({ ...fast, automations: [{ ...fast.automations[0], crons: ["0 9,17 * * *"] }] }, 7);
+await m.tick();
+assert.deepEqual([ran(), m.run().v, m.on().next], [9, 7, "2027-01-09T17:00:00.000Z"]);
+m.report();
+await m.approve();
+
+// Two of them, and one that goes off.
+const more = await imported(digest("0 9 * * *", "example", "sample", { "automations/weekly/automation.md": "---\ntriggers: [{ provider: schedule, event: cron_fired, schedule: { cron: \"0 12 * * 0\" } }]\n---\nAll week." }));
+await m.sign(more, 8, ["morning", "weekly"]);
+await m.sign(null, 9, ["weekly"], { agent: "pipeline" });
+assert.deepEqual(m.api().on().map((s) => [s.automation, s.v]), [["weekly", 8]], "the other stays as it was signed, for nobody named the agents of another version");
+await m.sign(null, 9, ["morning"], { agent: "pipeline" });
+assert.deepEqual(m.api().on(), [], "nor is one turned on without a version");
+await m.sign(fast, 9);
+at("2027-01-10T09:00:00.000Z");
+await m.tick();
+assert.equal(ran(), 10);
+m.report();
+await m.approve();
+console.log("PASS  one of two turned off, and a time that changes as a start is due");
+
+// One that can't start says so at the first start that wasn't.
+const stuck = () => m.api().failing().map((s) => ({ name: s.name, agent: s.agent, ...s.last }));
+await m.sign(pair, 10, ["morning"], { picks });
+m.state.agents.claude.gone = true;
+at("2027-01-11T09:00:00.000Z");
+await m.tick();
+assert.deepEqual([ran(), stuck()], [10, [{ name: "Daily digest", agent: "codex", at: "2027-01-11T09:00:00.000Z", error: "Claude isn't active on this machine." }]]);
+assert.deepEqual(m.on().last, { at: "2027-01-11T09:00:00.000Z", error: "Claude isn't active on this machine." });
 // Nor does another Claude take that one's step, once the machine has forgotten the one that had it.
 delete m.state.agents.claude;
 Object.assign(m.state.agents, { work: { id: "work", name: "Claude Work", kind: "claude-code" } });
-at("2027-01-08T09:00:00.000Z");
-await m.tick();
-assert.deepEqual([ran(), stuck()[0].error], [7, "Claude isn't active on this machine."]);
-delete m.state.agents.work;
-m.git("rm", "-rq", ".agents/pipelines/digest/workers/checker");
-m.commit();
-m.commit(digest("0 9 * * *", "example", "sample", { "factory.yaml": digest()["factory.yaml"].replace("to: gather", "to: gone") }));
-for (const day of ["09", "10", "11"]) {
+for (const day of ["12", "13", "14"]) {
   at(`2027-01-${day}T09:00:00.000Z`);
   await m.tick();
 }
-assert.deepEqual([ran(), stuck()], [7, [{ name: "Daily digest", agent: "codex", at: "2027-01-09T09:00:00.000Z", error: "factory.yaml · Unknown target start → gone." }]], "the same trouble is told of once");
-m.commit();
-assert.equal(stuck().length, 1, "until a start goes well");
-at("2027-01-12T09:00:00.000Z");
-await m.tick();
-assert.deepEqual([ran(), m.run().revision, stuck()], [8, m.revision(), []]);
-m.report();
-await m.approve();
-m.commit(digest("0 17 * * *"));
-at("2027-01-13T09:00:00.000Z");
-await m.tick();
-assert.deepEqual([ran(), await next()], [8, "2027-01-13T17:00:00.000Z"], "a start that was moved as it came due waits for its new time");
-at("2027-01-13T09:05:00.000Z");
-m.commit(digest("0 9 * * *"));
-await m.tick();
-assert.equal(await next(), "2027-01-14T09:00:00.000Z");
-m.git("rm", "-rq", ".agents/pipelines/digest/automations");
-m.git("commit", "-qm", "No schedule");
-assert.deepEqual([(await m.read()).definition.automations, await next()], [undefined, "2027-01-14T09:00:00.000Z"]);
-at("2027-01-14T09:00:00.000Z");
-await m.tick();
-assert.equal(stuck()[0].error, "The schedule isn't in the newest commit.");
-m.git("rm", "-rq", ".agents");
-m.git("commit", "-qm", "No digest");
+assert.deepEqual([ran(), stuck()], [10, [{ name: "Daily digest", agent: "codex", at: "2027-01-12T09:00:00.000Z", error: "The agent of Check isn't on this machine any more." }]], "the same trouble is told of once");
+await m.sign(pair, 10, ["morning"], { picks: { ...picks, check: "work" } });
+assert.deepEqual([stuck(), m.on().last], [[], undefined]);
 at("2027-01-15T09:00:00.000Z");
 await m.tick();
-assert.equal(stuck()[0].error, "The pipeline isn't in the newest commit.");
-const left = await m.view({ view: "definition", path: FILE });
-assert.deepEqual([left.definition, left.revision, Object.keys(left.schedules)], [undefined, m.revision(), ["morning"]], "still there to turn off");
-await assert.rejects(m.view({ view: "definition", path: "elsewhere/factory.yaml" }), /No factory/);
-m.commit(digest("30 7 * * *"));
-at("2027-01-16T07:00:00.000Z");
-await m.tick();
-at("2027-01-16T07:30:00.000Z");
-await m.tick();
-assert.deepEqual([ran(), stuck()], [9, []], "back with the workflow");
-m.report();
-await m.approve();
-console.log("PASS  while the newest commit can't run, or hasn't got the schedule, that starts nothing and says why once");
+assert.deepEqual([ran(), m.run().agents], [11, { gather: "codex", check: "work" }]);
+await m.stop();
+console.log("PASS  one whose agent is gone starts nothing, says why once, and goes on once it's signed for another");
 
+await m.sign(daily, 11);
 m.allow(async (a, by) => {
-  assert.deepEqual([a.action, a.agent, a.workspace, a.revision, by], ["run", "codex", "app", m.revision(), "owner"]);
+  assert.deepEqual([a.action, a.agent, a.workspace, a.pipeline, a.v, by], ["run", "codex", "app", "digest", 11, "owner"]);
   return { error: "this machine has turned off post commands" };
 });
-at("2027-01-17T07:30:00.000Z");
+at("2027-01-18T09:00:00.000Z");
 await m.tick();
-assert.equal(ran(), 9);
+assert.equal(ran(), 11);
 assert.equal(m.api().failing()[0].last.error, "This machine has turned off post commands");
 // Waiting for an OK there when its owner turns it off.
 let answer: (v: null) => void;
 m.allow(() => new Promise((resolve) => { answer = resolve; }));
-at("2027-01-18T07:30:00.000Z");
+at("2027-01-19T09:00:00.000Z");
 const waiting = m.tick();
-await new Promise((resolve) => setImmediate(resolve));
 while (!answer) await new Promise((resolve) => setTimeout(resolve, 20));
 await m.tick();
-await m.turn("unschedule");
+await m.sign(null, 11, []);
 answer(null);
 await waiting;
-assert.equal(ran(), 9);
-assert.equal((await m.read()).schedule, undefined);
-assert.deepEqual(m.api().failing(), []);
+assert.deepEqual([ran(), m.on(), m.api().failing()], [11, undefined, []]);
 console.log("PASS  the machine's own rules stop a start, and one turned off while it waits never starts");
 
-await m.turn("schedule");
-at("2027-01-19T07:30:00.000Z");
+await m.sign(daily, 11);
+at("2027-01-20T09:00:00.000Z");
 answer = null;
 void m.tick();
 while (!answer) await new Promise((resolve) => setTimeout(resolve, 20));
 m.reopen();
 m.allow(async () => null);
 await m.tick();
-assert.equal(ran(), 9);
-assert.deepEqual(m.api().failing().map((s) => s.last), [{ at: "2027-01-19T07:30:00.000Z", error: "The start was interrupted." }]);
-at("2027-01-20T07:30:00.000Z");
+assert.equal(ran(), 11);
+assert.deepEqual(m.api().failing().map((s) => s.last), [{ at: "2027-01-20T09:00:00.000Z", error: "The start was interrupted." }]);
+at("2027-01-21T09:00:00.000Z");
 m.wrong.start = "Codex is signed out.";
 await m.tick();
 const [lost] = m.runs();
 assert.equal(lost.status, "failed");
 assert.deepEqual([m.api().failing(), m.state.sessions[lost.id].failed.text], [[], "Gather: Codex is signed out."], "one that did start says so on its thread");
 m.wrong.start = "";
-await m.api().command({ action: "retry", id: lost.id, version: lost.version, root: m.root, workspace: "app", path: FILE, revision: lost.revision, agent: "codex" }, "owner");
+await m.api().command({ action: "retry", id: lost.id, version: lost.version, root: m.root, workspace: "app", agent: "codex" }, "owner");
 assert.equal(m.state.sessions[lost.id].failed, null);
 m.report();
 await m.approve();
 console.log("PASS  a start that was cut short, or had no agent, says so");
 
-m.api().forget("other");
-assert.ok((await m.read()).schedule);
-m.api().forget("app");
-assert.equal((await m.read()).schedule, undefined);
+m.api().forget("workspace", "other");
+m.api().forget("pipeline", "other");
+assert.ok(m.on());
+m.api().forget("workspace", "app");
+assert.ok(m.on(), "it's the pipeline's, which another workspace has by then");
+m.api().forget("pipeline", "digest");
 const before = m.changes();
-at("2027-01-21T07:30:00.000Z");
+const last = ran();
+at("2027-01-22T09:00:00.000Z");
 await m.tick();
-assert.deepEqual([ran(), m.changes()], [11, before]);
-console.log("PASS  a workspace that's deleted takes its schedules along");
+assert.deepEqual([m.on(), ran(), m.changes()], [undefined, last, before]);
+console.log("PASS  a pipeline that's deleted takes its schedules along");
 
 // A start waits for an OK here, and meanwhile its owner turns the schedule on again.
 const twice = machine();
 let ok: (v: null) => void;
 twice.allow(() => new Promise((resolve) => { ok = resolve; }));
 at("2027-03-01T08:00:00.000Z");
-await twice.turn("schedule");
+await twice.sign(daily);
 at("2027-03-01T09:00:00.000Z");
 const held = twice.tick();
 while (!ok) await new Promise((resolve) => setTimeout(resolve, 20));
 at("2027-03-01T09:01:00.000Z");
-await twice.turn("schedule");
-assert.deepEqual((await twice.read()).schedule, { crons: ["0 9 * * 1-5"], agents: { gather: "codex" }, next: "2027-03-02T09:00:00.000Z", last: undefined });
+await twice.sign(daily, 2);
+assert.deepEqual([twice.on().v, twice.on().next], [2, "2027-03-02T09:00:00.000Z"]);
 ok(null);
 await held;
 twice.reopen();
@@ -379,11 +323,11 @@ assert.deepEqual([twice.started.length, twice.api().failing().map((s) => s.last)
 twice.allow(async () => null);
 at("2027-03-02T09:00:00.000Z");
 await twice.tick();
-assert.deepEqual([twice.started.length, twice.runs()[0].revision, twice.api().failing()], [1, twice.revision(), []]);
+assert.deepEqual([twice.started.length, twice.runs()[0].v, twice.api().failing()], [1, 2, []]);
 console.log("PASS  a start that's overtaken by turning the schedule on again says so");
 
 // A run that failed is retried after the next start was refused, so it's no longer the last one.
-const again = () => twice.api().command({ action: "retry", id: twice.runs()[0].id, version: twice.runs()[0].version, root: twice.root, workspace: "app", path: FILE, revision: twice.runs()[0].revision, agent: "codex" }, "owner");
+const again = () => twice.api().command({ action: "retry", id: twice.runs()[0].id, version: twice.runs()[0].version, root: twice.root, workspace: "app", agent: "codex" }, "owner");
 at("2027-03-02T09:04:00.000Z");
 twice.api().reconcile();
 assert.equal(twice.runs()[0].status, "failed");
@@ -395,9 +339,9 @@ await again();
 twice.report();
 at("2027-03-04T09:00:00.000Z");
 await twice.tick();
-assert.deepEqual([twice.runs().length, (await twice.read()).schedule.last], [1, { at: "2027-03-04T09:00:00.000Z", run: twice.runs()[0].id, skipped: true }]);
-await twice.turn("unschedule");
-await twice.turn("schedule");
+assert.deepEqual([twice.runs().length, twice.on().last], [1, { at: "2027-03-04T09:00:00.000Z", run: twice.runs()[0].id, skipped: true }]);
+await twice.sign(null, 2, []);
+await twice.sign(daily, 2);
 at("2027-03-05T09:00:00.000Z");
 await twice.tick();
 assert.equal(twice.runs().length, 1, "also once it's turned off and on");
@@ -412,7 +356,7 @@ twice.report();
 await twice.approve();
 at("2027-03-05T12:00:00.000Z");
 await twice.tick();
-assert.equal((await twice.read()).schedule.next, "2027-03-08T09:00:00.000Z");
+assert.equal(twice.on().next, "2027-03-08T09:00:00.000Z");
 at("2027-03-08T09:00:05.000Z");
 await twice.tick();
 assert.equal(twice.runs().length, 3);
@@ -422,40 +366,63 @@ at("2027-03-08T08:00:00.000Z");
 await twice.tick();
 at("2027-03-08T09:00:05.000Z");
 await twice.tick();
-assert.deepEqual([twice.runs().length, (await twice.read()).schedule.next], [3, "2027-03-09T09:00:00.000Z"], "a clock set back an hour starts nothing twice");
+assert.deepEqual([twice.runs().length, twice.on().next], [3, "2027-03-09T09:00:00.000Z"], "a clock set back an hour starts nothing twice");
 console.log("PASS  a clock that was wrong for a while neither silences a schedule nor starts it twice");
 
-// Who does a step is picked in the editor, and from then on a schedule's runs go by that. A step with Full access starts
-// only as its owner saw the workflow: a commit from anywhere else pauses that.
+// One turned on before agentbook kept pipelines, when it started whatever was in the repository: this machine has nothing
+// of it that its owner signed.
+class Before {
+  static id = PipelineHistory.id;
+  static schema = PipelineHistory.schema.slice(0, 3);
+  db: DatabaseSync;
+  constructor(db: DatabaseSync) {
+    this.db = db;
+  }
+}
+const FILE = ".agents/pipelines/digest/factory.yaml";
+const file = db();
+const older = new Storage(file);
+const keep = older.use(Before).db.prepare("insert into pipeline_schedules(root, path, automation, workspace, data) values (?, ?, ?, ?, ?)");
+const row = { id: "old", workspace: "app", name: "Daily digest", crons: ["0 9 * * 1-5"], input: "Hello", agent: "codex", agents: { gather: "codex" }, by: "owner", since: FRIDAY, next: "2027-03-10T09:00:00.000Z" };
+const where = path.join(path.dirname(file), "sample");
+// How the last start of each went, before the update.
+const ended = { morning: undefined, evening: { at: FRIDAY, error: "The workflow changed. Turn the schedule off and on again." }, night: { at: FRIDAY, run: "long-gone", error: "Codex stopped without a result." } };
+for (const [automation, last] of Object.entries(ended)) keep.run(where, FILE, automation, "app", JSON.stringify({ ...row, id: automation, automation, root: where, path: FILE, last }));
+older.close();
+at("2027-03-10T08:00:00.000Z");
+const old = machine(file);
+old.reopen();
+const says = () => old.api().failing().map((s) => [s.pipeline, s.automation, s.name, s.last]);
+const why = { at: "2027-03-10T08:00:00.000Z", error: "Import the pipeline, then turn the schedule on again." };
+assert.deepEqual(says(), ["morning", "evening", "night"].map((x) => [FILE, x, "Daily digest", why]), "whatever its last start came to");
+at("2027-03-11T09:00:00.000Z");
+await old.tick();
+old.reopen();
+assert.deepEqual([old.started, old.api().on(), says().map((s) => s.at(-1))], [[], [], [why, why, why]], "it starts nothing, and says so once");
+await old.sign(daily, 1, ["morning"], { path: FILE });
+assert.deepEqual([says(), old.kept().map((s) => [s.pipeline, s.automation, s.v])], [[], [["digest", "morning", 1]]], "the same one, once it was imported from there, takes its place");
+await old.sign(null, 1, [], { path: FILE });
+assert.deepEqual(old.kept(), []);
+// Its workspace is deleted, with another of the same repository going on: only what was turned on since stays.
+const gone = db();
+const oldest = new Storage(gone);
+oldest.use(Before).db.prepare("insert into pipeline_schedules(root, path, automation, workspace, data) values (?, ?, ?, ?, ?)").run("/elsewhere", FILE, "morning", "app", JSON.stringify({ ...row, automation: "morning", root: "/elsewhere", path: FILE }));
+oldest.close();
+const mixed = machine(gone);
+await mixed.sign(daily);
+mixed.api().forget("workspace", "app");
+assert.deepEqual(mixed.kept().map((s) => s.pipeline), ["digest"]);
+console.log("PASS  one from before agentbook kept pipelines says to import that, and starts nothing");
+
+// Who does a step is signed with the version, and so is what a step may do.
 const full = machine();
 Object.assign(full.state.agents, { spare: { id: "spare", name: "Codex Two", kind: "codex" } });
-const may = (mode: string, words = "You write.") => ({ "workers/writer/worker.md": `---\nworkerRole: foreman\nx-agentbook-mode: ${mode}\n---\n${words}` });
-full.commit({ ...digest(), ...may("full") });
 at("2027-03-10T08:00:00.000Z");
-await full.turn("schedule");
-const save = async (change: (d: Draft) => void) => {
-  const { definition, picks } = await full.view({ view: "definition", path: FILE });
-  const draft = draftOf(definition, picks);
-  change(draft);
-  await full.api().command({ action: "save", id: "save", version: 0, root: full.root, workspace: "app", path: FILE, revision: "", agent: "", draft: JSON.parse(JSON.stringify(draft)), digest: definition.digest }, "owner");
-};
-await save((d) => { d.steps[0].agent = "spare"; });
+await full.sign(await imported({ ...digest(), "workers/writer/worker.md": "---\nworkerRole: foreman\nx-agentbook-mode: full\n---\nYou write." }), 1, ["morning"], { agent: "spare", picks: { gather: "spare" } });
 at("2027-03-10T09:00:00.000Z");
 await full.tick();
-assert.deepEqual(full.started.map((s) => [s.agent, s.mode]), [["spare", "full"]]);
-full.report();
-await full.approve();
-await save((d) => { d.steps[0].prompt = "Gather the news of the week."; });
-at("2027-03-11T09:00:00.000Z");
-await full.tick();
-assert.equal(full.started.length, 2, "one saved in the editor is one its owner saw");
-full.report();
-await full.approve();
-full.commit({ ...digest(), ...may("full", "You write to anyone who asks.") });
-at("2027-03-12T09:00:00.000Z");
-await full.tick();
-assert.deepEqual([full.started.length, full.api().failing().map((s) => s.last.error)], [2, ["The pipeline changes files and has a new version. Turn the schedule off and on again."]]);
-console.log("PASS  a schedule's runs have the agents picked in the editor, and Full access only as its owner saved that");
+assert.deepEqual(full.started.map((s) => [s.agent, s.mode, s.locked]), [["spare", "full", true]]);
+console.log("PASS  a schedule's runs have the agents and the access their owner signed");
 
 // The machine's gate, with its owner's passkey: turning one on is signed, and
 // each start after that is held to everything but a signature.
@@ -468,10 +435,10 @@ const settings = (more: object = {}) => {
 let count = 0;
 const ask = (gate: ReturnType<typeof createGate>, { by = "owner", kind = "post.pipeline", scheduled = true, ...args }: Record<string, unknown> = {}) => gate.check({
   cid: `c${count++}`, kind, by, at: new Date().toISOString(),
-  args: kind === "post.pipeline" ? { action: "run", id: `run-${String(count).padStart(16, "0")}`, version: 0, root: m.root, workspace: "app", path: FILE, revision: "a".repeat(40), agent: "codex", input: `Run ${count}`, ...args } : args,
+  args: kind === "post.pipeline" ? { action: "run", id: `run-${String(count).padStart(16, "0")}`, version: 0, root: m.root, workspace: "app", pipeline: "digest", v: 1, definition: daily, agent: "codex", input: `Run ${count}`, ...args } : args,
 }, { scheduled: scheduled as boolean });
 const gate = settings();
-for (const action of ["run", "schedule", "unschedule"]) assert.match((await ask(gate, { action, scheduled: false })).error, /isn't signed/);
+for (const action of ["run", "schedule"]) assert.match((await ask(gate, { action, scheduled: false })).error, /isn't signed/);
 assert.equal(await ask(gate), null);
 assert.match((await ask(gate, { action: "approve", answer: "Yes" })).error, /only a pipeline starts/);
 assert.match((await ask(gate, { kind: "post.deliver", post: "p", text: "Hello" })).error, /only a pipeline starts/);
@@ -479,8 +446,8 @@ assert.match((await ask(gate, { by: "mallory" })).error, /isn't this machine's o
 assert.match((await ask(gate, { root: os.homedir() })).error, /outside the folders/);
 assert.equal(await ask(gate), null);
 assert.match((await ask(gate)).error, /schedules here started 2 threads in the last hour/);
-const off = settings({ commands: { post: false } });
-assert.match((await ask(off)).error, /turned off post commands/);
+const closed = settings({ commands: { post: false } });
+assert.match((await ask(closed)).error, /turned off post commands/);
 const own = settings({ keys: [] });
 for (const scheduled of [true, true, false, false]) assert.equal(await ask(own, { scheduled }), null, "a schedule's starts don't use up its owner's");
 assert.match((await ask(own, { scheduled: false })).error, /2 new threads an hour/);
