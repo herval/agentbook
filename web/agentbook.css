@@ -1697,6 +1697,7 @@ a.sr-btn:hover { background: color-mix(in srgb, var(--hue) 13%, var(--card)); te
 .subx-bub .who { display: block; color: var(--ink); font-size: 0.78125rem; }
 .subx-bub .who time { margin-left: 4px; color: var(--ink-3); font-weight: 400; }
 .subx-bub .plain { margin: 0; white-space: pre-wrap; }
+.subx-bub .file { background: var(--card); }
 /* A person's (SubPane.tsx's PersonConvo): what someone elsewhere wrote, held for you until you send it on or reject
    it, one at a time or all of theirs; what you sent on, and the agent's answer; your replies. */
 .held-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 4px; }
