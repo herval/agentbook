@@ -27,7 +27,9 @@ export class PipelineHistory {
     // of those pipelines'. On a row from before, `pipeline` is the file's path.
     `alter table pipeline_schedules rename column path to pipeline;
     drop table pipeline_picks;
-    drop table pipeline_agents;`,
+    drop table pipeline_agents;
+    drop index pipeline_history;
+    create index pipeline_history on pipeline_runs(root, updated desc, id desc);`,
   ];
   #db: DatabaseSync;
   constructor(db: DatabaseSync) {
@@ -36,7 +38,7 @@ export class PipelineHistory {
 
   // The runs to look after: those running, and those over whose agent may yet start on them.
   active() {
-    return this.#db.prepare("select id, workspace, root, json_extract(summary, '$.status') = 'running' running from pipeline_runs where active = 1").all() as { id: string; workspace: string; root: string; running: number }[];
+    return this.#db.prepare("select id, root, json_extract(summary, '$.status') = 'running' running from pipeline_runs where active = 1").all() as { id: string; root: string; running: number }[];
   }
 
   settled(id: string) {
@@ -61,14 +63,16 @@ export class PipelineHistory {
     return row ? JSON.parse(String(row.data)) : null;
   }
 
-  list(root: string, workspace: string, before = "", filter = "") {
+  // A checkout's, whichever workspace each was started from: one of those can be deleted, with another of the same
+  // repository going on.
+  list(root: string, before = "", filter = "") {
     // ISO timestamps can tie. Keep the last ID in the cursor too, and apply
     // the status filter before paging so older decisions don't disappear.
     const [time, id = ""] = before.split("/");
     const rows = this.#db.prepare(`select summary from pipeline_runs
-      where root = ? and workspace = ? and (updated, id) < (?, ?)
+      where root = ? and (updated, id) < (?, ?)
       and (? = '' or json_extract(summary, '$.status') = ?)
-      order by updated desc, id desc limit 51`).all(root, workspace, time || "Z", id, filter, filter);
+      order by updated desc, id desc limit 51`).all(root, time || "Z", id, filter, filter);
     const runs: PipelineSummary[] = rows.slice(0, 50).map((row) => JSON.parse(String(row.summary)));
     const last = runs.at(-1);
     return { runs, next: rows.length > runs.length ? `${last.updated}/${last.id}` : undefined };
@@ -107,8 +111,9 @@ export class PipelineHistory {
     });
   }
 
-  // Those of a workspace, or of a pipeline, that was deleted.
+  // Those of a pipeline that was deleted. Of a workspace, the ones from before agentbook kept pipelines: any other goes
+  // with its pipeline, which another workspace can have by then.
   forget(what: "workspace" | "pipeline", id: string) {
-    this.#db.prepare(`delete from pipeline_schedules where ${what} = ?`).run(id);
+    this.#db.prepare(`delete from pipeline_schedules where ${what} = ?${what === "workspace" ? " and json_extract(data, '$.definition') is null" : ""}`).run(id);
   }
 }

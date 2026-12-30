@@ -150,7 +150,8 @@ export function RunAgain({ s }: { s: Run }) {
     const places = located(all.workspace, all.checkouts);
     const loc = placeFor(p, places, { machine, folder });
     if (!loc) return toast(`${all.workspace.name} has no folder on any machine.`);
-    const had = await getJSON<{ run: PipelineRun }>(request({ workspace, source: { machine, folder } }, "run", { id: run }));
+    // The workspace the run was started from can be gone.
+    const had = await getJSON<{ run: PipelineRun }>(request({ workspace: all.workspace.id, source: { machine, folder } }, "run", { id: run }));
     if (!had) return toast(`Couldn't read the run: ${cantRun(loc) || `${machine} didn't answer.`}`);
     setInput(had.run.input || "");
     setAt({ places, loc, ready: (l) => readyRow(p, l), which: { pipeline: p.id, use: p.live } });

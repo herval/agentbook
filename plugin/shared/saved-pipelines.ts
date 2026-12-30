@@ -35,9 +35,9 @@ export interface PipelineVersion {
 }
 
 export type PipelineOp =
-  // One made, or changed: a new version, which is in use from then on, who does its steps on a machine, or the workspace
-  // it's in.
-  | { t: "pipeline.save"; pid: string; owner: string; workspace: string; path?: string; version?: { id: string; definition: Pipeline; from?: PipelineOrigin }; picks?: { machine: string; agents: Record<string, string> }; machine?: string | null }
+  // One made, or changed: a new version, which is in use from then on, who does its steps on the machines `picks` names, or
+  // the workspace it's in.
+  | { t: "pipeline.save"; pid: string; owner: string; workspace: string; path?: string; version?: { id: string; definition: Pipeline; from?: PipelineOrigin }; picks?: SavedPipeline["picks"]; machine?: string | null }
   // Another of its versions in use.
   | { t: "pipeline.use"; pid: string; version: string }
   // Deleted for good, with all of its versions.
@@ -67,10 +67,7 @@ export function applyPipeline(state: Kept, op: PipelineOp, now: Iso): void {
       if (!state.pipelines[pid] && !version) break;
       const p = state.pipelines[pid] ||= { id: pid, owner, workspace, live: "", created: now };
       Object.assign(p, { workspace, ...(path ? { path } : {}) });
-      if (picks) {
-        const { [picks.machine]: _, ...others } = p.picks || {};
-        p.picks = Object.keys(picks.agents).length ? { ...others, [picks.machine]: picks.agents } : others;
-      }
+      if (picks) p.picks = Object.fromEntries(Object.entries({ ...p.picks, ...picks }).filter(([, agents]) => Object.keys(agents).length));
       if (!version) break;
       const mine = versionsOf(state, pid);
       const { id, definition, from } = version;

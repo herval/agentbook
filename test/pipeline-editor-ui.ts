@@ -460,6 +460,17 @@ try {
   check(await until(async () => (await toast(far)) === "Saved.") && (await kept("Second opinion")).v === last, "another Claude for a step is saved without a version", await toast(far));
   const { picks } = await kept("Second opinion");
   check(/^claude-code-/.test(picks?.work?.check || ""), "and kept for the machine", JSON.stringify(picks));
+  // The step is Codex's in the next version, where that pick has no say.
+  const { id: opinionId, live, definition } = await kept("Second opinion");
+  const others: Draft = draftOf(definition);
+  Object.assign(others.steps.find((s) => s.id === "check"), { harness: "codex", model: "", effort: "" });
+  assert.equal((await req("POST", `/api/pipelines/${opinionId}`, { cookie, body: { draft: others, was: live } })).pipeline?.v, last + 1);
+  await far.go(base);
+  await until(() => far.js(`document.querySelectorAll(".pw-item").length === 5`));
+  await far.go(at("Second opinion"));
+  await until(async () => (await under(far, "check")).startsWith("Codex"));
+  await press(far, "Run", ".pw-ehead");
+  check(await until(() => far.js(`document.querySelector(".pipe-dialog [type=submit]")?.disabled === false`)) && !(await text(far, ".pipe-dialog .pipe-error")), "a Claude that was picked isn't in the way once Codex does the step", await text(far, ".pipe-dialog"));
   check(!errors.length, "no page errors", JSON.stringify(errors).slice(0, 900));
 } catch (e) {
   check(false, "Editing pipelines in the browser", e.stack || e.message);

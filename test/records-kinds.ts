@@ -46,11 +46,14 @@ const at0Flow = "2026-01-02T00:00:00.000Z";
 let got: Sent[][] = [];
 // The records another page changed, as this page took them.
 const taken: string[] = [];
+// The ones it deleted for good.
+const deleted: string[] = [];
 const records = createRecords({
   peers: () => [PEER],
   isHub: () => true,
   listed: () => true,
   taken: (kind, id) => void taken.push(`${kind}/${id}`),
+  deleted: (kind, was) => void deleted.push(`${kind}/${was.id}`),
   fetch: async (_row, p, init) => {
     if (p !== RECORDS_PATH) return new Response("{}", { status: 404 });
     got.push(JSON.parse(init.body).records);
@@ -165,7 +168,7 @@ try {
   // ---------- a pipeline, with its versions ----------
   const flow = (prompt: string): Pipeline => ({ name: "Review", graph: { worker: "w", start: [{ stage: "read" }], stages: [{ id: "read", name: "Read", worker: "w", prompt, gates: [], to: [{ stage: "end" }] }] }, team: [{ id: "w", lead: true, instructions: "", harness: "codex", model: "" }] });
   const saved = (n: number, more: object = {}) => commit({ t: "pipeline.save", pid: "review", owner: "u1", workspace: "wapp", version: { id: `rv${n}`, definition: flow(`Read ${n}.`) }, ...more });
-  saved(1, { path: ".agents/pipelines/review/factory.yaml", picks: { machine: PEER.machine, agents: { read: "codex-2" } } });
+  saved(1, { path: ".agents/pipelines/review/factory.yaml", picks: { [PEER.machine]: { read: "codex-2" } } });
   check(state.pipelines.review?.machine === state.workspaces.wapp.machine, `a pipeline is its workspace's machine's (${state.pipelines.review?.machine})`);
   for (let n = 2; n <= 30; n++) saved(n);
   commit({ t: "pipeline.use", pid: "review", version: "rv1" });
@@ -194,7 +197,7 @@ try {
   const theirFlow = structuredClone(sentFlow);
   Object.assign(theirFlow, { id: "digest", record: { ...sentFlow.record, id: "digest", machine: PEER.machine, live: "d1" }, rows: { pipeline_versions: [{ id: "d1", pipeline: "digest", v: 1, at: at0Flow, definition: flow("Gather.") }] } });
   check(fromPeer(theirFlow) === 1 && state.pipelines.digest?.machine === PEER.machine && state.pipeline_versions.some((v) => v.id === "d1"), "beta's own is taken");
-  check(fromPeer({ kind: "pipelines", id: "digest", gone: true, record: { id: "digest", machine: PEER.machine, changed: new Date().toISOString() } }) === 1 && !state.pipelines.digest && !state.pipeline_versions.length, "and goes from here too once beta's page says so");
+  check(fromPeer({ kind: "pipelines", id: "digest", gone: true, record: { id: "digest", machine: PEER.machine, changed: new Date().toISOString() } }) === 1 && !state.pipelines.digest && !state.pipeline_versions.length && deleted.at(-1) === "pipelines/digest", "and goes from here too once beta's page says so, for this page to tell its machines");
 
   // ---------- ids each page has of its own ----------
   // Both machines have a "claude": here alpha's is "claude" and beta's "beta~claude"; beta's page has it the other way.
@@ -350,6 +353,19 @@ try {
   check(goes?.refs?.[betaThreadHere]?.machine === PEER.machine && goes.refs[betaThreadHere].local === "post-b", `and goes with the machine of each (${JSON.stringify(goes?.refs)})`);
   const spokePost = { ...betaPost, id: "fp3", record: { ...betaPost.record, id: "fp3", machine: PEER.machine } };
   check(records.take([spokePost], { machine: "m-gamma", hub: false, kinds: ALL }) === 0 && !state.feed_posts.fp3, "a spoke can't hand on another machine's post");
+
+  // ---------- a workspace that goes, with others of the same repository left ----------
+  // Last: the server's own code says which machine this is as it's imported.
+  const workspaces = await import("../server/api/workspaces.ts");
+  for (const [wid, machine] of [["one", PEER.machine], ["two", ME], ["three", PEER.machine]]) commit({ t: "workspace.add", wid, name: wid, repo: "example/app", owner: "u1", machine });
+  commit({ t: "pipeline.save", pid: "moves", owner: "u1", workspace: "one", version: { id: "m1", definition: flow("Move.") } });
+  const heirs = ["one", "three", "two"].map((wid) => {
+    let left = "";
+    workspaces.emptied(state.workspaces[wid], (x) => (left = `${x.id} is left`));
+    commit({ t: "workspace.remove", wid });
+    return left || state.pipelines.moves.workspace;
+  });
+  check(heirs.join() === "three,two,moves is left" && state.pipelines.moves.machine === PEER.machine, `a pipeline stays with another workspace of its repository, on its own machine first (${heirs})`);
 } finally {
   fs.rmSync(BASE, { recursive: true, force: true });
 }

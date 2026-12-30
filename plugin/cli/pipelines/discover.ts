@@ -15,6 +15,8 @@ const MAX_FACTORIES = 40;
 const MAX_FILES = 160;
 const MAX_FILE = 64 * 1024;
 const MAX_FACTORY = 256 * 1024;
+// How long to look for the commit that changed a pipeline last.
+const LOG_MS = 5000;
 // The folders a factory can have beside its factory.yaml.
 const FOLDERS = ["imports", "automations", "workers", "runners", "scorers", "routers", "webhooks", "benchmarks", "skills"];
 const INSIDE = new RegExp(`^(?:${FOLDERS.join("|")})/`);
@@ -30,9 +32,9 @@ function options(root: string) {
   };
 }
 
-async function git(root: string, args: string[], maxBuffer = 64 * 1024) {
+async function git(root: string, args: string[], { maxBuffer = 64 * 1024, timeout = 10000 } = {}) {
   if (!inRepo(root)) throw Error("Not a Git checkout.");
-  return (await exec("git", [...flags, ...args], { ...options(root), encoding: "buffer", maxBuffer })).stdout;
+  return (await exec("git", [...flags, ...args], { ...options(root), timeout, encoding: "buffer", maxBuffer })).stdout;
 }
 
 type ReadBlob = (oid: string) => Promise<Buffer>;
@@ -99,7 +101,7 @@ export async function checkout(root: string, expected?: string) {
   let tree: Buffer;
   if (expected && expected !== revision) throw Error("The checkout changed. Refresh and review the new commit.");
   try {
-    tree = await git(root, ["ls-tree", "-rz", revision, "--", "."], 32 * 1024 * 1024);
+    tree = await git(root, ["ls-tree", "-rz", revision, "--", "."], { maxBuffer: 32 * 1024 * 1024 });
   } catch {
     throw Error("Couldn't list the Git tree within 10 seconds and 32 MB.");
   }
@@ -158,10 +160,13 @@ export async function checkout(root: string, expected?: string) {
     return { ...p, digest };
   }
   const branch = ref.replace(/^refs\/heads\//, "");
-  // The last commit that changed a factory's folder: which version of the pipeline this is, and since when.
+  // The last commit that changed a factory's folder: which version of the pipeline this is, and since when. Where Git
+  // doesn't find that one soon, after a long history or in a clone without its older files, the checkout's own commit,
+  // whose subject is about something else.
   async function last(path: string): Promise<Omit<PipelineOrigin, "digest"> | undefined> {
     const folder = path.slice(0, -"/factory.yaml".length);
-    const [commit, at, subject] = (await git(root, ["log", "-1", "--format=%H%x00%cI%x00%s", revision, "--", ...(folder ? [folder] : ["factory.yaml", ...FOLDERS])])).toString().trimEnd().split("\0");
+    const log = async (format: string, ...of: string[]) => (await git(root, ["log", "-1", `--format=${format}`, revision, ...of], { timeout: LOG_MS })).toString().trimEnd().split("\0");
+    const [commit, at, subject] = await log("%H%x00%cI%x00%s", "--", ...(folder ? [folder] : ["factory.yaml", ...FOLDERS])).catch(() => log("%H%x00%cI"));
     return at ? { commit, at: new Date(at).toISOString(), ...(subject ? { subject: subject.slice(0, 200) } : {}), ...(branch ? { branch } : {}) } : undefined;
   }
   async function catalog(readBlob: ReadBlob): Promise<PipelineCatalog> {
@@ -182,7 +187,7 @@ export async function checkout(root: string, expected?: string) {
     // One to import, and which version of the pipeline that is.
     async read(path: string) {
       const definition = await withBlobs(root, (blob) => open(path, blob));
-      const from = await last(path);
+      const from = await last(path).catch(() => undefined);
       return { definition, ...(from ? { from: { ...from, digest: definition.digest } } : {}) };
     },
   };

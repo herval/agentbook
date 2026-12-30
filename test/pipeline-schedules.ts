@@ -52,7 +52,7 @@ function machine(file = db()) {
   // does. With none of a version they're only turned off.
   const sign = (definition: Pipeline | null, v = 1, on = ["morning"], more: Partial<Start> = {}) =>
     api.command({ action: "schedule", id: randomUUID(), version: 0, root, workspace: "app", pipeline: "digest", v, on, agent: "codex", ...(definition ? { definition } : {}), ...more }, "owner");
-  const runs = (status?: string) => storage.use(PipelineHistory).list(root, "app", "", status).runs;
+  const runs = (status?: string) => storage.use(PipelineHistory).list(root, "", status).runs;
   const answer = async (action: "approve" | "stop", { id, version, agent }: PipelineSummary) => {
     await api.command({ action, id, version, agent, root, workspace: "app", answer: "Yes" }, "owner");
   };
@@ -295,15 +295,14 @@ m.api().forget("workspace", "other");
 m.api().forget("pipeline", "other");
 assert.ok(m.on());
 m.api().forget("workspace", "app");
-assert.equal(m.on(), undefined);
-await m.sign(daily, 11);
+assert.ok(m.on(), "it's the pipeline's, which another workspace has by then");
 m.api().forget("pipeline", "digest");
 const before = m.changes();
 const last = ran();
 at("2027-01-22T09:00:00.000Z");
 await m.tick();
 assert.deepEqual([m.on(), ran(), m.changes()], [undefined, last, before]);
-console.log("PASS  a workspace or a pipeline that's deleted takes its schedules along");
+console.log("PASS  a pipeline that's deleted takes its schedules along");
 
 // A start waits for an OK here, and meanwhile its owner turns the schedule on again.
 const twice = machine();
@@ -386,22 +385,33 @@ const older = new Storage(file);
 const keep = older.use(Before).db.prepare("insert into pipeline_schedules(root, path, automation, workspace, data) values (?, ?, ?, ?, ?)");
 const row = { id: "old", workspace: "app", name: "Daily digest", crons: ["0 9 * * 1-5"], input: "Hello", agent: "codex", agents: { gather: "codex" }, by: "owner", since: FRIDAY, next: "2027-03-10T09:00:00.000Z" };
 const where = path.join(path.dirname(file), "sample");
-for (const automation of ["morning", "evening"]) keep.run(where, FILE, automation, "app", JSON.stringify({ ...row, id: automation, automation, root: where, path: FILE }));
+// How the last start of each went, before the update.
+const ended = { morning: undefined, evening: { at: FRIDAY, error: "The workflow changed. Turn the schedule off and on again." }, night: { at: FRIDAY, run: "long-gone", error: "Codex stopped without a result." } };
+for (const [automation, last] of Object.entries(ended)) keep.run(where, FILE, automation, "app", JSON.stringify({ ...row, id: automation, automation, root: where, path: FILE, last }));
 older.close();
 at("2027-03-10T08:00:00.000Z");
 const old = machine(file);
 old.reopen();
 const says = () => old.api().failing().map((s) => [s.pipeline, s.automation, s.name, s.last]);
 const why = { at: "2027-03-10T08:00:00.000Z", error: "Import the pipeline, then turn the schedule on again." };
-assert.deepEqual(says(), [[FILE, "morning", "Daily digest", why], [FILE, "evening", "Daily digest", why]]);
+assert.deepEqual(says(), ["morning", "evening", "night"].map((x) => [FILE, x, "Daily digest", why]), "whatever its last start came to");
 at("2027-03-11T09:00:00.000Z");
 await old.tick();
 old.reopen();
-assert.deepEqual([old.started, old.api().on(), says().map((s) => s.at(-1))], [[], [], [why, why]], "it starts nothing, and says so once");
+assert.deepEqual([old.started, old.api().on(), says().map((s) => s.at(-1))], [[], [], [why, why, why]], "it starts nothing, and says so once");
 await old.sign(daily, 1, ["morning"], { path: FILE });
 assert.deepEqual([says(), old.kept().map((s) => [s.pipeline, s.automation, s.v])], [[], [["digest", "morning", 1]]], "the same one, once it was imported from there, takes its place");
 await old.sign(null, 1, [], { path: FILE });
 assert.deepEqual(old.kept(), []);
+// Its workspace is deleted, with another of the same repository going on: only what was turned on since stays.
+const gone = db();
+const oldest = new Storage(gone);
+oldest.use(Before).db.prepare("insert into pipeline_schedules(root, path, automation, workspace, data) values (?, ?, ?, ?, ?)").run("/elsewhere", FILE, "morning", "app", JSON.stringify({ ...row, automation: "morning", root: "/elsewhere", path: FILE }));
+oldest.close();
+const mixed = machine(gone);
+await mixed.sign(daily);
+mixed.api().forget("workspace", "app");
+assert.deepEqual(mixed.kept().map((s) => s.pipeline), ["digest"]);
 console.log("PASS  one from before agentbook kept pipelines says to import that, and starts nothing");
 
 // Who does a step is signed with the version, and so is what a step may do.

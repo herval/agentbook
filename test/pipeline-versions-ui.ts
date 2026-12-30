@@ -10,6 +10,7 @@ import { spawnAgentbook } from "./harness.ts";
 import { check, start, until } from "./harness-chrome.ts";
 import type { PipelineList, PipelineWhole } from "../plugin/shared/pipelines.ts";
 import { commitFactory, digest } from "./harness-pipelines.ts";
+import { closeSql, sql } from "./harness-sql.ts";
 
 const TEST = import.meta.dirname;
 const claude = (home: string) => {
@@ -164,6 +165,42 @@ try {
   check(await until(async () => (await where(desktop)) === "*work,laptop") && (await prompt(desktop)) === "Gather the news, in three lines.", "an edit goes along to the other machine", `${await where(desktop)} · ${await prompt(desktop)}`);
   await press(desktop, "Save", ".pw-ehead");
   check(await until(async () => (await version(desktop)) === "v3" && (await on()) === "laptop v3,work v3"), "Save is the next version, and both machines start that one", `${await version(desktop)} · ${await on()}`);
+
+  /* ---------- who does a step, at each ---------- */
+  const second: Record<string, { gather: string }> = {};
+  for (const [machine, home] of [["work", app.HOME], ["laptop", lap]] as const) {
+    fs.mkdirSync(path.join(home, "claude-two"));
+    const { status, error } = await req("POST", "/api/agents", { cookie, body: { machine, kind: "claude-code", name: `Second on ${machine}`, config_dir: path.join(home, "claude-two") } });
+    assert.equal(status, 200, error);
+    const is = async () => (await kept()).checkouts.find((c) => c.machine === machine).agents.find((a) => a.name === `Second on ${machine}`)?.id;
+    assert.ok(await until(async () => !!(await is())), `Another Claude on ${machine}`);
+    second[machine] = { gather: await is() };
+  }
+  await desktop.go(page);
+  await until(async () => (await texts(desktop, ".pw-item")).length === 2);
+  await desktop.go(at);
+  await until(async () => (await version(desktop)) === "v3");
+  assert.ok(await desktop.click('.pw-line--edit [data-step="gather"]'), "Gather");
+  const has = async (name: string) => until(async () => (await text(desktop, '.pw-agents [aria-checked="true"]')) === name);
+  for (const [n, machine] of [[0, "work"], [1, "laptop"]] as const) {
+    await move(desktop, n);
+    await press(desktop, `Second on ${machine}`, ".pw-agents");
+    assert.ok(await has(`Second on ${machine}`), `Picked on ${machine} · ${await texts(desktop, ".pw-agents button")}`);
+  }
+  await move(desktop, 0);
+  check(await has("Second on work"), "who does a step on one machine is still picked after a look at the other", String(await texts(desktop, '.pw-agents [aria-checked="true"]')));
+  // As after a reload, too.
+  await desktop.go(page);
+  await until(async () => (await texts(desktop, ".pw-item")).length === 2);
+  await desktop.go(at);
+  assert.ok(await desktop.click('.pw-line--edit [data-step="gather"]'), "Gather, gone on with");
+  check(await has("Second on work"), "and once the edit is gone on with", String(await texts(desktop, '.pw-agents [aria-checked="true"]')));
+  await press(desktop, "Save", ".pw-ehead");
+  const picked = (all: PipelineWhole["pipeline"]["picks"]) => Object.entries(all || {}).map(([machine, by]) => `${machine} ${by.gather}`).sort().join();
+  check(await until(async () => picked((await kept()).pipeline.picks) === picked(second)) && (await version(desktop)) === "v3", "one Save keeps both, and makes no version", JSON.stringify([(await kept()).pipeline.picks, second]));
+  const starts = (home: string) => JSON.parse(String(sql(path.join(home, "storage.db")).prepare("select data from pipeline_schedules").get()?.data)).agents.gather;
+  check(await until(async () => starts(app.HOME) === second.work.gather && starts(lap) === second.laptop.gather), "and each machine's schedule goes by its own", JSON.stringify([starts(app.HOME), starts(lap), second]));
+  closeSql();
 
   /* ---------- with one of them off ---------- */
   laptop.kill();

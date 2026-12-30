@@ -231,6 +231,19 @@ write(".agents/pipelines/check/stages/check.md", "Check once.");
 git("commit", "-qm", "Back", "--", ".agents/pipelines/check/stages/check.md");
 const back = await card();
 assert.deepEqual([back.subject, back.digest === is, back.commit === made], ["Back", true, false]);
+// A clone without its older files, or a history too long to look through: Git doesn't say which commit that was, and the
+// pipeline is read all the same, as of the commit that's checked out.
+write("README.md", "Nothing of the pipeline's either");
+git("commit", "-qm", "Readme again", "--", "README.md");
+const before = String(git("rev-parse", "HEAD~1^{tree}")).trim();
+const object = path.join(dir, ".git/objects", before.slice(0, 2), before.slice(2));
+fs.renameSync(object, object + "-away");
+const [head, headAt] = String(git("log", "-1", "--format=%H %cI")).trim().split(" ");
+const asOf = { digest: is, commit: head, at: new Date(headAt).toISOString() };
+assert.deepEqual(await card(), { ...asOf, subject: undefined });
+assert.deepEqual((await (await checkout(dir)).read(pipelines[0].path)).from, { ...asOf, branch: first.from.branch });
+fs.renameSync(object + "-away", object);
+assert.equal((await card()).subject, "Back");
 console.log("PASS  which version a repository has, by what the pipeline's own files say");
 
 // A batch reply is framed by byte count. Exercise a full-size multibyte
@@ -359,7 +372,8 @@ records.save(initial);
 assert.throws(() => records.save(initial));
 assert.equal(records.active().length, 1);
 const parallel = [records.get(a.id), records.get(a.id)];
-for (const r of parallel) action(r, { ...a, version: 1, action: "stop" }, "owner");
+// Whichever workspace says so: the one it was started from can be gone.
+for (const r of parallel) action(r, { ...a, workspace: "since", version: 1, action: "stop" }, "owner");
 records.save(parallel[0]);
 assert.throws(() => records.save(parallel[1]));
 db.close();
@@ -367,19 +381,21 @@ const reopened = new Storage(file);
 const history = reopened.use(PipelineHistory);
 assert.equal(history.get(a.id).status, "stopped");
 assert.equal(history.active().length, 0);
-assert.equal(history.list(dir, "other").runs.length, 0);
-assert.equal(history.list(dir, "ws").runs[0].version, 2);
-for (let i = 0; i < 55; i++) history.save({ ...initial, id: "same-millisecond-" + i, updated: "2050-01-02T00:00:00.000Z" });
-const page = history.list(dir, "ws");
+const beside = dir + "-beside";
+assert.equal(history.list(beside).runs.length, 0);
+assert.equal(history.list(dir).runs[0].version, 2);
+// A checkout's runs are in one list, whichever workspace each was started from.
+for (let i = 0; i < 55; i++) history.save({ ...initial, workspace: i % 2 ? "ws" : "another", id: "same-millisecond-" + i, updated: "2050-01-02T00:00:00.000Z" });
+const page = history.list(dir);
 assert.equal(page.runs.length, 50);
-const rest = history.list(dir, "ws", page.next);
+const rest = history.list(dir, page.next);
 assert.equal(rest.runs.length, 6);
 assert.equal(rest.next, undefined);
 assert.equal(new Set([...page.runs, ...rest.runs].map((s) => s.id)).size, 56);
-assert.deepEqual(history.list(dir, "ws", "", "stopped").runs.map((s) => s.id), [a.id]);
-// Both workspaces have more than one page, and their timestamps tie.
-for (let i = 55; i < 115; i++) history.save({ ...initial, workspace: "other", id: "same-millisecond-" + i, updated: "2050-01-02T00:00:00.000Z" });
-const combined = (before = "") => mergeHistory(["ws", "other"].map((workspace) => history.list(dir, workspace, before)));
+assert.deepEqual(history.list(dir, "", "stopped").runs.map((s) => s.id), [a.id]);
+// Both checkouts have more than one page, and their timestamps tie.
+for (let i = 55; i < 115; i++) history.save({ ...initial, root: beside, id: "same-millisecond-" + i, updated: "2050-01-02T00:00:00.000Z" });
+const combined = (before = "") => mergeHistory([dir, beside].map((root) => history.list(root, before)));
 const firstPage = combined();
 const secondPage = combined(firstPage.next);
 const thirdPage = combined(secondPage.next);
@@ -391,4 +407,4 @@ assert.equal(rows.filter((r) => r.source === 1).length, 60);
 assert.deepEqual(rows.map((r) => r.cursor), rows.map((r) => r.cursor).sort().reverse());
 console.log("PASS  all-workspace history keeps tied timestamps in order across checkout pages");
 reopened.close();
-console.log("PASS  atomic state transitions, restart recovery and workspace scoping");
+console.log("PASS  atomic state transitions, restart recovery and each checkout's own runs");

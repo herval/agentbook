@@ -211,9 +211,9 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   // A lost launch or an agent that simply went idle is never evidence of a pass.
   // On restart an unacknowledged message already released to the driver might
   // have reached Codex. Withdraw that message before the outbox replays.
-  function current(root: string, workspace: string, id: string, restarting = false) {
+  function current(root: string, id: string, restarting = false) {
     const r = db().get(id);
-    if (!r || r.root !== root || r.workspace !== workspace) throw Error("No matching run.");
+    if (!r || r.root !== root) throw Error("No matching run.");
     const s = assigned(r);
     // Its step's thread is there since the last look, or this machine stopped before saying so.
     if (r.thread && (r.status === "running" || (r.status !== "waiting" && state.sessions[r.thread]))) threads.show(r);
@@ -238,21 +238,21 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     return { ...run, visits: run.visits.map((v) => v.files ? { ...v, files: v.files.map(({ id, name }) => ({ id, name })) } : v) };
   }
 
-  async function read({ root, workspace, view, path, revision, id, before, filter }) {
+  async function read({ root, view, path, revision, id, before, filter }) {
     if (view === "runs") {
-      const page = db().list(root, workspace, before, filter);
+      const page = db().list(root, before, filter);
       // A reconciliation can move a row to another page or change status.
       let changed = false;
       for (const s of page.runs) {
         if (s.status !== "running") continue;
-        const refreshed = current(root, workspace, s.id);
+        const refreshed = current(root, s.id);
         if (refreshed.version !== s.version) changed = true;
         else s.post = refreshed.post;
       }
-      return changed ? db().list(root, workspace, before, filter) : page;
+      return changed ? db().list(root, before, filter) : page;
     }
-    if (view === "run") return { run: detail(current(root, workspace, id)) };
-    if (view === "ask") return { ask: asks.read(root, workspace, id) };
+    if (view === "run") return { run: detail(current(root, id)) };
+    if (view === "ask") return { ask: asks.read(root, id) };
     // What the repository has, to import: nothing else reads the files.
     const repo = await checkout(root, revision);
     return view === "catalog" ? repo.catalog() : repo.read(path);
@@ -413,7 +413,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       }
       r = ready(a, readPipeline(a.definition || (await (await checkout(a.root, a.revision)).read(a.path)).definition));
     } else {
-      r = current(a.root, a.workspace, a.id);
+      r = current(a.root, a.id);
       if (a.action === "stop") {
         const warning = await halt(r, () => action(r, a, by));
         return { ...answer(r), ...(warning ? { warning } : {}) };
@@ -494,7 +494,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   // A run as it stands, by its thread: with what its step's agent did since the last look.
   function look(post: string) {
     const saved = db().get(post);
-    return saved && current(saved.root, saved.workspace, saved.id);
+    return saved && current(saved.root, saved.id);
   }
   async function stopped(post: string) {
     const r = look(post);
@@ -507,7 +507,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   function claimed(post: string, b: Pick<Step, "run" | "version" | "stage">) {
     const saved = typeof b.run === "string" && db().get(b.run);
     if (!saved || assigned(saved)?.id !== post) throw Error("No matching step for the current thread.");
-    const r = current(saved.root, saved.workspace, saved.id);
+    const r = current(saved.root, saved.id);
     const s = requireThread(r);
     if (s.state === "done" || !received(r, s, true)) throw Error("No active turn for the assigned step.");
     expected(r, b);
@@ -563,7 +563,7 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   function reconcile(restarting = false) {
     interruptLate();
     asks.sweep();
-    for (const { root, workspace, id, running } of db().active()) if (running) current(root, workspace, id, restarting);
+    for (const { root, id, running } of db().active()) if (running) current(root, id, restarting);
     if (restarting) {
       // This machine can stop between a run's change and the word of it on its thread.
       for (const r of db().threads()) if (threads.behind(r)) threads.show(db().get(r.id));

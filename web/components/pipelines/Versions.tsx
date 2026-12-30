@@ -24,8 +24,9 @@ type Props = {
 function What({ now, was, from }: { now: Pipeline; was?: Pipeline; from?: PipelineVersion["from"] }) {
   if (!was) return <span>{from ? "Imported" : "Created"}</span>;
   const all = done(draftOf(now), draftOf(was));
-  // What the steps' agents are told besides, which the editor has no box for.
-  return all.length ? <Changes all={all} /> : <span>Changed the agents' instructions</span>;
+  if (all.length) return <Changes all={all} />;
+  // What the steps' agents are told besides, which the editor has no box for. Or only what's written about the pipeline.
+  return <span>{JSON.stringify(now.team) === JSON.stringify(was.team) ? "Same steps" : "Changed the agents' instructions"}</span>;
 }
 
 function VersionsDialog({ all, newer, changed, onClose }: Props & { onClose: () => void }) {

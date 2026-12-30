@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Pipeline } from "../plugin/shared/pipelines.ts";
-import { VERSIONS_KEPT, applyPipeline, isNewer, liveOf, versionsOf, type PipelineOp, type PipelineOrigin } from "../plugin/shared/saved-pipelines.ts";
+import { VERSIONS_KEPT, applyPipeline, isNewer, liveOf, versionsOf, type PipelineOp, type PipelineOrigin, type SavedPipeline } from "../plugin/shared/saved-pipelines.ts";
 import { createStore, emptyState } from "../plugin/shared/store.ts";
 import { digest, imported, opinion } from "./harness-pipelines.ts";
 
@@ -27,7 +27,7 @@ test("each save is a version, and the newest is in use until another is", () => 
   const say = (op: PipelineOp) => applyPipeline(state, op, at(++n));
   const save = (id: string, more: object = {}) => say({ t: "pipeline.save", pid: "p1", owner: "u1", workspace: "w1", version: { id, definition: named(id) }, ...more });
   const kept = (pid = "p1") => versionsOf(state, pid).map((v) => `v${v.v} ${v.definition.name}`).join(", ");
-  say({ t: "pipeline.save", pid: "p1", owner: "u1", workspace: "w1", picks: { machine: "m1", agents: { gather: "codex-2" } } });
+  say({ t: "pipeline.save", pid: "p1", owner: "u1", workspace: "w1", picks: { m1: { gather: "codex-2" } } });
   assert.deepEqual([state.pipelines, state.pipeline_versions], [{}, []], "one with no version is none");
   save("one", { path: FILE });
   assert.deepEqual(state.pipelines.p1, { id: "p1", owner: "u1", workspace: "w1", live: "one", created: at(2), path: FILE });
@@ -48,13 +48,15 @@ test("each save is a version, and the newest is in use until another is", () => 
 
 test("who does the steps is each machine's own, and makes no version", () => {
   const state = emptyState();
-  const pick = (machine: string, agents: Record<string, string>) => applyPipeline(state, { t: "pipeline.save", pid: "p1", owner: "u1", workspace: "w1", picks: { machine, agents } }, at(1));
+  const pick = (picks: SavedPipeline["picks"]) => applyPipeline(state, { t: "pipeline.save", pid: "p1", owner: "u1", workspace: "w1", picks }, at(1));
   applyPipeline(state, { t: "pipeline.save", pid: "p1", owner: "u1", workspace: "w1", version: { id: "one", definition: daily } }, at(0));
-  pick("m1", { gather: "codex-2" });
-  pick("m2", { gather: "codex-9" });
+  pick({ m1: { gather: "codex-2" } });
+  pick({ m2: { gather: "codex-9" } });
   assert.deepEqual([state.pipelines.p1.picks, state.pipeline_versions.length], [{ m1: { gather: "codex-2" }, m2: { gather: "codex-9" } }, 1]);
-  pick("m1", {});
+  pick({ m1: {} });
   assert.deepEqual(state.pipelines.p1.picks, { m2: { gather: "codex-9" } });
+  pick({ m1: { gather: "codex-3" }, m2: {}, m3: { gather: "codex-4" } });
+  assert.deepEqual(state.pipelines.p1.picks, { m1: { gather: "codex-3" }, m3: { gather: "codex-4" } }, "several at once");
 });
 
 test(`the newest ${VERSIONS_KEPT} versions are kept, and their numbers go on`, () => {
@@ -86,7 +88,7 @@ test("all of it is there when the database is opened again", () => {
   const store = open();
   const from = { commit: "c".repeat(40), at: at(1), digest: "d", subject: "Digest", branch: "main" };
   store.commit({ t: "pipeline.save", pid: "p1", owner: "u1", workspace: "w1", path: FILE, version: { id: "one", definition: daily, from }, machine: "m1" });
-  store.commit({ t: "pipeline.save", pid: "p1", owner: "u1", workspace: "w1", version: { id: "two", definition: named("Two") }, picks: { machine: "m1", agents: { gather: "codex-2" } } });
+  store.commit({ t: "pipeline.save", pid: "p1", owner: "u1", workspace: "w1", version: { id: "two", definition: named("Two") }, picks: { m1: { gather: "codex-2" } } });
   store.commit({ t: "pipeline.save", pid: "p2", owner: "u1", workspace: "w1", version: { id: "other", definition: second }, machine: "m1" });
   // From the log of what changed, before anything's written to the tables.
   const was = kept(store);

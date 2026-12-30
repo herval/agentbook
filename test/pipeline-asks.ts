@@ -153,7 +153,7 @@ function scenario() {
     const r = await api.command({ id, root, workspace: "app", action: "ask", version: 0, revision: "abc", path: "", agent: "claude", input: "Check the tests too", draft: draft(), ...more }, "owner");
     return { id, r };
   };
-  const read = (id: string) => api.read({ root, workspace: "app", view: "ask", id } as Parameters<typeof api.read>[0]).then((r) => (r as { ask: any }).ask);
+  const read = (id: string) => api.read({ root, view: "ask", id } as Parameters<typeof api.read>[0]).then((r) => (r as { ask: any }).ask);
   const turn = (post: string, end = false, failed?: string) => say({ t: "session.status", post, state: end ? "idle" : "working", turn: end ? "end" : "start", failed } as Op);
   function up(post: string, lid: string) {
     say({ t: "session.hello", proc: `${post}-${++procs}`, agent: post.startsWith("claude") ? "claude" : "codex", label: post, session_id: post, launch: lid } as Op);

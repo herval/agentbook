@@ -159,7 +159,7 @@ try {
   assert.equal((await now()).v, 4);
   // Who does a step on a machine is that machine's own, and no version.
   const [agent] = theirs.agents.filter((a) => a.harness === "fake-acp");
-  const picked = (await request(`/api/pipelines/${p.id}`, { draft: draftOf(over.pipeline.definition, { gather: agent.id }), was: over.pipeline.live, machine: "laptop" }) as PipelineWhole).pipeline;
+  const picked = (await request(`/api/pipelines/${p.id}`, { draft: draftOf(over.pipeline.definition), was: over.pipeline.live, picks: { laptop: { gather: agent.id, gone: agent.id }, desk: {}, elsewhere: { gather: "claude" } } }) as PipelineWhole).pipeline;
   assert.deepEqual([picked.v, picked.picks], [4, { laptop: { gather: agent.id } }]);
   // The repository goes on, which is news again.
   commit(onLaptop, 20, "Fifth.");
@@ -175,7 +175,7 @@ try {
 
   // ---------- on either machine ----------
   const send = (at: PipelineCheckout, fields: object, status = 200) => request(`/api/workspaces/${repo.id}/pipelines`, { machine: at.machine, folder: at.folder, id: randomUUID(), version: 0, ...fields }, status);
-  const runs = async (at: PipelineCheckout) => (await request(`/api/workspaces/${repo.id}/pipelines?machine=${at.machine}&folder=${at.folder}&view=runs`)).runs as PipelineSummary[];
+  const runs = async (at: PipelineCheckout, id = repo.id) => (await request(`/api/workspaces/${id}/pipelines?machine=${at.machine}&folder=${at.folder}&view=runs`)).runs as PipelineSummary[];
   const live = await now();
   for (const at of [mine, theirs]) {
     await send(at, { action: "run", input: `On ${at.machine}`, ...atWork(live, at) });
@@ -221,6 +221,13 @@ try {
   await request(`/api/workspaces/${repo.id}/delete`, {});
   assert.deepEqual([(await list()).pipelines.map((x) => [x.name, x.workspace]), await on()], [[["By hand", folder.id], ["Daily digest", folder.id]], ["desk v5 0 7 * * *", "laptop v5 0 7 * * *"]]);
   assert.deepEqual((await spots(folder.id)).map((c) => c.machine).sort(), ["desk", "laptop"]);
+  // So are the runs, which were all started from the one that's gone.
+  for (const at of [mine, theirs]) {
+    const [ran, ...others] = await runs(at, folder.id);
+    assert.deepEqual([ran.input, others], [`On ${at.machine}`, []]);
+    const { run } = await request(`/api/workspaces/${folder.id}/pipelines?machine=${at.machine}&folder=${at.folder}&view=run&id=${ran.id}`);
+    assert.deepEqual([run.input, run.pipeline, run.v], [ran.input, p.id, 4]);
+  }
   const signedOn = (name: string) => sql(path.join(BASE, name, "storage.db")).prepare("select pipeline, workspace from pipeline_schedules").all().map((r) => [r.pipeline, r.workspace]);
   assert.deepEqual(["desk", "laptop"].map(signedOn), [[[p.id, repo.id]], [[p.id, repo.id]]]);
   // Then that one, and no machine starts any more, though each was turned on in the workspace that's long gone.

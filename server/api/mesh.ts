@@ -27,6 +27,7 @@ import { keysOf, sayIfSpoke, siteHere } from "../core/commands.ts";
 import type { Answer, Reply, SignedBody } from "../core/types.ts";
 import { deviceOf, logRefused } from "./cli.ts";
 import { groupCame } from "./groups.ts";
+import { emptied, forgetPipeline } from "./workspaces.ts";
 import { firstAccountMade } from "./people.ts";
 import { terminals } from "./terminals.ts";
 import { meshChanged, PeerTables, type PeerRow } from "../../plugin/shared/storage/peers.ts";
@@ -43,7 +44,8 @@ import { onSite } from "./site-hooks.ts";
 import { AccountTables } from "../storage/accounts.ts";
 import { hasPicture, pictureBytes, prunePictures, savePicture } from "../avatars.ts";
 import { allAgents } from "./agents.ts";
-import type { Avatar } from "../../plugin/shared/types.ts";
+import type { SavedPipeline } from "../../plugin/shared/saved-pipelines.ts";
+import type { Avatar, Workspace } from "../../plugin/shared/types.ts";
 import { connection, quietly } from "./contacts-connection.ts";
 
 const mesh = createMesh({
@@ -311,7 +313,12 @@ function tickedThere(id: string) {
     if (now?.source && now.done === t.done && now.done_by !== "sync") void connectors.ticked(id);
   }, TICKED_THERE_MS).unref?.();
 }
-const records = createRecords({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub, listed: () => !!listedHubs(), marked: marks.took, taken: (kind, id) => kind === "tasks" && tickedThere(id) });
+// What another page of yours deleted for good: this one can know more of your machines, and more pipelines.
+const deleted = (kind: string, was: { id: string }) => {
+  if (kind === "pipelines") forgetPipeline(was as SavedPipeline);
+  if (kind === "workspaces") emptied(was as Workspace, forgetPipeline);
+};
+const records = createRecords({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub, listed: () => !!listedHubs(), marked: marks.took, taken: (kind, id) => kind === "tasks" && tickedThere(id), deleted });
 // Agents are held to what they're on (core/acting.ts, as main.ts says) once every hub keeps those lists. What came
 // meanwhile from one that didn't fills them first.
 export const agentsKept = () => {

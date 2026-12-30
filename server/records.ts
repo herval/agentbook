@@ -204,6 +204,8 @@ interface Deps {
   marked?: (mark: ThreadMark) => void;
   // A record another page changed, as taken here (a task ticked there: api/mesh.ts closes its issue from here).
   taken?: (kind: RecordKind, id: string) => void;
+  // One another page deleted for good, as this one had it.
+  deleted?: (kind: RecordKind, was: { id: string }) => void;
 }
 
 // The kinds whose records say which agents are on them.
@@ -264,7 +266,7 @@ function differs(kind: RecordKind, id: string, record: Obj, mine: Rec): boolean 
   return canonical(got) !== canonical(here);
 }
 
-export function createRecords({ peers, fetch, isHub, listed, marked, taken }: Deps) {
+export function createRecords({ peers, fetch, isHub, listed, marked, taken, deleted }: Deps) {
   // Each page's cursor: the seq of this page's log it took up to, whether it was a hub then (one made a hub since
   // gets everything it didn't before), and the kinds of record it said it takes (none said: BEFORE).
   const sent: Record<string, { seq: number; hub: boolean; kinds?: Takes[] }> = (() => {
@@ -381,6 +383,7 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken }: De
       if (t.gone) {
         if (REMOVED[t.kind] && mine && recordMachine(mine) === m && String(mine.changed || "") <= String(t.record.changed || "")) {
           commit(t.kind === "tasks" ? { t: "task.remove", tid: id, forget: true, machine: m } : t.kind === "pipelines" ? { t: "pipeline.remove", pid: id, machine: m } : { t: "workspace.remove", wid: id, machine: m });
+          deleted?.(t.kind, mine);
           n++;
         }
         continue;

@@ -134,6 +134,11 @@ blueprint:
   assert.throws(() => edit(p, (d) => { d.steps[1].to[0].stage = "nowhere"; }), /goes to nowhere/);
   assert.throws(() => edit(p, (d) => { d.steps[0].harness = "openclaw"; }), /draft\.harness isn't an agent that can do a step/);
   assert.throws(() => edit(p, (d) => { d.steps[0].id = "../up"; }), /can't be a step's id/);
+  // As big as fits on its way to a machine, in the bytes that takes.
+  const { stages } = p.graph;
+  const long = (word: string) => ({ ...p, graph: { ...p.graph, start: [{ stage: "s0" }], stages: Array.from({ length: 60 }, (_, i) => ({ ...stages[0], id: `s${i}`, prompt: word.repeat(5000), to: [{ stage: i < 59 ? `s${i + 1}` : "end" }] })) } });
+  assert.equal(readPipeline(long("x")).graph.stages.length, 60);
+  assert.throws(() => readPipeline(long("語")), /over 512 KB/);
   // What the page says of the same drafts, before anything is sent.
   const draft = draftOf(p);
   assert.equal(fault(draft), null);

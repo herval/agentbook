@@ -26,9 +26,9 @@ import { doerOf } from "./who.tsx";
 
 /* ---------- one that isn't finished ---------- */
 
-// `was`: the pipeline as the edit began, and `id` the version that was. `at`: where its steps' agents were picked. `asked`:
-// what an agent was asked for.
-type Kept = { id: string; at: { machine: string; folder: string }; was: Draft; draft: Draft; asked?: Asked };
+// `was`: the pipeline as the edit began, and `id` the version that was. `at`: where its steps' agents were picked, and
+// `away` those picked at other machines. `asked`: what an agent was asked for.
+type Kept = { id: string; at: { machine: string; folder: string }; was: Draft; draft: Draft; away?: Away; asked?: Asked };
 const keyFor = (page: string) => `agentbook.pipeline:${page}`;
 // Nothing for one this page can't read, as after somebody changed it by hand.
 export function keptEdit(page: string): Kept | null {
@@ -36,7 +36,7 @@ export function keptEdit(page: string): Kept | null {
     const kept = JSON.parse(localStorage.getItem(keyFor(page))) as Kept;
     if (!kept?.at) return null;
     for (const d of [kept.was, kept.draft]) readDraft(JSON.parse(JSON.stringify(d), (_, v) => (typeof v === "string" ? v.slice(0, STEP_MAX) : v)));
-    return { ...kept, asked: Array.isArray(kept.asked?.threads) ? kept.asked : undefined };
+    return { ...kept, away: kept.away && typeof kept.away === "object" ? kept.away : {}, asked: Array.isArray(kept.asked?.threads) ? kept.asked : undefined };
   } catch {
     return null;
   }
@@ -46,6 +46,22 @@ export function keep(page: string, kept: Kept | null) {
     if (kept) localStorage.setItem(keyFor(page), JSON.stringify(kept));
     else localStorage.removeItem(keyFor(page));
   } catch {}
+}
+
+/* ---------- who does its steps ---------- */
+
+// Which of its kind has a step is each machine's own. A draft has the agents of the machine that's open, by the step.
+type Picks = Record<string, string>;
+const picksOf = (d: Draft): Picks => Object.fromEntries(d.steps.flatMap((s) => (s.agent ? [[s.id, s.agent]] : [])));
+const withPicks = (d: Draft, picks: Picks = {}): Draft => ({ ...d, steps: d.steps.map(({ agent: _, ...s }) => (picks[s.id] ? { ...s, agent: picks[s.id] } : s)) });
+// What was picked at the machines that aren't open, and isn't saved yet.
+type Away = Record<string, Picks>;
+type Held = Edited & { away: Away };
+// From one machine to another, with what's picked at the first still there on the way back. `saved`: what's saved for each.
+function moved<T extends Held>({ draft, away, ...x }: T, from: string, to: string, saved: (machine: string) => Picks | undefined) {
+  const { [to]: there = saved(to), ...others } = away;
+  const news = draft.steps.some((s) => (s.agent || "") !== (saved(from)?.[s.id] || ""));
+  return { ...x, draft: withPicks(draft, there), away: news ? { ...others, [from]: picksOf(draft) } : others };
 }
 
 /* ---------- the editor ---------- */
@@ -75,30 +91,29 @@ type Props = {
   tools?: ReactNode;
   news?: ReactNode;
 };
-type Now = Edited & { past: Edited[] };
+type Now = Held & { past: Held[] };
 // The most Undo takes back.
 const PAST = 200;
 const PUT: MenuRow[] = [
   { value: "step", text: "Step", face: <Icon name="agents" /> },
   { value: "gate", text: "Approval", face: <Icon name="hand" /> },
 ];
-// With the agents its person picked at a machine: which of its kind has a step is each machine's own.
-const withPicks = (d: Draft, picks: Record<string, string> = {}): Draft => ({ ...d, steps: d.steps.map(({ agent: _, ...s }) => (picks[s.id] ? { ...s, agent: picks[s.id] } : s)) });
 
 export function Editor({ places, loc, setLoc, p, template, saved, refresh, name, tools, news }: Props) {
   const page = p ? p.id : `new:${loc.workspace}:${template.id}`;
   const { machine } = loc.source;
   const picksAt = (m: string) => p?.picks?.[m];
   const [kept] = useState(() => keptEdit(page));
-  const moved = (d: Draft) => (kept.at.machine === machine ? d : withPicks(d, picksAt(machine)));
-  const [base, setBase] = useState(() => ({ was: kept ? moved(kept.was) : p ? draftOf(p.definition, picksAt(machine)) : template.draft, id: kept?.id ?? p?.live ?? "" }));
+  const elsewhere = kept && kept.at.machine !== machine;
+  const [base, setBase] = useState(() => ({ was: elsewhere ? withPicks(kept.was, picksAt(machine)) : kept ? kept.was : p ? draftOf(p.definition, picksAt(machine)) : template.draft, id: kept?.id ?? p?.live ?? "" }));
   const [now, setNow] = useState<Now>(() => {
-    const draft = kept ? moved(kept.draft) : base.was;
-    const sel = draft.start;
+    const sel = (kept?.draft || base.was).start;
+    const one: Held = { draft: kept?.draft || base.was, sel, away: kept?.away || {} };
+    const { draft, away } = elsewhere ? moved(one, kept.at.machine, machine, picksAt) : one;
     // One Undo takes back all of an edit that's gone on with.
-    return { draft, sel, past: same(draft, base.was) ? [] : [{ draft: base.was, sel }] };
+    return { draft, sel, away, past: same([draft, away], [base.was, {}]) ? [] : [{ draft: base.was, sel, away: {} }] };
   });
-  const { draft, past } = now;
+  const { draft, away, past } = now;
   // An answer that's waited for is on the machine that was asked.
   const [asked, setAsked] = useState<Asked>(() => (kept?.asked ? { ...kept.asked, now: kept.at.machine === machine ? kept.asked.now : undefined } : { threads: [] }));
   // After a Save that couldn't be: what's still missing shows until it's there.
@@ -114,12 +129,12 @@ export function Editor({ places, loc, setLoc, p, template, saved, refresh, name,
   const sel = now.sel === "start" || picked(draft, now.sel).step ? now.sel : draft.start;
   const { step, gate } = picked(draft, sel);
   const was = p ? base.was : null;
-  const differs = !same(draft, base.was);
+  const differs = !same([draft, away], [base.was, {}]);
   const told = (worker: string) => p?.definition.team.find((w) => w.id === worker)?.instructions ?? draft.instructions ?? "";
   const stuck = fault(draft, { soon: true });
   const wrong = stuck || (tried ? fault(draft, { told }) : null);
 
-  useEffect(() => keep(page, differs || asked.now ? { ...base, at: address(loc), draft, asked } : null), [page, machine, draft, base, asked]);
+  useEffect(() => keep(page, differs || asked.now ? { ...base, at: address(loc), draft, away, asked } : null), [page, machine, draft, away, base, asked]);
   // Another version is in use, and there's nothing here to lose: no edit, or one that says the same, as when another tab
   // saved this. Not while an agent changes this one: what comes back is made from what was sent.
   useEffect(() => {
@@ -127,16 +142,17 @@ export function Editor({ places, loc, setLoc, p, template, saved, refresh, name,
     const next = draftOf(p.definition, picksAt(machine));
     if (differs && !alike(draft, next)) return;
     setBase({ was: next, id: p.live });
-    setNow({ draft: next, sel: next.start, past: [] });
+    setNow({ draft: next, sel: next.start, away, past: [] });
     setStale("");
   }, [p?.live, differs, asked.now]);
   const at = useRef(machine);
   useEffect(() => {
-    if (at.current === machine) return;
+    const from = at.current;
+    if (from === machine) return;
     at.current = machine;
-    const here = (d: Draft) => withPicks(d, picksAt(machine));
-    setBase((b) => ({ ...b, was: here(b.was) }));
-    setNow((n) => ({ ...n, draft: here(n.draft), past: n.past.map((x) => ({ ...x, draft: here(x.draft) })) }));
+    const here = <T extends Held>(x: T) => moved(x, from, machine, picksAt);
+    setBase((b) => ({ ...b, was: withPicks(b.was, picksAt(machine)) }));
+    setNow((n) => ({ ...here(n), past: n.past.map(here) }));
   }, [machine]);
 
   // A new one's first question is what it's called.
@@ -151,12 +167,12 @@ export function Editor({ places, loc, setLoc, p, template, saved, refresh, name,
   }
   const change: Change = (next, { typed = false, focus: box } = {}) => {
     const { draft: to, sel: on } = "draft" in next ? next : { draft: next, sel };
-    const more = typed && !fresh.current ? past : [...past, { draft, sel }].slice(-PAST);
+    const more = typed && !fresh.current ? past : [...past, { draft, sel, away }].slice(-PAST);
     fresh.current = !typed;
     if (error) setError("");
     // Within the tap, so a box that's gone into brings up a phone's keyboard.
     flushSync(() => {
-      setNow({ draft: to, sel: on, past: more });
+      setNow({ draft: to, sel: on, away, past: more });
       if (tried && !fault(to, { told })) setTried(false);
     });
     if (box) focus(box);
@@ -170,7 +186,7 @@ export function Editor({ places, loc, setLoc, p, template, saved, refresh, name,
     loc, page, draft, was, asked, keep: setAsked, undo,
     apply(next, to = sel) {
       fresh.current = true;
-      setNow({ draft: next, sel: to, past: [...past, { draft, sel }].slice(-PAST) });
+      setNow({ draft: next, sel: to, away, past: [...past, { draft, sel, away }].slice(-PAST) });
     },
   });
   const { asking: waiting } = asks;
@@ -190,13 +206,13 @@ export function Editor({ places, loc, setLoc, p, template, saved, refresh, name,
     else if (field) focus(id ? field : "flow");
   };
 
-  const ready = (l: Location) => readyDraft(l.source.machine === machine ? draft : withPicks(draft, picksAt(l.source.machine)), l);
+  const ready = (l: Location) => readyDraft(l.source.machine === machine ? draft : withPicks(draft, away[l.source.machine] || picksAt(l.source.machine)), l);
   // Gives back what a run starts then, or nothing where it couldn't be saved. `anyway`: over a version that's in use since.
   async function save(anyway = false): Promise<Which | null> {
     const missing = fault(draft, { told });
     if (missing) return show(missing), null;
     setStale("");
-    const all = await send<PipelineWhole>(p ? keptAt(p.id) : LIST, { draft, machine, ...(p ? { was: base.id, ...(anyway ? { over: true } : {}) } : { workspace: loc.workspace }) }, (why, data) => {
+    const all = await send<PipelineWhole>(p ? keptAt(p.id) : LIST, { draft, picks: { ...away, [machine]: picksOf(draft) }, ...(p ? { was: base.id, ...(anyway ? { over: true } : {}) } : { workspace: loc.workspace }) }, (why, data) => {
       if (!data?.stale) return setError(why);
       setStale(why);
       refresh?.();
@@ -208,14 +224,14 @@ export function Editor({ places, loc, setLoc, p, template, saved, refresh, name,
     const next = draftOf(made.definition, made.picks?.[machine]);
     keep(page, null);
     setBase({ was: next, id: made.live });
-    setNow({ draft: next, sel: selOf(next, placed(lineOf(next, () => null)), rowKey(draft, sel)), past: [] });
+    setNow({ draft: next, sel: selOf(next, placed(lineOf(next, () => null)), rowKey(draft, sel)), away: {}, past: [] });
     asks.end();
     setAsked({ threads: [] });
     if (!here.current) savedAway();
     else if (p) saved(all);
     toast(p && made.live !== p.live ? `Saved as v${made.v}.` : "Saved.");
     setTurning(true);
-    await follow(all, loc, draft.schedules.filter((s) => s.on).map((s) => s.id));
+    await follow(all, { loc, on: draft.schedules.filter((s) => s.on).map((s) => s.id), machines: [machine, ...Object.keys(away)] });
     setTurning(false);
     // A new one's page opens once its schedules are on.
     if (!here.current) savedAway();

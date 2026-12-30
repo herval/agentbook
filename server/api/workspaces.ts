@@ -14,6 +14,7 @@ import type { Device } from "../relay.ts";
 import type { SavedPipeline } from "../../plugin/shared/saved-pipelines.ts";
 import type { Workspace } from "../../plugin/shared/types.ts";
 import { commit, relay, state } from "../core/state.ts";
+import { recordMachine } from "../core/machines.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
@@ -376,25 +377,35 @@ route("POST", "/api/pulls/resolve", (req, res) => pullWrite(req, res, (b, gh) =>
 route("POST", "/api/pulls/comment", (req, res) => pullWrite(req, res, async (b, gh, a) => ({ comment: await commentOn(await pullNode(a.w.repo, a.number, gh), b.body, gh) })));
 // Each machine keeps the schedules that are on there: with the workspace each was turned on in, which isn't always the one
 // its pipeline is in now.
-const tellMachines = (req: Viewer, owner: string, kind: "workspace.forget" | "pipeline.forget", args: Record<string, string>) => {
-  for (const D of relay.devices.values()) if (ownerOf(D)?.id === owner) relay.command(D, kind, args, { by: viewerName(req), wait: 0 }).catch(() => {});
+const tellMachines = (owner: string, kind: "workspace.forget" | "pipeline.forget", args: Record<string, string>) => {
+  for (const D of relay.devices.values()) if (ownerOf(D)?.id === owner) relay.command(D, kind, args, { by: ownerOf(D).username || null, wait: 0 }).catch(() => {});
 };
-export function removePipeline(req: Viewer, p: SavedPipeline) {
-  tellMachines(req, p.owner, "pipeline.forget", { pipeline: p.id });
+// No machine starts it any more.
+export function forgetPipeline(p: SavedPipeline) {
+  tellMachines(p.owner, "pipeline.forget", { pipeline: p.id });
+}
+export function removePipeline(p: SavedPipeline) {
+  forgetPipeline(p);
   commit({ t: "pipeline.remove", pid: p.id });
+}
+// A workspace is deleted, here or on another page of its owner's (api/mesh.ts). Its pipelines stay with another one of the
+// same repository or folder: one of the same machine first, as that one's own page has no other's (server/records.ts).
+// With none, `last` says what becomes of each.
+export function emptied(w: Workspace, last: (p: SavedPipeline) => void) {
+  const others = (workspacesByCode(w.owner).get(codeOf(w)) || []).filter((x) => x.id !== w.id);
+  for (const p of Object.values(state.pipelines)) {
+    if (p.workspace !== w.id) continue;
+    const next = others.find((x) => recordMachine(x) === recordMachine(p)) || others[0];
+    if (next) commit({ t: "pipeline.save", pid: p.id, owner: p.owner, workspace: next.id });
+    else last(p);
+  }
+  tellMachines(w.owner, "workspace.forget", { workspace: w.id });
 }
 route("POST", "/api/workspaces/:id/delete", (req, res, { params }) => {
   const w = mineToEdit(req, res, params.id);
   if (!w) return;
   const hadSync = !!githubRepo(w.repo) && (w.sync_issues === "assigned" || w.sync_issues === "all");
-  // Its pipelines stay with another workspace of the same repository or folder, where there is one, else they go with it.
-  const twin = sameWorkspaces(w).find((x) => x !== w);
-  for (const p of Object.values(state.pipelines)) {
-    if (p.workspace !== w.id) continue;
-    if (twin) commit({ t: "pipeline.save", pid: p.id, owner: p.owner, workspace: twin.id });
-    else removePipeline(req, p);
-  }
-  if (!twin) tellMachines(req, w.owner, "workspace.forget", { workspace: w.id });
+  emptied(w, removePipeline);
   commit({ t: "workspace.remove", wid: w.id });
   if (hadSync) connectors.syncKind(req.user.id, "github");
   ok(res);

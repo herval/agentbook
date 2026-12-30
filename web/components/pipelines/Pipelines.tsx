@@ -271,7 +271,8 @@ function RunRow({ loc, run: r }: { loc: Location; run: PipelineSummary }) {
 function History({ locs }: { locs: Location[] }) {
   const [pages, setPages] = useState<string[]>([""]);
   const [filter, setFilter] = useState("");
-  const online = locs.filter((l) => l.source.online);
+  // A checkout is asked once, for every run there. An older agentbook-cli has those of one workspace at a time.
+  const online = locs.filter((l, i) => l.source.online && (l.source.older || locs.findIndex((x) => isAt(x, l.source)) === i));
   const off = [...new Set(locs.filter((l) => !l.source.online).map((l) => l.label))];
   const state = useReads<Runs>(online.map((loc) => request(loc, "runs", { before: pages.at(-1), filter })), refreshRuns);
   const { rows, next } = mergeHistory(state.answers.map((a) => a?.data));

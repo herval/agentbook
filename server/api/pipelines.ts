@@ -120,9 +120,9 @@ route("GET", "/api/pipelines/:id/versions", (req, res, { params }) => {
   if (p) ok(res, { live: p.live, versions: versionsOf(state, p.id).reverse() });
 });
 
-// `was`: the version the edit began from, as `draft` has it now. `machine`: where its steps' agents were picked. `over`:
-// save it though another version is in use since.
-type Saving = { draft?: unknown; was?: string; machine?: string; over?: boolean; workspace?: string };
+// `was`: the version the edit began from, as `draft` has it now. `picks`: which agent has a step, by the name of each
+// machine where that's said, then the step's id. `over`: save it though another version is in use since.
+type Saving = { draft?: unknown; was?: string; picks?: Record<string, Record<string, unknown>>; over?: boolean; workspace?: string };
 function save(req: Req, res: Res, w: Workspace, p: SavedPipeline | null, b: Saving) {
   const live = p && liveOf(state, p);
   const from = p && (versionsOf(state, p.id).find((v) => v.id === b.was) || live).definition;
@@ -137,12 +137,17 @@ function save(req: Req, res: Res, w: Workspace, p: SavedPipeline | null, b: Savi
   }
   const changed = !live || canonical(definition) !== canonical(live.definition);
   if (changed && live && live.id !== b.was && !b.over) return fail(res, 409, `v${live.v} changed ${live.definition.name}.`, { stale: live.v });
-  const at = checkouts(req, sameWorkspaces(w)).find(({ source }) => source.machine === b.machine)?.D.name;
-  const machine = at && (machineNamed(at) || at);
-  const agents = Object.fromEntries(draft.steps.flatMap((s) => (s.agent ? [[s.id, s.agent]] : [])));
-  const picked = !!machine && canonical(agents) !== canonical(p?.picks?.[machine] || {});
+  const picks: SavedPipeline["picks"] = {};
+  const here = new Set(checkouts(req, sameWorkspaces(w)).map(({ D }) => D.name));
+  for (const [name, by] of Object.entries(b.picks || {})) {
+    if (!here.has(name)) continue;
+    const machine = machineNamed(name) || name;
+    const agents = Object.fromEntries(draft.steps.flatMap((s) => (by?.[s.id] ? [[s.id, str(by[s.id], 200)]] : [])));
+    if (canonical(agents) !== canonical(p?.picks?.[machine] || {})) picks[machine] = agents;
+  }
+  const picked = Object.keys(picks).length > 0;
   const pid = p?.id || uuidv7();
-  if (changed || picked) commit({ t: "pipeline.save", pid, owner: w.owner, workspace: w.id, ...(changed ? { version: { id: uuidv7(), definition } } : {}), ...(picked ? { picks: { machine, agents } } : {}) });
+  if (changed || picked) commit({ t: "pipeline.save", pid, owner: w.owner, workspace: w.id, ...(changed ? { version: { id: uuidv7(), definition } } : {}), ...(picked ? { picks } : {}) });
   ok(res, whole(req, state.pipelines[pid]));
 }
 route("POST", "/api/pipelines", async (req, res) => {
@@ -165,7 +170,7 @@ route("POST", "/api/pipelines/:id/use", async (req, res, { params }) => {
 route("POST", "/api/pipelines/:id/delete", (req, res, { params }) => {
   const p = pipeline(req, res, params.id);
   if (!p) return;
-  removePipeline(req, p);
+  removePipeline(p);
   ok(res);
 });
 

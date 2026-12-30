@@ -10,10 +10,12 @@ import type { Location } from "./data.ts";
 import { doersOn } from "./how.tsx";
 
 type Step = Pick<DraftStep, "name" | "harness" | "agent">;
-// Nobody where the one picked isn't there any more, as on the machine: another of its kind can be another account.
+// Nobody where the one picked isn't there any more, as on the machine: another of its kind can be another account. One of
+// another kind was picked while the step was for that kind, and has no say in this.
 export function doerOf({ source }: Location, s: Pick<Step, "harness" | "agent">) {
   const like = source.agents.filter((a) => a.harness === s.harness);
-  return s.agent ? like.find((a) => a.id === s.agent) : like[0];
+  const before = source.agents.some((a) => a.id === s.agent && a.harness !== s.harness);
+  return s.agent && !before ? like.find((a) => a.id === s.agent) : like[0];
 }
 export const lacks = ({ source }: Location, s: Step) =>
   source.agents.some((a) => a.harness === s.harness) ? `Pick an agent for ${s.name.trim() || "the step with no name"}.` : `No active ${harnessName(s.harness)} agent on ${source.machine}.`;

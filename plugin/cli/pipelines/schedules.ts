@@ -21,6 +21,8 @@ type Services = {
 };
 
 const DAY = 864e5;
+// What one from before agentbook kept pipelines says from then on, whatever its last start came to: it starts nothing.
+const TO_IMPORT = "Import the pipeline, then turn the schedule on again.";
 
 export function createSchedules({ db, ready, launch, permit, changed }: Services) {
   // As they are on disk. Only this process writes them.
@@ -138,7 +140,7 @@ export function createSchedules({ db, ready, launch, permit, changed }: Services
     recover() {
       for (const s of all()) {
         if (!s.definition) {
-          if (!s.last?.error) mark(s, { last: { at: new Date().toISOString(), error: "Import the pipeline, then turn the schedule on again." } });
+          if (s.last?.error !== TO_IMPORT) mark(s, { last: { at: new Date().toISOString(), error: TO_IMPORT } });
         } else if (s.last?.run && !db().get(s.last.run)) mark(s, { last: { at: s.last.at, error: "The start was interrupted." } });
       }
     },

@@ -77,15 +77,16 @@ export function Gone({ p, places, refresh }: { p: Kept; places: Location[]; refr
   });
 }
 
-// Another version is in use, or other agents do the steps at `loc`: each machine that has a schedule on gets that, signed.
-// `on`: the ones to turn on there besides. Where one doesn't, a toast says why.
-export async function follow({ pipeline: p, workspace, checkouts }: PipelineWhole, loc?: Location, on: string[] = []) {
+// Another version is in use, or other agents do the steps on `machines`: each place that has a schedule on gets that,
+// signed. `on`: the ones to turn on at `loc` besides. Where one doesn't, a toast says why.
+type Since = { loc?: Location; on?: string[]; machines?: string[] };
+export async function follow({ pipeline: p, workspace, checkouts }: PipelineWhole, { loc, on = [], machines = [] }: Since = {}) {
   const has = able(p);
   let failed = "";
   for (const at of located(workspace, checkouts)) {
     const here = !!loc && isAt(at, loc.source);
     const had = p.on.filter((s) => isAt(at, s));
-    if (!here && had.every((s) => s.v === p.v)) continue;
+    if (!here && !machines.includes(at.source.machine) && had.every((s) => s.v === p.v)) continue;
     const next = [...new Set([...had.map((s) => s.automation), ...(here ? on : [])])].filter((id) => has.includes(id));
     if (!had.length && !next.length) continue;
     const why = cantRun(at) || (next.length ? readyRow(p, at).missing : "");

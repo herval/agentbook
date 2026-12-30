@@ -43,7 +43,7 @@ export type Draft = {
 export type PipelineAsk = { status: "working" | "done" | "failed" | "lost"; post?: string; draft?: Draft; said?: string; error?: string };
 
 export const DRAFT_BYTES = 256 * 1024;
-// A definition, as big as one gets.
+// A definition, as big as one gets on its way to a machine (protocol.ts), in UTF-8.
 export const PIPELINE_BYTES = 512 * 1024;
 // What an approval says where nothing was typed.
 export const GATE_ASKS = "Ready to go on?";
@@ -302,6 +302,6 @@ export function readPipeline(x: unknown): Pipeline {
     graph: { worker: leads[0].id, start: [{ stage: start }], stages },
     ...(automations.length ? { automations: [...automations.filter(editable), ...automations.filter((a) => !editable(a))] } : {}),
   };
-  if (JSON.stringify(out).length > PIPELINE_BYTES) throw Error("The pipeline is over 512 KB.");
+  if (new TextEncoder().encode(JSON.stringify(out)).length > PIPELINE_BYTES) throw Error("The pipeline is over 512 KB.");
   return out;
 }

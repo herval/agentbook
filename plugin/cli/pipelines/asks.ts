@@ -16,7 +16,7 @@ export type Work = Pick<Run, "id" | "agent" | "lid" | "post" | "message" | "rele
 type Session = State["sessions"][string];
 type Reply = { error?: string };
 type Ask = Work & {
-  root: string; workspace: string; at: number;
+  root: string; at: number;
   // The workflow it's about, and what came back: another one, or only words.
   draft: Draft; next?: Draft; said?: string; error?: string;
   // Its person stopped it, and whether its turn was then.
@@ -165,7 +165,7 @@ export function createAsks({ state, start, deliver, withdraw, stop, threadOf, ov
   const asks = new Map<string, Ask>();
   const has = (id: string) => asks.has(id);
 
-  async function ask({ id, root, workspace, agent, input = "", draft: sent, after, zone }: Start) {
+  async function ask({ id, root, agent, input = "", draft: sent, after, zone }: Start) {
     if (asks.has(id)) return { id };
     const said = input.trim();
     const a = state.agents[agent];
@@ -173,13 +173,13 @@ export function createAsks({ state, start, deliver, withdraw, stop, threadOf, ov
     if (!a || a.gone || a.hidden || !ASKED.includes(a.kind)) throw Error(`Choose an active ${ASKED.map(harnessName).join(" or ")} agent.`);
     const draft = readDraft(sent);
     const last = after ? asks.get(after) : undefined;
-    const s = last?.root === root && last.workspace === workspace && last.agent === agent ? threadOf(last) : null;
+    const s = last?.root === root && last.agent === agent ? threadOf(last) : null;
     // Its thread goes on with what it knows already, as long as it's there and still in Plan mode. A new one is a start
     // of its own, which the page asks for.
     const goes = s && !s.off && !s.archived && s.mode === "plan" && (!s.mode_pick || s.mode_pick === "plan") && !(s.state === "done" && capsOf(a.kind).resumes);
     if (after && !goes) return { gone: true };
     const note = brief(id, draft, { kind: a.kind, here: here(), zone, again: !!goes });
-    const one: Ask = { id, root, workspace, agent, draft, at: Date.now(), version: 1, turnRequested: new Date().toISOString(), ...(goes ? { lid: last.lid, post: s.id, message: randomUUID() } : { lid: randomUUID() }) };
+    const one: Ask = { id, root, agent, draft, at: Date.now(), version: 1, turnRequested: new Date().toISOString(), ...(goes ? { lid: last.lid, post: s.id, message: randomUUID() } : { lid: randomUUID() }) };
     asks.set(id, one);
     const outcome = await (goes
       ? deliver({ post: s.id, text: said, note, queue: true }, { mid: one.message, valid: () => !one.stopped })
@@ -203,9 +203,9 @@ export function createAsks({ state, start, deliver, withdraw, stop, threadOf, ov
     }
   }
 
-  function read(root: string, workspace: string, id: string): PipelineAsk {
+  function read(root: string, id: string): PipelineAsk {
     const a = asks.get(id);
-    if (!a || a.root !== root || a.workspace !== workspace) return { status: "lost" };
+    if (!a || a.root !== root) return { status: "lost" };
     settle(a);
     return { status: a.error ? "failed" : a.next || a.said != null ? "done" : "working", post: a.post, draft: a.next, said: a.said, error: a.error };
   }

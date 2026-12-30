@@ -147,9 +147,10 @@ export function report(r: Run, b: Step) {
   changed(r);
 }
 
-// The agent a person's command names is the one that has the step from now on.
+// The agent a person's command names is the one that has the step from now on. The workspace says nothing of a run: the
+// one it was started from can be deleted, with another of the same repository going on.
 export function action(r: Run, a: Start, by: string) {
-  if (a.id !== r.id || a.version !== r.version || a.agent !== stepAgent(r) || a.root !== r.root || a.workspace !== r.workspace)
+  if (a.id !== r.id || a.version !== r.version || a.agent !== stepAgent(r) || a.root !== r.root)
     throw Error(r.thread ? `The run is at ${stepName(r)} now.` : "The run changed. Reload the page.");
   const gate = pendingGate(r);
   if (a.action === "approve") {
