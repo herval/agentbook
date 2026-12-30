@@ -103,7 +103,9 @@ While a machine of yours that's on runs an older version than the one out for it
 
 Only a clone marked by `agentbook setup` (`git config agentbook.install clone`) fetches releases automatically. In a development checkout, use `git pull`. When either `package.json` or `package-lock.json` changes, both update paths run `npm install` and build the page before restarting. If either step fails, the running process stays up. A release install also restores the previous commit. When the page starts from source, agentbook checks for missing or outdated packages, including after a pull while stopped.
 
-To run what's on `main` without waiting for a release, run `agentbook-cli update main` on that machine (a dev mode). It then asks `main` every 10 minutes and takes each new commit the same way it takes a release: it tries the commit first, starts agentbook again on it, and undoes it if it doesn't start. A commit that didn't start isn't tried again until `main` has a newer one, and it never goes to a lower version than it runs. Settings › Updates shows which commit it runs. `agentbook-cli update releases` goes back to release tags. Only a clone can follow `main`, not a plugin Claude Code installed.
+To run what's on `main` without waiting for a release, run `agentbook-cli update main` on that machine (a dev mode). It then asks `main` every 10 minutes and takes each new commit the same way it takes a release: it tries the commit first, starts agentbook again on it, and undoes it if it doesn't start. A commit that didn't start isn't tried again until `main` has a newer one, and it never goes to a lower version than it runs. Settings › Updates shows which commit it runs. `agentbook-cli update releases` goes back to release tags. Only a clone can follow `main` this way, not a plugin Claude Code installed.
+
+agentbook run by [agentbook for Mac](mac.md) or [the app for Windows and Linux](desktop.md) follows `main` from the start. **Alpha releases** under that machine in Settings › Updates turns that off and on: [Alpha releases](mac.md#alpha-releases).
 
 ## Uninstall
 

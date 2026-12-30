@@ -1229,16 +1229,13 @@ body.sheet-open { overflow: hidden; }
 .tsheet > .sheet-top { padding: 8px 0 0; }
 .tsheet > .sheet-body { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .tsheet .bmodal-h { padding-top: 2px; }
-/* The machine comes first and a long branch is cut, so the thread's state and + stay on the same line. */
-.tsheet .bmodal-sub .where { max-width: calc(100% - 112px); }
 .tsheet-in { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 /* With the keyboard up there's half a screen, which the box you type in and the conversation get: its pull requests, a
    pipeline's row and what's under its title are back once the keyboard is down. What's under the title stays while you
    type there, in the + menu's find box. A long message scrolls in its box, so Send stays in view. */
 .tsheet.is-kbd { padding-bottom: 0; }
 .tsheet.is-kbd :is(.prs-strip, .pw-band) { display: none; }
-.tsheet.is-kbd:not(:has(> .sheet-top :focus)) .bmodal-h { align-items: center; padding-bottom: 4px; }
-.tsheet.is-kbd:not(:has(> .sheet-top :focus)) .bmodal-t { min-height: 0; }
+.tsheet.is-kbd:not(:has(> .sheet-top :focus)) .bmodal-h { padding-bottom: 4px; }
 .tsheet.is-kbd:not(:has(> .sheet-top :focus)) .bmodal-sub { display: none; }
 .tsheet.is-kbd > .sheet-body { overflow-y: auto; }
 .tsheet.is-kbd ab-box { max-height: min(240px, calc(var(--vv-max-h) * 0.4)); }
@@ -3685,9 +3682,9 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
 .bmodal-t { flex: 1; min-width: 0; min-height: 44px; margin-right: 10px; }
 .bmodal-t h2 { margin: 0; overflow: hidden; font-size: 1rem; font-weight: 650; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .bmodal-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 5px; color: var(--ink-3); font-size: 0.78125rem; line-height: 1.3; }
-.bmodal-sub > .av { width: 18px; height: 18px; font-size: 9px; }
-.bmodal-sub > b { margin-left: -2px; color: var(--ink-2); font-weight: 600; }
-.bmodal-sub > .bmodal-on { display: contents; }
+.bmodal-who > .av { width: 18px; height: 18px; font-size: 9px; }
+.bmodal-who > b { margin-left: -2px; color: var(--ink-2); font-weight: 600; }
+.bmodal-sub > :is(.bmodal-who, .bmodal-on) { display: contents; }
 .bmodal-sub .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Its pull requests, over the conversation: past a few, they scroll under their heading, so the conversation keeps its
    room. */
@@ -3702,7 +3699,21 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
 body.has-bmodal { overflow: hidden; }
 @media (max-width: 860px) {
   .bmodal { width: 100vw; height: 100dvh; border-radius: 0; }
-  .bmodal-h { padding: 10px 6px 10px 16px; }
+  /* The title beside the buttons, and under both, the whole width: who and where on a line, a long branch cut, then the
+     state, the labels and + on another, the labels sharing what's left (each its own width at most, 72px at least). */
+  .bmodal-h { flex-wrap: wrap; align-items: center; padding: 6px 6px 10px 16px; }
+  .bmodal-t { display: contents; }
+  .bmodal-t h2 { flex: 1; margin-right: 10px; }
+  .bmodal-sub { flex: 0 0 100%; order: 1; min-width: 0; margin: -6px 0 0; padding-right: 10px; }
+  .bmodal-sub > .bmodal-who { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+  .bmodal-who > .av { flex: none; }
+  .bmodal-who > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bmodal-who > .where { flex: 1 1 80px; max-width: max-content; }
+  .bmodal-sub > .bmodal-on { display: flex; min-width: 0; max-width: 100%; margin: 0; }
+  .bmodal-sub > .bmodal-on:empty { display: none; }
+  .bmodal-on > .chip { flex: none; }
+  .bmodal-on > .put-in { flex: 1 1 72px; max-width: max-content; }
+  .bmodal-on > .put-in > .chip { max-width: 100%; }
   .prs-strip { padding: 8px 16px; }
   :is(.bmodal, .tsheet) .wb-chat { padding: 4px 14px 12px; }
   .bmodal .wb-reply { padding: 0 8px calc(8px + env(safe-area-inset-bottom, 0px)); }

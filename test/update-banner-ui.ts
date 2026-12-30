@@ -6,6 +6,8 @@
 // same version. It isn't on your Machines tab, where each card says it. ✕ hides it until what's behind changes.
 // What the page holds of your machines is the browser's (Fetch), as test/hubs-ui.ts fakes it: the server's own say in
 // it is test/self-update.ts's.
+// And Settings › Updates, for a machine that one of agentbook's apps runs: the Alpha releases switch, on or off as the
+// machine says, off for one that's offline, not there on any other machine, and what pressing it sends.
 // Run: node test/update-banner-ui.ts
 
 import fs from "node:fs";
@@ -62,6 +64,8 @@ let ws: WebSocket | null = null;
 
 // What the browser is answered instead of the server, by path and method.
 const fakes = new Map<string, () => { json: unknown }>();
+// What it was sent, of those.
+const sent: { path: string; body: string }[] = [];
 
 async function connectChrome() {
   const endpoint = await until(async () => {
@@ -96,6 +100,7 @@ async function connectChrome() {
     if (m.method !== "Fetch.requestPaused") return;
     const { requestId, request } = m.params;
     const out = fakes.get(`${request.method} ${new globalThis.URL(request.url).pathname}`)?.();
+    if (request.method === "POST") sent.push({ path: new globalThis.URL(request.url).pathname, body: request.postData || "" });
     if (!out) return void send("Fetch.continueRequest", { requestId }, m.sessionId);
     void send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "application/json" }], body: Buffer.from(JSON.stringify(out.json)).toString("base64") }, m.sessionId);
   });
@@ -106,7 +111,7 @@ async function connectChrome() {
       const cdp = (method: string, params: object = {}) => send(method, params, sid);
       await cdp("Runtime.enable");
       await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: width < 600 });
-      await cdp("Fetch.enable", { patterns: [{ urlPattern: "*/api/q/side*" }] });
+      await cdp("Fetch.enable", { patterns: [{ urlPattern: "*/api/q/side*" }, { urlPattern: "*/api/machines/*/alpha" }] });
       const eq = cookie.indexOf("=");
       if (eq > 0) await cdp("Network.setCookie", { url: URL, name: cookie.slice(0, eq), value: cookie.slice(eq + 1) });
       const js = async (expression: string) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
@@ -219,6 +224,31 @@ try {
   list = [...quiet, machine("tower", { update: auto({ to: "0.4.3" }) })];
   await load();
   check(await until(async () => (await tab.js(TEXT)) === "tower runs agentbook 0.4.0, and 0.4.3 is out."), `a newer version brings it back (${await tab.js(TEXT)})`);
+
+  // ---------- Settings › Updates: alpha releases, where one of agentbook's apps runs agentbook ----------
+  const SWITCHES = `[...document.querySelectorAll('#updates input[role=switch], [id$=updates] input[role=switch]')].map((i) => [i.closest('label').textContent, i.checked, i.disabled])`;
+  const SHOWN_CARD = "document.querySelector('#updates, [id$=updates]').scrollIntoView({ block: 'center' })";
+  const main = (more: Json = {}) => ({ mode: "auto", state: "current", track: "main", commit: "a1b2c3d".padEnd(40, "0"), alpha: true, ...more });
+  const byApp = { mode: "none", why: "agentbook for Mac updates agentbook here", state: "current", alpha: false };
+  list = [machine("laptop", { cli: "0.9.0", update: main() }), machine("studio", { cli: "0.9.0", update: byApp }), machine("attic", { online: false, cli: "0.9.0", update: main() }), machine("tower", { cli: "0.9.0", update: { mode: "auto", state: "current" } })];
+  await tab.go("#/people/oscar/settings/updates");
+  check(await until(async () => (await tab.js(SWITCHES))?.length === 3), `a switch for each machine that agentbook's app runs, and no other (${JSON.stringify(await tab.js(SWITCHES))})`);
+  check(JSON.stringify(await tab.js(SWITCHES)) === JSON.stringify([["Alpha releases on attic", true, true], ["Alpha releases on laptop", true, false], ["Alpha releases on studio", false, false]]), "each on or off as the machine says, and not to press while it's offline");
+  const said = (await tab.js("document.querySelector('#updates, [id$=updates]').innerText")) as string;
+  check(/laptop\s+0\.9\.0 · main a1b2c3d/.test(said) && /studio\s+0\.9\.0\s+Updates with the app/.test(said), `with the commit it runs, or that the app updates it (${said.replaceAll("\n", " / ")})`);
+  await tab.js(SHOWN_CARD);
+  await tab.shot("alpha-switches");
+  fakes.set("POST /api/machines/laptop/alpha", () => ({ json: { on: false } }));
+  await tab.js(`[...document.querySelectorAll('input[role=switch]')].find((i) => i.closest('label').textContent.includes('laptop')).click()`);
+  check(await until(async () => sent.some((x) => x.path === "/api/machines/laptop/alpha" && x.body === '{"on":false}')), `pressing one asks for that machine's off (${JSON.stringify(sent)})`);
+  check(await until(async () => String(await tab.js("document.body.innerText")).includes("laptop stays on 0.9.0 until the app's next release.")), "and says what that leaves it on");
+  await tab.shot("alpha-off");
+  list = [machine("laptop", { cli: "0.9.0", update: main() })];
+  fakes.set("GET /api/q/side", () => ({ json: { ...sideWith(list), records: Object.fromEntries(Object.entries(sideWith(list).records).filter(([k]) => !k.startsWith("machine:") || k === "machine:laptop")), order: { ...side.order, machine: ["machine:laptop"] } } }));
+  await phone.go("#/people/oscar/settings/updates");
+  check(await until(async () => JSON.stringify(await phone.js(SWITCHES)) === JSON.stringify([["Alpha releases", true, false]])), `with one machine it needs no name, on a phone too (${JSON.stringify(await phone.js(SWITCHES))})`);
+  await phone.js(SHOWN_CARD);
+  await phone.shot("alpha-phone");
 } finally {
   ws?.close();
   try {

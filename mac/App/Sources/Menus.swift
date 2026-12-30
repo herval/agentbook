@@ -67,7 +67,7 @@ enum Menus {
         let on = runtime.state != .off
         let bundled = menu.add("Bundled agentbook", runtime.bundled == nil ? nil : { runtime.run(nil) })
         bundled.state = on && runtime.checkout == nil ? .on : .off
-        if let version = runtime.bundled?.version { bundled.badge = NSMenuItemBadge(string: version) }
+        if let version = runtime.carries { bundled.badge = NSMenuItemBadge(string: version) }
         let pick = {
             let p = NSOpenPanel()
             p.canChooseDirectories = true

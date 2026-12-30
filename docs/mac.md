@@ -34,7 +34,19 @@ At launch, the app copies the agentbook it carries into `~/.agentbook/runtime/<v
 
 While a new version waits for agents, or after one failed, the app uses the version that runs: its page is in the window, and you can add this Mac there. A version that waits isn't tried in the middle of that, because only the running server knows of the pairing.
 
-`agentbook-cli update` says "agentbook for Mac updates agentbook here" for agentbook run this way. `agentbook-cli runtime status` lists the versions.
+`agentbook-cli runtime status` lists the versions.
+
+### Alpha releases
+
+agentbook run this way follows `main`: each commit pushed there, rather than the numbered releases. That's on unless you turn **Alpha releases** off under the Mac in **Settings › Updates**, which your passkey signs, or run `agentbook-cli update releases` there (`update main` turns it on).
+
+- GitHub's machines build each push to `main` ([alpha.yml](../.github/workflows/alpha.yml), [scripts/alpha.ts](../scripts/alpha.ts)) and put the build on one prerelease, `alpha`: `alpha.json` names the newest commit, and a 15 MB archive has agentbook without Node and iroh. It goes out before CI has finished, once its types are checked and `test/alpha.ts` has updated to it. Its tag stays at the commit it was first made for: `git fetch --tags`, which `make release` runs, fails on a tag that moved.
+- The running agentbook asks for `alpha.json` every 10 minutes ([plugin/cli/alpha.ts](../plugin/cli/alpha.ts)). It checks the archive's SHA-256, puts the version in `~/.agentbook/runtime/<version>-<commit>/` with the Node and iroh that are there already, tries it once, and switches to it as above: when no agent is mid-turn, and back again if it doesn't start. A commit that didn't start isn't tried again.
+- Which of two commits is newer goes by `build` in `runtime.json`, the number of commits on `main`. At launch the app keeps the alpha release in use, unless the version it carries is newer.
+- A commit that needs another version of iroh waits for the app's next release: the app's Node loads only what's signed with it. The same goes for the app itself, its menu and its windows, which only a release changes.
+- Turned off, agentbook stays at the commit it runs until the app carries a newer version. It never goes back to older code, which might not read the database.
+
+An app built from changes you haven't committed (`make mac`) carries a version with no build number. It follows nothing, and `agentbook-cli update` says "agentbook for Mac updates agentbook here".
 
 If agentbook is already running from a checkout (a git work tree with `bin/agentbook`) when the app starts, the app keeps it and runs `bin/agentbook` from there.
 
@@ -118,7 +130,7 @@ This builds from a clean tree. It signs everything with the team's Developer ID,
 
 ## Test
 
-`node test/mac-runtime.ts` covers taking over, going back, starting the last good version in place of a bad one, pruning, and the refusals in `update`. `node test/phones.ts` covers a Mac's pairing and notifications. `node test/mac-tabs-ui.ts` covers the row of tabs, dragging one, its menu and each tab's own mode and filters, `node test/hold-keys-ui.ts` the keys that show while ⌘ is held, and `node test/find-ui.ts` ⌘F, in a real browser. `node test/hubs.ts` covers the list of servers, and `node test/no-page.ts` turning agentbook off. `node test/page-address.ts` covers the address for phones, with a stand-in for Tailscale, `node test/phone-address-ui.ts` its dialog, and `node test/page-moves.ts` what your other machines take once a page has moved.
+`node test/mac-runtime.ts` covers taking over, going back, starting the last good version in place of a bad one, pruning, and the refusals in `update`. `node test/alpha.ts` covers alpha releases: taking one, the ones that aren't taken, and turning them off and on. `node test/phones.ts` covers a Mac's pairing and notifications. `node test/mac-tabs-ui.ts` covers the row of tabs, dragging one, its menu and each tab's own mode and filters, `node test/hold-keys-ui.ts` the keys that show while ⌘ is held, and `node test/find-ui.ts` ⌘F, in a real browser. `node test/hubs.ts` covers the list of servers, and `node test/no-page.ts` turning agentbook off. `node test/page-address.ts` covers the address for phones, with a stand-in for Tailscale, `node test/phone-address-ui.ts` its dialog, and `node test/page-moves.ts` what your other machines take once a page has moved.
 
 To try the app without touching the agentbook you use, point it at a scratch folder and ports. `AGENTBOOK_MAC_MENU` makes a Debug build write its menu, and what each window shows, to a file every 2 seconds. Leave out `AGENTBOOK_HOME`, which a session agentbook runs has: with it, the scratch agentbook is your account's, and takes the place of the one you use. `AGENTBOOK_TAILSCALE` names a command that isn't there: without that, **Add** under Phones opens a real address on your tailnet.
 

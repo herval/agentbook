@@ -112,10 +112,12 @@ export function BoardThread({ id, close, sheet = false }: { id: string; close: (
         <h2 title={t?.title || undefined}>{t ? <Hl text={t.title || threadLabelled(t) || "Untitled thread"} /> : null}</h2>
         {t ? (
           <div className="bmodal-sub">
-            <Who t={t} />
-            {where && <span className="where">{where}</span>}
-            {!t.pipeline && <StatusChip thread={t} />}
+            <span className="bmodal-who">
+              <Who t={t} />
+              {where && <span className="where">{where}</span>}
+            </span>
             <span className="post-meta bmodal-on">
+              {!t.pipeline && <StatusChip thread={t} />}
               <PutChips thread={t} />
             </span>
           </div>
