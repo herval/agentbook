@@ -1,6 +1,6 @@
 # Artifacts on the public web
 
-An artifact or a doc can be opened by people who aren't on your agentbook: at an address on `public.useagentbook.com`, by anyone with the link, or by the people on other agentbooks you put on it while your own is off. The site is `agentbook-share`, and its PROTOCOL.md is the contract. This is agentbook's half.
+An artifact or a doc can be opened by people who aren't on your agentbook: at an address on `share.useagentbook.com`, by anyone with the link, or by the people on other agentbooks you put on it while your own is off. The site is `agentbook-share`, and its PROTOCOL.md is the contract. This is agentbook's half.
 
 ## Two copies
 

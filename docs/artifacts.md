@@ -174,11 +174,11 @@ Most are under 1 MB before their own pictures. A doc or a dashboard with a Merma
 
 ## On the public web
 
-**Share → Anyone with the link** puts an artifact or a doc on `public.useagentbook.com`, where anyone with its address can open it, with no agentbook. You need a public profile there first: **Set up profile** opens the page where you make one. Only an artifact's owner sees the switch, on a hub's page.
+**Share → Anyone with the link** puts an artifact or a doc on `share.useagentbook.com`, where anyone with its address can open it, with no agentbook. You need a public profile there first: **Set up profile** opens the page where you make one. Only an artifact's owner sees the switch, on a hub's page.
 
 - Turning it on makes the copy and says what's in it: its version, how many saved rows, how many people, and files they added. Nothing is sent until you press **Publish**.
 - The copy is what a Viewer sees, as [one HTML file](#one-html-file). People in it are their initials. One that holds a value from your [Vault](vault.md) isn't published, and Share says which key.
-- **On your profile** lists it at `public.useagentbook.com/u/<your username>`. Off, only its link opens it.
+- **On your profile** lists it at `share.useagentbook.com/u/<your username>`. Off, only its link opens it.
 - It stays at the version you published. After a change, Share says **Version 3 is public**, with **Publish version 5**.
 - Turning the link off, or archiving the artifact, deletes the copy. On again, it has a new address.
 

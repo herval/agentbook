@@ -1,4 +1,4 @@
-// public.useagentbook.com for tests: agentbook-share as its PROTOCOL.md describes it, for one test, on this machine. It
+// share.useagentbook.com for tests: agentbook-share as its PROTOCOL.md describes it, for one test, on this machine. It
 // takes only what a machine of the test's relay signed (../plugin/shared/relay-verify.ts), and keeps what it's sent in
 // memory.
 //
