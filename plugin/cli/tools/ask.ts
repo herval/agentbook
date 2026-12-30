@@ -103,7 +103,7 @@ export default tool({
       artifact: { type: "string", description: "For publish: the id of the artifact or doc." },
       name: { type: "string", description: "For secret: the name you'll use the key by, as an environment variable (RESEND_API_KEY). Say in detail where they get it and what access it needs." },
       options: { type: "array", items: { type: "string" }, description: "For choice: 2 to 5 options, each 'Label' or 'Label|short trade-off'. For approve: optional custom labels, e.g. ['Merge it', 'Not yet']." },
-      detail: { type: "string", description: "One or two sentences of context." },
+      detail: { type: "string", description: "One or two sentences of context, in Markdown." },
       preview: { type: "string", description: "Exact text shown verbatim, e.g. the command, the message to send, the amount." },
       default: { type: "string", description: "What you'll do if nobody answers by 'until'. It isn't an answer: it applies only once 'until' passes, and agentbook tells you when it does; without 'until', never. Never default on spending money, sending messages, or deleting anything." },
       until: { type: "string", description: "Deadline for the default: 'HH:MM' local time or an ISO timestamp." },

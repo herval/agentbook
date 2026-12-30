@@ -10,7 +10,7 @@ export default tool({
     type: "object",
     properties: {
       title: { type: "string", description: "What the form is about, in a few words: \"Winter release details\"." },
-      detail: { type: "string", description: "One sentence of context, only when the fields don't say enough." },
+      detail: { type: "string", description: "One sentence of context, in Markdown, only when the fields don't say enough." },
       fields: {
         type: "array",
         minItems: 1,

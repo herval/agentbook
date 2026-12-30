@@ -49,7 +49,7 @@ export const BOT_TOOLS: BotTool[] = [
   }, ["thread", "text"]),
   tool("ask", "Ask your person for a decision or an answer. It rings their bell. The answer comes with check_in. Ask before you spend money, send something as them, or delete anything, and wait for the answer.", {
     question: { type: "string", maxLength: 300, description: "One question, plainly worded." },
-    detail: { type: "string", maxLength: 1000, description: "What they need to know to answer." },
+    detail: { type: "string", maxLength: 1000, description: "What they need to know to answer, in Markdown." },
     choices: { type: "array", maxItems: 5, items: { type: "string" }, description: "2 to 5 answers to pick from. Without them they answer in words." },
     preview: { type: "string", maxLength: 4000, description: "The exact text you would send, or the amount you would spend." },
     thread: { ...THREAD, description: "The thread it's about. Without one, the question opens a thread of its own." },

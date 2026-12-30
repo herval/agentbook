@@ -104,17 +104,17 @@ input { padding: 10px; border-radius: var(--ab-mini); border: 1px solid var(--li
 .user { background: var(--ab-active); border-radius: var(--ab-corner); padding: 11px 14px; align-self: flex-end; max-width: 93%; white-space: pre-wrap; overflow-wrap: anywhere; }
 :scope:is([data-edition=cutout], [data-edition=courier]) .user { background: var(--well); border-right: 3px solid var(--ink-2); }
 .answer { font: 16px/1.5 var(--font); overflow-wrap: anywhere; }
-.answer a { color: inherit; text-decoration-color: var(--ab-a); }
-.answer :is(h1,h2,h3,h4) { font: var(--ab-weight) 16px/1.35 var(--ab-head); letter-spacing: -.02em; margin: 16px 0 7px; }
-.answer p + p, .answer p + pre { margin-top: 10px; }
-.answer ul, .answer ol { margin-block: 8px; padding-left: 21px; }
-.answer li + li { margin-top: 5px; }
-.answer blockquote { margin-inline: 5px; border-left: 3px solid var(--line-2); padding-left: 14px; }
+.md a { color: inherit; text-decoration-color: var(--ab-a); }
+.md :is(h1,h2,h3,h4) { font: var(--ab-weight) 16px/1.35 var(--ab-head); letter-spacing: -.02em; margin: 16px 0 7px; }
+.md p + p, .md p + pre { margin-top: 10px; }
+.md ul, .md ol { margin-block: 8px; padding-left: 21px; }
+.md li + li { margin-top: 5px; }
+.md blockquote { margin-inline: 5px; border-left: 3px solid var(--line-2); padding-left: 14px; }
 code, pre { font: 13px/1.5 var(--mono); background: var(--well); white-space: pre-wrap; overflow-wrap: anywhere; }
 code { border-radius: var(--ab-mini); padding: 1px 3px; }
 pre { overflow: auto; border-radius: var(--ab-mini); padding: 9px 10px; }
-.answer table { display: block; overflow-x: auto; font: 14px/1.42 var(--font); margin: 12px 0; text-align: left; border-spacing: 2px; }
-.answer td, .answer th { background: var(--well); border-radius: var(--ab-mini); padding: 6px 8px; min-width: 66px; }
+.md table { display: block; overflow-x: auto; font: 14px/1.42 var(--font); margin: 12px 0; text-align: left; border-spacing: 2px; }
+.md td, .md th { background: var(--well); border-radius: var(--ab-mini); padding: 6px 8px; min-width: 66px; }
 .earlier, .progress, .event { color: var(--ink-2); font-size: 14px; gap: 8px; }
 .steps summary { margin: 0 3px; color: var(--ink-2); font-size: 14px; cursor: pointer; }
 .steps .entry { margin-top: 13px; }

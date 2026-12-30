@@ -6,6 +6,7 @@ import { conversationOf, stateOf } from "../../plugin/shared/store.ts";
 import { addedKey } from "../../plugin/shared/api.ts";
 import { MCP_ALLOW, MCP_DENY, argLines } from "../../plugin/shared/mcp-servers.ts";
 import { threadCapsOf } from "../../plugin/shared/runtimes.ts";
+import { codeParts, plainWords } from "../../plugin/shared/text.ts";
 import type { Question } from "../../plugin/shared/types.ts";
 import type { Want } from "../phone-push.ts";
 import { accounts, relay, state } from "../core/state.ts";
@@ -32,10 +33,13 @@ export function optionsOf(q: Pick<Question, "kind" | "options" | "routine"> & Pa
   if (q.routine || q.vault) return [];
   if (q.mcp) return callOf(q).length <= SHOWN && !q.mcp.more ? [{ value: MCP_ALLOW, label: MCP_ALLOW }, { value: MCP_DENY, label: MCP_DENY, bad: true }] : [];
   if (q.kind === "permission") return [{ value: "allow", label: "Allow" }, { value: "deny", label: "Deny", bad: true }];
-  if (q.kind === "approve") return [q.options?.[0]?.label || "Approve", q.options?.[1]?.label || "Reject"].map((x, i) => ({ value: x, label: x, ...(i ? { bad: true } : {}) }));
-  if (q.kind === "choice") return (q.options || []).slice(0, 4).map((o) => ({ value: o.label, label: o.label }));
+  if (q.kind === "approve") return [q.options?.[0]?.label || "Approve", q.options?.[1]?.label || "Reject"].map((x, i) => ({ value: x, label: coded(x), ...(i ? { bad: true } : {}) }));
+  if (q.kind === "choice") return (q.options || []).slice(0, 4).map((o) => ({ value: o.label, label: coded(o.label) }));
   return [];
 }
+// What it says of it, and its title, whose words stay as they are but for the marks of code (Coded, web's Plain.tsx).
+const aboutOf = (q: Question) => (q.mcp ? callOf(q) : q.fields ? q.fields.map((f) => f.label).join(", ") : q.preview || (q.kind === "permission" ? q.detail : plainWords(q.detail)));
+const coded = (s: string) => codeParts(s).join("");
 const cut = (s: unknown, n: number) => {
   const t = String(s || "").trim();
   return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t;
@@ -62,7 +66,7 @@ export function wantsOf(uid: string, up: Set<string> = new Set(), recentMs = REC
     for (const q of open) {
       needy.add(p.id);
       const options = optionsOf(q);
-      wants.push({ kind: "question", key: `question:${q.id}`, ...thread(p), body: [cut(q.title, 300), cut(q.mcp ? callOf(q) : q.fields ? q.fields.map((f) => f.label).join(", ") : q.preview || q.detail, SHOWN)].filter(Boolean).join("\n"), ...(options.length ? { question: { id: relay.idOf(p.D, q.id), options } } : {}), at: q.asked });
+      wants.push({ kind: "question", key: `question:${q.id}`, ...thread(p), body: [cut(coded(q.title), 300), cut(aboutOf(q), SHOWN)].filter(Boolean).join("\n"), ...(options.length ? { question: { id: relay.idOf(p.D, q.id), options } } : {}), at: q.asked });
     }
     if (open.length) continue;
     const ended = p.s.failed?.at || p.s.turn_ended;

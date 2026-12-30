@@ -84,15 +84,16 @@ export function names(words: unknown[], url: string | null | undefined): boolean
   return words.some((w) => w != null && (typeof w === "string" ? w.includes(url) : JSON.stringify(w).includes(written)));
 }
 // What a post's agent wrote, as a viewer sees the post (server/policy.ts), or as its machine has it: its description,
-// replies (with what their turns showed on them: cards' and compares' pictures), results (and their links) and
-// attachments. Not what people wrote, which shows as typed.
+// replies (with what their turns showed on them: cards' and compares' pictures), results (and their links),
+// attachments and what it says of its questions. Not what people wrote, which shows as typed.
 export interface SeenWords {
   text?: string | null;
   messages?: { from?: string; text?: string | null; shape?: unknown }[];
   updates?: { text?: string | null; link?: string | null }[];
   attachments?: unknown;
+  questions?: { detail?: string | null }[];
 }
-export const postWords = (seen: SeenWords): unknown[] => [seen.text, ...(seen.messages || []).filter((m) => m.from !== "human").flatMap((m) => [m.text, m.shape]), ...(seen.updates || []).flatMap((u) => [u.text, u.link]), seen.attachments];
+export const postWords = (seen: SeenWords): unknown[] => [seen.text, ...(seen.messages || []).filter((m) => m.from !== "human").flatMap((m) => [m.text, m.shape]), ...(seen.updates || []).flatMap((u) => [u.text, u.link]), seen.attachments, ...(seen.questions || []).map((q) => q.detail)];
 
 // A picture an agent names by its path on its machine (`![](/tmp/shot.png)`, a screenshot it took), rather than
 // an address on the web: a PNG, JPEG, GIF or WebP by its name.

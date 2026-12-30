@@ -46,6 +46,7 @@ import { PutChips } from "../../components/post/PostHead.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { archivable, archiveThread } from "../../components/thread/Actions.tsx";
 import { DismissAsk } from "../../components/thread/DismissAsk.tsx";
+import { Coded } from "../../components/thread/Plain.tsx";
 import { BoardPr, whereOf, Who } from "./board-parts.tsx";
 import { BoardTask } from "./BoardTask.tsx";
 import { BoardThread } from "./BoardThread.tsx";
@@ -320,16 +321,18 @@ function BoardAsk({ t }: { t: Thread }) {
         </p>
       ) : asker !== t ? (
         <p>
-          <b>{threadName(asker)}</b> asks: {plainMentions(q.title)}
+          <b>{threadName(asker)}</b> asks: <Coded text={plainMentions(q.title)} />
         </p>
       ) : (
-        <p>{plainMentions(q.title)}</p>
+        <p>
+          <Coded text={plainMentions(q.title)} />
+        </p>
       )}
       <div className="bcard-acts">
         {inline ? (
           choices.map((c, i) => (
             <button key={c.value} className={`btn btn--sm${i ? "" : " btn--dark"}`} type="button" onClick={() => answer(c.value)}>
-              {c.label}
+              <Coded text={c.label} />
             </button>
           ))
         ) : (

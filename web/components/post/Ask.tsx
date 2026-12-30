@@ -9,6 +9,7 @@ import { pickFile, post, upload } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
 import { ago, clock, hueVars, plural, tooLong } from "../../lib/format.ts";
 import { startDraft } from "../../lib/hooks.ts";
+import { postPics } from "../../lib/markdown.ts";
 import { pageHref, threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import { agentOf, threadRow, useApp, useThreadRecord } from "../../lib/store.ts";
@@ -16,14 +17,17 @@ import type { Message, Question, Thread } from "../../lib/types.ts";
 import { seen, startedFrom } from "./util.tsx";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
+import { Markdown } from "../Markdown.tsx";
 import { ArtifactThumb } from "../artifacts/ArtifactThumb.tsx";
 import { WordsBox } from "../WordsBox.tsx";
 import { modesOf, switchesHere } from "../thread/switches.ts";
 import { held } from "../../../plugin/shared/fallbacks.ts";
 import { DismissAsk } from "../thread/DismissAsk.tsx";
+import { Coded } from "../thread/Plain.tsx";
 import { ContinueWith, FallbacksRefused, fallbacksRefused, noneLeft } from "./Fallback.tsx";
 import { RetryButton, TurnRetryBox } from "../thread/TurnRetryBox.tsx";
 import { SubFrom } from "../thread/SubFrom.tsx";
+import { peekOf } from "../worktrees/PageText.tsx";
 import { AskForm } from "./AskForm.tsx";
 import { AskPage } from "./AskPage.tsx";
 import { McpCall } from "./McpCall.tsx";
@@ -103,7 +107,14 @@ export const AskPreview = ({ q }: { q: Question }) =>
       <LinkUrls text={q.preview} />
     </pre>
   ) : null;
-export const Detail = ({ q }: { q: Question }) => (q.detail ? <p className="ask-text">{q.detail}</p> : null);
+// What its agent says of it, in markdown, as in a reply. A permission prompt's is what a tool was given, so it stays word
+// for word: the * of `rm *.log` is no emphasis. `onPage`: as AskBlock has it, where no file it names can open.
+export function Detail({ q, onPage = false }: { q: Question; onPage?: boolean }) {
+  const s = useThreadRecord(q.post);
+  if (!q.detail) return null;
+  if (q.kind === "permission") return <p className="ask-text">{q.detail}</p>;
+  return <Markdown className="ask-text md" text={q.detail} peek={s && !onPage ? peekOf(s) : null} pics={postPics({ id: q.post })} from={q.post} />;
+}
 // An agent asks to publish an artifact of yours (server/api/public-site.ts): what it looks like.
 function AskShot({ q }: { q: Question }) {
   const id = q.key?.startsWith("publish:page:") ? q.key.slice(13) : "";
@@ -128,6 +139,20 @@ export const choicesOf = (q: Question): { label: string; value: string; detail?:
     : q.kind === "approve"
       ? [q.options[0]?.label || "Approve", q.options[1]?.label || "Reject"].map((x) => ({ label: x, value: x }))
       : (q.options || []).map((o) => ({ label: o.label, value: o.label, detail: o.detail }));
+
+// One of them on its card: what it says, and what that means.
+export const Choice = ({ c }: { c: { label: string; detail?: string | null } }) => (
+  <>
+    <b>
+      <Coded text={c.label} />
+    </b>
+    {c.detail && (
+      <small>
+        <Coded text={c.detail} />
+      </small>
+    )}
+  </>
+);
 
 // What it wants to use, of a question that asks to use something: a permission prompt's tool, an MCP call's server. Its
 // title ("Allow Bash?") is what its Allow and Deny say already.
@@ -162,11 +187,12 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
   const answer = (value: string, mode?: Mode) => send({ value, ...(mode ? { mode } : {}) });
   const toAuto = useAllowAuto(q) && !onPage;
   const page = q.web && !onPage ? <AskPage page={q.web} /> : null;
+  const detail = <Detail q={q} onPage={onPage} />;
   let body: ReactNode;
   if (onPage && (q.kind === "secret" || q.vault || q.kind === "file" || q.fields)) {
     body = (
       <>
-        <Detail q={q} />
+        {detail}
         {q.vault ? null : <AskPreview q={q} />}
         <div className="ask-acts">
           <a className="btn btn--dark" href={threadHref(q.post)}>
@@ -178,7 +204,7 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
   } else if (q.kind === "permission") {
     body = (
       <>
-        <Detail q={q} />
+        {detail}
         <AskPreview q={q} />
         <div className="ask-acts">
           <button className="btn btn--dark" type="button" onClick={() => answer("allow")}>
@@ -230,14 +256,14 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
     body = (
       <>
         {onPage ? null : <AskShot q={q} />}
-        <Detail q={q} />
+        {detail}
         <AskPreview q={q} />
         <div className="ask-acts">
           <button className="btn btn--dark" type="button" onClick={() => answer(yes)}>
-            {yes}
+            <Coded text={yes} />
           </button>
           <button className="btn" type="button" onClick={() => answer(no)}>
-            {no}
+            <Coded text={no} />
           </button>
         </div>
         {hint}
@@ -246,13 +272,12 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
   } else if (q.kind === "choice") {
     body = (
       <>
-        <Detail q={q} />
+        {detail}
         <AskPreview q={q} />
         <div className="poll">
           {q.options.map((o) => (
             <button className="poll-opt" type="button" key={o.label} onClick={() => answer(o.label)}>
-              <b>{o.label}</b>
-              {o.detail && <small>{o.detail}</small>}
+              <Choice c={o} />
               {q.default === o.label && <span className="pick">Default</span>}
             </button>
           ))}
@@ -264,7 +289,7 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
     const on = new Set(picked);
     body = (
       <>
-        <Detail q={q} />
+        {detail}
         <AskPreview q={q} />
         <div className="poll poll--multi">
           {q.options.map((o) => (
@@ -275,8 +300,7 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
               aria-pressed={on.has(o.label)}
               onClick={() => useMulti.setState((m) => ({ [q.id]: on.has(o.label) ? (m[q.id] || []).filter((x) => x !== o.label) : [...(m[q.id] || []), o.label] }))}
             >
-              <b>{o.label}</b>
-              {o.detail && <small>{o.detail}</small>}
+              <Choice c={o} />
             </button>
           ))}
         </div>
@@ -291,7 +315,7 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
   } else if (q.fields) {
     body = (
       <>
-        <Detail q={q} />
+        {detail}
         <AskForm q={q} send={(answers) => answerQ(q.id, { answers }).then(landed)} />
       </>
     );
@@ -300,7 +324,7 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
   } else if (q.kind === "file") {
     body = (
       <>
-        <Detail q={q} />
+        {detail}
         <AskPreview q={q} />
         <div className="ask-acts">
           <button className="btn btn--dark" type="button" onClick={() => pickFile((file) => upload(file, { question: q.id }))}>
@@ -314,7 +338,7 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
   } else {
     body = (
       <>
-        <Detail q={q} />
+        {detail}
         <AskPreview q={q} />
         <AnswerBox q={q} />
         {hint}
@@ -339,7 +363,7 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
       {(!uses || (q.mcp && q.sub) || page) && (
         <p className="ask-q">
           {q.sub && <SubFrom parent={q.post} sub={q.sub} />}
-          {uses ? null : q.title} {page}
+          {uses ? null : <Coded text={q.title} />} {page}
         </p>
       )}
       {body}

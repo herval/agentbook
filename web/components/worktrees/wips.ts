@@ -11,6 +11,7 @@ import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import type { AgentRow, ChangedFile, Commit, GhPull, Thread } from "../../lib/types.ts";
 import type { PrCard } from "../../../plugin/shared/types.ts";
+import { codeParts } from "../../../plugin/shared/text.ts";
 
 export const sessionById = (id: string | null | undefined): Thread | undefined => threadRow(id);
 
@@ -201,7 +202,7 @@ export interface WipSt {
 // What a thread on it waits for you on: "osprey wants to use Bash: terraform apply".
 export const askOf = (s: Thread) => {
   const q = (getApp().data?.questions || []).find((y) => !y.answered && y.post === s.id);
-  return !q ? "needs you" : q.kind === "permission" ? `wants to use ${q.tool_name || "a tool"}${q.preview ? `: ${q.preview.slice(0, 60)}` : ""}` : `asks: ${q.title}`;
+  return !q ? "needs you" : q.kind === "permission" ? `wants to use ${q.tool_name || "a tool"}${q.preview ? `: ${q.preview.slice(0, 60)}` : ""}` : `asks: ${codeParts(q.title).join("")}`;
 };
 function wipAsk(x: Wip) {
   const s = x.posts.find((p) => p.effective === "needs");

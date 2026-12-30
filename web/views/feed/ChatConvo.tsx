@@ -30,7 +30,7 @@ import { HOOK_HEADER } from "../../../plugin/shared/hooks.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import type { IconName } from "../../components/Icon.tsx";
-import { answerInWords, askerOf, AskBlock, AskPreview, askSpot, choicesOf, threadQs, useAllowAuto, useAnswering, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { answerInWords, askerOf, AskBlock, AskPreview, askSpot, choicesOf, Detail, threadQs, useAllowAuto, useAnswering, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { FallbackLine, showsFallback } from "../../components/post/Fallback.tsx";
 import { postHref } from "../../components/post/FeedPostCard.tsx";
 import { Poll } from "../../components/post/Poll.tsx";
@@ -38,6 +38,7 @@ import { Bubble, pollShown, pollTold, quickOk, routineOfMsg, Undelivered, waitTo
 import { openBg, useFew } from "../../components/thread/BgTasks.tsx";
 import { closedBy } from "../../components/thread/guest-convo.tsx";
 import { guestsOn } from "../../components/thread/Guests.tsx";
+import { Coded } from "../../components/thread/Plain.tsx";
 import { goingNow, showsLive, stoppable, StopButton } from "../../components/thread/Live.tsx";
 import { foldPics, knownFiles } from "../../components/thread/msg-pics.ts";
 import { PrsStrip } from "../../components/thread/Results.tsx";
@@ -225,7 +226,7 @@ function Answers({ q }: { q: Question }) {
   const [first, ...rest] = choicesOf(q);
   const button = (label: string, value: string, mode?: "auto") => (
     <button className="quick" type="button" key={`${value}${mode || ""}`} disabled={sending} onClick={() => send({ value, ...(mode ? { mode } : {}) })}>
-      {label}
+      <Coded text={label} />
     </button>
   );
   return (
@@ -406,14 +407,17 @@ function Asked({ l, q, t }: { l: ChatLine; q: Question; t: ThreadX }) {
     >
       <div className="cm-words" data-ask={q.answered ? undefined : q.id}>
         {/* An open call to an MCP server names its tool with what it would send. */}
-        <p className="cm-line">{q.mcp && !q.answered ? `Wants to use ${q.mcp.name}` : plainMentions(askWords(q))}</p>
-        {q.detail ? <p className="plain">{plainMentions(q.detail)}</p> : null}
+        <p className="cm-line">{q.mcp && !q.answered ? `Wants to use ${q.mcp.name}` : <Coded text={plainMentions(askWords(q))} />}</p>
+        <Detail q={q} />
         {q.answered ? null : <AskPreview q={q} />}
         {described.length ? (
           <ul>
             {described.map((c) => (
               <li key={c.value}>
-                <b>{c.label}</b>: {c.detail}
+                <b>
+                  <Coded text={c.label} />
+                </b>
+                : <Coded text={c.detail} />
               </li>
             ))}
           </ul>
