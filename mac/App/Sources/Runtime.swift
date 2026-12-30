@@ -7,6 +7,9 @@ import Foundation
 /// which takes the running one's place at a moment no agent is mid-turn and goes back if it doesn't start. Or, for
 /// someone who works on agentbook, a checkout of it, run as `bin/agentbook webui` runs it. Or none (Off): this Mac's
 /// agents are followed only while one runs.
+///
+/// That agentbook then updates itself to main's newest commit (alpha releases, plugin/cli/alpha.ts in agentbook), unless
+/// that's off in Settings › Updates. This app keeps such a one until it carries a newer one itself.
 @MainActor
 final class Runtime {
     static let shared = Runtime()
@@ -103,9 +106,29 @@ final class Runtime {
         guard let dir = Bundle.main.resourceURL?.appending(path: "runtime"), let info = Self.info(dir) else { return nil }
         return (dir, info.name, info.version)
     }
-    private static func info(_ dir: URL) -> (name: String, version: String)? {
-        guard let data = try? Data(contentsOf: dir.appending(path: "runtime.json")), let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let name = j["name"] as? String, let version = j["version"] as? String else { return nil }
-        return (name, version)
+    private struct Info {
+        var name, version: String
+        var commit, node: String?
+        /// How many commits main had with it: which of two is newer. None on one built from changes nobody committed.
+        var build: Int?
+        var alpha: Bool
+    }
+    private static func json(_ file: URL) -> [String: Any]? { (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
+    private static func info(_ dir: URL) -> Info? {
+        guard let j = json(dir.appending(path: "runtime.json")), let name = j["name"] as? String, let version = j["version"] as? String else { return nil }
+        return Info(name: name, version: version, commit: j["commit"] as? String, node: j["node"] as? String, build: j["build"] as? Int, alpha: j["alpha"] as? Bool ?? false)
+    }
+    /// The alpha release in use, unless the one this app carries is newer, or it has failed to start here.
+    private var alpha: (dir: URL, info: Info)? {
+        let current = runtimes.appending(path: "current").resolvingSymlinksInPath()
+        guard let info = Self.info(current), info.alpha, let build = info.build, let carried = bundled.flatMap({ Self.info($0.dir)?.build }), build >= carried else { return nil }
+        guard (Self.json(runtimes.appending(path: "state.json"))?["bad"] as? [String: Any])?[info.name] == nil else { return nil }
+        return (current, info)
+    }
+    /// The version of the app's own that runs here, or would: "0.9.0", or for an alpha release "0.9.0 (758a014)".
+    var carries: String? {
+        guard let info = alpha?.info else { return bundled?.version }
+        return info.commit.map { "\(info.version) (\($0.prefix(7)))" } ?? info.version
     }
     /// The one in use (runtime/current), else the one this app carries.
     private var inUse: URL? {
@@ -202,10 +225,21 @@ final class Runtime {
             }
             return await refresh()
         }
+        await useOwn()
+    }
+
+    /// The one this app carries, or an alpha release that's newer.
+    private func useOwn() async {
         guard let bundled else { return await failed("This build of agentbook for Mac carries no agentbook: make mac builds one that does.") }
-        let dir: URL
-        do { dir = try install(bundled.dir, as: bundled.name) } catch { return await failed("Couldn't copy agentbook \(bundled.version) into \(runtimes.path): \(error.localizedDescription)") }
-        await use(dir, version: bundled.version)
+        do {
+            if let alpha {
+                // An alpha release brings no Node: the next one takes this app's, once that's there. In a folder of its
+                // own, as an alpha release of the same commit has the name.
+                if let node = Self.info(bundled.dir)?.node, node != alpha.info.node { _ = try? install(bundled.dir, as: "\(bundled.name)-app") }
+                return await use(alpha.dir, version: alpha.info.version)
+            }
+            await use(try install(bundled.dir, as: bundled.name), version: bundled.version)
+        } catch { await failed("Couldn't copy agentbook \(bundled.version) into \(runtimes.path): \(error.localizedDescription)") }
     }
 
     /// The checkout the running agentbook-cli is from, when it's from one (its plugin folder in a git work tree with
@@ -235,7 +269,7 @@ final class Runtime {
     private func install(_ from: URL, as name: String) throws -> URL {
         let fm = FileManager.default
         let dest = runtimes.appending(path: name)
-        if Self.info(dest)?.name == name { return dest }
+        if Self.info(dest) != nil { return dest }
         try fm.createDirectory(at: runtimes, withIntermediateDirectories: true)
         let tmp = runtimes.appending(path: ".\(name).\(ProcessInfo.processInfo.processIdentifier)")
         try? fm.removeItem(at: tmp)
@@ -262,7 +296,8 @@ final class Runtime {
                             if off { return state = .off }
                             state = .starting
                         }
-                        await use(dir, version: version)
+                        // The one that runs may have updated itself meanwhile.
+                        await useOwn()
                     }
                 }
             case "bad":

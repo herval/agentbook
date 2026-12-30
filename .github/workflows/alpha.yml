@@ -1,0 +1,36 @@
+name: Alpha release
+
+# agentbook as each push to main has it, built for agentbook's apps to update themselves to (scripts/alpha.ts), on the
+# GitHub release `alpha`. It doesn't wait for CI, which takes 10 to 20 minutes and fails now and then for reasons of its
+# own: what goes out has its types checked, and was updated to and started once, here (test/alpha.ts). A machine where one
+# doesn't start goes back by itself.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "*.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One at a time. A newer push takes the waiting one's place, so the last commit of a burst always goes out.
+concurrency:
+  group: alpha
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # All of main's commits: how many there are numbers the build.
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: make typecheck
+      - run: node test/alpha.ts
+      - run: node scripts/alpha.ts --publish
+        env: { GH_TOKEN: "${{ github.token }}" }

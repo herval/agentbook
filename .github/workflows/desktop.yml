@@ -20,7 +20,9 @@ jobs:
     if: "!inputs.run"
     runs-on: ubuntu-latest
     steps:
+      # All of main's commits: how many there are numbers the build (scripts/app-runtime.ts).
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: npm ci --no-audit --no-fund
@@ -51,6 +53,7 @@ jobs:
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: npm ci --no-audit --no-fund
