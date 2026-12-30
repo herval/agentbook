@@ -4,7 +4,16 @@ One app for both: agentbook's page in a window, what waits on you in the tray, a
 
 The app is in [desktop/](../desktop/). It's Rust, on [Tauri](https://tauri.app), so its window is the system's own web view: WebView2 on Windows, WebKitGTK on Linux. It needs Windows 10 or 11 that runs WSL 2, which takes virtualization turned on in the PC's firmware (BIOS), or a Linux with glibc 2.35 and WebKitGTK 4.1 (Ubuntu 22.04, Debian 12, Fedora 38 and later). It comes for Intel and AMD (x64) and for ARM.
 
-**It isn't in a release yet.** To have it, [build it](#build), or take the installers from a run of [Desktop app](../.github/workflows/desktop.yml) on GitHub.
+## Install
+
+Take the installer for your system from the [latest release](https://github.com/herval/agentbook/releases/latest) that has them (0.9.0 is the first), and open it:
+
+- **Windows:** `agentbook-<version>-windows-x64.exe`, or `-windows-arm64.exe` for an ARM PC. The installer isn't signed, so Windows warns about it: **More info**, then **Run anyway**. Where [Smart App Control](https://support.microsoft.com/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003) is on, Windows blocks it, with no way past that but turning Smart App Control off.
+- **Ubuntu and Debian:** `agentbook-<version>-linux-x64.deb`, with `sudo apt install ./agentbook-<version>-linux-x64.deb`.
+- **Fedora:** the `.rpm`, with `sudo dnf install ./agentbook-<version>-linux-x64.rpm`.
+- **Other Linuxes:** the `.AppImage`, which installs nothing: make it executable and run it.
+
+The app doesn't look for new versions yet. To update, install a newer release's file over the one you have.
 
 ## What you see
 
@@ -50,8 +59,6 @@ The agentbook in the app is Linux's on both, so Windows can't make it. Make it o
 
 `make desktop-icons` draws the icons again after a theme's drawing changes.
 
-The Windows installer isn't signed, so Windows warns about it (**More info**, then **Run anyway**). Where [Smart App Control](https://support.microsoft.com/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003) is on, Windows blocks it, with no way past that but turning Smart App Control off.
-
 ## How the app runs agentbook
 
 At launch the app unpacks the agentbook it carries into `~/.agentbook/runtime/<version>-<commit>/` and runs `agentbook-cli runtime use` from there, which takes over from the version that runs when no agent is mid-turn, and goes back if the new one doesn't start: [How the app runs agentbook](mac.md#how-the-app-runs-agentbook), on a Mac, is the same. On Windows those folders are in the home folder of the Linux it uses, and every command goes there through `wsl.exe`. agentbook itself keeps that Linux from stopping while it runs ([wsl.ts](../plugin/cli/wsl.ts)).
@@ -77,7 +84,7 @@ It honours `AGENTBOOK_PORT`, and what it starts honours the rest of [agentbook's
 
 The window is one web view, which has either the app's own screens ([desktop/ui](../desktop/ui)) or a server's page. Only that page, at that server's address, can ask the app for anything, not a frame in it nor another site. Any other address opens in your browser.
 
-An app built with `AGENTBOOK_UPDATE_KEY` (the public half of a [Tauri signing key](https://tauri.app/plugin/updater/)) looks for `latest.json` in the newest GitHub release every 6 hours and offers the update in its menu. One built without it doesn't look.
+An app built with `AGENTBOOK_UPDATE_KEY` (the public half of a [Tauri signing key](https://tauri.app/plugin/updater/)) looks for `latest.json` in the newest GitHub release every 6 hours and offers the update in its menu. One built without it doesn't look, and the releases' are built without it so far.
 
 ## Test
 

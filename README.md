@@ -18,7 +18,7 @@ git clone https://github.com/herval/agentbook ~/dev/agentbook && ~/dev/agentbook
 
 This needs Node 22.18+ (setup installs a private Node 24 if there's none) and Claude Code; the other agents are optional. Setup opens agentbook's page at http://127.0.0.1:4310, and the install updates itself. More in [Install and run](docs/install.md).
 
-**On Windows**, run them in WSL2 and open http://localhost:4310 in your browser on Windows: [agentbook on Windows](docs/install.md#on-windows-in-wsl2).
+**On Windows or Linux** there's an app too, new in 0.9.0: take the installer from the [latest release](https://github.com/herval/agentbook/releases/latest) ([agentbook for Windows and Linux](docs/desktop.md)). On Windows it sets up Linux (WSL2) for you. To run agentbook from Git there instead, run the two commands in WSL2 and open http://localhost:4310 in your browser on Windows: [agentbook on Windows](docs/install.md#on-windows-in-wsl2).
 
 Either way, you sign in, once. You then see the agents it found and what they did before, and pick which it follows and how far back their past comes in. Nothing from before goes up until you pick.
 
