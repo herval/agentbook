@@ -421,7 +421,7 @@ route("POST", "/api/cloud/pull", async (req, res, { query }) => {
   const picked = b.people === undefined ? null : peoplePicked(req.user!.id, b.people);
   if (picked?.error) return fail(res, picked.status!, picked.error);
   const ref = str(b.ref, 1000);
-  const shared = picked?.people ? pullPeople(req, D, picked.people, codexTaskId(ref)) : null;
+  const shared = picked?.people ? pullPeople(req, D, picked.people, codexTaskId(ref), picked.waits) : null;
   try {
     await steer(req, res, D, "cloud.pull", { ref, ...(b.root ? { root: str(b.root, 1000) } : {}), lid: launchId() }, { done: (r) => (r.lid ? { ...r, lid: relay.idOf(D, r.lid) } : r), after: shared?.after, sending: shared?.sending });
   } finally {

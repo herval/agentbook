@@ -1,7 +1,8 @@
 // Who's on something, and what each may do there (plugin/shared/roles.ts), the same wherever it is: a page, a dashboard or
 // an app, a doc, a group, a task, a thread. One list, "Shared with": whoever made it, then people and agents together, a
-// row each with one button, their role, whose menu changes it or takes them off. Add opens your contacts and your agents;
-// the one you pick gets a role in the same menu, and nothing is picked for you. A role that opens something private of
+// row each with one button, their role, whose menu changes it or takes them off. Add opens your contacts, those you invited
+// who haven't accepted, and your agents; the one you pick gets a role in the same menu, and nothing is picked for you.
+// Someone invited is pending on it, and gets it as they accept (server/api/invited.ts). A role that opens something private of
 // yours to someone says what first (RolePick.tsx).
 //
 // Its Owners change who's on it: whoever made it, and those made one. Anyone on it puts agents of their own on it, with
@@ -17,13 +18,13 @@ import { post } from "../../lib/api.ts";
 import { listText, plural } from "../../lib/format.ts";
 import { agentHref, noteHref, personHref } from "../../lib/route.ts";
 import { loadPeople } from "../../lib/session.ts";
-import { personOf, setApp, useApp } from "../../lib/store.ts";
+import { calledBy, isAddress, personOf, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { AgentRow, Person, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { noteById } from "../notes/store.ts";
-import { FROM_THERE, askedSays, saidAsked, useAsked } from "./AskedElsewhere.tsx";
+import { FROM_THERE, askedSays, saidAsked, useAsked, usePending } from "./AskedElsewhere.tsx";
 import { usePickMenu } from "./pick-menu.ts";
 import { Pop, RoleMenu, RolePick, roleOpens } from "./RolePick.tsx";
 import type { Opens, Who } from "./RolePick.tsx";
@@ -77,15 +78,22 @@ export const contactsOf = (people: Person[] | null | undefined): Person[] => (pe
 const patchAgent = (id: string, people: NonNullable<AgentRow["people"]>) => setApp((s) => (s.data?.agents ? { data: { ...s.data, agents: s.data.agents.map((a) => (a.id === id ? { ...a, people } : a)) } } : {}));
 
 // Someone put on it with a role, given another (`was`), or taken off it (no `role`), said with Undo, unless something of
-// theirs left with them (`left`). Someone on another agentbook is asked, not on it yet. Whether it went (post says why
-// not).
-export async function share(t: Shared, user: string, role: Role | null, { was = null, left = false, done, acct }: { was?: Role | null; left?: boolean; done?: () => unknown; acct?: string } = {}): Promise<boolean> {
+// theirs left with them (`left`). Someone on another agentbook is asked, not on it yet; someone you invited who hasn't
+// accepted (`invited`) gets it once they do. Whether it went (post says why not).
+export async function share(t: Shared, user: string, role: Role | null, { was = null, left = false, done, acct, invited = false }: { was?: Role | null; left?: boolean; done?: () => unknown; acct?: string; invited?: boolean } = {}): Promise<boolean> {
   const body = role ? { role } : { remove: true };
   if (t.pick) return t.pick(user, role), true;
   if (t.home) {
     const r = await post<{ waiting?: boolean }>(`/api/people/${enc(t.home)}/acts/${t.kind}/${enc(t.id)}`, { do: "people", ...(acct ? { acct } : { user }), ...body });
     if (r.ok) toast(`Sent to @${t.home}'s agentbook: @${user} ${role ? `as ${ROLE_WORDS[role]}` : "removed"}.`);
     return r.ok;
+  }
+  if (invited) {
+    const r = await post(`/api/invited/${t.kind}/${enc(t.id)}`, { user, ...body });
+    if (!r.ok) return false;
+    done?.();
+    toast(!role ? `${calledBy(user)} removed.` : was ? `${calledBy(user)} is now ${aRole(role)}.` : `Shared with ${calledBy(user)} once your invite is accepted.`, { label: "Undo", run: () => void share(t, user, was, { was: role, done, invited }) });
+    return true;
   }
   const r = await post<{ user?: string; asked?: boolean; off?: string; people?: NonNullable<Thread["people"]> }>(ROUTES[t.kind](enc(t.id)), { user, ...body });
   if (!r.ok) return false;
@@ -99,7 +107,7 @@ export async function share(t: Shared, user: string, role: Role | null, { was = 
 }
 
 // Someone, or an agent of yours, as the role menu names them.
-export const whoIs = (user: string, u?: Person | null, pending = false): Who => ({ id: user, name: u?.display_name || `@${user}`, call: `@${user}`, sub: u?.display_name ? `@${user}` : "", face: (size) => <PersonAvatar who={user} size={pending ? `${size} av--pending` : size} letter={user[0]?.toUpperCase()} /> });
+export const whoIs = (user: string, u?: Person | null, pending = false): Who => ({ id: user, name: u?.display_name || calledBy(user), call: calledBy(user), sub: u?.display_name ? `@${user}` : "", face: (size) => <PersonAvatar who={user} size={pending ? `${size} av--pending` : size} letter={user[0]?.toUpperCase()} /> });
 export const agentIs = (a: { id: string; name?: string | null; machine?: string | null }): Who => ({ id: a.id, name: a.name || "Agent", call: a.name || "Agent", sub: (many() && a.machine) || "", face: (size) => <Avatar agent={a.id} size={size} /> });
 
 export interface SharingProps extends Shared {
@@ -144,6 +152,11 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
   const me = useApp((s) => s.me?.username);
   const everyone = useApp((s) => s.people);
   const yours = useApp((s) => s.data?.agents);
+  // Yours, so those you invited can be on it: it goes to them as they accept.
+  const own = owner === me && !home;
+  const asking = useApp((s) => (own ? s.data?.invited : null));
+  const inviteTo = (user: string) => asking?.find((i) => i.user === user);
+  const pending = usePending(own && !pick ? kind : null, id).filter((p) => p.invited && !people.some((x) => x.user === p.user && !x.fixed));
   const owns = atLeast(may, "own") && !closed;
   const { waiting: invited, away, cancel } = useAsked(owns && kind !== "thread" && kind !== "agent" && !home ? kind : null, id);
   // Someone who just said yes is on it already, while the invites are asked for again.
@@ -156,7 +169,7 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
 
   const it: Shared = { kind, id, home, pick };
   const roles = some || rolesFor(kind);
-  const rolesOf = (user: string | undefined) => (rolesAway && personOf(user)?.elsewhere ? rolesAway : roles);
+  const rolesOf = (user: string) => (rolesAway && (isAddress(user) || personOf(user)?.elsewhere) ? rolesAway : roles);
   const size = small ? "av--sm" : "";
   const bots = (now && now.of === agents ? now.rows : agents) || [];
   // Until the agents on it have come, nobody can be added: Add would offer the ones that are on it already, and adding one
@@ -164,7 +177,7 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
   const loading = !!most && !agents && !now;
   // Your threads on it show to whoever can change a page or a doc; on anything else, to anyone on it.
   const sure = (call: string, was: Role | null) => (role: Role) => (opens ? roleOpens(call, role, was, { shows: kind === "page" || kind === "note" ? "edit" : "view", ...opens() }) : "");
-  const give = (user: string, role: Role, was: Role | null, acct?: string) => void share(it, user, role, { was, done: onChange, acct });
+  const give = (user: string, role: Role, was: Role | null, acct?: string) => void share(it, user, role, { was, done: onChange, acct, invited: !!inviteTo(user) });
 
   const sendAgent = async (body: { agent: string; role?: Role; remove?: boolean }) => {
     const r = await post<{ agents?: AgentOnRow[] }>(`${agentsAt || `/api/${kind}s/${enc(id)}`}/agents`, body);
@@ -197,8 +210,27 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
     </div>
   );
   const badge = (role: Role, made = false) => <span className={`role${made ? " role--owner" : ""}`}>{ROLE_WORDS[role]}</span>;
+  // Someone you invited who gets it once they accept: `at`, when you did. Taking them off leaves your invite as it is.
+  const invitedRow = (user: string, role: Role, at: string) => {
+    const who = whoIs(user, personOf(user), true);
+    return row(
+      user,
+      who.face(size),
+      isAddress(user) ? (
+        <b>{user}</b>
+      ) : (
+        <a href={personHref(user)}>
+          <b>{who.name}</b>
+        </a>
+      ),
+      askedSays({ at }),
+      <RolePick who={who} roles={rolesOf(user)} on={role} sure={sure(who.call, role)} onGive={(r) => give(user, r, role)} off={{ run: () => void share(it, user, null, { was: role, done: onChange, invited: true }) }} />,
+    );
+  };
   // `pending`: asked onto it, and not on it until they say yes.
   const personRow = (p: OnIt, pending = false) => {
+    const invite = pick && inviteTo(p.user);
+    if (invite) return invitedRow(p.user, p.role, invite.at);
     const who = whoIs(p.user, p.stranger ? null : personOf(p.user), pending);
     if (p.you ?? p.user === me)
       return row(
@@ -263,11 +295,12 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
     );
   };
 
-  const on = new Set([me, owner, ...[...people, ...asked].filter((p) => !p.fixed && !p.stranger).map((p) => p.user), ...waiting.map((p) => p.username)]);
+  const on = new Set([me, owner, ...[...people, ...asked].filter((p) => !p.fixed && !p.stranger).map((p) => p.user), ...waiting.map((p) => p.username), ...pending.map((p) => p.user)]);
   const contacts = owns ? contactsOf(everyone) : [];
   const freePeople = contacts.filter((u) => !on.has(u.username));
+  const freeInvited = owns ? (asking || []).map((i) => i.user).filter((u) => !on.has(u) && !contacts.some((c) => c.username === u)) : [];
   const freeAgents = most && !closed && kind !== "thread" && kind !== "agent" ? sortAgents((yours || []).filter((a) => a.mine !== false && !inactiveAgent(a) && !bots.some((x) => x.id === a.id && !x.from))) : [];
-  const n = people.length + bots.length + waiting.length + asked.length;
+  const n = people.length + bots.length + waiting.length + asked.length + pending.length;
   return (
     <section className={`sharing${small ? " sharing--sm" : ""}`} aria-label={head}>
       <h3 className="sharing-h">
@@ -286,6 +319,7 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
         const role = p.role || "edit";
         return row(p.username!, who.face(size), <a href={personHref(p.username!)}><b>{who.name}</b></a>, askedSays(p), <RolePick who={who} roles={rolesAway || roles} on={role} sure={sure(who.call, role)} onGive={(r) => give(p.username!, r, role)} off={{ word: "Cancel invite", run: () => void cancel(p) }} />);
       })}
+      {pending.map((p) => invitedRow(p.user, p.role, p.at))}
       {bots.map(agentRow)}
       {through.filter((t) => !people.some((p) => p.user === t.user)).map((t) => row(t.user, whoIs(t.user).face(size), <a href={personHref(t.user)}><b>{personOf(t.user)?.display_name || `@${t.user}`}</b></a>, <ThroughWords by={t.by} more={t.more} />, null))}
       {loading ? (
@@ -293,18 +327,19 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
           Loading…
         </p>
       ) : owns || freeAgents.length ? (
-        <AddTo size={size} roles={roles} rolesOf={rolesOf} people={freePeople} agents={freeAgents} lonely={owns && !!everyone && !contacts.length ? me || "" : ""} most={most} sure={(call) => sure(call, null)} onPerson={(u, r) => give(u, r, null)} onAgent={(a, r) => void giveAgent(a, r, null)} />
+        <AddTo size={size} roles={roles} rolesOf={rolesOf} people={freePeople} invited={freeInvited} agents={freeAgents} lonely={owns && !!everyone && !contacts.length && !asking?.length ? me || "" : ""} most={most} sure={(call) => sure(call, null)} onPerson={(u, r) => give(u, r, null)} onAgent={(a, r) => void giveAgent(a, r, null)} />
       ) : null}
       {foot}
     </section>
   );
 }
 
-// Add: your contacts and your agents who aren't on it, in one menu; then, in the same one, the role of whoever you pick.
-// With no contacts yet (`lonely`: your username), the way to your Contacts, where you add one.
-function AddTo({ size, roles, rolesOf, people, agents, lonely, most, sure, onPerson, onAgent }: { size: string; roles: Role[]; rolesOf: (user: string) => Role[]; people: Person[]; agents: AgentRow[]; lonely: string; most: Role | null; sure: (call: string) => (role: Role) => string; onPerson: (user: string, role: Role) => void; onAgent: (a: AgentRow, role: Role) => void }) {
+// Add: your contacts, those you `invited` and your agents who aren't on it, in one menu; then, in the same one, the role of
+// whoever you pick. With no contacts yet and nobody invited (`lonely`: your username), the way to your Contacts, where you
+// add one.
+function AddTo({ size, roles, rolesOf, people, invited, agents, lonely, most, sure, onPerson, onAgent }: { size: string; roles: Role[]; rolesOf: (user: string) => Role[]; people: Person[]; invited: string[]; agents: AgentRow[]; lonely: string; most: Role | null; sure: (call: string) => (role: Role) => string; onPerson: (user: string, role: Role) => void; onAgent: (a: AgentRow, role: Role) => void }) {
   const { open, setOpen, close, btn, pop } = usePickMenu<HTMLButtonElement>({ keepFocus: true, start: true });
-  const [pick, setPick] = useState<{ user: Person } | { agent: AgentRow } | null>(null);
+  const [pick, setPick] = useState<{ user: string } | { agent: AgentRow } | null>(null);
   const [find, setFind] = useState("");
   useEffect(() => {
     if (!open) setPick(null), setFind("");
@@ -315,7 +350,7 @@ function AddTo({ size, roles, rolesOf, people, agents, lonely, most, sure, onPer
     const q = window.matchMedia("(hover: hover)").matches ? pop.current?.querySelector<HTMLElement>("input") : null;
     (q || pop.current?.querySelector<HTMLElement>(".fb-row"))?.focus({ preventScroll: true });
   }, [open, pick, pop]);
-  if (!people.length && !agents.length && !lonely) return null;
+  if (!people.length && !invited.length && !agents.length && !lonely) return null;
   const done = () => {
     close();
     btn.current?.focus({ preventScroll: true });
@@ -323,6 +358,7 @@ function AddTo({ size, roles, rolesOf, people, agents, lonely, most, sure, onPer
   const words = find.trim().toLowerCase();
   const has = (...xs: (string | null | undefined)[]) => !words || xs.some((x) => x?.toLowerCase().includes(words));
   const them = people.filter((u) => has(u.display_name, `@${u.username}`));
+  const asked = invited.filter((u) => has(calledBy(u), personOf(u).display_name));
   const bots = agents.filter((a) => has(a.name, a.machine));
   const line = (key: string, who: Who, run: () => void) => (
     <button className="fb-row" type="button" role="menuitem" key={key} data-add={key} onClick={run}>
@@ -343,13 +379,13 @@ function AddTo({ size, roles, rolesOf, people, agents, lonely, most, sure, onPer
         <Pop popRef={pop} label="Add" onClose={done}>
           {pick ? (
             "user" in pick ? (
-              <RoleMenu who={whoIs(pick.user.username, pick.user)} roles={rolesOf(pick.user.username)} on={null} sure={sure(`@${pick.user.username}`)} onBack={() => setPick(null)} onGive={(r) => (done(), onPerson(pick.user.username, r))} />
+              <RoleMenu who={whoIs(pick.user, personOf(pick.user))} roles={rolesOf(pick.user)} on={null} sure={sure(calledBy(pick.user))} onBack={() => setPick(null)} onGive={(r) => (done(), onPerson(pick.user, r))} />
             ) : (
               <RoleMenu who={agentIs(pick.agent)} roles={roles} on={null} most={most || "view"} onBack={() => setPick(null)} onGive={(r) => (done(), onAgent(pick.agent, r))} />
             )
           ) : (
             <>
-              {people.length + agents.length > 8 ? (
+              {people.length + invited.length + agents.length > 8 ? (
                 <div className="fb-find">
                   <Icon name="search" />
                   <input placeholder="Find" aria-label="Find" autoComplete="off" spellCheck={false} value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => e.key === "Enter" && pop.current?.querySelector<HTMLElement>(".fb-row")?.click()} />
@@ -357,16 +393,18 @@ function AddTo({ size, roles, rolesOf, people, agents, lonely, most, sure, onPer
               ) : null}
               <div className="fb-list">
                 {them.length || lonely ? <div className="pk-div">People</div> : null}
-                {them.map((u) => line(u.username, whoIs(u.username, u), () => setPick({ user: u })))}
+                {them.map((u) => line(u.username, whoIs(u.username, u), () => setPick({ user: u.username })))}
                 {lonely ? (
                   <a className="fb-row" role="menuitem" href={personHref(lonely)}>
                     <Icon name="plus" />
                     <span className="fb-nm">Add contact</span>
                   </a>
                 ) : null}
+                {asked.length ? <div className="pk-div">Invited</div> : null}
+                {asked.map((u) => line(u, whoIs(u, personOf(u), true), () => setPick({ user: u })))}
                 {bots.length ? <div className="pk-div">Agents</div> : null}
                 {bots.map((a) => line(a.id, agentIs(a), () => setPick({ agent: a })))}
-                {words && !them.length && !bots.length ? <p className="fb-none">No one called that.</p> : null}
+                {words && !them.length && !asked.length && !bots.length ? <p className="fb-none">No one called that.</p> : null}
               </div>
             </>
           )}

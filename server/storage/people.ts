@@ -27,6 +27,10 @@
 //   invites_in      an invite by email someone left for you, as your contacts connection took it from the relay: their
 //                   row (user_id), the code your yes takes back to them, and whether you've answered (`answered`),
 //                   until the relay has let go of it
+//   shares_waiting  what you shared with someone you invited who isn't your contact yet (server/api/invited.ts): who
+//                   (`who`: their user id, or the address an invite by email went to), on what (`space`, as
+//                   space_people's, or thread:<id>, agent:<id>, or launch:<id> for a thread that hasn't started) and with
+//                   what role, by whom (`owner`). It goes out as they become your contact, and goes with the invite
 // A record that came to be passed on (a thread someone put in a group of yours) keeps it as it came (`item`): its
 // author's signature holds only over what they signed.
 
@@ -74,6 +78,7 @@ export type CommentReplyRow = { id: string; thread: string; user_id: string; com
 export type SpacePersonRow = { space: string; user_id: string; state: "asked" | "in"; at: string; role: string | null };
 export type ContactSeesRow = { user_id: string; kind: string; id: string; at: string | null; way: string | null; done: number };
 export type EmailInviteRow = { code: string; email: string; relay_id: string | null; at: string; expires: string; sent: number; accepted?: string | null };
+export type ShareWaitingRow = { owner: string; space: string; who: string; role: string; at: string };
 export type InviteInRow = { user_id: string; code: string; at: string; answered?: number };
 export type SpaceInRow = { home: string; space: string; name: string | null; state: "asked" | "in"; at: string; role: string | null; agents?: string | null };
 
@@ -122,6 +127,9 @@ export class PeopleTables {
     `alter table remote_comments add column rejected text;`,
     // When someone accepted your invite by email on the relay's page, before their agentbook answers.
     `alter table email_invites add column accepted text;`,
+    // What someone you invited gets once they accept.
+    `create table shares_waiting (owner text not null, space text not null, who text not null, role text not null, at text not null, primary key (space, who));
+     create index shares_waiting_who on shares_waiting (who);`,
   ];
 
   #db: DatabaseSync;
@@ -336,12 +344,15 @@ export class PeopleTables {
     return r ? { ...r } : null;
   }
   // One an address: a new one takes the place of what was there for it. One accepted stays so, whatever a copy from
-  // before says.
+  // before says. What waits for the address stays too, unless the invite there was ran out.
   putEmailInvite(r: EmailInviteRow): void {
+    this.#db.prepare("delete from shares_waiting where who = ? and not exists (select 1 from email_invites where email = ? and expires > ?)").run(r.email, r.email, r.at);
     this.#db.prepare("delete from email_invites where email = ? and code != ?").run(r.email, r.code);
     this.#db.prepare("insert into email_invites (code, email, relay_id, at, expires, sent, accepted) values (?, ?, ?, ?, ?, ?, ?) on conflict (code) do update set email = excluded.email, relay_id = excluded.relay_id, at = excluded.at, expires = excluded.expires, sent = excluded.sent, accepted = coalesce(excluded.accepted, accepted)").run(r.code, r.email, r.relay_id, r.at, r.expires, r.sent, r.accepted ?? null);
   }
+  // With what waits for its address.
   dropEmailInvite(code: string): void {
+    this.#db.prepare("delete from shares_waiting where who = (select email from email_invites where code = ?)").run(code);
     this.#db.prepare("delete from email_invites where code = ?").run(code);
   }
   invitesIn(): InviteInRow[] {
@@ -359,5 +370,22 @@ export class PeopleTables {
   }
   dropInviteIn(userId: string): void {
     this.#db.prepare("delete from invites_in where user_id = ?").run(userId);
+  }
+  // ---------- what waits for someone you invited ----------
+  sharesWaiting(): ShareWaitingRow[] {
+    return (this.#db.prepare("select * from shares_waiting order by at, space, who").all() as ShareWaitingRow[]).map((r) => ({ ...r }));
+  }
+  putShareWaiting(r: ShareWaitingRow): void {
+    this.#db.prepare("insert into shares_waiting (owner, space, who, role, at) values (?, ?, ?, ?, ?) on conflict (space, who) do update set owner = excluded.owner, role = excluded.role").run(r.owner, r.space, r.who, r.role, r.at);
+  }
+  dropShareWaiting(space: string, who: string): boolean {
+    return Number(this.#db.prepare("delete from shares_waiting where space = ? and who = ?").run(space, who).changes) > 0;
+  }
+  // The address someone was invited by is them (their user id), and a thread that was to start is the one it is now.
+  // Something they have already keeps what's there.
+  moveSharesWaiting(from: { who: string } | { space: string }, to: string): void {
+    const [col, was] = "who" in from ? ["who", from.who] : ["space", from.space];
+    this.#db.prepare(`update or ignore shares_waiting set ${col} = ? where ${col} = ?`).run(to, was);
+    this.#db.prepare(`delete from shares_waiting where ${col} = ?`).run(was);
   }
 }

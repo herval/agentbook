@@ -203,6 +203,7 @@ export interface View {
   online?: PageData["online"];
   shared?: PageData["shared"];
   asked?: PageData["asked"];
+  invited?: PageData["invited"];
   presets?: PageData["presets"];
 }
 // What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, their

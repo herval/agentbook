@@ -20,6 +20,7 @@ import type { User } from "../accounts.ts";
 import type { EmailInviteRow } from "../storage/people.ts";
 import { accounts, commit, log } from "../core/state.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
+import { pushLive } from "../core/services.ts";
 import { contactRecord } from "../core/follows.ts";
 import { connection, onInviteAnswered, quietly, syncRelNow, wantAll } from "./contacts-connection.ts";
 
@@ -78,6 +79,7 @@ route("POST", "/api/contacts/email-invites", async (req, res) => {
   // One an address: the relay holds the newest, so the one before is gone there too.
   people().putEmailInvite(row);
   log(`contacts: invited someone by email${row.sent ? "" : " (the relay sent no email)"}`);
+  pushLive();
   ok(res, { invite: shown(row), invites: waiting().map(shown) });
 });
 
@@ -91,6 +93,7 @@ route("POST", "/api/contacts/email-invites/:code/cancel", async (req, res, { par
     if (r.status !== 204 && r.status !== 404) return fail(res, 502, `Couldn't cancel the invite to ${row.email}: ${r.status ? `the relay said ${r.status}` : r.body.error}.`);
   }
   people().dropEmailInvite(row.code);
+  pushLive();
   ok(res, { invites: waiting().map(shown) });
 });
 
@@ -126,6 +129,9 @@ export async function lookAccepted(): Promise<void> {
 }
 
 // ---------- your invite, answered ----------
+// Told who took one, by the address it went to (./invited.ts: what you shared with them meanwhile is theirs).
+const takenHooks: ((email: string, uid: string) => void)[] = [];
+export const onEmailTaken = (fn: (email: string, uid: string) => void) => takenHooks.push(fn);
 // Their ask (./contacts-connection.ts made it theirs already) with the code of an invite of yours: you said yes to them
 // as you invited them, so it's said now, and they hear it as an answer.
 connection.on("ask", (row, who) => {
@@ -134,6 +140,7 @@ connection.on("ask", (row, who) => {
   if (!m || b.space || !b.invite) return;
   const inv = people().emailInvite(b.invite);
   if (!inv || inv.expires <= now()) return;
+  for (const fn of takenHooks) fn(inv.email, who.user_id);
   const c = contactRecord(who.user_id, m.id);
   if (c && !c.at && c.ask === who.user_id) commit({ t: "contact", user: m.id, person: who.user_id, act: "yes" });
   people().dropEmailInvite(inv.code);

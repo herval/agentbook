@@ -3,7 +3,7 @@ import { isAvatarBird } from "../../plugin/shared/avatar-birds.ts";
 import { PIPELINE_AGENT } from "../../plugin/shared/pipelines.ts";
 import { birdFor, birdSrc } from "../lib/birds.ts";
 import { baseId, esc, hueVars } from "../lib/format.ts";
-import { agentOf, personOf, useApp } from "../lib/store.ts";
+import { agentOf, isAddress, personOf, useApp } from "../lib/store.ts";
 import type { AgentSeen, Person } from "../lib/types.ts";
 import type { Avatar as Pic } from "../../plugin/shared/types.ts";
 import { Icon } from "./Icon.tsx";
@@ -107,14 +107,20 @@ export function AgentFace({ agent, size = "av--xs" }: { agent: string; size?: st
 export const personPic = (u: Person | null | undefined): string | undefined =>
   sent(u?.avatar) ? u.avatar.image : u?.avatar?.image ? `/api/people/${encodeURIComponent(u.username)}/avatar?v=${encodeURIComponent(u.avatar.image)}` : undefined;
 // A person's avatar, with a green dot in its corner while they're online (your contacts: server/presence.ts), but for
-// the smallest, which the dot would cover. `who`: a username, or the person; `letter`: the one to show when they have no
-// picture. `self`: yours, with a grey dot while you're invisible.
+// the smallest, which the dot would cover. `who`: a username, the address you invited someone by, or the person;
+// `letter`: the one to show when they have no picture. `self`: yours, with a grey dot while you're invisible.
 export function PersonAvatar({ who, size = "av--sm", letter = "", self = false }: { who: string | Person | null | undefined; size?: string; letter?: string; self?: boolean }) {
   const u = useApp((s) => personOf(who, s));
   const me = useApp((s) => s.me);
   const pic = u?.avatar;
   const you = !!u?.username && u.username === me?.username;
   const dot = useApp((s) => (you ? (self && s.auth.prefs?.invisible ? "Invisible" : "") : !size.startsWith("av--xs") && u?.username && s.data?.online?.includes(u.username) ? "Online" : ""));
+  if (u?.username && isAddress(u.username))
+    return (
+      <span className={`av av--mail ${size}`} title={u.username}>
+        <Icon name="mail" />
+      </span>
+    );
   return (
     <span className={`av ${size}${pic?.image ? " av--pic" : ""}${you ? " you" : ""}`} style={you ? undefined : ({ "--hue": "#4a5462", "--tint": "#eef0f3" } as React.CSSProperties)} title={u?.username ? (you ? "You" : `@${u.username}`) : undefined}>
       <Face pic={pic} src={personPic(u)} letter={letter || (u?.display_name || u?.username || "?")[0].toUpperCase()} />

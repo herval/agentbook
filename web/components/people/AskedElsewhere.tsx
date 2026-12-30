@@ -18,9 +18,9 @@ type Theirs = { key: string; id: string; username: string | null; handle: string
 type Kind = "group" | "task" | "page" | "note";
 const enc = encodeURIComponent;
 const NONE: AskedRow[] = [];
-// The ones asked into one of yours who haven't answered, as they stand now (data.asked): pending, on whatever shows who's
-// on it.
-export const usePending = (kind: Kind | null, id: string): AskedRow[] => useApp((s) => (kind && s.data?.asked?.[`${kind}:${id}`]) || NONE);
+// The ones asked into one of yours who haven't answered, and those you invited who get it once they accept (`invited`), as
+// they stand now (data.asked): pending, on whatever shows who's on it.
+export const usePending = (kind: Kind | "thread" | "agent" | null, id: string): AskedRow[] => useApp((s) => (kind && s.data?.asked?.[`${kind}:${id}`]) || NONE);
 
 // What putting someone in it answered: someone elsewhere is asked, not in yet. `words`: their role.
 export function saidAsked(r: { asked?: boolean; user?: string; off?: string } | null | undefined, words: string): boolean {
@@ -29,7 +29,7 @@ export function saidAsked(r: { asked?: boolean; user?: string; off?: string } | 
   return true;
 }
 // Where an invite that's waiting stands.
-export const askedSays = (p: Asked): string => `Pending · ${p.sent !== false ? `invited ${agoText(p.at)}` : p.off ? `not delivered: agentbook offline, last online ${agoText(p.off)}` : "sending…"}`;
+export const askedSays = (p: Pick<Asked, "at" | "sent" | "off">): string => `Pending · ${p.sent !== false ? `invited ${agoText(p.at)}` : p.off ? `not delivered: agentbook offline, last online ${agoText(p.off)}` : "sending…"}`;
 
 // What someone on another agentbook can't do from there yet, though they may: said on their row.
 const PAGE = "Only their agents can make changes from another agentbook";

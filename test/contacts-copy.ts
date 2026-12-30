@@ -171,6 +171,11 @@ try {
   alpha.people.putContactSees({ user_id: "u-bob", kind: "thread", id: "p-1", at: "2026-01-03T00:00:00.000Z", way, done: 0 });
   alpha.people.putContactSees({ user_id: "u-bob", kind: "thread", id: "p-2", at: "2026-01-03T00:00:00.000Z", way, done: 0 });
   alpha.people.putEmailInvite({ code: "c".repeat(24), email: "ada@example.com", relay_id: "r-1", at: "2026-01-03T00:00:00.000Z", expires: "2099-01-01T00:00:00.000Z", sent: 1 });
+  // What ada, and gita, asked, get once they accept.
+  remote(alpha, "u-gita", "acct-gita", "gita");
+  commit(alpha, { t: "contact", user: ME, person: "u-gita", act: "ask" });
+  alpha.people.putShareWaiting({ owner: ME, space: "group:g-1", who: "ada@example.com", role: "edit", at: "2026-01-03T00:00:00.000Z" });
+  alpha.people.putShareWaiting({ owner: ME, space: "note:n-1", who: "u-gita", role: "view", at: "2026-01-03T00:00:01.000Z" });
   alpha.people.putInviteIn({ user_id: "u-carol", code: "k".repeat(24), at: "2026-01-03T00:00:00.000Z", answered: 1 });
   alpha.connection.db!.putPerson({ acct: "acct-bob", handle: "bob", key: bobKey });
   alpha.connection.db!.send("acct-bob", "records", { items: [] }, "feed");
@@ -187,6 +192,8 @@ try {
   check(beta.people.spacePerson("task:k-1", "u-bob")?.role === "view" && beta.people.spaceIn("u-bob", "group:g-2")?.role === "own", "with the role of each invite, so bob's yes on beta makes him a Viewer there too");
   check(JSON.stringify(beta.people.contactSees()) === JSON.stringify(alpha.people.contactSees()) && beta.people.contactSeesNew().length === 2, "and what bob sees of oscar's, so beta running the connection doesn't tell of all of it as new");
   check(beta.people.emailInvite("c".repeat(24))?.relay_id === "r-1" && beta.people.inviteIn("u-carol")?.code === "k".repeat(24) && beta.people.inviteIn("u-carol")?.answered === 1, "and oscar's invite by email waiting, and the code carol's invite by email gave him, which he's answered, so beta knows both");
+  const waits = (p: Page) => p.people.sharesWaiting().map((w) => `${w.space} ${w.who} ${w.role}`).join();
+  check(waits(beta) === "group:g-1 ada@example.com edit,note:n-1 u-gita view", `and what those he invited get once they accept (${waits(beta)})`);
   check(JSON.stringify(beta.sealed) === JSON.stringify(alpha.sealed) && !gamma.sealed.length, "and where alpha's sealed copies on the public site are, for beta to keep them up to date");
   const kept = JSON.parse(beta.meta.get("door_copy") || "{}");
   check(String(kept.key).startsWith("sealed:v1:") && kept.x === CONNECTION_KEY.x, "beta keeps the connection's key sealed");
@@ -219,11 +226,13 @@ try {
   alpha.people.putContactSees({ user_id: "u-bob", kind: "thread", id: "p-1", at: "2026-01-03T00:00:00.000Z", way, done: 1 });
   alpha.people.dropContactSees({ user_id: "u-bob", kind: "thread", id: "p-2" });
   alpha.people.dropEmailInvite("c".repeat(24));
+  alpha.people.putShareWaiting({ owner: ME, space: "note:n-1", who: "u-gita", role: "own", at: "2026-01-03T00:00:01.000Z" });
   alpha.people.setSpacePerson("task:k-1", "u-bob", "asked", "2026-01-03T00:00:00.000Z", "edit");
   alpha.people.setSpaceIn("u-bob", "group:g-2", "Regatta", "asked", "2026-01-03T00:00:00.000Z", "view");
   alpha.copy.soon(0);
   check(await until(() => !contactOn(beta, "u-bob") && contactOn(beta, "u-carol")?.at && contactOn(beta, "u-dave")?.ask === ME), "bob removed, carol a contact, oscar's ask of dave: beta has it as alpha does");
   check(!beta.people.comment("c-1") && !beta.people.emailInvite("c".repeat(24)), "and bob's comment and the invite, gone from alpha, are gone from beta");
+  check(waits(beta) === "note:n-1 u-gita own", `with what waited for the invite, and another role is another there too (${waits(beta)})`);
   check(beta.people.spacePerson("task:k-1", "u-bob")?.role === "edit" && beta.people.spaceIn("u-bob", "group:g-2")?.role === "view", "an invite sent again with another role has that role on beta");
   check(!beta.people.contactSeesNew().length && beta.people.contactSees("u-bob").map((r) => r.id).join() === "me,p-1", "what oscar dealt with on alpha, of what bob sees, is dealt with on beta, and what bob no longer sees is gone");
   alpha.presence = "presence-2";
