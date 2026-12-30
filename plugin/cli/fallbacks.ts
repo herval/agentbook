@@ -259,7 +259,7 @@ export function createFallbacks(h: FallbackHost) {
     const git = (await status(s.cwd || s.root)).split("\n");
     const cwd = s.cwd || s.root;
     const plan = (s.plan || []).map((x) => `  [${x.status === "completed" ? "x" : x.status === "in_progress" ? "now" : " "}] ${cut(x.text, 200)}`);
-    const recent = said.slice(-10).map((m) => `  ${m.from === "human" ? person : m.who || from}: ${cut(m.text.replace(/\s+/g, " ").trim(), 1500)}`);
+    const recent = said.slice(-10).map((m) => `  ${m.goal ? "agentbook" : m.from === "human" ? person : m.who || from}: ${cut(m.text.replace(/\s+/g, " ").trim(), 1500)}`);
     const note = [
       `[agentbook: you're taking over this thread from ${from}, which can't go on: ${sayWhy(f)}. ${goal ? "What's above is the goal the thread works toward" : `What's above is the last thing ${person} wrote there`}. ${from} may have done some of it already, so look at what's there and carry on; don't start over. ${from} has stopped, and what ${person} writes there comes to you until they switch back.`,
       cwd ? `You work in the same folder, ${cwd}${s.branch ? `, on branch ${s.branch}` : ""}: what's uncommitted there is this thread's work, now yours to go on with. The same limits hold for you: what needs ${person}'s OK still does.` : "",
@@ -281,13 +281,15 @@ export function createFallbacks(h: FallbackHost) {
   // Those go to another thread instead, each as it was sent: with what its agent was to be told with it, and whose words
   // it is (a routine's, a ping, a pick).
   function handOn(from: string, to: string, all = waitingOn(from)): void {
+    // (News for a goal only to one that can have the goal: any other leaves it paused where it is, and its news with it.)
+    all = all.filter((m) => !m.goal || capsOf(state.agents[state.sessions[to]?.agent]?.kind).goals);
     if (!all.length) return;
     const notes = all.map((m) => {
       const e = unheard(m)[0]?.event;
       return e && "text" in e && e.text?.startsWith(m.text) ? e.text.slice(m.text.length).trim() : "";
     });
     commit({ t: "message.drop", post: from, mids: all.map((m) => m.id) });
-    all.forEach((m, i) => commit({ t: "message.add", post: to, from: "human", via: m.via || "dash", text: m.text, files: (m.files || []).map((x) => (typeof x === "string" ? x : x.id)), queue: true, ...(notes[i] ? { note: notes[i] } : {}), ...(m.own === undefined ? {} : { own: m.own }), routine: m.routine, ping: m.ping, hook: m.hook, wait: m.wait, poll: m.poll }));
+    all.forEach((m, i) => commit({ t: "message.add", post: to, from: "human", via: m.via || "dash", text: m.text, files: (m.files || []).map((x) => (typeof x === "string" ? x : x.id)), queue: true, ...(notes[i] ? { note: notes[i] } : {}), ...(m.own === undefined ? {} : { own: m.own }), routine: m.routine, ping: m.ping, hook: m.hook, wait: m.wait, poll: m.poll, goal: m.goal }));
   }
   // The start that takes a thread over became a thread: what waits for that one goes to it. What it was started with it
   // has: that stays where it was said, and goes to nobody again.

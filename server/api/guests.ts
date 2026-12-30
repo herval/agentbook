@@ -188,8 +188,9 @@ export function threadNewsFor(post: string) {
     const guest = id !== all[0] && !talk;
     const got = talk ? sentTexts(talk, null) : null;
     for (const m of sinceJoined(joined[id], conversationOf(p.D.store.state, p.local))) {
-      // A slash command, and what it printed, are that thread's own business. So is being asked to vote (polls.ts).
-      if (!(m.at > since) || m.queued || m.command || m.poll || (m.from === "agent" && /^agentbook /.test(m.text))) continue;
+      // A slash command, and what it printed, are that thread's own business. So is being asked to vote (polls.ts), and what
+      // its goal hears (goals.ts).
+      if (!(m.at > since) || m.queued || m.command || m.poll || m.goal || (m.from === "agent" && /^agentbook /.test(m.text))) continue;
       const files = filesIn(p.D, m);
       if (!m.text && !files.length) continue;
       // What it got from a person's own thread is said above.
@@ -325,7 +326,7 @@ export function guestsShown(req: Viewer, host) {
 // What a guest said while it was in the thread, and what you said to it, as the thread shows it (by the page's ids,
 // each saying whose it is).
 // (One that was running when it was brought in: from then on.)
-export const guestSaid = (g: ThreadGuest, gp: PostRef, ms: StoredMessage[]) => relay.qualify(gp.D, sinceJoined(g, ms).filter((m) => !m.queued && !m.poll && (!g.removed || m.at < g.removed)).map((m) => ({ id: m.id, post: m.post, from: m.from, via: m.via, text: m.text, file_id: m.file_id, files: m.files, at: m.at, ...(m.ping ? { ping: m.ping } : {}) }))).map((m) => ({ ...m, guest: gp.id, agent: g.agent }));
+export const guestSaid = (g: ThreadGuest, gp: PostRef, ms: StoredMessage[]) => relay.qualify(gp.D, sinceJoined(g, ms).filter((m) => !m.queued && !m.poll && (!g.removed || m.at < g.removed)).map((m) => ({ id: m.id, post: m.post, from: m.from, via: m.via, text: m.text, file_id: m.file_id, files: m.files, at: m.at, ...(m.ping ? { ping: m.ping } : {}), ...(m.goal ? { goal: m.goal } : {}) }))).map((m) => ({ ...m, guest: gp.id, agent: g.agent }));
 // The guests to show on a thread's roster for this request: its owner sees all (they're the owner's own agents);
 // anyone else the host thread is shared with sees only guests whose own thread they may see, so a private guest thread's
 // title and agent don't leak — the same rule talkRecord uses.
@@ -459,7 +460,7 @@ export async function threadReadFor(D: Device, o: User, me: Asker, b) {
       const guest = x !== all[0];
       for (const m of sinceJoined(joined[x], conversationOf(q.D.store.state, q.local))) {
         const files = filesIn(q.D, m);
-        if (m.queued || m.poll || (!m.text && !files.length)) continue;
+        if (m.queued || m.poll || m.goal || (!m.text && !files.length)) continue;
         const raw = m.ping ? String(m.text || "").replace(PING_HEAD, "") : m.text;
         const said = m.ping ? `${pingName(m.ping)} -> ${threadNameOf(q)}` : m.from === "human" ? `${person || "the person"}${guest ? ` to ${threadNameOf(q)}` : ""}` : `${threadNameOf(q)}${guest ? " (a guest)" : ""}`;
         lines.push({ at: m.at, text: `  ${said}: ${saidWith(raw ? newsQuote(raw) : "", files)}`, files: files.length });

@@ -5,6 +5,7 @@
 // A chip is the Feed's own filters, said another way, so the address and the composer follow it as they follow any
 // filter: a workspace's is the Feed narrowed to that workspace, a group's to the group, an agent's to one that has no
 // workspace to pick, "needs you" is that status, and "all" is none of them.
+import { newsLines } from "../../plugin/shared/goals.ts";
 import { pingWords } from "../../plugin/shared/guests.ts";
 import { wholeName } from "../../plugin/shared/ids.ts";
 import { wakeOf } from "../../plugin/shared/wakes.ts";
@@ -93,7 +94,8 @@ export function lastLine(t: Thread, open: Question | null = null, subs: Sub[] = 
   if (ask?.ping) return { who: "", text: `${wholeName(ask.ping.from_label, ask.ping.from_agent) || "An agent"}: ${plainLine(pingWords(ask.text))}`, at: ask.at };
   const woke = ask?.hook ? wakeOf(ask)?.items[0] : null;
   if (woke) return { who: "", text: [woke.name, plainLine(woke.line || woke.title)].filter(Boolean).join(": "), at: ask.at };
-  if (ask) return { who: ask.routine || ask.hook || ask.goal ? "" : "you", text: plainLine(ask.text || ""), at: ask.at };
+  if (ask?.goal) return { who: "", text: plainLine(newsLines(ask.text)[0] || "News for the goal"), at: ask.at };
+  if (ask) return { who: ask.routine || ask.hook ? "" : "you", text: plainLine(ask.text || ""), at: ask.at };
   return { who: t.prompt || (t.talk && t.text) ? "you" : "", text: plainLine(t.prompt || t.text || ""), at: t.started || t.updated || "" };
 }
 // The list: pinned ones first, then by when each last had something said in it, the latest on top.

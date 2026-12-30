@@ -19,7 +19,7 @@ import { api, appOf, channelMode, describe, headless, hello, identity, offSwitch
 import { markOff } from "../shared/off.ts";
 import { HOME } from "../shared/home.ts";
 import { keyRefs, runsVault, shellQuote, vaultShell } from "../shared/vault.ts";
-import { LEADS_WORD } from "../shared/goals.ts";
+import { GOAL_HEAD, LEADS_WORD } from "../shared/goals.ts";
 import type { OutboxEvent, Question } from "../shared/types.ts";
 import { mermaidError } from "../lib/mermaid-check.ts";
 import { MERMAID_TIPS, mermaidInFile, mermaidWhy } from "../shared/mermaid.ts";
@@ -372,7 +372,7 @@ async function main() {
       // A new turn: the last one's end, if still owed, would end this one instead.
       owe(null);
       // Visual mode's reminder to show how the turn went, from agentbook.
-      const started = await status("working", firstLine(typed) || FROM_DASH[kind] || "Working", { turn: "start", settle_permissions: true, transcript: input.transcript_path, app: appOf() });
+      const started = await status("working", GOAL_HEAD.test(typed) ? "Reading news for the goal" : firstLine(typed) || FROM_DASH[kind] || "Working", { turn: "start", settle_permissions: true, transcript: input.transcript_path, app: appOf() });
       const said = started?.remind ? [started.remind] : [];
       // Its first prompt registered it (a session in a terminal, see SessionStart): what SessionStart would have said.
       const context = registered ? await contextOf() : "";

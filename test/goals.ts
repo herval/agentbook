@@ -201,6 +201,10 @@ try {
   lead.prompt(news || "");
   const shown = (await thread(lead.id)).messages?.at(-1);
   check(shown?.goal || (await thread(lead.id)).messages?.some((m: Json) => m.goal && /News for your goal/.test(m.text)), "which its thread has as news, not as its person's words", JSON.stringify(shown));
+  // Nor do other agents have it as those, nor find what a thread said a second time by it.
+  const read = (await agent(kite).get(`/thread?thread=${lead.id}`)).text || "";
+  const found = (await agent(kite).get(`/search?q=${encodeURIComponent("clock mocked twice")}`)).text || "";
+  check(/The conversation/.test(read) && !/News for your goal/.test(read) && !found.includes(lead.id), "and nor to another that reads it, or searches", JSON.stringify([read, found]));
 
   // ---------- a wait of its own (ab_when) ----------
   // It says itself when it wants to hear of two of them: once, when both are through, and not from the goal as well.

@@ -174,7 +174,7 @@ export function foundThreadRead(D: Device, o: User, me: Asker, local: string, wa
   const steps = t.work ? (work.steps(p.D, p.local)?.steps || []).filter((st) => st.kind !== "say").map((st) => st.title).filter(Boolean) : [];
   // A file is named with the page's id, for ab_thread_read({ file }), only to one who sees its work.
   const filesOf = (m) => (t.work ? filesIn(p.D, m) : []);
-  const said = t.messages.filter((m) => !m.queued && !m.poll && (m.text || filesOf(m).length));
+  const said = t.messages.filter((m) => !m.queued && !m.poll && !m.goal && (m.text || filesOf(m).length));
   const i = at ? said.findIndex((m) => m.id === at || relay.idOf(p.D, m.id) === at) : -1;
   const half = SEARCH_LINES / 2;
   const shown = i >= 0 ? said.slice(Math.max(0, i - half), i + half) : said.slice(-SEARCH_LINES);

@@ -241,6 +241,20 @@ try {
   check(/1 thread it started is at work/.test(lead.round("Started one on the pictures.", "It loads in 4 seconds") || ""), "a lead waits for one of its threads that Codex took over", [lead.stop, await how(kid.id, its7)]);
   const heard = await wakes(lead);
   check(/\(thread kids-0001\), which Codex [^,]+ took over, finished its turn: "Done: linger on the pictures/.test(heard), "and hears of its end, as that thread's", heard || (await how(lead.id, kid.id, its7)));
+  check((await thread(lead.id)).doing === "Reading news for the goal", "which is what it says it does then", (await thread(lead.id)).doing);
+  // News that waits for its turn to end goes along when that turn is its last, still as news.
+  const two = (await launch("nave-0001", () => req("POST", `/api/procs/${lead.proc()}/threads`, { do: "start", prompt: "Fix the menu" }), "Fix the menu")).s;
+  await until(async () => (await thread(two.id)).busy);
+  two.ends("The menu is fixed.");
+  const newsOn = async (id: string): Promise<Json[]> => ((await thread(id)).messages || []).filter((m: Json) => /The menu is fixed/.test(m.text));
+  const waits = await until(async () => (await newsOn(lead.id)).find((m) => m.queued));
+  rounds({ say: "It loads in 3 seconds.", ms: 400 });
+  out(lead);
+  const its9 = await taken(lead.id);
+  const moved = await until(async () => (await newsOn(its9)).find((m) => !m.queued));
+  const shows = await newsOn(lead.id);
+  check(waits?.goal && moved?.goal && shows.length === 1 && shows[0].goal && !shows[0].queued, "its own news goes with it to Codex, as news and not as its person's words", [waits, moved, shows, await how(lead.id, its9)]);
+  await tell(lead.id, { do: "clear" });
 
   // ---------- Claude Code goes on with Codex's ----------
   claudeApi.usage = usage(20);
