@@ -37,13 +37,19 @@ An id is the first half of the file's sha256, so one given twice is kept once. O
 
 A picture fills its box. `crop` (how close, and which part) is drawn where a board came with one, and a side handle cuts one made here. A small one may be in the row itself, as a data URL: theirs keep drawings that way, whose lines take the board's ink in the dark.
 
-**A pen line** is its points from its first one, a color and a thickness. The shake of a hand is taken out as it's kept, and it's drawn smooth through the middle of each leg. Their brushes (pencil, marker, watercolor) are drawn plain, and a highlighter see-through, which goes along with what it was drawn on (`on`). A line is pressed on where it's drawn, not in its box, and no arrow joins one or goes round it.
+**A pen line** is its points from its first one, a color and a thickness. The shake of a hand is taken out as it's kept, and it's drawn smooth through the middle of each leg. Their brushes (pencil, marker, watercolor) are drawn plain, and a highlighter see-through, which goes along with what it was drawn on (`on`). A line is pressed on where it's drawn, not in its box, and no arrow goes round it.
 
 ## The page (web/board/)
 
-One SVG group for each element, made again only when that element changes (draw.ts). What's set out for a page (scene.ts: boxes, lines of words, a table's columns, arrows' paths) is what's drawn, pressed on and checked, so what `ab_artifact_check` says is what a person sees.
+The editor is Open Relics' (`@open-relics/react/editor/standalone/whiteboard`), opened in a frame of ours, so a whiteboard here and one in anything else that uses the package are drawn and changed by the same code. It draws, and has the tools, the typing, the undo and the arrows' ways. What's ours is what it can't know:
 
-**Arrows** are kept as the two things they join. Their path is worked out each time (route.ts): the shortest way with the fewest turns over the lines that run beside everything near, round the shapes in between, clear of their edges. An arrow doesn't leave by a side another one comes in at, when there's another way. `bends`, `bow`, `fromSide` and `toSide` are followed where an element has them.
+- **The rows** (web/frame/rows.ts): asked for as they change, and changed by edits the server may refuse, which the editor then takes back.
+- **What the format says another way than these rows do** (web/board/rows.ts): the order of an element nobody ordered, the size of a shape's words and of a picture that don't say, and the turns of an arrow, which are places on the board there and are counted from what it joins here. What's shown is the same in both.
+- **Its colors** in the light, and the controls in each edition's (web/board/board.css, web/themes/editor.css).
+
+What's set out for a page (the package's `layout`: boxes, lines of words, a table's columns, arrows' paths) is what's drawn and checked, so what `ab_artifact_check` says is what a person sees.
+
+**Arrows** are kept as the two things they join. Their path is worked out each time: the shortest way with the fewest turns over the lines that run beside everything near, round the shapes in between, clear of their edges. An arrow doesn't leave by a side another one comes in at, when there's another way. `bends`, `bow`, `fromSide` and `toSide` are followed where an element has them.
 
 **The tools are along the top**, since the frame can be taller than what's in view under the page's head.
 

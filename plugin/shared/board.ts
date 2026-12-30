@@ -409,7 +409,7 @@ export interface Known {
 export function remember(known: Known, id: string, d: Data): void {
   if (problemWith(id, d)) known.add(likeness(d));
 }
-// What a copy gets of its own (web/board/change.ts, pasted), and what's right there: anything else counts as what it says.
+// What a copy gets of its own, and what's right there: anything else counts as what it says.
 const isAt = (v: unknown): boolean => typeof v === "number" && Math.abs(v) <= FAR;
 const joins = (v: unknown, d: Data): boolean => d.type === "arrow" && !!end(v);
 const PLACE: Record<string, (v: unknown, d: Data) => boolean> = {

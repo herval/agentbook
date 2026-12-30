@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Whiteboards in a browser (web/board/): one opened and drawn, its pages, moved over and brought closer; changed by hand
-// (add, move, resize, type, connect, group, color, delete, undo), what others change while it's open, one who can only
-// see it, dark, a phone, a long one, and full screen.
+// Whiteboards in a browser (web/board/, with the editor of @open-relics/react): one opened and drawn, its pages, moved over
+// and brought closer; changed by hand (add, move, resize, type, connect, group, color, delete, undo), what others change
+// while it's open, one who can only see it, dark, a phone, a long one, and full screen.
 // Run: node test/boards-ui.ts (needs Chrome: CHROME=<path>; AGENTBOOK_SHOT_DIR=<folder> keeps pictures)
 
 import { check, start, sleep, until } from "./harness-chrome.ts";
