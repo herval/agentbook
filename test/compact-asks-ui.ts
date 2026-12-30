@@ -137,7 +137,7 @@ try {
   await ask("wren", "Move the log sinks", { kind: "permission", title: "Allow Bash?", tool_name: "Bash", detail: "Apply the plan", preview: "terraform apply -target=module.sinks", request_id: "r1" });
   await ask("kite", "Clean the build", { kind: "permission", title: "Allow Bash?", tool_name: "Bash", preview: "cd /srv/app\nrm -rf build\nmake all", request_id: "r2" });
   await ask("heron", "Ship the queue", { title: "Merge the queue change now?", options: ["Merge now", "Merge after the next release", "Not yet"] });
-  await ask("finch", "Build the menubar", { title: "Which icon?", options: ["Outline|matches the system icons", "Filled"], default: "Outline", until: "23:45" });
+  await ask("finch", "Build the menubar", { title: "Which icon?", options: ["Outline|matches the system icons", "Filled"], default: "Outline", until: new Date(Date.now() + 5 * 3600e3).toISOString() });
   await ask("plover", "Forecast the bill", { kind: "text", title: "What growth should it assume?", default: "9%" });
   await ask("snipe", "Split the tests", { kind: "multi", title: "Which run every night?", options: ["Unit", "Browser", "Load"] });
   await req("POST", "/api/procs/p-snipe/questions", { body: { kind: "text", title: "At what time?" } });

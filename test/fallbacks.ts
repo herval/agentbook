@@ -34,7 +34,9 @@ const check = (cond: unknown, label: string, extra: unknown = "") => {
   if (!cond) failures++;
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async <T>(fn: () => T | Promise<T>, ms = 12000): Promise<T> => {
+// Long, for a slow machine: Claude Code is asked to take a thread over within 3 seconds here, and after more than 12 on
+// some of GitHub's.
+const until = async <T>(fn: () => T | Promise<T>, ms = 45000): Promise<T> => {
   const end = Date.now() + ms;
   for (;;) {
     const v = await fn();
