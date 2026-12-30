@@ -17,7 +17,7 @@ export const real = () => !!chrome.debugger;
 // for a mouse that only moves with the next frame, or after 5 seconds; a picture of the page never comes. A page that has
 // never been drawn drops its input until then, so the first move on each page is waited for whole.
 const FRAME = 250;
-const SHOT = 4000;
+const SHOT = 10e3;
 const version = "1.3";
 const keys: Record<string, [code: number, text?: string]> = {
   Enter: [13, "\r"], Tab: [9], Escape: [27], Backspace: [8], Delete: [46], Space: [32, " "], Home: [36], End: [35],
@@ -258,12 +258,16 @@ export class DebugTab {
     this.dialog = undefined;
     await this.send("Page.handleJavaScriptDialog", { accept, ...(text !== undefined && { promptText: text }) }, dialog.by);
   }
+  // Has Chrome draw the page as it is now. Nothing when it doesn't.
+  async draw(format: "png" | "jpeg" = "jpeg"): Promise<{ data: string } | void> {
+    const shot = this.send("Page.captureScreenshot", { format, ...(format === "jpeg" && { quality: 1, optimizeForSpeed: true }) });
+    shot.catch(() => {});
+    return Promise.race([shot, pause(SHOT)]);
+  }
   // A PNG, in base64.
   async screenshot(): Promise<string> {
     if (this.dialog) throw new Error(this.said());
-    const shot = this.send("Page.captureScreenshot", { format: "png" });
-    shot.catch(() => {});
-    const r = await Promise.race([shot, pause(SHOT)]);
+    const r = await this.draw("png");
     if (!r) throw new Error("No screenshot: Chrome isn't drawing. The computer's screen is asleep or locked.");
     return r.data;
   }

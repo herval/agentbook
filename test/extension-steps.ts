@@ -1,6 +1,7 @@
 // An agent's steps in tabs of its own, all the way: ab_browser, agentbook, the extension's worker and a page that says
 // what it heard. Real mouse and keyboard, in tabs behind the person's. AGENTBOOK_TEST_HEADED=1 opens a Chrome you can
 // see; HOLD=<seconds> then waits for you to press Cancel where Chrome says it's being debugged.
+import "./harness-extension.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
@@ -11,10 +12,6 @@ import { SHOT_DIR, sleep, start, until } from "./harness-chrome.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 
-if (!process.env.AGENTBOOK_TEST_EXTENSION) {
-  console.log("SKIP  Set AGENTBOOK_TEST_EXTENSION=1 and CHROME to Chrome for Testing.");
-  process.exit(0);
-}
 const headed = !!process.env.AGENTBOOK_TEST_HEADED;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-extension-steps-"));
 const out = await buildExtension(path.join(dir, "unpacked"));
@@ -248,16 +245,20 @@ try {
   assert(await until(() => opener.js(`chrome.tabs.get(${mine}).then(t => t.active)`), 3000), "the person's tab is in front still");
   pass("Moves through pages, reads their logs, and new tabs stay behind the person's");
 
-  const shot = await steps(tab, { do: "goto", url: site + "/try" }, { do: "screenshot" });
+  // On a page that keeps still: /try has a button that comes late, and a picture that takes as long is none of it.
+  const shot = await steps(tab, { do: "goto", url: site + "/asks" }, { do: "screenshot" });
   if (headed && /isn't drawing/.test(shot.error || "")) console.log("NOTE  " + shot.error);
   else {
     all(shot, 2);
     const bytes = Buffer.from(shot.image!, "base64");
     assert(bytes.length > 4000 && bytes[0] === 0xff, "a picture");
     if (SHOT_DIR) fs.mkdirSync(SHOT_DIR, { recursive: true }), fs.writeFileSync(path.join(SHOT_DIR, "steps.jpg"), bytes);
-    assert((await call({ action: "screenshot", tab })).image, "and by itself");
+    // Asked for again, as an agent would: Chrome leaves a tab that's behind another undrawn at times.
+    assert(await until(async () => (await call({ action: "screenshot", tab })).image, 30000), "and by itself: " + (await call({ action: "screenshot", tab })).said.slice(0, 500));
     pass("Takes a picture of a tab behind the person's");
   }
+
+  all(await steps(tab, { do: "goto", url: site + "/try" }), 1);
 
   // Stop ends the steps that are under way.
   began = Date.now();

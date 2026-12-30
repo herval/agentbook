@@ -7,13 +7,18 @@ import path from "node:path";
 
 // How long a call has to come in whole.
 export const SEND_MS = 30e3;
+// What it's started with. agentbook gives --dir alone, the program's own folder; the other two are shorter in
+// test/bot-server.ts, which waits for both.
+const given = (name: string): string | undefined => {
+  const at = process.argv.indexOf(name);
+  return at > 0 ? process.argv[at + 1] : undefined;
+};
+export const DIR = path.resolve(given("--dir") || ".");
 // How long an answer, or a file, waits for a caller that isn't taking it: up to twice this, as Node counts one that took
 // some of it as still going the first time.
-export const TAKE_MS = 15e3;
-
-// --dir <folder>: the program's own.
-const at = process.argv.indexOf("--dir");
-export const DIR = path.resolve(at > 0 ? process.argv[at + 1] : ".");
+export const TAKE_MS = Number(given("--take-ms") || 15e3);
+// What a caller's calls are counted over.
+const MINUTE_MS = Number(given("--minute-ms") || 60e3);
 
 /* ---------- agentbook-cli, on the pipe ---------- */
 
@@ -46,15 +51,15 @@ export function hear<To>(heard: (m: To) => void): void {
 const recent = new Map<string, number[]>();
 export function over(who: string, most: number): boolean {
   const now = Date.now();
-  const list = (recent.get(who) || []).filter((t) => now - t < 60e3);
+  const list = (recent.get(who) || []).filter((t) => now - t < MINUTE_MS);
   // One that's refused doesn't count, or a caller that keeps trying would never get through again.
   if (list.length >= most) return true;
   recent.set(who, [...list, now]);
   return false;
 }
 setInterval(() => {
-  for (const [k, l] of recent) if (Date.now() - l[l.length - 1] > 60e3) recent.delete(k);
-}, 60e3).unref();
+  for (const [k, l] of recent) if (Date.now() - l[l.length - 1] > MINUTE_MS) recent.delete(k);
+}, MINUTE_MS).unref();
 // Wrong keys are answered slowly past a few: guessing one takes forever anyway (32 random bytes), so this only keeps
 // the noise down. -> false when too many wait already.
 let slow = 0;

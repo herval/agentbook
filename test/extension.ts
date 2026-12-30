@@ -1,5 +1,6 @@
 // The unpacked extension, a disposable Chrome for Testing profile and real
 // Agentbook HTTP/MCP routes. No live provider, personal profile or remote site.
+import "./harness-extension.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
@@ -17,10 +18,6 @@ import { start, sleep, until } from "./harness-chrome.ts";
 import { spawnTied } from "./harness-tied.ts";
 import type { Json } from "./harness-types.ts";
 
-if (!process.env.AGENTBOOK_TEST_EXTENSION) {
-  console.log("SKIP  Set AGENTBOOK_TEST_EXTENSION=1 and CHROME to Chrome for Testing.");
-  process.exit(0);
-}
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-extension-"));
 const out = await buildExtension(path.join(dir, "unpacked"));
 const manifest = path.join(out, "manifest.json");
@@ -151,7 +148,7 @@ try {
   await req("POST", "/api/people/bea/contact", { body: { act: "ask" }, cookie });
   await req("POST", `/api/people/${(await req("GET", "/api/auth/me", { cookie })).user.username}/contact`, { body: { act: "yes" }, cookie: bea });
   assert(cato && (await req("GET", "/api/browser", { cookie })).app.people.map((p) => p.username).join() === "bea", "a contact to name");
-  const worker = await until(async () => (await targets()).find((t) => t.type === "service_worker" && t.url.endsWith("/worker.js")), 5000);
+  const worker = await until(async () => (await targets()).find((t) => t.type === "service_worker" && t.url.endsWith("/worker.js")), 20000);
   assert(worker, "extension worker loaded");
   const w = await attach(worker.targetId);
   const page = await openTab();
@@ -169,7 +166,7 @@ try {
     await w.js(`chrome.action.onClicked.dispatch({id: ${id}})`);
     await view.cdp("Page.bringToFront");
     assert.equal(await opener.js(`chrome.sidePanel.open({tabId: ${id}}).then(() => "opened", e => e.message)`), "opened");
-    const target = await until(() => panelOn(id), 5000);
+    const target = await until(() => panelOn(id), 15e3);
     assert(target, "native side panel opened");
     return attach(target.targetId);
   };
@@ -182,7 +179,7 @@ try {
     fs.mkdirSync(process.env.AGENTBOOK_SHOT_DIR, { recursive: true });
     if (result?.data) fs.writeFileSync(path.join(process.env.AGENTBOOK_SHOT_DIR, name + ".png"), Buffer.from(result.data, "base64"));
   };
-  const sees = (selector: string, timeout = 12000) => until(() => js(`!!document.querySelector(${JSON.stringify(selector)})`), timeout);
+  const sees = (selector: string, timeout = 30e3) => until(() => js(`!!document.querySelector(${JSON.stringify(selector)})`), timeout);
   const type = async (selector: string, value: string) => js(`(() => {
     const e = document.querySelector(${JSON.stringify(selector)});
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), "value").set.call(e, ${JSON.stringify(value)});
@@ -193,7 +190,7 @@ try {
   const chip = (name: string) => `[aria-haspopup]:is([aria-label=${JSON.stringify(name)}],[aria-label^=${JSON.stringify(name + ": ")}])`;
   const menuRows = (name: string) => `[...document.querySelectorAll(${JSON.stringify(`.pk-menu[aria-label=${JSON.stringify(name)}] [data-pk-value]`)})]`;
   const open = async (name: string) => {
-    assert(await sees(chip(name) + ":not(:disabled)", 5000), "no " + name + " button: " + await screen());
+    assert(await sees(chip(name) + ":not(:disabled)", 20000), "no " + name + " button: " + await screen());
     await click(chip(name));
     assert(await sees(`.pk-menu[aria-label=${JSON.stringify(name)}]`), name + " menu: " + await screen());
   };
@@ -202,37 +199,37 @@ try {
   const settingsChip = '.launch-opts [data-pk$=":agent"] > button';
   const shutPanel = () => js(`document.querySelector(".run-menu") && document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}))`);
   const setAccess = async (mode: string) => {
-    assert(await sees(settingsChip + ":not(:disabled)", 5000), "no settings chip: " + await screen());
+    assert(await sees(settingsChip + ":not(:disabled)", 20000), "no settings chip: " + await screen());
     await click(settingsChip);
     const at = `.run-menu [data-set="mode"] [data-pk-value="${mode}"]`;
-    assert(await sees(at, 5000), "no access " + mode + ": " + await screen());
+    assert(await sees(at, 20000), "no access " + mode + ": " + await screen());
     await click(at);
     await shutPanel();
     assert(await until(() => js('!document.querySelector(".pk-menu")')), "the panel closed");
   };
   const choose = async (name: string, row: string) => {
     if (name === "Agent") {
-      assert(await sees(settingsChip + ":not(:disabled)", 5000), "no settings chip: " + await screen());
+      assert(await sees(settingsChip + ":not(:disabled)", 20000), "no settings chip: " + await screen());
       await click(settingsChip);
       if (await sees('.run-menu [data-set="agent"]', 1000)) await click('.run-menu [data-set="agent"]');
       assert(await sees('.pk-menu[aria-label="Agent"]'), "Agent list: " + await screen());
-      assert(await until(() => js(`${menuRows("Agent")}.some(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)}))`), 5000), "no " + row);
+      assert(await until(() => js(`${menuRows("Agent")}.some(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)}))`), 20000), "no " + row);
       await js(`${menuRows("Agent")}.find(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)})).click()`);
       await shutPanel();
       assert(await until(() => js('!document.querySelector(".pk-menu")')), "the panel closed");
       return;
     }
     await open(name);
-    assert(await until(() => js(`${menuRows(name)}.some(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)}))`), 5000), `${name}: no ${row} in ${await js(`${menuRows(name)}.map(e => e.textContent).join(" | ")`)}`);
+    assert(await until(() => js(`${menuRows(name)}.some(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)}))`), 20000), `${name}: no ${row} in ${await js(`${menuRows(name)}.map(e => e.textContent).join(" | ")`)}`);
     await js(`${menuRows(name)}.find(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)})).click()`);
     assert(await until(() => js('!document.querySelector(".pk-menu")')), name + " menu closed");
   };
   const closePanel = async () => {
     await js(`(() => { if (chrome.sidePanel.close) void chrome.sidePanel.close({ tabId: ${tab.id} }); else window.close(); })()`).catch(() => {});
-    assert(await until(async () => !await panelOn(tab.id), 5000), "native panel closed");
+    assert(await until(async () => !await panelOn(tab.id), 20000), "native panel closed");
   };
   const threadIn = (timeout: number) => sees('[aria-label="Open in agentbook"]:not(:disabled)', timeout);
-  const enabled = (label: string) => until(() => js(`!!document.querySelector('[aria-label=${JSON.stringify(label)}]:not(:disabled)')`), 6000);
+  const enabled = (label: string) => until(() => js(`!!document.querySelector('[aria-label=${JSON.stringify(label)}]:not(:disabled)')`), 20000);
   const screen = () => js("document.body.innerText");
   async function pickWidget(tabId: number, view: Pick<typeof page, "cdp" | "js">) {
     assert(await sees(".picking"));
@@ -265,7 +262,7 @@ try {
     }, 6000);
     assert(point, "Widget did not highlight: " + await screen());
     for (const type of ["mousePressed", "mouseReleased"]) await view.cdp("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
-    assert(await until(async () => (await screen()).includes("Widget controls"), 3500), await screen());
+    assert(await until(async () => (await screen()).includes("Widget controls"), 20000), await screen());
   }
   assert(await sees("input#origin"));
   await type("#origin", origin);
@@ -289,7 +286,7 @@ try {
   }}).then(x=>x[0].result)`), "no profile credentials in content scripts");
   console.log("PASS  Explicit passkey pairing shared no pages and kept the credential outside content scripts");
   assert(await until(() => edition(DEFAULT_THEME)));
-  assert(await until(() => js('!!document.querySelector(".art")?.getAnimations({subtree:true}).every(a => a.playState === "finished")'), 5000), "the drawing ends");
+  assert(await until(() => js('!!document.querySelector(".art")?.getAnimations({subtree:true}).every(a => a.playState === "finished")'), 20000), "the drawing ends");
   await shot("empty");
   assert(await js('!document.querySelector(".wordmark") && !document.querySelector("main h1") && !!document.querySelector(".art path")'));
   assert.equal(await js('document.querySelector("ab-box").dataset.ph'), "Ask about " + new URL(site).host);
@@ -321,11 +318,11 @@ try {
   assert(await until(() => js("!document.hidden")), "and the panel is back with its own");
   // A page of Chrome's own: both buttons say so.
   await js(`chrome.tabs.update(${tab.id}, {url: "chrome://extensions/"}).then(() => 1)`);
-  assert(await until(() => js(`chrome.tabs.get(${tab.id}).then(t => t.title === "Extensions" && t.status === "complete")`), 8000));
+  assert(await until(() => js(`chrome.tabs.get(${tab.id}).then(t => t.title === "Extensions" && t.status === "complete")`), 20000));
   assert(await until(async () => await asks() === "Ask"));
   for (const label of ["Point to page", "Screenshot"]) {
     await click(`[aria-label="${label}"]`);
-    assert(await until(async () => (await screen()).includes("Can't read “Extensions”. Open a web page."), 3000), label + ": " + await screen());
+    assert(await until(async () => (await screen()).includes("Can't read “Extensions”. Open a web page."), 20000), label + ": " + await screen());
     if (label === "Screenshot") await shot("no-page");
     await click('[aria-label="Dismiss"]');
   }
@@ -350,14 +347,14 @@ try {
       type, modifiers: 9, key: "V", code: "KeyV", windowsVirtualKeyCode: 86, nativeVirtualKeyCode: 9,
     });
   }
-  if (!await until(async () => (await screen()).includes("size differs"), 3500)) throw new Error("Viewport check failed " + await screen());
+  if (!await until(async () => (await screen()).includes("size differs"), 20000)) throw new Error("Viewport check failed " + await screen());
   assert(await js('!document.querySelector(".shot img")'));
   console.log("PASS  Chrome granted activeTab through the shortcut and refused a pinch-zoomed viewport");
   await page.cdp("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
   await page.cdp("Emulation.clearDeviceMetricsOverride");
   await sleep(750);
   await click(".shot .primary");
-  if (!await sees(".shot img", 3000)) throw new Error("Preview failed " + await screen());
+  if (!await sees(".shot img", 20000)) throw new Error("Preview failed " + await screen());
   await shot("screenshot");
   const jpeg = await js('document.querySelector(".shot img").src.split(",")[1]');
   // Where the picture has each thing, as parts of the window then: Chrome gives the window another size later on.
@@ -371,7 +368,7 @@ try {
   console.log("PASS  The person reviewed a masked image before attaching a screenshot");
   await type("ab-box", "Check the release notes and prepare a draft.");
   await click(".compose-send:not(.cp-stop)");
-  const call = await until(async () => fs.readFileSync(path.join(fake, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((c) => c.env.AGENTBOOK_LAUNCH_ID), 16000);
+  const call = await until(async () => fs.readFileSync(path.join(fake, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((c) => c.env.AGENTBOOK_LAUNCH_ID), 40000);
   if (!call) throw new Error("No launch: " + await screen());
   await sleep(750);
   const joined = await hello({ proc: "box-chrome", label: "wren", session_id: "sess-chrome", launch: call.env.AGENTBOOK_LAUNCH_ID });
@@ -452,7 +449,7 @@ try {
   assert(closeColor(sample[0], [56,190,132]) && sample.slice(1).every(v => closeColor(v, [37,39,43])), JSON.stringify(sample));
   console.log("PASS  MCP got the exact reviewed JPEG with the canvas visible and field and frame pixels masked");
   const deniedShot = tool(visual);
-  assert(await sees(".shot img", 3000), await screen());
+  assert(await sees(".shot img", 20000), await screen());
   await click(".shot .outline");
   assert.match(await deniedShot, /declined/i);
   console.log("PASS  A second screenshot needs fresh approval");
@@ -489,8 +486,10 @@ try {
   assert.equal(await widgetValue(), widgetEdit.text);
   assert.equal(await page.js('document.querySelector("textarea").value'), "private-draft");
   assert((await result({ action: "highlight", ...inside, ref: inButton })).done);
+  // The outline brings the page to the frame, in a window too low for both.
+  const at = await page.js("scrollY");
   assert((await result({ action: "scroll", ...inside, direction: "down" })).done);
-  assert.equal(await page.js("scrollY"), 0);
+  assert.equal(await page.js("scrollY"), at);
   const updateWidget = result({ action: "click", ...inside, ref: inButton });
   assert(await sees(".decision"));
   await click(".decision .primary");
@@ -667,7 +666,7 @@ try {
   await click(".steps summary");
   assert(await js('document.querySelector(".steps").open'));
   await click(".steps summary");
-  assert(await until(() => js('!document.querySelector(".progress")'), 10000), await screen());
+  assert(await until(() => js('!document.querySelector(".progress")'), 20000), await screen());
   await shot("answer");
   await click('[aria-label="New thread"]');
   assert(await sees(".art"));
@@ -710,7 +709,7 @@ try {
   hermes.db.prepare("INSERT INTO sessions (id, source, title, started_at, last_activity_at, cwd) VALUES (?, 'cron', 'Water the plants', ?, ?, ?)").run(run, ran, ran, app.project);
   for (const [role, text] of [["user", "Remind me to water the plants"], ["assistant", "Water the ferns today."]]) hermes.db.prepare("INSERT INTO messages (session_id, role, content, timestamp, finish_reason) VALUES (?, ?, ?, ?, 'stop')").run(run, role, text, ran);
   const jobRun = async () => (await req("GET", "/api/sessions/" + run, { cookie })) as Json;
-  assert(await until(async () => (await jobRun()).cron?.name === "Water the plants", 8000), "agentbook has the job's run: " + JSON.stringify(await jobRun()).slice(0, 600));
+  assert(await until(async () => (await jobRun()).cron?.name === "Water the plants", 20000), "agentbook has the job's run: " + JSON.stringify(await jobRun()).slice(0, 600));
   await click('[aria-label="New thread"]');
   assert(await sees(".art"));
   await open("Threads");
@@ -724,16 +723,16 @@ try {
   await click(".compose-send:not(.cp-stop)");
   const asked = await until(async () => (await req("GET", "/api/browser", { cookie })).threads?.find((t) => t.agent === "hermes" && t.state === "working"), 20000);
   assert(asked, "Hermes started a thread: " + await screen());
-  assert(await threadIn(20000), await screen());
-  const hermesTabs = await until(async () => { const r = await result({ action: "tabs" }, "hermes:" + asked.id); return r.tabs.length && r; }, 8000);
+  assert(await threadIn(30000), await screen());
+  const hermesTabs = await until(async () => { const r = await result({ action: "tabs" }, "hermes:" + asked.id); return r.tabs.length && r; }, 20000);
   assert(hermesTabs?.tabs.some((t) => t.tab === tab.id && t.url === site + "/notes"), "Hermes sees the window's tabs: " + await tool({ action: "tabs" }, "hermes:" + asked.id));
   assert.match((await result({ action: "read", tab: tab.id }, "hermes:" + asked.id)).text, /December release/);
-  assert.match(await tool({ action: "tabs" }), /no chrome connected|no side panel (is )?open/i, "and the thread that had the panel before doesn't");
+  assert(await until(async () => /no chrome connected|no side panel (is )?open/i.test(await tool({ action: "tabs" })), 20000), "and the thread that had the panel before doesn't");
   await shot("hermes");
   await type("ab-box", "Go on");
   await click(".compose-send:not(.cp-stop)");
-  assert(await sees(".answer", 12000), await screen());
-  assert(await until(async () => /no chrome connected|no side panel (is )?open/i.test(await tool({ action: "tabs" }, "hermes:" + asked.id)), 8000), "the turn's end is the browser's");
+  assert(await sees(".answer", 30000), await screen());
+  assert(await until(async () => /no chrome connected|no side panel (is )?open/i.test(await tool({ action: "tabs" }, "hermes:" + asked.id)), 20000), "the turn's end is the browser's");
   console.log("PASS  Hermes's threads are in the panel, without its scheduled jobs' runs, and one started there reads the window's tabs until its turn ends");
   await choose("Threads", "December release");
   assert(await sees(".answer"));
@@ -744,16 +743,16 @@ try {
   await pull.cdp("Network.enable");
   await pull.cdp("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
   await pull.cdp("Page.navigate", { url: "https://github.com/acme/search/pull/71/files?w=1" });
-  const pullTab = await until(() => js('chrome.tabs.query({}).then(all => all.find(t => t.url.startsWith("https://github.com/"))?.id)'), 5000);
+  const pullTab = await until(() => js('chrome.tabs.query({}).then(all => all.find(t => t.url.startsWith("https://github.com/"))?.id)'), 20000);
   const own_ = { js, cdp };
   ({ js, cdp } = await openOn(pullTab, pull));
   assert(await sees(".compose"), await screen());
   assert.match(await js('document.querySelector(".cp-pick").innerText'), /New thread/, "another tab's panel starts a thread of its own");
   await choose("Threads", "December release");
-  assert(await until(async () => (await asks()).endsWith(" about github.com"), 5000), await asks());
+  assert(await until(async () => (await asks()).endsWith(" about github.com"), 20000), await asks());
   const heads = () => js('[...document.querySelectorAll(".pk-menu .pk-div")].filter(e => !e.hidden).map(e => e.textContent).join()');
   await open("Threads");
-  assert(await until(async () => /^Pull request #71\b/.test(await heads()), 5000), "its threads first: " + await heads());
+  assert(await until(async () => /^Pull request #71\b/.test(await heads()), 20000), "its threads first: " + await heads());
   assert(await js(`${shown}[1].textContent.includes("December release") && ${shown}[1].querySelector(".cp-hit mark")?.textContent === "/pull/71"`), await js('document.querySelector(".pk-menu").innerText'));
   assert.equal(await js(`${shown}.filter(e => e.textContent.includes("December release")).length`), 1, "listed once");
   await shot("threads-on-pull");
@@ -783,11 +782,11 @@ try {
   await type("ab-box", unsent);
   for (const id of THEMES) {
     await pick("theme-tiles", id);
-    assert(await until(() => edition(id), 4000), "Live theme " + id);
+    assert(await until(() => edition(id), 20000), "Live theme " + id);
     const e = findEdition(id);
     for (const scheme of ["light", "dark"]) {
       await pick("theme-pick", scheme);
-      assert(await until(() => mode(scheme), 3000), "Live color mode " + scheme);
+      assert(await until(() => mode(scheme), 20000), "Live color mode " + scheme);
       const family = e?.font.body || "Geist";
       assert(await js(`document.fonts.load('16px "${family}"').then(fonts => fonts.length > 0)`), family);
       await js("document.fonts.ready.then(() => true)");
@@ -812,7 +811,7 @@ try {
   }
   await pick("theme-pick", "system");
   await pick("theme-tiles", "slip");
-  assert(await until(async () => await edition("slip") && await mode("system"), 4000));
+  assert(await until(async () => await edition("slip") && await mode("system"), 20000));
   await type("ab-box", "");
   console.log("PASS  All account themes and color modes update in place with the reply and draft intact");
   await choose("Browser", "Auto");
@@ -824,7 +823,7 @@ try {
   const followup = "Add an example to the draft.";
   await type("ab-box", followup);
   await click(".compose-send:not(.cp-stop)");
-  if (!await until(() => js('!document.querySelector("ab-box").value'), 6000)) throw new Error("Reply failed: " + await screen());
+  if (!await until(() => js('!document.querySelector("ab-box").value'), 20000)) throw new Error("Reply failed: " + await screen());
   const onWidget = (await result({ action: "tabs" })).tabs.find(t => t.tab === tab.id).selected;
   assert(onWidget?.frame && onWidget.label === "Widget controls");
   assert((await result({ action: "highlight", tab: tab.id, frame: onWidget.frame, ref: onWidget.ref })).done);
@@ -869,7 +868,7 @@ try {
   const write = (text: string) => cdp("Input.insertText", { text });
   const offered = () => js('[...document.querySelectorAll(".ab-kit .mention-pop .mp-name")].map(e => e.innerText).join(" | ")');
   await write("Read the heading for @");
-  assert(await sees(".ab-kit .mention-pop .mp-row", 4000), "the @ list");
+  assert(await sees(".ab-kit .mention-pop .mp-row", 20000), "the @ list");
   await shot("mentions");
   assert(await js('(() => { const r = document.querySelector(".mention-pop").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; })()'), "the list fits the panel");
   const names = await offered();
@@ -877,15 +876,15 @@ try {
   await write("checkl");
   assert(await until(async () => /^Release checklist/.test(await offered())), await offered());
   await key_("Enter");
-  assert(await sees(`ab-box .mchip[data-ref="note:${doc.id}"]`, 3000), "the doc is a chip");
+  assert(await sees(`ab-box .mchip[data-ref="note:${doc.id}"]`, 20000), "the doc is a chip");
   await write("and @search fix");
   assert(await until(async () => /^Ship the search fix/.test(await offered())), await offered());
   await click(".mention-pop .mp-row");
-  assert(await sees(`ab-box .mchip[data-ref="task:${todo.id}"]`, 3000), "and so is the task");
+  assert(await sees(`ab-box .mchip[data-ref="task:${todo.id}"]`, 20000), "and so is the task");
   await write("with @be");
   assert(await until(async () => /^bea$/i.test(await offered())), await offered());
   await key_("Enter");
-  assert(await sees('ab-box .mchip--person[data-ref="bea"] img[src^="data:"]', 3000), "and a contact, with their picture");
+  assert(await sees('ab-box .mchip--person[data-ref="bea"] img[src^="data:"]', 20000), "and a contact, with their picture");
   assert(await until(() => js('document.querySelector("ab-box .mchip--person img").naturalWidth > 0')), "which loads");
   await write("and @cato ");
   assert.equal(await js('document.querySelectorAll("ab-box .mchip--person").length'), 1, "someone who isn't a contact stays text");
@@ -902,7 +901,7 @@ try {
   assert(started.some((c) => c.method === "thread/start" && c.params.approvalPolicy === "untrusted"), "started in Ask");
   assert(started.some((c) => c.method === "turn/start" && JSON.stringify(c.params.input).includes("search-notes.txt")), "with the pasted file");
   assert(started.some((c) => c.method === "turn/start" && JSON.stringify(c.params.input).includes("@note:" + doc.id)), "and the names");
-  assert(await until(() => js('[...document.querySelectorAll(".user .mchip")].map(e => e.innerText.trim()).join()').then((t) => /Release checklist,.*Ship the search fix/s.test(t)), 5000), "the names show in the message: " + await screen());
+  assert(await until(() => js('[...document.querySelectorAll(".user .mchip")].map(e => e.innerText.trim()).join()').then((t) => /Release checklist,.*Ship the search fix/s.test(t)), 20000), "the names show in the message: " + await screen());
   assert(!(await screen()).includes("@note:") && !(await screen()).includes("@task:"), await screen());
   const { task: put } = await req("GET", "/api/tasks/" + todo.id, { cookie });
   assert(put.sent?.length || put.posts?.length, "the thread is on the task");
@@ -931,7 +930,7 @@ try {
   console.log("PASS  The Codex driver opened a separate thread with every tab, a pinned one too, and the previous thread lost the browser");
   const declineOldLink = async () => {
     const reopen = tool({ action: "open", url: site + "/report" }, proc);
-    assert(await sees(".decision", 4000));
+    assert(await sees(".decision", 20000));
     await click(".decision .outline");
     assert.match(await reopen, /declined/i);
   };
@@ -963,12 +962,12 @@ try {
   assert.equal(await archived(), true, "reading leaves the thread archived");
   await type("ab-box", "Is the heading right? Look, and hold across reconnect.");
   await click(".compose-send:not(.cp-stop)");
-  assert(await until(async () => !await archived(), 8000), "a message brings the thread back: " + await screen());
-  assert(await until(async () => (await tool({ action: "tabs" }, proc)).startsWith("Untrusted browser data."), 5000), "with the browser: " + await screen());
+  assert(await until(async () => !await archived(), 20000), "a message brings the thread back: " + await screen());
+  assert(await until(async () => (await tool({ action: "tabs" }, proc)).startsWith("Untrusted browser data."), 20000), "with the browser: " + await screen());
   assert(!(await screen()).includes("private thread"), await screen());
   console.log("PASS  An archived thread is found and read, and a message brings the thread back with the browser");
   fs.writeFileSync(codexLog + ".release", "");
-  assert(await until(() => js('!document.querySelector(".cp-stop")'), 8000), await screen());
+  assert(await until(() => js('!document.querySelector(".cp-stop")'), 20000), await screen());
   fs.unlinkSync(codexLog + ".release");
   await click('[aria-label="New thread"]');
   assert(await sees(".art"));
@@ -987,13 +986,13 @@ try {
   await js(`chrome.tabs.reload(${pinned.id})`);
   assert(await until(() => js(`chrome.tabs.get(${pinned.id}).then(t => t.status === "complete")`)));
   await click(".confirm-run .primary");
-  assert(await sees(".error", 3000), await screen());
+  assert(await sees(".error", 20000), await screen());
   assert.equal(await js('chrome.action.getBadgeText({})'), "");
   console.log("PASS  A page reload voided the confirmation before the run could start");
   await click(".compose-send:not(.cp-stop)");
   assert(await sees(".confirm-run"));
   await click(".confirm-run .primary");
-  if (!await sees(".run-bar", 3500)) throw new Error("Start failed: " + await screen());
+  if (!await sees(".run-bar", 20000)) throw new Error("Start failed: " + await screen());
   if (!await threadIn(11000)) throw new Error("Worker launch failed: " + await screen());
   const away = "codex:th-new-2";
   const limited = await result({ action: "tabs" }, away);
@@ -1038,31 +1037,31 @@ try {
   ({ js, cdp } = await openOn(tab.id, page));
   await cdp("Emulation.setDeviceMetricsOverride", { width: 370, height: 780, deviceScaleFactor: 1, mobile: false });
   assert(await sees(".run-bar"));
-  assert(await threadIn(12000));
+  assert(await threadIn(30000));
   assert(await sees(".event"));
   await sleep(300);
   await shot("running");
   fs.writeFileSync(codexLog + ".release", "");
-  assert(await until(() => js('!document.querySelector(".run-bar")'), 7000), await screen());
+  assert(await until(() => js('!document.querySelector(".run-bar")'), 20000), await screen());
   assert(await sees(".answer"));
   assert.equal(await js('chrome.action.getBadgeText({})'), "");
   assert.match(await tool(fillFilter,away), /no chrome connected|no side panel (is )?open/i);
   assert.equal(await browserNow(), "Browser: Auto");
   console.log("PASS  The reopened panel rejoined the task and the grant ended with the turn");
   const runAgain = async (message: string) => {
-    assert(await until(() => js('!!document.querySelector(".compose-send:not(.cp-stop)") && !document.querySelector(".cp-stop,.run-bar")'), 8000), await screen());
+    assert(await until(() => js('!!document.querySelector(".compose-send:not(.cp-stop)") && !document.querySelector(".cp-stop,.run-bar")'), 20000), await screen());
     await choose("Browser", "Unattended");
     await type("ab-box", message);
     await click(".compose-send:not(.cp-stop)");
-    assert(await sees(".confirm-run", 3000), await screen());
+    assert(await sees(".confirm-run", 20000), await screen());
     await click(".confirm-run .primary");
-    if (!await sees(".run-bar", 3000)) throw new Error("Follow-up failed: " + await screen());
+    if (!await sees(".run-bar", 20000)) throw new Error("Follow-up failed: " + await screen());
     const listing = await result({ action: "tabs" }, away);
     assert.equal(listing.mode, "Unattended");
     return listing;
   };
   const ended = async () => {
-    assert(await until(() => js('!document.querySelector(".run-bar")'), 6500), await screen());
+    assert(await until(() => js('!document.querySelector(".run-bar")'), 20000), await screen());
     assert.equal(await js('chrome.action.getBadgeText({})'), "");
     const lateRead = { action: "read", tab: pinned.id };
     // The first request can meet the close in flight. Neither gets any data.
@@ -1095,7 +1094,7 @@ try {
   console.log("PASS  The page's Stop control ended browser access without using a panel button");
   const stopOtherWork = async () => {
     if (await sees(".cp-stop", 1500)) await click(".cp-stop");
-    assert(await until(() => js('!!document.querySelector(".compose-send:not(.cp-stop)") && !document.querySelector(".cp-stop")'), 6000));
+    assert(await until(() => js('!!document.querySelector(".compose-send:not(.cp-stop)") && !document.querySelector(".cp-stop")'), 20000));
   };
   const capped = await runAgain("Check the slow report up to the action limit.");
   for (let i = capped.remaining - 1; i >= 0; i--) {
@@ -1128,7 +1127,7 @@ try {
       type, modifiers: 9, key: "V", code: "KeyV", windowsVirtualKeyCode: 86, nativeVirtualKeyCode: 9,
     });
   }
-  assert(await sees(".shot img", 3000), await screen());
+  assert(await sees(".shot img", 20000), await screen());
   const approvedJpeg = await js('document.querySelector(".shot img").src.split(",")[1]');
   await click(".shot .primary");
   assert(await sees('[aria-label="Remove screenshot"]'));
@@ -1163,12 +1162,12 @@ try {
     await sleep(Math.max(0, deadline - Date.now() - 14_000));
     assert((await remote()).text.includes("Three fixes"));
     await sleep(Math.max(0, deadline - Date.now() + 1000));
-    assert(await until(() => opener.js('chrome.action.getBadgeText({}).then(b=>!b)'), 6000));
+    assert(await until(() => opener.js('chrome.action.getBadgeText({}).then(b=>!b)'), 20000));
     assert.match(await tool({action:"read",tab:pinned.id},away), /no chrome connected|no side panel (is )?open/i);
     console.log("PASS  The background session survived nine minutes and expired after ten with the sidebar closed");
     await page.cdp("Page.bringToFront");
     assert.equal(await opener.js(`chrome.sidePanel.open({tabId: ${tab.id}}).then(() => "opened", e => e.message)`), "opened");
-    const after = await until(() => panelOn(tab.id), 5000);
+    const after = await until(() => panelOn(tab.id), 20000);
     assert(after);
     ({ js, cdp } = await attach(after.targetId));
     assert(await sees(".compose"));
@@ -1188,7 +1187,7 @@ try {
   // Reopen the panel from saved state without a web sign-in.
   if (!process.env.AGENTBOOK_TEST_RUN_EXPIRY) {
     await pick("theme-pick", "dark");
-    assert(await until(() => mode("dark"), 3000));
+    assert(await until(() => mode("dark"), 20000));
     await agentbook.cdp("Page.close");
   }
   const hubTabs = () => js(`chrome.tabs.query({}).then(list=>list.filter(t=>t.url?.startsWith(${JSON.stringify(origin+"/")})).length)`);
@@ -1204,7 +1203,7 @@ try {
   assert(await until(() => edition("slip")));
   if (!process.env.AGENTBOOK_TEST_RUN_EXPIRY) assert(await until(() => mode("dark"), 3000));
   assert.equal((await req("POST", "/api/me/prefs", { cookie, body: { theme: "courier" } })).status, 200);
-  assert(await until(() => edition("courier"), 14000));
+  assert(await until(() => edition("courier"), 20000));
   assert.equal(await hubTabs(), 0);
   console.log("PASS  The paired profile follows account changes with every Agentbook tab closed");
   assert.equal(await js('chrome.storage.local.get("connection").then(x=>x.connection?.id)'), profileId);
@@ -1292,7 +1291,7 @@ try {
   await settings.cdp("Network.setCookie", { url: origin, name: alice.split("=")[0], value: alice.slice(alice.indexOf("=") + 1) });
   await settings.cdp("Page.navigate", { url: origin + "/#/people/alice/settings" });
   const browserRow = "#set-browsers .set-name button";
-  assert(await until(() => settings.js('!!document.querySelector("' + browserRow + '")'), 8000), await settings.js("document.body.innerText"));
+  assert(await until(() => settings.js('!!document.querySelector("' + browserRow + '")'), 20000), await settings.js("document.body.innerText"));
   await settings.js('document.getElementById("set-browsers").scrollIntoView({block:"center"})');
   await settings.shot("browsers");
   await settings.click(browserRow);

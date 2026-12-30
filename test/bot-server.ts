@@ -12,7 +12,6 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { TAKE_MS } from "../plugin/apart/serve.ts";
 import { atMost } from "../plugin/apart/spawn.ts";
 import { botScript, botServerArgs, spawnBotServer } from "../plugin/botserver/spawn.ts";
 import { BOT_TOOLS, INSTRUCTIONS } from "../plugin/botserver/tools.ts";
@@ -38,8 +37,13 @@ const undelivered: number[] = [];
 const calls: Extract<FromBotServer, { t: "call" }>[] = [];
 let uploaded = "";
 let port = 0;
+// A caller's minute, and how long an answer waits for one that isn't taking it, both shorter than the real ones: this
+// waits for each to pass.
+const MINUTE_MS = 15e3;
+const TAKE_MS = 4e3;
 const server = spawnBotServer({
   dir,
+  args: (d) => [...botServerArgs(d), "--minute-ms", String(MINUTE_MS), "--take-ms", String(TAKE_MS)],
   log: (line) => void lines.push(line),
   heard: (m) => {
     if (m.t === "up") port = m.port;
@@ -195,7 +199,7 @@ try {
   for (let i = 0; i < CALLS_A_MINUTE + 5 && last !== 429; i++) last = (await rpc("ping")).status;
   check(last === 429, `past ${CALLS_A_MINUTE} calls in a minute, a key waits`);
   const wait = Date.now();
-  while (last === 429 && Date.now() - wait < 65e3) {
+  while (last === 429 && Date.now() - wait < MINUTE_MS + 5e3) {
     last = (await rpc("ping")).status;
     await sleep(500);
   }
