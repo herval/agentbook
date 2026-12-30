@@ -87,7 +87,7 @@ import { serversIn } from "./ports.ts";
 import { createRuns } from "./runs.ts";
 import { createTerminals } from "./terminals.ts";
 import { installedByClaude } from "./uninstall.ts";
-import { MAIN_CHECK_MS, checkMain, installOf, mainAhead, mainSaid, maybeUpdate, runningCommit, updateInfo, updateMode, updateState, updateTrack } from "./update.ts";
+import { MAIN_CHECK_MS, checkMain, installOf, mainAhead, mainSaid, maybeUpdate, notFromHere, runningCommit, updateInfo, updateMode, updateState, updateTrack } from "./update.ts";
 import { newestOf } from "../shared/versions.ts";
 import { createGroupFiles } from "./group-files.ts";
 import { forgetLeftovers } from "./leftovers.ts";
@@ -1612,6 +1612,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const u = updateInfo({ latest, install: INSTALL });
     if (u.mode === "auto" && u.state !== "failed") return session ? {} : { update: `agentbook-cli ${latest} is out, and this machine has ${VERSION}. ${u.state === "updating" ? "It's updating now." : "It updates itself once no agent is mid-turn."}` };
     const failed = u.state === "failed" ? ` It tried to update itself and couldn't: ${u.error}` : "";
+    if (INSTALL.kind === "app") return session ? {} : { update: `agentbook-cli ${latest} is out, and this machine has ${VERSION}: ${u.why || "the agentbook app updates it"}.` };
     if (u.mode === "ask" || u.mode === "off" || u.mode === "auto") return { update: `agentbook-cli ${latest} is out, and this machine has ${VERSION}.${failed} To update: agentbook-cli update` };
     const how = installedByClaude() ? "claude plugin marketplace update agentbook && claude plugin update agentbook@agentbook" : `git -C "${path.dirname(PLUGIN_ROOT)}" pull, then agentbook-cli down and agentbook-cli up`;
     return { update: `agentbook-cli ${latest} is out, and this machine has ${VERSION}. To update: ${how}` };
@@ -5548,7 +5549,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // only checked against what it runs).
   commands["cli.update"] = async ({ to, commit, auto }) => {
     if (!isVersion(to)) return no(400, "That isn't a version.");
-    if (INSTALL.kind === "none") return no(409, `${MACHINE}'s agentbook-cli isn't updated from here: ${INSTALL.why}.`);
+    const not = notFromHere(INSTALL);
+    if (not) return no(409, `${MACHINE}'s agentbook-cli isn't updated from here: ${not}.`);
     if (updateMode() === "off") return no(409, `Updates are off on ${MACHINE}, which only someone at it changes: agentbook-cli update auto.`);
     if (auto) gate.agree({ update: "auto" });
     const main = updateTrack(INSTALL) === "main";
@@ -5560,6 +5562,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (why === "bad") return no(409, `${to} was tried on ${MACHINE} and didn't work, so it isn't tried again from here. At the machine: agentbook-cli update ${to}.`);
     if (why) return no(409, `${MACHINE} can't update now: ${why}.`);
     return { started: true, to };
+  };
+  // Alpha releases, on or off, where one of agentbook's apps runs this: main's commits as they're pushed, or only what
+  // the app brings. Off changes nothing that runs: it stays until the app has a newer version.
+  commands["cli.alpha"] = async ({ on }) => {
+    if (INSTALL.kind !== "app") return no(409, `agentbook's app doesn't run agentbook on ${MACHINE}.`);
+    gate.agree({ update_track: on ? "main" : "releases" });
+    uplink?.infoChanged();
+    if (on) void checkUpdates({ within: 0 });
+    return { on: !!on };
   };
   commands["cloud.setup"] = async ({ script, v }, c) => {
     const fake = process.env.AGENTBOOK_CLOUD_SETUP_SHELL; // the tests', which run no real script

@@ -576,6 +576,8 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // version comes with it: the machine pulls main from the repo it was cloned from itself.
   // `auto`: and from now on it updates by itself.
   "cli.update": { steer: true, expires: 600e3, fields: { to: S(40), "auto?": B } },
+  // Alpha releases on or off, where one of agentbook's apps runs agentbook-cli: main's commits, or the app's versions.
+  "cli.alpha": { steer: true, now: true, expires: 60e3, fields: { on: B } },
   // A shared machine's owner adds someone to it, or takes them off: { envelope: { v: 1, kind: "members.change",
   // machine, user, at, remove? }, sig }. The machine's root helper checks an add is signed by its owner's passkey
   // (plugin/cli/seat-helper.ts); taking someone off isn't signed.

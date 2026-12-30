@@ -5,8 +5,9 @@
 // In it: Node 24 for the platform (the newest 24.x, its archive checked against nodejs.org's SHASUMS256 and kept in
 // dist/cache), the one-file build in a plugin folder (as build.ts makes dist/plugin), Claude Code's marketplace for that
 // plugin, and iroh's native module, which the build leaves out (build.ts). runtime.json names it <version>-<commit>:
-// versions repeat across commits. A platform that isn't this machine's is made the same way: nothing in it is compiled
-// here.
+// versions repeat across commits. `build` counts main's commits, which says whether an alpha release (scripts/alpha.ts,
+// this without Node and iroh) is newer. A platform that isn't this machine's is made the same way: nothing in it is
+// compiled here.
 
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -69,23 +70,39 @@ async function iroh(platform: RuntimePlatform, into: string) {
   execFileSync("tar", ["-xzf", file, "-C", path.join(into, pkg), "--strip-components=1"]);
 }
 
-export async function makeRuntime({ out, platform }: { out: string; platform: RuntimePlatform }): Promise<{ name: string; version: string; node: string }> {
-  const t = Date.now();
+// What's checked out here. `build`, how many commits it has, isn't said of changes nobody committed, which come after no
+// commit on main.
+export function checkedOut(): { version: string; commit: string; build: number | null; name: string } {
   const git = (...a: string[]) => execFileSync("git", ["-C", ROOT, ...a], { encoding: "utf8" }).trim();
   const version = JSON.parse(fs.readFileSync(path.join(ROOT, "plugin", ".claude-plugin", "plugin.json"), "utf8")).version as string;
   const commit = git("rev-parse", "HEAD");
   // Built from changes not committed yet: a name of its own each time, so the app takes it in place of the last.
   const dirty = git("status", "--porcelain", "--", "plugin", "server", "web", "package.json", "package-lock.json") !== "";
-  const name = `${version}-${commit.slice(0, 7)}${dirty ? `-dev${Math.floor(Date.now() / 1000)}` : ""}`;
-
-  fs.rmSync(out, { recursive: true, force: true });
+  if (!dirty && git("rev-parse", "--is-shallow-repository") === "true") throw new Error("This clone hasn't all of main's commits, which number the build: git fetch --unshallow (fetch-depth: 0 on GitHub's machines).");
+  return { version, commit, build: dirty ? null : Number(git("rev-list", "--count", "HEAD")), name: `${version}-${commit.slice(0, 7)}${dirty ? `-dev${Math.floor(Date.now() / 1000)}` : ""}` };
+}
+// agentbook's part of it, which is the same on every platform: the build in its plugin folder and the marketplace, in
+// `out`/agentbook, and what starts it on Linux.
+export async function makeAgentbook(out: string) {
   const market = path.join(out, "agentbook");
   const plugin = path.join(market, "plugin");
   fs.mkdirSync(path.join(market, ".claude-plugin"), { recursive: true });
   fs.cpSync(path.join(ROOT, ".claude-plugin", "marketplace.json"), path.join(market, ".claude-plugin", "marketplace.json"));
   fs.cpSync(path.join(ROOT, "plugin"), plugin, { recursive: true, filter: (p) => ![".DS_Store", "node_modules", "agentbook.mjs"].includes(path.basename(p)) });
   await buildBundle({ out: path.join(plugin, "agentbook.mjs") });
-  await iroh(platform, path.join(market, "node_modules"));
+  // As a login shell would run it, for an app that isn't started from one. (On a Mac the app's own Run.swift does that.)
+  for (const f of ["run", "run.mjs"]) fs.copyFileSync(path.join(ROOT, "desktop", "runtime", f), path.join(out, f));
+  fs.chmodSync(path.join(out, "run"), 0o755);
+}
+// The iroh this checkout has, which is what it needs.
+export const irohVersion = (): string => JSON.parse(fs.readFileSync(createRequire(path.join(ROOT, "package.json")).resolve("@number0/iroh/package.json"), "utf8")).version;
+
+export async function makeRuntime({ out, platform }: { out: string; platform: RuntimePlatform }): Promise<{ name: string; version: string; node: string }> {
+  const t = Date.now();
+  const { version, commit, build, name } = checkedOut();
+  fs.rmSync(out, { recursive: true, force: true });
+  await makeAgentbook(out);
+  await iroh(platform, path.join(out, "agentbook", "node_modules"));
 
   const { file, node } = await nodeArchive(platform);
   const nodeDir = path.join(out, "node");
@@ -96,13 +113,7 @@ export async function makeRuntime({ out, platform }: { out: string; platform: Ru
     const said = execFileSync(path.join(nodeDir, "bin", "node"), ["-v"], { encoding: "utf8" }).trim();
     if (said !== node) throw new Error(`The Node in ${path.basename(file)} says ${said}.`);
   }
-  // As a login shell would run it, for an app that isn't started from one. (On a Mac the app's own Run.swift does that.)
-  if (platform.startsWith("linux-")) {
-    for (const f of ["run", "run.mjs"]) fs.copyFileSync(path.join(ROOT, "desktop", "runtime", f), path.join(out, f));
-    fs.chmodSync(path.join(out, "run"), 0o755);
-  }
-
-  fs.writeFileSync(path.join(out, "runtime.json"), JSON.stringify({ name, version, commit, node }, null, 2) + "\n");
+  fs.writeFileSync(path.join(out, "runtime.json"), JSON.stringify({ name, version, commit, ...(build ? { build } : {}), node }, null, 2) + "\n");
   const size = Number(execFileSync("du", ["-sk", out], { encoding: "utf8" }).split(/\s/)[0]) * 1024;
   console.log(`${path.relative(process.cwd(), out)}: agentbook ${name}, Node ${node} for ${platform}, ${(size / 1048576).toFixed(0)} MB in ${((Date.now() - t) / 1000).toFixed(0)} s`);
   return { name, version, node };
