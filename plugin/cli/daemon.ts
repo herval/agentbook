@@ -167,7 +167,7 @@ const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string =>
 
 // The routes this machine's sessions use, on loopback: the hooks, the MCP bridge, question long-polls, and
 // agentbook-cli's own commands. Everything else is the page's, on the server.
-const SESSION_ROUTES = [/^\/api\/health$/, /^\/api\/show$/, /^\/api\/hello$/, /^\/api\/procs\//, /^\/api\/mcp$/, /^\/api\/gate(\/approve)?$/, /^\/api\/status$/, /^\/api\/local\/openclaw(\/pair)?$/, /^\/api\/local\/remote$/, /^\/api\/local\/machines$/, /^\/api\/local\/acp(\/(add|install|configure|test))?$/, /^\/api\/local\/recovery-site$/, /^\/api\/local\/passkey$/, /^\/api\/local\/mesh\/unlink$/, /^\/api\/local\/fold$/, /^\/api\/local\/git-github$/, /^\/api\/local\/vault(\/(list|once|scan))?$/];
+const SESSION_ROUTES = [/^\/api\/health$/, /^\/api\/show$/, /^\/api\/hello$/, /^\/api\/procs\//, /^\/api\/mcp$/, /^\/api\/gate(\/approve)?$/, /^\/api\/status$/, /^\/api\/local\/openclaw(\/pair)?$/, /^\/api\/local\/remote$/, /^\/api\/local\/machines$/, /^\/api\/local\/acp(\/(add|install|configure|test))?$/, /^\/api\/local\/recovery-site$/, /^\/api\/local\/passkey$/, /^\/api\/local\/mesh\/unlink$/, /^\/api\/local\/fold$/, /^\/api\/local\/git-github$/, /^\/api\/local\/update\/check$/, /^\/api\/local\/vault(\/(list|once|scan))?$/];
 export const isSessionRoute = (method, pathname) => SESSION_ROUTES.some((re) => re.test(pathname)) || (method === "GET" && /^\/api\/questions\/[^/]+$/.test(pathname));
 
 // `machine`: this machine's name, as its server knows it.
