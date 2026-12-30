@@ -20,7 +20,7 @@ export interface Aim {
   allowed?: boolean;
 }
 export type PageOp = {
-  op: "pick" | "cancel" | "preview" | "run" | "clear" | "aim" | "landed" | "caret" | "search";
+  op: "pick" | "cancel" | "preview" | "run" | "clear" | "aim" | "drawn" | "landed" | "caret" | "search";
   url: string;
   scope: string;
   command?: BrowserAction;
@@ -29,6 +29,8 @@ export type PageOp = {
   until?: number;
   words?: string;
   aim?: Aim;
+  // Where the mouse is about to go, in this page's window; none once Chrome has drawn the page as it is now.
+  at?: { x: number; y: number };
   caret?: "all" | "end";
   text?: string;
 };
@@ -65,6 +67,8 @@ export async function onPage(input: PageOp): Promise<PageResult> {
     notice?: HTMLElement;
     outline?: HTMLElement;
     guard?: { missed: boolean; end: () => void };
+    // Where embedded pages were before we scrolled, until Chrome has drawn it.
+    left?: DOMRect[];
   };
   // One for each panel at work here: a thread reading the page leaves another's refs and selection alone.
   const isolated = globalThis as typeof globalThis & { bookStates?: Map<string, State> };
@@ -255,6 +259,17 @@ export async function onPage(input: PageOp): Promise<PageResult> {
       (e.isContentEditable && e.matches('[contenteditable="true"]') && !e.querySelector('input,textarea,select'));
   }
   const badLink = (a: HTMLAnchorElement | null) => !!a && (!/^https?:$/.test(a.protocol) || !!a.username || !!a.password || a.hasAttribute("download"));
+  // Chrome takes the mouse to what the last picture it drew has at the spot. Right after a scroll that can be an embedded
+  // page which was there until then, and a press would be one in that page, which nobody asked for.
+  const leaving = () => {
+    const now = [...document.querySelectorAll("iframe,frame,object,embed")].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height && r.bottom > 0 && r.top < innerHeight);
+    if (now.length) state.left = [...state.left || [], ...now].slice(-100);
+  };
+  if (op === "drawn") {
+    const { at } = input;
+    if (!at) delete state.left;
+    return at && state.left?.some((r) => at.x >= r.left - 1 && at.x <= r.right + 1 && at.y >= r.top - 1 && at.y <= r.bottom + 1) ? { wait: "the page isn't drawn yet" } : { done: true };
+  }
   if (op === "landed") {
     const { missed } = state.guard || {};
     state.guard?.end();
@@ -381,7 +396,10 @@ export async function onPage(input: PageOp): Promise<PageResult> {
       return { inField, target: { ref: "", kind: kind(e), label: label(e), ...(isGrave && { grave: true }) } };
     }
     const on = shown(e)!;
-    if (need === "view" || arm === undefined) on.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    if (need === "view" || arm === undefined) {
+      leaving();
+      on.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    }
     if (need === "view") {
       activity();
       return { done: true };
@@ -441,6 +459,7 @@ export async function onPage(input: PageOp): Promise<PageResult> {
     return { text: text.slice(start, end), ...(end < text.length ? { next: end } : {}), controls: list };
   }
   if (command.action === "scroll") {
+    leaving();
     window.scrollBy({ top: (command.direction === "down" ? 1 : -1) * innerHeight * .8, behavior: "instant" });
     activity();
     return { done: true };

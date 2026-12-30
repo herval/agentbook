@@ -245,16 +245,20 @@ try {
   assert(await until(() => opener.js(`chrome.tabs.get(${mine}).then(t => t.active)`), 3000), "the person's tab is in front still");
   pass("Moves through pages, reads their logs, and new tabs stay behind the person's");
 
-  const shot = await steps(tab, { do: "goto", url: site + "/try" }, { do: "screenshot" });
+  // On a page that keeps still: /try has a button that comes late, and a picture that takes as long is none of it.
+  const shot = await steps(tab, { do: "goto", url: site + "/asks" }, { do: "screenshot" });
   if (headed && /isn't drawing/.test(shot.error || "")) console.log("NOTE  " + shot.error);
   else {
     all(shot, 2);
     const bytes = Buffer.from(shot.image!, "base64");
     assert(bytes.length > 4000 && bytes[0] === 0xff, "a picture");
     if (SHOT_DIR) fs.mkdirSync(SHOT_DIR, { recursive: true }), fs.writeFileSync(path.join(SHOT_DIR, "steps.jpg"), bytes);
-    assert((await call({ action: "screenshot", tab })).image, "and by itself");
+    const alone = await call({ action: "screenshot", tab });
+    assert(alone.image, "and by itself: " + alone.said.slice(0, 500));
     pass("Takes a picture of a tab behind the person's");
   }
+
+  all(await steps(tab, { do: "goto", url: site + "/try" }), 1);
 
   // Stop ends the steps that are under way.
   began = Date.now();
