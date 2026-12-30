@@ -277,7 +277,7 @@ try {
   const last = async (at: string) => assert.ok(await until(async () => (await req("GET", `/api/pipelines/${daily.id}`, { cookie })).pipeline?.on[0]?.last?.at === at), "The machine looked at what was due");
   const overdue = (next: string) => schedule({ next }).then(() => last(next));
   await overdue("2026-01-05T09:00:00.000Z");
-  const byItself = await until(async () => (await req("GET", `${endpoint}?view=runs&${folder}`, { cookie })).runs?.find((r) => r.automation && r.post));
+  const byItself = await until(async () => (await req("GET", "/api/pipeline-runs?machine=work", { cookie })).runs?.find((r) => r.automation && r.post));
   assert.ok(byItself, "A scheduled run");
   assert.equal((await reportOn(byItself.post, byItself.id, "gather", 1)).status, 200);
   // Skipped while that one waits.
