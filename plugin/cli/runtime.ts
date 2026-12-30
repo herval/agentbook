@@ -1,6 +1,6 @@
 // `agentbook-cli runtime …`: the versions of agentbook that agentbook for Mac carries (../lib/mac-runtime.ts), and the
 // app for Windows and Linux (desktop/), on Windows in WSL2's Linux. The app copies a version's folder into
-// ~/.agentbook/runtime/ and runs this from that version, with its own Node:
+// ~/.agentbook/runtime/ and runs this from that version, with its own Node. So does an alpha release (alpha.ts):
 //
 //   runtime use [--wait SECONDS] [--again] [--json]
 //       Run this version. The one running stops for it at a moment no agent is mid-turn (waiting up to --wait, 600 by
@@ -27,9 +27,10 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CODE_ROOT } from "../shared/bundle.ts";
 import { PORT, localFetch } from "../lib/common.ts";
-import { MARKETPLACE, RUNTIMES, runtimeInfo, runtimeOf } from "../lib/mac-runtime.ts";
+import { MARKETPLACE, RUNTIMES, RUNTIME_STATE, runtimeInfo, runtimeOf, runtimeState } from "../lib/mac-runtime.ts";
+import type { RuntimeState } from "../lib/mac-runtime.ts";
 import { updateClaudePlugin } from "./claude-plugin.ts";
-import { copyDatabase, health, logTail, restoreDatabase, startFrom, stopRunning } from "./update.ts";
+import { copyDatabase, health, logTail, restoreDatabase, startFrom, stopRunning, updating } from "./update.ts";
 
 type Print = (line: string) => void;
 export interface Used {
@@ -62,27 +63,14 @@ function point(name: "current" | "previous", dir: string) {
   fs.symlinkSync(path.basename(dir), tmp);
   fs.renameSync(tmp, linkAt(name));
 }
-interface RuntimeState {
-  used: string[];
-  bad: Record<string, { why: string; at: string }>;
-}
-const STATE = () => path.join(RUNTIMES, "state.json");
-function stateOf(): RuntimeState {
-  try {
-    const s = JSON.parse(fs.readFileSync(STATE(), "utf8"));
-    return { used: Array.isArray(s.used) ? s.used : [], bad: s.bad && typeof s.bad === "object" ? s.bad : {} };
-  } catch {
-    return { used: [], bad: {} };
-  }
-}
 function keepState(s: RuntimeState) {
-  fs.writeFileSync(`${STATE()}.tmp`, JSON.stringify(s, null, 2) + "\n");
-  fs.renameSync(`${STATE()}.tmp`, STATE());
+  fs.writeFileSync(`${RUNTIME_STATE()}.tmp`, JSON.stringify(s, null, 2) + "\n");
+  fs.renameSync(`${RUNTIME_STATE()}.tmp`, RUNTIME_STATE());
 }
-const badOf = (dir: string) => stateOf().bad[path.basename(dir)] || null;
+const badOf = (dir: string) => runtimeState().bad[path.basename(dir)] || null;
 // `dir` is a bad one, for `why`, or isn't one after all.
 function mark(dir: string, why: string | null) {
-  const s = stateOf();
+  const s = runtimeState();
   if (why) s.bad[path.basename(dir)] = { why, at: new Date().toISOString() };
   else delete s.bad[path.basename(dir)];
   keepState(s);
@@ -102,7 +90,7 @@ function versions(): string[] {
 function settle(here: string, before: string | null) {
   point("current", here);
   if (before && before !== here) point("previous", before);
-  const s = stateOf();
+  const s = runtimeState();
   const name = path.basename(here);
   delete s.bad[name];
   s.used = [...s.used.filter((n) => n !== name), name];
@@ -184,6 +172,8 @@ export async function useRuntime({ waitMs = 600e3, upMs = Number(process.env.AGE
   const info = here && runtimeInfo(here);
   if (!here || !info) throw new Error(`This agentbook isn't one the agentbook app carries (${CODE_ROOT} isn't in ${RUNTIMES}).`);
   const version = info.version;
+  // What to call it where it's told apart from another: main's commits share versions.
+  const called = info.alpha && info.commit ? `${version} (${info.commit.slice(0, 7)})` : version;
   const bad = badOf(here);
   const was = await health();
   if (bad && !again) {
@@ -195,6 +185,10 @@ export async function useRuntime({ waitMs = 600e3, upMs = Number(process.env.AGE
   const before = target("current");
   const wasRoot = was?.data?.root ? real(was.data.root) : null;
   const from = was?.data?.version || undefined;
+  // An alpha release is on its way in (alpha.ts, which runs this from the new version): the app, asking as it opens or
+  // because nothing answered for a moment, waits for that.
+  const other = updating();
+  if (other && other.pid !== process.pid && other.pid !== process.ppid) return { state: "busy", version, ...(from ? { from } : {}) };
   if (was && wasRoot === root) {
     settle(here, before);
     return { state: "running", version };
@@ -227,7 +221,7 @@ export async function useRuntime({ waitMs = 600e3, upMs = Number(process.env.AGE
         mark(here, null);
         throw e;
       }
-      throw new Error(`agentbook ${version} ${why}. ${runtimeInfo(good)?.version} is running, and ${version} won't be tried again.`);
+      throw new Error(`agentbook ${called} ${why}. ${runtimeInfo(good)?.version} is running, and ${called} won't be tried again.`);
     }
     if (good) settle(here, before);
     updateClaudePlugin(MARKETPLACE, print);
@@ -253,7 +247,7 @@ export async function useRuntime({ waitMs = 600e3, upMs = Number(process.env.AGE
   mark(here, why);
   const back = wasRoot && fs.existsSync(path.join(wasRoot, "cli", "main.mjs")) ? wasRoot : null;
   const came = back ? await comeUpAt(back, webui, upMs) : false;
-  throw new Error(`agentbook ${version} ${why}. ${came ? `${from || "The one from before"} is running again` : "The one from before didn't start again: open the agentbook app"}, and ${version} won't be tried again.`);
+  throw new Error(`agentbook ${called} ${why}. ${came ? `${from || "The one from before"} is running again` : "The one from before didn't start again: open the agentbook app"}, and ${called} won't be tried again.`);
 }
 
 export async function runtimeStatus() {

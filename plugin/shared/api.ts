@@ -746,8 +746,9 @@ export interface MachineRow {
   clone_dir?: string;
   cli?: string | null;
   os?: string | null;
-  // `track: "main"`: it follows main, runs `commit`, and would go to main's `head` (plugin/cli/update.ts).
-  update?: { mode?: string; state?: string; to?: string; at?: string; error?: string; why?: string; checked?: { at: string; error?: string }; track?: string; commit?: string; head?: string } | null;
+  // `track: "main"`: it follows main, runs `commit`, and would go to main's `head` (plugin/cli/update.ts). `alpha`: whether
+  // it takes alpha releases, where one of agentbook's apps runs it.
+  update?: { mode?: string; state?: string; to?: string; at?: string; error?: string; why?: string; checked?: { at: string; error?: string }; track?: string; commit?: string; head?: string; alpha?: boolean } | null;
   waiting?: number;
   signs?: boolean;
   // No thread there can be on Admin (server/core/commands.ts, runsItself).

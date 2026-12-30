@@ -391,8 +391,9 @@ try {
   await shot(phone, countries, "answer-nobody-left-phone");
   // Continue has one try again; given back before that one says a word, it's the thread's own again.
   await takes(knot, "fieldfare", "claude-work", () => post(`/api/sessions/${knot}/fallback`, { do: "go" }));
+  await works("fieldfare");
   await at(wide, countries, false);
-  off = await shows(wide, countries, ["You Only the top ten", ten, "You And the last ten?", /^over: .* Work took over at \d\d:\d\d\. Switch back$/, /^stands: .*fieldfare$/, "box"]);
+  off = await shows(wide, countries, ["You Only the top ten", ten, "You And the last ten?", /^over: .* Work took over at \d\d:\d\d\. Switch back$/, /^live: Working .*fieldfare/, "box"]);
   check(!off, "Continue has one of them try again, and it's on the comment", off);
   check((await post(`/api/sessions/${knot}/fallback`, { do: "back" })).status === 200, "it's switched back");
   off = await shows(wide, countries, ["You Only the top ten", ten, "You And the last ten?", "stands: Idle Claude knot", "box"]);
@@ -490,6 +491,7 @@ try {
   const sorted = await makes("siskin", "The names are sorted", { buttons: [{ label: "Keep", value: "keep" }] });
   await works("siskin");
   await takes(siskin, "avocet", "claude-work", () => rests("siskin", LIMIT));
+  await works("avocet");
   await rests("avocet");
   await at(wide, sorted, false);
   await wide.js(`[...document.querySelector(${JSON.stringify(form(sorted))}).closest("article").querySelectorAll("button")].find((b) => b.textContent.trim() === "Keep").click()`);

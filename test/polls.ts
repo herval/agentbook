@@ -166,6 +166,9 @@ try {
   await owner.post("/api/sessions/sess-rook/guests", { agent: "claude", text: "@Claude review the schema" });
   const heron = await hello("p-heron", "heron", "guest-heron");
   await heron.get("/events?ack=1");
+  // Its first turn, over: until that starts, a thread counts as working.
+  await heron.post("/status", { state: "working", turn: "start" });
+  await heron.post("/status", { state: "idle", turn: "end" });
   const made = await rook.post("/polls/put", { question: "What happens to an invoice that keeps failing?", options: ["Park after 3 tries", "Retry with no limit"] });
   const id = idOf(made);
   check(made.status === 200 && /Told now: .*heron/.test(made.text) && /not owner's OK/i.test(made.text), "ab_poll asks the thread's other agents", JSON.stringify(made));

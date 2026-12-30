@@ -195,7 +195,7 @@
   :is(.nav, .set-nav) :is(a, .nav-head).is-on :is(.ico, svg.i) { color: inherit; }
   :is(.wb-row, .cm-row).is-on { box-shadow: inset 3px 0 var(--ink); background: var(--hover); }
   :is(.cm-head, .cm-list, .wb-railbox, .wb-side, .wb-head, .prof-head, .post-acts) { border-color: var(--ink); }
-  .cm-say:not(.is-you) > .cm-bub { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .cm-say:not(.is-you) > .cm-bub { --in-bub: var(--well); background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ink); }
   :is(.rail-h, .box > h3, .board-h) { font-weight: 715; }
   .bcard-t { font-weight: 700; letter-spacing: -.025em; }
   .sheet, .tsheet { box-shadow: 0 0 0 1.5px var(--ink); }
@@ -249,6 +249,7 @@
   }
   :is(.post-meta, .post-meta .chip:not(.chip--sun), .cmt-meta, .prl-branch, .cm-when) { font-family: var(--mono); }
   :is(.post-text, .cm-bub, .cmt-bub .md) { font-family: var(--ab-head); font-size: 1.027rem; }
+  .cmt-agent .cmt-bub { --in-bub: var(--well); } /* the theme's tile is the card's colour, so its tint is too */
   :is(.board-col:not(.is-over), .bcard:not(.is-needs, .is-over-top, .is-over-bottom)) {
     border-top: 1px solid var(--ink); background: var(--card); box-shadow: none;
   }

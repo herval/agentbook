@@ -2,11 +2,11 @@
 // agentbook it carries: ~/.agentbook/runtime/, one folder for each version it brought (Node, the one-file build, the
 // Claude Code plugin), `current` the one in use and `previous` the one before (both links to one of them).
 // plugin/cli/runtime.ts switches between them. Here, only what the rest needs to know of them: whether code runs from
-// one, which nothing updates but the app, and the one path Claude Code's marketplace for the plugin is at whatever the
-// version.
+// one, and the one path Claude Code's marketplace for the plugin is at whatever the version. A version comes with the
+// app, or from main on GitHub, a commit at a time (alpha releases, plugin/cli/alpha.ts), which puts it here itself.
 //
 // One version's folder:
-//   runtime.json   { name, version, commit, node }
+//   runtime.json   { name, version, commit, build, node, alpha? }
 //   node/bin/node  Node 24, for agentbook and for its hooks (plugin/lib/agentbook-node)
 //   agentbook/     .claude-plugin/marketplace.json, plugin/ (as build.ts makes dist/plugin), node_modules/@number0/iroh
 //   run            runs that agentbook with the environment of its person's login shell (desktop/runtime)
@@ -38,7 +38,12 @@ export interface RuntimeInfo {
   name: string;
   version: string;
   commit?: string;
+  // How many commits main had with it, which says which of two is newer: main's commits share versions. None on one made
+  // from changes nobody committed, which nothing replaces but the app.
+  build?: number;
   node?: string;
+  // It came from GitHub rather than with the app.
+  alpha?: boolean;
 }
 export function runtimeInfo(dir: string): RuntimeInfo | null {
   try {
@@ -46,6 +51,20 @@ export function runtimeInfo(dir: string): RuntimeInfo | null {
     return typeof r?.version === "string" ? { ...r, name: r.name || path.basename(dir) } : null;
   } catch {
     return null;
+  }
+}
+// What the versions did here (runtime/state.json): which ran, and which didn't start and aren't tried again.
+export interface RuntimeState {
+  used: string[];
+  bad: Record<string, { why: string; at: string }>;
+}
+export const RUNTIME_STATE = () => path.join(RUNTIMES, "state.json");
+export function runtimeState(): RuntimeState {
+  try {
+    const s = JSON.parse(fs.readFileSync(RUNTIME_STATE(), "utf8"));
+    return { used: Array.isArray(s.used) ? s.used : [], bad: s.bad && typeof s.bad === "object" ? s.bad : {} };
+  } catch {
+    return { used: [], bad: {} };
   }
 }
 // The marketplace to give Claude Code for the plugin in `repo`: the app's stable one for a version of the app's.

@@ -19,7 +19,7 @@ import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import { taskMoved } from "../../plugin/shared/task-changes.ts";
 import { routinesOfPage } from "../../plugin/shared/routines.ts";
 import { bookOf } from "../../plugin/shared/presets.ts";
-import { WAKE_SHOWN_MS } from "../../plugin/shared/reducers/launches.ts";
+import { WAKE_SHOWN_MS, wakes, wakesNow } from "../../plugin/shared/reducers/launches.ts";
 import { goingOn, isRun } from "../../plugin/shared/routine-feed.ts";
 import { conversationOf, liveNow, sessionDetail } from "../../plugin/shared/store.ts";
 import { COMMANDS } from "../../plugin/shared/protocol.ts";
@@ -803,6 +803,12 @@ export function feedSeen(req: Viewer, params: ReturnType<typeof feedParams>, ctx
 // What a machine's change was about, for the pages watching it: a thread (with its work, as its machine sent it), or,
 // when it doesn't say, everything of the machine.
 export function liveHeard(D: Device, op, info) {
+  // A thread woken with what you sent, or just started with it, shows as working until its turn starts. When nothing more
+  // is heard, it stops then: on a page opened since, too.
+  const { state } = D.store;
+  const begun = op?.t === "session.hello" ? state.sessions[state.procs[op.proc]] : null;
+  const woken = op?.t === "launch.add" && op.resume ? op.post : begun && wakesNow(state).some((l) => wakes(begun, l)) ? begun.id : null;
+  if (woken) setTimeout(() => (live.mark({ thread: relay.idOf(D, woken) }), pushLive({ all: false })), WAKE_SHOWN_MS + 100).unref();
   if (!live.size) return;
   if (info) {
     for (const k of info) live.mark(k.startsWith("post:") ? { thread: relay.idOf(D, k.slice(5)) } : { device: D.id });
@@ -817,8 +823,6 @@ export function liveHeard(D: Device, op, info) {
   if (op.t === "post.steps") live.mark({ thread, steps: op });
   else if (op.t === "post.changes") live.mark({ thread, changes: op.scope });
   else live.mark({ thread });
-  // A thread woken with what you sent shows as working until its turn starts. When nothing more is heard, it stops then.
-  if (op.t === "launch.add" && op.resume) setTimeout(() => (live.mark({ thread }), pushLive({ all: false })), WAKE_SHOWN_MS + 100).unref();
 }
 // More of a thread's page from parts that keep their own (./people-comments.ts: what people elsewhere wrote on it),
 // and more of every row of the view (a thread that needs you for what they wrote).
