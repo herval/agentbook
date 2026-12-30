@@ -34,8 +34,8 @@ export function typeOfFiles(files: Record<string, unknown> | { path?: unknown }[
   if (marked || !has(MODEL_JSON)) return marked ?? "page";
   return isModel(Array.isArray(files) ? files.map((f) => String(f?.path)) : Object.keys(files!)) ? "3D model" : "page";
 }
-// A page record's.
-export const typeOfPage = (p: { kind?: string; files?: Record<string, unknown> | { path?: unknown }[] } | null | undefined): PageType => (p?.kind === "artifact" ? typeOfFiles(p.files) : "dashboard");
+// A page record's. (`type`: what its files made it, on a row that comes without them: server/side.ts's briefArtifact.)
+export const typeOfPage = (p: { kind?: string; type?: PageType; files?: Record<string, unknown> | { path?: unknown }[] } | null | undefined): PageType => (p?.kind === "artifact" ? p.type || typeOfFiles(p.files) : "dashboard");
 // The tool an agent changes one with.
 const TOOLS: Partial<Record<PageType, string>> = { sheet: "ab_sheet", whiteboard: "ab_artifact_data (ab_artifact_guide, topic whiteboard)" };
 export const changedWith = (p: Parameters<typeof typeOfPage>[0]): string =>

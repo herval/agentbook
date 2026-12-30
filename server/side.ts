@@ -19,6 +19,7 @@ import { THREAD_MENTION } from "../plugin/shared/mentions.ts";
 import type { PipelineCourse } from "../plugin/shared/pipelines.ts";
 import type { Iso, Question } from "../plugin/shared/types.ts";
 import { addedKey } from "../plugin/shared/api.ts";
+import { typeOfPage } from "../plugin/shared/artifact-type.ts";
 import { latestFirst } from "../plugin/shared/times.ts";
 import { CHECK_ROWS, checkKept } from "../plugin/shared/touched.ts";
 import { thumbData, thumbWidgets } from "../plugin/shared/thumbs.ts";
@@ -430,12 +431,27 @@ function sideMade(v: SideView, { kept: shelved, rest }: { kept: SideThread[]; re
 // draws and a filter's values, and how many of its list's items wait for an OK (`oks`), which its sidebar counts.
 // `lean`: the page fills it in from what it asks for. Query definitions already omit answers. Saved widgets on the same dashboard still need trimming.
 export function leanPage(p: PageRow): PageRow {
+  if (p.kind === "artifact") return briefArtifact(p, 0);
   if (!p.widgets?.length || p.widgets.every((w) => w.query)) return p;
   const thumbs = new Set(thumbWidgets(p).map((w) => w.id));
   let oks = 0;
   for (const w of p.widgets) if (w.type === "list" && Array.isArray(w.data?.items)) for (const it of w.data.items) if (it?.ask === "ok" && it.ok == null) oks++;
   const widgets = p.widgets.map((w) => (w.type === "filter" ? w : { ...w, data: thumbs.has(w.id) ? thumbData(w.type, w.data) : {} }));
   return { ...p, widgets, lean: true, oks };
+}
+
+// An artifact without its files, which can be hundreds: what they make it, how many and how big. Its own screen asks for
+// them (GET /api/pages/:id/files). And of what its latest version changed, the first `changes` files, which its card on the
+// feed lists, and how many more.
+export function briefArtifact({ files, ...p }: PageRow, changes: number): PageRow {
+  const all = Object.values(files || {});
+  const changed = (p.last?.changes || []).filter((c) => c.file);
+  return {
+    ...p,
+    type: typeOfPage({ kind: p.kind, files }),
+    size: { files: all.length, bytes: all.reduce((n, f) => n + f.size, 0) },
+    ...(changed.length > changes ? { last: { ...p.last!, changes: changed.slice(0, changes), more: changed.length - changes } } : {}),
+  };
 }
 
 // What changed between two answers: the records to put (new or different, as JSON says), the keys gone, and the

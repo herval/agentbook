@@ -4,7 +4,7 @@
 import path from "node:path";
 import { detailFor, pageFor, viewFor } from "../policy.ts";
 import { feedOf, feedParams } from "../feed.ts";
-import { rowOf, sideOf, type KeptRows, type Side } from "../side.ts";
+import { briefArtifact, rowOf, sideOf, type KeptRows, type Side } from "../side.ts";
 import { namesNear, namesUsed } from "../names.ts";
 import { workspacesOf } from "../feed.ts";
 import { bellLine } from "../news.ts";
@@ -866,6 +866,8 @@ function postCard(req: Viewer, p: PostRow, ctx: PushMemo): FPostRow {
   if (!posts.has(p)) posts.set(p, withAnswers(req, p, { read: (ctx.read ||= new Map()) }));
   return posts.get(p)!;
 }
+// How many files an artifact's card on the feed lists of those its latest version changed (web's ArtifactChanges).
+const CARD_FILES = 5;
 // The feed as a request's person sees it (feed.ts), and what each thing on it shows: a thread's card; a thread still
 // starting; a page; a contact's from elsewhere. `behind(key)`: the card's key of the thread behind a post on it, which
 // may be no card of this feed itself (it's archived, or filtered out). `live(id)`: what a thread is doing this moment.
@@ -880,7 +882,7 @@ export function feedSeen(req: Viewer, params: ReturnType<typeof feedParams>, ctx
   const card = cardsIn(req, v, ctx);
   const record = (k: string): FeedQ["records"][string] | null => {
     const it = byKey.get(k);
-    if (it) return it.kind === "thread" ? card(it.x) : it.kind === "fpost" ? postCard(req, it.x as PostRow, ctx) : it.x;
+    if (it) return it.kind === "thread" ? card(it.x) : it.kind === "fpost" ? postCard(req, it.x as PostRow, ctx) : it.kind === "page" && it.x.kind === "artifact" ? briefArtifact(it.x as PageRow, CARD_FILES) : it.x;
     const s = k.startsWith("thread:") && v.sessions.find((x) => x.id === k.slice(7));
     return s ? card(s) : null;
   };

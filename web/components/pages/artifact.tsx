@@ -47,7 +47,8 @@ const hearsAll = isItsRows;
 // What an artifact is on as someone else's code (lib/open-theirs.ts): null for yours, and for rows, which agentbook's
 // own code draws.
 const theirCode = (p: PageRec) => (isItsRows(p) ? null : theirsOn("page", p));
-export const artifactSize = (p: PageRec) => Object.values(p.files || {}).reduce((n, f) => n + f.size, 0);
+// How many files it has, and their bytes. (Counted here for one that came with its files: just made, or from an older server.)
+export const artifactSize = (p: PageRec) => p.size || { files: Object.keys(p.files || {}).length, bytes: Object.values(p.files || {}).reduce((n, f) => n + f.size, 0) };
 
 // Its link for a version (0: as it is now), asked for again when it gets a new one, so a frame open on it shows what an
 // agent just wrote.
@@ -259,7 +260,7 @@ export function ArtifactActs({ p }: { p: PageRec }) {
 function ownFiles(p: PageRec): "Excel (.xlsx)" | "Files (.zip)" | undefined {
   const type = typeOfPage(p);
   if (type === "sheet") return "Excel (.xlsx)";
-  return type === "slides" || (type !== "whiteboard" && Object.keys(p.files || {}).length === 1) ? undefined : "Files (.zip)";
+  return type === "slides" || (type !== "whiteboard" && artifactSize(p).files === 1) ? undefined : "Files (.zip)";
 }
 
 /* ---------- its Source tab ---------- */
@@ -280,7 +281,7 @@ export function SourceTab({ p }: { p: PageRec }) {
     getJSON<{ files: FileRow[]; file: FileShown | null }>(`/api/pages/${enc(p.id)}/files?path=${enc(path)}`).then((r) => !off && r && setGot({ key, ...r }));
     return () => void (off = true);
   }, [key]);
-  const files = got?.files || Object.entries(p.files || {}).map(([path, f]) => ({ path, size: f.size, type: f.type, text: true }));
+  const files = got?.files || [];
   const f = got?.key === key ? got.file : null;
   const lines = f?.text != null ? f.text.split("\n") : null;
   const canEdit = !!p.can_edit && !p.archived;
@@ -300,8 +301,8 @@ export function SourceTab({ p }: { p: PageRec }) {
     <div className="pg-body art-src">
       <section className="card art-files">
         <h3>
-          Files <small>{fileSize(files.reduce((n, x) => n + x.size, 0))}</small>
-          {canEdit && adding == null ? (
+          Files <small>{fileSize(artifactSize(p).bytes)}</small>
+          {canEdit && got && adding == null ? (
             <button className="icon-btn art-add" type="button" aria-label="Add a file" title="Add a text file" onClick={() => setAdding("")}>
               <Icon name="plus" />
             </button>

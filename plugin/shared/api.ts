@@ -1,6 +1,6 @@
 // JSON contracts and query URLs shared by agentbook-server and its browser. No server or DOM imports.
 // Browser state belongs in web/lib/types.ts; stored records belong in shared/types.ts.
-import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Prefs, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineRef, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace, WorkPage } from "./types.ts";
+import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PageLast, PlanItem, PrChecks, Prefs, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineRef, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace, WorkPage } from "./types.ts";
 import type { RunsOn } from "./clouds.ts";
 import type { AdminPlace } from "./admin.ts";
 import type { Mode, RuntimeId } from "./runtimes.ts";
@@ -670,7 +670,9 @@ export function listedModel(list: { id: string }[] | null | undefined, ran: stri
 // thumbnail; "stale" once the page has filled them in from an older version of it. `oks`: its list's items waiting
 // for an OK. `role`: what its owner lets you do with it, when they put you on it (roles.ts).
 // `talk`: what's said on it, in brief (pages.ts's pageTalk): how many comments are open.
-export type PageRow = Omit<Page, "machine" | "agents"> & { agents?: AgentOnRow[]; talk?: { open: number; mark: string }; mine?: boolean; owner?: string | null; followed?: boolean; can_edit?: boolean; can_comment?: boolean; role?: Role | null; machine?: string | null; face?: unknown; shot?: string; posts?: { post: string }[]; lean?: boolean | "stale"; oks?: number };
+// An artifact comes without its files, from the chrome and the feed (server/side.ts's briefArtifact): `type`, what they
+// make it, and `size`, how many and their bytes; `last.more`, how many changes of its latest version aren't listed.
+export type PageRow = Omit<Page, "machine" | "agents" | "last"> & { last?: PageLast & { more?: number }; type?: PageType; size?: { files: number; bytes: number }; agents?: AgentOnRow[]; talk?: { open: number; mark: string }; mine?: boolean; owner?: string | null; followed?: boolean; can_edit?: boolean; can_comment?: boolean; role?: Role | null; machine?: string | null; face?: unknown; shot?: string; posts?: { post: string }[]; lean?: boolean | "stale"; oks?: number };
 
 // One agent on a thing, as its panel lists it. Someone else's that isn't shared with you has no name: only whose it is.
 export interface AgentOnRow {
