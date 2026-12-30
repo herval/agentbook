@@ -237,7 +237,7 @@ await twoContacts("public-site", [6310, 6345], async ({ alice, bob, stop, start,
   const asked = await agent("/publish", { artifact: tide });
   const q = async () => ((await all()).questions || []).find((x: Json) => x.key === `publish:page:${tide}` && !x.answered) as Json | undefined;
   const card = await until(q);
-  check(asked.status === 200 && card?.title === "Publish Tide clock, version 2?" && card.detail === "Everyone can see the page. 3 saved rows, 1 name as initials." && card.options?.[0]?.label === "Publish", `an agent's ask is a card, in the server's words (${short(asked)} ${short(card && [card.title, card.detail])})`);
+  check(asked.status === 200 && card?.title === "Publish Tide clock, version 2?" && card.detail === "Every agentbook account can see the page. 3 saved rows, 1 name as initials." && card.options?.[0]?.label === "Publish", `an agent's ask is a card, in the server's words (${short(asked)} ${short(card && [card.title, card.detail])})`);
   await sleep(500);
   check(!publicOf().length, "which publishes nothing by itself");
   check((await agent("/publish", { artifact: "nothing-here" })).status === 404, "one it can't see isn't asked about");

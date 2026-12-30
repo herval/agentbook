@@ -172,17 +172,17 @@ Its rows have versions too. A minute after the last change to them (ten minutes 
 
 Most are under 1 MB before their own pictures. A doc or a dashboard with a Mermaid diagram is 3 to 7 MB, since what draws the diagram goes in the file.
 
-## On the public web
+## On your public profile
 
-**Share → Anyone with the link** puts an artifact or a doc on `share.useagentbook.com`, where anyone with its address can open it, with no agentbook. You need a public profile there first: **Set up profile** opens the page where you make one. Only an artifact's owner sees the switch, on a hub's page.
+The link switch in **Share** puts an artifact or a doc on `share.useagentbook.com`, where people open it with no agentbook of their own running. The switch says who can: **Any account with the link** is whoever signs in there with an agentbook account, and **Anyone with the link** is everyone, on a site that asks for no sign-in. You need a public profile there first: **Set up profile** opens the page where you make one. Only an artifact's owner sees the switch, on a hub's page.
 
 - Turning it on makes the copy and says what's in it: its version, how many saved rows, how many people, and files they added. Nothing is sent until you press **Publish**.
 - The copy is what a Viewer sees, as [one HTML file](#one-html-file). People in it are their initials. One that holds a value from your [Vault](vault.md) isn't published, and Share says which key.
 - **On your profile** lists it at `share.useagentbook.com/u/<your username>`. Off, only its link opens it.
-- It stays at the version you published. After a change, Share says **Version 3 is public**, with **Publish version 5**.
+- It stays at the version you published. After a change, Share says **Version 3 is published**, with **Publish version 5**.
 - Turning the link off, or archiving the artifact, deletes the copy. On again, it has a new address.
 
-Artifacts says who sees each of yours: everyone, the people on it, or only you. An agent can't publish: it asks (`ab_ask`, kind `publish`), and the card on Needs you has the button.
+Artifacts says who sees each of yours: who it's published to, the people on it, or only you. An agent can't publish: it asks (`ab_ask`, kind `publish`), and the card on Needs you has the button.
 
 **People on other agentbooks** can open an artifact while yours is off. When you put one on it, agentbook keeps an encrypted copy on the same site for them, made again within a minute of a change and deleted when the last of them is off it. The site can't read it: the key goes from your agentbook to theirs. How it's built: [design/public-site.md](../design/public-site.md).
 

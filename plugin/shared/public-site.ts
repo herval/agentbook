@@ -50,6 +50,9 @@ export interface SiteMe {
   username: string | null;
   profile: { name: string; url: string } | null;
   open: boolean;
+  // Who may see a public copy: whoever is signed in there with an agentbook account, or everyone, which is also what a site
+  // that doesn't say means.
+  readers?: "accounts" | "everyone";
   used: { bytes: number; copies: number };
   limits: { copy: number; bytes: number; copies: number; day: number };
   start: string;

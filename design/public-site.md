@@ -1,13 +1,13 @@
-# Artifacts on the public web
+# Artifacts on the public site
 
-An artifact or a doc can be opened by people who aren't on your agentbook: at an address on `share.useagentbook.com`, by anyone with the link, or by the people on other agentbooks you put on it while your own is off. The site is `agentbook-share`, and its PROTOCOL.md is the contract. This is agentbook's half.
+An artifact or a doc can be opened by people who aren't on your agentbook: at an address on `share.useagentbook.com`, by people with the link, or by the people on other agentbooks you put on it while your own is off. The site is `agentbook-share`, and its PROTOCOL.md is the contract. This is agentbook's half.
 
 ## Two copies
 
 | | A public copy | A sealed copy |
 | --- | --- | --- |
-| For | anyone with its link, and your profile there | the people on it who are on other agentbooks |
-| Made | as you turn on **Anyone with the link**; sent when you press **Publish** | as you add one of them |
+| For | whoever has its link or sees your profile there: signed in with an agentbook account, or everyone, as the site says (`readers` in `GET /v1/me`) | the people on it who are on other agentbooks |
+| Made | as you turn on the link in Share; sent when you press **Publish** | as you add one of them |
 | Changes | when you publish a newer version | within a minute of a change |
 | The site can read it | yes | no: it's encrypted here (AES-256-GCM), with a key the site never gets |
 | Goes | when you turn the link off, or archive the artifact | when the last of them is off it, or you archive it |

@@ -43,6 +43,7 @@ export async function fakeSite() {
     url: "",
     relay: "",
     open: false,
+    readers: "accounts" as "accounts" | "everyone",
     away: false,
     limits: { ...LIMITS },
     profiles: {} as Record<string, { name: string; username: string }>,
@@ -105,7 +106,7 @@ export async function fakeSite() {
     const profile = site.profiles[acct];
     const mine = [...site.copies.values()].filter((c) => c.acct === acct);
     if (method === "GET" && u.pathname === "/v1/me")
-      return json(200, { username: profile?.username ?? who.username ?? null, profile: profile ? { name: profile.name, url: `${site.url}/u/${profile.username}` } : null, open: site.open, used: { bytes: mine.reduce((n, c) => n + c.bytes.length, 0), copies: mine.length }, limits: site.limits, start: `${site.url}/start` });
+      return json(200, { username: profile?.username ?? who.username ?? null, profile: profile ? { name: profile.name, url: `${site.url}/u/${profile.username}` } : null, open: site.open, readers: site.readers, used: { bytes: mine.reduce((n, c) => n + c.bytes.length, 0), copies: mine.length }, limits: site.limits, start: `${site.url}/start` });
     if (method === "GET" && u.pathname === "/v1/copies") return json(200, { copies: mine.map(said) });
     const m = /^\/v1\/copies\/([^/]+)(?:\/(\d+|bytes)(\/picture)?)?$/.exec(u.pathname);
     if (!m || !isCopyId(m[1])) return no(400, "bad_request");
