@@ -1,7 +1,7 @@
 name: CI
 
 # Every test in test/ on every push to main and every pull request, unless it changed only docs (about 7% of commits).
-# This repo is public, so GitHub's standard runners cost nothing. A run takes about 12 minutes.
+# This repo is public, so GitHub's standard runners cost nothing. A run takes 10 to 12 minutes.
 on:
   push:
     branches: [main]
