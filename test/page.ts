@@ -456,6 +456,15 @@ for (const theme of ["cutout", "slip", "courier", "longhand", "crt", "getaway"])
   check(changed && !!post && post === settings && dialog === settings && heading === title && !looks.has(post), `${theme} follows the account across the mobile feed, open search and desktop settings (${post}, ${dialog}, ${settings})`);
   looks.add(post);
   if (theme === "crt") {
+    check(await iphone.js(`(() => {
+      const needs = document.querySelector(".needs-pill"), pencil = document.querySelector("[data-compose-fab]");
+      if (!needs || !pencil) return false;
+      const a = needs.getBoundingClientRect(), b = pencil.getBoundingClientRect();
+      const key = getComputedStyle(needs);
+      return a.top === b.top && a.bottom === b.bottom && a.right < b.left
+        && key.color === getComputedStyle(pencil).backgroundColor && key.borderColor === key.color && key.borderStyle === "solid"
+        && key.backgroundColor === getComputedStyle(document.querySelector(".feed .card.post")).backgroundColor;
+    })()`), "CRT aligns the phone's Needs you button with the pencil and outlines the count in the same green");
     const raster = `getComputedStyle(document.querySelector(".feed .card.post")).backgroundImage.includes("repeating-linear-gradient")`;
     const glow = `getComputedStyle(document.querySelector(".top .wordmark")).filter !== "none"`;
     await iphone.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-contrast", value: "no-preference" }] });

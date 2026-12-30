@@ -212,6 +212,25 @@
   .top .wordmark::before { --ab-pad: 0%; background-color: transparent; }
   .top .ob-user .btn { color: var(--ab-logo); }
   .top :focus-visible { outline-color: var(--ab-logo); }
+  /* The phone's two keys sit on the same baseline. Leave room for the pencil at large text sizes. */
+  :is(.needs-pill, .compose-fab) {
+    box-shadow: 0 0 0 3px var(--bg), 0 4px 16px var(--bg);
+    transition-property: transform;
+  }
+  .needs-pill {
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    min-height: 54px; height: auto; max-width: calc(100vw - 100px); padding: 6px 14px; gap: 9px;
+    background: var(--card); color: var(--accent); border: 1px solid var(--accent);
+    font: 600 .9375rem/1.25 var(--ab-head);
+  }
+  .needs-pill:active { background-color: var(--ab-cta); color: var(--ab-label); }
+  @supports (clip-path: path(evenodd, "M0 0h1v1Z")) {
+    @media (forced-colors: none) {
+      :is(.needs-pill, .compose-fab) svg.i { width: 20px; height: 20px; background: currentColor; }
+      .needs-pill svg.i { clip-path: path("M8 0h4v2h3v2h2v8h2v2h1v2H0v-2h1v-2h2V4h2V2h3ZM7 18h6v2H7Z"); }
+      .compose-fab svg.i { clip-path: path(evenodd, "M14 0h2v2h2v2h2v2h-2v2h-2V6h-2V4h-2V2h2ZM10 4h2v2h2v2h2v2h-2v2h-2v2h-2v2H8v2H6v2H0v-6h2v-2h2v-2h2V8h2V6h2ZM2 14h2v2h2v2H2Z"); }
+    }
+  }
   :is(.nav, .set-nav) :is(a, .nav-head).is-on { background: var(--ab-cta); color: var(--ab-label); }
   .nav .ico { background: none; box-shadow: none; }
   .nav a.is-on .ico { background: none; color: inherit; }
@@ -243,8 +262,8 @@
   :root[data-edition=crt] {
     --raster: repeating-linear-gradient(transparent 0 2px, light-dark(#002a0c08, #77ff940a) 2px 3px);
     body { background-image: var(--raster), radial-gradient(ellipse at 50% 32vh, var(--card), transparent 70vw); }
-    :is(.top, .card.post, .rail-card, .card.box, .feed-rows, .bcard, .wb-mid, .cm-list) { background-image: var(--raster); }
-    :is(.post-title, .page-h, .lh-h, .rail-h, .wb-title, .cm-title) { text-shadow: 0 0 .55em light-dark(transparent, #4aff7866); }
+    :is(.top, .card.post, .rail-card, .card.box, .feed-rows, .bcard, .wb-mid, .cm-list, .needs-pill) { background-image: var(--raster); }
+    :is(.post-title, .page-h, .lh-h, .rail-h, .wb-title, .cm-title, .needs-pill) { text-shadow: 0 0 .55em light-dark(transparent, #4aff7866); }
     .top .wordmark { filter: drop-shadow(0 0 5px #55ff7a66); }
   }
 }
