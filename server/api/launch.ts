@@ -25,10 +25,13 @@ import { noteRefs, notesNamed } from "./notes.ts";
 import { routineOr404, routineState, routines } from "./routines.ts";
 import { groupOr404, inGroup } from "./groups.ts";
 import { groupMay, taskMay } from "../core/may.ts";
+import { connectors } from "../core/services.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
+import { taskNote } from "../../plugin/shared/task-note.ts";
 import { flagsSoon } from "./task-ship.ts";
 import { putOn, routineOn } from "./agents-on.ts";
 import { peoplePicked } from "./thread-people.ts";
+import { waitWith } from "../core/invited.ts";
 
 // A thread to start (/api/launch): what to say, to which agent on which machine, and where. `task`: the task it's for,
 // by its words.
@@ -196,7 +199,9 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   // it's in, of those it names.
   const here = (xs) => Object.fromEntries(xs.map((x) => [x.id, { ...x, here: true }]));
   const named = { tasks: { ...tasksNamed(req.user, prompt), ...here(namedTasks) }, groups: { ...groupsNamed(req, prompt), ...(group ? here([group]) : {}) }, notes: notesNamed(req.user, prompt), threads: threadsNamed(req, prompt), agents: agentsNamed(req, prompt, null, { ping: true, self: { D, local: agent } }), presets: presetsNamed(req.user, prompt, { addressed: true, not: bird }), people: peopleNamed(req.user, prompt) };
-  const note = [b.browser === true && browserNote, onRoutine?.note, mentionNote(prompt, seen, Date.now(), workspacesNamed(req.user, prompt), named)].filter(Boolean).join("\n\n");
+  // The task it's started from, and the issue each of its tasks came from: what they wrote may say neither.
+  const starts = await Promise.all(onTasks.map(async (t) => ({ task: t, from: t === forTask, ...(t.source ? await connectors.issueOf(t, req.user.id) : {}) })));
+  const note = [b.browser === true && browserNote, onRoutine?.note, taskNote(starts, prompt, req.user.display_name || req.user.username), mentionNote(prompt, seen, Date.now(), workspacesNamed(req.user, prompt), named)].filter(Boolean).join("\n\n");
   if (note) args.note = note;
   // Once it's gone (or waits for its machine), each task it names follows the thread it starts, and so does the
   // routine it's on.
@@ -214,6 +219,7 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   const sending = (a: Record<string, unknown>) => {
     const id = relay.idOf(D, String(a.lid || lid));
     if (shareWith) commit({ t: "launch.people", lid: id, people: shareWith, by: viewerName(req) });
+    waitWith(req.user!.id, `launch:${id}`, picked?.waits);
     if (admin) started = holdStart(id, onTasks);
   };
   try {

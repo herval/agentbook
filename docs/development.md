@@ -126,6 +126,7 @@ node test/purge.ts    # what goes from the database when an account is deleted, 
 node test/pictures-ui.ts # the feed as pictures: one pin a post, its cover, the wall's columns, and comments on a picture, in a real browser; pins.ts (which picture, which column)
 node test/pictures.ts # pictures from the web in threads and pages: kept on the server, fetched only as named, only from the internet
 node test/email-invites.ts # invites by email: one to someone without agentbook, found as they log in, accepted with no second yes; one taken back, one declined
+node test/invited-ui.ts # Invite on People, and Share's Add with someone invited: pending on each thing, on it once they accept, off it when the invite is over; in a real browser with three agentbooks
 node test/sharing-elsewhere.ts # what a contact on another agentbook gets of a group and of a doc inside a doc, and your list of it; no Full access where they write; a page without the contacts connection; an invite left once you're not contacts; with two agentbooks
 node test/pending-members.ts # someone invited to a group, a page, a doc or a task: pending at once, then on it, declined or taken back, in a real browser with three agentbooks
 node test/github.ts    # GitHub as a connector: each person's pull requests read as them, their issues and reviews in Tasks

@@ -8,8 +8,11 @@ import type { StartWith } from "./compose-state.ts";
 // `at`: the agent's id, or YOU.
 export function ComposeShare({ at, people, cls }: { at: string; people: StartWith; cls: string }) {
   const me = useApp((s) => s.me?.username);
+  // Those you invited who haven't accepted: the thread is theirs once they do.
+  const invited = useApp((s) => s.data?.invited);
+  const waits = (user: string) => !!invited?.some((i) => i.user === user);
   return (
-    <Share people={people.map((p) => p.user)} small float cls={cls}>
+    <Share people={people.map((p) => p.user).filter((u) => !waits(u))} pending={people.map((p) => p.user).filter(waits)} small float cls={cls}>
       {(close) => (
         <Sharing
           kind="thread"

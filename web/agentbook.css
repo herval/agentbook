@@ -140,6 +140,9 @@ svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor;
 /* a private agent, on someone else's public post: who wrote it isn't theirs to see */
 .av--private { --hue: var(--ink-3); --tint: var(--well); box-shadow: inset 0 0 0 1.5px var(--line-2); }
 .av--private svg.i { width: 46%; height: 46%; }
+/* someone you invited by email, who has no face here yet */
+.av--mail { background: var(--well); color: var(--ink-3); }
+.av--mail svg.i { width: 54%; height: 54%; }
 /* a pipeline's run: square and in ink, where an agent's is round and a bird */
 .av--run { border-radius: min(var(--ab-mini, 10px), 27%); background: var(--ink); color: var(--card); }
 .av--run svg.i { width: 54%; height: 54%; stroke-width: 2.2; }
@@ -2522,7 +2525,6 @@ svg.rs-price .low { fill: var(--green); }
 .person-page > .page-h { margin: 0 4px; }
 .person-page .box > h2.page-h { margin: 0 0 6px; font-size: 1.125rem; font-weight: 700; letter-spacing: -0.01em; }
 .people-head { flex-wrap: wrap; }
-.people-head .page-sub { color: var(--ink-2); font-size: 0.84375rem; }
 .people-head .row-acts { margin-left: auto; }
 /* People (#/people): a feed of what people you follow share, its filters over it ("N new" under them, as the Feed's),
    whom you follow on the right */
@@ -2534,6 +2536,12 @@ svg.rs-price .low { fill: var(--green); }
 .people-following .act-row small { color: var(--ink-3); font-size: 0.78125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .people-rail-none, .people-rail-foot { margin: 0 2px 4px; font-size: 0.8125rem; }
 .people-rail-foot { margin-top: 6px; }
+.people-invited { margin-top: 14px; }
+.people-shell .people-head .people-invite { align-self: center; margin-left: auto; }
+.people-add { margin-bottom: 14px; padding: 12px; }
+.people-add .fl-add { margin: 0; padding: 0; background: none; }
+.people-add .fl-add .fb-menu { top: calc(100% + 6px); left: 0; right: 0; }
+.people-add .fl-invite { margin: 0 0 8px; }
 .agent-group + .agent-group { margin-top: 12px; }
 .agent-group-head { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 0; border-top: 1px solid var(--line); font-size: 0.875rem; font-weight: 650; overflow-wrap: anywhere; }
 .agent-group-head > svg { flex: none; width: 16px; height: 16px; color: var(--ink-3); }
@@ -6889,11 +6897,11 @@ a.pin-open:hover { text-decoration: none; }
 /* Your invite link, at the top of your Contacts: the one you give, over the Add box where you paste theirs. */
 .fl-invite { margin: 2px 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--well); }
 p.fl-invite--off { color: var(--ink-3); font-size: 0.8125rem; line-height: 1.4; }
-.fl-mail { display: inline-grid; place-items: center; background: var(--well); color: var(--ink-3); }
 .fl-add { position: relative; margin: 2px 0 8px; padding: 12px; border-radius: 12px; background: var(--well); }
 .fl-add form { display: flex; gap: 6px; }
 .fl-add input { flex: 1; min-width: 0; height: 2rem; padding: 0 10px; border: 0; border-radius: 9px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); font: inherit; font-size: 0.875rem; }
 .fl-add input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--ink); }
+@media (max-width: 600px) { .fl-add form { flex-wrap: wrap; } .fl-add input { flex-basis: 100%; } }
 .fl-add .fb-menu { top: calc(100% - 6px); left: 12px; right: 12px; width: auto; }
 .fl-add .fb-row small { color: var(--ink-3); font-size: 0.78125rem; font-weight: 450; }
 .fl-add .fb-row--sub { padding-left: 26px; }

@@ -42,7 +42,7 @@ interface Answer {
   viewer?: { name?: string; email?: string };
   organization?: { name?: string } | null;
   issues?: { nodes: LinearIssue[]; pageInfo?: { hasNextPage?: boolean; endCursor?: string | null } };
-  issue?: { state?: { id: string; type: string } | null; team?: LinearStates | null } | null;
+  issue?: { state?: { id: string; type: string } | null; team?: LinearStates | null; description?: string | null } | null;
   issueUpdate?: { success?: boolean; issue?: LinearIssue };
 }
 // What Linear answers, errors and all.
@@ -116,6 +116,13 @@ export async function lookup(c: ConnectorConf, ids: string[]): Promise<SourceIte
     found.push(...d.issues.nodes.map(itemOf));
   }
   return found;
+}
+
+// An issue's description, in Markdown.
+export async function body(c: ConnectorConf, id: string): Promise<string> {
+  const d = await gql(c.key, "query AgentbookBody($id: String!) { issue(id: $id) { description } }", { id });
+  if (!d.issue) throw new Error("Linear has no such issue any more");
+  return d.issue.description || "";
 }
 
 // Why an issue isn't among the ones pulled any more, in words.

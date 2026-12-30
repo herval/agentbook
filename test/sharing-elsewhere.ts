@@ -152,6 +152,17 @@ await twoContacts("sharing-elsewhere", [7420, 7460], async ({ alice, bob, stop, 
   await post(alice, `/api/pages/${page}/contributors`, { user: "bob", role: "edit" });
   const paged = await post(alice, `/api/pages/${page}/threads`, { post: free?.id });
   check(paged.status === 403 && /on the dashboard "Launch numbers"/.test(paged.error || ""), `nor the thread in Full access go on a dashboard he's asked onto (${paged.status} ${paged.error})`);
+  // Someone alice invited who hasn't accepted (server/api/invited.ts) is held to the same.
+  await post(alice, "/api/contacts/email-invites", { email: "ivy@example.com" });
+  const later = await make(alice, "/api/tasks", { text: "Fix the exporter" });
+  await post(alice, `/api/tasks/${later}/link`, { post: free?.id });
+  const waits = (role: string) => post(alice, `/api/invited/task/${later}`, { user: "ivy@example.com", role });
+  const early = await waits("edit");
+  check(early.status === 409 && /on the task runs in Full access/.test(early.error || ""), `someone only invited can't wait for a task with a thread in Full access on it (${early.status} ${early.error})`);
+  await post(alice, `/api/tasks/${later}/link`, { post: free?.id, linked: false });
+  check((await waits("edit")).status === 200, "without the thread, they can");
+  const back = await post(alice, `/api/tasks/${later}/link`, { post: free?.id });
+  check(back.status === 403 && /ivy@example\.com on another agentbook is on the task "Fix the exporter"/.test(back.error || ""), `and the thread can't be put on while they wait (${back.status} ${back.error})`);
 
   // ---------- on a page without the connection ----------
   await asked(bob, "alice", `page:${page}`);

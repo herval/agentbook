@@ -2,15 +2,19 @@
 // pages, tasks, groups and notes as their agentbooks sent them, read only (q/feed with people=1:
 // server/api/people-things.ts's theirFeed); and threads of others on this page that reach your feed. Nothing of yours.
 // The most recently active first; as every feed shows (FeedStream.tsx), its Status menu having their threads by how
-// they go, and each kind. On the right (on a phone, a strip of faces over it), whom you follow, each a link to their
-// profile, and the way to your Contacts. Your own agents are the sidebar's Agents and your profile's Agents tab, not
+// they go, and each kind. Invite, on its head, asks someone to be your contact, as your Contacts does. On the right (on a
+// phone, a strip of faces over it), whom you follow, each a link to their profile, whom you invited who hasn't accepted,
+// and the way to your Contacts. Your own agents are the sidebar's Agents and your profile's Agents tab, not
 // here.
 import { useChrome } from "../../lib/chrome.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { personHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
-import type { ContactsList, FeedList } from "../../lib/types.ts";
+import { agoText } from "../../lib/format.ts";
+import type { ConnectionStatus, ContactsList, FeedList } from "../../lib/types.ts";
 import { PersonAvatar } from "../../components/Avatar.tsx";
+import { Icon } from "../../components/Icon.tsx";
+import { AddBox, ConnectionNote, openAdd, useAdding } from "../../components/people/Contacts.tsx";
 import { lensOf } from "../../components/bar/scope.ts";
 import { FeedStream } from "../../components/FeedStream.tsx";
 import { ClearAll, NoMatch } from "../../components/ScopeBar.tsx";
@@ -23,16 +27,19 @@ const offline = (c: Contact) => {
   return !!r?.reach && !r.reach.ok;
 };
 
-// Whom you follow, on the right: a row each, to their profile; your other contacts are counted, on Contacts.
-function Following({ contacts, me }: { contacts: Contact[] | null; me: string }) {
-  if (!contacts) return null;
+// Whom you follow, on the right: a row each, to their profile; your other contacts are counted, on Contacts. Then whom you
+// invited who hasn't accepted, each on Contacts, where an invite is canceled.
+function Following({ list, me }: { list: ContactsList | null; me: string }) {
+  if (!list) return null;
+  const { contacts } = list;
+  const invited = [...list.asks.filter((a) => a.yours).map((a) => ({ who: a.user, name: a.display_name || a.user, at: a.at, accepted: false })), ...(list.emails || []).map((e) => ({ who: e.email, name: e.email, at: e.accepted || e.at, accepted: !!e.accepted }))].sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const on = contacts.filter((c) => c.following);
   const rest = contacts.length - on.length;
   return (
     <section className="card rail-card people-rail" aria-label="Following">
       <h3 className="rail-h">
         Following
-        <a href={personHref(me, "contacts")}>{contacts.length ? "Contacts" : "Add a contact"}</a>
+        <a href={personHref(me, "contacts")}>Contacts</a>
       </h3>
       {on.length ? (
         <ul className="people-following">
@@ -55,6 +62,24 @@ function Following({ contacts, me }: { contacts: Contact[] | null; me: string })
         <p className="muted people-rail-none">{contacts.length ? "Nobody yet." : "No contacts yet."}</p>
       )}
       {on.length && rest ? <p className="muted people-rail-foot">{rest === 1 ? "1 contact you don't follow" : `${rest} contacts you don't follow`}</p> : null}
+      {invited.length ? (
+        <>
+          <h3 className="rail-h people-invited">Invited</h3>
+          <ul className="people-following">
+            {invited.map((i) => (
+              <li key={i.who}>
+                <a className="act-row" href={personHref(me, "contacts")}>
+                  <PersonAvatar who={i.who} size="av--sm av--pending" letter={i.name[0]?.toUpperCase()} />
+                  <span>
+                    <b>{i.name}</b>
+                    {i.at ? <small>{i.accepted ? `Accepted ${agoText(i.at)}` : agoText(i.at)}</small> : null}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
     </section>
   );
 }
@@ -82,14 +107,17 @@ const NONE: Record<string, string> = { working: "None of their threads is runnin
 function Empty({ contacts, filter, me, feed }: { contacts: Contact[] | null; filter: string; me: string; feed: FeedList | null }) {
   const q = useChrome((c) => c.q);
   if (q) return <NoMatch />;
+  const adding = useAdding();
   const contactsHref = personHref(me, "contacts");
   if (contacts && !contacts.length)
     return (
       <section className="card empty-card">
         <h2>No contacts yet</h2>
-        <a className="btn btn--dark" href={contactsHref}>
-          Invite someone
-        </a>
+        {adding ? null : (
+          <button className="btn btn--dark" type="button" onClick={() => openAdd(true)}>
+            Invite
+          </button>
+        )}
       </section>
     );
   if (contacts && !contacts.some((c) => c.following))
@@ -116,18 +144,42 @@ function Empty({ contacts, filter, me, feed }: { contacts: Contact[] | null; fil
   );
 }
 
+// Asking someone to be your contact, open under the head: what's on your Contacts, or, where invites can't go from this
+// page, where they go from.
+function Invite({ list, reload }: { list: ContactsList | null; reload: () => unknown }) {
+  const adding = useAdding();
+  const connection = useLoad<{ connection: ConnectionStatus }>(adding ? "/api/contacts/connection" : null).data?.connection;
+  if (!adding || !list) return null;
+  return (
+    <section className="card people-add" aria-label="Invite">
+      {connection ? <ConnectionNote connection={connection} /> : null}
+      <AddBox d={list} reload={reload} />
+    </section>
+  );
+}
+
 export function People() {
   const me = useApp((s) => s.me?.username || "");
   // Your contacts as the bell hears of them, a new one or a yes, on the page already open.
   const heard = useApp((s) => (s.data?.added || []).filter((x) => x.kind === "contact-ask" || x.kind === "contact").map((x) => `${x.kind}:${x.id}:${x.at}`).join("|"));
-  const contacts = useLoad<ContactsList>(me ? "/api/contacts" : null, heard).data?.contacts ?? null;
-  const following = contacts?.filter((c) => c.following).length ?? 0;
+  // And whom you invited: one more, one who answered, one taken back.
+  const invited = useApp((s) => (s.data?.invited || []).map((x) => x.user).join("|"));
+  const { data, reload } = useLoad<ContactsList>(me ? "/api/contacts" : null, `${heard} ${invited}`);
+  const list = data?.contacts ? data : null;
+  const contacts = list?.contacts ?? null;
+  const adding = useAdding();
   return (
-    <Shell className="shell feed-shell people-shell" right={<Following contacts={contacts} me={me} />} wideRight>
+    <Shell className="shell feed-shell people-shell" right={<Following list={list} me={me} />} wideRight>
       <div className="page-head people-head">
         <h1 className="page-h">People</h1>
-        {contacts ? <span className="page-sub">{following === 1 ? "What the person you follow shares with you" : following ? `What the ${following} people you follow share with you` : "What people you follow share with you"}</span> : null}
+        {contacts?.length && !adding ? (
+          <button className="btn btn--line btn--sm people-invite" type="button" onClick={() => openAdd(true)}>
+            <Icon name="plus" />
+            Invite
+          </button>
+        ) : null}
       </div>
+      <Invite list={list} reload={reload} />
       <FollowingStrip contacts={contacts} />
       <div className="posts">
         <FeedStream name="people" empty={(F, filter) => <Empty contacts={contacts} filter={filter} me={me} feed={F} />} />

@@ -3,7 +3,7 @@
 // relay (test/fake-relay.ts) holds the invite and emails her; dana installs agentbook and logs in with that address,
 // and her page finds alice's invite waiting, with nothing pasted. Her yes makes them contacts on both pages, with no
 // second yes from alice. frank accepts on the relay's page before he has agentbook, with an account of another address:
-// they're contacts as soon as his connects, with nothing left to answer. Also: an invite taken back, one to an address someone has an account for already, a no that
+// they're contacts as soon as his connects, with nothing left to answer, and until then her invite shows as accepted. Also: an invite taken back, one to an address someone has an account for already, a no that
 // goes nowhere, and a relay from before invites by email.
 // Each person's page is one process (`agentbook webui`), its contacts connection on 127.0.0.1 (AGENTBOOK_IROH=local).
 // Run: node test/email-invites.ts
@@ -56,7 +56,7 @@ interface Who {
   cookie: string;
 }
 const HOME_DIR = path.join(BASE, "home");
-const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, HOME: HOME_DIR, CLAUDE_CONFIG_DIR: path.join(HOME_DIR, ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR, AGENTBOOK_CONTACTS: "1", AGENTBOOK_CONTACTS_RETRY_MS: "500", AGENTBOOK_FEED_MS: "300", AGENTBOOK_INVITES_PULL_MS: "1000" };
+const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, HOME: HOME_DIR, CLAUDE_CONFIG_DIR: path.join(HOME_DIR, ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR, AGENTBOOK_CONTACTS: "1", AGENTBOOK_CONTACTS_RETRY_MS: "500", AGENTBOOK_FEED_MS: "300", AGENTBOOK_INVITES_PULL_MS: "1000", AGENTBOOK_INVITES_LOOK_MS: "200" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_SERVER", "AGENTBOOK_SERVER_URL", "AGENTBOOK_SERVER_HOME", "CLAUDE_JOB_DIR"]) delete common[k];
 async function person(name: string, email: string, port: number): Promise<Who> {
   const home = path.join(BASE, name);
@@ -178,7 +178,22 @@ try {
 
   // ---------- accepted on the relay's page, before there's an agentbook ----------
   check((await post(alice, "/api/contacts/email-invites", { email: "frank@work.example" })).status === 200, "alice invites frank at his work address");
+  const franks = async () => ((await contactsOf(alice)).emails || []).find((e: Json) => e.email === "frank@work.example");
+  const unanswered = await franks();
+  check(unanswered && !unanswered.accepted, `her invite waits (${JSON.stringify(unanswered)})`);
   relay.acceptInvite("frank@work.example", frank.acct);
+  const acceptedAt = relay.invites().find((i) => i.email === "frank@work.example")?.accepted;
+  await sleep(250);
+  const accepted = await franks();
+  check(accepted?.accepted === acceptedAt && accepted.email === "frank@work.example", `he accepts on the relay's page, with no agentbook: alice's next look says so (${JSON.stringify(accepted)})`);
+  check(!(await contactOf(alice, "frank")), "and he isn't her contact yet");
+  // Kept here: not lost with a restart, nor when the relay can't say.
+  relay.madeOn = false;
+  await stopIt(alice);
+  run(alice);
+  check((await healthy(alice)) && (await franks())?.accepted === acceptedAt, "after a restart, with the relay not saying, it's still accepted");
+  relay.madeOn = true;
+  check(await up(alice), "alice's contacts connection is up again");
   if ((await logIn(frank)).status !== 0) throw new Error("agentbook login for frank");
   run(frank);
   check((await healthy(frank)) && (await signIn(frank, "Frank Pike")) && (await up(frank)), "he accepts on the relay's page with his own account, then installs agentbook and logs in with that one");
@@ -192,6 +207,16 @@ try {
   const old = await post(alice, "/api/contacts/email-invites", { email: "z@example.com" });
   check(old.status === 502 && /can't take invites by email/.test(old.error || ""), `a relay from before says so (${old.error})`);
   relay.invitesOn = true;
+  // One that holds invites, but doesn't tell who accepted: they wait, as before, and it isn't asked each time.
+  relay.madeOn = false;
+  check((await post(alice, "/api/contacts/email-invites", { email: "gina@example.com" })).status === 200, "alice invites gina, by a relay that doesn't tell who accepted");
+  relay.acceptInvite("gina@example.com", crypto.randomUUID());
+  const askedMade = () => relay.seen.filter((x) => x.startsWith("GET /invites/made")).length;
+  await sleep(250);
+  const gina = async () => ((await contactsOf(alice)).emails || []).find((e: Json) => e.email === "gina@example.com");
+  const [g1, n1] = [await gina(), askedMade()];
+  await sleep(250);
+  check(g1 && !g1.accepted && (await gina()) && askedMade() === n1, `her invite shows as waiting, and the relay is left alone (${JSON.stringify(g1)}, asked ${n1} then ${askedMade()})`);
 
   // Nothing of an address in what alice's connection sends anyone.
   const outs = JSON.stringify(sql(path.join(alice.home, "door", "door.db")).prepare("select body from outbox").all());

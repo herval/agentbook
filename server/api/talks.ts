@@ -34,6 +34,7 @@ import { underPost } from "./feed-posts.ts";
 import type { UnderPost } from "./feed-posts.ts";
 import { syncRel } from "./contacts-connection.ts";
 import { peoplePicked } from "./thread-people.ts";
+import { waitWith } from "../core/invited.ts";
 
 // A thread of a person's, kept here with no machine behind it (talks.ts). Each agent @-ed in it joins it as a guest:
 // a thread of its own on its machine, whose messages show in it (the guests above, with the talk as their host).
@@ -205,6 +206,7 @@ route("POST", "/api/talks", async (req, res) => {
   commit({ t: "talk.create", tid, mid, owner: req.user.id, by: viewerName(req), text, files: uploadsOf(req, b.files), workspace: w?.id || null });
   for (const p of shared.people || []) commit({ t: "thread.people", post: tid, user: p.user, role: p.role, by: viewerName(req) });
   if (shared.people?.length) syncRel();
+  waitWith(req.user.id, `thread:${tid}`, shared.waits);
   noteRefs(notesNamed(req.user, text), { post: tid });
   ok(res, { id: tid, mid, link: postLink(tid) });
 });

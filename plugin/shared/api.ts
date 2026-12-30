@@ -570,8 +570,11 @@ export interface PageData {
   online?: string[];
   // The pages and docs of other agentbooks shared with you.
   shared?: SharedRow[];
-  // Who's asked into something of yours and hasn't answered, by what it is (group:<id>, task:<id>, page:<id>, note:<id>).
+  // Who's asked into something of yours and hasn't answered, by what it is (group:<id>, task:<id>, page:<id>, note:<id>,
+  // and for someone you invited, thread:<id> and agent:<id> too).
   asked?: Record<string, AskedRow[]>;
+  // Whom you invited to be your contact, and who hasn't answered.
+  invited?: InvitedRow[];
   // Your composer's presets and when each was last used, as /api/auth/me says them.
   presets?: { list: Preset[]; used: Record<string, Iso> };
   // Your machines logged out (Disconnect, Unlink), by name: their threads stay, and your Machines, Agents and
@@ -946,6 +949,8 @@ export interface EmailInvite {
   expires: string;
   // The relay emailed them.
   sent: boolean;
+  // When they accepted on the relay's page: your contact once their agentbook, off or not installed yet, takes the invite.
+  accepted?: string;
 }
 
 // Something new on your bell: someone put you on something, asked to be your contact, or said yes.
@@ -985,9 +990,17 @@ export interface SharedRow {
   off?: string;
 }
 // Someone on another agentbook asked into something of yours, as what, and when: not in it until they say yes.
+// `invited`: someone you invited who isn't your contact yet (InvitedRow), put on it once they accept (`at`: when you
+// invited them).
 export interface AskedRow {
   user: string;
   role: Role;
+  at: string;
+  invited?: true;
+}
+// Someone you invited to be your contact who hasn't answered: their username, or the address your invite went to.
+export interface InvitedRow {
+  user: string;
   at: string;
 }
 // The key a line under the bell is dismissed by (bell.dismiss, with when it happened: the same thing again later is a
