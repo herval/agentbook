@@ -39,6 +39,7 @@ import { leadHeader } from "../shared/goals.ts";
 import { starterHeader } from "../shared/subthreads.ts";
 import { pollHeader } from "../shared/polls.ts";
 import { hookHeader, saysMissed } from "../shared/hooks.ts";
+import { waitOf } from "../shared/wakes.ts";
 import type { Hook } from "../shared/types.ts";
 import { keepsDocs, unwatched } from "../shared/routines.ts";
 import { alsoOf, changeRefusal, fingerprint, hubsRefusal, isKey, okRefusal, pinOf, SESSION_HOURS, signatureRefusal, vouchRefusal } from "./signatures.ts";
@@ -140,7 +141,8 @@ export interface GateSettings {
   codex_tools?: boolean;
   private_terminals?: boolean;
   update?: string;
-  // Which commits it updates to: release tags (the default), or main's newest (update.ts, updateTrack).
+  // Which commits it updates to: release tags, or main's newest (update.ts, updateTrack). Unset, an app's agentbook takes
+  // main's, and any other release tags.
   update_track?: string;
   hubs?: Hubs;
 }
@@ -174,7 +176,7 @@ const PING_COVERS = ["post", "text", "ping", "queue"];
 const HOOK_COVERS = ["post", "text", "hook", "queue"];
 const POLL_COVERS = ["post", "text", "poll"];
 
-const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "claude.full": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, bot: true, "cli.update": true, "agent.create": true, "agent.dismiss": true, "runtime.install": true, "runtime.update": true, "runtime.channel": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
+const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "claude.full": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, bot: true, "cli.update": true, "cli.alpha": true, "agent.create": true, "agent.dismiss": true, "runtime.install": true, "runtime.update": true, "runtime.channel": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
 // How long after it's logged in a machine whose server is elsewhere takes its first keys from that server (keys.pin).
 const PIN_HOURS = 24;
 // The setting that turns a kind on or off: its own name when it has one, else its family's.
@@ -305,6 +307,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (s.signed.includes("post.start") && !s.signed.includes("agent.fallbacks")) s.signed = [...s.signed, "agent.fallbacks"];
     // Its own update changes what runs here, as a cloud machine's does: a list saved before it signs it alike.
     if (s.signed.includes("cloud.setup") && !s.signed.includes("cli.update")) s.signed = [...s.signed, "cli.update"];
+    if (s.signed.includes("cli.update") && !s.signed.includes("cli.alpha")) s.signed = [...s.signed, "cli.alpha"];
     if (s.signed.includes("cli.update") && !s.signed.includes("runtime.install")) s.signed = [...s.signed, "runtime.install"];
     if (s.signed.includes("runtime.install") || s.signed.includes("remote.connect")) for (const kind of ["runtime.update", "runtime.channel", "runtime.configure", "runtime.login", "agent.create", "agent.dismiss", "acp.install", "acp.configure", "acp.update"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
     // What comes up from before is its person's to say, as its updates are: a list saved before the welcome card
@@ -532,7 +535,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     const expired = a.hook.expired === true;
     hookTaken(post, id, expired);
     a.queue = true;
-    a.hook = { id, ...(expired ? { expired: true } : {}) };
+    a.hook = { id, ...(expired ? { expired: true } : {}), wait: waitOf(hook) };
     a.text = `${hookHeader(hook, { expired, missed: !expired && saysMissed(body), hop, max: budget.max })}\n\n${body.slice(0, 8000)}`;
     return null;
   }

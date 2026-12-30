@@ -287,7 +287,7 @@ export function createFallbacks(h: FallbackHost) {
       return e && "text" in e && e.text?.startsWith(m.text) ? e.text.slice(m.text.length).trim() : "";
     });
     commit({ t: "message.drop", post: from, mids: all.map((m) => m.id) });
-    all.forEach((m, i) => commit({ t: "message.add", post: to, from: "human", via: m.via || "dash", text: m.text, files: (m.files || []).map((x) => (typeof x === "string" ? x : x.id)), queue: true, ...(notes[i] ? { note: notes[i] } : {}), ...(m.own === undefined ? {} : { own: m.own }), routine: m.routine, ping: m.ping, hook: m.hook, poll: m.poll }));
+    all.forEach((m, i) => commit({ t: "message.add", post: to, from: "human", via: m.via || "dash", text: m.text, files: (m.files || []).map((x) => (typeof x === "string" ? x : x.id)), queue: true, ...(notes[i] ? { note: notes[i] } : {}), ...(m.own === undefined ? {} : { own: m.own }), routine: m.routine, ping: m.ping, hook: m.hook, wait: m.wait, poll: m.poll }));
   }
   // The start that takes a thread over became a thread: what waits for that one goes to it. What it was started with it
   // has: that stays where it was said, and goes to nobody again.

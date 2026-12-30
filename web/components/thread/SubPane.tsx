@@ -17,7 +17,7 @@ import { useReadInView } from "../../lib/read.ts";
 import { SUB_KINDS, failedStart, firstPara, hrefOf, runs } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import type { Message, PersonSaid, Question, Thread } from "../../lib/types.ts";
-import { PING_HEAD } from "../../../plugin/shared/guests.ts";
+import { pingWords } from "../../../plugin/shared/guests.ts";
 import { passedFrom, passedNote } from "../../../plugin/shared/people-said.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { CONVO_PX, Fold } from "../Fold.tsx";
@@ -38,8 +38,9 @@ import { useSideRead, useSides } from "./side-read.ts";
 import type { SideRead } from "./side-read.ts";
 import { StagedChips } from "./staged.tsx";
 import { BringBack, SubFailed, SubMeta, SubStop, dotOf } from "./Subs.tsx";
+import { PingFace, PingName } from "./WakeCard.tsx";
 import { pickTab } from "./SubTabs.tsx";
-import { threadName, threadLabelled, pingFrom } from "../../lib/agents.ts";
+import { threadName, threadLabelled } from "../../lib/agents.ts";
 
 // How many of each thread of its own's messages you asked for (View all); what was read of it is side-read.ts's. The
 // people's cards you opened or closed (PersonCard), and the held messages you ticked.
@@ -241,21 +242,17 @@ export function SideBox({ r, ...box }: { r: Thread; name: string; of?: string; o
 function Answer({ m, r, known }: { m: Message; r: Thread; known: Map<string, { name?: string; title?: string }> }) {
   const files = [...(m.files || []), ...(m.file_id && !m.files?.some((f) => f.id === m.file_id) ? [{ id: m.file_id, name: known.get(m.file_id)?.name || "A file" }] : [])];
   const you = m.from === "human" && !m.ping;
-  const text = m.ping ? String(m.text || "").replace(PING_HEAD, "") : you ? typedText(m.text) : m.text;
+  const text = m.ping ? pingWords(m.text) : you ? typedText(m.text) : m.text;
   return (
     <div className={`subx-msg${you ? " you" : ""}`} data-sub-msg={m.id}>
-      {you ? <YouAvatar /> : m.ping ? (
-        <span className="av av--sm av--rt">
-          <Icon name="send" />
-        </span>
-      ) : (
+      {you ? <YouAvatar /> : m.ping ? <PingFace ping={m.ping} /> : (
         <Avatar agent={r.agent} size="av--sm" />
       )}
       <div className="subx-bub">
         <b className="who">
-          {m.ping ? `${pingFrom(m.ping)} → ${threadName(r)}` : you ? "You" : threadName(r)} <time>{clock(m.at)}</time>
+          {m.ping ? <PingName ping={m.ping} /> : you ? "You" : threadName(r)} <time>{clock(m.at)}</time>
         </b>
-        {text ? you || m.ping ? <p className="plain">{text}</p> : <Markdown text={text} from={r.id} /> : null}
+        {text ? you ? <p className="plain">{text}</p> : <Markdown text={text} from={r.id} /> : null}
         {files.length > 0 && (
           <div className="msg-files">
             {files.map((f) => (

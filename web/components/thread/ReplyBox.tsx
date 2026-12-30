@@ -21,11 +21,12 @@ import type { Held, Message, Thread } from "../../lib/types.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
+import { Markdown } from "../Markdown.tsx";
 import { SendBox, SendButton } from "../SendBox.tsx";
 import { kindWords } from "../machines/words.ts";
 import { NextBar } from "../post/Loops.tsx";
 import { ShareAsk, askToShare } from "../people/ShareAsk.tsx";
-import { sideOk, typedText } from "./Bubble.tsx";
+import { pollTold, ROUTINE_HEAD, routineOfMsg, sideOk, typedText, waitTold } from "./Bubble.tsx";
 import { StartError } from "../StartError.tsx";
 import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
 import { ThemedThread } from "./page-ui.ts";
@@ -40,9 +41,13 @@ import { sayToThread, sentToast } from "./send.ts";
 import { StagedChips, putBackStaged, saidWith, stagedOf, takeStaged } from "./staged.tsx";
 import { useSideRead } from "./side-read.ts";
 import { SwitchChips } from "./Switch.tsx";
+import { PingFace, PingName, WakeCard } from "./WakeCard.tsx";
 import type { NewSub } from "./guest-rows.ts";
 import type { ThreadX, UnderPost } from "./types.ts";
+import { pingWords } from "../../../plugin/shared/guests.ts";
+import { HOOK_HEADER } from "../../../plugin/shared/hooks.ts";
 import { uuidv7 } from "../../../plugin/shared/ids.ts";
+import { wakeOf } from "../../../plugin/shared/wakes.ts";
 
 // The boxes sending now, by their draft key: their buttons wait.
 export const useSending = create<Record<string, boolean>>(() => ({}));
@@ -842,16 +847,17 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, under,
 
 /* ---------- what waits ---------- */
 // What you queued for when its turn ends, under the live line, in the order it goes: each with Send now, Edit (back
-// into your box, out of the queue) and Remove on hover; clicking one edits it. The line above says when they go, or
-// what holds them. `compact` (a card in the feed): the next one, with the same buttons, and how many more.
-// (News for its goal waits there too, which isn't yours: it shows once it's in.)
+// into your box, out of the queue) and Remove on hover; clicking one edits it. What isn't yours waits there too (what
+// the thread waited for, another thread's ping, a poll, a routine's run): as itself, with nothing to edit. The line
+// above says when they go, or what holds them. `compact` (a card in the feed): the next one, with the same buttons, and
+// how many more. (Not news for its goal, which shows once it's in.)
 export function QueueTray({ s, queue: all, compact = false }: { s: Thread; queue: Message[]; compact?: boolean }) {
   const queue = all?.filter((m) => !m.goal);
   // Its agent's question holds the next one only when it was asked after you wrote that: one asked before, your reply
-  // sets aside as it goes in (as the machine does: releaseNext in cli/daemon.ts). A routine's run, a ping or a slash
-  // command isn't a reply, and waits for any.
+  // sets aside as it goes in (as the machine does: releaseNext in cli/daemon.ts). A routine's run, a ping, a
+  // hook's wake, a poll or a slash command isn't a reply, and waits for any.
   const head = queue?.[0];
-  const reply = !!head && !head.routine && !head.ping && !head.command;
+  const reply = !!head && !head.routine && !head.ping && !head.hook && !head.poll && !head.command;
   const asks = useApp((st) => (st.data?.questions || []).some((q) => q.post === s.id && !q.answered && q.kind !== "permission" && !q.hook && !q.routine && (!reply || Date.parse(q.asked) > Date.parse(head.at))));
   if (!queue?.length || s.mine === false) return null;
   const op = (name: string, mid?: string) => async (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -913,6 +919,31 @@ export function QueueTray({ s, queue: all, compact = false }: { s: Thread; queue
         {acts && <span className="q-btns">{acts}</span>}
       </div>
       {shown.map((m, i) => {
+        const acts = (yours: boolean) => (
+          <span className="q-acts">
+            <button className="icon-btn" type="button" data-queue-op="now" title="Send now" aria-label="Send now" onClick={op("now", m.id)}>
+              <Icon name="send" />
+            </button>
+            {yours && (
+              <button className="icon-btn" type="button" data-queue-edit title="Edit" aria-label="Edit" onClick={edit(m)}>
+                <Icon name="pencil" />
+              </button>
+            )}
+            <button className="icon-btn" type="button" data-queue-op="drop" title="Remove" aria-label="Remove" onClick={op("drop", m.id)}>
+              <Icon name="x" />
+            </button>
+          </span>
+        );
+        const w = m.hook ? wakeOf(m) : null;
+        if (w)
+          return (
+            <div className="wq" key={m.id} data-queued={m.id}>
+              <WakeCard m={m} w={w} s={s} queue={queue} compact={compact} />
+              {acts(false)}
+            </div>
+          );
+        const rt = routineOfMsg(m, s);
+        if (m.hook || m.ping || m.poll || rt) return <NotYours key={m.id} m={m} s={s} routine={rt?.name || ""} compact={compact} acts={acts(false)} />;
         const q = dvQuote(typedText(m.text));
         const files = (m.files || []).map((f) => ({ ...f, title: f.name, from: "human", post: s.id }));
         // In the bar under a card (`compact`) all as chips.
@@ -943,17 +974,7 @@ export function QueueTray({ s, queue: all, compact = false }: { s: Thread; queue
                   </div>
                 )}
               </div>
-              <span className="q-acts">
-                <button className="icon-btn" type="button" data-queue-op="now" title="Send now" aria-label="Send now" onClick={op("now", m.id)}>
-                  <Icon name="send" />
-                </button>
-                <button className="icon-btn" type="button" data-queue-edit title="Edit: back in your box, out of the queue" aria-label="Edit" onClick={edit(m)}>
-                  <Icon name="pencil" />
-                </button>
-                <button className="icon-btn" type="button" data-queue-op="drop" title="Remove" aria-label="Remove" onClick={op("drop", m.id)}>
-                  <Icon name="x" />
-                </button>
-              </span>
+              {acts(true)}
             </div>
           </div>
         );
@@ -963,6 +984,29 @@ export function QueueTray({ s, queue: all, compact = false }: { s: Thread; queue
           and {queue.length - 1} more
         </a>
       )}
+    </div>
+  );
+}
+
+// One of those that nobody typed in your box: whose it is, over what it says.
+function NotYours({ m, s, routine, compact, acts }: { m: Message; s: Thread; routine: string; compact: boolean; acts: React.ReactNode }) {
+  const text = m.ping ? pingWords(m.text) : m.poll ? m.poll.title || "" : m.hook ? m.text.replace(HOOK_HEADER, "").trim() : m.text.replace(ROUTINE_HEAD, "");
+  return (
+    <div className="cmt cmt-queued is-theirs" data-queued={m.id}>
+      {m.ping ? (
+        <PingFace ping={m.ping} />
+      ) : (
+        <span className="av av--sm av--rt">
+          <Icon name={m.poll ? "bars" : m.hook ? "bell" : "repeat"} />
+        </span>
+      )}
+      <div className="cmt-wide">
+        <div className="cmt-bub">
+          <b>{m.ping ? <PingName ping={m.ping} /> : m.poll ? pollTold(m) : m.hook ? waitTold(m) : routine}</b>
+          {!text ? null : m.ping && !compact ? <Markdown text={text} from={s.id} /> : <p className={`plain${compact ? " q-clamp" : ""}`}>{plainParts(text, { from: s.id })}</p>}
+        </div>
+        {acts}
+      </div>
     </div>
   );
 }

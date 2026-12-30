@@ -2,7 +2,7 @@
 // card of plain rows (SetRows.tsx): Threads, App, Appearance (the theme), Phones, Passkeys, Connected apps
 // (Claude and ChatGPT), Post keys, Updates (agentbook on your machines), Signing out and Delete account. Vault, Connectors and Stats have their own pages. Agents
 // are managed on the profile’s Agents tab.
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import type { ReactNode } from "react";
 import { getJSON, post } from "../../lib/api.ts";
@@ -25,7 +25,7 @@ import type { IconName } from "../Icon.tsx";
 import { InstallSettingsBox } from "../InstallApp.tsx";
 import { ThemeBox } from "../ThemePick.tsx";
 import { machinesBehind } from "../machines/UpdateBanner.tsx";
-import { updateCli, updateSays } from "../machines/cli-update.tsx";
+import { setAlpha, updateCli, updateSays } from "../machines/cli-update.tsx";
 import { day } from "../agents/words.ts";
 import { copyText, useSessionKey } from "./signing.ts";
 import { BrowsersBox } from "./Browsers.tsx";
@@ -356,6 +356,18 @@ function PasskeyDialog({ k: key, keys, machines, off, reload, onClose }: { k: Ke
 // installed from what main has (plugin/cli/update.ts): opening this card has each one that's on ask again, if it
 // last did over 10 minutes ago, and Check asks now. Update is signed like any command that runs something there.
 const UPDATE_FRESH_MS = 10 * 60e3;
+// Under a machine that one of agentbook's apps runs. `whose`: with other machines on the card, it says which it's for.
+function AlphaSwitch({ m, whose }: { m: MachineRow; whose: boolean }) {
+  const on = !!m.update?.alpha;
+  // As you set it, until the machine says so too.
+  const [want, setWant] = useState<boolean | null>(null);
+  useEffect(() => setWant(null), [on]);
+  const change = async (next: boolean) => {
+    setWant(next);
+    if (!(await setAlpha(m, next))) setWant(null);
+  };
+  return <SetSwitch name={whose ? `Alpha releases on ${m.name}` : "Alpha releases"} on={want ?? on} disabled={want !== null || !m.online} change={(next) => void change(next)} />;
+}
 function UpdatesBox() {
   const all = useApp((s) => s.data?.machines);
   const machines = (all || []).filter((m) => m.mine).sort((a, b) => Number(!!b.here) - Number(!!a.here) || a.name.localeCompare(b.name));
@@ -397,9 +409,12 @@ function UpdatesBox() {
     // One that's off says so, whatever it last said of updates.
     const [end, note] = m.online ? [u.end, u.note] : [m.seen ? `Offline, seen ${agoText(m.seen)}` : "Offline", null];
     return (
-      <SetRow key={m.name} name={m.name} sub={u.version} end={end} note={note}>
-        {u.failed ? <ErrorBox className="err-box--compact" title={`Couldn't update to ${u.to}`} text={u.failed} actions={u.can ? press("Try again", "btn btn--sm btn--dark") : null} /> : null}
-      </SetRow>
+      <Fragment key={m.name}>
+        <SetRow name={m.name} sub={u.version} end={end} note={note}>
+          {u.failed ? <ErrorBox className="err-box--compact" title={`Couldn't update to ${u.to}`} text={u.failed} actions={u.can ? press("Try again", "btn btn--sm btn--dark") : null} /> : null}
+        </SetRow>
+        {typeof m.update?.alpha === "boolean" ? <AlphaSwitch m={m} whose={machines.length > 1} /> : null}
+      </Fragment>
     );
   };
   return (

@@ -4,7 +4,7 @@ import { namesThread } from "../../plugin/shared/ids.ts";
 import crypto from "node:crypto";
 import { workspacesOf } from "../feed.ts";
 import { AGENT_MENTION, expandMentions, mentionNote, THREAD_MENTION } from "../../plugin/shared/mentions.ts";
-import { guestsOf, NEWS_LINES, newsQuote, newsText, PING_HEAD, PING_MAX_HOPS, READ_FILES, pingHeader, saidWith } from "../../plugin/shared/guests.ts";
+import { guestsOf, NEWS_LINES, newsQuote, newsText, PING_HEAD, PING_MAX_HOPS, pingFromLine, READ_FILES, pingHeader, saidWith } from "../../plugin/shared/guests.ts";
 import { elsewhere, tookOver } from "../../plugin/shared/fallbacks.ts";
 import { talkTitle } from "../../plugin/shared/talks.ts";
 import { goalAsk } from "../../plugin/shared/goals.ts";
@@ -858,7 +858,7 @@ async function crossPing(host: string, sender: PostRef, target: PostRef, said: s
   const ping: PingRef = { id: `pg-${crypto.randomBytes(8).toString("hex")}`, from_post: sender.id, from_label: sender.s.label || sender.agent?.name || "peer", from_agent: sender.agent?.name || "agent", hop: prevHops + 1, max_hops: PING_MAX_HOPS, ...(mine ? { starter: sender.local } : {}) };
   const h = postRef(host);
   const why = said ? `where ${person} named your thread: ${newsQuote(said)}` : allowed ? `which ${person} allowed to message yours` : mine ? "which started yours" : starterOf(sender)?.id === target.id ? "which you started" : "answering your ping";
-  const body = `From ${person}'s thread "${h ? titleOf(h.s) : "another thread"}" (@thread:${host}), ${why}. ab_ping({ to: "${pingName(ping)}", text }) answers it; ab_thread_read({ thread: "${host}" }) reads that thread.\n\n${text}`;
+  const body = `${pingFromLine({ person, title: h ? titleOf(h.s) : "another thread", host, why, name: pingName(ping) })}\n\n${text}`;
   commit({ t: "thread.ping_hops", host, hops: ping.hop });
   if (there !== host && !admin) commit({ t: "thread.ping_hops", host: there, hops: ping.hop });
   const r = (await relay.command(target.D, "post.deliver", { post: target.local, text: body, ping, queue: true }, { by: o.username || null, wait: 30e3 })) as Answer;

@@ -7,6 +7,7 @@ import { PERMISSION_MODES } from "../../../lib/common.ts";
 import { goalCommand } from "../../../shared/goals.ts";
 import { RUNTIMES } from "../../../shared/runtimes.ts";
 import { plural } from "../../../shared/text.ts";
+import { wakeFields } from "../../../shared/wakes.ts";
 import type { RuntimeId } from "../../../shared/runtimes.ts";
 import type { Session, State } from "../../../shared/types.ts";
 import { claudeChannel, claudeCommands, claudeModels } from "../../drivers/claude.ts";
@@ -260,7 +261,7 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
         const back = command ? null : h.restored.get(s.id);
         cc.resumed(s, await claude.resume({ sessionId: s.session_id, cwd, prompt: h.withFiles([text, note, back].filter(Boolean).join("\n\n"), files), lid, label: s.label, ...cc.picksOf(s), dirs: h.extraDirs(s) }));
         if (back) h.restored.delete(s.id);
-        commit({ t: "message.add", post: s.id, from: "human", via: ping ? "ping" : hook ? "hook" : poll ? "poll" : goal ? "goal" : "dash", ...(goal ? { goal } : {}), text, files, resume: lid, ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(hook ? { hook } : {}), ...(poll ? { poll } : {}), ...(command ? { command } : {}), ...(typeof own === "string" ? { own } : {}) });
+        commit({ t: "message.add", post: s.id, from: "human", via: ping ? "ping" : hook ? "hook" : poll ? "poll" : goal ? "goal" : "dash", ...(goal ? { goal } : {}), text, files, resume: lid, ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...wakeFields(hook), ...(poll ? { poll } : {}), ...(command ? { command } : {}), ...(typeof own === "string" ? { own } : {}) });
         cc.resumes.add(lid);
         if (command) cc.commanded.set(s.id, { name: command, bare: text.trim() === `/${command}`, at: Date.now() });
         return { lid, resumed: true };

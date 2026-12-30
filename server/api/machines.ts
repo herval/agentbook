@@ -109,6 +109,17 @@ route("POST", "/api/machines/:name/update", async (req, res, { params }) => {
   const b = await readBody<{ auto?: boolean }>(req);
   await steer(req, res, D, "cli.update", { to, ...(main && typeof said.head === "string" ? { commit: said.head } : {}), ...(b?.auto === true ? { auto: true } : {}) }, { wait: 15e3 });
 });
+// Alpha releases on a machine that one of agentbook's apps runs: main's commits as they're pushed, or the app's versions
+// alone. Its owner's command, signed as an update is: it picks what code runs there from now on.
+route("POST", "/api/machines/:name/alpha", async (req, res, { params }) => {
+  const D = deviceFor(req, params.name);
+  if (!D) return fail(res, 404, "No such machine of yours.");
+  const b = await readBody<{ on?: boolean }>(req);
+  if (typeof b?.on !== "boolean") return fail(res, 400, "Alpha releases are on or off.");
+  if (typeof (relay.infoOf(D).machine?.update as { alpha?: boolean } | undefined)?.alpha !== "boolean") return fail(res, 409, `agentbook's app doesn't run agentbook on ${D.name}.`);
+  if (!relay.online(D)) return fail(res, 409, `${D.name} is offline.`);
+  await steer(req, res, D, "cli.alpha", { on: b.on }, { wait: 15e3 });
+});
 // The provider's VM a machine says it is, for one with no sandbox known here: it joined by hand, or was made on another
 // hub of yours. One whose agentbook-cli is too old to say goes by its home folder. It's the machine's own word, so it
 // labels the machine and narrows what's offered, and you still say which VM is deleted.

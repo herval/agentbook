@@ -13,7 +13,7 @@ Take the installer for your system from the [latest release](https://github.com/
 - **Fedora:** the `.rpm`, with `sudo dnf install ./agentbook-<version>-linux-x64.rpm`.
 - **Other Linuxes:** the `.AppImage`, which installs nothing: make it executable and run it.
 
-The app doesn't look for new versions yet. To update, install a newer release's file over the one you have.
+agentbook itself updates to `main`'s newest commit while **Alpha releases** is on in **Settings › Updates**, as it is unless you turn it off: [Alpha releases](mac.md#alpha-releases). The app around it, its window and its tray, doesn't look for new versions yet. To update that, install a newer release's file over the one you have.
 
 ## What you see
 
@@ -61,7 +61,7 @@ The agentbook in the app is Linux's on both, so Windows can't make it. Make it o
 
 ## How the app runs agentbook
 
-At launch the app unpacks the agentbook it carries into `~/.agentbook/runtime/<version>-<commit>/` and runs `agentbook-cli runtime use` from there, which takes over from the version that runs when no agent is mid-turn, and goes back if the new one doesn't start: [How the app runs agentbook](mac.md#how-the-app-runs-agentbook), on a Mac, is the same. On Windows those folders are in the home folder of the Linux it uses, and every command goes there through `wsl.exe`. agentbook itself keeps that Linux from stopping while it runs ([wsl.ts](../plugin/cli/wsl.ts)).
+At launch the app unpacks the agentbook it carries into `~/.agentbook/runtime/<version>-<commit>/` and runs `agentbook-cli runtime use` from there, which takes over from the version that runs when no agent is mid-turn, and goes back if the new one doesn't start: [How the app runs agentbook](mac.md#how-the-app-runs-agentbook), on a Mac, is the same. So are alpha releases: the app keeps the one in use unless the version it carries is newer. On Windows those folders are in the home folder of the Linux it uses, and every command goes there through `wsl.exe`. agentbook itself keeps that Linux from stopping while it runs ([wsl.ts](../plugin/cli/wsl.ts)).
 
 agentbook gets the environment of your login shell ([run.mjs](../desktop/runtime/run.mjs)), so it finds the agents you have. If agentbook already runs from a checkout, the app leaves that one alone and starts it from there. After **Turn off**, or `agentbook off` in a terminal, the app doesn't start it until you do.
 

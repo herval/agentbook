@@ -558,7 +558,7 @@ button.more-c:hover { text-decoration: underline; }
 .cmt-meta { display: flex; gap: 12px; margin: 3px 0 0 12px; color: var(--ink-3); font-size: 0.75rem; font-weight: 600; }
 .cmt-agent .cmt-bub { background: light-dark(var(--tint), color-mix(in srgb, var(--hue) 22%, var(--card))); }
 /* What it said while it worked: quieter than its replies, and under what it said before without the avatar again. */
-.cmt-say .cmt-bub { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-2); }
+.cmt-say .cmt-bub { --in-bub: var(--well); background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-2); }
 .cmt-say.is-more { margin-top: -4px; }
 .cmt-say.is-more > .av { visibility: hidden; }
 /* Its edits (Diffs): as wide as the conversation, a diff needs it; a file's path over each, a long one cut at twelve
@@ -1719,6 +1719,7 @@ a.sr-btn:hover { background: color-mix(in srgb, var(--hue) 13%, var(--card)); te
 .subx-bub .who { display: block; color: var(--ink); font-size: 0.78125rem; }
 .subx-bub .who time { margin-left: 4px; color: var(--ink-3); font-weight: 400; }
 .subx-bub .plain { margin: 0; white-space: pre-wrap; }
+.subx-bub .file { background: var(--card); }
 /* A person's (SubPane.tsx's PersonConvo): what someone elsewhere wrote, held for you until you send it on or reject
    it, one at a time or all of theirs; what you sent on, and the agent's answer; your replies. */
 .held-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 4px; }
@@ -1822,6 +1823,7 @@ label.held-mark { margin: -4px 0 -4px -6px; padding: 6px 10px 6px 6px; cursor: p
 .artf-frame { display: block; width: 100%; height: min(70vh, 560px); border: 0; background: #fff; }
 .file:hover { text-decoration: none; background: var(--hover); }
 .file > span { min-width: 0; }
+button.file { width: 100%; border: 0; color: var(--ink); text-align: left; }
 .file img.ext { object-fit: cover; }
 .files-col { display: grid; gap: 6px; }
 .files-grid-real { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
@@ -1974,7 +1976,9 @@ label.held-mark { margin: -4px 0 -4px -6px; padding: 6px 10px 6px 6px; cursor: p
 
 .cmt-bub .plain { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cmt-bub .md { font-size: 0.875rem; }
-.cmt-bub .file { margin-top: 4px; background: var(--card); }
+/* A file or a note in a message is the card's colour, to stand out from its bubble. A bubble with no fill of its own
+   says so with --in-bub, and they're the well's instead, or they'd be the card's colour on the card. */
+.cmt-bub .file { margin-top: 4px; background: var(--in-bub, var(--card)); }
 .cmt-long:not(.is-open) .cmt-bub { max-height: 12em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
 .cmt-meta > button { padding: 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 0.75rem; font-weight: 600; }
 .cmt-meta > button:hover { color: var(--ink); }
@@ -2041,7 +2045,7 @@ label.held-mark { margin: -4px 0 -4px -6px; padding: 6px 10px 6px 6px; cursor: p
 button.rc-thing { border: 0; }
 .rc-thing[aria-expanded="true"] { background: var(--tint, var(--well)); }
 .cmt-bub > .att { margin-top: 8px; }
-.cmt-bub > .att-note { background: var(--card); }
+.cmt-bub > .att-note { background: var(--in-bub, var(--card)); }
 .rc-thing.chip--sun { background: var(--sun); box-shadow: none; }
 .rc-thing.chip--sun small { color: var(--on-sun-2); }
 .rc-led { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; border-radius: 12px; background: var(--line); box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue, var(--ink-3)) 10%, var(--line)); overflow: hidden; }
@@ -2303,7 +2307,7 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-failed { display: inline-flex; align-items: center; gap: 4px; color: var(--red); }
 .cmt-failed svg.i { width: 14px; height: 14px; }
 /* What you queued for when its turn ends: under the live line, dashed until it goes. */
-.q-tray { display: grid; gap: 6px; }
+.q-tray { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .q-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 30px; margin-left: 36px; color: var(--ink-2); font-size: 0.8125rem; font-weight: 600; }
 .q-head .muted { flex: 1 1 140px; min-width: 0; font-weight: 500; }
 .q-head.is-held { color: var(--sun-ink); }
@@ -2311,13 +2315,15 @@ svg.rs-price .low { fill: var(--green); }
 .q-n svg.i { width: 15px; height: 15px; }
 .q-btns { display: flex; flex: none; gap: 6px; margin-left: auto; }
 .cmt-queued .cmt-wide { display: flex; align-items: center; gap: 4px; }
-.cmt-queued .cmt-bub { padding: 6.5px 10.5px; border: 1.5px dashed var(--line-2); background: transparent; color: var(--ink-2); cursor: text; }
+.cmt-queued .cmt-bub { --in-bub: var(--well); padding: 6.5px 10.5px; border: 1.5px dashed var(--line-2); background: transparent; color: var(--ink-2); cursor: text; }
 .cmt-queued .cmt-bub:hover { border-color: var(--ink-3); }
 /* A queued message's pictures: small, its top as a thumbnail, as what it waits to send. */
 .q-files { cursor: default; }
 .q-files .cover--msg { width: min(100%, 220px); margin-top: 6px; }
 .q-files .cover--msg.cover--1 .cv-p img { height: 130px; max-height: none; object-fit: cover; object-position: center top; }
 .q-files .msg-files { margin-top: 6px; }
+/* One that isn't yours: its agent's name over it, and nothing to edit. */
+.cmt-queued.is-theirs .cmt-bub, .cmt-queued.is-theirs .cmt-bub:hover { border-color: var(--line-2); cursor: default; }
 .q-tag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 6px; background: var(--well); color: var(--ink-2); font-size: 0.71875rem; font-weight: 650; vertical-align: 1px; }
 .q-acts { display: flex; flex: none; opacity: 0; transition: opacity 0.12s; }
 .cmt-queued:hover .q-acts, .cmt-queued:focus-within .q-acts { opacity: 1; }
@@ -2330,6 +2336,43 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-waiting .cmt-bub, .cmt-waiting .cmt-bub:hover { border-color: var(--line-2); cursor: default; }
 .cmt-waiting .btn { flex: none; }
 .q-clamp { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* What a thread waited for (ab_when), once that came or can't any more: a card of the thing with where that stands, and
+   what its agent meant to do then. In the messages' column with no face beside it: nobody said this. */
+.wake { width: min(100% - 36px, 520px); margin-left: 36px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--card); overflow: clip; }
+.wake-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; color: inherit; text-decoration: none; }
+a.wake-row:hover { background: var(--well); text-decoration: none; }
+.wake-row + .wake-row { padding-top: 2px; }
+.wake-tile { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: var(--well); color: var(--ink-2); }
+.wake-tile svg.i { width: 16px; height: 16px; }
+.wake-tile.merged { background: light-dark(#efe9fb, #2d2546); color: light-dark(#6a3fc4, #c3b0ff); }
+.wake-tile.bad { background: light-dark(#fbe9e6, #3d211d); color: var(--red); }
+.wake-n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wake-h { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; font-size: 0.875rem; line-height: 1.4; }
+.wake-h b { font-weight: 650; }
+.wake-h .chip svg.i { stroke-width: 2.4; }
+.wake-who { color: var(--ink-2); font-size: 0.8125rem; }
+.wake-l { display: block; margin-top: 1px; color: var(--ink-2); font-size: 0.875rem; line-height: 1.4; }
+.wake-ref { color: var(--ink); font-weight: 600; }
+.wake-row > time { flex: none; margin-top: 2px; color: var(--ink-3); font-size: 0.75rem; }
+.wake-then { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px 12px 9px; border: 0; border-top: 1px solid var(--line); background: var(--well); color: var(--ink-2); font: inherit; font-size: 0.8125rem; line-height: 1.45; text-align: left; overflow-wrap: anywhere; }
+button.wake-then { cursor: pointer; }
+.wake-then > svg.i { flex: none; width: 14px; height: 14px; margin: 2px 8px 0; color: var(--ink-3); transition: transform 0.15s; }
+.wake-then.is-open > svg.i { transform: rotate(90deg); }
+.wake-then > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.wake-then > span:only-child { margin-left: 38px; }
+.wake-then.is-open > span { display: block; white-space: pre-wrap; }
+.wake-then b { margin-right: 3px; color: var(--ink); font-weight: 600; }
+.wake-last { display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 12px 8px; border-top: 1px solid var(--line); color: var(--sun-ink); font-size: 0.8125rem; font-weight: 600; line-height: 1.45; }
+.wake-last > svg.i { flex: none; width: 14px; height: 14px; margin: 0 8px; }
+.wake-msg > .cmt-meta { margin-left: 48px; }
+/* In the queue: dashed until it goes in, as what you queued is. */
+.wq { display: flex; min-width: 0; align-items: center; gap: 4px; }
+.wq > .wake { flex: 0 1 520px; min-width: 0; border: 1.5px dashed var(--line-2); background: transparent; }
+.wq .wake-then { background: none; }
+.wq > .q-acts { flex-direction: column; opacity: 1; }
+/* The chat and the Workbench have no faces beside their messages: there a card starts at the edge. */
+:is(.cm-card, .wb-chat) .wake { width: 100%; max-width: 520px; margin-left: 0; }
+@media (max-width: 480px) { .wake { width: 100%; margin-left: 0; } }
 /* Reply box send controls: always a dark primary button (matching the composer) that says what it does in words (on a
    phone, its icon: below), expanding into a split pill when queueing or a new subthread is available. Holding ⌘
    previews Send now while working; ⌘⇧ previews New subthread. */
@@ -5585,8 +5628,8 @@ dd > [data-machine-sign] { margin-left: 6px; vertical-align: middle; }
 .rt-add { display: flex; align-items: center; gap: 6px; margin: 4px 4px 14px; font-size: 0.84375rem; }
 .rt-add svg.i { width: 14px; height: 14px; }
 .rt-add a { color: var(--ink); font-weight: 600; }
-.cmt-rt .cmt-bub { background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); }
-.cmt-rt .cmt-bub > b a { color: var(--ink); }
+.cmt-rt .cmt-bub { --in-bub: var(--well); background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); }
+:is(.cmt-rt, .cmt-ping, .is-theirs) .cmt-bub > b a { color: var(--ink); }
 .cmt-rt .av--rt { flex: none; }
 .rt-code--wrap { font: 0.875rem/1.55 var(--font); white-space: pre-wrap; overflow-wrap: anywhere; }
 .rt-code--wrap .add, .rt-code--wrap .del { display: block; min-width: 0; }
@@ -7923,16 +7966,19 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-chat .cmt:has(> .av.you) .cmt-bub { padding: 9px 14px; border-radius: 18px 18px 6px 18px; }
 .wb-chat .cmt:has(> .av.you) .cmt-bub > b { display: none; }
 .wb-chat .cmt:has(> .av.you) .cmt-meta { margin: 3px 6px 0 0; }
-.wb-chat .cmt-agent .cmt-bub { width: auto; padding: 0; border-radius: 0; background: none; }
+.wb-chat .cmt-agent .cmt-bub { --in-bub: var(--well); width: auto; padding: 0; border-radius: 0; background: none; }
 .wb-chat .cmt-agent .cmt-bub > b { margin-bottom: 3px; color: var(--ink-3); font-size: 0.75rem; font-weight: 600; }
 .wb-chat .cmt-agent .cmt-bub .md { font-size: 0.90625rem; line-height: 1.6; }
 .wb-chat .cmt-agent .md code { background: var(--well); }
-/* What an agent's message holds is the card's colour, to stand out from its bubble; with no bubble here, it's the well's. */
-.wb-chat .cmt-agent .cmt-bub .file, .wb-chat .cmt-agent .cmt-bub > .att-note { background: var(--well); }
 .wb-chat .cmt-agent .cmt-bub .file { max-width: 460px; }
 .wb-chat .cmt-agent .cmt-bub .file:hover { background: var(--hover); }
 .wb-chat .cmt-agent .mchip { background: color-mix(in srgb, var(--hue) 11%, var(--well)); }
 .wb-chat .cmt-agent .cmt-meta { margin-left: 0; }
+/* Another thread's words keep its face, its bubble and its colour, or they'd read as this agent's own. */
+.wb-chat .cmt-ping > .av { display: grid; }
+.wb-chat .cmt-ping .cmt-bub { width: fit-content; padding: 8px 12px; border-radius: 16px; background: light-dark(var(--tint), color-mix(in srgb, var(--hue) 22%, var(--card))); }
+.wb-chat .cmt-ping .cmt-bub > b { color: var(--ink); font-size: 0.8125rem; }
+.wb-chat .cmt-ping .cmt-meta { margin-left: 12px; }
 /* A diff's long lines wrap, under where its text starts, rather than going on past its right edge. */
 .wb-chat .dv-t { width: 100%; }
 .wb-chat .dv-t td.code { padding-left: calc(6px + 1.6ch); text-indent: -1.6ch; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -8036,17 +8082,10 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .as-pic:hover { box-shadow: inset 0 0 0 1px var(--line-2); }
 .as-pic img, .as-ph { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: top; background: var(--line); }
 .as-pic span { display: block; padding: 4px 8px 5px; overflow: hidden; color: var(--ink-3); font-size: 0.71875rem; text-overflow: ellipsis; white-space: nowrap; }
-.as-rows { display: grid; gap: 1px; margin: 8px 0 0; padding: 0; list-style: none; }
-.as-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: var(--ink); text-align: left; }
-.as-row:hover { background: var(--wb-hover); }
-.as-row > .i { flex: none; width: 16px; height: 16px; color: var(--ink-3); }
-.as-name { display: grid; flex: 1; min-width: 0; }
-.as-name b { overflow: hidden; font-size: 0.8125rem; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
-.as-name small { overflow: hidden; color: var(--ink-3); font: 0.71875rem var(--mono); text-overflow: ellipsis; white-space: nowrap; }
-.as-how, .as-row time { flex: none; color: var(--ink-3); font-size: 0.71875rem; }
 .as-code { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; padding: 4px 8px; border: 0; border-radius: 7px; background: none; color: var(--ink-2); font-size: 0.78125rem; }
 .as-code:hover { background: var(--wb-hover); color: var(--ink); }
 .as-code .i { width: 14px; height: 14px; }
+.as-files small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-pane .as-files { margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 
 /* The drawers: below 1180px the sidebar slides over the conversation from the right, below 860px (a phone) the rail from
@@ -8313,7 +8352,7 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .cm-words .ask-text > :is(p, ul, ol):not(:last-child) { margin: 0 0 8px; }
 .cm-words > .cm-line { margin: 0; font-weight: 620; }
 .cm-words > .cm-line + * { margin-top: 5px; }
-.cm-words :is(.file, .att-note) { max-width: 420px; background: var(--card); color: var(--ink); }
+.cm-words :is(.file, .att-note) { max-width: 420px; background: var(--in-bub, var(--card)); color: var(--ink); }
 .cm-words .md :is(pre, .tbl, table) { max-width: 100%; overflow-x: auto; }
 .cm-words .md :not(pre) > code { background: color-mix(in srgb, currentColor 9%, transparent); }
 /* under a message that didn't get to its agent, on the side it's on */

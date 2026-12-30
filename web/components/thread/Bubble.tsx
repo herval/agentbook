@@ -2,12 +2,13 @@
 // slash command's output, a file it sent; with what agentbook draws for a reply (its turn's shape, link cards),
 // a message that couldn't be delivered, and what you sent on the side.
 import { type ReactNode, useContext } from "react";
-import { agentName, inactiveAgent, kindCaps, pingFrom, postOwner, resumable, runtimeOfRow, threadName, typedIn } from "../../lib/agents.ts";
+import { agentName, inactiveAgent, kindCaps, postOwner, resumable, runtimeOfRow, threadName, typedIn } from "../../lib/agents.ts";
 import { ThemedThread } from "./page-ui.ts";
 import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
-import { PING_HEAD } from "../../../plugin/shared/guests.ts";
+import { pingWords } from "../../../plugin/shared/guests.ts";
 import { HOOK_HEADER, HOOK_MISSED } from "../../../plugin/shared/hooks.ts";
 import { newsLines } from "../../../plugin/shared/goals.ts";
+import { wakeOf } from "../../../plugin/shared/wakes.ts";
 import { postHref } from "../post/FeedPostCard.tsx";
 import { post } from "../../lib/api.ts";
 import { waits } from "../../lib/agents.ts";
@@ -26,7 +27,6 @@ import { Markdown } from "../Markdown.tsx";
 import type { MdRun } from "../Markdown.tsx";
 
 import { ArtifactFrame, Cover, FileChip, artifactOf, isPicFile } from "./FileChip.tsx";
-import { together } from "./Guests.tsx";
 import { useLinkSeen } from "./link-seen.ts";
 import { knownFiles, namedFiles } from "./msg-pics.ts";
 import { plainParts } from "./Plain.tsx";
@@ -41,6 +41,7 @@ import { sayToThread } from "./send.ts";
 import { SideMark } from "./Subs.tsx";
 import { TurnRetryBox } from "./TurnRetryBox.tsx";
 import { DismissAsk } from "./DismissAsk.tsx";
+import { PingFace, PingName, usePinger, WakeCard } from "./WakeCard.tsx";
 import { ContinueWith, noneLeft } from "../post/Fallback.tsx";
 import { held } from "../../../plugin/shared/fallbacks.ts";
 import { runSaid } from "../pipelines/said.tsx";
@@ -296,6 +297,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
   const onPage = useApp((st) => st.route.name === "session" && st.route.id === s.id);
   const themed = useContext(ThemedThread);
   const open = useMsgOpen(m.id);
+  const pinger = usePinger(m.ping);
   const rt = routineOfMsg(m, t);
   if (rt) {
     // Its prompt, the same every run: a long one folds, last or not.
@@ -329,6 +331,19 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
   }
   // A hook of its own that woke it (ab_when): what happened, as agentbook saw it, not anyone's words to it.
   if (m.hook) {
+    const w = wakeOf(m);
+    if (w)
+      return (
+        <div className={`wake-msg ${m.failed ? "is-failed" : ""}`} data-msg={m.id}>
+          <WakeCard m={m} w={w} s={s} />
+          {m.failed && (
+            <div className="cmt-meta">
+              <Undelivered m={m} s={t} />
+            </div>
+          )}
+        </div>
+      );
+    // One whose words don't read: as they are.
     const text = String(m.text || "").replace(HOOK_HEADER, "").trim();
     return (
       <div className={`cmt cmt-rt cmt-ping ${m.failed ? "is-failed" : ""}`} data-hook={m.hook.id}>
@@ -400,39 +415,31 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
       </div>
     );
   if (m.ping) {
-    const text = String(m.text || "").replace(PING_HEAD, "");
+    const text = pingWords(m.text);
     if (chat)
       return (
         <div data-msg={m.id} className="cm-words">
-          <p className="plain">{plainParts(text, { from: s.id })}</p>
+          <Markdown text={text} from={s.id} />
         </div>
       );
-    const targetG = m.guest ? (s.guests || []).find((x) => x.id === m.guest) : null;
-    const targetLabel = targetG ? (targetG.label ? threadName(targetG) : agentName(targetG.agent)) : threadName(s);
-    const fromPeer = together(t).find((x) => x.id === m.ping.from_post);
-    const long = !card && linesOf(text) > 16;
+    // To one in this thread's tabs, it says which.
+    const to = m.guest ? (s.guests || []).find((x) => x.id === m.guest) : null;
+    const long = !card && linesOf(text) > (last ? 32 : 16);
     const isOpen = long && open;
+    // Another thread's words, so its bubble: its face, its name and its colour.
     return (
-      <div className={`cmt cmt-rt cmt-ping ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={fromPeer ? hueVars(fromPeer.agent) : undefined}>
-        {fromPeer ? (
-          <Avatar agent={fromPeer.agent} size="av--sm" />
-        ) : (
-          <span className="av av--sm av--rt">
-            <Icon name="send" />
-          </span>
-        )}
+      <div className={`cmt cmt-agent cmt-ping ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} data-msg={m.id} data-ping={m.ping.from_post} style={hueVars(pinger)}>
+        <PingFace ping={m.ping} />
         <div className="cmt-wide">
           <div className="cmt-bub">
             <b>
-              {pingFrom(m.ping)} → {targetLabel}{" "}
-              <span className="via">
-                ping{m.ping.max_hops ? ` · ${m.ping.hop}/${m.ping.max_hops}` : ""}
-              </span>
+              <PingName ping={m.ping} />
+              {to && <span className="via">to {to.label ? threadName(to) : agentName(to.agent)}</span>}
             </b>
-            <p className="plain">{plainParts(text, { from: s.id })}</p>
+            <Markdown text={text} from={s.id} />
           </div>
           <div className="cmt-meta">
-            <span>{clock(m.at)}</span>
+            <time>{clock(m.at)}</time>
             {long && (
               <button type="button" data-more={m.id} aria-expanded={isOpen} onClick={() => toggleMsgOpen(m.id)}>
                 {isOpen ? "Show less" : "Show all"}

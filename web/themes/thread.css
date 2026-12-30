@@ -99,7 +99,7 @@
    Delivery state, reply actions and long-message controls stay below the message. */
 :root:is([data-edition=slip], [data-edition=longhand], [data-edition=courier]) .thread-page {
   .comments { gap: 20px; margin-top: 18px; }
-  .cmt[data-msg] .cmt-bub { padding: 0; background: none; }
+  .cmt[data-msg] .cmt-bub { --in-bub: var(--well); padding: 0; background: none; }
   .cmt-bub > b { padding-right: 4rem; margin-bottom: 4px; }
   .cmt-wide { position: relative; }
   .cmt-meta { margin-left: 0; }

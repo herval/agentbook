@@ -7,7 +7,7 @@
 // An op names what it changes by id (`post`, `lid`, `tid`…) and says only what changes. A field the store fills in
 // when it's left out (an id, a default) is optional here. `seq` and `at` are the store's own (Logged).
 
-import type { AnswerFile, FormField, FormFile, FormValue, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, Hook, HookWake, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PollWake, PostPr, Preset, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, SubRef, Task, TaskPage, TaskPost, TaskRun, TaskSent, TaskSource, TaskTold, TurnChanges, TurnShape, Visibility, WebPage, Workspace } from "./types.ts";
+import type { AnswerFile, FormField, FormFile, FormValue, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, Hook, HookWait, HookWake, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PollWake, PostPr, Preset, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, SubRef, Task, TaskPage, TaskPost, TaskRun, TaskSent, TaskSource, TaskTold, TurnChanges, TurnShape, Visibility, WebPage, Workspace } from "./types.ts";
 import type { McpAsked } from "./mcp-servers.ts";
 import type { VaultAsked } from "./vault.ts";
 import type { ThemeId } from "./themes.ts";
@@ -159,12 +159,13 @@ export type FileOp =
   | { t: "file.size"; fid: string; size: number };
 
 export type MessageOp =
-  // `via`: where it was said ("dash", "terminal", "side", a channel, "hook": a hook of its own that woke it, `hook`;
+  // `via`: where it was said ("dash", "terminal", "side", a channel, "hook": a hook of its own that woke it, `hook`, and what that
+  // waited for, `wait`;
   // "poll": what it's told of a poll, `poll`);
   // `ext`: its id in the agent's own record; `queue`:
   // one of yours that waits for the turn to end; `resume`: it resumes the thread; `intro`, `note`: what its machine
   // tells the agent before and after your words.
-  | { t: "message.add"; post: string; mid?: string; from: "human" | "agent"; via?: string; text?: string; file_id?: string | null; files?: string[]; when?: Iso; ext?: string; resume?: string | null; routine?: RoutineRef | null; ping?: PingRef | null; hook?: HookWake | null; poll?: PollWake | null; goal?: boolean; queue?: boolean; command?: string; user?: string | null; intro?: string; note?: string; own?: string; launch?: string; pins?: Record<string, string> }
+  | { t: "message.add"; post: string; mid?: string; from: "human" | "agent"; via?: string; text?: string; file_id?: string | null; files?: string[]; when?: Iso; ext?: string; resume?: string | null; routine?: RoutineRef | null; ping?: PingRef | null; hook?: HookWake | null; wait?: HookWait | null; poll?: PollWake | null; goal?: boolean; queue?: boolean; command?: string; user?: string | null; intro?: string; note?: string; own?: string; launch?: string; pins?: Record<string, string> }
   | { t: "message.release"; post: string; mid: string }
   | { t: "message.files"; post: string; ext: string; files: string[] }
   | { t: "message.text"; post: string; ext: string; text: string }
