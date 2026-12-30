@@ -299,7 +299,8 @@ try {
 
   // All that the page can reach is the card's element. Where the card is, as the page finds it by its points.
   const inPlace = () => login.js(`(() => {
-    const card = (fromRight, y) => !!document.elementFromPoint(innerWidth - fromRight, y)?.matches("[popover]");
+    // Beside the scrollbar, where it takes room of its own.
+    const card = (fromRight, y) => !!document.elementFromPoint(visualViewport.width - fromRight, y)?.matches("[popover]");
     return card(18, 40) && card(374, 40) && !card(14, 40) && !card(378, 40) && !card(200, 14);
   })()`);
   assert(await inPlace(), "the card is in the window's corner");

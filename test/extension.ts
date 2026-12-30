@@ -486,8 +486,10 @@ try {
   assert.equal(await widgetValue(), widgetEdit.text);
   assert.equal(await page.js('document.querySelector("textarea").value'), "private-draft");
   assert((await result({ action: "highlight", ...inside, ref: inButton })).done);
+  // The outline brings the page to the frame, in a window too low for both.
+  const at = await page.js("scrollY");
   assert((await result({ action: "scroll", ...inside, direction: "down" })).done);
-  assert.equal(await page.js("scrollY"), 0);
+  assert.equal(await page.js("scrollY"), at);
   const updateWidget = result({ action: "click", ...inside, ref: inButton });
   assert(await sees(".decision"));
   await click(".decision .primary");
@@ -722,7 +724,7 @@ try {
   const hermesTabs = await until(async () => { const r = await result({ action: "tabs" }, "hermes:" + asked.id); return r.tabs.length && r; }, 8000);
   assert(hermesTabs?.tabs.some((t) => t.tab === tab.id && t.url === site + "/notes"), "Hermes sees the window's tabs: " + await tool({ action: "tabs" }, "hermes:" + asked.id));
   assert.match((await result({ action: "read", tab: tab.id }, "hermes:" + asked.id)).text, /December release/);
-  assert.match(await tool({ action: "tabs" }), /no chrome connected|no side panel (is )?open/i, "and the thread that had the panel before doesn't");
+  assert(await until(async () => /no chrome connected|no side panel (is )?open/i.test(await tool({ action: "tabs" })), 8000), "and the thread that had the panel before doesn't");
   await shot("hermes");
   await type("ab-box", "Go on");
   await click(".compose-send:not(.cp-stop)");
