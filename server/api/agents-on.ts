@@ -16,7 +16,7 @@ import type { May, Role } from "../../plugin/shared/roles.ts";
 import type { By, Group, Note, Page, Task } from "../../plugin/shared/types.ts";
 import { MAKERS } from "../../plugin/shared/bots.ts";
 import type { User } from "../accounts.ts";
-import { agentOn, agentWorksOn, asMuch, groupWith, offTask, ownPrompt } from "../core/acting.ts";
+import { agentOn, agentWorksOn, asMuch, groupWith, offTask, ownPrompt, workOn } from "../core/acting.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import type { Viewer } from "../core/http.ts";
@@ -243,7 +243,7 @@ export function routineOn(req: Viewer, r: { id: string; page?: string | null; li
 
 // The agents on a task by what they do there, and not put on it or taken off: each an Editor of it (core/may.ts).
 function working(t: Task): AgentOn[] {
-  const ids = new Set([t.agent, agentOfThread(t.from), ...(t.sent || []).map((e) => e.agent), ...[...putIn(t)].map(agentOfThread)].map((id) => (id ? agentRef(id)?.id : null)));
+  const ids = new Set([...workOn(t)].map((id) => agentRef(id)?.id));
   return [...ids].filter((id): id is string => !!id && !agentOn(t, id) && !offTask(t, id)).map((agent) => ({ agent, at: t.at, by: null }));
 }
 export function agentRows(req: Viewer, kind: ThingKind, x: Thing): AgentOnRow[] {

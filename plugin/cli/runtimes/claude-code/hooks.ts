@@ -6,6 +6,7 @@ import { canonicalAgentDirectory, defaultAgentDirectory } from "../../agent-cont
 import { bird } from "../../../lib/common.ts";
 import { desktopStarts } from "../../desktop.ts";
 import { describeTool } from "../../transcript.ts";
+import { unanswered } from "../../../shared/goals.ts";
 import { foldedInto } from "../../../shared/store.ts";
 import { drivenRuntime } from "../../../shared/runtimes.ts";
 import type { OpOf } from "../../../shared/ops.ts";
@@ -14,12 +15,13 @@ import type { ClaudeHost, Route } from "./host.ts";
 import type { Pickup } from "./pickup.ts";
 import type { Supervisor } from "./supervisor.ts";
 import type { Follow } from "./follow.ts";
+import type { GoalRounds } from "./goal.ts";
 
 // Visual mode, for every agent: what its sessions are told when they start (contextFor), and reminded of as each
 // turn starts.
 export const VISUAL_REMINDER = "agentbook, Visual mode: before this turn's first tool call, one line of plain text saying what you're about to do, which the person sees at once (none if you answer without a tool). They read this turn's reply at a glance, on a phone. The answer in the first sentence, then only what changes their next move, in whole sentences, nothing twice, under 120 words unless they asked for detail; details only under a line with just ---, which folds, and nothing above it points at them. Right before it: ab_verdict (the one line, which the reply doesn't repeat; pass stage: 'done' only when all planned work is fully finished including merged with no pending tasks or recommendations left, else 'idle'; open: what they'd likely ask for next, as lines to tick, and what's left for them to do). Other shapes only when text can't do it: on ab_verdict, calls (what you decided, with the other ways); ab_move for steps only they can do; ab_checks for a failed check; ab_compare for pictures or numbers; ab_cards for alternatives; ab_draft for something to send; ab_shape for a flow, cases, parts, wording or a clip with cues.";
 
-export function createHooks(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "takingOver" | "asleep" | "listSoon"> & Pick<Pickup, "cutOff" | "dropCut" | "loginBack" | "pickable"> & Pick<Follow, "takeSubStop">, route: Route) {
+export function createHooks(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "takingOver" | "asleep" | "listSoon"> & Pick<Pickup, "cutOff" | "dropCut" | "loginBack" | "pickable"> & Pick<Follow, "takeSubStop"> & { rounds: GoalRounds }, route: Route) {
   const { state, commit, log, claude, started, uplink, postOf, readBody, ok, fail, str, slug, heard, localKeyOk, updateNote, startedElsewhere, launchInFlight, keepOff, keptOff, KEPT_OFF, OFF, offHello, loginLost, toldLoginLost, settlePermissions } = h;
   const { waking, takingOver, asleep, listSoon, cutOff, dropCut, loginBack, pickable } = cc;
 
@@ -134,7 +136,17 @@ export function createHooks(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "taki
     const ended = turn === "end" && state.sessions[post].busy; // its turn, not a reminder that it's idle
     // Where it's typed (appOf), said at each prompt for a thread that registered before agentbook kept it.
     const app = turn === "start" && (b.app === "desktop" || b.app === "vscode") && b.app !== state.sessions[post].app ? b.app : undefined;
-    commit({ t: "session.status", post, state: states.includes(b.state) ? b.state : undefined, text: str(b.text, 200) || undefined, turn, transcript, failed, app });
+    const said: OpOf<"session.status"> = { t: "session.status", post, state: states.includes(b.state) ? b.state : undefined, text: str(b.text, 200) || undefined, turn, transcript, failed, app };
+    // With a goal, a round is over, and its turn only if no other follows (goal.ts): its end is said then. Its prompts
+    // and its sign-in are settled now all the same.
+    const round = ended && !failed ? cc.rounds.roundOver(state.sessions[post], () => (commit(said), dropCut(post))) : null;
+    if (round) {
+      if (b.replied && mine(state.sessions[post])) loginBack(Date.now(), state.sessions[post].agent);
+      if (b.settle_permissions) settlePermissions(post, "terminal");
+      return ok(res, round.hold ? { hold: round.hold } : {});
+    }
+    const lent = ended && !failed ? cc.rounds.lent(state.sessions[post]) : null;
+    commit(said);
     // Whether it runs in the background decides whether agentbook picks it up, so a session Claude Code's list
     // doesn't have yet is looked up first.
     if (failed && !claude.info(state.sessions[post].session_id)) await claude.refresh().catch(() => {});
@@ -149,7 +161,7 @@ export function createHooks(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "taki
     const sv = state.sessions[post];
     const lost = turn === "start" && !toldLoginLost.has(post) ? loginLost() : null;
     if (lost) toldLoginLost.add(post);
-    ok(res, { ...(turn === "start" && sv.agent && mine(sv) ? { remind: VISUAL_REMINDER } : {}), ...(lost ? { login_lost: lost } : {}) });
+    ok(res, { ...(lent ? { hold: lent } : {}), ...(turn === "start" && sv.agent && mine(sv) ? { remind: VISUAL_REMINDER } : {}), ...(lost ? { login_lost: lost } : {}) });
   });
 
   // A subagent's PostToolUse hook, after each of its tool calls while a stop waits in its session: whether it's the
@@ -200,8 +212,9 @@ export function createHooks(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "taki
     if (b.tool_name === "AskUserQuestion") {
       const asked = (Array.isArray(b.tool_input?.questions) ? b.tool_input.questions : []).slice(0, 4);
       if (!asked.length) return ok(res, { wait: false });
+      const lead = h.goals().firstToAsk(post);
       const ids = asked.map((one, i) => {
-        const op = commit({ t: "question.ask", post, kind: one.multiSelect ? "multi" : "choice", title: str(one.question, 500), detail: str(one.header, 40), options: (one.options || []).slice(0, 6).map((o) => ({ label: str(o.label, 120), detail: str(o.description, 300) || null })), key: `ask:${str(b.tool_use_id, 80) || state.seq}:${i}`, hook: true, other: true });
+        const op = commit({ t: "question.ask", post, kind: one.multiSelect ? "multi" : "choice", title: str(one.question, 500), detail: str(one.header, 40), options: (one.options || []).slice(0, 6).map((o) => ({ label: str(o.label, 120), detail: str(o.description, 300) || null })), key: `ask:${str(b.tool_use_id, 80) || state.seq}:${i}`, hook: true, other: true, ...(lead ? { lead } : {}) });
         return op.qid;
       });
       return ok(res, { wait: true, ask: true, ids });
@@ -218,7 +231,7 @@ export function createHooks(h: ClaudeHost, cc: Pick<Supervisor, "waking" | "taki
     const b = await readBody(req);
     const post = postOf(res, params.proc);
     if (!post) return;
-    for (const qid of Array.isArray(b.ids) ? b.ids : []) if (state.questions.some((q) => q.id === qid && q.post === post && !q.answered)) commit({ t: "question.answer", qid, value: null, by: "expired" });
+    for (const qid of Array.isArray(b.ids) ? b.ids : []) if (state.questions.some((q) => q.id === qid && q.post === post && unanswered(q))) commit({ t: "question.answer", qid, value: null, by: "expired" });
     commit({ t: "session.status", post, state: "waiting", text: "Waiting in Claude Code: open it in a terminal to answer" });
     ok(res);
   });

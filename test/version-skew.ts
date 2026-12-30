@@ -48,6 +48,18 @@ try {
   check(D.queue.at(-1)?.kind === "post.deliver" && !("queue" in D.queue.at(-1).args), "and what's queued for it fits it");
   check(COMMANDS["term.lease"], "(this server does know term.lease)");
 
+  // Whether a thread there can start as a goal (shared/goals.ts), as the composer's menu has it: an older machine would
+  // start one as any thread, with that field left off.
+  const goalsOn = (id: string, name: string, says: object, kind = "claude-code") => {
+    const M = relay.device(id, { name, user_id: "u1" });
+    relay.hello(M, { epoch: id, protocol: 1, ...says });
+    relay.ingest(M, { epoch: id, ops: [{ kind: "post.hello", seq: 1, at: new Date().toISOString(), args: { proc: "p1", agent: "one", label: "wren", kind, session_id: "s1" } }] });
+    return !!relay.view(M).agents.find((a) => a.id === "one")?.goals;
+  };
+  check(goalsOn("g1", "same", { takes: takenFields() }), "an agent on a machine as new as the server can start one as a goal");
+  check(!goalsOn("g2", "older", { takes: { ...takenFields(), "post.start": takenFields()["post.start"].filter((f) => f !== "goal") } }), "and not on an older one, which doesn't know the field");
+  check(!goalsOn("g3", "same too", { takes: takenFields() }, "openclaw") && !goalsOn("g4", "newer", { takes: takenFields() }, "something-new"), "nor an agent with no goals of its own, or of a kind this server doesn't know");
+
   for (const D of relay.devices.values()) D.store.close(); // the server stops
   relay = server();
   D = relay.device("d1", { name: "laptop", user_id: "u1" });

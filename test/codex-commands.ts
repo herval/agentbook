@@ -25,6 +25,9 @@ const SOCK = path.join(HOME, "codex.sock");
 const LOG = path.join(HOME, "codex.jsonl");
 const project = path.join(HOME, "dev", "shop");
 fs.mkdirSync(project, { recursive: true });
+// What each round of its goal does (fake-step.ts).
+const ROUNDS = path.join(HOME, "goal.json");
+fs.writeFileSync(ROUNDS, JSON.stringify({ say: "The cart page is next.", ms: 400 }));
 const env = {
   ...process.env,
   AGENTBOOK_HOME: HOME,
@@ -82,7 +85,7 @@ const run = (text, id = "th-live") => post(`/api/sessions/${id}/messages`, { tex
 const said = async (name, seen = 0) => (await until(async () => (await messages()).filter((m) => m.from === "agent" && m.command === name)[seen]))?.text || "";
 const repliesTo = async (name) => (await messages()).filter((m) => m.from === "agent" && m.command === name).length;
 
-const fakeCodex = spawnTied(process.execPath, [path.join(TEST, "fake-codex.ts"), SOCK, LOG, project], { stdio: "ignore", env: { ...process.env, FAKE_CODEX_MODEL_FAILURES: "2", FAKE_CODEX_EARLY_ACCOUNT: "1" } });
+const fakeCodex = spawnTied(process.execPath, [path.join(TEST, "fake-codex.ts"), SOCK, LOG, project], { stdio: "ignore", env: { ...process.env, FAKE_CODEX_MODEL_FAILURES: "2", FAKE_CODEX_EARLY_ACCOUNT: "1", FAKE_GOAL: ROUNDS } });
 await until(() => fs.existsSync(SOCK), 3000);
 const server = spawnAgentbook({ env, stdio: process.env.DEBUG ? "inherit" : "ignore" });
 try {
@@ -172,15 +175,15 @@ try {
   await run("/goal ship the cart redesign");
   const set = await until(() => calls("thread/goal/set", mark)[0]);
   check(set?.params.objective === "ship the cart redesign" && set.params.status === "active" && set.params.origin === "user", "/goal <objective> sets it, as yours");
-  check((await said("goal")) === "Goal set: ship the cart redesign", "and says so");
+  check((await until(async () => (await thread()).goal))?.text === "ship the cart redesign", "and the thread has it, on its bar");
   await run("/goal");
-  check(/^\*\*Goal:\*\* ship the cart redesign\n\nWorking on it · 13 min · 41\.2k tokens$/.test(await said("goal", 1)), "/goal alone shows it, with what it has spent");
+  check(/^\*\*Goal:\*\* ship the cart redesign\n\nWorking on it · \d+(\.\d)?k tokens$/.test(await said("goal")), "/goal alone shows it, with what it has spent");
   await run("/goal pause");
-  check((await until(() => calls("thread/goal/set", mark)[1]))?.params.status === "paused" && /^Paused the goal/.test(await said("goal", 2)), "/goal pause pauses it");
+  check(!!(await until(() => calls("thread/goal/set", mark).some((c) => c.params.status === "paused"))) && (await thread()).goal?.state === "paused", "/goal pause pauses it");
   await run("/goal clear");
-  check(!!(await until(() => calls("thread/goal/clear", mark)[0])) && (await said("goal", 3)) === "Cleared the goal.", "/goal clear clears it");
+  check(!!(await until(() => calls("thread/goal/clear", mark)[0])) && !(await thread()).goal, "/goal clear takes it off");
   await run("/goal");
-  check(/^No goal set/.test(await said("goal", 4)), "and then there's none");
+  check(/^No goal set/.test(await said("goal", 1)), "and then there's none");
 
   // ---------- /rename, /fork ----------
   mark = codexLog().length;

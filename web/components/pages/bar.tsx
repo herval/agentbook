@@ -29,6 +29,7 @@ import { Answered } from "../thread/guest-convo.tsx";
 import { AskBlock, askSpot, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
 import { FallbackLine, FallbackLive, showsFallback } from "../post/Fallback.tsx";
 import { Bubble, ROUTINE_HEAD, startedFrom, typedText } from "../thread/Bubble.tsx";
+import { GoalBar } from "../thread/GoalBar.tsx";
 import { LiveLine, showsLive } from "../thread/Live.tsx";
 import { BgTasks } from "../thread/BgTasks.tsx";
 import { RunBody, RunFoot } from "../pipelines/RunConvo.tsx";
@@ -551,6 +552,13 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
       </Keyed>
       <Keyed k="subs" data-tabs-of={s.id}>
         <SubTabs s={s as unknown as Thread} on={tabs} />
+      </Keyed>
+      <Keyed k="goal">
+        {s.goal?.text ? (
+          <div className="bar-goal">
+            <GoalBar s={s as unknown as Thread} />
+          </div>
+        ) : null}
       </Keyed>
       <Keyed k="body" data-bar-body="">
         <div className="bar-body" style={hueVars(s.agent)} ref={body}>

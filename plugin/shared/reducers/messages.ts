@@ -64,18 +64,18 @@ export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): vo
       // `intro`: who it's from, as its machine told its agent before their words (an operator's, from then): kept
       // here, so a message sent again says it again; never sent to the server.
       const intro = user && op.from === "human" && typeof op.intro === "string" && !op.command ? op.intro : null;
-      state.messages.push({ id: mid, post: op.post, from: op.from, via, text, file_id: op.file_id || null, files: files.map((f) => ({ id: f.id, name: f.name, size: f.size })), at: op.when || now, ...(user ? { user } : {}), ...(intro ? { intro } : {}), ...(op.ext ? { ext: op.ext } : {}), ...(op.routine ? { routine: op.routine } : {}), ...(op.ping ? { ping: op.ping } : {}), ...(op.hook ? { hook: op.hook } : {}), ...(op.hook && op.wait ? { wait: op.wait } : {}), ...(op.poll ? { poll: op.poll } : {}), ...(typeof own === "string" ? { own } : {}), ...(queue ? { queued: true } : {}), ...(op.command ? { command: op.command } : {}), ...(shape ? { shape } : {}), ...(op.via === "side" && op.launch ? { launch: op.launch } : {}) });
+      state.messages.push({ id: mid, post: op.post, from: op.from, via, text, file_id: op.file_id || null, files: files.map((f) => ({ id: f.id, name: f.name, size: f.size })), at: op.when || now, ...(user ? { user } : {}), ...(intro ? { intro } : {}), ...(op.ext ? { ext: op.ext } : {}), ...(op.routine ? { routine: op.routine } : {}), ...(op.ping ? { ping: op.ping } : {}), ...(op.hook ? { hook: op.hook } : {}), ...(op.hook && op.wait ? { wait: op.wait } : {}), ...(op.goal ? { goal: true as const } : {}), ...(op.poll ? { poll: op.poll } : {}), ...(typeof own === "string" ? { own } : {}), ...(queue ? { queued: true } : {}), ...(op.command ? { command: op.command } : {}), ...(shape ? { shape } : {}), ...(op.via === "side" && op.launch ? { launch: op.launch } : {}) });
       // A slash command isn't what the thread is about, so it never becomes its prompt ("You asked: /status").
-      if (op.from === "human" && !post.prompt && text && !op.routine && !op.command && !op.ping && !op.hook && !op.poll) post.prompt = text;
+      if (op.from === "human" && !post.prompt && text && !op.routine && !op.command && !op.ping && !op.hook && !op.poll && !op.goal) post.prompt = text;
       // A cron job's run with something to report moves its thread on the feed, as a change moves a page (feed.ts).
       const cron = op.routine?.why === "cron";
       const job = openedBy(post, op.routine);
       if (job) post.cron = job;
       if (cron) post.moved = op.when || now;
-      // A hook of its own that woke it (ab_when) or a poll isn't its person writing: it neither counts as that nor brings it back.
+      // A hook of its own that woke it (ab_when), news for its goal or a poll isn't its person writing: it neither counts as that nor brings it back.
       // Nor does the prompt a routine's run or an agent's subthread starts with count as that, or another thread's ping,
       // which brings it back all the same.
-      if (op.from === "human" && !op.routine && !op.hook && !op.poll && (text || files.length || op.file_id)) {
+      if (op.from === "human" && !op.routine && !op.hook && !op.poll && !op.goal && (text || files.length || op.file_id)) {
         const at = op.when || now;
         const l = state.launches[post.launch];
         // (Only the first: "ok, ship it" to one started with "ok" is its person's.)
@@ -89,10 +89,10 @@ export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): vo
       // first prompt. Pages and widgets it names come with a note on what they showed then (mentions.ts).
       // A slash command goes as it was typed, with nothing after it: its agent reads it as a command, not a message.
       const sendVia = op.via || "dash";
-      if (op.from === "human" && (text || files.length) && (sendVia === "dash" || sendVia === "ping" || sendVia === "hook" || sendVia === "poll") && !op.ext && !op.resume) {
-        const note = op.routine || op.command || op.ping || op.hook || op.poll ? "" : (op.note ?? mentionNote(text, state.pages, Date.parse(now)));
+      if (op.from === "human" && (text || files.length) && (sendVia === "dash" || sendVia === "ping" || sendVia === "hook" || sendVia === "poll" || sendVia === "goal") && !op.ext && !op.resume) {
+        const note = op.routine || op.command || op.ping || op.hook || op.poll || op.goal ? "" : (op.note ?? mentionNote(text, state.pages, Date.parse(now)));
         // `user`, `ping`, `hook` or `poll`: not the owner's words, so a driver never sends them as the owner's (OpenClaw's admin).
-        deliver(state, ctx, op.post, { type: "message", text: [intro, text, note].filter(Boolean).join("\n\n"), files: files.map((f) => ({ name: f.name, size: f.size, path: ctx.filePath(f.stored) })), ...(op.command ? { command: op.command } : {}), ...(user ? { user } : {}), ...(op.ping ? { ping: op.ping } : {}), ...(op.hook ? { hook: op.hook } : {}), ...(op.poll ? { poll: op.poll } : {}) }, mid, queue);
+        deliver(state, ctx, op.post, { type: "message", text: [intro, text, note].filter(Boolean).join("\n\n"), files: files.map((f) => ({ name: f.name, size: f.size, path: ctx.filePath(f.stored) })), ...(op.command ? { command: op.command } : {}), ...(user ? { user } : {}), ...(op.ping ? { ping: op.ping } : {}), ...(op.hook ? { hook: op.hook } : {}), ...(op.goal ? { goal: true as const } : {}), ...(op.poll ? { poll: op.poll } : {}) }, mid, queue);
       }
       touch(post, op.when || now);
       break;

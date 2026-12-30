@@ -3,6 +3,7 @@ import { Edition, icon } from "./theme.ts";
 import type { ButtonHTMLAttributes } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
+import { approvals } from "../plugin/shared/agent-answers.ts";
 import type { Question } from "../plugin/shared/types.ts";
 import { plainMentions } from "../web/lib/mentions.tsx";
 import { Coded, plainParts } from "../web/components/thread/Plain.tsx";
@@ -94,7 +95,7 @@ export function Approval({ review, focus }: { review: Review; focus: (tab: numbe
 export function QuestionBox({ question: q, book, fail }: { question: Question; book: Book; fail: (e: Error) => void }) {
   const [busy, setBusy] = useState(false);
   const options = q.vault ? [] : q.kind === "permission" ? [{ label: "Deny", value: "deny" }, { label: "Allow", value: "allow" }] :
-    q.kind === "approve" ? [q.options[0]?.label || "Approve", q.options[1]?.label || "Reject"].map((label) => ({ label, value: label })) :
+    q.kind === "approve" ? [approvals(q)[0], approvals(q).at(-1)].map((label) => ({ label, value: label })) :
     q.kind === "choice" ? q.options.map((o) => ({ label: o.label, value: o.label })) : [];
   async function answer(value: string) {
     setBusy(true);

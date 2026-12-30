@@ -40,12 +40,12 @@ export class Touched {
 // session.fold and the starts (launch.*), which move things from one thread to another.
 export const ONE = new Set<string>([
   "session.status", "session.gone", "session.sleep", "session.post", "session.update", "session.pr", "session.attach",
-  "session.shape", "session.run", "session.flag", "session.off", "session.group", "session.wip", "session.paged",
+  "session.shape", "session.run", "session.flag", "session.off", "session.group", "session.wip", "session.paged", "session.booked",
   "session.when", "session.visibility", "session.where", "session.landed", "session.skills", "session.mcps",
   "session.paused", "session.from", "session.pipeline", "session.model", "session.mode", "session.effort",
-  "session.fallback", "session.snapshot",
+  "session.fallback", "session.goal", "session.snapshot",
   "message.add", "message.release", "message.text", "message.drop", "message.fail", "message.retry",
-  "question.ask", "file.add",
+  "question.ask", "question.pass", "file.add",
 ]);
 // What changes no thread: kept in the log for the server only, or in what waits to be delivered.
 const NONE = new Set<string>(["post.steps", "post.images", "post.picture", "post.changes", "post.spent", "machine.audit", "outbox.ack"]);

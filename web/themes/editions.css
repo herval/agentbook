@@ -148,9 +148,12 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-edition] .cmt-bub { border-radius: var(--ab-mini); font-size: .91875rem; line-height: 1.45; }
 :root[data-edition] .cm { --cm-bub: var(--hover); } /* the chat's bubbles and chips (views/feed/Chat.tsx) */
 :root[data-edition] .cmt-agent:not(.cmt-say) .cmt-bub { background: color-mix(in srgb, var(--ab-active) 82%, var(--card)); }
-:root[data-edition] .bgt { border-radius: var(--ab-shape); }
+:root[data-edition] :is(.bgt, .goalbar) { border-radius: var(--ab-shape); }
+:root[data-edition] :is(.goalbar-i, .goalbar:has(> .goalbar-more)) { border-radius: var(--ab-mini); } /* unfolded, no pill */
 :root[data-edition] .bgt-t { border-radius: calc(var(--ab-shape) - 3px); }
 :root[data-edition] .compose--rail .compose-send { border-radius: var(--ab-shape); }
+:root[data-edition] .compose--rail .start-split > .compose-send { border-radius: var(--ab-shape) 0 0 var(--ab-shape); }
+:root[data-edition] .compose--rail .start-split .start-more { border-radius: 0 var(--ab-shape) var(--ab-shape) 0; }
 :root[data-edition] .cmt-in .text-box :is(textarea, ab-box) { border-radius: inherit; }
 :root[data-form=round] .cmt-bub { border-radius: 17px; border-top-left-radius: 5px; }
 :root[data-form=mono] .cmt-agent .cmt-bub { --in-bub: var(--well); background: transparent; box-shadow: inset 0 0 0 1px var(--ab-rule); }

@@ -5,13 +5,16 @@
 //
 // A turn's text picks what happens: "approve" asks to run a command, "ask" asks a question, "slow" keeps
 // working until interrupted, "linger" works a couple of seconds. Every request it receives is logged.
+//
+// While FAKE_GOAL is set, a thread's goal (thread/goal/set) goes round after round as Codex 0.180 has it: active on an
+// idle thread, a turn starts by itself, and each that ends starts the next. What a round does is in fake-step.ts.
 
 import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import type { Json } from "./harness-types.ts";
 import { browserNote } from "../plugin/shared/browser.ts";
-import { STEP_TOOL, callBook, stepIn } from "./fake-step.ts";
+import { STEP_TOOL, callBook, goalRound, stepIn } from "./fake-step.ts";
 
 // A turn of a thread: its items as Codex has them (userMessage, commandExecution, agentMessage, ...).
 interface Turn {
@@ -193,6 +196,15 @@ function ask(method: string, params: object) {
 process.on("SIGUSR2", () => broadcast("account/rateLimits/updated", { rateLimits: { limitId: "codex", primary: null, secondary: null, credits: null, planType: null } }));
 
 const turns = new Map<string, { id: string; interrupt: () => void }>(); // thread id -> { id, interrupt }
+const ROUND = "goal:"; // what a turn its goal starts is given
+const NEWS = /^\[News for your goal/; // and what agentbook wakes one with (shared/goals.ts), a round too
+const sayGoal = (t: CodexThread) => broadcast("thread/goal/updated", { threadId: t.id, turnId: null, goal: t.goal });
+const START_MS = Number(process.env.FAKE_GOAL_START_MS || 0); // how long it takes to start one
+async function goesOn(t: CodexThread, gap = START_MS): Promise<void> {
+  const ready = () => !!process.env.FAKE_GOAL && t.goal?.status === "active" && t.status.type === "idle";
+  if (gap && ready()) await sleep(gap);
+  if (ready()) void runTurn(t, `turn-${crypto.randomUUID().slice(0, 6)}`, ROUND, null);
+}
 const totals = new Map<string, Record<string, number>>(); // thread id -> the tokens it used ("spend")
 const tools = new Map<string, string>(); // thread id -> the address of agentbook's tools, as it was started
 async function runTurn(t: CodexThread, turnId: string, text: string, clientId: string | null) {
@@ -203,8 +215,8 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
   };
   setStatus({ type: "active", activeFlags: [] });
   broadcast("turn/started", { threadId: t.id, turn: { id: turnId, items: [], status: "inProgress" } });
-  // A review or a compaction has no message of yours.
-  if (!/^(review|compact):/.test(text)) broadcast("item/started", { threadId: t.id, turnId, startedAtMs: Date.now(), item: { type: "userMessage", id: `u-${turnId}`, content: [{ type: "text", text }], clientId } });
+  // A review, a compaction or a round of its goal has no message of yours.
+  if (!/^(review|compact|goal):/.test(text)) broadcast("item/started", { threadId: t.id, turnId, startedAtMs: Date.now(), item: { type: "userMessage", id: `u-${turnId}`, content: [{ type: "text", text }], clientId } });
   broadcast("turn/plan/updated", { threadId: t.id, turnId, plan: [{ step: "Look around", status: "completed" }, { step: "Do it", status: "inProgress" }] });
   // "signed out of Codex": it has no login, which ends the turn with an error, and the thread with it.
   if (/signed out of Codex/.test(text)) {
@@ -213,17 +225,40 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
     broadcast("turn/completed", { threadId: t.id, turn: { id: turnId, status: "failed", durationMs: Date.now() - started, items: [], error: { message: "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header", codexErrorInfo: "unauthorized", additionalDetails: null } } });
     return;
   }
-  // "hit the usage limit": its plan is out of usage, which ends the turn with an error, and the thread with it.
-  if (/hit the usage limit/.test(text)) {
+  // "hit the usage limit": its plan is out of usage, which ends the turn with an error, and the thread with it. A round of
+  // a goal that ends so (fake-step.ts) has the goal say it first.
+  const spent = () => {
     t.updatedAt = now();
     setStatus({ type: "systemError" });
     broadcast("turn/completed", { threadId: t.id, turn: { id: turnId, status: "failed", durationMs: Date.now() - started, items: [], error: { message: "You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 26th, 2026 6:58 PM.", codexErrorInfo: "usageLimitExceeded", additionalDetails: null } } });
-    return;
-  }
+  };
+  if (/hit the usage limit/.test(text)) return spent();
   let say = `Done: ${text}`;
   let status = "completed";
   const step = stepIn(text);
-  if (step) {
+  let gap: number | undefined;
+  if (NEWS.test(text)) text = ROUND;
+  if (text === ROUND) {
+    const r = goalRound();
+    gap = r.gap;
+    if (r.end === "usage" && t.goal) {
+      t.goal.status = "usageLimited";
+      sayGoal(t);
+      return spent();
+    }
+    const item = r.looks
+      ? { type: "commandExecution", id: `l-${turnId}`, command: "/bin/zsh -lc 'ls -la'", commandActions: [{ type: "listFiles", command: "ls -la", path: t.cwd }], cwd: t.cwd, status: "completed", exitCode: 0 }
+      : { type: "fileChange", id: `f-${turnId}`, changes: [{ path: `${t.cwd}/cart.js`, kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-a\n+b\n" }], status: "completed" };
+    if (!r.talks) for (const [on, status] of [["started", "inProgress"], ["completed", "completed"]]) broadcast(`item/${on}`, { threadId: t.id, turnId, startedAtMs: Date.now(), completedAtMs: Date.now(), item: { ...item, status } });
+    if (r.call) log({ call: r.call[0], result: await callBook(tools.get(t.id), ...r.call) });
+    const cut = await Promise.race([sleep(r.ms ?? 250).then(() => false), new Promise<boolean>((resolve) => turns.set(t.id, { id: turnId, interrupt: () => resolve(true) }))]);
+    say = cut ? null : (r.say ?? "Still on it.");
+    if (cut) status = "interrupted";
+    else if (t.goal) {
+      Object.assign(t.goal, { tokensUsed: t.goal.tokensUsed + 1400, timeUsedSeconds: t.goal.timeUsedSeconds + 4 }, r.end && t.goal.status === "active" ? { status: r.end === "done" ? "complete" : "blocked" } : {});
+      sayGoal(t);
+    }
+  } else if (step) {
     log({ step: await callBook(tools.get(t.id), STEP_TOOL, step) });
     say = "Reported the step.";
   } else if (/approve/.test(text)) {
@@ -238,8 +273,8 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
     say = ok ? "Deployed." : "Skipped the deploy.";
   }
   // "ask" as a word: a message naming a task has "task" in its note. The note a message from Chrome comes with says
-  // "asked" too, so that one is left out.
-  if (/\bask/.test(text.replace(browserNote, ""))) {
+  // "asked" too, and so does the one a subthread's prompt has, so those are left out.
+  if (/\bask/.test(text.replace(browserNote, "").replace(/\n\n\[[^\n]* started this thread[^]*$/, ""))) {
     const r = await ask("item/tool/requestUserInput", { threadId: t.id, turnId, itemId: `q-${turnId}`, isBlocking: true, questions: [{ id: "color", header: "Theme", question: "Which color?", options: [{ label: "Blue", description: "calm" }, { label: "Red", description: "loud" }] }] });
     log({ answer: "input", result: r });
     say = `You picked ${r?.answers?.color?.answers?.[0] || "nothing"}`;
@@ -337,6 +372,7 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
     t.status = { type: "notLoaded" };
     broadcast("thread/closed", { threadId: t.id });
   }
+  goesOn(t, gap);
 }
 
 const EFFORTS = (list: string[]) => list.map((reasoningEffort) => ({ reasoningEffort, description: `${reasoningEffort} reasoning` }));
@@ -391,8 +427,14 @@ async function handle(c: Client, m: RpcMessage) {
       }
     case "thread/resume":
       if (!t) return send(c, { id: m.id, error: { code: -1, message: "no thread" } });
-      if (t.status.type === "notLoaded") t.status = { type: "idle" };
-      return reply({ thread: plain(t), model: t.model, reasoningEffort: "high", approvalPolicy: "on-request", sandbox: { type: "workspaceWrite", networkAccess: false } });
+      {
+        const loads = t.status.type === "notLoaded";
+        if (loads) t.status = { type: "idle" };
+        reply({ thread: plain(t), model: t.model, reasoningEffort: "high", approvalPolicy: "on-request", sandbox: { type: "workspaceWrite", networkAccess: false } });
+        // One it loads for this, it says how the goal stands of.
+        if (loads && t.goal) sayGoal(t);
+        return;
+      }
     case "thread/start": {
       // FAKE_CODEX_HOLD: while that file is there, a start gets no answer.
       if (process.env.FAKE_CODEX_HOLD && fs.existsSync(process.env.FAKE_CODEX_HOLD)) return;
@@ -445,14 +487,19 @@ async function handle(c: Client, m: RpcMessage) {
       return runTurn(t, turnId, `review:${what}`, null);
     }
     case "thread/goal/set": {
+      const was = t.goal;
       t.goal = { threadId: t.id, objective: p.objective ?? t.goal?.objective ?? "", status: p.status || t.goal?.status || "active", createdAt: now(), updatedAt: now(), timeUsedSeconds: 750, tokensUsed: 41200, tokenBudget: null };
-      return reply({ goal: t.goal });
+      if (process.env.FAKE_GOAL) Object.assign(t.goal, p.objective || !was ? { timeUsedSeconds: 0, tokensUsed: 0 } : { timeUsedSeconds: was.timeUsedSeconds, tokensUsed: was.tokensUsed });
+      reply({ goal: t.goal });
+      sayGoal(t);
+      return goesOn(t);
     }
     case "thread/goal/get":
       return reply({ goal: t.goal || null });
     case "thread/goal/clear":
       t.goal = null;
-      return reply({});
+      reply({});
+      return broadcast("thread/goal/cleared", { threadId: t.id });
     case "thread/name/set":
       t.name = p.name;
       reply({});

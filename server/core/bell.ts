@@ -8,7 +8,8 @@
 // answered). `space`: the group, task, page or note an ask is into (group:<id>), to answer it there. `quote`: what
 // they wrote (a comment).
 //
-// One kind isn't something someone else did: something of yours that's new to a contact (api/sees.ts).
+// Two kinds aren't something someone else did: something of yours that's new to a contact (api/sees.ts), and a task whose
+// day is here, or that a lead gave you (api/task-days.ts; `mine`: it's yours to do).
 import type { User } from "../accounts.ts";
 
 export interface BellExtra {
@@ -23,6 +24,7 @@ export interface BellExtra {
   needs?: boolean;
   space?: string;
   quote?: string;
+  mine?: boolean;
   // What's new to a contact, when it's more than one thing (api/sees.ts): the newest threads and docs, and how many
   // there are.
   items?: { kind: string; id: string; title: string }[];

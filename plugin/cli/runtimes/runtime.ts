@@ -12,6 +12,7 @@ import type { ChannelState, Mode, RuntimeId, RuntimeInfo } from "../../shared/ru
 import type { Digest, Live, Summary } from "./kit/steps.ts";
 import type { WebNow } from "../web-pages.ts";
 import type { SpentKept } from "../../shared/tokens.ts";
+import type { GoalDriver, GoalSeen } from "../goals.ts";
 import type { Tally } from "../../shared/tally.ts";
 import type { SpentInLogs } from "../log-tokens.ts";
 import type { Worker } from "../workers.ts";
@@ -95,6 +96,9 @@ export interface RuntimeContext {
   mcpForAll(agent: string): { url: string };
   // Whether its person agreed to Codex's threads getting agentbook's tools.
   codexTools(): boolean;
+  // Why a thread's goal is held just now, its rounds not to go on after the one it's on (cli/goals.ts), or null. `now`:
+  // as a message goes to it, which is then no reason itself.
+  goalHeld?(thread: string, now?: boolean): string | null;
   // From when its server keeps history (ms).
   historyFrom(): number;
   // The tokens a post had used as they were last kept (work.ts), for a runtime whose agent only says a running total.
@@ -153,6 +157,8 @@ export type RuntimeEvent =
   | ({ e: "ask"; thread: string } & Omit<AskOp, "t" | "post">)
   // Its steps, plan or workers moved: the page hears, and with `save`, its snapshot is kept and its work sent.
   | { e: "changed"; thread?: string; save?: boolean }
+  // Its agent's own goal (/goal), as that has it now: said again as anything of it changes.
+  | { e: "goal"; thread: string; goal: GoalSeen }
   // What it came to from its start, worked out later from its agent's own history (its steps, how long it worked, how
   // many files it changed): kept, without making the thread any newer.
   | { e: "counted"; thread: string; tally: Tally; files?: number }
@@ -194,6 +200,9 @@ export interface StartRequest {
   gateway?: boolean;
   // It starts in `mode` or not at all, and its agent gets no tool to leave Plan (a pipeline's step). Its person still can.
   locked?: boolean;
+  // It starts with a goal (caps.goals): its words, and what goes with them that isn't the goal, its files and what
+  // agentbook tells it (`prompt` has all of it).
+  goal?: { text: string; also: string };
 }
 
 // What a start answers, for a runtime that knows as it starts what the thread runs on, asked for or its own default.
@@ -404,6 +413,8 @@ export interface Runtime {
   // Its slash commands: whether a thread takes one from here now (or why not: it's open in a "terminal", or its
   // "agent" doesn't), the list, and a command run as a call of its own.
   commands?: { ready?(s: Session): Promise<true | "terminal" | "agent"> | true | "terminal" | "agent"; list(s: Session): Promise<SlashCommands>; run?(thread: string, text: string, command: string): Promise<unknown> };
+  // Its agent's own /goal (caps.goals), as agentbook holds its rounds and lets them go (../goals.ts).
+  goals?: GoalDriver & { refuse?(s: Session): string | null };
   // Its workers, and one's steps when it keeps them apart from the list's.
   // `stop`: stop one that's going, where the runtime can: `now` when it has stopped (a Codex agent's turn,
   // interrupted), else it ends after the step it's on (a Claude Code subagent, by its own hook). agentbook-cli tells its
@@ -524,6 +535,8 @@ export interface ResumeRequest {
   hook?: (HookWake & { wait?: HookWait }) | null;
   // What it's told of a poll (plugin/shared/polls.ts).
   poll?: PollWake | null;
+  // News for its goal (plugin/shared/goals.ts).
+  goal?: boolean;
   command?: string | null;
   // Of `text`, what its person wrote, when that isn't all of it (a message's `own`).
   own?: string;
