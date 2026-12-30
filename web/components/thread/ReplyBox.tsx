@@ -492,14 +492,9 @@ export function ResumeNote({ s }: { s: Thread }) {
   if (refused && (Array.isArray(s.messages) ? s.messages : s.last_messages || []).some((m) => refusedStart(m.failed?.error))) return null;
   if (!resting && !refused) return null;
   if (l?.error) return <StartError launch={l} title={`Couldn't ${asleep ? "wake" : "resume"} the thread`} may={s.mine !== false} />;
-  if (l && s.launch !== l.id && !(s.failed && Date.parse(s.failed.at) >= Date.parse(l.at)) && Date.now() - Date.parse(l.at) < 90e3)
-    return (
-      <div className="live">
-        <i className="pulse" />
-        <b>{asleep ? "Waking it" : "Resuming it"}</b>
-      </div>
-    );
-  return asleep ? null : <p className="ended muted">This thread has ended. Write to it to resume it.</p>;
+  // One on its way back says so in its live line, over the box (LiveLine).
+  if (asleep || (l && s.launch !== l.id && !(s.failed && Date.parse(s.failed.at) >= Date.parse(l.at)) && Date.now() - Date.parse(l.at) < 90e3)) return null;
+  return <p className="ended muted">This thread has ended.</p>;
 }
 
 /* ---------- sending ---------- */

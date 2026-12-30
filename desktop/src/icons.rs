@@ -17,7 +17,7 @@ macro_rules! themes {
     };
 }
 // THEMES in plugin/shared/themes.ts.
-themes!("getaway", "cutout", "slip", "courier", "longhand", "original");
+themes!("getaway", "cutout", "slip", "courier", "longhand", "crt", "original");
 
 pub fn window(theme: &str) -> Image<'static> {
     Image::from_bytes(png(theme, false)).expect("an icon")

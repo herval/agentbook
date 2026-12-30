@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { THEMES } from "../plugin/shared/themes.ts";
 import { freePort, spawnTied } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 import { pageCalled } from "./harness-ids.ts";
@@ -433,7 +434,7 @@ const editionOn = (t: typeof desktop, theme: string) => t.js<boolean>(`(async ()
   return false;
 })()`);
 check(await desktop.js(`document.querySelector('#set-appearance .theme-tiles button[aria-pressed=true]')?.value === "cutout"`), "Appearance shows Cutout before any theme has been saved");
-check(await desktop.js(`Array.from(document.querySelectorAll('#set-appearance .theme-tiles button'), b => b.value).join() === "getaway,cutout,slip,courier,longhand,original"`), "Appearance offers exactly six themes");
+check(await desktop.js(`Array.from(document.querySelectorAll('#set-appearance .theme-tiles button'), b => b.value).join()`) === THEMES.join(), "Appearance offers every theme in order");
 // Feed cards, a dialog rendered outside the feed, and Settings should all change on the same pick.
 await iphone.load(`${BASE}/#/`);
 await iphone.click(".top .search-btn");
@@ -444,7 +445,7 @@ const surface = (selector: string) => `(() => {
   return [css.borderTopRightRadius, css.backgroundColor].join('/');
 })()`;
 const looks = new Set<string>();
-for (const theme of ["cutout", "slip", "courier", "longhand", "getaway"]) {
+for (const theme of ["cutout", "slip", "courier", "longhand", "crt", "getaway"]) {
   await desktop.click(`#set-appearance .theme-tiles button[value="${theme}"]`);
   const changed = await editionOn(iphone, theme);
   const post = await iphone.js<string>(surface(".feed .card.post:not(.post--ask)"));
@@ -454,6 +455,24 @@ for (const theme of ["cutout", "slip", "courier", "longhand", "getaway"]) {
   const title = await desktop.js<string>(`getComputedStyle(document.querySelector('#set-appearance h3')).fontFamily`);
   check(changed && !!post && post === settings && dialog === settings && heading === title && !looks.has(post), `${theme} follows the account across the mobile feed, open search and desktop settings (${post}, ${dialog}, ${settings})`);
   looks.add(post);
+  if (theme === "crt") {
+    check(await iphone.js(`(() => {
+      const needs = document.querySelector(".needs-pill"), pencil = document.querySelector("[data-compose-fab]");
+      if (!needs || !pencil) return false;
+      const a = needs.getBoundingClientRect(), b = pencil.getBoundingClientRect();
+      const key = getComputedStyle(needs);
+      return a.top === b.top && a.bottom === b.bottom && a.right < b.left
+        && key.color === getComputedStyle(pencil).backgroundColor && key.borderColor === key.color && key.borderStyle === "solid"
+        && key.backgroundColor === getComputedStyle(document.querySelector(".feed .card.post")).backgroundColor;
+    })()`), "CRT aligns the phone's Needs you button with the pencil and outlines the count in the same green");
+    const raster = `getComputedStyle(document.querySelector(".feed .card.post")).backgroundImage.includes("repeating-linear-gradient")`;
+    const glow = `getComputedStyle(document.querySelector(".top .wordmark")).filter !== "none"`;
+    await iphone.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-contrast", value: "no-preference" }] });
+    check(await iphone.js(`${raster} && ${glow}`), "CRT has scanlines behind cards and a glowing wordmark");
+    await iphone.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-contrast", value: "more" }] });
+    check(await iphone.js(`!(${raster}) && !(${glow})`), "increased contrast removes both CRT effects");
+    await iphone.cdp("Emulation.setEmulatedMedia", { features: [] });
+  }
 }
 await iphone.load(`${BASE}/#/people/demo/settings`);
 check(await editionOn(iphone, "getaway") && await iphone.js(`document.querySelector('link[rel="icon"]').href.endsWith('/themes/tabs/getaway.svg')`), "the theme and tab icon survive a reload");
@@ -472,7 +491,7 @@ await iphone.click('#set-appearance .theme-tiles button[value="original"]');
 check(await editionOn(desktop, "original") && await desktop.js(`document.querySelector('link[rel="icon"]').href.endsWith('/favicon.ico')`), "Original on the phone restores the desktop's duck icon");
 await desktop.load(`${BASE}/#/people/demo/settings`);
 check(await editionOn(desktop, "original") && await desktop.js(`document.querySelector('link[rel="manifest"]').href.endsWith('/manifest.webmanifest')`), "a saved Original choice survives a reload");
-// The same six from search (Goto.tsx), as a gallery over whatever page you're on.
+// The same themes from search (Goto.tsx), as a gallery over whatever page you're on.
 await desktop.click(".search-trigger");
 await desktop.cdp("Input.insertText", { text: "themes" });
 check(await desktop.js(`(async () => { for (let i = 0; i < 50; i++) { const row = [...document.querySelectorAll('dialog[open] a, dialog[open] button')].find((e) => /^Themes/.test(e.textContent.trim())); if (row) return row.click(), true; await new Promise(r => setTimeout(r, 100)); } return false; })()`), "search finds Themes");
@@ -1064,7 +1083,7 @@ await sleep(400);
 // A live theme switch on a narrow thread with failed checks and a pinned action.
 // Keep the menu open while the other tab changes the theme.
 await desktop.load(`${BASE}/#/people/demo/settings`);
-for (const theme of ["slip", "longhand", "getaway", "courier", "original", "cutout"]) {
+for (const theme of ["slip", "longhand", "getaway", "courier", "crt", "original", "cutout"]) {
   await desktop.click(`#set-appearance .theme-tiles button[value="${theme}"]`);
   const changed = await editionOn(iphone, theme);
   const thread = await iphone.js<{ label: string; gh: boolean; fits: boolean; menu: boolean }>(`(() => {

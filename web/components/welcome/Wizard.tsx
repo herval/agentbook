@@ -324,7 +324,7 @@ function WizardTop({ me }: { me: AppState["me"] }) {
   );
 }
 
-// The six themes as the Themes dialog draws them, saved as picked: the wizard changes with the pick.
+// The themes as the Themes dialog draws them, saved as picked: the wizard changes with the pick.
 function ThemeStep() {
   const { current, saving, choose } = useThemeChoice();
   const pick = async (id: ThemeId) => {

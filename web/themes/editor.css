@@ -10,7 +10,7 @@
 :root[data-edition] #foot { background: var(--ab-ui-bg); }
 :root[data-edition] :is(.pop, .bar, .menu, #notes, #choices) { border-radius: var(--ab-ui-corner); }
 :root[data-edition] :is(.mi, .bar .ib, .menu button, #bar button, #find input) { border-radius: var(--ab-ui-mini); }
-:root[data-edition=slip] :is(#bar, .bar, .menu, #tabs) { font-family: ui-monospace, monospace; }
+:root:is([data-edition=slip], [data-edition=crt]) :is(#bar, .bar, .menu, #tabs) { font-family: ui-monospace, monospace; }
 :root[data-edition=longhand] :is(.bar, .menu, .pop, #notes) { border-radius: 3px 15px 15px 3px; }
 :root[data-edition=cutout] :is(.bar, .menu, .pop) { box-shadow: 0 0 0 1px var(--ink), 2px 2px var(--ink); }
 :root[data-edition=getaway] :is(.bar, .menu, .pop) { box-shadow: 0 0 0 1px var(--ink), 0 3px #ffb1bf; }

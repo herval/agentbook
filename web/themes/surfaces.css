@@ -201,6 +201,73 @@
   .sheet, .tsheet { box-shadow: 0 0 0 1.5px var(--ink); }
 }
 
+/* CRT — reverse video for the current row, a prompt before each headline. */
+:root[data-edition=crt] {
+  --soft: var(--ab-tint);
+  --stroke: light-dark(#6f9978, #307449);
+  --floating: 0 0 0 1px var(--stroke), 0 8px 28px #00180838;
+
+  body { --shadow: 0 0 0 1px var(--stroke); }
+  .top { box-shadow: 0 1px 0 #31834a; }
+  .top .wordmark::before { --ab-pad: 0%; background-color: transparent; }
+  .top .ob-user .btn { color: var(--ab-logo); }
+  .top :focus-visible { outline-color: var(--ab-logo); }
+  /* The phone's two keys sit on the same baseline. Leave room for the pencil at large text sizes. */
+  :is(.needs-pill, .compose-fab) {
+    box-shadow: 0 0 0 3px var(--bg), 0 4px 16px var(--bg);
+    transition-property: transform;
+  }
+  .needs-pill {
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    min-height: 54px; height: auto; max-width: calc(100vw - 100px); padding: 6px 14px; gap: 9px;
+    background: var(--card); color: var(--accent); border: 1px solid var(--accent);
+    font: 600 .9375rem/1.25 var(--ab-head);
+  }
+  .needs-pill:active { background-color: var(--ab-cta); color: var(--ab-label); }
+  @supports (clip-path: path(evenodd, "M0 0h1v1Z")) {
+    @media (forced-colors: none) {
+      :is(.needs-pill, .compose-fab) svg.i { width: 20px; height: 20px; background: currentColor; }
+      .needs-pill svg.i { clip-path: path("M8 0h4v2h3v2h2v8h2v2h1v2H0v-2h1v-2h2V4h2V2h3ZM7 18h6v2H7Z"); }
+      .compose-fab svg.i { clip-path: path(evenodd, "M14 0h2v2h2v2h2v2h-2v2h-2V6h-2V4h-2V2h2ZM10 4h2v2h2v2h2v2h-2v2h-2v2h-2v2H8v2H6v2H0v-6h2v-2h2v-2h2V8h2V6h2ZM2 14h2v2h2v2H2Z"); }
+    }
+  }
+  :is(.nav, .set-nav) :is(a, .nav-head).is-on { background: var(--ab-cta); color: var(--ab-label); }
+  .nav .ico { background: none; box-shadow: none; }
+  .nav a.is-on .ico { background: none; color: inherit; }
+  :is(.cm-row, .wb-row, .goto-row).is-on { box-shadow: inset 3px 0 var(--accent); }
+  :is(.cm-head, .cm-list, .wb-head, .wb-side, .wb-railbox, .wb-replycard, .post-acts) { border-color: var(--stroke); }
+  .board-col:not(.is-over) { border-top: 2px solid var(--accent); }
+  .post-title::before {
+    content: ""; display: inline-block; width: .55em; height: .66em; margin-inline-end: .45em; background: currentColor;
+    clip-path: polygon(0 0, 33% 0, 33% 17%, 66% 17%, 66% 33%, 100% 33%, 100% 67%, 66% 67%, 66% 83%, 33% 83%, 33% 100%, 0 100%, 0 67%, 33% 67%, 33% 33%, 0 33%);
+  }
+  :is(.cmt-in, .compose--rail) .text-box { box-shadow: inset 0 0 0 1px var(--stroke); caret-color: var(--accent); }
+  :is(.cmt-in, .compose--rail) .text-box:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+  :is(.cm-say:not(.is-you) > .cm-bub, .cmt-agent:not(.cmt-say, .cmt-ping) .cmt-bub) {
+    background: var(--soft); box-shadow: inset 2px 0 var(--accent);
+  }
+  :is(.post-who b, .cmt-bub > b, .cm-by, .bcard-t) { color: var(--accent); }
+  :is(.post-meta, .bcard, .act-row) :is(.chip--set, .chip--page, .chip--group, .chip--task) {
+    background: var(--soft); color: var(--ink-2);
+  }
+  :is(.md pre, .md code, .nav .ico, .steps li::before) { border-radius: var(--ab-mini); }
+  @media (max-width: 520px) {
+    .install-copy { flex-basis: 70%; }
+    .install-acts { margin-inline-start: auto; }
+  }
+}
+
+/* Paint the raster behind the text, so images, attachments and canvases stay clear. */
+@media screen and (forced-colors: none) and (prefers-contrast: no-preference) {
+  :root[data-edition=crt] {
+    --raster: repeating-linear-gradient(transparent 0 2px, light-dark(#002a0c08, #77ff940a) 2px 3px);
+    body { background-image: var(--raster), radial-gradient(ellipse at 50% 32vh, var(--card), transparent 70vw); }
+    :is(.top, .card.post, .rail-card, .card.box, .feed-rows, .bcard, .wb-mid, .cm-list, .needs-pill) { background-image: var(--raster); }
+    :is(.post-title, .page-h, .lh-h, .rail-h, .wb-title, .cm-title, .needs-pill) { text-shadow: 0 0 .55em light-dark(transparent, #4aff7866); }
+    .top .wordmark { filter: drop-shadow(0 0 5px #55ff7a66); }
+  }
+}
+
 /* Getaway — pink paper, cream cards and olive type. */
 :root[data-edition=getaway] {
   --jacket: var(--ab-cta);

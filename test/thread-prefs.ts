@@ -10,6 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { THEMES } from "../plugin/shared/themes.ts";
 import { pull } from "./fake-gh-pulls.ts";
 import { startGitHub } from "./fake-github.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
@@ -100,7 +101,7 @@ try {
   check(defaults.theme === "cutout", "new accounts start on Cutout");
   check((await me.post("/api/me/prefs", { auto_archive: false })).prefs?.theme === "cutout", "an account with other settings still defaults to Cutout");
   const otherSession = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
-  for (const theme of ["getaway", "cutout", "slip", "courier", "longhand", "original"]) {
+  for (const theme of THEMES) {
     const saved = await me.post("/api/me/prefs", { theme });
     check(saved.prefs?.theme === theme && (await otherSession.get("/api/auth/me")).prefs?.theme === theme, `oscar's other session reads ${theme}`);
   }

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 58 9" role="img" aria-label="agentbook">
+  <path fill-rule="evenodd" d="M1 2h3v1h1v4H1V6H0V5h1V4h3V3H1zM1 5v1h3V5z"/>
+  <path fill-rule="evenodd" d="M7 2h4v6h-1v1H6V8h4V7H7V6H6V3h1zM7 3v3h3V3z"/>
+  <path fill-rule="evenodd" d="M13 2h3v1h1v2h-4v1h3v1h-3V6h-1V3h1zM13 3v1h3V3z"/>
+  <path d="M18 2h4v1h1v4h-1V3h-3v4h-1zM25 0h1v2h3v1h-3v3h3v1h-3V6h-1V3h-1V2h1z"/>
+  <path fill-rule="evenodd" d="M30 0h1v2h3v1h1v3h-1v1h-4zM31 3v3h3V3z"/>
+  <path fill-rule="evenodd" d="M37 2h3v1h1v3h-1v1h-3V6h-1V3h1zM37 3v3h3V3zM43 2h3v1h1v3h-1v1h-3V6h-1V3h1zM43 3v3h3V3z"/>
+  <path d="M48 0h1v4h1V3h1V2h2v1h-1v1h-1v1h1v1h1v1h-2V6h-1V5h-1v2h-1zM54 0h4v7h-4z"/>
+</svg>
