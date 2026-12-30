@@ -105,4 +105,15 @@ export const plural = (n: number, one: string, many = /(s|x|ch|sh)$/.test(one) ?
 // The words of a message's content, in the shape Anthropic's API and most agents use: the string, or its text blocks a
 // line apart.
 export const textOf = (content: unknown): string => (typeof content === "string" ? content : Array.isArray(content) ? content.filter((c) => c?.type === "text").map((c) => c.text).join("\n") : "");
+// A line split at its `code`: every second part is code.
+export const codeParts = (line: string | null | undefined): string[] => String(line || "").split(/`([^`\n]+)`/);
+// An agent's markdown where none is drawn, as on a phone's notification: a link is its label, and the marks of bold, code
+// blocks and headings go. A list keeps its dashes, and a name its underscores (API_TOKEN).
+export const plainWords = (text: string | null | undefined): string =>
+  String(text || "")
+    .replace(/^[ \t]*(```|~~~).*(\n|$)/gm, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<(https?:\/\/[^\s>]+)>/g, "$1")
+    .replace(/^[ \t]*(#{1,6}|>)[ \t]+/gm, "")
+    .replace(/\*\*|`/g, "");
 export const reEsc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

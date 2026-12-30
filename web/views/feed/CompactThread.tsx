@@ -21,10 +21,11 @@ import type { Message, Question, Thread } from "../../lib/types.ts";
 import { ASKING_WORDS } from "../../components/bar/bell.ts";
 import { RunFailed } from "../../components/pipelines/control.tsx";
 import { isRun } from "../../components/pipelines/RunRow.tsx";
-import { AnswerBox, AskBlock, choicesOf, skippable, threadQs, useAnswering, usesOf, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { AnswerBox, AskBlock, choicesOf, Detail, skippable, threadQs, useAnswering, usesOf, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { AskPage } from "../../components/post/AskPage.tsx";
 import { seen } from "../../components/post/util.tsx";
 import { DismissAsk } from "../../components/thread/DismissAsk.tsx";
+import { Coded } from "../../components/thread/Plain.tsx";
 import { ReplyBox } from "../../components/thread/ReplyBox.tsx";
 import type { SaidMsg } from "../../components/thread/types.ts";
 import { ThreadRow } from "../../components/ThreadRow.tsx";
@@ -119,7 +120,7 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
   const uses = usesOf(q);
   return (
     <div className={`ask ask--row${sending ? " is-sending" : ""}`} data-ask={q.id}>
-      <p className="ask-row-q">
+      <div className="ask-row-q">
         {uses ? (
           <>
             {by ? <Asker t={by} /> : null}
@@ -129,7 +130,7 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
           <>
             {by ? <Asker t={by} /> : null}
             {by ? " asks: " : null}
-            {plainMentions(q.title)}
+            <Coded text={plainMentions(q.title)} />
           </>
         )}
         {q.mcp ? (
@@ -144,13 +145,13 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
           </>
         ) : null}{" "}
         {q.web ? <AskPage page={q.web} /> : null}
-        {a.how && q.detail ? <small>{plainMentions(q.detail)}</small> : null}
-      </p>
+        {a.how ? <Detail q={q} /> : null}
+      </div>
       <div className="ask-row-acts">
         {a.how === "buttons"
           ? choices.map((c, i) => (
               <button key={c.value} className={`btn btn--sm${i === first ? " btn--dark" : ""}`} type="button" title={c.detail || undefined} onClick={() => send({ value: c.value })}>
-                {c.label}
+                <Coded text={c.label} />
               </button>
             ))
           : null}

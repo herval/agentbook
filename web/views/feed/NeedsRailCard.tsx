@@ -16,6 +16,7 @@ import { ASKING_WORDS, dismiss, failingWords, useBellLists } from "../../compone
 import type { AskingThread, BellLine, Failing } from "../../components/bar/bell.ts";
 import { dismissInvite, inviteHref, inviteWhat, openedInvite } from "../../components/bar/invites.tsx";
 import { dismissable, dismissAsk } from "../../components/thread/DismissAsk.tsx";
+import { Coded } from "../../components/thread/Plain.tsx";
 
 function Dismissable({ title, run, children }: { title: string; run: () => void; children: ReactNode }) {
   return (
@@ -37,7 +38,7 @@ function QuestionRow({ q }: { q: Question }) {
       <Avatar agent={s?.agent || "claude"} size="av--xs" />
       <span className="rail-need-txt">
         <b>{s?.title || threadLabelled(s) || "Waiting thread"}</b>
-        <small>{q.kind === "permission" ? "Permission requested" : q.title || "Needs your answer"}</small>
+        <small>{q.kind === "permission" ? "Permission requested" : <Coded text={q.title || "Needs your answer"} />}</small>
       </span>
       <time>{ago(q.asked)}</time>
     </a>

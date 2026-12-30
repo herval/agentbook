@@ -26,6 +26,7 @@ import { useDismiss, usePref } from "../../lib/hooks.ts";
 import { dragBy } from "../../lib/drag.ts";
 import { newOn, useReadInView } from "../../lib/read.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
+import { Coded } from "../../components/thread/Plain.tsx";
 import { agentHref, BY_ITSELF, go, openHref, openOn, replaceHash, threadHref, threadPageHref, useRoute } from "../../lib/route.ts";
 import { keyboardRoom } from "../../lib/screen.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
@@ -232,7 +233,9 @@ function RailRow({ t, on, pick, archive }: { t: Thread; on: boolean; pick: (id: 
   const needs = lane === "needs";
   const files = t.stats?.files || 0;
   const sub = needs ? (
-    <span className="wb-ask">{askLine(t, row, qs)}</span>
+    <span className="wb-ask">
+      <Coded text={plainMentions(askLine(t, row, qs))} />
+    </span>
   ) : (
     <>
       {t.branch ? (

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // What needs you, answered from a compact feed, in a real browser (web/views/feed/CompactThread.tsx): a yellow box under
 // each row that needs you, with what it asks and its buttons; a question that takes more is whole from the start, and
-// folds; a reply that asks opens first; answered, the row is an ordinary one again. And a row says what its thread is
-// on: tasks, a page, a group. An answer that doesn't get there, from a row or from the Chat, can be given again: words
+// folds; a reply that asks opens first; answered, the row is an ordinary one again. What a question says is markdown there,
+// in the Chat and on its thread, but for a permission prompt's words. And a row says what its thread is on: tasks, a
+// page, a group. An answer that doesn't get there, from a row or from the Chat, can be given again: words
 // stay in their box, and buttons can be pressed.
 // Run: node test/compact-asks-ui.ts
 
@@ -134,10 +135,10 @@ try {
     await thread(name, title);
     await req("POST", `/api/procs/p-${name}/status`, { body: { state: "idle", turn: "end", failed, text } });
   };
-  await ask("wren", "Move the log sinks", { kind: "permission", title: "Allow Bash?", tool_name: "Bash", detail: "Apply the plan", preview: "terraform apply -target=module.sinks", request_id: "r1" });
+  await ask("wren", "Move the log sinks", { kind: "permission", title: "Allow Bash?", tool_name: "Bash", detail: "Apply the plan to *.tf, not *.bak or `old`", preview: "terraform apply -target=module.sinks", request_id: "r1" });
   await ask("kite", "Clean the build", { kind: "permission", title: "Allow Bash?", tool_name: "Bash", preview: "cd /srv/app\nrm -rf build\nmake all", request_id: "r2" });
-  await ask("heron", "Ship the queue", { title: "Merge the queue change now?", options: ["Merge now", "Merge after the next release", "Not yet"] });
-  await ask("finch", "Build the menubar", { title: "Which icon?", options: ["Outline|matches the system icons", "Filled"], default: "Outline", until: "23:45" });
+  await ask("heron", "Ship the queue", { title: "Merge the `queue` change now?", detail: "[The change](https://example.com/pull/12) moves accounts/<id>/ with `make move`: ~$2k now, less later (~$1k).", options: ["Merge now", "Merge after the next release", "Not yet"] });
+  await ask("finch", "Build the menubar", { title: "Which icon?", options: ["Outline|matches the `system` icons", "Filled"], default: "Outline", until: "23:45" });
   await ask("plover", "Forecast the bill", { kind: "text", title: "What growth should it assume?", default: "9%" });
   await ask("snipe", "Split the tests", { kind: "multi", title: "Which run every night?", options: ["Unit", "Browser", "Load"] });
   await req("POST", "/api/procs/p-snipe/questions", { body: { kind: "text", title: "At what time?" } });
@@ -226,6 +227,16 @@ try {
   check(heronOn.chips === "Billing" && heronOn.own && heronOn.thread, `so does one with a box under it (${JSON.stringify(heronOn)})`);
   check(!larkOn.chips && !larkOn.edits && larkOn.thread, `one on nothing has none (${JSON.stringify(larkOn)})`);
 
+  // What a question says, as its agent wrote it: its words, its links, its `code`, what's bold and what's struck out.
+  const drawn = (t: Tab, at: string): Promise<Json> => until(() => t.js(`(() => {
+    const e = ${at}, all = (css, of = (x) => x.textContent) => [...e.querySelectorAll(css)].map(of).join("|");
+    return { text: e.innerText.replace(/\\s+/g, " ").trim(), links: all("a.md-link", (a) => a.textContent + " " + a.href), code: all("code"), bold: all("strong"), items: all("li"), struck: all("del"), wide: e.scrollWidth <= e.clientWidth };
+  })()`)) as Promise<Json>;
+  const change = await drawn(tab, `${boxOf("heron")}.querySelector(".ask-row-q")`);
+  check(change.text === "Merge the queue change now? The change moves accounts/<id>/ with make move: ~$2k now, less later (~$1k)." && change.links === "The change https://example.com/pull/12" && change.code === "queue|make move" && !change.struck && change.wide, `a question's words are markdown on a row, and nothing of them is lost (${JSON.stringify(change)})`);
+  const plan = await drawn(tab, `${boxOf("wren")}.querySelector(".ask-text")`);
+  check(plan.text === "Apply the plan to *.tf, not *.bak or `old`" && !plan.code, `a permission prompt's stay word for word (${JSON.stringify(plan)})`);
+
   // Folded in place, and opened again.
   await press(tab, "kite", "Show less");
   check((await until(async () => (await said(tab, "kite")) === "Wants to use Bash cd /srv/app… Show all")) === true, `folded, a command says how it starts, with no Allow (${await said(tab, "kite")})`);
@@ -306,12 +317,14 @@ try {
   check((await answered("kite"))?.value === "allow", "and the next press answers it");
 
   // In the Chat, words go in the thread's own box.
-  await req("POST", "/api/procs/p-plover/questions", { body: { kind: "text", title: "Over how many months?" } });
+  await req("POST", "/api/procs/p-plover/questions", { body: { kind: "text", title: "Over how many months?", detail: "[The plan](https://example.com/plan) has two parts:\n\n1. **Billing** first\n2. then `search`" } });
   await req("POST", "/api/procs/p-finch/questions", { body: { title: "Which size?", options: ["Small", "Large"] } });
   await tab.js(`localStorage.setItem('agentbook.feedView', 'chat'); location.hash = "#/?open=plover-0001"`);
   await tab.cdp("Page.reload");
   const chatBox = `document.querySelector(".cm-reply ab-box")`;
   check(!!(await until(() => tab.js(`/Over how many months/.test(document.querySelector(".cm-convo")?.innerText || "") && !!${chatBox}`))), "the Chat asks in the conversation, over the box");
+  const parts = await drawn(tab, `document.querySelector(".cm-asks .ask-text")`);
+  check(parts.text === "The plan has two parts: Billing first then search" && parts.links === "The plan https://example.com/plan" && parts.items === "Billing first|then search" && parts.bold === "Billing" && parts.code === "search", `in markdown too (${JSON.stringify(parts)})`);
   const inChat = async (text: string) => {
     await tab.js(`(() => { ${chatBox}.focus(); getSelection().selectAllChildren(${chatBox}); document.execCommand("insertText", false, ${JSON.stringify(text)}); })()`);
     for (const type of ["keyDown", "keyUp"]) await tab.cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
@@ -335,6 +348,19 @@ try {
   await refuse(null);
   await tab.js(`${size("Large")}?.click()`);
   check(!!(await until(async () => ((await req("GET", `/api/sessions/finch-0001`, { cookie })).questions || []).some((x: Json) => x.value === "Large"))), "and answers");
+
+  // Once it's answered, on its thread.
+  await tab.js(`localStorage.setItem('agentbook.feedView', 'cards'); location.hash = "#/threads/heron-0001"`);
+  await tab.cdp("Page.reload");
+  const was = await drawn(tab, `document.querySelector("[data-answered] .cmt-ask")`);
+  check(was?.links === "The change https://example.com/pull/12" && was.code === "queue|make move" && /accounts\/<id>\//.test(was.text) && !/[`\]]/.test(was.text), `answered, a question's words stay in markdown on its thread (${JSON.stringify(was)})`);
+
+  // In the Workbench's list, under its thread's title.
+  await req("POST", "/api/procs/p-heron/questions", { body: { title: "Run `make deploy` too?", options: ["Yes", "No"] } });
+  await tab.js(`localStorage.setItem('agentbook.feedView', 'workbench'); location.hash = "#/"`);
+  await tab.cdp("Page.reload");
+  const listed = await drawn(tab, `document.querySelector('[data-wb-row="heron-0001"] .wb-ask')`);
+  check(listed?.text === "Run make deploy too?" && listed.code === "make deploy", `the Workbench lists a question with its code as code (${JSON.stringify(listed)})`);
 } finally {
   ws?.close();
   try {

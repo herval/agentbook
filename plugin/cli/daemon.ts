@@ -2516,6 +2516,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (!b.title) return fail(res, 400, "title is required");
     const page = webSaid(b.url);
     if (page.error) return fail(res, 400, page.error);
+    keepPictures(post, b.detail);
     // "secret": a key it needs, by the name it'll use it as (ab_ask): its card takes the value into the person's Vault,
     // never into the question. Only where there's a Vault to keep it (the server says, as it lists the names), and
     // not for one they have already: the agent hears that instead.
@@ -3842,7 +3843,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   reads["read.picture"] = async ({ post, url }) => {
     const s = state.sessions[post];
     if (!s) return no(404, "No such thread");
-    const words = [...postWords({ ...s, messages: state.messages.filter((m) => m.post === post) }), s.shape];
+    const words = [...postWords({ ...s, messages: state.messages.filter((m) => m.post === post), questions: state.questions.filter((q) => q.post === post) }), s.shape];
     if (!localPicture(url) || !names(words, url)) return no(404, "This thread has no such picture.");
     try {
       const { type, buf } = await readLocalPicture(s, url);

@@ -616,7 +616,8 @@ button.more-c:hover { text-decoration: underline; }
 .cmt-ask .poll-opt.is-picked { box-shadow: inset 0 0 0 1.5px var(--ink); background: var(--card); color: var(--ink); }
 .cmt-ask .poll-opt.is-picked .pick { color: var(--ink-2); }
 /* As it was asked: what it said and the command, then Allow and Deny (an approval's two) side by side. */
-.cmt-ask .ask-text { margin-top: 2px; }
+/* As small as on the open one, whatever size a theme has a reply's words in. */
+.cmt-ask .ask-text { margin-top: 2px; font-size: 0.875rem !important; }
 .cmt-ask .cmd { margin-top: 8px; max-height: 120px; overflow: auto; }
 .cmt-ask .poll--pair { display: flex; flex-wrap: wrap; }
 .cmt-open .ask { margin-top: 0; }
@@ -1449,6 +1450,8 @@ body.compose-sheet-open { overflow: hidden; }
 .ask-page:hover { color: var(--ink); text-decoration-color: currentColor; }
 .ask-page .i { width: 13px; height: 13px; margin-left: 3px; vertical-align: -2px; }
 .ask-text { margin: 4px 0 0; color: var(--ink-2); font-size: 0.875rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* In markdown, unless it's word for word (Ask.tsx's Detail). */
+.ask-text.md { color: var(--ink-2); font-size: 0.875rem; line-height: inherit; white-space: normal; }
 .ask .cmd { margin-top: 8px; max-height: 160px; overflow: auto; }
 .cmd .md-link { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(233, 237, 242, 0.55); }
 .cmd .md-link:hover { text-decoration-color: var(--on-ink); }
@@ -1901,8 +1904,8 @@ label.held-mark { margin: -4px 0 -4px -6px; padding: 6px 10px 6px 6px; cursor: p
 .md hr { margin: 12px 0; border: 0; border-top: 1px solid var(--line); }
 .md img { display: block; max-width: 100%; max-height: 360px; border-radius: 10px; }
 .md code { padding: 1px 5px; border-radius: 5px; background: var(--well); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.cmt-agent .md code { background: light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.07)); }
-.cmt-agent .md pre code { background: none; }
+:is(.cmt-agent, .ask) .md code { background: light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.07)); }
+:is(.cmt-agent, .ask) .md pre code { background: none; }
 /* a code block: Copy in its corner, and ▶ for one you can run in its thread's folder, with what it printed under it */
 .md-code { position: relative; margin: 0 0 8px; }
 .md li > .md-code { margin: 6px 0 8px; }
@@ -2614,8 +2617,8 @@ svg.rs-price .low { fill: var(--green); }
 .row-box-less:hover { color: var(--ink); }
 .ask--row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; border-radius: 12px; }
 .ask-row-q { flex: 1 1 260px; min-width: 0; margin: 0; font-size: 0.875rem; line-height: 1.42; overflow-wrap: anywhere; }
-.ask-row-q code { padding: 1px 5px; border-radius: 5px; background: light-dark(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.08)); font-size: 0.8125em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.ask-row-q small { display: block; color: var(--ink-2); font-size: 0.8125rem; }
+:is(.ask-row-q, .ask-q) code { padding: 1px 5px; border-radius: 5px; background: light-dark(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.08)); font-size: 0.8125em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.ask-row-q .ask-text { margin: 0; font-size: 0.8125rem; }
 .ask-row-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .ask-row-acts:empty { display: none; }
 /* As big as a row's buttons: a row's, not a form's. */
@@ -8171,6 +8174,9 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .cm-by { display: flex; align-items: center; gap: 6px; margin: 0 0 4px 6px; color: var(--ink-3); font-size: 0.8125rem; font-weight: 550; }
 .cm-words, .cm-words .md { min-width: 0; font-size: inherit; line-height: inherit; }
 .cm-words .plain + .plain { margin-top: 4px; }
+.cm-words .ask-text { color: inherit; font-size: inherit; }
+/* The gaps markdown has between its parts, which a bubble's plain words don't. */
+.cm-words .ask-text > :is(p, ul, ol):not(:last-child) { margin: 0 0 8px; }
 .cm-words > .cm-line { margin: 0; font-weight: 620; }
 .cm-words > .cm-line + * { margin-top: 5px; }
 .cm-words :is(.file, .att-note) { max-width: 420px; background: var(--card); color: var(--ink); }
@@ -8482,7 +8488,7 @@ select.cn-api-model { padding: 1px 4px; border: 1px solid var(--line-2); border-
 .mcp-args dd { margin: 0; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .cmt-ask .mcp-args { background: var(--card); }
 .cm-words .mcp-args { background: var(--well); }
-.ask-text code { color: var(--ink); font-size: 0.8125rem; }
+.ask-text code { color: var(--ink); font-size: 0.93em; }
 .ask-acts .muted code { font-size: 0.75rem; }
 /* a step that called one, by its mark and name */
 .mcp-sp .src-ico svg { width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; }

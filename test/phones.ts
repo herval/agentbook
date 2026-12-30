@@ -375,11 +375,12 @@ try {
   // At your desk: it waits, and doesn't go when you saw to it meanwhile.
   await signed(browser, "/api/sessions/s-1/messages", { text: "at my desk", files: [] }, (e) => mine.sign(e, site));
   const before2 = pushed.length;
-  await ask({ title: "Which one?", kind: "choice", options: ["A|first", "B"] });
+  await ask({ title: "Which `one`?", kind: "choice", detail: "[The notes](https://example.com/a?b=%5B1%5D&c=*) say:\n\n- **A** keeps `API_TOKEN`\n- B doesn't\n\n```sh\nmake a\n```", options: ["`A`|first", "B"] });
   await sleep(600);
   check(pushed.length === before2, "while you're at a browser, the next one waits");
   const held = await noteOf((n) => /Which one/.test(n.body || ""), 4000);
-  check(held?.note.question?.options.map((x) => x.value).join() === "A,B", `and goes when you didn't answer it there (${JSON.stringify(held?.note.question)})`);
+  check(held?.note.question?.options.map((x) => x.value).join() === "`A`,B", `and goes when you didn't answer it there (${JSON.stringify(held?.note.question)})`);
+  check(held?.note.body === "Which one?\nThe notes say:\n\n- A keeps API_TOKEN\n- B doesn't\n\nmake a" && held.note.question?.options.map((x) => x.label).join() === "A,B", `its markdown is plain words on a phone, with no address in them (${JSON.stringify(held?.note.body)})`);
 
   // In Chrome's panel too, once you do something there: opening it isn't that.
   const askedAt = (title: string) => () => notes().some((p) => p.note.body === title);
