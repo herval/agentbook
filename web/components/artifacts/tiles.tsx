@@ -49,7 +49,7 @@ function PageNow({ p }: { p: PageRec }) {
   );
 }
 
-// Who sees one of yours: everyone, by its public copy (server/api/public-site.ts); else the people on it, or only you.
+// Who sees one of yours: people elsewhere, by its public copy (server/api/public-site.ts); else the people on it, or only you.
 type Seen = { version: number; site?: PublicCopy | null };
 function SeenBy({ x, people }: { x: Seen; people: string[] }) {
   const c = x.site && !x.site.off ? x.site : null;
@@ -57,7 +57,7 @@ function SeenBy({ x, people }: { x: Seen; people: string[] }) {
     return (
       <span className="at-seen">
         <Icon name={c.listed ? "globe" : "link"} />
-        {c.v < x.version ? `Version ${c.v} of ${x.version} public` : c.listed ? "Public" : "Anyone with the link"}
+        {c.v < x.version ? `Version ${c.v} of ${x.version} published` : c.listed ? "On your profile" : "People with the link"}
       </span>
     );
   if (!people.length)

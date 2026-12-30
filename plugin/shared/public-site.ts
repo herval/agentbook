@@ -1,10 +1,10 @@
-// What agentbook and the public site (public.useagentbook.com, agentbook-share's PROTOCOL.md) say to each other: how a
+// What agentbook and the public site (share.useagentbook.com, agentbook-share's PROTOCOL.md) say to each other: how a
 // machine signs what it sends there, and how a copy for people you picked is sealed. A hub is server/public-site.ts; the
 // tests' stand-in for the site is test/fake-site.ts.
 
 import crypto from "node:crypto";
 
-export const PUBLIC_SITE = "https://public.useagentbook.com";
+export const PUBLIC_SITE = "https://share.useagentbook.com";
 
 /* ---------- a machine's requests ---------- */
 
@@ -50,6 +50,9 @@ export interface SiteMe {
   username: string | null;
   profile: { name: string; url: string } | null;
   open: boolean;
+  // Who may see a public copy: whoever is signed in there with an agentbook account, or everyone, which is also what a site
+  // that doesn't say means.
+  readers?: "accounts" | "everyone";
   used: { bytes: number; copies: number };
   limits: { copy: number; bytes: number; copies: number; day: number };
   start: string;

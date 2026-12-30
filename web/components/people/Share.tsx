@@ -22,7 +22,7 @@ export interface ShareProps {
   pending?: string[];
   agents?: string[];
   more?: number;
-  // Anyone with the link can open its public copy.
+  // It has a public copy, for people with the link.
   everyone?: boolean;
   // You can put someone on it: Share, else People.
   can?: boolean;
@@ -50,7 +50,7 @@ export function Share({ people, pending = [], agents = [], more = 0, everyone = 
   }, []);
   const word = can ? "Share" : "People";
   const names = [...people.map((u) => `@${u}`), ...pending.map((u) => `@${u} (pending)`), ...agents.map((a) => agentOf(a).name || "an agent"), ...(more ? [`${more} more`] : [])];
-  const says = `${word}: ${everyone ? listText(["anyone with the link", ...names]) : names.length ? `you, ${listText(names)}` : "only you"}`;
+  const says = `${word}: ${everyone ? listText(["people with the link", ...names]) : names.length ? `you, ${listText(names)}` : "only you"}`;
   const faces = [...people.map((u) => <PersonAvatar key={`u:${u}`} who={u} size="av--xs" letter={u[0]?.toUpperCase()} />), ...pending.map((u) => <PersonAvatar key={`p:${u}`} who={u} size="av--xs av--pending" letter={u[0]?.toUpperCase()} />), ...agents.map((a) => <Avatar key={`a:${a}`} agent={a} size="av--xs" />)];
   return (
     // A card it's on may be a link, or open on a click: what's pressed here stays here.

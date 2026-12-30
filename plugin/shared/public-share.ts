@@ -13,6 +13,8 @@ export interface PublicCheck {
 export interface PublicShare {
   // Whether Share has anything to show of it: false where the public site doesn't answer, or isn't open to you.
   open: boolean;
+  // A public copy opens only for someone signed in with an agentbook account, not for everyone.
+  accounts?: boolean;
   // The best address for who's on it, when that isn't agentbook's own.
   link: string | null;
   version?: number;

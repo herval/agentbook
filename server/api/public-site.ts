@@ -2,7 +2,7 @@
 // copies made of it, and a contact's that this page opens while their agentbook is off. What's sent, and when, is
 // ../public-site.ts's; each copy is ./alone.ts's one file, made as a Viewer sees the artifact.
 //
-// - Its public copy, for anyone with the link: made and looked over as you turn that on (how many saved rows, names and
+// - Its public copy, for whoever has the link (and an agentbook account, while the site asks for one): made and looked over as you turn that on (how many saved rows, names and
 //   files are in it, and none of your Vault), and sent only once you press Publish. It stays at the version you
 //   published. What it is there is on the record itself (`site`), so every page of yours says it.
 // - Its sealed copy, for the people you put on it who are on other agentbooks: made as one is added (never for those on
@@ -295,6 +295,7 @@ function shownOf(item: string, t: Thing, me: Awaited<ReturnType<typeof site.me>>
   const why = j?.why ? (off ? `Couldn't turn the link off: ${j.why}.` : `Couldn't ${m ? "publish" : "update your profile"}: ${j.why}.`) : null;
   return {
     open: true,
+    ...(me?.readers === "accounts" ? { accounts: true } : {}),
     link,
     version: r.version,
     start,
@@ -403,7 +404,7 @@ async function askToPublish(o: User, me: Asker, id: string): Promise<Reply> {
   const key = KEY + item;
   const title = `Publish ${r.title.slice(0, 120)}, version ${got.v}?`;
   const inIt = asSaid(got);
-  const detail = `Everyone can see the page. ${inIt[0].toUpperCase()}${inIt.slice(1)}.`;
+  const detail = `${acct.readers === "accounts" ? "Every agentbook account" : "Everyone"} can see the page. ${inIt[0].toUpperCase()}${inIt.slice(1)}.`;
   sayAsked(key, { ...sayOf(got), item, user: o.id, post: me.post, title, detail, listed: r.site && !r.site.off ? r.site.listed : true, at: now() });
   return { ask: { key, title, detail, preview: "", options: [YES, "Not now"] } };
 }

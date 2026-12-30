@@ -54,7 +54,7 @@ async function ackAnswer(qid: string, call: Call) {
   } catch {}
 }
 
-// Publishing an artifact or a doc of theirs on public.useagentbook.com (kind "publish"): the server words the card, with
+// Publishing an artifact or a doc of theirs on share.useagentbook.com (kind "publish"): the server words the card, with
 // what's in the copy, and only the person's own Publish on it sends one.
 async function askPublish(args: Record<string, any>, { who, call, driven }: { who: Who; call: Call; driven: boolean }) {
   // Its id, or a link to it.
@@ -99,7 +99,7 @@ export default tool({
     type: "object",
     properties: {
       question: { type: "string", description: "One question, plainly worded." },
-      kind: { type: "string", enum: ["choice", "approve", "text", "file", "secret", "publish"], description: "choice: pick from options. approve: yes/no on an action. text: answer in words. file: ask them to send a file. secret: a key you need (an API key, a token, a password), by its name: they paste it into their Vault, never into the thread, and you use it by that name through `agentbook-cli vault run`, never seeing it. Never ask for a key any other way. publish: put an artifact or a doc of theirs on the public web (public.useagentbook.com), by `artifact`: the card says what's in it, and only their Publish does it. Defaults to choice when options are given, else text." },
+      kind: { type: "string", enum: ["choice", "approve", "text", "file", "secret", "publish"], description: "choice: pick from options. approve: yes/no on an action. text: answer in words. file: ask them to send a file. secret: a key you need (an API key, a token, a password), by its name: they paste it into their Vault, never into the thread, and you use it by that name through `agentbook-cli vault run`, never seeing it. Never ask for a key any other way. publish: put an artifact or a doc of theirs on their profile at share.useagentbook.com, by `artifact`: the card says what's in it, and only their Publish does it. Defaults to choice when options are given, else text." },
       artifact: { type: "string", description: "For publish: the id of the artifact or doc." },
       name: { type: "string", description: "For secret: the name you'll use the key by, as an environment variable (RESEND_API_KEY). Say in detail where they get it and what access it needs." },
       options: { type: "array", items: { type: "string" }, description: "For choice: 2 to 5 options, each 'Label' or 'Label|short trade-off'. For approve: optional custom labels, e.g. ['Merge it', 'Not yet']." },

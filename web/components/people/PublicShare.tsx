@@ -1,4 +1,4 @@
-// Under who's on an artifact or a doc of yours, in its Share: whether anyone with the link can open it on the public site
+// Under who's on an artifact or a doc of yours, in its Share: whether whoever has the link can open it on the public site
 // (server/api/public-site.ts). Turning that on makes the copy and says what's in it; Publish sends it. It stays at the
 // version you published until you publish a newer one. Nothing shows where the site doesn't answer, or isn't open to you.
 // Copy link, at the foot, gives the best address there is for who's on it.
@@ -115,7 +115,7 @@ export function PublicShare({ kind, id, version }: { kind: Kind; id: string; ver
         <span className={`share-globe${on ? " is-on" : ""}`}>
           <Icon name="globe" />
         </span>
-        <b>Anyone with the link</b>
+        <b>{now.accounts ? "Any account with the link" : "Anyone with the link"}</b>
         <input type="checkbox" role="switch" checked={on} disabled={!!now.start || doing === "off"} onChange={() => void flip()} />
         <span className="track" />
       </label>
@@ -137,12 +137,12 @@ export function PublicShare({ kind, id, version }: { kind: Kind; id: string; ver
       ) : null}
       {sending ? (
         <div className="pubrow" role="status">
-          <span>{copy ? `Version ${copy.v} is public` : `Publishing version ${now.sending}…`}</span>
+          <span>{copy ? `Version ${copy.v} is published` : `Publishing version ${now.sending}…`}</span>
           {copy ? <span className="muted">Publishing version {now.sending}…</span> : null}
         </div>
       ) : newer ? (
         <div className="pubrow">
-          <span>Version {copy!.v} is public</span>
+          <span>Version {copy!.v} is published</span>
           <button className="btn btn--sm btn--dark" type="button" disabled={!check || !!doing} onClick={() => void publish()}>
             {doing === "publish" ? "Publishing…" : `Publish version ${now.version}`}
           </button>

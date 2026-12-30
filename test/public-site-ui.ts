@@ -66,14 +66,18 @@ await twoContacts("public-site-ui", [6400, 6435], async ({ alice, bob, stop, sta
 
     // ---------- no profile yet ----------
     site.open = true;
+    site.readers = "everyone";
     await open(zipper);
     await until(() => text(LINK));
     const start0 = await tab.js(`(() => { const a = document.querySelector("${LINK} .pubrow a"); return [a?.textContent, a?.href, a?.target, document.querySelector("${LINK} input").disabled].join("|"); })()`);
     check(start0 === `Set up profile|${site.url}/start?username=alice|_blank|true`, `with no profile, the switch waits for one, and Set up profile opens the site (${start0})`);
     await looks("pub-1-no-profile-1280");
+    check(await until(() => tab.js(`document.querySelector("${LINK} label.switch b")?.textContent === "Anyone with the link"`)), "on a site that asks for no sign-in, the switch says anyone");
+    site.readers = "accounts";
     site.profiles[alice.acct] = { name: "Alice", username: "alice" };
     await tab.js("window.dispatchEvent(new Event('focus'))");
     check(await until(() => tab.js(`document.querySelector("${LINK} input")?.disabled === false && !document.querySelector("${LINK} .pubrow")`)), "back from the site with one, the switch works");
+    check(await until(() => tab.js(`document.querySelector("${LINK} label.switch b")?.textContent === "Any account with the link"`)), "and says any account, on a site people sign in to");
 
     // ---------- on ----------
     await tab.click(`${LINK} label.switch`);
@@ -84,7 +88,7 @@ await twoContacts("public-site-ui", [6400, 6435], async ({ alice, bob, stop, sta
     const at = await until(() => text(`${LINK} .share-addr`));
     const c = site.of(alice.acct)[0];
     check(at?.replace(" ", "") === c?.page?.replace("http://", "") && /\/u\/alice\/ how-a-zipper-holds-together-[0-9a-f]{9}$/.test(at!), `published, its public address shows (${at})`);
-    check(!!c && !!(await until(() => tab.js("/anyone with the link/.test(document.querySelector('[data-share]').getAttribute('aria-label'))"))), "and the Share button says anyone with the link");
+    check(!!c && !!(await until(() => tab.js("/people with the link/.test(document.querySelector('[data-share]').getAttribute('aria-label'))"))), "and the Share button says people with the link");
     await looks("pub-3-public-1280");
     await tab.js("(window.copied = null, Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t) => (window.copied = t, Promise.resolve()) } }))");
     await tab.click(`${LINK} .share-copy`);
@@ -101,8 +105,8 @@ await twoContacts("public-site-ui", [6400, 6435], async ({ alice, bob, stop, sta
     await until(() => site.of(alice.acct).length === 2);
     await newer(tide, "Tide clock", "High at 6:40.");
     await open(tide);
-    const row = await until(async () => ((s) => (/Version 1 is public/.test(s) ? s : null))(await text(`${LINK} .pubrow`)));
-    check(row === "Version 1 is public Publish version 2", `a newer version waits for its button (${row})`);
+    const row = await until(async () => ((s) => (/Version 1 is published/.test(s) ? s : null))(await text(`${LINK} .pubrow`)));
+    check(row === "Version 1 is published Publish version 2", `a newer version waits for its button (${row})`);
     await until(() => tab.js(`!document.querySelector("${LINK} .pubrow button").disabled`));
     await looks("pub-4-newer-1280");
     const phone = await chrome.openTab(alice.cookie, 390, 844);
@@ -125,7 +129,7 @@ await twoContacts("public-site-ui", [6400, 6435], async ({ alice, bob, stop, sta
       const all = (await tab.js(`Object.fromEntries([...document.querySelectorAll(".pg-tile")].map((t) => [t.querySelector(".ls-t b").textContent, t.querySelector(".at-seen")?.innerText.trim()]))`)) as Record<string, string>;
       return /Bob/.test(all?.["Dough for 4 loaves"] || "") ? all : null;
     });
-    check(seen?.["How a zipper holds together"] === "Public" && seen["Tide clock"] === "Version 1 of 2 public" && /Bob$/.test(seen["Dough for 4 loaves"]) && seen["Six ducks, told apart"] === "Only you", `Artifacts says who sees each one (${short(seen)})`);
+    check(seen?.["How a zipper holds together"] === "On your profile" && seen["Tide clock"] === "Version 1 of 2 published" && /Bob$/.test(seen["Dough for 4 loaves"]) && seen["Six ducks, told apart"] === "Only you", `Artifacts says who sees each one (${short(seen)})`);
     await looks("pub-5-list-1280");
     await phone.go("#/artifacts");
     await until(() => phone.js("!!document.querySelector('.at-seen')"));
@@ -138,7 +142,7 @@ await twoContacts("public-site-ui", [6400, 6435], async ({ alice, bob, stop, sta
     const asked = await post({ ...alice, cookie: "" }, "/api/procs/p-pub/publish", { artifact: tide });
     await tab.go("#/threads/sess-pub");
     const card = await until(async () => ((s) => (/Not now/.test(s) ? s : null))(await tab.js("document.body.innerText.replace(/\\s+/g, ' ')")));
-    check(/Publish Tide clock, version 2\?/.test(card || "") && /Everyone can see the page\. 4 saved rows, 1 name as initials\./.test(card!) && !!(await tab.js("!!document.querySelector('.ask-shot')")), `an agent's ask shows the artifact and what's in it (${short(asked)})`);
+    check(/Publish Tide clock, version 2\?/.test(card || "") && /Every agentbook account can see the page\. 4 saved rows, 1 name as initials\./.test(card!) && !!(await tab.js("!!document.querySelector('.ask-shot')")), `an agent's ask shows the artifact and what's in it (${short(asked)})`);
     await looks("pub-6-ask-1280");
     await phone.go("#/threads/sess-pub");
     await until(() => phone.js("!!document.querySelector('.ask-shot')"));
