@@ -20,7 +20,7 @@ import { listed, settleListed } from "./harness-tmp.ts";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const JOBS = Math.min(SLOTS, Math.max(1, Number(process.env.AGENTBOOK_TEST_JOBS) || os.availableParallelism()));
 // page.ts goes through the whole page: about 7 to 10 minutes on CI beside three others, and nearly 5 alone.
-const limitMs = (test) => (test === "page.ts" ? 10 : 5) * 60e3;
+const limitMs = (test) => (test === "page.ts" ? 15 : 5) * 60e3;
 const tests = shareOf(testFiles());
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-tests-"));
 const passed = new Set<string>(); // the lists of the folders tests made (harness-tmp.ts), of the runs that passed
