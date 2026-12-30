@@ -491,11 +491,12 @@ export async function apiCall(method: string, route: string, body?: unknown, { t
 }
 
 // Whether this machine's agentbook-cli answers: "up" (with what it says of itself: its version, and the pid to stop
-// it by), "busy" (something listens but didn't answer in time, as on a loaded machine), "down" (nothing listens), or
-// "other" (something that isn't agentbook-cli holds its port).
+// it by), "starting" (it has its port, and closes what reaches it until its database is open: cli/main.ts), "busy"
+// (something listens but didn't answer in time, as on a loaded machine), "down" (nothing listens), or "other"
+// (something that isn't agentbook-cli holds its port).
 // What cliHealth found: whether it answers, and what it said of itself.
 interface CliHealth {
-  state: "up" | "busy" | "down" | "other";
+  state: "up" | "starting" | "busy" | "down" | "other";
   health?: Health;
   pid?: number | null;
   error?: NotAgentbook;
@@ -507,6 +508,8 @@ async function cliHealth(): Promise<CliHealth> {
     return { state: "up", health: data, pid: (how === "own" && pid) || data?.pid || null };
   } catch (e) {
     if (e.code === NOT_AGENTBOOK) return { state: "other", error: e };
+    // The connection ended with no answer (apiCall gives fetch's own error, with its cause, for nothing else).
+    if (e.cause) return { state: "starting" };
     return { state: /isn't running/.test(e.message) ? "down" : "busy" };
   }
 }
@@ -586,7 +589,7 @@ export async function startCli(): Promise<{ up: boolean; why?: string }> {
   // Something else holds its port: nothing it says is used, and agentbook-cli can't start until it's gone. One that
   // says it's agentbook-cli but can't prove it, on a machine whose agentbook-cli has, is stopped (stopUnproved).
   if (now.state === "other" && !(IS_LOCAL && (await stopUnproved(now.error)))) throw now.error;
-  if (now.state === "busy") return { up: true };
+  if (now.state === "busy" || now.state === "starting") return { up: true };
   if (IS_LOCAL && updateUnderWay()) {
     for (let i = 0; i < 25; i++) {
       if ((await cliState()) !== "down") return { up: true };
@@ -624,10 +627,14 @@ export async function startCli(): Promise<{ up: boolean; why?: string }> {
   } catch (e) {
     return { up: false, why: e.message };
   }
+  // One that's starting may still fail, on its database: only what it does next says whether it's up.
+  let state: CliHealth["state"] = "down";
   for (let i = 0; i < 25 && !failed; i++) {
     await new Promise((r) => setTimeout(r, 120));
-    if ((await cliState()) !== "down") return { up: true };
+    state = await cliState();
+    if (state !== "down" && state !== "starting") return { up: true };
   }
+  if (state === "starting" && !failed) return { up: true };
   return ended ? { up: false, why: `it stopped as it started, and its log says why: ${CLI_LOG}` } : { up: false };
 }
 export const ensureCli = async () => (await startCli()).up;

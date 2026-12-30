@@ -306,6 +306,14 @@ const old = ["--import", pathToFileURL(OLD).href];
   check(/isn't a thread/.test(down?.additionalContext || ""), "and that it isn't a thread");
   check(/ERR_SQLITE_ERROR|unable to open/.test(fs.readFileSync(log, "utf8")) && /\n\s+at /.test(fs.readFileSync(log, "utf8")), "the log has the whole stack");
   check(fs.statSync(path.join(home, "cli", "agentbook.db")).isDirectory(), "and nothing was moved");
+
+  // It has its port before its database, and closes what reaches it in between: a hook that looks right then doesn't
+  // take it for one that's up. Here one that stays there for a second, and then can't start.
+  const slow = path.join(BASE, "slow-plugin");
+  fs.mkdirSync(path.join(slow, "cli"), { recursive: true });
+  fs.writeFileSync(path.join(slow, "cli", "main.mjs"), `import http from "node:http";\nhttp.createServer((req, res) => res.destroy()).listen(Number(process.env.AGENTBOOK_PORT), "127.0.0.1", () => setTimeout(() => process.exit(1), 1000));\n`);
+  const late = spawnSync(process.execPath, [hookFile, "SessionStart"], { env: { ...envFor(path.join(BASE, "slow-home"), await freePort(6660, 20)), AGENTBOOK_PLUGIN_DIR: slow }, input, encoding: "utf8", timeout: 25000 });
+  check(/can't start on this machine/.test(late.stdout), "one that fails after it took its port: its session hears that too");
 }
 
 // ---------- private Node 24 in ~/.agentbook/node ----------
