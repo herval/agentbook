@@ -14,6 +14,7 @@
 # agentbook-cli dev …                        the same, loading the plugin from this folder (no install): from a copy of
 #                                            it, so the session can edit agentbook. Edits apply to new sessions.
 # agentbook-cli help | --version             what it can do, and which version this is: no daemon or login needed
+# agentbook-cli COMMAND --help               what that one does, without doing it (claude and dev: Claude Code's help)
 # AGENTBOOK_CHANNEL=1 tells agentbook a session has the channel (Claude Code hides its own flags).
 here="$(cd "$(dirname "$0")/.." && pwd)"
 # Claude Code's installer puts claude in ~/.local/bin, which a shell without its login startup files (a command over

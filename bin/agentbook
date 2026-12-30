@@ -190,6 +190,8 @@ case "$1" in
   claude|dev)
     exec "$here/bin/agentbook-cli" "$@" ;;
   stop)
+    # Asked what it does, it says so and stops nothing, as agentbook-cli's commands do.
+    case "$2" in -h|--help) exec "$here/bin/agentbook-cli" down --help ;; esac
     "$here/bin/agentbook-cli" down
     # One from before agentbook webui: its server ran on its own.
     pid=$(lsof -ti tcp:"${AGENTBOOK_SERVER_PORT:-4310}" -sTCP:LISTEN 2>/dev/null)

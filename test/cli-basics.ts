@@ -3,7 +3,7 @@
 // server/, help and --version work with no daemon and no login, and its files say what's true about it.
 // Run: node test/cli-basics.ts
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -38,7 +38,8 @@ fs.copyFileSync(path.join(REPO, "bin", "agentbook-cli"), path.join(SHIP, "bin", 
 const USER = path.join(BASE, "person");
 const DATA = path.join(USER, ".agentbook");
 fs.mkdirSync(USER);
-const env = { PATH: `${bin}:${process.env.PATH}`, HOME: USER, AGENTBOOK_HOME: DATA, AGENTBOOK_PORT: String(PORT), CLAUDE_CONFIG_DIR: path.join(USER, ".claude") };
+// Its page's port too: agentbook stop ends what's on that one, which without this is this machine's own agentbook.
+const env = { PATH: `${bin}:${process.env.PATH}`, HOME: USER, AGENTBOOK_HOME: DATA, AGENTBOOK_PORT: String(PORT), AGENTBOOK_SERVER_PORT: String(PORT + 1), CLAUDE_CONFIG_DIR: path.join(USER, ".claude") };
 const run = (file, ...args) => spawnSync(file, args, { env, encoding: "utf8", timeout: 30000 });
 const CLI = path.join(SHIP, "bin", "agentbook-cli");
 const OLD = path.join(REPO, "bin", "agentbook");
@@ -83,13 +84,38 @@ try {
     check(r.status === 0 && r.stdout.startsWith(`agentbook-cli ${version}:`) && !r.stderr, `${a} prints its help`);
   }
   if (HAS_OLD) check(run(OLD, "--version").stdout.trim() === `agentbook-cli ${version}`, "bin/agentbook passes them on");
-  check(!fs.existsSync(DATA), "neither makes its data folder, or starts anything that would");
+  // Those that would do something at once, asked what they do: most took no notice of it, and went ahead.
+  const calls = fs.readFileSync(CALLS, "utf8");
+  const start = (file: string, ...args: string[]) =>
+    new Promise<{ status: number | null; out: string }>((done) => {
+      const child = spawn(file, args, { env, stdio: ["ignore", "pipe", "pipe"], timeout: 30000 });
+      let out = "";
+      for (const s of [child.stdout, child.stderr]) s.on("data", (d) => (out += d));
+      child.on("close", (status) => done({ status, out }));
+    });
+  const asked = [["update", "--help"], ["update", "-h"], ["update", "auto", "--help"], ["uninstall", "--help"], ["off", "--help"], ["down", "--help"], ["up", "--help"], ["restart", "--help"], ["webui", "--no-open", "--help"], ["logout", "--help"], ["run", "--help"], ["help", "update"]];
+  const said = await Promise.all(asked.map((a) => start(CLI, ...a)));
+  for (const [i, a] of asked.entries()) {
+    const c = a[0] === "help" ? a[1] : a[0];
+    const { status, out } = said[i];
+    check(status === 0 && out.trim().split("\n").every((l) => /^ {4}/.test(l) || new RegExp(`^( {2})?agentbook-cli .*\\b${c}\\b`).test(l)), `agentbook-cli ${a.join(" ")} says what ${c} does (${JSON.stringify(out.slice(0, 90))})`);
+  }
+  check(/restart/.test(said[0].out) && said[0].out.includes("update main|releases") && said[0].out === said[1].out && said[0].out === said[2].out, "of update: all it takes, and that it restarts");
+  if (HAS_OLD) check(/^agentbook-cli up, down, restart/.test((await start(OLD, "stop", "--help")).out.trim()), "agentbook stop --help too");
+  check(fs.readFileSync(CALLS, "utf8") === calls, "and none of them ran Claude Code");
+  check(!fs.existsSync(DATA), "none of them makes its data folder, or starts anything that would");
   check(!(await fetch(`http://127.0.0.1:${PORT}/api/health`).catch(() => null)), "and no daemon is running");
 
   const help = run(CLI, "help").stdout;
-  const { COMMANDS } = await import("../plugin/cli/commands.ts");
+  const { asksHelp, COMMANDS, helpOn } = await import("../plugin/cli/commands.ts");
   const left = COMMANDS.filter((c) => !["connect", "local"].includes(c) && !new RegExp(`agentbook-cli (\\S*\\|)?${c}\\b|(, |\\|)(--)?${c}\\b`).test(help));
   check(!left.length, `help names each command (left out: ${left.join(", ") || "none"})`);
+  const all = helpOn("");
+  const whole = COMMANDS.filter((c) => helpOn(c) === all);
+  check(!whole.length, `and has a part on each, for <command> --help (without: ${whole.join(", ") || "none"})`);
+  check(/^ {2}agentbook-cli login .*\n(.*\n)+ {6}--no-update .*$/.test(helpOn("connect")) && !helpOn("connect").includes("logout ["), "with what's under it, and nothing of the next");
+  check(asksHelp(["run", "--help"]) && !asksHelp(["run", "NAME", "--", "gh", "--help"]), "a --help after -- is for the command it runs");
+  check(run(CLI, "claude", "--help").status === 0 && lastCall().endsWith("plugin:agentbook@agentbook --help"), "and agentbook-cli claude --help is Claude Code's");
   check(help.includes(path.join(DATA, "cli", "cli.log")), "and where its log is");
   check(!/\bsessions?\b/.test(help), "and doesn't call a thread a session");
 

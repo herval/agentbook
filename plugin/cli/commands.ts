@@ -996,8 +996,10 @@ Running it:
   agentbook-cli unlink <machine>         Take one of your machines off your agentbook: no page of yours gets its threads after.
                                          Your hubs keep what it sent: it sends what it hasn't first (--yes: unlink anyway)
   agentbook-cli run                      The background process, in this terminal
-  agentbook-cli update                   Take what main has now
-  agentbook-cli update auto|ask|off      Whether it updates by itself (auto, unless you say), and update status
+  agentbook-cli update [<version>]       Take the newest release, or that one, and restart. On main, its newest commit
+  agentbook-cli update auto|ask|off      Whether it updates by itself (auto, unless you say)
+  agentbook-cli update main|releases     What it takes: each commit on main (a clone only), or releases
+  agentbook-cli update status            Which of those are on here, and how the last update went
   agentbook-cli runtime use|status       the agentbook app: run the version of agentbook this one is, or list them
 
 What your server can do here:
@@ -1026,14 +1028,31 @@ A shared Linux machine, as root (each person their own Linux user and agentbook-
   agentbook-cli seat [list]                          Who has a seat, and whether theirs is running
 
   agentbook-cli help, --version          This, and which version this is
+  agentbook-cli <command> --help         What that one does, without doing it
 
 Its log is ${CLI_LOG}.`;
 
 // What can come in place of a command.
 export const FLAGS = { "--help": "help", "-h": "help", "--version": "version", "-v": "version" };
+// Whether a command's words ask what it does. Those after a -- are for the command it runs.
+export const asksHelp = (args: string[]): boolean => (args.includes("--") ? args.slice(0, args.indexOf("--")) : args).some((a) => FLAGS[a] === "help");
+// The lines of the help on one command, or all of it when none are.
+export function helpOn(cmd: string): string {
+  const name = { connect: "login", local: "webui" }[cmd] || cmd;
+  let its = false;
+  const lines = help().split("\n").filter((line) => {
+    const names = /^ {2}agentbook-cli ([\w|-]+(?:, [\w-]+)*)/.exec(line)?.[1];
+    if (names) its = names.replace("--", "").split(/, |\|/).includes(name);
+    else if (!line.startsWith("    ")) its = false; // under it: its flags, and the rest of what it does
+    return its;
+  });
+  return lines.join("\n") || help();
+}
 export const COMMANDS = ["login", "connect", "logout", "status", "up", "down", "off", "restart", "machines", "webui", "local", "allow", "deny", "gate", "approve", "log", "keys", "openclaw", "remote", "acp", "fold", "private", "seat", "update", "runtime", "uninstall", "unlink", "vault", "help", "version"];
 // A command: what to print. `print`: for what it says before it's done (a code to approve).
 export async function runCommand([cmd, ...args]: string[], { print = (s) => console.log(s) }: { print?: Print } = {}) {
+  // Before any of them reads its words: most take no notice of one they don't know, and go ahead.
+  if (asksHelp(args)) return helpOn(cmd);
   switch (cmd) {
     // `connect` too, as the page says it.
     case "login":
@@ -1083,7 +1102,7 @@ export async function runCommand([cmd, ...args]: string[], { print = (s) => cons
     case "unlink":
       return unlink(args);
     case "help":
-      return help();
+      return args[0] ? helpOn(args[0]) : help();
     case "version":
       return version();
   }

@@ -20,7 +20,7 @@ import { OFF_FILE, PANE_VARS, PORT, VERSION, seatsIn } from "../lib/common.ts";
 import { machineName } from "../shared/ids.ts";
 import { CLI_HOME, FILES_DIR, HOME } from "../shared/store.ts";
 import { keepPrivate, moveIntoCli } from "./cli-folder.ts";
-import { COMMANDS, FLAGS, plainOk, runCommand, save as saveLink } from "./commands.ts";
+import { asksHelp, COMMANDS, FLAGS, plainOk, runCommand, save as saveLink } from "./commands.ts";
 import { ENROLL_FILE, enroll } from "./enroll.ts";
 import { stayUp } from "./crash.ts";
 import { createCli } from "./daemon.ts";
@@ -351,22 +351,23 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
 export function main(args = process.argv.slice(2)) {
   const [first, ...rest] = args;
   const cmd = FLAGS[first] || first;
+  const daemon = !cmd || (cmd === "run" && !asksHelp(rest));
   // The daemon leaves the folder it was started in, which is whatever session started it: a worktree, often, and
   // one removed later left it in a folder that's gone, where no `claude` command starts ("The current directory no
   // longer exists"), so no thread started, stopped or was listed until it was restarted. Home is always there.
   // Not with a data folder named from where it stands, which it has yet to open.
-  if ((!cmd || cmd === "run") && path.isAbsolute(HOME)) {
+  if (daemon && path.isAbsolute(HOME)) {
     try {
       process.chdir(os.homedir());
     } catch {}
   }
   // It leaves the terminal pane it was started in too (PANE_VARS), for all it starts: Codex's app-server, ACP agents and
   // terminals take process.env as it is, not cleanEnv's.
-  if (!cmd || cmd === "run") for (const k of PANE_VARS) delete process.env[k];
-  const run = !cmd || cmd === "run" ? runCli({ webui: rest.includes("--webui") }) : COMMANDS.includes(cmd) ? runCommand([cmd, ...rest]).then((out) => out && console.log(out)) : Promise.reject(new Error(`there's no ${cmd} command. It has: run, ${COMMANDS.join(", ")}.`));
+  if (daemon) for (const k of PANE_VARS) delete process.env[k];
+  const run = daemon ? runCli({ webui: rest.includes("--webui") }) : COMMANDS.includes(cmd) || cmd === "run" ? runCommand([cmd, ...rest]).then((out) => out && console.log(out)) : Promise.reject(new Error(`there's no ${cmd} command. It has: run, ${COMMANDS.join(", ")}.`));
   run.catch((e) => {
     // The daemon's goes to cli.log, for whoever finds out why it didn't start.
-    console.error(`agentbook-cli: ${!cmd || cmd === "run" ? e.stack : e.message}`);
+    console.error(`agentbook-cli: ${daemon ? e.stack : e.message}`);
     process.exit(1);
   });
 }
