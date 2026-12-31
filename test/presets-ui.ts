@@ -24,9 +24,11 @@ try {
   const ws = await make("/api/workspaces", { folder: { path: t.project } });
   const tab = await t.openTab(t.cookie, 1440, 900);
   const chip = (key: string) => `[data-launch] [data-pk$=":${key}"] > button`;
-  // The settings chip's panel has the presets and the access; the workspace has a chip of its own.
+  // The settings chip's panel has the access and Save as preset, and the presets in its Agent list; the workspace has a
+  // chip of its own.
   const pick = async (key: "ws" | "preset" | "mode", value: string) => {
     await tab.click(chip(key === "ws" ? "ws" : "agent"));
+    if (value.startsWith("preset:")) await tab.click('.run-menu [data-set="agent"]');
     await tab.click(`${key === "mode" ? '.run-menu [data-set="mode"]' : ".pk-menu"} [data-pk-value="${value}"]`);
     await tab.js("document.querySelector('.run-menu') && document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
     await until(() => tab.js("!document.querySelector('.pk-menu')"), 2000);
@@ -103,17 +105,17 @@ try {
   const label = (box: string) => tab.js(`document.querySelector('[data-pk="${box}:agent"] > button')?.getAttribute('aria-label') || ''`) as Promise<string>;
   const feedHad = await has("[data-launch]");
   await tab.js('location.hash = "#/tasks"');
-  const inTask = async (value: string, line = "") => {
+  const inTask = async (line: string, value: string) => {
     await tab.click('[data-pk="task-compose:agent"] > button');
-    if (line) await tab.click(`.run-menu [data-set="${line}"]`);
-    await tab.click(`.pk-menu${line ? ":not(.run-menu)" : ""} [data-pk-value="${value}"]`);
+    await tab.click(`.run-menu [data-set="${line}"]`);
+    await tab.click(`.pk-menu:not(.run-menu) [data-pk-value="${value}"]`);
     await tab.key("Escape");
     await until(() => tab.js("!document.querySelector('.pk-menu')"), 2000);
   };
-  await inTask(`preset:${fromPage?.bird}`);
+  await inTask("agent", `preset:${fromPage?.bird}`);
   const onTask = [await label("task-compose"), await has(".compose--task-new")];
   check(onTask[0].startsWith(`${fromPage?.bird}: `) && onTask[1].includes("Release notes"), `a preset picked for a task sets the box, and puts the task on the preset's page (${onTask.join(" / ")})`);
-  await inTask(`group:${group}`, "page");
+  await inTask("page", `group:${group}`);
   const taskText = "Plan the next release";
   await tab.click(".compose--task-new ab-box");
   await tab.type(taskText);
@@ -167,24 +169,28 @@ try {
   await empty();
   const agentChip = '.launch-opts [data-pk="thread:sess-host:agent"] > button';
   const menu = () => tab.js(`[...document.querySelectorAll('.pk-menu .fb-list > *')].map((e) => e.classList.contains('pk-div') ? '# ' + e.textContent : (e.querySelector('.fb-nm-t') || e.querySelector('.fb-nm'))?.textContent)`) as Promise<string[]>;
-  await tab.click(agentChip);
-  const onTop = await menu();
-  check(onTop[0] === "# Presets" && under(onTop, "# Presets").sort().join() === [g, p].sort().join(), "the reply box's panel has your presets on top, as the composer's does", onTop.join(" | "));
-  await tab.click('.run-menu [data-set="agent"]');
+  const openAgents = async () => {
+    await tab.click(agentChip);
+    await tab.click('.run-menu [data-set="agent"]');
+  };
+  await openAgents();
   const choices = await menu();
-  check(choices[0] === "# In this thread" && choices.some((x) => x.startsWith("# New subthread on ")) && ![g, p].some((x) => choices.includes(x)), "and its Agent list has who's in the thread, then the agents, and no presets", choices.join(" | "));
-  await tab.click(".pk-menu [data-pk-back]");
-  await tab.click(`.run-menu [data-pk-value="preset:${p}"]`);
+  const mine = choices.indexOf("# Presets");
+  check(choices[0] === "# In this thread" && mine > 1 && under(choices, "# Presets").sort().join() === [g, p].sort().join() && choices[mine + 3]?.startsWith("# New subthread on "), "the reply box's Agent list has who's in the thread, then your presets, then the agents", choices.join(" | "));
+  await tab.click(`.who-list [data-pk-value="preset:${p}"]`);
   // What the chip, the box and its button say of the one picked.
   const pickedNow = () => tab.js(`[document.querySelector('${agentChip} .opt-v--strong').textContent, document.querySelector('${box}').dataset.ph || document.querySelector('${box}').getAttribute('aria-placeholder'), document.querySelector('.cmt-form button[type=submit]').innerText.trim()].join(' | ')`) as Promise<string>;
   const on = (name: string) => until(async () => (await pickedNow()) === `${name} | What should ${name} do? | New subthread`, 3000);
   check(await on(p), "one picked there starts a subthread with your next message", await pickedNow());
   // Under another name it's still the one picked. × leaves the agent it had, and Undo puts it back.
   const planner = "Release planner";
-  const row = (name: string, more = "") => `.run-menu [data-pk-value="preset:${name}"]${more}`;
+  const row = (name: string, more = "") => `.who-list [data-pk-value="preset:${name}"]${more}`;
   await tab.click(agentChip);
   const agentLine = () => tab.js(`document.querySelector('.run-menu [data-set="agent"] .run-val').innerText.replace(/\\s+/g, ' ').trim()`) as Promise<string>;
-  check((await tab.js(`document.querySelector('${row(p)}').getAttribute('aria-pressed') === 'true'`)) && /^Claude @ \S+ · new subthread$/.test(await agentLine()), "and is ticked in the panel, over its agent", await agentLine());
+  const line = await agentLine();
+  await tab.click('.run-menu [data-set="agent"]');
+  const ticked = await tab.js("[...document.querySelectorAll('.who-list [aria-checked=true]')].map((x) => x.dataset.pkValue).join()") as string;
+  check(ticked === `preset:${p}` && line.startsWith(`${p} Claude @ `) && line.endsWith(" · new subthread"), "and is ticked in the list, alone, with its agent beside its name in the panel", `${ticked}; ${line}`);
   await tab.click(row(p, " [data-pk-rename]"));
   await tab.type(planner);
   await tab.key("Enter");
@@ -265,10 +271,10 @@ try {
   await touch.click('[data-sub-tab=""]');
   await touch.click(box);
   await touch.click(agentChip);
-  await touch.click('.run-menu [data-set="~presets"]');
+  await touch.click('.run-menu [data-set="agent"]');
   const opened = await listAt();
   await touch.shot("phone-list");
-  check(opened?.find && (await touch.js("!!document.activeElement?.matches('.pk-menu [data-pk-q]')")), "on a phone the list of every preset opens with its find box focused, ready to type in", JSON.stringify(opened));
+  check(opened?.find && (await touch.js("!!document.activeElement?.matches('.pk-menu [data-pk-q]')")), "on a phone the Agent list, with every preset, opens with its find box focused, ready to type in", JSON.stringify(opened));
   await touch.js("keyboard(true)");
   const over = await listAt();
   await touch.shot("phone-list-keyboard");

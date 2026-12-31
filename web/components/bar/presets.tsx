@@ -1,5 +1,5 @@
-// The composer's presets (plugin/shared/presets.ts), on top of its settings (SettingsChip.tsx). A preset sets the
-// fields you can pick here. Save as preset, under them, keeps what's picked.
+// The composer's presets (plugin/shared/presets.ts), over the agents in its Agent list (SettingsChip.tsx). A preset sets
+// the fields you can pick here. Save as preset, under the settings, keeps what's picked.
 // Kept with your account (/api/me/presets), so your phone and your Mac have the same ones. The composer and a thread's
 // reply box list them the same way (presetList); a thread's @ list (thread/guest-rows.ts) brings them in too. Agents that
 // start the same way every time (an OpenClaw agent: its folder and model are OpenClaw's) are presets under their own
@@ -18,6 +18,7 @@ import { toast } from "../../lib/toast.ts";
 import type { AgentSeen } from "../../lib/types.ts";
 import type { Preset } from "../../../plugin/shared/types.ts";
 import { AgentFace, YouAvatar } from "../Avatar.tsx";
+import { Icon } from "../Icon.tsx";
 import { groupById } from "../groups/groups.ts";
 import { pageById } from "../pages/pages.ts";
 import { GATEWAY_WS, getCompose, setCompose, setComposeMode } from "./compose.ts";
@@ -80,6 +81,9 @@ export function wsPicked(s: ComposePicks, agent: string, ws: string, at: string 
   else next.gatewayPick = { ...s.gatewayPick, [agent]: gateway };
   return next;
 }
+
+// In place of a preset's id, once you pick an agent as it is: no preset is in use, though one can have the same settings.
+export const NO_PRESET = "~none";
 
 // The box picks are for: what its screen fixes (`place`), its draft, and whether it keeps its agent and workspace for it
 // alone (`tpKey`), or all of its picks (`alone`).
@@ -246,20 +250,29 @@ function whereWords(where: string | undefined): string {
 // what happens then). A thread of your own has no agent, so no dot.
 export const PresetFace = ({ agent, size = "av--xs" }: { agent: string | null; size?: string }) => (agent ? <AgentFace agent={agent} size={size} /> : <YouAvatar size={size} />);
 
-// Your presets on top of a box's settings (SettingsChip.tsx), the same under a new post and a reply: `list`, last used
-// first, each by its name with what it sets underneath, and the one in use (`on`) ticked. The pencil gives one another
-// name. × is the only way out of your presets, and Undo puts it back. `there`: in a thread's box, where one works there
-// (picksWords); `task`: in a box a task is written in. `save`: what's picked, where none of them has it: Save as preset
-// keeps that as a new one.
-export function presetList({ list, on, there, task, onPick, save }: { list: Preset[]; on?: Preset | null; there?: (p: Preset) => string; task?: boolean; onPick: (p: Preset) => void; save?: PresetPicks | null }): PresetList | undefined {
-  if (!list.length && !save) return undefined;
+// Your presets in a box's Agent list (SettingsChip.tsx's agentSetting), the same under a new post and a reply: `list`, last
+// used first, each by its name with the repo it works in beside it, and all it sets in its tooltip; the one in use (`on`)
+// ticked. Full access shows in amber, so a risky one never hides. The pencil gives one another name. × is the only way out
+// of your presets, and Undo puts it back. `there`: in a thread's box, where one works there (picksWords); `task`: in a box
+// a task is written in.
+export function presetList({ list, on, there, task, onPick }: { list: Preset[]; on?: Preset | null; there?: (p: Preset) => string; task?: boolean; onPick: (p: Preset) => void }): PresetList {
   const PRESET = "preset:"; // a row's value: this, then its name
   const nameOf = (value: string) => value.slice(PRESET.length);
   return {
     rows: list.map((p) => {
-      const sub = picksWords(presetAsPicked(p), false, there?.(p), task).join(" · ");
-      return { value: `${PRESET}${p.bird}`, text: p.bird, find: `${p.bird} ${sub}`, sub, face: <PresetFace agent={p.agent} />, on: p.bird === on?.bird, rename: PRESET_NAME_MAX, remove: "Remove" };
+      const as = presetAsPicked(p);
+      const place = there?.(p);
+      const sub = picksWords(as, false, place, task).join(" · ");
+      const repo = workspaces().find((w) => w.id === p.ws)?.name || "";
+      const note = (
+        <>
+          <span>{place === undefined || place.startsWith(repo) ? repo : ""}</span>
+          {as.mode === "full" && <span className="ps-full" role="img" aria-label="Full access"><Icon name="unlock" /></span>}
+        </>
+      );
+      return { value: `${PRESET}${p.bird}`, text: p.bird, find: `${p.bird} ${sub}`, title: sub, note, face: <PresetFace agent={p.agent} />, on: p.bird === on?.bird, rename: PRESET_NAME_MAX, remove: "Remove" };
     }),
+    has: (value) => value.startsWith(PRESET),
     onPick: (value) => {
       const p = list.find((x) => x.bird === nameOf(value));
       if (p) onPick(p);
@@ -275,9 +288,10 @@ export function presetList({ list, on, there, task, onPick, save }: { list: Pres
       const r = await renamePreset(nameOf(value), name);
       return r.ok ? null : r.data.error || "Couldn't rename the preset.";
     },
-    save: save ? () => {
-      const bird = nextBird(getPresets().list);
-      void savePreset(bird, save).then((r) => r.ok && toast(`Saved as a preset: ${bird}`));
-    } : undefined,
   };
+}
+// Save as preset: what's picked, as a new one.
+export function saveAsPreset(picks: PresetPicks) {
+  const bird = nextBird(getPresets().list);
+  void savePreset(bird, picks).then((r) => r.ok && toast(`Saved as a preset: ${bird}`));
 }

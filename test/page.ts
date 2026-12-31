@@ -665,8 +665,8 @@ check(side && JSON.parse(side.body).side === true, `Send on the side, from the m
 
 /* ---------- who a reply goes to, and on which model ---------- */
 // One chip under the box says who a message goes to and how they run, and opens the panel that sets each: the composer's,
-// with your presets on top and the same Agent list, under who's in the conversation. Picking someone there writes to
-// their thread; a preset, another agent, or another model, turns the button into New subthread.
+// with your presets and the same agents in its Agent list, under who's in the conversation. Picking someone there writes
+// to their thread; a preset, another agent, or another model, turns the button into New subthread.
 const panelOpen = (t: typeof desktop) => t.js<boolean>(`!!document.querySelector('.run-menu')`);
 const shutPanel = async (t = desktop) => {
   await t.js(`document.querySelector('.pk-menu') && document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
@@ -703,21 +703,23 @@ const sendPicked = async (text: string, to: string, stub = false): Promise<Post 
   }
   return undefined;
 };
-// What the panel a box's chip opens has: its presets, each with what it sets and how many of the pencil and × it shows,
-// its Agent list's rows with the headings between them, and how wide the two are.
-interface BoxPanel { presets: string[]; sets: string[]; agents: string[]; texts: string[]; wide: number[] }
+// What the Agent list of a box's panel has: the presets, each with what it sets and how many of the pencil and × it shows,
+// and the row they come after; the other rows with the headings between them; and how wide the panel and the list are.
+interface BoxPanel { presets: string[]; sets: string[]; after: string; agents: string[]; texts: string[]; wide: number[] }
 const panelOf = async (chip: string): Promise<BoxPanel> => {
   const wide = () => desktop.js<number>(`document.querySelector('.pk-menu')?.offsetWidth || 0`);
   await desktop.click(`${chip} [data-pk$=":agent"] > button`);
-  const [presets, sets] = await desktop.js<string[][]>(`(() => { const rows = [...document.querySelectorAll('.run-menu [data-pk-value^="preset:"]')]; return [rows.map((r) => r.querySelector('.fb-nm-t').textContent + ' ' + r.querySelectorAll('[data-pk-rename], [data-pk-remove]').length), rows.map((r) => r.querySelector('.fb-sub').textContent)]; })()`);
   const panel = await wide();
   await desktop.click('.run-menu [data-set="agent"]');
+  const [presets, sets] = await desktop.js<string[][]>(`(() => { const rows = [...document.querySelectorAll('.who-list [data-pk-value^="preset:"]')]; return [rows.map((r) => r.querySelector('.fb-nm').textContent + ' ' + r.querySelectorAll('[data-pk-rename], [data-pk-remove]').length), rows.map((r) => r.title)]; })()`);
   // What each row picks, and what each says. A heading's is "# " and its name.
-  const [agents, texts] = await desktop.js<[string[], string[]]>(`(() => { const rows = [...document.querySelectorAll('.pk-menu .pk-div, .pk-menu [data-pk-value]')]; return [rows.map((x) => x.matches('.pk-div') ? '# ' + x.textContent : x.dataset.pkValue), rows.map((x) => x.textContent)]; })()`);
+  const [picks, says] = await desktop.js<[string[], string[]]>(`(() => { const rows = [...document.querySelectorAll('.pk-menu .pk-div, .pk-menu [data-pk-value]')]; return [rows.map((x) => x.matches('.pk-div') ? '# ' + x.textContent : x.dataset.pkValue), rows.map((x) => x.textContent)]; })()`);
+  const at = picks.indexOf("# Presets");
+  const [agents, texts] = [picks, says].map((l) => l.filter((_, i) => i < at || i > at + presets.length));
   const list = await wide();
   await desktop.click(".pk-menu [data-pk-back]");
   await shutPanel();
-  return { presets, sets, agents, texts, wide: [panel, list] };
+  return { presets, sets, after: picks[at - 1] ?? "", agents, texts, wide: [panel, list] };
 };
 await desktop.load(`${BASE}/`);
 const post = await panelOf("[data-launch]");
@@ -726,7 +728,8 @@ await desktop.click(".tasks [data-task-new]");
 const forTask: Record<string, BoxPanel> = { "the quick line": await panelOf(".task-add") };
 // In the right column, narrower than what a preset picks: every chip is in view, as high as the others.
 await desktop.click('.task-add [data-pk$=":agent"] > button');
-await desktop.click('.run-menu [data-pk-value^="preset:"]');
+await desktop.click('.run-menu [data-set="agent"]');
+await desktop.click('.who-list [data-pk-value^="preset:"]');
 const pills = await desktop.js<{ room: number; past: number; all: string[]; high: number[] }>(`(() => { const row = document.querySelector('.task-add .chips'), all = [...row.querySelectorAll('.opt-pair, .opt')]; return { room: row.clientWidth, past: row.scrollWidth - row.clientWidth, all: all.map((x) => x.textContent + ' ' + x.offsetWidth), high: [...new Set(all.map((x) => x.offsetHeight))] }; })()`);
 check(pills.all.length > 2 && pills.past <= 0 && pills.high.length === 1, `what's picked for a new task is all in view there (${JSON.stringify(pills)})`);
 await desktop.load(`${BASE}/#/tasks`);
@@ -741,12 +744,12 @@ check(reply.agents[0] === "# In this thread" && inThread[0] === `to:${QUAIL}` &&
 const inTexts = reply.texts.slice(1, newAt);
 check(inTexts.length > 1 && inTexts.some((x) => x.startsWith("Claude quail")) && inTexts.some((x) => x.startsWith("Claude ibis")), `each by its agent's name and its bird (${inTexts.join(" | ")})`);
 const asPost = reply.agents.slice(newAt).map((x) => x.replace(/^# New subthread on /, "# ").replace(/^new:/, ""));
-check(post.agents[0] === "~you" && asPost.length > 3 && asPost.join() === post.agents.slice(1).join() && reply.texts.slice(newAt).map((x) => x.replace("New subthread on ", "")).join() === post.texts.slice(1).join(), `those are the new post box's, under the same machines (${asPost.join(", ")}; ${post.agents.join(", ")})`);
-check(post.presets[0] === "gannet 2" && reply.presets.join() === post.presets.join() && reply.sets.every((x, i) => x && post.sets[i].startsWith(x)) && reply.wide.join() === post.wide.join() && reply.wide[0] === reply.wide[1], `and the panel has the same presets on top, with the pencil and ×, as wide (${JSON.stringify([post.presets, post.sets, post.wide])}; ${JSON.stringify([reply.presets, reply.sets, reply.wide])})`);
-for (const [box, { presets, sets, agents, texts, wide }] of Object.entries(forTask)) {
+check(post.agents.at(-1) === "~you" && post.agents.at(-2) === "# " && asPost.length > 3 && asPost.join() === post.agents.slice(0, -2).join() && reply.texts.slice(newAt).map((x) => x.replace("New subthread on ", "")).join() === post.texts.slice(0, -2).join(), `those are the new post box's, under the same machines (${asPost.join(", ")}; ${post.agents.join(", ")})`);
+check(post.presets[0] === "gannet 2" && !post.after && reply.after === inThread.at(-1) && reply.presets.join() === post.presets.join() && reply.sets.every((x, i) => x && post.sets[i].startsWith(x)) && reply.wide.join() === post.wide.join() && reply.wide[0] === reply.wide[1], `and over them the same presets, with the pencil and ×, first in the new post's list and under who's in the thread in a reply's, as wide (${JSON.stringify([post.presets, post.sets, post.after, post.wide])}; ${JSON.stringify([reply.presets, reply.sets, reply.after, reply.wide])})`);
+for (const [box, { presets, sets, after, agents, texts, wide }] of Object.entries(forTask)) {
   // (You, whom it can be for as well as an agent, come between, with a letter for a picture.)
-  check(agents[0] === "" && texts[0] === "Any agent" && agents[1].startsWith("@") && /^\w?You$/.test(texts[1]) && agents.slice(2).join() === post.agents.slice(1).join() && texts.slice(2).join() === post.texts.slice(1).join(), `${box} has the new post box's agents too, under Any agent and You (${texts.join(", ")})`);
-  check(presets.join() === post.presets.join() && sets.join() === post.sets.map((x) => x.replace(/ · Feed$/, "")).join() && wide.join() === post.wide.join(), `with its presets on top, and none of them on the feed (${JSON.stringify([presets, sets, wide])})`);
+  check(agents[0] === "" && texts[0] === "Any agent" && agents[1].startsWith("@") && /^\w?You$/.test(texts[1]) && agents.slice(2).join() === post.agents.slice(0, -2).join() && texts.slice(2).join() === post.texts.slice(0, -2).join(), `${box} has the new post box's agents too, under Any agent and You (${texts.join(", ")})`);
+  check(after === agents[1] && presets.join() === post.presets.join() && sets.join() === post.sets.map((x) => x.replace(/ · Feed$/, "")).join() && wide.join() === post.wide.join(), `with its presets between, and none of them on the feed (${JSON.stringify([presets, sets, wide])})`);
 }
 await pickChip("agent", `to:${IBIS}`);
 check((await buttonSays()) === "Send to Claude ibis" && (await chipSays("agent")) === "Claude ibis", `picking a subthread writes to that subthread (${await buttonSays()})`);
@@ -1236,10 +1239,10 @@ const fullAfter = await modeShown();
 check(pickedFull && fullNow === "full" && fullAfter === "full", `Full picked in the composer is still picked after a reload (before: ${modeBefore || "no chip"}; picked: ${fullNow || "nothing"}; after: ${fullAfter || "nothing"})`);
 
 /* ---------- presets in the feed composer (bar/presets.tsx) ---------- */
-// The settings chip, first in the row, opens a panel with the presets last used on top, a list of them all, Save as
-// preset, then the agent, model, effort, access and where the thread goes. One picked sets every field to what it keeps
-// and shuts the panel. Change a field and the chip follows: no preset when none matches, another's bird when one does.
-// × takes one out, the fields left as they are, and Undo puts it back.
+// The settings chip, first in the row, opens a panel with the agent, model, effort, access and where the thread goes, then
+// Save as preset. The presets are in its Agent list, last used first, over the agents. One picked sets every field to what
+// it keeps and shuts the panel. Change a field and the chip follows: no preset when none matches, another's bird when one
+// does. × takes one out, the fields left as they are, and Undo puts it back.
 const menuNow = () => desktop.js<{ rows: string[]; ticked: string[] }>(`(() => { const rows = [...document.querySelectorAll('.pk-menu .fb-row[data-pk-value]')]; const v = (l) => l.map((e) => e.getAttribute('data-pk-value')); return { rows: v(rows), ticked: v(rows.filter((e) => e.matches('[aria-checked="true"], [aria-pressed="true"]'))) }; })()`);
 const barNow = () => desktop.js<string[]>(`[...document.querySelectorAll('[data-launch] .launch-opts [data-pk]')].map((e) => e.getAttribute('data-pk').split(':').pop())`);
 const chipWords = (t = desktop) => t.js<string>(`document.querySelector(${JSON.stringify(settingsChip)})?.getAttribute('aria-label') || ''`);
@@ -1250,6 +1253,12 @@ const pickMode = async (v: string) => {
   await setIn(desktop, "[data-launch]", "mode", v);
   await shutPanel();
 };
+const openAgents = async (t = desktop) => {
+  await t.click(settingsChip);
+  await t.click('.run-menu [data-set="agent"]');
+};
+// Who the panel's Agent line says is picked: a preset's name comes first, then its agent and machine.
+const agentLine = () => desktop.js<string>(`document.querySelector('.run-menu [data-set="agent"] .run-val')?.innerText.replace(/\\s+/g, ' ').trim() || ''`);
 await desktop.load(`${BASE}/`);
 const rowBefore = await barNow();
 const presetBefore = await presetNow();
@@ -1259,15 +1268,13 @@ const panelLines = await desktop.js<string[]>(`[...document.querySelectorAll('.r
 const panelFits = await desktop.js<boolean>(`(() => { const l = document.querySelector('.run-menu .fb-list'), r = document.querySelector('.run-menu').getBoundingClientRect(); return l.scrollHeight <= l.clientHeight + 1 && r.top >= 0 && r.bottom <= innerHeight; })()`);
 await desktop.click('.run-menu [data-set="agent"]');
 const agentMenu = await menuNow();
-await desktop.click(".pk-menu [data-pk-back]");
-await desktop.click('.run-menu [data-set="~presets"]');
-const allRows = (await menuNow()).rows;
-const cutLines = await desktop.js<string[]>(`[...document.querySelectorAll('.pk-menu .fb-sub')].filter((e) => e.scrollWidth > e.clientWidth || e.closest('.fb-nm').scrollWidth > e.closest('.fb-nm').clientWidth).map((e) => e.textContent)`);
-check(!cutLines.length, `every preset's line of settings shows whole in the list of them all (cut: ${cutLines.join(" | ") || "none"})`);
-const gannetSub = await desktop.js<string>(`document.querySelector('.pk-menu [data-pk-value="preset:gannet"] .fb-sub')?.textContent || ''`);
-check(/^Claude @ \S+ · platform\b.* · Auto · Opus high\b/.test(gannetSub), `a preset's line names its agent and machine, then its repo, then its mode, then the rest, so the repo shows on a phone (${gannetSub})`);
-check(rowBefore[0] === "agent" && !presetBefore && !rowBefore.includes("page") && panelRows.length === 4 && panelRows[0] === "preset:gannet" && panelRows.at(-1) === "~save" && panelLines.join() === "agent,model,effort,mode,page" && panelFits && allRows.length > 3 && allRows.every((v) => v.startsWith("preset:")), `the row starts with the settings chip, whose panel has the three presets last used, Save as preset and every setting, in view at once, and the rest of the presets a click away (row: ${rowBefore.join(", ")}; panel: ${panelRows.join(", ")}; ${panelLines.join(", ")}; fits: ${panelFits}; all: ${allRows.join(", ")})`);
-check(agentMenu.rows.includes("claude") && agentMenu.rows.includes("~you") && !agentMenu.rows.some((v) => v.startsWith("preset:") || v === "~save"), `the Agent list has the agents and no presets (${agentMenu.rows.join(", ")})`);
+const presetLines = await desktop.js<{ name: string; repo: string; title: string; high: number; cut: boolean; full: boolean }[]>(`[...document.querySelectorAll('.who-list [data-pk-value^="preset:"]')].map((r) => { const n = r.querySelector('.fb-nm'); return { name: n.textContent, repo: r.querySelector('.fb-n').textContent, title: r.title, high: r.offsetHeight, cut: n.scrollWidth > n.clientWidth, full: !!r.querySelector('.ps-full') }; })`);
+const plainHigh = await desktop.js<number>(`document.querySelector('.who-list [data-pk-value="claude"]').offsetHeight`);
+check(presetLines.every((x) => !x.cut && x.high === plainHigh) && presetLines[0].name === "gannet" && presetLines[0].repo === "platform", `each preset is one line, as high as an agent's, with its name whole and its repo beside it (${JSON.stringify(presetLines.map((x) => [x.name, x.repo, x.high]))}; an agent's: ${plainHigh})`);
+check(/^Claude @ \S+ · platform\b.* · Auto · Opus high\b/.test(presetLines[0].title), `its tooltip has the rest: its agent and machine, its repo and branch, its mode, then its model (${presetLines[0].title})`);
+check(presetLines.some((x) => x.full) && presetLines.every((x) => x.full === / · Full access\b/.test(x.title)), `one with full access is marked, and no other (${presetLines.filter((x) => x.full).map((x) => x.name).join(", ")})`);
+check(rowBefore[0] === "agent" && !presetBefore && !rowBefore.includes("page") && panelRows.join() === "~save" && panelLines.join() === "agent,model,effort,mode,page" && panelFits, `the row starts with the settings chip, whose panel has every setting and Save as preset, in view at once, and no presets (row: ${rowBefore.join(", ")}; panel: ${panelRows.join(", ")}; ${panelLines.join(", ")}; fits: ${panelFits})`);
+check(presetLines.length > 3 && agentMenu.rows[0] === "preset:gannet" && agentMenu.rows.slice(0, presetLines.length).every((v) => v.startsWith("preset:")) && agentMenu.rows[presetLines.length] === "claude" && agentMenu.rows.at(-1) === "~you" && agentMenu.ticked.join() === "claude", `the Agent list has every preset first, then the agents, and You last, with the one in use ticked (${agentMenu.rows.join(", ")}; ticked: ${agentMenu.ticked.join(", ")})`);
 await desktop.click('.pk-menu [data-pk-value="preset:gannet"]');
 await sleep(150);
 const gannetRow = await barNow();
@@ -1288,31 +1295,41 @@ for (let i = 0; i < 30 && !savedBird; i++) {
 await sleep(150);
 const savedNow = await presetNow();
 const saveGone = await desktop.js<boolean>(`!document.querySelector('.run-menu [data-pk-value="~save"]')`);
+const savedLine = await agentLine();
 await shutPanel();
-check(!!savedBird && savedNow === savedBird && saveGone, `Save as preset keeps gannet's settings with Plan as a new one, which the chip then says, with nothing left to save (${savedBird || "none saved"}; chip: ${savedNow}; Save gone: ${saveGone})`);
+check(!!savedBird && savedNow === savedBird && saveGone && savedLine.startsWith(`${savedBird} Claude @ `), `Save as preset keeps gannet's settings with Plan as a new one, which the chip and the Agent line then say, with nothing left to save (${savedBird || "none saved"}; chip: ${savedNow}; line: ${savedLine}; Save gone: ${saveGone})`);
 await pickMode("auto");
 const backNow = await presetNow();
-await desktop.click(settingsChip);
+await openAgents();
 const { ticked } = await menuNow();
+check(backNow === "gannet" && ticked.join() === "preset:gannet", `Auto again matches gannet: the chip says so, and its Agent list ticks gannet alone (${backNow}; ticked: ${ticked.join(", ")})`);
+// Its agent picked as it is: the same settings, and no preset, until one of them changes.
+await desktop.click('.who-list [data-pk-value="claude"]');
+await sleep(150);
+const plainNow = await presetNow();
+const plainLine = await agentLine();
+const plainSave = await desktop.js<boolean>(`!!document.querySelector('.run-menu [data-pk-value="~save"]')`);
+await desktop.click('.run-menu [data-set="agent"]');
+const plainTick = (await menuNow()).ticked.join();
 await shutPanel();
-check(backNow === "gannet" && ticked.join() === "preset:gannet", `Auto again matches gannet: the chip says so, and its panel ticks gannet (${backNow}; ticked: ${ticked.join(", ")})`);
+check(!plainNow && /^Claude @ \S+$/.test(plainLine) && plainTick === "claude" && !plainSave, `picking gannet's agent as it is leaves gannet, with nothing to save that gannet hasn't (${plainNow || "none"}; ${plainLine}; ticked: ${plainTick}; Save: ${plainSave})`);
 await pickMode("plan");
 const againNow = await presetNow();
 const birdsOn = await birdsNow();
-await desktop.click(settingsChip);
+await openAgents();
 const onMenu = await menuNow();
 // The pencil and × are on every row, not only the one under the mouse.
 const rowIcons = await desktop.js<number[]>(`['[data-pk-value^="preset:"]', '[data-pk-rename]', '[data-pk-remove]'].map((s) => [...document.querySelectorAll('.pk-menu ' + s)].filter((e) => e.offsetWidth > 0).length)`);
-check(rowIcons[0] > 1 && rowIcons[1] === rowIcons[0] && rowIcons[2] === rowIcons[0], `every preset in the panel shows the pencil and ×, hovered or not (presets, pencils, ×: ${rowIcons.join(", ")})`);
+check(rowIcons[0] > 1 && rowIcons[1] === rowIcons[0] && rowIcons[2] === rowIcons[0], `every preset in the list shows the pencil and ×, hovered or not (presets, pencils, ×: ${rowIcons.join(", ")})`);
 await desktop.click('.pk-menu [data-pk-value="preset:gannet"]');
 await sleep(150);
 const switched = await presetNow();
 const switchedMode = await modeShown();
 const birdsStill = await birdsNow();
-check(againNow === savedBird && onMenu.rows.length === 3 && onMenu.ticked.join() === `preset:${savedBird}` && switched === "gannet" && switchedMode === "auto" && birdsStill.join() === birdsOn.join(), `the panel ticks ${savedBird} while it's what's picked, and picking gannet switches to it, with none taken out (panel: ${JSON.stringify(onMenu)}; now: ${switched}, ${switchedMode}; ${birdsStill.join(", ")})`);
+check(againNow === savedBird && onMenu.ticked.join() === `preset:${savedBird}` && switched === "gannet" && switchedMode === "auto" && birdsStill.join() === birdsOn.join(), `the list ticks ${savedBird} while it's what's picked, and picking gannet switches to it, with none taken out (list: ${JSON.stringify(onMenu)}; now: ${switched}, ${switchedMode}; ${birdsStill.join(", ")})`);
 // × on the one that's on takes it out, its settings left as they are, and Undo puts it back.
 await pickMode("plan");
-await desktop.click(settingsChip);
+await openAgents();
 const onRow = await desktop.js<{ x: number; y: number }>(`(() => { const r = document.querySelector('.pk-menu [data-pk-value="preset:${savedBird}"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 await desktop.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...onRow });
 await desktop.click(`.pk-menu [data-pk-value="preset:${savedBird}"] [data-pk-remove]`);
@@ -1327,14 +1344,14 @@ const presetGone = await hasSaved(false);
 await sleep(150);
 const offNow = await presetNow();
 const stillPlan = await modeShown();
-const stillOpen = await desktop.js<boolean>(`!!document.querySelector('.run-menu')`);
+const stillOpen = await desktop.js<boolean>(`!!document.querySelector('.who-list')`);
 await shutPanel();
 const undone = (await desktop.js<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((e) => e.textContent === 'Undo'); b?.click(); return !!b; })()`)) && (await hasSaved(true));
 await sleep(150);
 const undoNow = await presetNow();
-check(presetGone && !offNow && stillOpen && stillPlan === "plan" && undone && undoNow === savedBird, `× on ${savedBird} in the panel takes it out with Plan still picked and the panel still open, and Undo puts it back (gone: ${presetGone}; open: ${stillOpen}; after: ${offNow || "none"}; access: ${stillPlan}; undone: ${undone}, ${undoNow})`);
+check(presetGone && !offNow && stillOpen && stillPlan === "plan" && undone && undoNow === savedBird, `× on ${savedBird} in the list takes it out with Plan still picked and the list still open, and Undo puts it back (gone: ${presetGone}; open: ${stillOpen}; after: ${offNow || "none"}; access: ${stillPlan}; undone: ${undone}, ${undoNow})`);
 await desktop.js(`fetch('/api/me/presets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remove: ${JSON.stringify(savedBird)} }) }).then((r) => r.ok)`);
-// Off the page too, where the stream takes it out: its row going moves the ones under it, in the panel opened next.
+// Off the page too, where the stream takes it out: its row going moves the ones under it, in the list opened next.
 for (let i = 0; i < 30 && (await presetNow()) === savedBird; i++) await sleep(100);
 // The pencil puts a box where the name is: another preset's name is refused under it, Esc leaves the
 // name, and Enter saves the new one, with the menu still open and nothing sent.
@@ -1352,7 +1369,7 @@ const waitFor = async (js: string) => {
   return false;
 };
 const launchesBefore = await desktop.js<number>(`window.__posts.filter((p) => p.url.endsWith('/api/launch')).length`);
-await desktop.click(settingsChip);
+await openAgents();
 await penOn("gannet");
 const penBox = await desktop.js<{ value: string; focused: boolean }>(`(() => { const i = document.querySelector('.pk-menu [data-pk-name]'); return { value: i?.value || '', focused: document.activeElement === i }; })()`);
 await desktop.cdp("Input.insertText", { text: "falcon" });
@@ -1363,29 +1380,34 @@ const penLeft = await desktop.js<boolean>(`!document.querySelector('.pk-rename')
 await penOn("gannet");
 await desktop.cdp("Input.insertText", { text: "Code reviewer" });
 await enter();
-const penSaved = await waitFor(`document.querySelector('.pk-menu [data-pk-value="preset:Code reviewer"] .fb-nm-t')?.textContent === 'Code reviewer' && !document.querySelector('.pk-rename')`);
+const penSaved = await waitFor(`document.querySelector('.pk-menu [data-pk-value="preset:Code reviewer"] .fb-nm')?.textContent === 'Code reviewer' && !document.querySelector('.pk-rename')`);
 const penKept = await birdsNow();
 await desktop.click('.pk-menu [data-pk-value="preset:Code reviewer"]');
 await sleep(150);
 const penNow = await presetNow();
 const launchesAfter = await desktop.js<number>(`window.__posts.filter((p) => p.url.endsWith('/api/launch')).length`);
 check(penBox.value === "gannet" && penBox.focused && penNo && penLeft, `the pencil on a preset opens a box with the name in it; another preset's name is refused, and Esc leaves the name and the menu (${JSON.stringify(penBox)}; refused: ${penNo}; left: ${penLeft})`);
-check(penSaved && penKept.includes("Code reviewer") && !penKept.includes("gannet") && penNow === "Code reviewer" && launchesAfter === launchesBefore, `Enter renames gannet, which the panel and the chip then say, and starts nothing (${penKept.join(", ")}; ${penNow})`);
+check(penSaved && penKept.includes("Code reviewer") && !penKept.includes("gannet") && penNow === "Code reviewer" && launchesAfter === launchesBefore, `Enter renames gannet, which the list and the chip then say, and starts nothing (${penKept.join(", ")}; ${penNow})`);
 await desktop.js(`fetch('/api/me/presets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rename: 'Code reviewer', to: 'gannet' }) }).then((r) => r.ok)`);
 await desktop.load(`${BASE}/`);
 await pickMode("plan");
-// With none of yours, the panel has Save as preset alone over the settings. (The demo's go back after.)
+// With none of yours, the Agent list has only agents, and the panel Save as preset. (The demo's go back after.)
 const allPresets = await desktop.js<Json[]>(`fetch('/api/auth/me').then((r) => r.json()).then((r) => r.presets.list)`);
 const tellPresets = (body: object) => desktop.js(`fetch('/api/me/presets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.ok)`);
 for (const p of allPresets) await tellPresets({ remove: p.bird });
 await desktop.load(`${BASE}/`);
 await desktop.click(settingsChip);
 const noneRows = (await menuNow()).rows;
+await desktop.click('.run-menu [data-set="agent"]');
+const noneList = await desktop.js<string>(`document.querySelector('.who-list').innerText.replace(/\\s+/g, ' ')`);
+await desktop.click(".pk-menu [data-pk-back]");
 await desktop.click('.run-menu [data-pk-value="~save"]');
-const firstSaved = await waitFor(`!!document.querySelector('.run-menu [data-pk-value^="preset:"]')`);
+const firstSaved = await waitFor(`!!document.querySelector('.run-menu [data-set="agent"] .run-preset')`);
 const firstBirds = await birdsNow();
+await desktop.click('.run-menu [data-set="agent"]');
+const firstRow = (await menuNow()).rows[0];
 await shutPanel();
-check(noneRows.join() === "~save" && firstSaved && firstBirds.length === 1, `with no presets, the panel saves one in a click, then lists it (before: ${noneRows.join(", ")}; saved: ${firstBirds.join(", ") || "none"})`);
+check(noneRows.join() === "~save" && !/preset/i.test(noneList) && firstSaved && firstBirds.length === 1 && firstRow === `preset:${firstBirds[0]}`, `with no presets, the panel saves one in a click, then the Agent list has it first (before: ${noneRows.join(", ")}; ${noneList}; saved: ${firstBirds.join(", ") || "none"}; first: ${firstRow})`);
 for (const bird of firstBirds) await tellPresets({ remove: bird });
 for (const { made: _, ...p } of allPresets) await tellPresets({ save: p });
 await tellPresets({ used: "gannet" });
@@ -1398,7 +1420,7 @@ await pickMode("full");
 await desktop.js(`localStorage.removeItem('agentbook.compose.mode.codex'); localStorage.setItem('agentbook.compose', JSON.stringify({ modePick: { codex: 'plan' } }))`);
 const codexWall = `${BASE}/#/agents/codex`;
 await desktop.load(codexWall);
-await desktop.click(settingsChip);
+await openAgents();
 const codexPresets = (await menuNow()).rows.filter((r) => r.startsWith("preset:"));
 check(codexPresets.join() === "preset:raven", `an agent's own box only offers that agent's presets (${codexPresets})`);
 await shutPanel();
@@ -1570,17 +1592,17 @@ const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth:
   };
 })()`);
 check(sheetOpened.open && sheetOpened.focused && sheetOpened.boxWidth > 300 && sheetOpened.chipsTop && sheetOpened.oneLine && sheetOpened.apronCovers, `tapping the FAB opens and focuses a full-width bottom sheet with the settings chip and the workspace on top, on one line that scrolls sideways, and a document-layer apron below it (${JSON.stringify(sheetOpened)})`);
-// The panel over a phone's keyboard has the presets on one line, so the settings show too. Back in their list returns
-// to the panel, with the keyboard still up.
+// The panel fits over a phone's keyboard. Back in the Agent list, where the presets are, returns to the panel, with the
+// keyboard still up.
 await iphone.click('.compose--sheet [data-pk$=":agent"] > button');
 const phonePanel = await iphone.js<{ fits: boolean; lines: string }>(`(() => { const m = document.querySelector('.compose--sheet .run-menu'), l = m.querySelector('.fb-list'), r = m.getBoundingClientRect(); return { fits: l.scrollHeight <= l.clientHeight + 1 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, lines: [...m.querySelectorAll('[data-set]')].map((e) => e.dataset.set).join() }; })()`);
-check(phonePanel.fits && phonePanel.lines === "~presets,agent,model,effort,mode,page", `the sheet's panel shows every setting at once, with the presets on one line (${JSON.stringify(phonePanel)})`);
-await iphone.click('.compose--sheet .run-menu [data-set="~presets"]');
+check(phonePanel.fits && phonePanel.lines === "agent,model,effort,mode,page", `the sheet's panel shows every setting at once (${JSON.stringify(phonePanel)})`);
+await iphone.click('.compose--sheet .run-menu [data-set="agent"]');
 const backThere = await iphone.js<boolean>(`!!document.querySelector('.compose--sheet .pk-menu [data-pk-back]') && !!document.querySelector('.compose--sheet .pk-menu [data-pk-value="preset:gannet"]')`);
 await iphone.click('.compose--sheet .pk-menu [data-pk-back]');
 await sleep(80);
 const backed = await iphone.js<{ panel: boolean; sheet: boolean; editor: boolean }>(`({ panel: !!document.querySelector('.compose--sheet .run-menu'), sheet: !!document.querySelector('.compose--sheet'), editor: document.activeElement === document.querySelector('.compose--sheet ab-box') })`);
-check(backThere && backed.panel && backed.sheet && backed.editor, `the list of presets has Back at its head, which returns to the panel with the box still focused (${JSON.stringify({ backThere, ...backed })})`);
+check(backThere && backed.panel && backed.sheet && backed.editor, `the Agent list has the presets, and Back at its head, which returns to the panel with the box still focused (${JSON.stringify({ backThere, ...backed })})`);
 await shutPanel(iphone);
 await iphone.type(".compose--sheet [contenteditable]", "Draft saved across close");
 await iphone.js(`scrollTo(0, ${feedAt} + 400)`);
@@ -1801,9 +1823,9 @@ const barSheet = await iphone.js<{ open: boolean; focused: boolean; over: boolea
 })()`);
 check(barSheet.open && barSheet.focused && barSheet.over && barSheet.ph === "Ask about it, or @ a widget…", `tapping it opens the feed's bottom sheet over the bar, its box focused and asking about the page (${JSON.stringify(barSheet)})`);
 await iphone.click('.compose--sheet [data-pk$=":agent"] > button');
-await iphone.click('.compose--sheet .run-menu [data-set="~presets"]');
-await iphone.click('.compose--sheet .ps-menu [data-pk-value="preset:gannet"]');
-check(await iphone.js<boolean>(`document.querySelector('.compose--sheet [data-pk$=":agent"] > button')?.getAttribute('aria-label').startsWith('gannet: ') && document.activeElement === document.querySelector('.compose--sheet ab-box') && !document.querySelector('.compose--sheet [data-pk$=":page"]')`), "the page's sheet opens presets first and returns focus to the page draft");
+await iphone.click('.compose--sheet .run-menu [data-set="agent"]');
+await iphone.click('.compose--sheet .who-list [data-pk-value="preset:gannet"]');
+check(await iphone.js<boolean>(`document.querySelector('.compose--sheet [data-pk$=":agent"] > button')?.getAttribute('aria-label').startsWith('gannet: ') && document.activeElement === document.querySelector('.compose--sheet ab-box') && !document.querySelector('.compose--sheet [data-pk$=":page"]')`), "a preset picked in the page's sheet returns the focus to the page draft");
 await iphone.type(".compose--sheet [contenteditable]", "Which panel is slowest?");
 await iphone.click(".compose-sheet-close");
 await sleep(120);

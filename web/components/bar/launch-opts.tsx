@@ -22,7 +22,7 @@ import { cloneTitle, composeAgents, launchBranch, launchEffort, launchMode, laun
 import type { LaunchItem, Project, StartMode, useComposeUi } from "./compose-state.ts";
 import { GATEWAY_WS, setBoxPicks, setCompose, setComposeMode } from "./compose.ts";
 import type { ComposePicks } from "./compose.ts";
-import { applyPreset, fixedAgent, pickedOn, presetAsPicked, presetHere, presetItems, presetList, wsPicked } from "./presets.tsx";
+import { applyPreset, fixedAgent, NO_PRESET, pickedOn, presetAsPicked, presetHere, presetItems, presetList, saveAsPreset, wsPicked } from "./presets.tsx";
 import type { HowPicks, PickKind, PresetPicks, PresetPlace } from "./presets.tsx";
 import { accessSetting, agentSetting, effortSetting, RunFace, runWords, SettingsChip } from "./SettingsChip.tsx";
 import type { RunSays, Setting } from "./SettingsChip.tsx";
@@ -213,7 +213,7 @@ export interface LaunchModel extends Omit<ReturnType<typeof launchAt>, "mode"> {
   person?: string;
 }
 
-// The chips: how it runs (`runChip`: presets, agent, model, effort, access and where it's posted), the workspace and
+// The chips: how it runs (`runChip`: agent or preset, model, effort, access and where it's posted), the workspace and
 // branch, and where it's posted when that isn't the Feed; the last two null where there's nothing to say. With them, the
 // presets as they'd start here (`choices`), the one that's in use (`savedNow`), and everything picked, as a preset has it
 // (`now`). `keepFocus`: a phone's sheet, whose box keeps the focus; `holdsFocus`: a form that saves once the focus leaves
@@ -237,14 +237,20 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
   };
   const same = (p: Preset) => samePreset(presetAsPicked(p), current);
   const selected = choices.find((p) => presetId(p) === m.chosen && same(p));
-  const savedNow = you ? null : selected ?? available.find(same) ?? (m.alone ? choices.find(same) : undefined);
+  const match = selected ?? available.find(same) ?? (m.alone ? choices.find(same) : undefined);
+  const savedNow = you || m.chosen === NO_PRESET ? null : match;
   // A preset never starts one on Admin: that's picked for one thread.
   const canSave = !nobody && !fixedAgent(agentOf(pick)) && mode?.pick !== ADMIN;
 
+  // An agent picked as it is, over a preset or not: the thread is that agent's own.
+  // Set something else, or save what's picked, and the tick is by the settings again.
+  const noPreset = (is = true) => setCompose((s) => ({ presetPick: { ...s.presetPick, [draft]: is ? NO_PRESET : "" } }));
   // The agent picks its machine too: the Agent menu lists every machine's agents, under each machine's name. A
   // task's, a worktree's or a routine's own composer keeps its picks for it alone.
   const picked = (kind: PickKind, value: string) => {
     const tid = m.tpKey;
+    if (kind === "agent") noPreset();
+    else if (m.chosen === NO_PRESET) noPreset(false);
     const toWs = (s: ComposePicks, ws: string): Partial<ComposePicks> => (tid ? { taskPicks: { ...s.taskPicks, [tid]: { ...s.taskPicks[tid], ws } } } : wsPicked(s, pick, ws, placeAt(draft, m.hereWs, m.pageId)));
     // Not a pick: what it adds is.
     if (kind === "ws" && value === ADD_WS) return addWorkspace((id) => (m.alone ? setBoxPicks(tid, pickedOn(current, "ws", id)) : setCompose((s) => toWs(s, id))));
@@ -271,9 +277,9 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
 
   const branchRows = (list: LaunchItem[]): MenuRow[] => list.map((i) => ({ value: i.value, text: i.text, face: <Icon name={i.tree ? "worktree" : "branch"} />, title: i.title, on: i === branch?.pick }));
   const branchGroup = (label: string, list: LaunchItem[]): MenuRow[] => (list.length ? [{ divider: label }, ...branchRows(list)] : []);
-  // Your presets, on top of the settings. One picked sets each available field and is ticked. Change a field and the
-  // tick follows: off when no preset matches (Save as preset is then under them), on another when one does.
-  const saved = agentOnly ? undefined : presetList({ list: choices, on: savedNow, task, onPick: (p) => applyPreset(p, m), save: canSave && !savedNow ? current : null });
+  // Your presets, in the Agent list. One picked sets each available field and is ticked. Change a field and the tick
+  // follows: off when no preset matches (Save as preset is then under the settings), on another when one does.
+  const saved = agentOnly ? undefined : presetList({ list: choices, on: savedNow, task, onPick: (p) => applyPreset(p, m) });
   const goes = task ? PUT_IN : POST_TO;
   const whereRows: MenuRow[] = [
     { value: "", text: goes.own, face: <Icon name={goes.icon} />, on: !onto && !into },
@@ -298,14 +304,21 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
     ...(nobody && pick ? [{ value: pick, text: name, face: <Avatar agent={pick} size="av--xs" />, on: true }] : []),
   ];
   // Who a task is for: a person ("@ana"), or an agent and how that starts. Never both.
-  const forWhom = (v: string) => setBoxPicks(m.tpKey!, v.startsWith("@") ? { agent: "", person: v.slice(1) } : { ...pickedOn(current, "agent", v), person: "" });
+  const forWhom = (v: string) => {
+    noPreset();
+    setBoxPicks(m.tpKey!, v.startsWith("@") ? { agent: "", person: v.slice(1) } : { ...pickedOn(current, "agent", v), person: "" });
+  };
   const who = agentSetting({
     says,
     label: task ? "For" : undefined,
-    first: task ? anyone : canYou ? [{ value: "~you", text: "You", face: <YouAvatar size="av--xs" />, on: you }] : [],
+    first: task ? anyone : [],
+    presets: saved,
+    last: !task && canYou ? [{ value: "~you", text: "You", face: <YouAvatar size="av--xs" />, on: you }] : [],
     agents: m.agents,
     here: getApp().data?.machine,
     on: (id) => id === pick,
+    // You, Any agent or a person has no model or access: only a task's Put in is left to set, where there's one.
+    shuts: (v) => !m.agents.some((a) => a.id === v) && !(task && (places.length > 0 || circles.length > 0)),
     onPick: (v) => (task ? forWhom(v) : picked("agent", v)),
   });
   const settings: Setting[] = agentOnly
@@ -326,7 +339,7 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
       says={savedNow ? `${savedNow.bird}: ${words}` : words}
       face={<RunFace {...says} />}
       settings={settings}
-      presets={saved}
+      save={!agentOnly && canSave && !match ? () => (noPreset(false), saveAsPreset(current)) : undefined}
       keepFocus={keepFocus}
       holdsFocus={holdsFocus}
     />

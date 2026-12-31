@@ -1,8 +1,8 @@
 // Under a thread's reply box: who what you write goes to, and what they run on, as the composer's chip says it for a new
-// thread, with the same panel: your presets on top (presetList) and the same Agent list (agentSetting), with who's in the
-// conversation first (callPeople). Picking one of those writes to their thread; a preset, or another agent, makes the box
-// start a subthread with it (NewSub). So does another model, where the thread can go on in a side thread (sideOk): on that
-// model, with the thread left as it is, or the thread switched to it instead, a click away.
+// thread, with the same panel and the same Agent list (agentSetting): who's in the conversation first (callPeople), then
+// your presets (presetList) and the agents. Picking one of those people writes to their thread; a preset, or another
+// agent, makes the box start a subthread with it (NewSub). So does another model, where the thread can go on in a side
+// thread (sideOk): on that model, with the thread left as it is, or the thread switched to it instead, a click away.
 // An effort or a mode, and a model where there's no side thread to be had, is the thread's own. A pick takes over from
 // its next turn (Codex's next turn, a Claude Code session's next wake), or at once where its runtime switches a live
 // session's mode (Antigravity's, DeepSeek's), but for a move into Full access or out of it where that runs apart
@@ -50,7 +50,7 @@ function startsWith(s: Thread) {
 // The threads a menu lists before you type: a long-lived thread can have started dozens.
 const SHOWN = 6;
 
-// Who the box writes to, and the setting that picks another and the presets, where there's more than one to pick.
+// Who the box writes to, and the setting that picks another or a preset, where there's more than one to pick.
 function whoOf(s: Thread, fresh: NewSub | null): RunWho {
   const people = callPeople(s);
   const at = fresh ? null : replyPerson(s);
@@ -77,20 +77,19 @@ function whoOf(s: Thread, fresh: NewSub | null): RunWho {
   return {
     ...who,
     setting: agentSetting({
-      // From a preset, the chip has the preset's name and this its agent's, as the preset is ticked over it.
+      // From a preset, the chip has the preset's name alone, and this its agent's after it.
       says: fresh ? { agent: fresh.agent, name: agentOf(fresh.agent).name } : who,
       note: fresh ? "new subthread" : "",
       first: [...(here.length ? [{ divider: "In this thread" }] : []), ...here, ...(more ? [{ hint: `${more} more: type to find one` }] : [])],
+      presets: presetList({ ...presets, on: from, onPick: (p) => setFresh(s.id, presetSub(p)) }),
       agents,
       here: agentMachine(agentOf(s.agent)),
       over: (machine) => (machine ? `New subthread on ${machine}` : "New subthread in the cloud"),
       value: (id) => `new:${id}`,
-      // Not while a preset's picked: picking its agent here is how to start one without the preset.
-      on: (id) => fresh?.by === "agent" && !from && fresh.agent === id,
+      on: (id) => fresh?.by === "agent" && fresh.agent === id,
       find: more > 0,
       onPick: pick,
     }),
-    presets: presetList({ ...presets, on: from, onPick: (p) => setFresh(s.id, presetSub(p)) }),
   };
 }
 
@@ -118,7 +117,7 @@ export function SwitchChips({ s, reading = false }: { s: Thread; reading?: boole
   if (!run.settings.length && !run.note) return null;
   return (
     <ChipRow cls="cmt-opts" label="Agent and model">
-      <RunChip id={`thread:${s.id}`} run={run} presets={who.presets} />
+      <RunChip id={`thread:${s.id}`} run={run} />
     </ChipRow>
   );
 }

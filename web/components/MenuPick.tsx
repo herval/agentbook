@@ -155,7 +155,7 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
 // A row being renamed: its name in a box. Enter or ✓ saves, Esc leaves the name as it was; what's wrong with the new one
 // shows under it. The menu's own keys (the arrows, Esc) are the box's while it's open. Not a form: the menu can be in one
 // already (the composer's, which Enter would send).
-export function RenameRow({ r, onSave, onDone }: { r: MenuRow; onSave: (name: string) => Promise<string | null>; onDone: () => void }) {
+function RenameRow({ r, onSave, onDone }: { r: MenuRow; onSave: (name: string) => Promise<string | null>; onDone: () => void }) {
   const [name, setName] = useState(r.text || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -215,8 +215,8 @@ function useFound(typed: string, onFind: MenuPickProps["onFind"], untyped = fals
 }
 
 // A row that picks: its face, its name (with what it sets under it), its note, a pencil and an × where it has them, and
-// its ✓. `role`: "button" for one in a panel rather than a menu; `set`: the list it opens there.
-export function PkRow({ r, value, hidden, typed = "", unpick = false, role = "menuitemradio", set, onChoose, onRemove, onRename }: { r: MenuRow; value?: string; hidden?: boolean; typed?: string; unpick?: boolean; role?: "menuitemradio" | "button"; set?: string; onChoose: (byKey: boolean) => void; onRemove?: (value: string) => void; onRename?: () => void }) {
+// its ✓. `role`: "button" for one in a panel rather than a menu.
+export function PkRow({ r, value, hidden, typed = "", unpick = false, role = "menuitemradio", onChoose, onRemove, onRename }: { r: MenuRow; value?: string; hidden?: boolean; typed?: string; unpick?: boolean; role?: "menuitemradio" | "button"; onChoose: (byKey: boolean) => void; onRemove?: (value: string) => void; onRename?: () => void }) {
   const button = role === "button";
   return (
     <button
@@ -224,11 +224,9 @@ export function PkRow({ r, value, hidden, typed = "", unpick = false, role = "me
       type="button"
       role={button ? undefined : role}
       aria-checked={button ? undefined : !!r.on}
-      aria-pressed={button && r.on ? true : undefined}
       aria-disabled={r.off ? true : undefined}
       hidden={hidden}
       data-pk-value={value}
-      data-set={set}
       title={r.title}
       onClick={(e) => onChoose(!e.detail)}
     >

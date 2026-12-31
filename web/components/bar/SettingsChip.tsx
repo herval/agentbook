@@ -1,7 +1,8 @@
 // How a thread runs, in one chip: its agent, model, effort and access, each said there with what's picked, and set in
 // the one panel the chip opens. The composer's row (launch-opts.tsx), a reply box's (../thread/ThreadChips.tsx), the
 // boxes a task is written in (../tasks/picks.tsx) and the one in Chrome's side panel all start with it. A setting with a
-// few values is a switch in the panel, one with a list opens over it and comes back; the presets are on top.
+// few values is a switch in the panel, one with a list opens over it and comes back. Your presets are in the Agent list,
+// over the agents (agentSetting).
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -13,8 +14,8 @@ import type { AgentRow } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
-import { MenuPick, PkMenu, PkRow, RenameRow, replacePk, useOverKeyboard } from "../MenuPick.tsx";
-import type { MenuRow } from "../MenuPick.tsx";
+import { MenuPick, PkMenu, PkRow, replacePk, useOverKeyboard } from "../MenuPick.tsx";
+import type { MenuPickProps, MenuRow } from "../MenuPick.tsx";
 import { effortName } from "./compose-state.ts";
 
 export interface Setting {
@@ -33,14 +34,19 @@ export interface Setting {
   find?: boolean;
   what?: string;
   menuClass?: string;
+  // Its rows' × and pencil (MenuPick's), and whether picking one of them leaves nothing to set, which shuts the panel: a
+  // preset sets the rest too, and You have no model.
+  onRemove?: MenuPickProps["onRemove"];
+  onRename?: MenuPickProps["onRename"];
+  shuts?: (value: string) => boolean;
 }
+// Your presets as the Agent list has them (presets.tsx's presetList). `has`: whether a row's value is one of them.
 export interface PresetList {
   rows: MenuRow[];
+  has: (value: string) => boolean;
   onPick: (value: string) => void;
   onRemove: (value: string) => void;
   onRename: (value: string, name: string) => Promise<string | null>;
-  // Keeps what's picked as one, where there's something to keep.
-  save?: () => void;
 }
 
 /* ---------- what the chip says ---------- */
@@ -101,32 +107,52 @@ export const runWords = ({ name, model, effort, mode }: RunSays, full = name) =>
 
 /* ---------- the settings every thread has ---------- */
 
-// Who a box starts a thread with, or writes to, or a task is for. The list is the same in each: `first` (You, who's in
-// the thread, Any agent and the people a task can be for), then `agents` under their machines' names, those on `here` first.
-// `label`: what the panel calls it. `over`: what's over a machine's agents instead of its name. `value`: what picking one of them is heard as. `says`: who's picked, as the chip
-// has them, with `note` beside the name.
-export function agentSetting({ says, label = "Agent", note, first = [], agents, here, over, value = (id) => id, on, find, onPick }: { says: Pick<RunSays, "agent" | "person" | "icon" | "name">; label?: string; note?: string; first?: MenuRow[]; agents: AgentRow[]; here?: string | null; over?: (machine: string | null) => string; value?: (id: string) => string; on: (id: string) => boolean; find?: boolean; onPick: (value: string) => void }): Setting {
+// Who a box starts a thread with, or writes to, or a task is for. The list is the same in each: `first` (who's in the
+// thread, Any agent and the people a task can be for), your `presets`, then `agents` under their machines' names, those on
+// `here` first, and `last` (You). One row is ticked: a preset's agent isn't while the preset is.
+// `label`: what the panel calls it. `over`: what's over a machine's agents instead of its name. `value`: what picking one
+// of them is heard as. `says`: who's picked, as the chip has them, with `note` beside the name. `shuts`: Setting's, for
+// what isn't a preset.
+export function agentSetting({ says, label = "Agent", note, first = [], last = [], presets, agents, here, over, value = (id) => id, on, find, shuts, onPick }: { says: Pick<RunSays, "agent" | "person" | "icon" | "name">; label?: string; note?: string; first?: MenuRow[]; last?: MenuRow[]; presets?: PresetList; agents: AgentRow[]; here?: string | null; over?: (machine: string | null) => string; value?: (id: string) => string; on: (id: string) => boolean; find?: boolean; shuts?: (value: string) => boolean; onPick: (value: string) => void }): Setting {
   const groups = groupAgents(agents, here);
   const machine = says.agent ? agentMachine(agentOf(says.agent)) : null;
-  const beside = [machine && `@ ${machine}`, note].filter(Boolean).join(" · ");
+  const saved = presets?.rows.length ? presets : null;
+  const preset = saved?.rows.find((r) => r.on);
+  const at = machine && `@ ${machine}`;
+  const beside = [preset ? [says.name, at].filter(Boolean).join(" ") : at, note].filter(Boolean).join(" · ");
   return {
     key: "agent",
     label,
+    what: saved ? "agent or preset" : "agent",
     menuClass: "who-list",
     find,
     rows: [
       ...first,
+      ...(saved ? [{ divider: "Presets" }, ...saved.rows] : []),
       ...groups.flatMap((g): MenuRow[] => [
-        ...(over || first.length || groups.length > 1 ? [{ divider: over ? over(g.machine) : g.machine || "Cloud" }] : []),
-        ...g.agents.map((a) => ({ value: value(a.id), text: a.name, face: <Avatar agent={a.id} size="av--xs" />, note: a.offline ? "offline" : a.host && a.host !== a.machine ? a.host : "", title: agentName(a.id), on: on(a.id) })),
+        ...(over || saved || first.length || last.length || groups.length > 1 ? [{ divider: over ? over(g.machine) : g.machine || "Cloud" }] : []),
+        ...g.agents.map((a) => ({ value: value(a.id), text: a.name, face: <Avatar agent={a.id} size="av--xs" />, note: a.offline ? "offline" : a.host && a.host !== a.machine ? a.host : "", title: agentName(a.id), on: !preset && on(a.id) })),
       ]),
+      ...(last.length ? [{ divider: "" }, ...last] : []),
     ],
-    onPick,
+    onPick: (v) => (saved?.has(v) ? saved.onPick(v) : onPick(v)),
+    onRemove: saved?.onRemove,
+    onRename: saved?.onRename,
+    shuts: (v) => !!saved?.has(v) || !!shuts?.(v),
     face: (
       <>
         <Face agent={says.agent} person={says.person} icon={says.icon} />
-        <span className="opt-v">{says.name}</span>
-        {beside && <small>{beside}</small>}
+        {preset ? (
+          <span className="run-preset">
+            <span className="opt-v">{preset.text}</span>
+            <small>{beside}</small>
+          </span>
+        ) : (
+          <>
+            <span className="opt-v">{says.name}</span>
+            {beside && <small>{beside}</small>}
+          </>
+        )}
       </>
     ),
   };
@@ -154,15 +180,17 @@ export const Seg = ({ of: s }: { of: Setting }) => (
 
 /* ---------- the chip and its panel ---------- */
 
-// `set` (something's picked where nothing has to be), `keepFocus` and `holdsFocus` are MenuPick's.
-export function SettingsChip({ id, says, title = says, face, settings, presets, set, keepFocus = false, holdsFocus }: { id: string; says: string; title?: string; face: ReactNode; settings: Setting[]; presets?: PresetList; set?: boolean; keepFocus?: boolean; holdsFocus?: boolean }) {
+// `save`: keeps what's picked as a preset, where there's something to keep. `set` (something's picked where nothing has to
+// be), `keepFocus` and `holdsFocus` are MenuPick's.
+export function SettingsChip({ id, says, title = says, face, settings, save, set, keepFocus = false, holdsFocus }: { id: string; says: string; title?: string; face: ReactNode; settings: Setting[]; save?: () => void; set?: boolean; keepFocus?: boolean; holdsFocus?: boolean }) {
   // Nothing to set: only what it runs on. One list alone opens at once.
-  if (!settings.length && !presets) return <span className="opt opt--static" title={title}>{face}</span>;
+  if (!settings.length) return <span className="opt opt--static" title={title}>{face}</span>;
   const [one] = settings;
   // What Admin runs is in its tooltip too: on the chip it's only a key.
   const note = settings.find((x) => x.note)?.note;
-  if (settings.length === 1 && !presets && !one.seg)
-    return <MenuPick id={id} label={one.label} says={says} title={title} face={face} rows={one.rows} set={set} find={one.find} what={one.what} menuClass={one.menuClass} keepFocus={keepFocus} holdsFocus={holdsFocus} back onPick={one.onPick} />;
+  // (With none of its rows ticked, none is the pick: the first can be picked as any other.)
+  if (settings.length === 1 && !save && !one.seg)
+    return <MenuPick id={id} label={one.label} says={says} title={title} face={face} rows={one.rows} set={set} none={!one.rows.some((r) => r.on)} find={one.find} what={one.what} menuClass={one.menuClass} keepFocus={keepFocus} holdsFocus={holdsFocus} back onPick={one.onPick} onRemove={one.onRemove} onRename={one.onRename} />;
   return (
     <MenuPick
       id={id}
@@ -175,19 +203,14 @@ export function SettingsChip({ id, says, title = says, face, settings, presets, 
       keepFocus={keepFocus}
       holdsFocus={holdsFocus}
       onPick={() => {}}
-      panel={(close, refocus) => <SettingsPanel settings={settings} presets={presets} keepFocus={keepFocus} close={close} refocus={refocus} />}
+      panel={(close, refocus) => <SettingsPanel settings={settings} save={save} keepFocus={keepFocus} close={close} refocus={refocus} />}
     />
   );
 }
 
-const ALL = "~presets"; // the panel's list of every preset
-const FIRST = 3; // how many it shows itself
-const SAVE = "~save";
-
-function SettingsPanel({ settings, presets, keepFocus, close, refocus }: { settings: Setting[]; presets?: PresetList; keepFocus: boolean; close: (byKey: boolean) => void; refocus: () => void }) {
-  // The list open over it: a setting's, or every preset.
+function SettingsPanel({ settings, save, keepFocus, close, refocus }: { settings: Setting[]; save?: () => void; keepFocus: boolean; close: (byKey: boolean) => void; refocus: () => void }) {
+  // The setting whose list is open over it.
   const [at, setAt] = useState<string | null>(null);
-  const [naming, setNaming] = useState<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const from = useRef<string | null>(null);
   // Within the tap, so a list's find box takes the focus there: iOS opens the keyboard only then.
@@ -197,14 +220,8 @@ function SettingsPanel({ settings, presets, keepFocus, close, refocus }: { setti
     if (keepFocus) to === null ? refocus() : !document.activeElement?.matches("[data-pk-q]") && refocus();
   };
   const picked = settings.find((s) => s.key === at);
-  const list = presets?.rows || [];
-  const on = list.find((r) => r.on);
-  // Over a phone's keyboard they're one line, so the settings show too.
-  const oneLine = keepFocus && list.length > 0;
-  const first = oneLine ? [] : list.slice(0, FIRST);
-  if (on && first.length && !first.includes(on)) first[first.length - 1] = on;
   // Put at its chip as it opens, as it comes back, and again once it has more or fewer lines.
-  const lines = [at, naming, first.length, !!presets?.save, ...settings.map((s) => `${s.key}${s.note || ""}`)].join();
+  const lines = [at, !!save, ...settings.map((s) => `${s.key}${s.note || ""}`)].join();
   useLayoutEffect(() => {
     if (panel.current) replacePk(panel.current);
   }, [lines]);
@@ -214,9 +231,6 @@ function SettingsPanel({ settings, presets, keepFocus, close, refocus }: { setti
     (panel.current?.querySelector<HTMLElement>(`[data-set="${from.current}"]`) || panel.current)?.focus({ preventScroll: true });
   }, [at]);
 
-  const saveRow = { value: SAVE, text: "Save as preset", face: <Icon name="bookmarkAdd" /> };
-  if (at === ALL && presets)
-    return <PkMenu key={at} label="Presets" what="preset" rows={oneLine && presets.save ? [saveRow, { divider: "" }, ...list] : list} menuClass="ps-menu run-list" keepFocus={keepFocus} back onRemove={presets.onRemove} onRename={presets.onRename} onChoose={(r, byKey) => (r.value === SAVE ? presets.save() : presets.onPick(r.value || ""), close(byKey))} onClose={() => go(null)} />;
   if (picked)
     return (
       <PkMenu
@@ -228,10 +242,14 @@ function SettingsPanel({ settings, presets, keepFocus, close, refocus }: { setti
         menuClass={`run-list ${picked.menuClass || ""}`}
         keepFocus={keepFocus}
         back
-        onChoose={(r) => {
+        onRemove={picked.onRemove}
+        onRename={picked.onRename}
+        onChoose={(r, byKey) => {
           if (r.off) return;
+          const value = r.value || "";
+          if (picked.shuts?.(value)) return picked.onPick(value), close(byKey);
           go(null);
-          if (r.value !== picked.rows.find((x) => x.on)?.value) picked.onPick(r.value || "");
+          if (r.value !== picked.rows.find((x) => x.on)?.value) picked.onPick(value);
         }}
         onClose={() => go(null)}
       />
@@ -269,18 +287,6 @@ function SettingsPanel({ settings, presets, keepFocus, close, refocus }: { setti
   return (
     <div ref={panel} className="fb-menu pk-menu run-menu" role="dialog" aria-label="Settings" tabIndex={-1} onKeyDown={onKey} onMouseDown={(e) => keepFocus && !(e.target as HTMLElement).closest("input") && e.preventDefault()}>
       <div className="fb-list">
-        {first.length > 0 && <div className="pk-div">Presets</div>}
-        {first.map((r) =>
-          naming === r.value ? (
-            <RenameRow key={r.value} r={r} onSave={(name) => presets.onRename(r.value, name)} onDone={() => (setNaming(null), keepFocus && refocus())} />
-          ) : (
-            <PkRow key={r.value} r={r} value={r.value} role="button" onChoose={(byKey) => (presets.onPick(r.value), close(byKey))} onRemove={presets.onRemove} onRename={() => flushSync(() => setNaming(r.value))} />
-          ),
-        )}
-        {oneLine && line(ALL, "Presets", <span className="opt-v">{on ? on.text : list.length}</span>)}
-        {!oneLine && list.length > FIRST && <PkRow r={{ text: `All ${list.length} presets`, face: <Icon name="dots" /> }} role="button" set={ALL} onChoose={() => go(ALL)} />}
-        {!oneLine && presets?.save && <PkRow r={saveRow} value={SAVE} role="button" onChoose={presets.save} />}
-        {!oneLine && (first.length > 0 || presets?.save) && <div className="pk-div" role="separator" />}
         {settings.map((s) =>
           s.seg ? (
             <div className="run-row" key={s.key}>
@@ -292,6 +298,8 @@ function SettingsPanel({ settings, presets, keepFocus, close, refocus }: { setti
             line(s.key, s.label, s.face)
           ),
         )}
+        {save && <div className="pk-div" role="separator" />}
+        {save && <PkRow r={{ text: "Save as preset", face: <Icon name="bookmarkAdd" /> }} value="~save" role="button" onChoose={save} />}
       </div>
     </div>
   );
