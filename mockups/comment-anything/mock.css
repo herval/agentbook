@@ -1,0 +1,87 @@
+/* The mock's own: its bar, and the thread without the page around it. */
+:root { --mk: 53px; --yours: #6a4fd1; --yours-ink: light-dark(#6a4fd1, #b3a1ff); }
+body { overflow-x: clip; }
+.mk { position: sticky; top: 0; z-index: 90; display: flex; align-items: center; gap: 8px; height: var(--mk); padding: 0 16px; border-bottom: 1px solid var(--line-2); background: var(--card); }
+.mk-seg { display: flex; border: 1px solid var(--ink); }
+.mk button { min-height: 34px; padding: 0 13px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+.mk-seg button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
+.mk .mk-reset { margin-left: auto; color: var(--ink-2); }
+.mk button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.mk-thread { max-width: 746px; margin: 0 auto; padding: 16px 12px 40px; }
+.text-box textarea { max-height: 200px; overflow-y: auto; scrollbar-width: none; }
+/* The viewer, under the mock's bar rather than over everything, so the bar stays in reach. */
+.mk-over { position: fixed; inset: var(--mk) 0 0; z-index: 60; display: grid; place-items: center; background: rgba(18, 24, 33, 0.42); }
+.mk-over > .viewer { position: relative; margin: 0; max-height: calc(100dvh - var(--mk) - 32px); }
+.mk-over > .viewer:has(.mk-shop) { width: min(1000px, calc(100vw - 32px)); height: calc(100dvh - var(--mk) - 32px); }
+.mk-over .marks-pic img { max-height: calc(100dvh - var(--mk) - 160px); }
+.mk-shop { place-self: start stretch; min-height: 100%; background: #fff; }
+
+/* ---------- new ---------- */
+
+/* Comment, on a visual: the word beside the icon, dark while a click picks what the comment is on. */
+.cmt-on { flex: none; gap: 6px; margin-right: 4px; background: none; color: var(--ink-2); }
+.cmt-on[aria-pressed="true"], .cmt-on[aria-pressed="true"]:hover { background: var(--ink); color: var(--on-ink); }
+.rs-cmp-h.has-cmt { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rs-cmp-h .cmt-on { margin: -4px -6px -4px 0; }
+.rs-chart .or-chart { font-size: 0.8em; }
+
+/* Words a comment is on, with the comment's number at their end. */
+[data-text] { position: relative; }
+.hl { border-radius: 2px; background: color-mix(in srgb, var(--yours) 16%, transparent); box-shadow: inset 0 -2px 0 var(--yours-ink); cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.hl.is-open, .hl.is-flash { background: color-mix(in srgb, var(--yours) 32%, transparent); }
+.hl[data-n]::after { content: attr(data-n); position: absolute; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin: -9px 0 0 -4px; border-radius: 50%; background: var(--yours); color: #fff; font: 700 11px/1 var(--font); }
+
+/* What a comment on a visual is on: its part outlined, an area drawn, a spot, a point of a chart. */
+.vz { position: relative; }
+.vz-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.vz-layer.is-on { pointer-events: auto; cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.vz-r { position: absolute; border: 2px solid var(--yours); border-radius: 3px; background: color-mix(in srgb, var(--yours) 8%, transparent); pointer-events: none; }
+.vz-r.is-hot { border-style: dashed; background: none; }
+.vz-r.is-dot { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: none; }
+.vz-r.is-flash { background: color-mix(in srgb, var(--yours) 26%, transparent); }
+.vz-n { position: absolute; padding: 3px 8px; border-radius: 4px; background: var(--ink); color: var(--on-ink); font-size: 0.75rem; font-weight: 600; white-space: nowrap; pointer-events: none; transform: translate(-50%, calc(-100% - 12px)); }
+.vz .mark { pointer-events: auto; }
+
+/* The box opens under the words, as today's does beside a mark. */
+.mk-pop { z-index: 80; }
+.mk-pop .text-box { flex-wrap: wrap; }
+.nb-tb { z-index: 80; border-radius: var(--surface); box-shadow: var(--floating); }
+.nb-tb.is-foot { right: 12px; bottom: 12px; left: 12px; padding: 6px; }
+.nb-tb.is-foot button { flex: 1; height: 2.75rem; font-size: 0.9375rem; }
+
+/* What's waiting to go, over the reply box. */
+.mk-tray { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 8px; }
+.mk-tray .marks-list { flex-wrap: wrap; }
+.marks-chip { color: var(--ink); }
+
+/* A message with quotes in it. */
+.qn { display: grid; gap: 18px; margin: 6px 0 2px; }
+.qn + .plain { margin-top: 16px; }
+.qn-g { display: grid; gap: 14px; }
+.qn-g > .qn-h { margin-bottom: -8px; }
+.qn-h { justify-self: start; padding: 0; border: 0; background: none; color: var(--ink-2); font: 600 0.8125rem/1.3 var(--font); text-align: left; cursor: pointer; }
+.qn-h:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.qn-i { display: grid; gap: 4px; justify-items: start; }
+.qn-q { display: block; width: 100%; padding: 1px 0 1px 10px; border: 0; border-left: 3px solid var(--yours-ink); background: none; color: var(--ink-2); font: 450 0.875rem/1.45 var(--font); text-align: left; cursor: pointer; }
+.qn-q > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: pre-line; overflow-wrap: anywhere; }
+.qn-q:hover { color: var(--ink); }
+.qn-q i.s { display: inline-block; width: 14px; height: 3px; margin: 0 7px 4px 0; vertical-align: middle; }
+.qn-shot { position: relative; display: block; max-width: 100%; padding: 0; overflow: hidden; border: 1px solid var(--line-2); border-radius: 3px; background: #fff; cursor: pointer; }
+.qn-shot > span { position: absolute; top: 0; left: 0; display: block; transform-origin: 0 0; }
+.qn-shot img { display: block; width: 100%; }
+.qn-t { display: flex; align-items: baseline; gap: 7px; margin: 0; }
+.qn-t b { display: grid; flex: none; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: var(--yours); color: #fff; font-size: 11px; transform: translateY(-1px); }
+.qn-t span { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 640px) {
+  .mk { gap: 2px; padding: 0 8px; }
+  .mk button { padding: 0 9px; font-size: 0.8125rem; }
+  .mk-over > .viewer, .mk-over > .viewer:is(:has(.mk-shop), :has(.viewer-text)) { width: calc(100vw - 16px); min-width: 0; max-width: none; max-height: calc(100dvh - var(--mk) - 16px); }
+  .viewer-h .cmt-on span { display: none; }
+  .viewer-h .cmt-on { margin-right: 0; padding: 8px; }
+  .mk-pop { width: calc(100vw - 16px); }
+  /* The comments get a line of their own over Clear and Send. */
+  .viewer .marks-bar { flex-wrap: wrap; row-gap: 8px; }
+  .viewer .marks-bar .marks-list { flex: 1 0 100%; }
+  .viewer .marks-bar .rp-quiet { margin-right: auto; }
+}

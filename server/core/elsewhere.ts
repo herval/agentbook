@@ -8,6 +8,8 @@ import type { Role } from "../../plugin/shared/roles.ts";
 
 type Answer = Record<string, unknown> & { error?: string; status?: number };
 export const elsewhere = {
+  // Whether someone's account is on another agentbook.
+  remote: (_uid: string): boolean => false,
   // Someone put in (`remove`: taken out of) `space` (group:<id>, task:<id>, page:<id>, note:<id>), named `name`, with
   // the `role` picked for them on a page or a doc: what to answer instead of doing it (they're asked, or the ask is taken
   // back, or why not), or null for someone here, and for someone there who's on it already.

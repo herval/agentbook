@@ -17,7 +17,16 @@
 //                                1.0's do, the prompt's error only "Internal error" with the code admitted_turn_failed:
 //                                "Fail: signed out" says why over ACP alone, "Fail: key refused" says a reply first and
 //                                keeps that the request wasn't processed (display_kind "failed_turn"), and "Fail: cut
-//                                off" breaks off its reply, kept, with no reason given.
+//                                off" breaks off its reply, kept, with no reason given. /goal works as Hermes 1.0.8's
+//                                does over ACP, which doesn't list it: its first round runs in the prompt that sets it,
+//                                a judge reads each round (its row in state_meta moves on), and the next starts by itself,
+//                                but while it waits on a process ("/goal wait <pid>"). What a round does: fake-step.ts.
+//                                As with Hermes 1.0.8, session/cancel ends only a turn that this client's own prompt runs,
+//                                and a session in a turn is refused other MCP servers than it has ("session_busy"); with
+//                                none given, it keeps those.
+//   hermes gateway attach        where its gateway is, and a ticket for it that's good once: a WebSocket that takes
+//                                session.resume and session.interrupt, which ends a turn whoever started it. It lives in
+//                                the last "hermes acp" that started, and runs in every one.
 //   hermes plugins enable|disable agentbook, hermes config set platforms.agentbook.enabled true|false
 //                                noted for the stand-in gateway; "plugins" fails while FAKE_HERMES_DIR/plugins-fail exists.
 //   hermes chat --resume <id> …  the prompt on stdin continues that session: it replies "Resumed: <prompt>".
@@ -30,10 +39,12 @@
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import readline from "node:readline";
 import { DatabaseSync } from "node:sqlite";
-import { STEP_TOOL, stepIn } from "./fake-step.ts";
+import { accept, refuse } from "../plugin/shared/ws.ts";
+import { STEP_TOOL, goalRound, stepIn } from "./fake-step.ts";
 
 // An MCP server ACP gives a session: at an address, or a command to run.
 export interface McpServer {
@@ -58,6 +69,8 @@ interface AcpMessage {
 // More of a message in the database: the tool calls it made, or the call it answers.
 interface Extra {
   display_kind?: string;
+  // The turn that holds it back until it's over.
+  held?: string;
   tool_calls?: object[];
   tool_call_id?: string;
   tool_name?: string;
@@ -67,10 +80,21 @@ const args = process.argv.slice(2);
 const log = (entry: object) => fs.appendFileSync(path.join(process.env.FAKE_HERMES_DIR, "calls.jsonl"), JSON.stringify(entry) + "\n");
 const db = new DatabaseSync(path.join(process.env.HERMES_HOME, "state.db"));
 db.exec("PRAGMA busy_timeout = 5000");
+db.exec("CREATE TABLE IF NOT EXISTS state_meta (key TEXT PRIMARY KEY, value TEXT)");
 const now = () => Date.now() / 1000;
 const say = (sid: string, role: string, content: string, extra: Extra = {}) =>
-  db.prepare("INSERT INTO messages (session_id, role, content, tool_calls, tool_call_id, tool_name, display_kind, timestamp, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)").run(sid, role, content, extra.tool_calls ? JSON.stringify(extra.tool_calls) : null, extra.tool_call_id || null, extra.tool_name || null, extra.display_kind || null, now());
-const lease = (sid: string, on: boolean) => (on ? db.prepare("INSERT INTO session_turn_leases (conversation_id, holder, expires_at) VALUES (?, ?, ?)").run(sid, `pid=${process.pid}:fake`, now() + 300) : db.prepare("DELETE FROM session_turn_leases WHERE conversation_id = ?").run(sid));
+  db.prepare(`INSERT INTO messages (session_id, role, content, tool_calls, tool_call_id, tool_name, display_kind, timestamp, active${extra.held ? ", display_metadata" : ""}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1${extra.held ? ", ?" : ""})`)
+    .run(sid, role, content, extra.tool_calls ? JSON.stringify(extra.tool_calls) : null, extra.tool_call_id || null, extra.tool_name || null, extra.held ? "hidden" : extra.display_kind || null, now(), ...(extra.held ? [JSON.stringify({ pending_silence_turn: extra.held })] : []));
+// What it keeps by name, in its database: "goal:<session>", as Hermes does, and what every `hermes` here has to know.
+const kept = (key: string) => (db.prepare("SELECT value FROM state_meta WHERE key = ?").get(key) as { value: string } | undefined)?.value;
+const keep = (key: string, value: string) => db.prepare("INSERT OR REPLACE INTO state_meta (key, value) VALUES (?, ?)").run(key, value);
+const inTurn = (sid: string) => (db.prepare("SELECT COUNT(*) AS n FROM session_turn_leases WHERE conversation_id = ?").get(sid) as { n: number }).n > 0;
+const turnOf = (sid: string) => Number(kept(`turn:${sid}`) || 0);
+function lease(sid: string, on: boolean) {
+  if (!on) return db.prepare("DELETE FROM session_turn_leases WHERE conversation_id = ?").run(sid);
+  keep(`turn:${sid}`, String(turnOf(sid) + 1));
+  return db.prepare("INSERT INTO session_turn_leases (conversation_id, holder, expires_at) VALUES (?, ?, ?)").run(sid, `pid=${process.pid}:fake`, now() + 300);
+}
 const ranCommand = (sid: string, cmd: string) => {
   const id = `call_${crypto.randomUUID().slice(0, 8)}`;
   say(sid, "assistant", "", { tool_calls: [{ id, type: "function", function: { name: "terminal", arguments: JSON.stringify({ command: cmd }) } }] });
@@ -92,6 +116,25 @@ if (args[0] === "plugins") {
   const wait = setInterval(() => {
     if (!fs.existsSync(path.join(process.env.FAKE_HERMES_DIR, "config-hold"))) { clearInterval(wait); process.exit(0); }
   }, 20);
+} else if (args[0] === "gateway") {
+  log({ cmd: "gateway", args });
+  const at = JSON.parse(kept("gateway") || "null") as { port: number; pid: number } | null;
+  let up = false;
+  try {
+    up = !!at && process.kill(at.pid, 0);
+  } catch {}
+  if (fs.existsSync(path.join(process.env.FAKE_HERMES_DIR, "no-attach"))) {
+    console.error("hermes gateway: error: argument gateway_command: invalid choice: 'attach'");
+    process.exit(2);
+  }
+  if (!up) {
+    console.log(JSON.stringify({ state: "absent", reason_code: "not_running", message: "gateway absent: not_running" }));
+    process.exit(3);
+  }
+  const ticket = crypto.randomUUID();
+  keep(`ticket:${ticket}`, "1");
+  console.log(JSON.stringify({ state: "ready", reason_code: null, url: `ws://127.0.0.1:${at.port}/api/ws`, protocol: "hermes-gateway-v1", protocols: ["hermes-gateway-v1", `hermes-gateway-ticket.${ticket}`], ticket }));
+  process.exit(0);
 } else if (args[0] === "cron") {
   const [, action, job] = args;
   log({ cmd: "cron", args });
@@ -164,12 +207,14 @@ if (args[0] === "plugins") {
   const modelState = () => ({ currentModelId: `openai-codex:${DEFAULT}`, availableModels: LISTED.map(([slug, by, m]) => ({ modelId: `${slug}:${m}`, name: `${by} · ${m}`, description: `Provider: ${by}${m === DEFAULT ? " • current" : ""}` })) });
   let nextId = 1000;
   const ask = (method: string, params: object) => new Promise<{ outcome?: { outcome?: string; optionId?: string } }>((resolve) => (waiting.set(nextId, resolve), send({ id: nextId++, method, params })));
-  const http = fs.existsSync(path.join(process.env.FAKE_HERMES_DIR, "http"));
-  const servers = new Map<string, McpServer[]>(); // session -> the MCP servers ACP gave it
+  const overHttp = fs.existsSync(path.join(process.env.FAKE_HERMES_DIR, "http"));
+  // The MCP servers ACP gave a session, whoever opens it next.
+  const serversOf = (sid: string): McpServer[] => JSON.parse(kept(`servers:${sid}`) || "[]");
+  const giveServers = (sid: string, list: McpServer[]) => keep(`servers:${sid}`, JSON.stringify(list));
 
   // One of agentbook's tools, through the server the session has: at its address, or a command it runs.
   async function callTool(sid: string, name: string, args: object): Promise<ToolResult | null> {
-    const s = (servers.get(sid) || []).find((x) => x.name === "agentbook");
+    const s = serversOf(sid).find((x) => x.name === "agentbook");
     if (!s) return null;
     const msg = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } };
     if (s.type === "http") return ((await (await fetch(s.url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(msg) })).json()) as { result?: ToolResult }).result;
@@ -218,7 +263,124 @@ if (args[0] === "plugins") {
     version: "Hermes Agent v1.0.4 (fake)\n",
   };
 
+  /* ---------- /goal ---------- */
+
+  type GoalRow = { goal: string; status: string; turns_used: number; max_turns: number; created_at: number; last_turn_at: number; last_verdict: string | null; last_reason: string | null; paused_reason: string | null; waiting_on_pid: number | null };
+  const goalKey = (sid: string) => `goal:${sid}`;
+  const goalOf = (sid: string): GoalRow | null => JSON.parse(kept(goalKey(sid)) || "null");
+  const putGoal = (sid: string, to: Partial<GoalRow>) => keep(goalKey(sid), JSON.stringify({ ...goalOf(sid), ...to }));
+  const nap = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const waits = (g: GoalRow): boolean => {
+    try {
+      return !!g.waiting_on_pid && process.kill(g.waiting_on_pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  // A turn that takes a while, cut: by this client, when its prompt runs it, or by any other in the gateway.
+  async function cutWithin(sid: string, ms: number, asked: boolean): Promise<boolean> {
+    let cut = false;
+    const turn = turnOf(sid);
+    if (asked) cancels.set(sid, () => (cut = true));
+    for (const end = Date.now() + ms; !cut && Date.now() < end; ) {
+      await nap(20);
+      cut ||= Number(kept(`cut:${sid}`) || 0) === turn;
+    }
+    cancels.delete(sid);
+    return cut;
+  }
+  // One round, its user row the goal, or Hermes's own words for going on with it. What's said in one that Hermes starts by
+  // itself (`own`) stays hidden until it's over, and for good when that's for nobody.
+  async function goalTurn(sid: string, text: string, own = false) {
+    while (inTurn(sid)) await nap(20);
+    lease(sid, true);
+    const guided: string[] = [];
+    // Hermes takes a word in the middle of a round as its person stepping in, and pauses the goal. Only a round that a
+    // prompt over ACP started can be steered from there.
+    if (!own)
+      steers.set(sid, (guidance) => {
+        guided.push(guidance);
+        if (goalOf(sid)?.status === "active") putGoal(sid, { status: "paused", paused_reason: "Interrupted by user. Use /goal resume to continue.", waiting_on_pid: null });
+      });
+    say(sid, "user", text, own ? { display_kind: "internal_notification" } : {});
+    const hold = own ? { held: crypto.randomUUID() } : {};
+    const r = goalRound();
+    if (!r.talks) {
+      const id = `call_${crypto.randomUUID().slice(0, 8)}`;
+      const [tool, args] = r.looks ? ["terminal", { command: "ls -la" }] : ["write_file", { path: "cart.js", content: "b" }];
+      say(sid, "assistant", "", { ...hold, tool_calls: [{ id, type: "function", function: { name: tool, arguments: JSON.stringify(args) } }] });
+      say(sid, "tool", "ok", { tool_call_id: id, tool_name: tool });
+    }
+    if (r.call) {
+      const id = `ab-${Date.now()}`;
+      say(sid, "assistant", "", { ...hold, tool_calls: [{ id, type: "function", function: { name: `mcp_agentbook_${r.call[0]}`, arguments: JSON.stringify(r.call[1]) } }] });
+      const result = await callTool(sid, ...r.call);
+      log({ cmd: "call", name: r.call[0], result });
+      say(sid, "tool", JSON.stringify(result), { tool_call_id: id, tool_name: `mcp_agentbook_${r.call[0]}` });
+    }
+    const cut = await cutWithin(sid, r.ms ?? 250, !own);
+    steers.delete(sid);
+    if (!cut) {
+      const words = [r.say ?? "Still on it.", ...guided.map((x) => `Steered: ${x}`)].join("\n\n");
+      chunk(sid, words, crypto.randomUUID());
+      say(sid, "assistant", words, hold);
+    }
+    if (hold.held) {
+      await nap(250); // (the real one takes 80 ms: here it's longer than agentbook takes to look again)
+      const silent = !cut && r.say === "[SILENT]";
+      db.prepare("UPDATE messages SET display_kind = ?, display_metadata = ? WHERE session_id = ? AND json_extract(display_metadata, '$.pending_silence_turn') = ?").run(silent ? "hidden" : null, JSON.stringify({ settled_silence_turn: hold.held }), sid, hold.held);
+    }
+    db.prepare("UPDATE sessions SET last_activity_at = ? WHERE id = ?").run(now(), sid);
+    lease(sid, false);
+    // (A cut round isn't judged, and none follows, whatever the goal's row says.)
+    if (!cut) await judge(sid, r);
+  }
+  // Its judge, after any turn of a session with a goal that waits for nothing; then the next round, by itself.
+  async function judge(sid: string, r: ReturnType<typeof goalRound>) {
+    if (goalOf(sid)?.status !== "active" || waits(goalOf(sid)!)) return;
+    await nap(r.gap ?? 150);
+    const g = goalOf(sid);
+    if (g?.status !== "active" || waits(g)) return;
+    const verdict = r.end || "continue";
+    putGoal(sid, { turns_used: g.turns_used + 1, last_turn_at: now(), last_verdict: verdict, last_reason: r.why || "It isn't there yet.", ...(verdict === "done" ? { status: "done" } : verdict === "needs_user" ? { status: "paused", paused_reason: `waiting on you: ${r.why}` } : verdict === "blocked" ? { status: "paused", paused_reason: `judged unachievable: ${r.why || ""}` } : {}) });
+    if (verdict !== "continue") return;
+    setTimeout(() => {
+      const next = goalOf(sid);
+      if (next?.status === "active" && !waits(next) && !inTurn(sid)) void goalTurn(sid, `[Continuing toward your standing goal]\nGoal: ${next.goal}`, true);
+    }, 50);
+  }
+  async function goalCommand(sid: string, args: string) {
+    const over = { stopReason: "end_turn" };
+    const g = goalOf(sid);
+    log({ cmd: "goal", sessionId: sid, args, running: inTurn(sid) });
+    const parks = /^wait (\d+) ?([^]*)$/.exec(args);
+    if (parks || args === "unwait" || args === "pause") {
+      if (g?.status !== "active") return (chunk(sid, "No active goal."), over);
+      putGoal(sid, parks ? { waiting_on_pid: Number(parks[1]) } : args === "unwait" ? { waiting_on_pid: null } : { status: "paused", paused_reason: "user-paused" });
+      chunk(sid, parks ? `⏳ Goal parked on pid ${parks[1]} (${parks[2]}). Loop pauses until it exits.` : args === "unwait" ? "▶ Wait barrier cleared — goal loop resumes." : `⏸ Goal paused: ${g.goal}`);
+      return over;
+    }
+    if (args === "clear") return (putGoal(sid, { status: "cleared" }), chunk(sid, "✓ Goal cleared."), over);
+    if (args === "resume") {
+      putGoal(sid, { status: "active", paused_reason: null, waiting_on_pid: null, turns_used: 0 });
+      chunk(sid, `▶ Goal resumed: ${g?.goal}`);
+      await goalTurn(sid, `[Continuing toward your standing goal]\nGoal: ${g?.goal}`);
+      return over;
+    }
+    if (inTurn(sid)) return (chunk(sid, "Agent is running — use /goal status, pause or clear, or /stop before setting a new goal."), over);
+    const goal = args.replace(/^--\s*/, "");
+    putGoal(sid, { goal, status: "active", turns_used: 0, max_turns: 250, created_at: now(), last_turn_at: 0, last_verdict: null, last_reason: null, paused_reason: null, waiting_on_pid: null });
+    chunk(sid, `⊙ Goal set (250-turn budget): ${goal}\nI'll keep working until the goal is done, you pause/clear it, or the budget is exhausted.`);
+    // Its first round starts a while later, and what comes in before that is a turn of its own, ahead of it.
+    await nap(400);
+    await goalTurn(sid, goal);
+    return over;
+  }
+
   async function prompt(sid: string, text: string) {
+    const goal = /^\/goal(?:\s+([^]*))?$/.exec(text);
+    if (goal) return goalCommand(sid, (goal[1] || "").trim());
+    if (/^\[News for your goal/.test(text)) return (await goalTurn(sid, text), { stopReason: "end_turn" });
     if (/^\/steer\s/.test(text)) {
       const guidance = text.replace(/^\/steer\s+/, "");
       const turn = steers.get(sid);
@@ -239,6 +401,7 @@ if (args[0] === "plugins") {
       const last = db.prepare("SELECT content FROM messages WHERE session_id = ? AND role = 'user' ORDER BY id DESC LIMIT 1").get(sid) as { content: string };
       text = last.content;
     }
+    while (process.env.FAKE_GOAL && inTurn(sid)) await nap(20);
     lease(sid, true);
     say(sid, "user", text);
     let stopReason = "end_turn";
@@ -272,7 +435,7 @@ if (args[0] === "plugins") {
       steers.delete(sid);
       say(sid, "assistant", `Steered: ${guidance}`);
     } else if (/slow/i.test(text)) {
-      await new Promise<void>((resolve) => cancels.set(sid, resolve));
+      await cutWithin(sid, Infinity, true);
       stopReason = "cancelled";
     } else {
       ranCommand(sid, "ls");
@@ -281,33 +444,64 @@ if (args[0] === "plugins") {
     }
     db.prepare("UPDATE sessions SET last_activity_at = ?, title = COALESCE(title, ?) WHERE id = ?").run(now(), text.slice(0, 40), sid);
     lease(sid, false);
+    if (process.env.FAKE_GOAL) await judge(sid, {});
     return { stopReason };
   }
 
+  // A goal's rounds are its gateway's, which goes on with them once whoever opened the session has gone. (Here for a
+  // while only: nothing else would end it.)
+  process.stdout.on("error", () => {});
+  process.stdin.on("end", () => setTimeout(() => process.exit(0), 20e3).unref());
+  // That gateway, for its other clients: a WebSocket with a ticket for each.
+  const gateway = http.createServer();
+  gateway.on("upgrade", (req, socket, head) => {
+    const ticket = /hermes-gateway-ticket\.([\w-]+)/.exec(String(req.headers["sec-websocket-protocol"]))?.[1] || "";
+    if (!db.prepare("DELETE FROM state_meta WHERE key = ?").run(`ticket:${ticket}`).changes) return refuse(socket, 401, "No such ticket");
+    const ws = accept(req, socket, head);
+    ws.send(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { type: "gateway.ready" } }));
+    ws.onMessage = (text) => {
+      const m = JSON.parse(text) as { id: number; method: string; params: { session_id: string; execution_generation?: number } };
+      const sid = m.params.session_id;
+      const no = (reason: string) => ws.send(JSON.stringify({ jsonrpc: "2.0", id: m.id, error: { code: 4001, message: reason, data: { reason } } }));
+      const yes = (result: object) => ws.send(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }));
+      if (!db.prepare("SELECT 1 FROM sessions WHERE id = ?").get(sid)) return no("not_found");
+      if (m.method === "session.resume") return yes({ session_id: sid, messages: [], messages_omitted: true, running: inTurn(sid), execution_generation: turnOf(sid) });
+      if (m.method !== "session.interrupt") return no("unknown_method");
+      log({ cmd: "interrupt", sessionId: sid, turn: m.params.execution_generation });
+      if (m.params.execution_generation !== turnOf(sid)) return no("stale_generation");
+      keep(`cut:${sid}`, String(turnOf(sid)));
+      yes({ execution_generation: turnOf(sid), execution_state: "running" });
+    };
+  });
+  gateway.listen(0, "127.0.0.1", () => keep("gateway", JSON.stringify({ port: (gateway.address() as { port: number }).port, pid: process.pid })));
+  gateway.unref();
   readline.createInterface({ input: process.stdin }).on("line", async (line) => {
     const m: AcpMessage = JSON.parse(line);
     if (m.id != null && !m.method) {
       waiting.get(m.id)?.(m.result);
       return waiting.delete(m.id);
     }
-    log({ cmd: "acp", method: m.method, params: m.params, ...(m.method === "initialize" ? { providerKey: !!process.env.OPENROUTER_API_KEY } : {}) });
+    log({ cmd: "acp", method: m.method, params: m.params, ...(m.method === "initialize" ? { providerKey: !!process.env.OPENROUTER_API_KEY, pid: process.pid } : {}) });
     const p = m.params || {};
     switch (m.method) {
       case "initialize":
-        return send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, mcpCapabilities: { http, sse: false } } } });
+        return send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, mcpCapabilities: { http: overHttp, sse: false } } } });
       case "session/new": {
         const sid = crypto.randomUUID();
         db.prepare("INSERT INTO sessions (id, source, created_source, cwd, started_at, last_activity_at, model, hidden) VALUES (?, 'local', 'acp', ?, ?, ?, ?, 0)").run(sid, p.cwd, now(), now(), DEFAULT);
-        servers.set(sid, p.mcpServers || []);
+        giveServers(sid, p.mcpServers || []);
         listCommands(sid);
         return send({ id: m.id, result: { sessionId: sid, modes: modeState(sid), models: modelState() } });
       }
       case "session/load":
-        servers.set(p.sessionId, p.mcpServers || []);
+        if (p.mcpServers?.length && JSON.stringify(p.mcpServers) !== JSON.stringify(serversOf(p.sessionId))) {
+          if (inTurn(p.sessionId)) return send({ id: m.id, error: { code: -32603, message: "Internal error", data: { details: "session_busy" } } });
+          giveServers(p.sessionId, p.mcpServers);
+        }
         listCommands(p.sessionId);
         return send({ id: m.id, result: { modes: modeState(p.sessionId), models: modelState() } });
       case "session/set_mode": {
-        const busy = (db.prepare("SELECT COUNT(*) AS n FROM session_turn_leases WHERE conversation_id = ?").get(p.sessionId) as { n: number }).n > 0;
+        const busy = inTurn(p.sessionId);
         if (!MODES.includes(p.modeId) || busy || process.env.FAKE_NO_MODES) return send({ id: m.id, error: { code: -32602, message: busy ? "Mode: the session is busy" : "invalid_params" } });
         modes.set(p.sessionId, p.modeId);
         return send({ id: m.id, result: {} });

@@ -13,6 +13,7 @@
 // - the panel under the editor: the thread's terminal and its steps.
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
+import { goalSleeps } from "../../../plugin/shared/goals.ts";
 import { archivedNow, threadLabelled } from "../../lib/agents.ts";
 import { hueVars } from "../../lib/format.ts";
 import { plural } from "../../lib/format.ts";
@@ -265,7 +266,7 @@ export function WbChanges({ s, picked }: { s: ThreadDetail; picked?: () => void 
   const { on } = useEd();
   if (!c) return <p className="wb-note muted">Loading…</p>;
   const latest = String(c.latest);
-  const now = s.effective === "working" ? "Current turn" : "Last turn";
+  const now = s.effective === "working" && !goalSleeps(s) ? "Current turn" : "Last turn";
   const seg = c.turns ? (
     <div className="wb-seg" role="group" aria-label="Scope">
       {[

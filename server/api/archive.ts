@@ -17,6 +17,7 @@ import { vaultStamp } from "./vault.ts";
 import { foldersOn, mainsKept } from "./workspaces.ts";
 import { flagsSoon } from "./task-ship.ts";
 import { guestPost, guestPutAway } from "./guests.ts";
+import { goalOpen, goalRuns, unanswered } from "../../plugin/shared/goals.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 
 // What came in while this server was down is archived once it's up, for whoever has Auto-archive on.
@@ -35,9 +36,13 @@ export async function archiveThread(p: PostRef, by: string | null, { self = fals
   const kids = subs ? subthreadsOf(p).filter((q) => !q.s.archived) : [];
   const went = await Promise.all(kids.map((q) => archiveThread(q, by, { when, subs: false }).catch((e) => (log(`archive: ${q.s.label} (${q.id}) with ${p.id}: ${e.message}`), null))));
   const more = { ...(kids.length ? { subs: kids.length } : {}), ...(went.some((a) => a?.clean) ? { subs_clean: went.map((a) => a?.clean).filter(Boolean) } : {}) };
+  // A goal is held first: one that's on would wake it again, out of the feed. And it waits for nothing anymore (ab_when),
+  // which the flag says here, and its machine has to hear: a lead waits for it as long as it does (plugin/cli/goals.ts).
+  if (goalRuns(p.s.goal)) await relay.command(p.D, "post.goal", { post: p.local, do: "pause" }, { by, wait: 15e3 });
+  await Promise.all(Object.keys(p.s.when || {}).map((id) => relay.command(p.D, "post.when_stop", { post: p.local, id }, { by, wait: 15e3 })));
   // Archiving a thread closes what it still asks you, first, so an archived thread doesn't need you: its machine
   // closes each, and its agent hears it went unanswered (an ab_ask, a driver's turn and Claude's questions go on).
-  const open = p.D.store.state.questions.filter((q) => q.post === p.local && !q.answered);
+  const open = p.D.store.state.questions.filter((q) => q.post === p.local && unanswered(q));
   await Promise.all(open.map((q) => relay.command(p.D, "post.answer", { post: p.local, qid: q.id, archived: true }, { by, wait: 15e3 })));
   // And unpins it, for everyone who had: it's out of the feed, and doesn't come back on top when it's brought back.
   // Before the flag, so the live update the flag sends has it unpinned.
@@ -219,9 +224,9 @@ function workIn(p: PostRef) {
   const w = (f?.wip || []).find((x) => x.branch === b);
   return w && w.worked && !w.ahead && !w.dirty ? `${b} landed on ${w.base || "main"}` : null;
 }
-// Whether a thread is between turns, asking you nothing, and so are its subthreads, which go with it (as its card
-// goes as the busiest of them does, server/feed.ts's nestOf).
-const resting = (p: PostRef) => !p.s.busy && p.s.state !== "working" && !p.D.store.state.questions.some((q) => q.post === p.local && !q.answered);
+// Whether a thread is between turns, asking you nothing, with no goal that goes on (which sleeps between turns), and so
+// are its subthreads, which go with it (as its card goes as the busiest of them does, server/feed.ts's nestOf).
+const resting = (p: PostRef) => !p.s.busy && p.s.state !== "working" && !goalOpen(p.s.goal) && !p.D.store.state.questions.some((q) => q.post === p.local && unanswered(q));
 const archivable = (p: PostRef) => !p.s.archived && resting(p) && subthreadsOf(p).every((q) => q.s.archived || resting(q));
 // Turned on: the threads whose work is in already are left as they are.
 export function archiveStartsNow(uid: string) {
@@ -290,9 +295,10 @@ export function archiveHear(D: Device, op, info) {
 // An archived thread doesn't stay up, waiting on you in its own prompt. One that didn't go to sleep when it was
 // archived (Claude Code couldn't stop it, or its machine was off past the command's hour) goes when its machine
 // next connects, if the machine last said its background session was running. So does a pipeline's run, which would start
-// its next step. One that archived itself waits for its turn to end (sleepSelfArchived).
+// its next step. One that archived itself waits for its turn to end (sleepSelfArchived). A goal still on is held too.
 export function sleepArchived(D: Device) {
   for (const s of Object.values(D.store.state.sessions)) {
+    if (s.archived && !s.off && goalRuns(s.goal)) relay.command(D, "post.goal", { post: s.id, do: "pause" }, { by: ownerOf(D)?.username || null, wait: 15e3 }).catch(() => {});
     const rt = relay.infoOf(D)[`post:${s.id}`]?.rt;
     const up = s.pipeline ? ["running", "waiting"].includes(s.pipeline.status) : rt?.kind === "background" && !["stopped", "failed", "done"].includes(rt.state);
     if (!s.archived || s.off || s.state === "done" || s.asleep || s.cloud || !up || selfArchived.has(relay.idOf(D, s.id))) continue;

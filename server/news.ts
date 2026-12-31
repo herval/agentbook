@@ -1,19 +1,23 @@
 // News on the bell: what a thread of yours did that's worth hearing about when you aren't watching it, a line each
-// under the bell from when it happens until you next open the bell (main.ts, addedFor). Three things make one:
+// under the bell from when it happens until you next open the bell (main.ts, addedFor). Four things make one:
 // - a long turn ended (`turn`): its verdict's line, or its reply's first, made short (brief), when the turn took TURN_MS or more and you
 //   hadn't opened the thread in the minutes before. One that ended needing you, or that an error stopped, is on
 //   Needs you already.
+// - its goal was met, or stopped at a limit (`goal`, shared/goals.ts), however long that took. The turns that got it
+//   there aren't news, and one that's stuck is on Needs you.
 // - one of its pull requests merged, was closed, or went bad (`pr`): checks failing, changes asked for, conflicts.
 //   The line is the one its thread got (pulls.ts, prChanges).
 // - its agent said so (`flag`): ab_update with notify, once a turn.
 // Everything else a thread does stays on the thread.
 
+import { goalWhy, goalWord, unanswered } from "../plugin/shared/goals.ts";
+import type { Goal } from "../plugin/shared/goals.ts";
 import { LIMITS } from "../plugin/shared/shapes.ts";
 import { conversationOf } from "../plugin/shared/store.ts";
 import type { Iso, NewsItem, PrLineKind, Verdict } from "../plugin/shared/types.ts";
 import type { Device } from "./relay.ts";
 
-export const NEWS_KINDS: NewsItem["kind"][] = ["turn", "pr", "flag"];
+export const NEWS_KINDS: NewsItem["kind"][] = ["turn", "goal", "pr", "flag"];
 // What a turn's reply is read from: a thread's messages (store.ts's conversationOf).
 interface Said {
   from: string;
@@ -40,6 +44,7 @@ interface HeardOp {
   notify?: boolean;
   link?: string | null;
   at?: Iso;
+  goal?: Goal | null;
 }
 export interface NewsHost {
   commit: (op: { t: "news.add"; user: string; items: NewsAdd[] }) => unknown;
@@ -115,6 +120,15 @@ export function turnNews(s: { archived?: boolean; failed?: unknown }, said: Said
   return { kind: "turn", text: brief(v?.line ? String(v.line).slice(0, LINE_MAX) : firstLine(m?.text)), verdict: v?.kind || null, mins: Math.round(took / 60e3) };
 }
 
+// What a goal that ended is worth saying of: that it's met or at its limit, and why, in the words of the reply that ended it
+// (its verdict's line), or else of its agent's own last check.
+export function goalNews(g: Goal, said: Said[]): TurnNews | null {
+  if (g.state !== "done" && g.state !== "over") return null;
+  const m = said.findLast((x) => x.from === "agent" && !x.queued && !x.command && x.via !== "side");
+  const line = (g.state === "done" && m?.shape?.verdict?.line) || goalWhy(g, g.state);
+  return { kind: "goal", text: briefOr(`${g.state === "done" ? "Goal done" : goalWord(g, "over")}. ${line}`), verdict: g.state === "done" ? "done" : "partly" };
+}
+
 // `commit`: the server's store's. `ownerOf(D)`: a machine's person. `idOf(D, local)`: a post's id on the page.
 // `hidden(uid, id)`: whether a thread of theirs is kept off their lists (Private terminals). `quiet(D, local)`: whether
 // it's a run of a routine that doesn't post to the feed, or a step of a pipeline's run, whose turns ending aren't news
@@ -133,8 +147,10 @@ export function createNews({ commit, ownerOf, idOf, hidden = () => false, quiet 
     const s = D.store.state.sessions[local];
     const uid = ownerOf(D)?.id;
     if (!s || !uid || hidden(uid, id) || quiet(D, local)) return;
+    // A round of its goal: what's news is how that ends.
+    if (s.goal && (s.goal.state === "on" || s.goal.since >= turn.started)) return;
     const said = conversationOf(D.store.state, local);
-    const open = D.store.state.questions.some((q) => q.post === local && !q.answered);
+    const open = D.store.state.questions.some((q) => q.post === local && unanswered(q));
     const n = turnNews(s, said, { ...turn, open, min: turnMs });
     if (!n) return;
     // Its reply isn't here yet (a slow hook): once more, then it's said without one.
@@ -142,6 +158,17 @@ export function createNews({ commit, ownerOf, idOf, hidden = () => false, quiet 
     if (Date.parse(turn.ended) - (looked.get(`${uid}|${id}`) || 0) < LOOKED_MS) return;
     log(`news: ${s.label} (${id}) ended a ${n.mins}-minute turn`);
     add(uid, { ...n, post: id, key: `turn|${id}|${turn.started}` });
+  }
+  function goalEnded(D: Device, local: string, was: Goal): void {
+    const id = idOf(D, local);
+    pending.delete(`goal|${id}`);
+    const s = D.store.state.sessions[local];
+    const uid = ownerOf(D)?.id;
+    if (!s?.goal || s.goal.at !== was.at || s.goal.since !== was.since || !uid || s.archived || hidden(uid, id) || quiet(D, local)) return;
+    const n = goalNews(s.goal, conversationOf(D.store.state, local));
+    if (!n || Date.parse(was.since) - (looked.get(`${uid}|${id}`) || 0) < LOOKED_MS) return;
+    log(`news: ${s.label} (${id}): its goal is ${s.goal.state}`);
+    add(uid, { ...n, post: id, key: `goal|${id}|${was.at}|${was.since}` });
   }
   function wait(id: string, fn: () => void, ms: number) {
     clearTimeout(pending.get(id));
@@ -166,6 +193,12 @@ export function createNews({ commit, ownerOf, idOf, hidden = () => false, quiet 
       if (op.t === "session.status" && op.turn === "end" && s.turn_started && s.turn_ended) {
         const turn = { started: s.turn_started, ended: s.turn_ended };
         if (Date.parse(turn.ended) - Date.parse(turn.started) >= turnMs) wait(id, () => turnEnded(D, op.post, turn), waitMs);
+        return;
+      }
+      // Its reply comes with the turn, which can end just after its agent's check.
+      if (op.t === "session.goal") {
+        const g = op.goal;
+        if (g && (g.state === "done" || g.state === "over")) wait(`goal|${id}`, () => goalEnded(D, op.post, g), waitMs);
         return;
       }
       if (op.t !== "session.update" || op.changes || !op.text || s.archived || hidden(uid, id)) return;

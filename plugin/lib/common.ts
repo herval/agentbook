@@ -16,6 +16,7 @@ import { isDrivenProc } from "../shared/runtimes.ts";
 import type { Mode } from "../shared/runtimes.ts";
 import { HOME } from "../shared/home.ts";
 import { askedHeard, savedHowTo, secretName } from "../shared/vault.ts";
+import { LEADS_WORD } from "../shared/goals.ts";
 
 // A thread's mode as Claude Code's permission mode (`--permission-mode`, and a hook's setMode).
 export const PERMISSION_MODES: Record<Mode, string> = { ask: "manual", auto: "auto", plan: "plan", full: "bypassPermissions" };
@@ -747,6 +748,7 @@ export function describe(event: OutboxEvent | GroupNews): string {
       if (event.by === "comment") return `The person replied instead of answering your question "${event.question}", which closed it. Go by their reply.`;
       if (event.skipped) return `The person skipped your question "${event.question}". Decide yourself if it's safe to, or carry on without it.`;
       if (event.by === "default") return `Your question "${event.question}" timed out, so its default answer applies: ${event.value}`;
+      if (event.by === "agent" && event.lead) return `${event.agent || "The thread that leads this one"}, which leads this thread, answered your question "${event.question}": ${event.value}\n(${LEADS_WORD})`;
       if (event.by === "agent") return `${event.agent || "Another agent"} answered your question "${event.question}" for the person, who allowed that: ${event.value}`;
       if (event.file) return `The person answered "${event.question}" with a file: ${event.file.name}, saved at ${event.file.path} (read it from there)`;
       // A key it asked for (kind "secret"): only where it went, and how to use it.
@@ -754,6 +756,8 @@ export function describe(event: OutboxEvent | GroupNews): string {
       if (event.vault) return `The person answered "${event.question}": ${event.value}. ${askedHeard(event.vault, event.value)}`;
       return `The person answered "${event.question}": ${event.value}`;
     case "message":
+      // News for its goal (goals.ts) is agentbook's, and says so.
+      if (event.goal) return event.text;
       return `Message from the person: ${event.text || "(no text)"}${attached(event.files)}`;
     case "file":
       return `The person sent you a file: ${event.name} (${event.size} bytes), saved at ${event.path}`;

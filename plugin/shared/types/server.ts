@@ -122,10 +122,11 @@ export interface AutoArchived {
   title: string | null;
   skipped?: true;
 }
-// News for a person's bell (server/news.ts): a long turn ended, a pull request's line, or a result its agent flagged.
+// News for a person's bell (server/news.ts): a long turn ended, a goal reached or stopped at a limit, a pull request's
+// line, or a result its agent flagged.
 // `key` says what it's about, so it's said once.
 export interface NewsItem {
-  kind: "turn" | "pr" | "flag";
+  kind: "turn" | "goal" | "pr" | "flag";
   post: string;
   text: string;
   at: Iso;

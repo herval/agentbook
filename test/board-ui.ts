@@ -334,7 +334,7 @@ try {
   await tab.click(`${over}.querySelector(".tk-title")`);
   await until(() => tab.js(`!!${edit}`));
   const putBack = await tab.js(`[...${edit}.querySelectorAll(".chips .opt")].map((x) => x.textContent).join("|")`);
-  check(/^Any agent\|No workspace\|\W*Billing$/.test(putBack), `and drops what was picked in there (${putBack})`);
+  check(/^Any agent\|Date\|No workspace\|\W*Billing$/.test(putBack), `and drops what was picked in there (${putBack})`);
   await pickFor(edit, "Claude");
   await pickIn(edit, "page", "Your Tasks");
   await tab.click(`${over}.querySelector(".tk-links h2")`);

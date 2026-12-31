@@ -31,6 +31,7 @@ import { ArchiveLaunch } from "./ThreadRow.tsx";
 import { useChrome } from "../lib/chrome.ts";
 import { Bubble, peekOf } from "./thread/Bubble.tsx";
 import { StartError } from "./StartError.tsx";
+import { GoalBar } from "./thread/GoalBar.tsx";
 import { LiveLine } from "./thread/Live.tsx";
 import { foldPics, knownFiles } from "./thread/msg-pics.ts";
 import { BgTasks } from "./thread/BgTasks.tsx";
@@ -169,6 +170,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
           <Hl text={s.title} />
         </a>
       </h2>
+      <GoalBar s={s} />
       <SubTabs s={s} on={tabs} className="stabs--card" />
       {x ? (
         <div className="comments spane" style={hueVars(x.thread?.agent || s.agent)} data-sub-pane={x.id}>

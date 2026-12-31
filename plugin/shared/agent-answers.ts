@@ -15,6 +15,12 @@ const KINDS = ["choice", "multi", "text"];
 const THEIRS = [CONFIRM_KEY, RUN_ASKS];
 export const agentMayAnswer = (q: Pick<Question, "kind"> & Partial<Pick<Question, "routine" | "key">>): boolean => KINDS.includes(q.kind) && !q.routine && !THEIRS.some((k) => String(q.key || "").startsWith(k));
 
+// An approval's answers, as its buttons say: its yes, then what else it offers ("Allow for this goal"), its no last.
+export function approvals(q: Pick<Question, "options">): string[] {
+  const all = (q.options || []).map((o) => o.label);
+  return all.length > 2 ? all : [all[0] || "Approve", all[1] || "Reject"];
+}
+
 export const ANSWER_MAX = 2000;
 // What `said` answers `q` with: one of its options, by its label whatever its case; for one that takes several, their
 // labels joined by ", ", as the page sends them; words, where it takes those.

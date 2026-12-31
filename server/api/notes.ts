@@ -25,6 +25,7 @@ import { agentMayNot, agentNoteRole, mayNot, noRole, notThere, noteMay, noteRole
 import { aRole, atLeast, isRole, ROLES_ON, stronger } from "../../plugin/shared/roles.ts";
 import type { May, Role } from "../../plugin/shared/roles.ts";
 import { canStart, steer } from "../core/commands.ts";
+import { leadShelves } from "./lead-asks.ts";
 import { rowsFor } from "./views.ts";
 import { workspacesNamed } from "./workspaces.ts";
 import { agentsByMachine, agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
@@ -581,7 +582,8 @@ export function noteWriteForAgent(o: User, me: Asker, b, may: (sha: string) => b
   // Archived, with its routines, as an Owner does from its page: on its own, nothing written.
   if (b.archive === true) {
     if (!n) return { error: "Say which doc to archive: note, its id.", status: 400 };
-    if (!atLeast(noteMay(o, n), "own")) return { error: `Not archived: an Owner of "${n.title}" archives it, and you aren't one.`, status: 403 };
+    const led = atLeast(noteMay(o, n), "own") || leadShelves(o, "note", n.id, n.title, noteMay(personOf(o), n));
+    if (led !== true) return led || { error: `Not archived: an Owner of "${n.title}" archives it, and you aren't one.`, status: 403 };
     const who = { agent: me.agent, post: me.post };
     commit({ t: "note.archive", nid: n.id, archived: true, by: who });
     routinesArchivedWith("note", n.id, true, who);
@@ -718,7 +720,7 @@ function notOnNote(o: User, id: string, need: "comment" | "edit" = "comment") {
   const n = state.notes[id];
   const who = o.display_name || o.username;
   if (!agentNote(o, id, "view")) return noNote(o, id);
-  const own = agentMayNot(o, n.title, (u) => noteMay(u, n), need);
+  const own = agentMayNot(o, { kind: "note", id: n.id, title: n.title }, (u) => noteMay(u, n), need);
   if (own) return own;
   const role = noteRole(o.id, n);
   if (need === "edit" && role === "comment") return { error: `${who} is a Commenter on "${n.title}": they can comment and suggest changes in it, not write it, and so can you: ab_note_suggest suggests an edit, ab_note_comment says something.`, status: 403 };

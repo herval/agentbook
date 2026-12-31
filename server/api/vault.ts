@@ -3,7 +3,6 @@
 // their passkey says so. After a change, their machines hear it now, not at their next poll (their prefs' `vault`
 // stamp), so agentbook-cli drops what it held and the next command has the new value.
 
-import crypto from "node:crypto";
 import { log, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
@@ -101,14 +100,13 @@ route("POST", "/api/vault/:id/replace", async (req, res, { params }) => {
   });
 });
 // A key's value, for its person to read: their passkey says yes each time, when they have one, as a page left open, or an
-// agent at work in their browser, is signed in as them. It's signed in a command's shape: an app from before this kind
-// signs an unknown command once it has asked its person, and refuses anything else it doesn't know (SignRequest.swift).
+// agent at work in their browser, is signed in as them.
 route("POST", "/api/vault/:id/reveal", async (req, res, { params }) => {
   const me = mine(req, res);
   if (!me) return;
   const b = await readBody<SignedBody>(req);
   const machine = machineName(PAGE_MACHINE_ID) || "";
-  if (!confirmed(req, res, b, "vault.reveal", { machine, key: params.id }, null, { cid: crypto.randomUUID(), args: {}, expires: new Date(Date.now() + 5 * 60e3).toISOString() })) return;
+  if (!confirmed(req, res, b, "vault.reveal", { machine, key: params.id })) return;
   answer(res, () => ({ value: vault.reveal(me, params.id, machine) }));
 });
 route("POST", "/api/vault/:id/note", async (req, res, { params }) => {

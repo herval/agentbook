@@ -13,9 +13,10 @@ import { roleOf } from "../../../plugin/shared/roles.ts";
 import { sharedIn } from "../../lib/shared.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, LaunchRow, PageRow, Scope, TaskRow, Thread } from "../../lib/types.ts";
-import type { Preset } from "../../../plugin/shared/types.ts";
-import { dropBoxPicks, GATEWAY_WS } from "../bar/compose.ts";
+import { goalRuns, leads } from "../../../plugin/shared/goals.ts";
+import { dropBoxPicks, GATEWAY_WS, setBoxPicks } from "../bar/compose.ts";
 import { sessionById } from "../worktrees/wips.ts";
+import type { TaskPicks } from "./picks.tsx";
 
 // What the Tasks page and its rows keep while you're on them (the old S.justDone, S.taskOpen, S.taskEdit, …).
 // Something you tick stays where it was, crossed out, until you leave the page, so a slip is easy to undo.
@@ -70,6 +71,20 @@ export const taskPeople = (t: TaskRow) => [t.owner_name, ...(t.people || []).map
 export const taskMine = (t: TaskRow) => t.mine !== false;
 export const atNames = (list: string[]) => list.map((u) => `@${u}`).join(", ");
 export const me = () => getApp().me?.username;
+
+// One that a thread with a goal booked for an agent, or for nobody yet: that thread starts it, so it's nothing you do. It's
+// yours to send again once the thread leads no more.
+export const inHand = (t: TaskRow): boolean => !!t.in_hand && !t.done && !t.for;
+// What a thread with a goal booked: the open ones, the soonest first, then the ones with no day in your order; and the done
+// ones, the latest first.
+export function bookedBy(post: string, all: TaskRow[] = tasksOf()): { open: TaskRow[]; done: TaskRow[] } {
+  const its = all.filter((t) => t.lead === post || t.from === post);
+  const day = (t: TaskRow) => t.day || "9";
+  return {
+    open: its.filter(ticked).sort((a, b) => day(a).localeCompare(day(b)) || a.rank - b.rank),
+    done: its.filter((t) => !ticked(t)).sort((a, b) => (b.done_at || "").localeCompare(a.done_at || "")),
+  };
+}
 
 export const sentOn = (t: TaskRow) => !!t.sent?.length || (t.posts || []).some((e) => e.post !== t.from && sessionById(e.post));
 export const taskThreads = (t: TaskRow) => [t.from, ...(t.posts || []).map((e) => e.post), t.done_post].map((id) => id && sessionById(id)).filter(Boolean);
@@ -148,13 +163,16 @@ function movedText(from: string, to: string) {
   return to ? `In ${name(to)}${from ? `, out of ${name(from)}` : ""}.` : `Out of ${name(from)}.`;
 }
 export const taskMovedText = (t: TaskRow, group: string) => movedText(t.group && groupById(t.group) ? `group:${t.group}` : "", `group:${group}`);
-// What's picked in a box, as the task keeps it: its workspace, its agent, and how that one starts.
-export function taskSays(p: Partial<Preset>): Pick<TaskRow, "workspace" | "agent" | "run"> {
+// What's picked in a box, as the task keeps it: its workspace, its agent and how that one starts, or the person it's for, and
+// its day.
+export function taskSays(p: Partial<TaskPicks>): Pick<TaskRow, "workspace" | "agent" | "run" | "for" | "day"> {
   const how = Object.entries({ model: p.model, effort: p.effort, mode: p.mode, branch: p.branch }).filter(([, v]) => v);
   return {
     workspace: p.ws && !p.ws.startsWith("~") ? p.ws : null,
     agent: p.agent || null,
     run: p.agent ? { ...Object.fromEntries(how), ...(p.ws === GATEWAY_WS ? { gateway: true as const } : {}) } : null,
+    for: p.person || null,
+    day: p.day || null,
   };
 }
 
@@ -201,7 +219,7 @@ export function cancelEdit() {
 }
 // Saving an edited task: only what changed; saving it empty deletes it. `says`: what its chips have, once you picked
 // something there; `place`: where it goes, once you picked that.
-export async function saveTaskEdit(id: string, { text, note, says, place }: { text: string; note: string; says?: Partial<Preset>; place?: string }) {
+export async function saveTaskEdit(id: string, { text, note, says, place }: { text: string; note: string; says?: Partial<TaskPicks>; place?: string }) {
   if (ui().taskEdit !== id) return;
   const task = taskById(id);
   cancelEdit();
@@ -221,18 +239,18 @@ export async function saveTaskEdit(id: string, { text, note, says, place }: { te
   const sent = await Promise.all([...(Object.keys(change).length ? [post(`/api/tasks/${encodeURIComponent(id)}`, change)] : []), ...pages]);
   if (moves && sent.every((r) => r.ok)) toast(movedText(from, place));
 }
-// What a task's workspace, agent and how that one starts become with `says`. The post box on the task's own page starts
-// over from them.
-function taskChange(task: TaskRow, says: Partial<Preset>) {
+// What a task's workspace, agent and how that one starts, the person it's for and its day become with `says`. The post box on
+// the task's own page starts over from them.
+function taskChange(task: TaskRow, says: Partial<TaskPicks>) {
   const to = taskSays(says);
   const how = (r: TaskRow["run"]) => JSON.stringify([r?.model, r?.effort, r?.mode, r?.branch, r?.gateway].map((x) => x || ""));
   const agent = to.agent !== (task.agent || null);
-  const change = { ...(to.workspace !== (task.workspace || null) ? { workspace: to.workspace } : {}), ...(agent ? { agent: to.agent } : {}), ...(to.agent && (agent || !task.run || how(to.run) !== how(task.run)) ? { run: to.run } : {}) };
+  const change = { ...(to.workspace !== (task.workspace || null) ? { workspace: to.workspace } : {}), ...(agent ? { agent: to.agent } : {}), ...(to.agent && (agent || !task.run || how(to.run) !== how(task.run)) ? { run: to.run } : {}), ...(to.for !== (task.for || null) ? { for: to.for } : {}), ...(to.day !== (task.day || null) ? { day: to.day } : {}) };
   if (Object.keys(change).length) dropBoxPicks(task.id);
   return change;
 }
 // The same for a task that isn't being edited any more.
-export function saveTaskPicks(task: TaskRow, says: Partial<Preset>) {
+export function saveTaskPicks(task: TaskRow, says: Partial<TaskPicks>) {
   const change = taskChange(task, says);
   if (Object.keys(change).length) void post(`/api/tasks/${encodeURIComponent(task.id)}`, change);
 }
@@ -254,9 +272,11 @@ export const moveTask = (id: string, before: string | null) => post(`/api/tasks/
 async function undoDelete(task: TaskRow) {
   const back = await post(`/api/tasks/${encodeURIComponent(task.id)}/restore`, {}, { quiet: !task.source });
   if (back.ok || task.source) return;
-  const { text, note, group, rank, workspace, agent, run, done, sent, posts } = task;
-  const anew = await post<{ id: string }>("/api/tasks", { text, note, group, rank, workspace, agent, run, done, sent, posts, pages: (task.pages || []).map((e) => e.page) });
-  if (anew.ok) for (const p of task.people || []) await post(`/api/tasks/${encodeURIComponent(anew.data.id)}/people`, { user: p.user, role: roleOf(p) });
+  const { text, note, group, rank, workspace, agent, run, for: whose, day, done, sent, posts } = task;
+  const anew = await post<{ id: string }>("/api/tasks", { text, note, group, rank, workspace, agent, run, day, done, sent, posts, pages: (task.pages || []).map((e) => e.page) });
+  if (!anew.ok) return;
+  for (const p of task.people || []) await post(`/api/tasks/${encodeURIComponent(anew.data.id)}/people`, { user: p.user, role: roleOf(p) });
+  if (whose) await post(`/api/tasks/${encodeURIComponent(anew.data.id)}`, { for: whose });
 }
 // Deleting it, with Undo for a few seconds.
 export async function deleteTask(task: TaskRow | undefined) {
@@ -272,13 +292,17 @@ export async function leaveTask(task: TaskRow | undefined, id: string) {
   if (getApp().route.name === "task" && getApp().route.id === task?.id) go("#/tasks");
   toast(task?.text ? `You're off "${task.text}".` : "You're off the task.");
 }
-// A new task, from a box: on top of your list, for a page, a group, a workspace and an agent (and how that one starts).
-// What was in the box comes back when it didn't go.
-export async function addTask(key: string, body: { text: string; page?: string | null; group?: string | null } & Partial<Pick<TaskRow, "workspace" | "agent" | "run">>) {
+// A new task, from a box: on top of your list, for a page, a group, a workspace and an agent (and how that one starts) or a
+// person, on a day.
+// What was in the box comes back when it didn't go. Who the next one is for, and where, stays picked; its day doesn't.
+export async function addTask(key: string, body: { text: string; page?: string | null; group?: string | null } & Partial<ReturnType<typeof taskSays>>) {
   setDraft(key, "");
+  if (body.day) setBoxPicks(key, { day: "" });
   const r = await post("/api/tasks", body);
-  if (!r.ok) setDraft(key, body.text);
-  return r.ok;
+  if (r.ok) return true;
+  setDraft(key, body.text);
+  if (body.day) setBoxPicks(key, { day: body.day });
+  return false;
 }
 // A thread's to-do onto your Tasks, for when it outlives the thread.
 export async function todoLater(id: string) {

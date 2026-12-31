@@ -52,7 +52,7 @@ export function markRuns(state: Pick<State, "sessions" | "messages" | "launches"
     if (!s) continue;
     if (!met.has(m.post) && m.routine?.why === "cron" && !s.launch && !s.cron) s.cron = { id: m.routine.id, name: m.routine.name };
     met.add(m.post);
-    if (m.from !== "human" || m.routine || m.hook || m.poll) continue;
+    if (m.from !== "human" || m.routine || m.hook || m.poll || m.goal) continue;
     if (m.ping && !(s.pinged >= m.at)) s.pinged = m.at;
     const opens = !m.ping && !opened.has(m.post) && startedWith(starts.get(m.post), m.text);
     if (opens) opened.add(m.post);

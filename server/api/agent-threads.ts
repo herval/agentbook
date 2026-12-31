@@ -1,5 +1,6 @@
 // What an agent does to its person's threads, as they would on the page: put one in a group (ab_group_add), and
-// archive its own thread or one it started (ab_thread_archive).
+// archive its own thread or one it started (ab_thread_archive). One that leads by a goal, those it leads too: below Admin,
+// once its person lets it (./lead-asks.ts).
 
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
@@ -11,7 +12,7 @@ import { allPosts, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { keptOut } from "../core/guards.ts";
 import { titleOf } from "./cli.ts";
 import { agentInGroup, agentSees, heldAgent } from "../core/acting.ts";
-import { onAdmin, outOfReach, reachOf, runsThread } from "../core/reach.ts";
+import { hasGoal, isLead, leadsThread, onAdmin, outOfReach, reachOf, runsThread, startedThread, underGoal } from "../core/reach.ts";
 import { seesPost } from "../core/follows.ts";
 import { groupMay } from "../core/may.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
@@ -21,6 +22,8 @@ import { keptOutFrom } from "./thread-search.ts";
 import { archiveThread } from "./archive.ts";
 import { namesThread } from "../../plugin/shared/ids.ts";
 import { startedBy } from "../../plugin/shared/subthreads.ts";
+import { goalGiven } from "../../plugin/shared/goals.ts";
+import { aboutThread, asksFirst, leadDid, leadMay } from "./lead-asks.ts";
 
 const personOf = (o: User) => o.display_name || o.username || "The person";
 const quoted = (s: string, n = 80) => `"${s.length > n ? s.slice(0, n - 1) + "…" : s}"`;
@@ -82,11 +85,12 @@ export async function groupAddFor(D: Device, o: User, me: Asker, b: Record<strin
   const name = self ? "This thread" : `${threadNameOf(p)} ${quoted(titleOf(p.s), 60)}`;
   const was = state.group_posts[p.id]?.group;
   if (was === g.id) return { text: `${name} is in ${quoted(g.name)} already.` };
-  // The group a thread on Admin is in is what it runs, so only its person moves it; and one held to something puts no
-  // thread from outside that in it.
+  // The group a thread on Admin is in is what it runs, and one with a goal leads there, so only its person moves it; and
+  // one held to something puts no thread from outside that in it.
+  if (goalGiven(p.s) && !onAdmin(p)) return { error: `${self ? "This thread" : threadNameOf(p)} has a goal, and leads the threads in the group it's in: only ${personOf(o)} puts it in one, or moves it.`, status: 403 };
   if (onAdmin(p)) return { error: `${self ? "This thread" : threadNameOf(p)} is on Admin, which runs the threads in the group it's in: only ${personOf(o)} puts it in one, or moves it.`, status: 403 };
   const here = postRef(me.post);
-  if (onAdmin(here) && reachOf(here) && !runsThread(here, p)) return { error: outOfReach(here, threadNameOf(p), personOf(o)), status: 403 };
+  if ((onAdmin(here) || hasGoal(here)) && reachOf(here) && !runsThread(here, p) && !underGoal(here, p)) return { error: outOfReach(here, threadNameOf(p), personOf(o)), status: 403 };
   // One the agent isn't in goes without its name.
   const old = state.groups[was] || null;
   const oldName = seesGroup(o, old) ? quoted(old.name) : null;
@@ -100,7 +104,7 @@ export async function groupAddFor(D: Device, o: User, me: Asker, b: Record<strin
   return { text: `${self ? "This thread is" : `${threadNameOf(p)} is`} in the group ${quoted(g.name)} now${moved}: ${self ? "you'll hear" : "it hears"} what the others in it do, and its brief.` };
 }
 
-// ab_thread_archive: archive this thread, or one it started (startedBy; any it runs, on Admin), as its
+// ab_thread_archive: archive this thread, or one it started (startedBy; any it runs, on Admin, or leads), as its
 // person's Archive does: out of their feed, what it asks them closed, its session put to sleep. Archiving itself, it
 // sleeps once this turn ends.
 export async function threadArchiveFor(D: Device, o: User, me: Asker, b: Record<string, unknown>): Promise<Reply> {
@@ -108,13 +112,14 @@ export async function threadArchiveFor(D: Device, o: User, me: Asker, b: Record<
   if (!here || here.D !== D) return { error: "ab_thread_archive works from a thread.", status: 400 };
   const st = D.store.state;
   const want = str(b.thread, 300).trim();
-  const all = onAdmin(here);
+  const all = onAdmin(here) || isLead(here);
+  const has = (p: PostRef) => runsThread(here, p) || leadsThread(here, p);
   let local = !want || want === "this" ? here.local : st.sessions[want] ? want : postRef(want)?.D === D ? postRef(want).local : null;
   if (all && want) {
-    let t = namedThread(D, o, me, want, (p) => p.id === here.id || runsThread(here, p));
+    let t = namedThread(D, o, me, want, (p) => p.id === here.id || has(p));
     if (!t.p && t.status !== 400) t = namedThread(D, o, me, want);
     if (!t.p) return { error: t.error, status: t.status };
-    if (t.p.id !== here.id && !runsThread(here, t.p)) return { error: outOfReach(here, threadNameOf(t.p), personOf(o)), status: 403 };
+    if (t.p.id !== here.id && !has(t.p)) return { error: outOfReach(here, threadNameOf(t.p), personOf(o)), status: 403 };
     if (t.p.D !== D) return { error: `${threadNameOf(t.p)} is on ${t.p.D.name}: a thread on Admin runs only those on its own machine, ${D.name}.`, status: 403 };
     local = t.p.local;
   }
@@ -130,7 +135,10 @@ export async function threadArchiveFor(D: Device, o: User, me: Asker, b: Record<
   const name = self ? "This thread" : `${threadNameOf(p)} ${quoted(titleOf(p.s), 60)}`;
   if (p.s.off) return { error: `${personOf(o)} stopped following ${self ? "this thread" : threadNameOf(p)}: it's archived already, and stays so until they follow it again.`, status: 409 };
   if (p.s.archived) return { text: `${name} is archived already.` };
+  const no = !self && asksFirst(here) && !startedThread(here, p) ? leadMay(here, "archive", p.id, { title: `Archive ${threadNameOf(p)}?`, detail: aboutThread(here, titleOf(p.s)) }) : null;
+  if (no) return no;
   const a = await archiveThread(p, all ? o.username : null, { self });
+  leadDid(here, "archive", p.id);
   const subs = a.subs ? ` Its ${a.subs === 1 ? "subthread went" : `${a.subs} subthreads went`} with it.` : "";
   if (self) return { text: `This thread is archived: it's out of ${personOf(o)}'s feed, and anything they write in it brings it back.${subs} Finish this turn as usual: a background session goes to sleep once it ends.` };
   return { text: `${name} is archived${a.slept ? ", and its session is asleep" : ""}.${subs} ${personOf(o)} brings it back by writing in it.` };

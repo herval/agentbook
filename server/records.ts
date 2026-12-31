@@ -49,11 +49,12 @@ import { pollGains } from "../plugin/shared/polls.ts";
 import type { FeedPost } from "../plugin/shared/feed-posts.ts";
 import { agentsGain, mergeAgentsOn } from "../plugin/shared/agents-on.ts";
 import type { AgentOn, HasAgents } from "../plugin/shared/agents-on.ts";
+import { toldOf } from "../plugin/shared/days.ts";
 import { mergeMarks } from "../plugin/shared/marks.ts";
 import { putNote } from "../plugin/shared/notes-hubs.ts";
 import { mergeRoutineOk, routineCodeGains } from "../plugin/shared/routines.ts";
 import type { SavedPipeline } from "../plugin/shared/saved-pipelines.ts";
-import type { Note, NoteVersion, RoutineCode, RoutineOk, Talk, ThreadMark } from "../plugin/shared/types.ts";
+import type { Note, NoteVersion, RoutineCode, RoutineOk, Talk, Task, ThreadMark } from "../plugin/shared/types.ts";
 import { commit, log, state, store } from "./core/state.ts";
 import { agentHere, agentRefOf, awayAgent, idHere, isAway, ownMachine, recordMachine, type Ref } from "./core/machines.ts";
 
@@ -126,7 +127,9 @@ const IDS: Partial<Record<RecordKind, (r: Obj, f: (id: string) => string) => voi
   },
   routines: (r, f) => ["agent", "thread"].forEach((k) => at(r, k, f)),
   tasks: (t, f) => {
-    ["agent", "from", "done_post"].forEach((k) => at(t, k, f));
+    ["agent", "from", "done_post", "lead"].forEach((k) => at(t, k, f));
+    if (t.told && typeof t.told === "object") at(t.told as Obj, "lead", f);
+    if (t.given && typeof t.given === "object") at(t.given as Obj, "post", f);
     each(t.posts, "post", f);
     each(t.sent, "post", f);
     each(t.sent, "launch", f);
@@ -455,11 +458,21 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken, dele
         continue;
       }
       const newer = !mine || String(record.changed || "") > String(mine.changed || "");
+      // Who was told a task's day is here: of either copy, for the one that stands (plugin/shared/days.ts).
+      const task = t.kind === "tasks" && mine ? [record, mine].map((x) => x as unknown as Task) : null;
+      const told = task && (newer ? toldOf(task[0], task[1]) : toldOf(task[1], task[0]));
+      if (told) record.told = told;
+      else if (task) delete record.told;
       // As new and not the same: that page's is right only if the record is its machine's (not this one's).
       const same = !newer && from.machine === m && m !== self && String(record.changed || "") === String(mine.changed || "") && differs(t.kind, id, record, mine);
       const gains = !newer && ((t.kind === "talks" && talkGains(mine as unknown as Talk, record as unknown as Talk)) || (t.kind === "feed_posts" && pollGains((mine as unknown as FeedPost).poll, (record as unknown as FeedPost).poll)));
-      // An older copy that knows of an agent on it, or off it, that this one doesn't: the one here, with that.
-      const agents = !newer && !same && HAS_AGENTS.has(t.kind) && agentsGain((mine as HasAgents).agents, (record as HasAgents).agents) ? ({ ...mine, agents: (record as HasAgents).agents } as Rec & Obj) : null;
+      // An older copy that knows of an agent on it, or off it, that this one doesn't, or that its day was told: the one
+      // here, with that.
+      const knows = {
+        ...(!newer && !same && HAS_AGENTS.has(t.kind) && agentsGain((mine as HasAgents).agents, (record as HasAgents).agents) ? { agents: (record as HasAgents).agents } : {}),
+        ...(!newer && !same && told && canonical(told) !== canonical(task![1].told ?? null) ? { told } : {}),
+      };
+      const adds = Object.keys(knows).length ? ({ ...mine, ...knows } as Rec & Obj) : null;
       // Its rows this page lacks, and from the page of the machine it belongs to, the ones it has that aren't the same
       // (other ids: taken before they went with refs), which take their place (`exact`).
       const exact = from.machine === m && m !== self;
@@ -484,8 +497,8 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken, dele
         });
         if (take.length) rows[part] = take;
       }
-      if (!newer && !same && !gains && !agents && !Object.keys(rows).length) continue;
-      commit({ t: "record.put", kind: t.kind, id, record: agents || (newer || same || gains ? record : null), rows, from: from.machine, ...(exact ? { exact: true } : {}) });
+      if (!newer && !same && !gains && !adds && !Object.keys(rows).length) continue;
+      commit({ t: "record.put", kind: t.kind, id, record: adds || (newer || same || gains ? record : null), rows, from: from.machine, ...(exact ? { exact: true } : {}) });
       if (newer) taken?.(t.kind, id);
       n++;
     }

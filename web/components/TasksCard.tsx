@@ -1,6 +1,7 @@
 // The Tasks card in the feed's right column (and a workspace's page, `own`). A feed narrowed to workspaces shows
 // their tasks, and the ones that aren't in any; narrowed to pages, the ones on them, or from their threads, as Tasks
-// does; a workspace's page (`own`), just its own.
+// does; a workspace's page (`own`), just its own. The feed's leaves out what a thread with a goal booked and starts itself:
+// that's under Coming up, beside this.
 import { useEffect, useRef } from "react";
 import { useDraft } from "../lib/hooks.ts";
 import { connectorsHref, NO_SCOPE, scopeHref, useRoute } from "../lib/route.ts";
@@ -12,7 +13,7 @@ import { BrandMark, closeForm, goConnect, taskConnectorsOf } from "./tasks/conne
 import { putIn, startPicks, useTaskChips } from "./tasks/picks.tsx";
 import { TaskRowItem } from "./tasks/TaskRow.tsx";
 import { SharedTaskItem } from "./tasks/SharedTask.tsx";
-import { addTask, doneTasks, oneOf, openTasks, pageById, SCOPED, setUi, taskGroups, tasksLens, taskSays, theirTasks, useTasksUi } from "./tasks/tasks.ts";
+import { addTask, doneTasks, inHand, oneOf, openTasks, pageById, SCOPED, setUi, taskGroups, tasksLens, taskSays, theirTasks, useTasksUi } from "./tasks/tasks.ts";
 import { NewCount } from "./people/SharedAsk.tsx";
 import { sharedAsks } from "../lib/shared.ts";
 
@@ -149,7 +150,7 @@ export function TasksCard({ own = null }: { own?: string | null }) {
   const shown = (t: TaskRow) => inWs(t) && onPages(t);
   const all = own ? `#/tasks?workspace=${encodeURIComponent(own)}` : scopeHref("tasks");
   const mine = openTasks();
-  const rows = mine.filter(shown);
+  const rows = mine.filter((t) => shown(t) && (own || !inHand(t)));
   // The ones of contacts you're on, after yours.
   const theirs = own ? [] : theirTasks("todo", scope);
   const elsewhere = own ? 0 : mine.filter((t) => !t.done && !shown(t)).length;

@@ -2,6 +2,7 @@
 // (the toast, ⌘K). Signed out, the sign-in page instead; and while Claude or ChatGPT signs in, only that (ConnectApp.tsx).
 import { useEffect, useLayoutEffect } from "react";
 import { FileViewer } from "./components/FileViewer.tsx";
+import { CommentBox, CommentOver, LitWords } from "./components/thread/WordComments.tsx";
 import { FullHead } from "./components/Full.tsx";
 import { ThemeDialog } from "./components/ThemePick.tsx";
 import { FindBar } from "./components/FindBar.tsx";
@@ -134,6 +135,9 @@ function SignedIn() {
       <FindBar />
       <HoldKeys />
       <FileViewer />
+      <CommentOver />
+      <CommentBox />
+      <LitWords />
       <AddWsDialog />
       <AddAgentDialog />
       <InstallDialog />

@@ -1,20 +1,24 @@
 // The file viewer's dialog (lib/viewer.ts opens it; App draws it once): a file of a set, its arrows going through the
 // rest; a picture of a thread you can write to, with marks on it (viewer-marks.tsx); or a file an agent named, read
-// from its thread's folder (a folder lists what's in it; Back goes up the trail). It's emptied on close, so a video
-// stops playing.
+// from its thread's folder (a folder lists what's in it; Back goes up the trail). Words you select in one that's text take
+// a comment (WordComments.tsx). It's emptied on close, so a video stops playing.
 import { useEffect, useRef, useState } from "react";
 import { FilePage } from "./FilePage.tsx";
 import { Icon } from "./Icon.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { writable } from "./thread/diff-view.tsx";
 import { MarksBody, MarksPop, closeMarks, markEscAt, markable } from "./thread/viewer-marks.tsx";
+import { CommentBox, CommentOver, CommentsFoot, WordsRoot, fileKey, hasBox, pathKey } from "./thread/WordComments.tsx";
 import { isPicFile, stagedMarks, stagedOf, stagedPic, whenUnstaged } from "./thread/staged.tsx";
-import { machineOf, tildeOn } from "../lib/agents.ts";
+import { machineOf, threadLabelled, tildeOn } from "../lib/agents.ts";
 import { ago, ext, kb, plural } from "../lib/format.ts";
 import { isImage, postPics } from "../lib/markdown.ts";
 import { threadRow } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
 import { PREVIEW_MAX, closeViewer, markSet, marks, openPeek, peekBack, peekUrl, setStagedApi, showFile, useViewer } from "../lib/viewer.ts";
 import type { PeekFile, ViewerFile } from "../lib/viewer.ts";
+import { closeComment, useWordComments, waitingOn } from "../lib/word-comments.ts";
+import type { Thread } from "../lib/types.ts";
 
 // The box's files, for a picture on it opened in the viewer; its comments go when it's taken off the box.
 setStagedApi({ files: stagedOf, orig: (f) => stagedMarks.get(f)?.orig || f, url: stagedPic, isPic: isPicFile });
@@ -26,6 +30,13 @@ const isMarkdown = (name: string) => /\.(md|markdown|mdx)$/i.test(name);
 // A markdown file's links go from its own folder: [the mockup](../designs/tasks.html).
 const joinPath = (dir: string, rel: string) => rel.split("/").reduce((at, p) => (p === ".." ? at.slice(0, -1) : p === "." || !p ? at : [...at, p]), dir.split("/")).join("/");
 const relink = (text: string, dir: string) => text.replace(/\]\((?![a-z]+:|[/~#])([^)\s]+)\)/gi, (m, u) => `](${joinPath(dir, u)})`);
+
+// The thread that gets comments on a file's words: the one it's from, or the one it's shown in, when that's yours to write to.
+const talksTo = (id: string | null | undefined): Thread | null => {
+  const s = id ? threadRow(id) : null;
+  return writable(s) ? s : null;
+};
+const fileThread = (f: ViewerFile | null | undefined) => (f && !f.staged ? talksTo(f.post || useViewer.getState().post) : null);
 
 // The iPhone app chooses between preview and download before receiving Content-Disposition.
 // Keep the header and the fallback in sync. Outside pictures still open at their source.
@@ -94,11 +105,12 @@ function ViewerText({ f, url }: { f: ViewerFile; url: string }) {
         <p className="muted">This file is empty.</p>
       </div>
     );
+  const words = { of: fileThread(f)?.id, on: { key: fileKey(f.id), file: f, source: isPage(f.name) } };
   if (/\.(md|markdown)$/i.test(f.name))
     return (
-      <div className="viewer-text">
+      <WordsRoot {...words} className="viewer-text">
         <Markdown text={text} pics={f.post ? postPics({ id: f.post }) : null} />
-      </div>
+      </WordsRoot>
     );
   if (/\.json$/i.test(f.name)) {
     try {
@@ -106,9 +118,9 @@ function ViewerText({ f, url }: { f: ViewerFile; url: string }) {
     } catch {}
   }
   return (
-    <div className="viewer-text">
+    <WordsRoot {...words} className="viewer-text">
       <pre>{text}</pre>
-    </div>
+    </WordsRoot>
   );
 }
 
@@ -182,9 +194,12 @@ function FileView() {
       {markable(f) ? (
         <MarksBody f={f} url={url} key={url} />
       ) : (
-        <div className="viewer-body">
-          <Preview f={f} url={url} source={source} key={`${url}|${source}`} />
-        </div>
+        <>
+          <div className="viewer-body">
+            <Preview f={f} url={url} source={source} key={`${url}|${source}`} />
+          </div>
+          <CommentsFoot s={fileThread(f)} />
+        </>
       )}
     </>
   );
@@ -271,14 +286,14 @@ function PeekBody({ f }: { f: PeekFile | null }) {
       </div>
     );
   return (
-    <div className="viewer-text">
+    <WordsRoot of={talksTo(pk.post)?.id} on={{ key: pathKey(pk.post, f.path), path: { at: f.path, title: f.name }, source: pk.source }} className="viewer-text">
       {isMarkdown(f.name) && !pk.source ? <Markdown text={relink(f.text, f.path.slice(0, f.path.lastIndexOf("/")))} peek={pk.post} /> : <PeekLines text={f.text} hit={pk.line} prose={/\.(md|markdown|mdx|txt|rst|log)$/i.test(f.name)} />}
       {f.truncated ? (
-        <p className="muted">
+        <p className="muted" data-no-words="">
           That's the first {kb(f.text.length)} of {kb(f.size)}.
         </p>
       ) : null}
-    </div>
+    </WordsRoot>
   );
 }
 
@@ -363,6 +378,7 @@ function PeekView() {
       <div className="viewer-body" ref={body}>
         <PeekBody f={f} />
       </div>
+      <CommentsFoot s={talksTo(pk.post)} />
     </>
   );
 }
@@ -400,6 +416,12 @@ export function FileViewer() {
       m.pins = m.pins.filter((p) => p.text.trim());
       if (m.pins.length && !s.kept) toast(`Kept ${plural(m.pins.length, "comment")} on that picture. Reopen to ${f.staged ? "add to your message" : "send"}.`);
     }
+    // Comments on words stay too: over their conversation's box where that's on the page.
+    const { open: box, of } = useWordComments.getState();
+    if (box && !of[box.of]?.find((c) => c.id === box.id)?.on.reply) closeComment();
+    const to = s.mode === "file" ? fileThread(f) : talksTo(s.pk.post);
+    const n = to && !s.kept && !hasBox(to.id) ? waitingOn(to.id).length : 0;
+    if (n) toast(`Kept ${plural(n, "comment")} for ${threadLabelled(to) || "the thread"}. Reopen the file to send.`);
     useViewer.setState({ open: false, kept: false, markOpen: null });
   };
   return (
@@ -415,10 +437,13 @@ export function FileViewer() {
         if (e.target === ref.current) return closeViewer(); // the backdrop
         // Anywhere else in the viewer: a mark's open box closes.
         closeMarks();
+        closeComment();
       }}
     >
       {open && (mode === "peek" ? <PeekView /> : <FileView />)}
       {open && mode === "file" && <MarksPop />}
+      {open && <CommentOver viewer />}
+      {open && <CommentBox viewer />}
     </dialog>
   );
 }

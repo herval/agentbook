@@ -33,6 +33,7 @@ import { CHECK_ROWS, checkKept } from "../plugin/shared/touched.ts";
 import type { MachineState, OpSpec } from "../plugin/shared/protocol.ts";
 import type { Avatar, CodeRun, Iso, Loop, RoutineRef } from "../plugin/shared/types.ts";
 import type { OpKind, OpOf } from "../plugin/shared/ops.ts";
+import { capsOf, isRuntimeId } from "../plugin/shared/runtimes.ts";
 import type { Mode, RuntimeId } from "../plugin/shared/runtimes.ts";
 import type { BotMaker } from "../plugin/shared/bots.ts";
 import type { PipelineSchedule } from "../plugin/shared/pipelines.ts";
@@ -50,7 +51,7 @@ const EXPIRES_SCALE = Number(process.env.AGENTBOOK_EXPIRES_SCALE || 1);
 
 // The ids in a view, by the fields they're in (as the page reads them), and what's left as it is: data an agent
 // wrote, and what a driver says about itself.
-const ID_KEYS = new Set(["id", "post", "file_id", "question_id", "lid", "launch", "agent", "done_post", "started_from", "side_of", "over"]);
+const ID_KEYS = new Set(["id", "post", "file_id", "question_id", "lid", "launch", "agent", "done_post", "started_from", "side_of", "over", "lead"]);
 const SKIP = new Set(["steps", "plan", "rt", "skills", "live", "diffs", "changes", "widgets", "snapshot", "attachments", "data", "loops", "prs", "stats", "context", "skill_uses", "mcps", "mcp_uses", "routines", "pipelines", "workspace", "models", "link", "drivers", "updates", "runs"]);
 
 // `work`: where a post's work goes (server/work.ts), kept apart from the machine's store. `blobOk(D, sha)`: whether
@@ -1022,9 +1023,11 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     const v = publicState(D.store.state, { going: (s) => (on && posts(s.id)?.going) || null, kept });
     // What it shares with another machine that has it now (an OpenClaw agent tower reaches itself) shows from there.
     const threads = (v.sessions = v.sessions.filter((s) => !shadowed(D, s.id)).map((s) => rowNow(D, s, posts(s.id), on)));
-    const agents: ((typeof v.agents)[number] & AgentInfo & { machine?: string; inactive?: boolean })[] = (v.agents = v.agents.filter((a) => !shadowed(D, a.id)));
+    const agents: ((typeof v.agents)[number] & AgentInfo & { machine?: string; inactive?: boolean; goals?: boolean })[] = (v.agents = v.agents.filter((a) => !shadowed(D, a.id)));
     v.questions = v.questions.filter((x) => !shadowed(D, x.post));
-    for (const a of agents) Object.assign(a, info[`agent:${a.id}`] || {}, { machine: D.name, inactive: !!a.hidden });
+    // A machine whose agentbook-cli is older starts a goal (shared/goals.ts) as any thread: fit() leaves that field off.
+    const leads = knows(D, "post.start", "goal");
+    for (const a of agents) Object.assign(a, info[`agent:${a.id}`] || {}, { machine: D.name, inactive: !!a.hidden, ...(leads && isRuntimeId(a.kind) && capsOf(a.kind).goals ? { goals: true } : {}) });
     const folders = info.folders || {};
     const live: Record<string, unknown> = {};
     // What a post is doing this moment, while its machine is there to say.

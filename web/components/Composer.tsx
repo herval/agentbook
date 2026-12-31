@@ -19,7 +19,7 @@ import { toast } from "../lib/toast.ts";
 import type { AgentRow, GroupRow, PageData, PageRow, Route, TaskRow } from "../lib/types.ts";
 import { CloudBox } from "./bar/compose-cloud.tsx";
 import type { PullFrom } from "./bar/compose-cloud.tsx";
-import { branchRequest, cloudOf, FEED_DRAFT, pickedGroup, putBack, sending, setComposeUi, startAdmin, startMode, startWithOf, useComposeUi, useStartWith, wantBranches, writesPage } from "./bar/compose-state.ts";
+import { boxStarted, branchRequest, cloudOf, FEED_DRAFT, pickedGroup, putBack, sending, setComposeUi, startGoal, startMode, startWithOf, useComposeUi, useStartWith, wantBranches, writesPage } from "./bar/compose-state.ts";
 import type { StartWith } from "./bar/compose-state.ts";
 import { setBoxPicks, setCompose, useCompose } from "./bar/compose.ts";
 import type { ComposePicks } from "./bar/compose.ts";
@@ -44,11 +44,13 @@ import { talkRows } from "./thread/guest-rows.ts";
 import { toHintText } from "./thread/Guests.tsx";
 import { putBackStaged, saidWith, stage, StagedChips, takeStaged, useStaged } from "./thread/staged.tsx";
 import { ComposeShare } from "./bar/ComposeShare.tsx";
+import { StartButton } from "./bar/StartButton.tsx";
 import { openAddWs } from "./workspaces/addws.ts";
 import { prLaunch, prPlace, useWorld, wipAgent, wipById, wipLaunch, wipWs } from "./worktrees/wips.ts";
 import type { Wip } from "./worktrees/wips.ts";
 import { startTalk } from "../views/thread/talk.ts";
 import { ADMIN } from "../../plugin/shared/admin.ts";
+import { goalAsk } from "../../plugin/shared/goals.ts";
 import type { AdminPlace } from "../../plugin/shared/admin.ts";
 
 // Machine and agent have separate menus. Their picks name one agent on that machine, which decides the projects
@@ -330,9 +332,14 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
   const { agentId, bar, dash, art, canvas, slides, design, model3d, take, systems, system, box, task, wip, routine, page, group, you, pg, grp, pick, draft, ws, checkout, name, branch, model, effort, pageValue } = picked;
   const [text] = useDraft(draft);
   const sendingTask = useSendTask((s) => s.forTask);
-  const onAdmin = useComposeUi((s) => s.adminAt[draft] === pick);
+  // As a goal, picked beside Start or typed as /goal, where the agent has one of its own that agentbook drives (as the
+  // server says: this page can be newer than the server, or than the agent's machine).
+  const goals = !you && page !== "new" && !picked.inGateway && !!agentOf(pick).goals;
+  const goalAt = useComposeUi((s) => !!s.goalAt[draft]);
+  const goal = goals && (goalAt || goalAsk(text)?.do === "set");
+  const onAdmin = useComposeUi((s) => s.adminAt[draft] === pick || (goal && !s.accessAt[draft]));
   const places = you ? [] : startsIn(picked, text, sendingTask);
-  const mode = you ? null : startMode(pick, picked.mode, places, onAdmin);
+  const mode = you ? null : startMode(pick, picked.mode, places, onAdmin, goal);
   const m = { ...picked, mode };
   const on = useComposeUi((s) => !!s.sending[draft]);
   const cloudOpen = useComposeUi((s) => s.cloudOpen);
@@ -495,7 +502,8 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
     // A task's own box, on its page: left empty, it sends the task as it's written.
     const onTask = task;
     const typed = getDraft(draft).trim();
-    const prompt = typed || (onTask ? taskPrompt(onTask) : "");
+    const asGoal = goals ? goalAsk(typed) : null;
+    const prompt = (asGoal?.do === "set" ? asGoal.text : typed) || (onTask ? taskPrompt(onTask) : "");
     if (!prompt) return refocus();
     const agentIdNow = pick;
     const modelV = model ? model.pick || undefined : undefined;
@@ -508,7 +516,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
     if (wip) {
       const w = wipById(wip.id);
       if (!w) return;
-      const extra: { agent: string; model?: string; effort?: string; mode?: string; admin_in?: boolean; people?: StartWith; bird?: string; files?: string[] } = { agent: agentIdNow, model: modelV, effort: effortV, mode: modeV, ...admin, people, bird };
+      const extra: { agent: string; model?: string; effort?: string; mode?: string; admin_in?: boolean; goal?: true; people?: StartWith; bird?: string; files?: string[] } = { agent: agentIdNow, model: modelV, effort: effortV, mode: modeV, ...admin, ...(goal ? { goal } : {}), people, bird };
       const staged = takeStaged("launch");
       sending(draft, true);
       setDraft(draft, "");
@@ -519,7 +527,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
         ok = r.ok;
         if (r.ok) {
           useStartWith.setState({ [pick]: undefined });
-          startAdmin(draft, null);
+          boxStarted(draft);
           if (bird) void presetUsed(bird);
           setCompose((s) => ({ taskPicks: { ...s.taskPicks, [`wip:${w.id}`]: { agent: agentIdNow } } }));
           blurIfEmpty();
@@ -530,7 +538,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
       } finally {
         sending(draft, false);
         if (!ok) {
-          putBack(draft, prompt);
+          putBack(draft, typed);
           putBackStaged("launch", staged);
         }
       }
@@ -602,11 +610,11 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
             : taking
               ? `Import this claude.ai artifact into agentbook with ab_artifact (its description says which files to read first), with keep: true, so it's mine here. If it's of a kind ab_artifact can't bring in, say which it is and stop. ${prompt}`
               : prompt;
-      const r = await post<{ cloning?: boolean; making?: boolean; branch?: string }>("/api/launch", { prompt: saidWith(asked, staged), root, clone, repo: m.onRepo || undefined, agent: agentIdNow, files, machine, model: modelV, effort: effortV, mode: modeV, ...admin, gateway, people, task: taskText, on_task: (taskText && forTask) || undefined, page: pageId, group: groupId, bird, ...onRoutine, ...(clone || groupDir || gateway ? {} : branchRequest(pickedBranch)) });
+      const r = await post<{ cloning?: boolean; making?: boolean; branch?: string }>("/api/launch", { prompt: saidWith(asked, staged), root, clone, repo: m.onRepo || undefined, agent: agentIdNow, files, machine, model: modelV, effort: effortV, mode: modeV, ...admin, ...(goal ? { goal } : {}), gateway, people, task: taskText, on_task: (taskText && forTask) || undefined, page: pageId, group: groupId, bird, ...onRoutine, ...(clone || groupDir || gateway ? {} : branchRequest(pickedBranch)) });
       ok = r.ok;
       if (r.ok) {
         useStartWith.setState({ [pick]: undefined });
-        startAdmin(draft, null);
+        boxStarted(draft);
         if (r.data.queued) toast(waits(r.data, "the thread starts"));
         if (bird) void presetUsed(bird);
         // A post for a task: the task follows the session it starts.
@@ -640,7 +648,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
     } finally {
       sending(draft, false);
       if (!ok) {
-        if (typed) putBack(draft, prompt);
+        if (typed) putBack(draft, typed);
         putBackStaged("launch", staged);
         if (forTask && !onTask && !useSendTask.getState().forTask) useSendTask.setState({ forTask });
       }
@@ -686,6 +694,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
   );
 
   const placeholder =
+    (goal && "What should be true at the end?") ||
     box ||
     (task
       ? "Start a thread on it… (empty sends the task as written)"
@@ -771,7 +780,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
     <MsgBox
       draft={draft}
       placeholder={placeholder}
-      label={you ? "What you write" : pg && pg !== "new" ? "What to ask about it or change" : "What the agent should do"}
+      label={goal ? "Goal" : you ? "What you write" : pg && pg !== "new" ? "What to ask or change" : "What the agent should do"}
       page={pageValue && pageValue !== "new" && !pageValue.startsWith("group:") ? pageValue : undefined}
       onSend={() => void start()}
       boxRef={boxRef}
@@ -801,6 +810,20 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
         </p>
       ) : null}
     </>
+  );
+
+  const startBtn = (
+    <StartButton
+      id={draft}
+      busy={on}
+      goal={goals ? goal : null}
+      pill={asSheet}
+      onGoal={(v) => {
+        const typed = goalAsk(getDraft(draft));
+        if (!v && typed?.do === "set") setDraft(draft, typed.text);
+        startGoal(draft, v);
+      }}
+    />
   );
 
   if (asSheet) {
@@ -842,10 +865,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
               {cloudBtn}
               {attachBtn}
               <ComposeShare at={pick} people={startWith} cls="share-btn--sheet" />
-              <button className="compose-send compose-send--pill" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
-                <span>{on ? "Starting…" : "Start"}</span>
-                <Icon name="arrowUp" />
-              </button>
+              {startBtn}
             </div>
           </form>
         </section>
@@ -896,10 +916,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
             {onPoll ? <PollButton onClick={onPoll} /> : null}
             {attachBtn}
             <ComposeShare at={pick} people={startWith} cls="share-btn--box" />
-            <button className="compose-send" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
-              <Icon name="arrowUp" />
-              <span className="q-lbl">{on ? "Starting…" : "Start"}</span>
-            </button>
+            {startBtn}
           </div>
         </div>
         {extras}

@@ -11,7 +11,7 @@
 // What someone else asks you, names you in, says on your thread or put you in (`needs` on its line: an ask to be your
 // contact or into something of theirs, a mention, a comment, a group, task, page or thread of theirs) is on Needs you
 // too (`invites`), until you answer it, open it or dismiss it (./invites.tsx). So is something of yours that a contact
-// sees since (kind "sees").
+// sees since (kind "sees"), and a task whose day is here (kind "day"), until that's done, moved or dismissed.
 import { useMemo } from "react";
 import { create } from "zustand";
 import { post } from "../../lib/api.ts";
@@ -23,7 +23,7 @@ import type { Role } from "../../../plugin/shared/roles.ts";
 export { addedKey };
 
 // A line under the bell, as the server's addedFor sends it: what someone put you in, or a thread's news (`news`:
-// "turn", "pr", a flag) or that Auto-archive archived it (kind "archived").
+// "turn", "goal", "pr", a flag) or that Auto-archive archived it (kind "archived").
 export type BellLine = Added & {
   news?: string;
   title?: string;
@@ -43,6 +43,8 @@ export type BellLine = Added & {
   role?: Role;
   // What they wrote: a comment on your thread.
   quote?: string;
+  // A task whose day is here (kind "day"): yours to do, rather than one no thread started.
+  mine?: boolean;
   // Something of yours that's new to a contact, when it's more than one thing: the newest threads and docs of it, and how
   // many there are (server/api/sees.ts).
   items?: { kind: string; id: string; title: string }[];
@@ -68,8 +70,8 @@ export const failingWords = (f: Failing) => (f.times > 1 ? `Failed ${f.times}×`
 export const freshKey = (x: BellLine) => `${addedKey(x)}@${x.at}`;
 // A kind this page doesn't know (the server is newer than the page, until it reloads) isn't drawn as another kind's
 // line.
-const ADDED_KINDS = new Set(["news", "archived", "task", "fpost", "group", "page", "thread", "contact-ask", "contact", "mention", "space", "comment", "sees"]);
-export const ASKING_WORDS: Record<string, string> = { blocked: "is blocked", needs_you: "needs you", stopped: "stopped", person: "has a message for you" };
+const ADDED_KINDS = new Set(["news", "archived", "task", "day", "fpost", "group", "page", "thread", "contact-ask", "contact", "mention", "space", "comment", "sees"]);
+export const ASKING_WORDS: Record<string, string> = { blocked: "is blocked", needs_you: "needs you", stopped: "stopped", stuck: "is stuck", person: "has a message for you" };
 
 // What the bell keeps in this page: the notifications that were new when it opened (`fresh`, their keys, marked with a
 // dot while it's open), and what you dismissed or cleared here, until the chrome says so too.

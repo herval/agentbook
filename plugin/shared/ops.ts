@@ -7,7 +7,7 @@
 // An op names what it changes by id (`post`, `lid`, `tid`…) and says only what changes. A field the store fills in
 // when it's left out (an id, a default) is optional here. `seq` and `at` are the store's own (Logged).
 
-import type { AnswerFile, FormField, FormFile, FormValue, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, Hook, HookWait, HookWake, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PollWake, PostPr, Preset, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, SubRef, Task, TaskPage, TaskPost, TaskRun, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, WebPage, Workspace } from "./types.ts";
+import type { AnswerFile, FormField, FormFile, FormValue, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, Hook, HookWait, HookWake, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PollWake, PostPr, Preset, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, SubRef, Task, TaskPage, TaskPost, TaskRun, TaskSent, TaskSource, TaskTold, TurnChanges, TurnShape, Visibility, WebPage, Workspace } from "./types.ts";
 import type { McpAsked } from "./mcp-servers.ts";
 import type { VaultAsked } from "./vault.ts";
 import type { ThemeId } from "./themes.ts";
@@ -25,6 +25,7 @@ import type { TaskShipOp } from "./task-ship.ts";
 import type { FeedPostOp } from "./feed-posts.ts";
 import type { PipelineOp } from "./saved-pipelines.ts";
 import type { Fallback, FallbackPick } from "./fallbacks.ts";
+import type { BookedNext, Goal, GoalStep } from "./goals.ts";
 import type { PipelineCourse } from "./pipelines.ts";
 import type { Spent } from "./tokens.ts";
 
@@ -76,10 +77,12 @@ export type SessionOp =
   // The model picked for its next turn; null once it's switched.
   | { t: "session.model"; post: string; model: string | null }
   // `pick`: what's picked for its next turn (null undoes it); `mode`/`effort`: what it's in now.
-  | { t: "session.mode"; post: string; pick?: Mode | null; mode?: Mode; admin?: boolean; admin_in?: boolean }
+  | { t: "session.mode"; post: string; pick?: Mode | null; mode?: Mode; admin?: boolean; admin_in?: boolean; admin_own?: boolean }
   | { t: "session.effort"; post: string; pick?: string | null; effort?: string }
   // Who took it over when its agent couldn't go on (fallbacks.ts); null once it's switched back.
   | { t: "session.fallback"; post: string; fallback: Fallback | null }
+  // Its goal, as that stands now (goals.ts); null once it has none.
+  | { t: "session.goal"; post: string; goal: Goal | null }
   // The pipeline's run it stands for, as that is now (cli/pipelines/thread.ts).
   | { t: "session.pipeline"; post: string; pipeline: PipelineCourse }
   // A copy Claude Code started on a resume (`copy`: its session id, or the start of it) is this thread; with `follow`,
@@ -91,6 +94,7 @@ export type SessionOp =
   | { t: "session.group"; post: string; gid: string | null }
   | { t: "session.wip"; post: string; sid: string | null }
   | { t: "session.paged"; post: string; pid: string | null }
+  | { t: "session.booked"; post: string; next: BookedNext | null }
   // What it waits for with ab_when (plugin/shared/hooks.ts): a hook made (`hook`), or one gone (`id`, `off`: it fired,
   // its deadline passed, or it was stopped).
   | { t: "session.when"; post: string; hook?: Hook; id?: string; off?: "fired" | "expired" | "stopped" };
@@ -124,7 +128,7 @@ export type AgentOp =
 export type LaunchOp =
   // A thread started from agentbook, until its session says hello (store.ts's apply says what each field is for). `note`: as
   // launch.fail's, from the start: for one agentbook-cli stops during.
-  | ({ t: "launch.add"; lid: string; agent: string; prompt: string; files?: string[]; post?: string | null; resume?: boolean; named?: boolean; teleport?: string | null; visibility?: Visibility | null; cloning?: string | null; step?: string | null; task?: string | null; page?: string | null; group?: string | null; model?: string | null; effort?: string | null; mode?: Mode | null; routine?: RoutineRef | null; noted?: boolean; note?: string | null; own?: string; user?: string | null; side_of?: string; started_from?: string; over?: string; admin?: boolean; admin_in?: boolean; bird?: string | null } & Omit<Where, "repo">)
+  | ({ t: "launch.add"; lid: string; agent: string; prompt: string; files?: string[]; post?: string | null; resume?: boolean; named?: boolean; teleport?: string | null; visibility?: Visibility | null; cloning?: string | null; step?: string | null; task?: string | null; page?: string | null; group?: string | null; model?: string | null; effort?: string | null; mode?: Mode | null; routine?: RoutineRef | null; noted?: boolean; note?: string | null; own?: string; user?: string | null; side_of?: string; started_from?: string; over?: string; admin?: boolean; admin_in?: boolean; goal?: string; bird?: string | null } & Omit<Where, "repo">)
   | { t: "launch.cloned"; lid: string }
   // What it's doing before its session is up, and how far it got (`done` of `total` files).
   | { t: "launch.step"; lid: string; step: string | null; done?: number; total?: number }
@@ -140,7 +144,8 @@ export type LaunchOp =
 /* ---------- questions, files and messages ---------- */
 
 export type QuestionOp =
-  | { t: "question.ask"; post: string; qid?: string; kind?: string; title: string; detail?: string; preview?: string; options?: QuestionOption[]; default?: string | null; until?: Iso | null; key?: string | null; request_id?: string | null; tool_name?: string | null; hook?: boolean; blocks?: boolean; other?: boolean; always?: string | null; routine?: QuestionRoutine | null; mcp?: McpAsked | null; vault?: VaultAsked; sub?: SubRef | null; web?: WebPage | null; fields?: FormField[]; pins?: Record<string, string> }
+  | { t: "question.ask"; post: string; qid?: string; kind?: string; title: string; detail?: string; preview?: string; options?: QuestionOption[]; default?: string | null; until?: Iso | null; key?: string | null; request_id?: string | null; tool_name?: string | null; hook?: boolean; blocks?: boolean; other?: boolean; always?: string | null; routine?: QuestionRoutine | null; mcp?: McpAsked | null; vault?: VaultAsked; sub?: SubRef | null; web?: WebPage | null; lead?: string; goal_steps?: GoalStep[]; fields?: FormField[]; pins?: Record<string, string> }
+  | { t: "question.pass"; post: string; qid: string }
   // `by`: "human" (with `user`, who), "agent" (one of theirs answered for them: `user` is its thread's name), or what
   // answered it instead ("terminal", "gone", "skipped", "expired"…).
   | { t: "question.answer"; qid: string; value: string | null; by?: string; user?: string | null; file_id?: string | null; file?: AnswerFile | null; mode?: Mode; answers?: FormValue[]; files?: FormFile[] };
@@ -160,7 +165,7 @@ export type MessageOp =
   // `ext`: its id in the agent's own record; `queue`:
   // one of yours that waits for the turn to end; `resume`: it resumes the thread; `intro`, `note`: what its machine
   // tells the agent before and after your words.
-  | { t: "message.add"; post: string; mid?: string; from: "human" | "agent"; via?: string; text?: string; file_id?: string | null; files?: string[]; when?: Iso; ext?: string; resume?: string | null; routine?: RoutineRef | null; ping?: PingRef | null; hook?: HookWake | null; wait?: HookWait | null; poll?: PollWake | null; queue?: boolean; command?: string; user?: string | null; intro?: string; note?: string; own?: string; launch?: string; pins?: Record<string, string> }
+  | { t: "message.add"; post: string; mid?: string; from: "human" | "agent"; via?: string; text?: string; file_id?: string | null; files?: string[]; when?: Iso; ext?: string; resume?: string | null; routine?: RoutineRef | null; ping?: PingRef | null; hook?: HookWake | null; wait?: HookWait | null; poll?: PollWake | null; goal?: boolean; queue?: boolean; command?: string; user?: string | null; intro?: string; note?: string; own?: string; launch?: string; pins?: Record<string, string> }
   | { t: "message.release"; post: string; mid: string }
   | { t: "message.files"; post: string; ext: string; files: string[] }
   | { t: "message.text"; post: string; ext: string; text: string }
@@ -188,15 +193,21 @@ export type WorkspaceOp =
   // `machine`: the one it belonged to (core/machines.ts stamps it), so its removal reaches the pages that had it.
   | { t: "workspace.remove"; wid: string; machine?: string | null };
 
-// Who did something to a task, for its group's news (groups.ts's taskNews): a name, or the thread of an agent.
+// Who did something to a task, for its group's news (groups.ts's taskNews): a name, or the thread of an agent. `what`: who
+// it's for now and when, in words, when that's what they said.
 interface TaskBy {
   who?: string;
   by?: string | null;
+  what?: string;
 }
+// Who a task is for besides an agent, for which day, and the lead that says so.
+type TaskFor = Pick<Task, "for" | "day" | "lead">;
 export type TaskOp =
   // One of your tasks, or one put back by Undo as it was (store.ts's apply says what each field is for).
-  | ({ t: "task.add"; tid: string; machine?: string | null; owner: string; text: string; note?: string | null; workspace?: string | null; agent?: string | null; run?: TaskRun | null; rank?: number; added?: Iso; done?: boolean; done_at?: Iso | null; sent?: TaskSent[]; posts?: TaskPost[]; pages?: (string | (Pick<TaskPage, "page"> & Partial<TaskPage>))[]; page?: string; group?: string | null; from?: string; source?: TaskSource; answers?: Task["answers"]; scope?: "thread" | null; later?: boolean } & TaskBy)
-  | ({ t: "task.edit"; tid: string; text?: string; note?: string | null; workspace?: string | null; agent?: string | null; run?: TaskRun | null; page?: string | null; group?: string | null } & TaskBy)
+  | ({ t: "task.add"; tid: string; machine?: string | null; owner: string; text: string; note?: string | null; workspace?: string | null; agent?: string | null; run?: TaskRun | null; rank?: number; added?: Iso; done?: boolean; done_at?: Iso | null; sent?: TaskSent[]; posts?: TaskPost[]; pages?: (string | (Pick<TaskPage, "page"> & Partial<TaskPage>))[]; page?: string; group?: string | null; from?: string; source?: TaskSource; answers?: Task["answers"]; scope?: "thread" | null; later?: boolean } & TaskBy & TaskFor)
+  | ({ t: "task.edit"; tid: string; text?: string; note?: string | null; workspace?: string | null; agent?: string | null; run?: TaskRun | null; page?: string | null; group?: string | null } & TaskBy & TaskFor)
+  // Its day is here, or it's late, and someone heard (Task.told).
+  | ({ t: "task.told"; tid: string; day: string | null; late?: boolean } & Pick<TaskTold, "lead" | "bell">)
   // Ticked off (`done`, true unless false): by `by`, an agent's thread, or by you (`user`).
   | ({ t: "task.done"; tid: string; done?: boolean; user?: string | null } & TaskBy)
   // What a connector learned of its issue.
@@ -205,7 +216,8 @@ export type TaskOp =
   | { t: "task.scope"; tid: string; scope: "thread" | null }
   // Its place on its owner's list, or on `user`'s, someone it's shared with.
   | { t: "task.move"; tid: string; rank: number; user?: string }
-  | { t: "task.person"; tid: string; user: string; role?: Role; remove?: boolean; by?: string | null; rank?: number }
+  // `booked`: a lead gave it to them.
+  | { t: "task.person"; tid: string; user: string; role?: Role; remove?: boolean; by?: string | null; rank?: number; booked?: boolean }
   // The agents on it (agents-on.ts): put on, let do more or less, or taken off.
   | { t: "task.agents"; tid: string; set: AgentSet[] }
   | { t: "task.visibility"; tid: string; visibility?: Visibility; show_work?: boolean }
@@ -215,7 +227,7 @@ export type TaskOp =
   // What was deleted, put back as it was (`task`); or a connector's, back in sight.
   | { t: "task.restore"; tid: string; task?: Task }
   // Sent to an agent (`launch`, the start it went out as).
-  | { t: "task.send"; tid: string; launch: string; agent?: string | null; user?: string | null }
+  | { t: "task.send"; tid: string; launch: string; agent?: string | null; user?: string | null; brought?: boolean }
   // A session on another machine, which this one hears of from its server.
   | { t: "task.linked"; tid: string; launch: string; post: string }
   // A page linked to it, or unlinked (`linked: false`).

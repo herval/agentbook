@@ -32,6 +32,7 @@ Run the plugin straight from your checkout, without installing it:
 - What a test makes in the system's temp folder is removed as it passes, and kept a day when it fails, for a look (`test/harness-tmp.ts`; `AGENTBOOK_TEST_KEEP_TMP=1` keeps it for good).
 - Chrome profiles for artifact previews and `browserFor` are disposable. The launcher waits for Chrome to exit and removes the profile even on startup failure. At most once an hour per process, the next launch checks for marked profiles left behind for two days with no live owner or browser. `AGENTBOOK_TEST_KEEP_TMP=1` also keeps these profiles.
 - A test's Claude Code settings are in a folder of its own there too, never your `~/.claude.json` (`test/harness-claude.ts`). Your Codex, OpenClaw, Hermes, DeepSeek Harness, Antigravity and Grok are off in a test, unless it brings a stand-in (`test/harness.ts`).
+- A test that needs tomorrow moves its agentbook's clock, and its own, a day on (`test/harness-clock.ts`). What agentbook does at a time of day it does all day there: `AGENTBOOK_DAYS_AT=0` for the tasks whose day has come, looked at every `AGENTBOOK_DAYS_SWEEP_MS`.
 - CI (`.github/workflows/ci.yml`) splits the tests over four machines, each a share about as long as the others (`AGENTBOOK_TEST_SHARE=2/4`, `test/harness-shares.ts`), and starts the longest first. How long each takes is in `test/timings.json`: a new test needs no line there, and `node scripts/test-timings.ts` writes the file again from the latest runs once the shares have drifted apart.
 - The tests of Agentbook for Chrome take a Chrome that loads unpacked extensions, and are skipped unless `AGENTBOOK_TEST_EXTENSION` has the path of one ([Verify a build](chrome.md#verify-a-build)). CI runs them in the runner's Chromium.
 - `make linux` runs CI's steps on your machine, in a Linux container with systemd running (`test/linux/`): `make test`, then the seats tests as root (`test/seats.ts`, `test/seat-helper.ts`), which a Mac skips. It takes docker; on a Mac, `brew install colima docker` and `colima start`. `STEPS="seats seat-helper"` runs only those. There's no Chrome for Linux on arm64, so on a Mac the page tests skip there.
@@ -54,7 +55,7 @@ node test/rings.ts    # the thread map, a page of its own from there: which agen
 node test/one-gateway.ts # an OpenClaw thread two of your machines have is one thread; twins.ts (the ids they share)
 node test/tokens.ts   # the tokens a thread used: from Claude Code's transcripts and Codex's running total, their list prices, kept across a restart
 node test/step-counts.ts # how many steps a long thread took: what's before the part agentbook-cli follows, counted from its transcript or Codex's history, across restarts
-node test/said.ts     # a comment on diff lines, and marks on a picture, as a message: what the agent reads, read back
+node test/said.ts     # a comment on diff lines, marks on a picture, and comments on words, as a message: what the agent reads, read back
 node test/hub.ts      # a server and a laptop's CLI: threads, messages that wait, the gate's log
 node test/forms.ts    # a form an agent asks you to fill in (ab_form): its fields, the answers and the file it gets; forms-ui.ts (on a thread and in Compact, in a real browser)
 node test/rests.ts    # a Codex thread that Codex lets go of: what it asked stays on Needs you, and your answer picks it up
@@ -68,6 +69,16 @@ node test/backup-run-ui.ts # a routine's run whose agent is signed out and whose
 node test/claude-hangs.ts # Claude Code hanging as a thread wakes: the message says how long agentbook waited, and names a stuck keychain
 node test/full-access.ts # Claude Code's warning about Full access, accepted from a start or a message it refused; full-access-ui.ts (in a real browser)
 node test/gate.ts     # the gate: a fake server sends a real CLI good and bad commands
+node test/goals.ts    # a thread with a goal: its rounds, asleep while its threads work, woken with what they say, Pause, a limit, stuck, a side thread off it (Claude Code)
+node test/goal-loop.ts # what a goal does when things go wrong or cross: two leads that ping each other, a queue on hold, an error, a command left running, archived
+node test/goal-agents.ts # a goal on Codex and Hermes, each with its own /goal (ONLY=codex or ONLY=hermes for one)
+node test/goal-fallbacks.ts # a goal its thread's fallbacks go on with, and what comes back with it
+node test/leads.ts    # what a lead may do in its group: its plan OK'd once, what it asks after that, its threads' questions
+node test/booked.ts   # work a lead books on Tasks, for an agent or a person, with a day: who may, who hears on the day, and how the goal sleeps until then
+node test/task-days.ts # the day a task is booked for: nobody hears before 9:00, who does then, not while an agent is on it, and what a goal sleeps until
+node test/spoke-asks.ts # what a spoke's agents may do with a hub's Tasks: only with their own machine's, in whatever shape they name one
+node test/booked-ui.ts # booked work on the page: a task's day and who it's for, Coming up, Needs you and the goal's bar (in a real browser)
+node test/goals-ui.ts # a goal on the page: the menu on Start, the bar and its dialog, the plan and the asks (in a real browser)
 node test/offline.ts  # a machine that's off: its threads whole, what you send it waits
 node test/main-branch.ts # a workspace's main branch kept up to date: only forward, never over a change, off when its switch is
 node test/wip-standing.ts # where each branch stands against main: 5 checks at a time, kept over a restart, a cut-off one never landed
@@ -129,6 +140,7 @@ node test/routine-feed-ui.ts # whether a routine's runs post to the feed, for ag
 node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automations
 node test/multiuser.ts # several people on one server: everything each can read and change of the others', machines with one name
 node test/purge.ts    # what goes from the database when an account is deleted, and when a machine becomes a spoke
+node test/word-comments-ui.ts # comments on words you select, in a file and in a reply: written, waiting over the reply box, sent, and a quote pressed, on the thread's page, in Chat, on a card and on a phone, in a real browser
 node test/pictures-ui.ts # the feed as pictures: one pin a post, its cover, the wall's columns, and comments on a picture, in a real browser; pins.ts (which picture, which column)
 node test/pictures.ts # pictures from the web in threads and pages: kept on the server, fetched only as named, only from the internet
 node test/email-invites.ts # invites by email: one to someone without agentbook, found as they log in, accepted with no second yes; one taken back, one declined

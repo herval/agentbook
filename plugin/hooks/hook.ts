@@ -19,6 +19,7 @@ import { api, appOf, channelMode, describe, headless, hello, identity, offSwitch
 import { markOff } from "../shared/off.ts";
 import { HOME } from "../shared/home.ts";
 import { keyRefs, runsVault, shellQuote, vaultShell } from "../shared/vault.ts";
+import { GOAL_HEAD, LEADS_WORD } from "../shared/goals.ts";
 import type { OutboxEvent, Question } from "../shared/types.ts";
 import { mermaidError } from "../lib/mermaid-check.ts";
 import { MERMAID_TIPS, mermaidInFile, mermaidWhy } from "../shared/mermaid.ts";
@@ -296,16 +297,18 @@ async function main() {
   };
   // Owed from the start (owe), since the hook may run out of its seconds before it gets this far.
   const endTurn = async (end: Record<string, unknown>, timeout: number) => {
-    await call("POST", "/status", end, timeout);
+    const r = await call("POST", "/status", end, timeout);
     owe(null);
+    return r;
   };
   // `at`: when, as agentbook-cli can hear it after this gave up. A reply it never hears it adds from the session's
   // transcript (cli/runtimes/claude-code/replies.ts).
   const mirror = (from: "human" | "agent", text: string | null | undefined) => text && call("POST", "/messages", { from, via: "terminal", at: new Date().toISOString(), text: String(text).slice(0, 12000) }).catch(() => {});
   // Events from agentbook, consumed now.
   // `news`: with what changed in its group since it last heard, even when nothing else waits (a prompt).
-  const takeEvents = async (news = false, timeout?: number): Promise<OutboxEvent[]> => {
-    const { events } = await call("GET", `/events?ack=1${news ? "&news=1" : ""}`, undefined, timeout);
+  // `round`: as Claude stops, when what waits for its turn to end goes in too if that only ends a round of its goal.
+  const takeEvents = async (news = false, timeout?: number, round = false): Promise<OutboxEvent[]> => {
+    const { events } = await call("GET", `/events?ack=1${news ? "&news=1" : ""}${round ? "&round=1" : ""}`, undefined, timeout);
     return events.map((e) => e.event).filter((e) => e.type !== "permission");
   };
 
@@ -369,7 +372,7 @@ async function main() {
       // A new turn: the last one's end, if still owed, would end this one instead.
       owe(null);
       // Visual mode's reminder to show how the turn went, from agentbook.
-      const started = await status("working", firstLine(typed) || FROM_DASH[kind] || "Working", { turn: "start", settle_permissions: true, transcript: input.transcript_path, app: appOf() });
+      const started = await status("working", GOAL_HEAD.test(typed) ? "Reading news for the goal" : firstLine(typed) || FROM_DASH[kind] || "Working", { turn: "start", settle_permissions: true, transcript: input.transcript_path, app: appOf() });
       const said = started?.remind ? [started.remind] : [];
       // Its first prompt registered it (a session in a terminal, see SessionStart): what SessionStart would have said.
       const context = registered ? await contextOf() : "";
@@ -412,7 +415,7 @@ async function main() {
         const questions = input.tool_input?.questions || [];
         const picked: Record<string, string> = {};
         answers.forEach((q, i) => {
-          if (q.by !== "skipped" && q.value != null && questions[i]) picked[questions[i].question] = q.by === "agent" ? `${q.value} (${q.agent || "another agent"} answered for the person, who allowed that)` : q.value;
+          if (q.by !== "skipped" && q.value != null && questions[i]) picked[questions[i].question] = q.by === "agent" ? `${q.value} (${q.agent || "another agent"}${q.lead ? `, which leads this thread, answered. ${LEADS_WORD}` : " answered for the person, who allowed that"})` : q.value;
         });
         const why = answers.some((q) => q.by === "archived") ? "archived this thread on agentbook, which closed your question unanswered" : "skipped your question on agentbook";
         if (!Object.keys(picked).length) out({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "deny", message: `The person ${why}. Go on with your best judgment.` } } });
@@ -447,7 +450,7 @@ async function main() {
       owe(end);
       // Side by side, so the turn's end has what's left of the hook's 5 seconds. A CLI too busy to say what waits
       // costs this one look.
-      const [, events] = await Promise.all([mirror("agent", input.last_assistant_message), live ? [] : takeEvents().catch(() => [])]);
+      const [, events] = await Promise.all([mirror("agent", input.last_assistant_message), live ? [] : takeEvents(false, undefined, true).catch(() => [])]);
       if (events.length) {
         // The turn goes on with them, whether or not agentbook hears so now.
         owe(null);
@@ -458,7 +461,10 @@ async function main() {
         });
         return;
       }
-      await endTurn(end, 2500);
+      // With a goal (/goal), agentbook-cli says when its rounds are to wait: for a thread it started, for an answer
+      // (cli/goals.ts). The turn ends here then, and the goal goes on with what's said next.
+      const { hold } = await endTurn(end, 2500);
+      if (hold) out({ continue: false, stopReason: `agentbook: ${hold}` });
       return;
     }
 

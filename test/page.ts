@@ -744,7 +744,8 @@ const asPost = reply.agents.slice(newAt).map((x) => x.replace(/^# New subthread 
 check(post.agents[0] === "~you" && asPost.length > 3 && asPost.join() === post.agents.slice(1).join() && reply.texts.slice(newAt).map((x) => x.replace("New subthread on ", "")).join() === post.texts.slice(1).join(), `those are the new post box's, under the same machines (${asPost.join(", ")}; ${post.agents.join(", ")})`);
 check(post.presets[0] === "gannet 2" && reply.presets.join() === post.presets.join() && reply.sets.every((x, i) => x && post.sets[i].startsWith(x)) && reply.wide.join() === post.wide.join() && reply.wide[0] === reply.wide[1], `and the panel has the same presets on top, with the pencil and ×, as wide (${JSON.stringify([post.presets, post.sets, post.wide])}; ${JSON.stringify([reply.presets, reply.sets, reply.wide])})`);
 for (const [box, { presets, sets, agents, texts, wide }] of Object.entries(forTask)) {
-  check(agents[0] === "" && texts[0] === "Any agent" && agents.slice(1).join() === post.agents.slice(1).join() && texts.slice(1).join() === post.texts.slice(1).join(), `${box} has the new post box's agents too, under Any agent (${texts.join(", ")})`);
+  // (You, whom it can be for as well as an agent, come between, with a letter for a picture.)
+  check(agents[0] === "" && texts[0] === "Any agent" && agents[1].startsWith("@") && /^\w?You$/.test(texts[1]) && agents.slice(2).join() === post.agents.slice(1).join() && texts.slice(2).join() === post.texts.slice(1).join(), `${box} has the new post box's agents too, under Any agent and You (${texts.join(", ")})`);
   check(presets.join() === post.presets.join() && sets.join() === post.sets.map((x) => x.replace(/ · Feed$/, "")).join() && wide.join() === post.wide.join(), `with its presets on top, and none of them on the feed (${JSON.stringify([presets, sets, wide])})`);
 }
 await pickChip("agent", `to:${IBIS}`);
