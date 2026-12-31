@@ -71,6 +71,16 @@ function begin(input: StartRun) {
   let release: (() => void) | undefined;
   let unwatch: (() => void) | undefined;
   let ready = false;
+  // Stop, pressed while the hub hasn't said yet which thread this is: the message is on its way, so the agent is
+  // stopped once it has.
+  let halted = false;
+  const stopThread = (post: string) => book.stop(post).catch(late);
+  // What went wrong after the run was over, unless the tab has another by now.
+  function late(e: Error) {
+    if (runs.has(tab)) return;
+    state.error = e.message;
+    publish();
+  }
   const stop = (stopAgent = false, error?: string) => {
     if (!state.active) return;
     state.active = false;
@@ -83,12 +93,8 @@ function begin(input: StartRun) {
     tabs.dispose();
     badge();
     publish();
-    if (stopAgent && state.post) void book.stop(state.post).catch(e => {
-      if (!runs.has(tab)) {
-        state.error = e.message;
-        publish();
-      }
-    });
+    if (stopAgent && state.post) void stopThread(state.post);
+    else halted = stopAgent;
   };
   const fail = (e: Error) => stop(false, e.message);
   const timer = setTimeout(() => stop(false, "Unattended access expired."), runMinutes * 60_000);
@@ -115,11 +121,13 @@ function begin(input: StartRun) {
       for (const key of q.messages) prior.add(key);
       if (!active()) return;
       const sent = await book.reply(post, text, input.files);
+      if (halted) return stopThread(post);
       if (sent.queued && sent.offline) throw new Error("Message queued. Agent offline.");
     } else {
       if (!active()) return;
       const lid = await book.start(agent, text, input.how, input.files);
-      post = await book.waitForThread(lid, active);
+      post = await book.waitForThread(lid, () => active() || halted);
+      if (halted) return stopThread(post);
     }
     if (!active()) return;
     state.post = post;
@@ -142,7 +150,7 @@ function begin(input: StartRun) {
       });
     }, fail);
   }
-  void start().catch(fail);
+  void start().catch(e => halted ? late(e) : fail(e));
   return state;
 }
 

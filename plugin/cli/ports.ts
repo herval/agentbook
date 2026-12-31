@@ -4,8 +4,8 @@
 // not the main checkout's. Never agentbook's own, Claude Code's, or a browser's (a headless Chrome's debugging port).
 // lsof says what listens and where each process works; a system without it has none to show.
 
-import { execFile } from "node:child_process";
 import fs from "node:fs";
+import { runAside } from "./aside.ts";
 
 export interface Listening {
   pid: number;
@@ -21,7 +21,7 @@ export interface Server {
   command: string;
 }
 
-const sh = (cmd: string, args: string[]) => new Promise<string>((resolve) => execFile(cmd, args, { timeout: 8000, maxBuffer: 8 * 1024 * 1024 }, (_err, out) => resolve(String(out || ""))));
+const sh = (cmd: string, args: string[]) => new Promise<string>((resolve) => runAside(cmd, args, { timeout: 8000, maxBuffer: 8 * 1024 * 1024 }, (_err, out) => resolve(String(out || ""))));
 
 // `lsof -nP -iTCP -sTCP:LISTEN -FpRcn`: a process's lines (p<pid>, R<ppid>, c<command>), then each socket's (f<fd>,
 // n<address>:<port>). A port it listens on twice (IPv4 and IPv6) counts once.

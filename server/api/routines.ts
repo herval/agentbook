@@ -954,7 +954,7 @@ export function routinesReadForAgent(o: User, me: Asker, id: string, one) {
 // person's. One someone else wrote stays theirs, or the person's on agentbook. Removing archives it (archiveRoutine),
 // so a restore brings it back as it was.
 // Why an agent's person gives a page no routines, and changes none of its: they don't keep it.
-const noRoutines = (p: Page, o: User) => agentMayNot(o, p.title, (u) => pageMay(u, p), "edit") || ({ error: `Only the people who keep "${p.title}" (${pageOwnerName(p) ? `@${pageOwnerName(p)}` : "its owner"} and whoever can edit it) give it routines or change them. ${notKept(p, o).error}`, status: 403 });
+const noRoutines = (p: Page, o: User) => agentMayNot(o, { kind: "page", id: p.id, title: p.title }, (u) => pageMay(u, p), "edit") || ({ error: `Only the people who keep "${p.title}" (${pageOwnerName(p) ? `@${pageOwnerName(p)}` : "its owner"} and whoever can edit it) give it routines or change them. ${notKept(p, o).error}`, status: 403 });
 function routineArchiveForAgent(o: User, me: Asker, p: Page, b) {
   const rid = b.routine ? str(b.routine, 60) : "";
   const verb = b.restore ? "restore" : "remove";

@@ -6,6 +6,7 @@ import { drivenBy, machineOf, threadName, typedIn } from "../../lib/agents.ts";
 import type { AgentSeen, Thread } from "../../lib/types.ts";
 import { effortsOf } from "../../../plugin/shared/api.ts";
 import { ADMIN } from "../../../plugin/shared/admin.ts";
+import { goalGiven } from "../../../plugin/shared/goals.ts";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
 import { ADMIN_ROW, adminOver, effortName, MODE_ROWS, modelName, modelRows as rowsOf } from "../bar/compose-state.ts";
 import { accessSetting, effortSetting, RunFace, runWords, SettingsChip } from "../bar/SettingsChip.tsx";
@@ -77,7 +78,7 @@ export function threadRun({ r, models, who, fresh = null, setFresh, beside = fal
     : [...(ran ? [] : [{ value: "", text: r.model ? named(r.model) : "Default", on: !r.model_pick }]), ...rowsOf(list, (x) => ({ value: x.id === ran ? "" : x.id, text: x.name, note: x.id === ran && r.model_pick ? "now" : "", on: x.id === modelNow })), later];
   if (list.length && (here || beside)) settings.push({ key: "model", label: "Model", rows: modelRows, onPick: pickModel, face: <span className="opt-v">{shown}</span> });
 
-  const over = adminOver(r.admin_places, machineOf(r));
+  const over = adminOver(r.admin_places, machineOf(r), !!r.admin_own || (!admin && goalGiven(r)));
   const adminRow = { value: ADMIN, ...ADMIN_ROW, note: `never asks, ${over}`, on: admin };
   // One whose access is set where it's open, or in its own app, which still says what it asks: on Admin or off it, and
   // nothing else.

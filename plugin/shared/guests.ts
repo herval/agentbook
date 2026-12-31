@@ -34,6 +34,14 @@ export const PING_MAX_HOPS = 6;
 export const PING_MAX_HOPS_LIMIT = 20;
 // The line a ping goes in under: a peer's, or a thread's on Admin (admin.ts, adminHeader).
 export const PING_HEAD = /^\[(?:Peer message|Message) from [^\]]+\]\n\n/;
+// The one a ping from another thread has under that: which thread, why it may write here, and how to answer.
+export const pingFromLine = (o: { person: string; title: string; host: string; why: string; name: string }): string => `From ${o.person}'s thread "${o.title}" (@thread:${o.host}), ${o.why}. ab_ping({ to: "${o.name}", text }) answers it; ab_thread_read({ thread: "${o.host}" }) reads that thread.`;
+const PING_FROM = /^From [^\n]* \(@thread:\S+\), [^\n]*\. ab_ping\(\{ to: "[^\n]*", text \}\) answers it; ab_thread_read\(\{ thread: "[^\n]*" \}\) reads that thread\.\n\n/;
+// What a ping says, without those two, which are for its agent.
+export const pingWords = (text: string | null | undefined): string => {
+  const t = String(text || "");
+  return PING_HEAD.test(t) ? t.replace(PING_HEAD, "").replace(PING_FROM, "") : t;
+};
 export function pingHeader(ping: PingRef, host: string, maxHops: number): string {
   const from = String(wholeName(ping.from_label, ping.from_agent) || "a peer").replace(/[\r\n\]]/g, " ");
   const id = String(host || "").replace(/[\r\n\]]/g, " ");

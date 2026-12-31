@@ -11,13 +11,14 @@ import { emojiOf, pictureOf, prunePictures } from "../avatars.ts";
 import { profileError } from "../../plugin/shared/agent-profile.ts";
 import { renderText } from "../show.ts";
 import { panelFrom } from "../../plugin/shared/dashboards.ts";
+import { openingLine } from "../../plugin/shared/goals.ts";
 import { openComments } from "../../plugin/shared/notes.ts";
 import { cliLatest } from "../config.ts";
 import { BODY_MAX, titled } from "../../plugin/shared/text.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { CommandAnswer } from "../storage/relay.ts";
-import type { Avatar } from "../../plugin/shared/types.ts";
+import type { Avatar, TaskSent } from "../../plugin/shared/types.ts";
 import { accounts, blobs, log, relay, state, storage } from "../core/state.ts";
 import { PeerTables } from "../../plugin/shared/storage/peers.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
@@ -27,7 +28,7 @@ import { isSpokePage, linkedHere } from "../core/commands.ts";
 import { recordMachine, spokeAsking } from "../core/machines.ts";
 import { linkTo } from "../core/links.ts";
 import type { Asker, Reply } from "../core/types.ts";
-import { heldTo, onAdmin, placeWords, startWords } from "../core/reach.ts";
+import { hasGoal, heldTo, onAdmin, placeWords, startWhere, startWords } from "../core/reach.ts";
 import { agentRef, allPosts, markAll, ownerName, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { seesPost, threadPeople, throughOf } from "../core/follows.ts";
 import { apis, connectors, dashboards, live, vault } from "../core/services.ts";
@@ -50,7 +51,7 @@ import { noteMay, noteRole, pageKeepers, pageMay } from "../core/may.ts";
 import { actingAs, agentSees, agentSeesTask, agentsHeld, asHeld } from "../core/acting.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
-import { blobOk, groupAsk, groupBlobOf, groupFacts, seesGroup } from "./groups.ts";
+import { blobOk, groupAsk, groupBlobOf, groupFacts, hearsGroup, seesGroup } from "./groups.ts";
 import { threadsFor } from "./admin-threads.ts";
 import { guestFacts, handoverAgentFor, handoverAgents, threadPingFor, threadReadFor } from "./guests.ts";
 import { threadAnswerFor } from "./answers.ts";
@@ -59,10 +60,12 @@ import { searchThreadsFor } from "./thread-search.ts";
 import { onSite } from "./site-hooks.ts";
 import { groupAddFor, groupNamed, threadArchiveFor } from "./agent-threads.ts";
 import { browserFor } from "./browser.ts";
+import { bookForAgent } from "./task-booking.ts";
 import { aLine, putIn, shipFacts, taskLink, taskOpen, taskPostsOf } from "./task-ship.ts";
 import { meshChanged } from "../../plugin/shared/storage/peers.ts";
 import { mcpApp, mcpCall, mcpList, mcpNames, mcpRan } from "./mcp-calls.ts";
 import { postPut, postRead } from "./feed-posts.ts";
+import { leadTicks } from "./lead-asks.ts";
 import { pollPut, pollVote } from "./polls.ts";
 
 // What a machine says with its hello (relay.hello): its database's epoch, its protocol and version, and what it takes
@@ -98,6 +101,9 @@ interface AskBody {
   ids?: unknown[];
   done?: boolean;
   linked?: boolean;
+  // Work a lead books, and the task a thread it starts is for.
+  book?: unknown;
+  task?: unknown;
   text?: string;
   note?: string;
   was?: { added?: string; done?: boolean; done_at?: string } | null;
@@ -329,7 +335,7 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
 // (sources, git, and dashboards/write, which runs the panels it writes), nor a ping or an answer to another machine's thread.
 // An MCP server only when its owner ticked the machine there (mcp-calls.ts).
-const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote", "mcp/list", "mcp/call", "mcp/app", "mcp/ran", "mcp/names", "site/ask"]);
+const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "tasks/book", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote", "mcp/list", "mcp/call", "mcp/app", "mcp/ran", "mcp/names", "site/ask"]);
 // The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
 // a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
 const ASK_IDS = ["page", "artifact", "note", "parent", "gid", "thread", "routine", "post", "launch", "agent", "file", "dashboard"];
@@ -362,6 +368,9 @@ async function spokeAsk(D: Device, m: string, what: string, b: AskBody): Promise
     if (g && theirs(g)) return { error: "No such group here: it's another machine's.", status: 404 };
   }
   if (Array.isArray(b.ids)) b = { ...b, ids: b.ids.filter((id) => !theirs(state.tasks[String(id)])) };
+  // (Read as what books and starts reads them: ./task-booking.ts, ./admin-threads.ts.)
+  const tasks = [b.task, ...(Array.isArray(b.book) ? b.book : [b.book]).map((x) => (x as { task?: unknown } | null | undefined)?.task)];
+  if (tasks.some((id) => theirs(state.tasks[str(id, 100).trim()]))) return { error: "No such task here: it's another machine's.", status: 404 };
   const r = await askFor(D, what, b, m);
   // Lists: its own only.
   if (!r || r.error) return r;
@@ -454,8 +463,15 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       const t = tasksForAgent(o, me, (x) => agentSeesTask(o, x));
       return { person: o.display_name || o.username, open: t.open.slice(0, AGENT_TASKS), more: Math.max(0, t.open.length - AGENT_TASKS), done: t.done.sort((a, b2) => b2.done_at.localeCompare(a.done_at)).slice(0, 10) };
     }
-    case "tasks/done":
-      return { results: (Array.isArray(b.ids) ? b.ids : []).slice(0, 50).map((id) => (mayTask(o, id) && tickForAgent(o, str(id, 100), b.done !== false, me.post)) || { id: str(id, 100), missing: true }) };
+    case "tasks/done": {
+      const results = (Array.isArray(b.ids) ? b.ids : []).slice(0, 50).map((id) => (mayTask(o, id) && tickForAgent(o, str(id, 100), b.done !== false, me.post)) || { id: str(id, 100), missing: true });
+      // Those its thread leads, and may not tick by itself: its person is asked, all of them at once (lead-asks.ts).
+      const led = leadTicks(o, results.flatMap((r) => ("refused" in r && r.refused ? [{ id: r.id, text: r.text }] : [])), b.done !== false);
+      return { results, ...(led ? { led: led.ids, ...(led.says.ask ? { ask: led.says.ask } : { no: led.says.error }) } : {}) };
+    }
+    // Work for later, or for someone (ab_tasks book): ./task-booking.ts.
+    case "tasks/book":
+      return bookForAgent(D, o, me, b as Record<string, unknown>);
     case "tasks/link":
       return { results: (Array.isArray(b.ids) ? b.ids : []).slice(0, 50).map((id) => (mayTask(o, id) && linkForAgent(o, str(id, 100), me.post, b.linked !== false)) || { id: str(id, 100), missing: true }) };
     case "todos": {
@@ -666,6 +682,11 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return groupAddFor(D, o, me, b);
     case "thread/archive":
       return threadArchiveFor(D, o, me, b);
+    // Where a thread that was given a goal leads, for its machine to tell it.
+    case "goal/where": {
+      const p = me.post ? postRef(me.post) : null;
+      return { where: (p && hasGoal(p) && placeWords(heldTo(p))) || null };
+    }
     // ab_threads: a thread starting a subthread, or, on Admin, looking over its person's threads.
     case "thread/run":
       return threadsFor(D, o, me, b as Record<string, unknown>);
@@ -694,7 +715,11 @@ async function contextFacts(D: Device, o: User, me: Asker, b: AskBody) {
     .sort((x, y) => String(y.s.updated).localeCompare(String(x.s.updated)))
     // Who works there and on which branch, for any of them, so none treads on another; what it's about, only of one it sees.
     .map((p) => ({ label: p.s.label, agent: p.agent?.name, branch: p.s.branch, title: agentSees(o, p.id, p) ? titleOf(p.s) : null }));
-  const task = l?.task || Object.values(state.tasks).find((t) => t.sent.some((e) => (me.launch && e.launch === me.launch) || (me.post && e.post === me.post)))?.text || null;
+  const its = (e: TaskSent) => (!!me.launch && e.launch === me.launch) || (!!me.post && e.post === me.post);
+  const onTasks = Object.values(state.tasks).find((t) => t.sent.some(its));
+  const task = l?.task || onTasks?.text || null;
+  // One a lead brought in for it may not tick that off: its agent isn't on the task (core/acting.ts).
+  const task_led = !!onTasks?.sent.find(its)?.brought;
   const forPage = postPage(me.post, l ? relay.idOf(D, l.id) : me.launch, me.agent, o);
   const pages = me.agent ? Object.values(state.pages).filter((p) => !p.archived && pageKeptBy(p, o)).map((p) => ({ id: p.id, title: p.title, version: p.version, type: typeOfPage(p) })) : [];
   // The group it's in, or was started in: its lines, word for word; then the task it's on that ships more than it
@@ -702,7 +727,8 @@ async function contextFacts(D: Device, o: User, me: Asker, b: AskBody) {
   const kind = str(b.kind, 40) || agent?.kind || null;
   const lid = l ? relay.idOf(D, l.id) : me.launch || null;
   const shipping = shipFacts(me.post, lid, { o });
-  const group = [groupFacts(me.post, l?.group || null, { kind, dir: b.groups_dir ? str(b.groups_dir, 1000) : null, o }), shipping, sharedFacts(me.post, o)].filter(Boolean).join("\n\n") || null;
+  const inIt = hearsGroup(me.post ? postRef(me.post) : null, state.groups[(me.post && state.group_posts[me.post]?.group) || l?.group || ""], o);
+  const group = [inIt ? groupFacts(me.post, l?.group || null, { kind, dir: b.groups_dir ? str(b.groups_dir, 1000) : null, o }) : null, shipping, sharedFacts(me.post, o)].filter(Boolean).join("\n\n") || null;
   // The people its person put on it, who see it and its work. (`visibility` is for an agentbook-cli from when threads were
   // public or private: none is.)
   const people = me.post ? threadPeople(me.post).map((id) => accounts.byId(id)?.username).filter(Boolean).map((n) => `@${n}`) : [];
@@ -713,9 +739,11 @@ async function contextFacts(D: Device, o: User, me: Asker, b: AskBody) {
   // What it runs on Admin, in words (null: all its person's threads), or false when it's off (core/reach.ts).
   const mine = me.post ? postRef(me.post) : null;
   const admin = mine ? onAdmin(mine) && { where: placeWords(heldTo(mine)) || null } : !!l?.admin && startWords(D, l);
+  // Where one with a goal leads, the same (null: only what it starts).
+  const lead = mine ? hasGoal(mine) && { where: placeWords(heldTo(mine)) || null } : !!l?.goal && { where: startWhere(D, l) };
   // The names in its person's Vault it may use, when there are any (`agentbook-cli vault run`).
   const keys = o && !vaultRefusal(D) ? vault.names(o.id, workspacesIn(o, me)).keys.map((k) => k.name) : [];
-  return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility: "private", people, through, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys, mcps: o ? await mcpNames(D, o, me, b) : [], admin };
+  return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility: "private", people, through, task, ...(task_led ? { task_led } : {}), page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys, mcps: o ? await mcpNames(D, o, me, b) : [], admin, lead };
 }
 // A thread's folder as its workspace is named: the repo's, for a worktree inside it.
 const folderName = (root: string | null | undefined): string | null => {
@@ -758,7 +786,7 @@ function sharedFacts(post: string, o: User) {
 }
 export const postLink = (id: string) => linkTo("thread", id);
 // A thread's title, or the record a view has of it (`own_title`: its own, before its page's names).
-export const titleOf = (s: { own_title?: string | null; title?: string | null; ai_title?: string | null; prompt?: string | null }) => s.own_title || s.title || s.ai_title || (s.prompt || "").split("\n")[0] || "New thread";
+export const titleOf = (s: { own_title?: string | null; title?: string | null; ai_title?: string | null; prompt?: string | null }) => s.own_title || s.title || s.ai_title || openingLine(s.prompt || "") || "New thread";
 // The feed as text, for an agent's ab_show: of what its person sees, what it does.
 function renderView(D: Device, o: User, post: string | null) {
   const req = { user: o };

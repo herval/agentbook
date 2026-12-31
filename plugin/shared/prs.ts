@@ -17,16 +17,24 @@ export function githubRepo(key: string | null | undefined): { owner: string; nam
   return m ? { owner: m[1], name: m[2], slug: `${m[1]}/${m[2]}` } : null;
 }
 // The pull request numbers in links to a repo's pull requests: https://github.com/acme/core-api/pull/12.
-export function pullNumbers(key: string | null | undefined, urls: Iterable<unknown>): number[] {
+export function pullNumbers(key: string | null | undefined, urls: readonly unknown[]): number[] {
   const r = githubRepo(key);
-  if (!r) return [];
-  const slug = `${r.owner}/${r.name}`.toLowerCase();
-  const numbers: number[] = [];
+  return r ? [...(numbersOf(urls).get(r.slug.toLowerCase()) || [])] : [];
+}
+// A list of links' numbers by repo, read once: each of a person's workspaces asks for its own, of all their threads'.
+const numbered = new WeakMap<readonly unknown[], { n: number; of: Map<string, Set<number>> }>();
+function numbersOf(urls: readonly unknown[]): Map<string, Set<number>> {
+  const had = numbered.get(urls);
+  if (had?.n === urls.length) return had.of;
+  const of = new Map<string, Set<number>>();
   for (const u of urls) {
     const m = String(u).match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i);
-    if (m && m[1].toLowerCase() === slug && !numbers.includes(Number(m[2]))) numbers.push(Number(m[2]));
+    if (!m) continue;
+    const slug = m[1].toLowerCase();
+    (of.get(slug) || of.set(slug, new Set()).get(slug)).add(Number(m[2]));
   }
-  return numbers;
+  numbered.set(urls, { n: urls.length, of });
+  return of;
 }
 
 export const prUrl = (slug: string, number: number | string): string => `https://github.com/${slug}/pull/${Number(number)}`;

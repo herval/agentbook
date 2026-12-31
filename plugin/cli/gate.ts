@@ -35,9 +35,11 @@ import { isLocalhost, pageAt, type PageAt } from "../shared/hosts.ts";
 import { canonical, digestOf, needsSignature, NOT_WRITTEN_HERE, routineRunnable, SIGNED_KINDS } from "../shared/signed.ts";
 import { PING_MAX_HOPS, PING_MAX_HOPS_LIMIT, pingHeader } from "../shared/guests.ts";
 import { ADMIN_WAKES, adminHeader } from "../shared/admin.ts";
+import { leadHeader } from "../shared/goals.ts";
 import { starterHeader } from "../shared/subthreads.ts";
 import { pollHeader } from "../shared/polls.ts";
 import { hookHeader, saysMissed } from "../shared/hooks.ts";
+import { waitOf } from "../shared/wakes.ts";
 import type { Hook } from "../shared/types.ts";
 import { keepsDocs, unwatched } from "../shared/routines.ts";
 import { alsoOf, changeRefusal, fingerprint, hubsRefusal, isKey, okRefusal, pinOf, SESSION_HOURS, signatureRefusal, vouchRefusal } from "./signatures.ts";
@@ -139,7 +141,8 @@ export interface GateSettings {
   codex_tools?: boolean;
   private_terminals?: boolean;
   update?: string;
-  // Which commits it updates to: release tags (the default), or main's newest (update.ts, updateTrack).
+  // Which commits it updates to: release tags, or main's newest (update.ts, updateTrack). Unset, an app's agentbook takes
+  // main's, and any other release tags.
   update_track?: string;
   hubs?: Hubs;
 }
@@ -173,7 +176,7 @@ const PING_COVERS = ["post", "text", "ping", "queue"];
 const HOOK_COVERS = ["post", "text", "hook", "queue"];
 const POLL_COVERS = ["post", "text", "poll"];
 
-const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "claude.full": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, bot: true, "cli.update": true, "agent.create": true, "agent.dismiss": true, "runtime.install": true, "runtime.update": true, "runtime.channel": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
+const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "claude.full": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, bot: true, "cli.update": true, "cli.alpha": true, "agent.create": true, "agent.dismiss": true, "runtime.install": true, "runtime.update": true, "runtime.channel": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
 // How long after it's logged in a machine whose server is elsewhere takes its first keys from that server (keys.pin).
 const PIN_HOURS = 24;
 // The setting that turns a kind on or off: its own name when it has one, else its family's.
@@ -243,20 +246,25 @@ interface GateOpts {
   hookTaken?: (post: string, id: string, expired: boolean) => void;
   // A thread here that's on Admin (shared/admin.ts), by its id: what it's called; null for any other.
   adminOf?: (post: string) => { label?: string | null; agent?: string | null } | null;
+  // One that leads by a goal its person set, while that runs (shared/goals.ts), the same; and whether one has such a goal,
+  // which leads nothing while they hold it.
+  leadOf?: (post: string) => { label?: string | null; agent?: string | null } | null;
+  hasGoal?: (post: string) => boolean;
   // Any thread here that's followed, the same; and whether an agent started one from another (shared/subthreads.ts).
   threadOf?: (post: string) => { label?: string | null; agent?: string | null } | null;
   startedBy?: (post: string, by: string) => boolean;
   // The addresses of this machine's own page, when this process serves it.
   ownPage?: () => string[];
 }
-export function createGate({ home, roots = () => [], readRoots = roots, postOf = async () => null, report = () => {}, notify = () => {}, log = () => {}, hosted = () => false, hookOf = () => null, hookTaken = () => {}, adminOf = () => null, threadOf = adminOf, startedBy = () => false, ownPage = () => [] }: GateOpts) {
+export function createGate({ home, roots = () => [], readRoots = roots, postOf = async () => null, report = () => {}, notify = () => {}, log = () => {}, hosted = () => false, hookOf = () => null, hookTaken = () => {}, adminOf = () => null, leadOf = () => null, hasGoal = (post) => !!leadOf(post), threadOf = adminOf, startedBy = () => false, ownPage = () => [] }: GateOpts) {
   const dir = path.join(home, "cli");
   const file = path.join(dir, "gate.json");
   const auditFile = path.join(dir, "audit.jsonl");
   let cached = null; // { mtime, settings }
   // [{ at, key, cid, by }]: the posts started in the last hour. `by`: "admin", a thread on Admin, which no limit counts;
-  // "thread", any other here, and "schedule", a pipeline's, each counted apart from the rest.
-  const recent: { at: number; key: string | null; cid: string; by: "admin" | "thread" | "schedule" | null }[] = [];
+  // "lead", one with a goal its person set, "thread", any other here, and "schedule", a pipeline's, each counted apart
+  // from the rest.
+  const recent: { at: number; key: string | null; cid: string; by: "admin" | "lead" | "thread" | "schedule" | null }[] = [];
   const asking = new Map(); // cid -> { c, at, resolve }
 
   function settings(): GateSettings {
@@ -282,6 +290,9 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (s.signed.includes("remote.connect")) for (const kind of ["bot.add", "bot.change", "bot.address"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
     // Full access answers every question a thread would have asked, as Allow does: a list saved before it signs it alike.
     if (s.signed.includes("post.answer") && !s.signed.includes("post.mode")) s.signed = [...s.signed, "post.mode"];
+    // A goal has its thread work, and lead others, as a message does and for longer: signed alike, and so is what a server
+    // would wake it with.
+    if (s.signed.includes("post.deliver")) for (const kind of ["post.goal", "post.goal_news"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
     // An agent answering for its person says what they would: a list saved before it signs it alike, so it's refused where
     // they sign theirs.
     if (s.signed.includes("post.answer") && !s.signed.includes("post.agent_answer")) s.signed = [...s.signed, "post.agent_answer"];
@@ -296,6 +307,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (s.signed.includes("post.start") && !s.signed.includes("agent.fallbacks")) s.signed = [...s.signed, "agent.fallbacks"];
     // Its own update changes what runs here, as a cloud machine's does: a list saved before it signs it alike.
     if (s.signed.includes("cloud.setup") && !s.signed.includes("cli.update")) s.signed = [...s.signed, "cli.update"];
+    if (s.signed.includes("cli.update") && !s.signed.includes("cli.alpha")) s.signed = [...s.signed, "cli.alpha"];
     if (s.signed.includes("cli.update") && !s.signed.includes("runtime.install")) s.signed = [...s.signed, "runtime.install"];
     if (s.signed.includes("runtime.install") || s.signed.includes("remote.connect")) for (const kind of ["runtime.update", "runtime.channel", "runtime.configure", "runtime.login", "agent.create", "agent.dismiss", "acp.install", "acp.configure", "acp.update"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
     // What comes up from before is its person's to say, as its updates are: a list saved before the welcome card
@@ -398,10 +410,11 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
   // more than a ping says it may, or one twice.
   const pingHops = new Map<string, { count: number; seen: Set<string> }>();
   // How much a thread may still be woken by others before its person writes to it: what it took, and the most. One on
-  // Admin takes more, in a day (ADMIN_WAKES), since hearing from the threads it runs is what it's for.
+  // Admin, or with a goal its person set (shared/goals.ts), takes more, in a day (ADMIN_WAKES), since hearing from the
+  // threads it runs is what it's for.
   const wakes = new Map<string, number[]>();
-  function budgetOf(post: string, max: number): { count: number; max: number; take: () => number } {
-    if (adminOf(post)) {
+  function budgetOf(post: string, max: number, daily = !!(adminOf(post) || leadOf(post))): { count: number; max: number; take: () => number } {
+    if (daily) {
       const day = (wakes.get(post) || []).filter((at) => Date.now() - at < 86400e3);
       wakes.set(post, day);
       return { count: day.length, max: ADMIN_WAKES, take: () => day.push(Date.now()) };
@@ -410,29 +423,30 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     pingHops.set(post, counter);
     return { count: counter.count, max, take: () => (counter.count += 1) };
   }
-  // The messages threads on Admin sent, by their ids: each goes in once.
+  // The messages threads on Admin and leads sent, by their ids: each goes in once.
   const fromAdmin = new Set<string>();
 
-  // A message from a thread on Admin here (shared/admin.ts) to another: no hop counts it, and, as its person's does,
-  // it lets the threads it goes to message each other again. This machine says who it's from, as it has it.
-  function adminRefusal(a, post: string, body: string) {
-    const from = String(a.ping.admin);
-    const who = adminOf(from);
-    if (!who) return "it says it's from a thread on Admin, and no such thread here is";
+  // A message from a thread on Admin here (shared/admin.ts) to another, or from one that leads by a goal
+  // (shared/goals.ts): no hop counts it, and, as its person's does, it lets the threads it goes to message each other
+  // again. This machine says who it's from, as it has it.
+  function runnerRefusal(a, post: string, body: string, as: "admin" | "lead") {
+    const from = String(a.ping[as]);
+    const who = (as === "admin" ? adminOf : leadOf)(from);
+    if (!who) return `it says it's from a thread ${as === "admin" ? "on Admin" : "that leads by a goal"}, and no such thread here is`;
     if (from === post) return "a thread doesn't message itself";
     const id = String(a.ping.id || "");
     if (!id) return "a peer ping needs an id";
     if (fromAdmin.has(id)) return "that message was already delivered";
     const budget = budgetOf(post, 0);
-    if (adminOf(post)) {
-      if (budget.count >= budget.max) return `reached this machine's limit of ${budget.max} wakes a day for a thread on Admin, until the owner writes in it`;
+    if (adminOf(post) || leadOf(post)) {
+      if (budget.count >= budget.max) return `reached this machine's limit of ${budget.max} wakes a day for one thread, until the owner writes in it`;
       budget.take();
     } else pingHops.delete(post);
     fromAdmin.add(id);
     if (fromAdmin.size > 2000) fromAdmin.delete(fromAdmin.values().next().value!);
     a.queue = true;
-    a.ping = { id, from_post: a.ping.from_post, from_label: who.label || "", from_agent: who.agent || "", hop: 0, admin: from };
-    a.text = `${adminHeader(who, String(a.ping.from_post || from))}\n\n${body}`;
+    a.ping = { id, from_post: a.ping.from_post, from_label: who.label || "", from_agent: who.agent || "", hop: 0, [as]: from };
+    a.text = `${(as === "admin" ? adminHeader : leadHeader)(who, String(a.ping.from_post || from))}\n\n${body}`;
     return null;
   }
 
@@ -446,7 +460,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     const body = String(a.text || "").trim();
     if (!body) return "a peer ping needs text";
     const post = String(a.post || "");
-    if (a.ping.admin != null) return adminRefusal(a, post, body);
+    for (const as of ["admin", "lead"] as const) if (a.ping[as] != null) return runnerRefusal(a, post, body, as);
     const maxHops = Math.max(1, Math.min(PING_MAX_HOPS_LIMIT, Math.floor(Number(a.ping.max_hops) || PING_MAX_HOPS)));
     let counter = pingHops.get(post);
     if (!counter) {
@@ -521,9 +535,24 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     const expired = a.hook.expired === true;
     hookTaken(post, id, expired);
     a.queue = true;
-    a.hook = { id, ...(expired ? { expired: true } : {}) };
+    a.hook = { id, ...(expired ? { expired: true } : {}), wait: waitOf(hook) };
     a.text = `${hookHeader(hook, { expired, missed: !expired && saysMissed(body), hop, max: budget.max })}\n\n${body.slice(0, 8000)}`;
     return null;
+  }
+
+  // News for a thread's goal: which wake of the day it is, or null when it had the most it may. Its own machine's news
+  // (cli/goals.ts) and its server's (post.goal_news) count alike, so a lead and a thread that keep waking each other stop.
+  function goalWake(post: string): { wake: number; max: number } | null {
+    const budget = budgetOf(post, 0, true);
+    return budget.count >= budget.max ? null : { wake: budget.take(), max: budget.max };
+  }
+  // Why what a server tells such a thread (post.goal_news) doesn't go in, or null: words and nothing else, to a thread
+  // whose goal its person set and that isn't over. Its machine says over them what they are, and keeps them while that
+  // goal is held (cli/goals.ts).
+  function goalNewsRefusal(c) {
+    const post = String(c.args?.post || "");
+    if (!hasGoal(post)) return "that thread has no goal its person set, or it's over";
+    return String(c.args?.text || "").trim() ? null : "news for a goal needs text";
   }
 
   // Why a routine's run (or the notice that its owner answered about it) doesn't hold with the OK it carries, or
@@ -874,6 +903,10 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       const why = pollRefusal(c);
       if (why) return refuse(why);
     }
+    if (c.kind === "post.goal_news") {
+      const why = goalNewsRefusal(c);
+      if (why) return refuse(why);
+    }
     // Its keys are its own page's to say.
     // Another page of yours says only what's become of its own keys here: some taken off there (`forget`, which only
     // takes away), or a change of them signed by one this machine takes for that page.
@@ -968,10 +1001,12 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       // One a thread here starts (shared/subthreads.ts): on Admin, as many as it takes; the others, all together, as many
       // an hour as their person, whose own starts they don't use up. Nor do the ones on a schedule.
       const from = c.kind === "post.start" && c.args.started_from != null ? String(c.args.started_from) : null;
-      const by = scheduled ? "schedule" : !from ? null : adminOf(from) ? "admin" : "thread";
+      const by = scheduled ? "schedule" : !from ? null : adminOf(from) ? "admin" : leadOf(from) ? "lead" : "thread";
       if (from && !threadOf(from) && !adminOf(from)) return refuse("it says another thread started it, and no such thread is here");
       // On Admin, a start is its person's own: none an agent or a routine makes.
       if (c.kind === "post.start" && c.args.admin && (from || c.args.routine || c.args.for_note || c.args.for_talk)) return refuse("only its person starts a thread on Admin");
+      // Nor does an agent, or a routine, give a thread a goal: that's what lets one lead.
+      if (c.kind === "post.start" && c.args.goal && (from || c.args.routine || c.args.for_note || c.args.for_talk)) return refuse("only its person starts a thread as a goal");
       // A pipeline's run is one start, however many steps it has: their threads come up one at a time, under its own.
       if (by !== "admin" && recent.filter((r) => r.by === by).length >= s.starts_per_hour) return refuse(by ? `${by}s here started ${s.starts_per_hour} ${scheduled ? "threads" : "others"} in the last hour, the most this machine takes (gate.json)` : `past this machine's ${s.starts_per_hour} new threads an hour (gate.json)`);
       recent.push({ at: now, key, cid: c.cid, by });
@@ -1019,6 +1054,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
 
   return {
     check,
+    goalWake,
     didntStart,
     settings,
     agree,

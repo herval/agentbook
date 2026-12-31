@@ -4,9 +4,9 @@
 // over a change that isn't committed, or a file it doesn't track (an ignored one too, --no-overwrite-ignore).
 // The daemon does it every 15 minutes, for the checkouts of the workspaces its server says (prefs' `main`).
 
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
+import { runAside } from "./aside.ts";
 import { mainOf } from "./wip.ts";
 
 // How it went. "none": no main branch here, or it follows no remote. "ahead": it has all the remote's does, and
@@ -36,7 +36,7 @@ class GitError extends Error {
 }
 const git = (cwd: string, args: string[], { timeout = 8000, env = process.env }: { timeout?: number; env?: NodeJS.ProcessEnv } = {}) =>
   new Promise<string>((resolve, reject) => {
-    execFile("git", ["-C", cwd, "-c", `core.hooksPath=${os.devNull}`, ...args], { encoding: "utf8", timeout, maxBuffer: 8 * 1024 * 1024, env: { ...env, LC_ALL: "C" } }, (err, stdout, stderr) => {
+    runAside("git", ["-C", cwd, "-c", `core.hooksPath=${os.devNull}`, ...args], { timeout, maxBuffer: 8 * 1024 * 1024, env: { ...env, LC_ALL: "C" } }, (err, stdout, stderr) => {
       if (!err) return resolve(stdout.trim());
       const e = new GitError(err.killed ? `git ${args[0]} took over ${Math.round(timeout / 1000)} seconds` : err.message);
       e.said = err.killed ? "" : String(stderr || "").trim();

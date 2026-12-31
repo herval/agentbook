@@ -171,6 +171,7 @@ export function eventsOf(op: AnyOp, look: HookLook, at: Iso = new Date().toISOSt
       break;
     }
     case "question.ask":
+      if (op.lead) break; // its lead's first (goals.ts)
       thread("needs_you", (n) => `${n} asks its person: "${quote(op.title)}"`);
       break;
     case "session.flag":

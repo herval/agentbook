@@ -83,11 +83,21 @@ export function namesUsed(sessions: Named[], from: Named | null | undefined, tex
   if (!words.length) return {};
   // A name counts only as a whole word (namesIn), so the word it starts with is a whole one in the text.
   const said = new Set([""]);
-  for (const t of words) for (const m of t.matchAll(/\w+/g)) said.add(m[0]);
+  for (const t of words) for (const w of wordsOf(t)) said.add(w);
   const { places, starts } = labelsOf(sessions);
   const at: number[] = [];
   for (const w of said) for (const name of starts.get(w) || []) at.push(...places.get(name));
   return namesIn(near(sessions, from, { at, pin: (name) => said.has(startOf(name)) }), words);
+}
+// A text's words, kept for the few hundred texts the cards on the feed show: they're the same ones at nearly every push.
+const worded = new Map<string, string[]>();
+function wordsOf(text: string): string[] {
+  let words = worded.get(text);
+  if (words) return words;
+  words = [...new Set(text.match(/\w+/g))];
+  if (worded.size >= 1000) worded.clear();
+  worded.set(text, words);
+  return words;
 }
 // `only`: the threads to look at, by their places in the list, and which of the names its machine pinned; all, left out.
 function near(sessions: Named[], from: Named | null | undefined, only?: { at: number[]; pin: (name: string) => boolean }): Map<string, NameRef> {

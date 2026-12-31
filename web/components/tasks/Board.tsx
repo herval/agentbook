@@ -15,6 +15,7 @@ import { Icon } from "../Icon.tsx";
 import { Coded } from "../thread/Plain.tsx";
 import { sessionById } from "../worktrees/wips.ts";
 import { ShipStrip } from "./Ship.tsx";
+import { DayTag, ForSmall, saysFor } from "./Booked.tsx";
 import { TaskEditForm, TaskFaces, TaskMark, TaskState, TaskTick, TaskWhere } from "./TaskRow.tsx";
 import { SharedTaskCard } from "./SharedTask.tsx";
 import { inScope, me, moveTask, openTasks, sendTask, sentOn, setUi, taskById, taskGoing, tasksLens, theirTasks, tickTask, useTasksUi } from "./tasks.ts";
@@ -132,8 +133,8 @@ export function TasksBoard({ scope, setView }: { scope: Scope; setView: (v: stri
     </div>
   );
 }
-// A task on the board: its title, what its thread asks you if it needs you, and a line with who left it or where
-// it came from, where it lives or how it's going, and how old it is. Click its title to open its page.
+// A task on the board: its title, what its thread asks you if it needs you, and a line with its day, who left it or where
+// it came from, who it's for, where it lives or how it's going, and how old it is. Click its title to open its page.
 // `feed`: on the Feed's board, where the whole card opens it over the board, to edit there, and one you tick is gone.
 export function TaskCard({ t, feed = false }: { t: TaskRow; feed?: boolean }) {
   const questions = useApp((s) => s.data?.questions);
@@ -206,8 +207,10 @@ export function TaskCard({ t, feed = false }: { t: TaskRow; feed?: boolean }) {
       {ask}
       <span className="bcard-meta">
         <span className="bcard-on">
+          <DayTag t={t} />
           <TaskMark t={t} />
-          <TaskFaces t={t} />
+          <ForSmall t={t} />
+          <TaskFaces t={t} but={saysFor(t) ? t.for : null} />
           {what}
           <ShipStrip t={t} />
         </span>

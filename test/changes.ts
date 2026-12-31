@@ -103,6 +103,27 @@ const lines = (n: number, f = (i: number) => `line ${i + 1}`) => Array.from({ le
     const alone = [...scopes].map(([scope, match]) => [scope, createChanges({ load: () => null, disk }).changes("p", edits, where, scope, match)]);
     check(JSON.stringify([...together]) === JSON.stringify(alone) && together.get("all").length === 2 && together.get("s:t4").length === 2 && together.get("s:t5").length === 1 && together.get("9").length === 0, `a thread's ${scopes.size} scopes asked together say what each says alone`);
     check(once === 2, `and read each of its 2 files once (${once} reads)`);
+
+    // Edits that say where their op is: another edit asks for everything again, and only the file it changed is read and
+    // worked out again, and one that's another on disk than it was. What's said is what one that kept nothing says.
+    const src = edits.map(({ op, ...e }, i): KeptEdit => ({ ...e, src: { file: "/log.jsonl", at: i } as KeptEdit["src"] }));
+    const load = (e: KeptEdit) => (loads++, edits[e.src.at].op);
+    let loads = 0;
+    let ones = texts[39]; // before its last edit
+    const mark = { "/w/one.ts": 1, "/w/two.ts": 1 };
+    const now = (abs: string) => (read++, abs === "/w/one.ts" ? ones : two);
+    const keeping = createChanges({ load, disk: now, stamp: (abs) => String(mark[abs]) });
+    const says = (list: KeptEdit[], c = keeping) => JSON.stringify([...c.changesIn("p", list, where, scopes)]);
+    const fresh = (list: KeptEdit[]) => says(list, createChanges({ load: (e) => edits[e.src.at].op, disk: (abs) => (abs === "/w/one.ts" ? ones : two) }));
+    const before = src.slice(0, -1);
+    const first = says(before) === fresh(before);
+    [read, loads, ones, mark["/w/one.ts"]] = [0, 0, texts[40], 2];
+    const second = says(src) === fresh(src);
+    check(first && second && read === 1 && loads === 1, `after another edit, only its file is read again (${read} reads, ${loads} edits read back)`);
+    [read, two, mark["/w/two.ts"]] = [0, two.replace("line 100\n", "line hundred\n"), 2];
+    const third = says([...src, { ...src[0], at: at(50), src: { file: "/log.jsonl", at: 0 } as KeptEdit["src"], abs: "/w/three.ts", path: "three.ts" }]);
+    const moved = [...src, { ...src[0], at: at(50), src: { file: "/log.jsonl", at: 0 } as KeptEdit["src"], abs: "/w/three.ts", path: "three.ts" }];
+    check(third === fresh(moved), "and one that's another on disk than it was is worked out again");
   }
 
   const G = "diff --" + "git";

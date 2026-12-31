@@ -18,12 +18,12 @@ import type { Device } from "../relay.ts";
 import type { Hook, HookEvent, HookSubject, HookWhat, PostPr, PrCard, Session, Task, Verdict } from "../../plugin/shared/types.ts";
 import { commit, relay, state, store } from "../core/state.ts";
 import type { Answer, Asker, PostRef } from "../core/types.ts";
-import { allPosts, ownerOf, postRef } from "../core/refs.ts";
+import { allPosts, machinesOf, ownerOf, postRef } from "../core/refs.ts";
 import { linkedHere, needsKeys, signingOf } from "../core/commands.ts";
 import { primaryHere } from "../core/machines.ts";
 import { live } from "../core/services.ts";
 import { agentSees, agentSeesTask } from "../core/acting.ts";
-import { onAdmin } from "../core/reach.ts";
+import { isLead, onAdmin } from "../core/reach.ts";
 import { together } from "./guests.ts";
 import { readPrNow, repoOfThread } from "./prs.ts";
 
@@ -56,8 +56,8 @@ const prCardsAt = new Map<string, number>();
 // A pull request as its person's threads last read it, or as a hook of theirs had it read, by its URL (lowercased).
 function prsOf(uid: string | null): Map<string, PostPr> {
   const out = new Map<string, PostPr>();
-  for (const p of allPosts()) {
-    if (ownerOf(p.D)?.id !== uid) continue;
+  const theirs = machinesOf(uid);
+  for (const p of allPosts((s, D) => !!s.prs && theirs.has(D))) {
     for (const pr of Object.values(p.s.prs || {})) {
       if (!pr.url || pr.off) continue;
       const k = pr.url.toLowerCase();
@@ -96,7 +96,8 @@ export function hookPrRead(uid: string, url: string, card: PrCardRead): void {
   const prev = prCards.get(k) || null;
   const next = carry(prev, card);
   prCards.set(k, next);
-  if (!prev || [...allPosts()].some((p) => ownerOf(p.D)?.id === uid && Object.keys(p.s.prs || {}).some((x) => x.toLowerCase() === u))) return;
+  const theirs = machinesOf(uid);
+  if (!prev || [...allPosts((s, D) => !!s.prs && theirs.has(D) && Object.keys(s.prs).some((x) => x.toLowerCase() === u))].length) return;
   const at = new Date().toISOString();
   heard(prChanges(prev, next).flatMap((l) => {
     const what = prWhat(l.kind, l.text, l.what);
@@ -213,14 +214,14 @@ const REFUSED_MS = 10 * 60e3;
 const pingHops = (host: string) => state.thread_pings?.[host]?.hops || 0;
 // Every live hook, with its thread.
 function* liveHooks(): Generator<{ p: PostRef; hook: Hook }> {
-  for (const p of allPosts()) for (const hook of Object.values(p.s.when || {})) if (!p.s.archived) yield { p, hook };
+  for (const p of allPosts((s) => !s.archived && !!s.when)) for (const hook of Object.values(p.s.when || {})) yield { p, hook };
 }
 
 async function wake(p: PostRef, hook: Hook, happened: Settled[], expired = false): Promise<void> {
   if (sending.has(hook.id) || (refused.get(hook.id) || 0) > Date.now()) return;
   const host = together(p.id)[0] || p.id;
-  // One on Admin hears from the threads it runs as often as its machine lets it (ADMIN_WAKES).
-  const counts = !onAdmin(p);
+  // One on Admin, or one that leads by a goal, hears from the threads it runs as often as its machine lets it (ADMIN_WAKES).
+  const counts = !onAdmin(p) && !isLead(p);
   if (counts && pingHops(host) >= PING_MAX_HOPS) {
     if (!held.has(hook.id)) log(`hook ${hook.id}: held, ${PING_MAX_HOPS} wakes without its person`);
     held.set(hook.id, { post: p.id, happened, expired });

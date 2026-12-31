@@ -2,7 +2,7 @@
 // of faces, with how the last run went. And the page one has of its own, where it's changed (Editor.tsx).
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { PIPELINE_AGENT, type PipelineLast, type PipelineList, type PipelineRow, type PipelinesFound, type PipelineSummary, type PipelineToImport, type PipelineWhole } from "../../../plugin/shared/pipelines.ts";
+import { PIPELINE_AGENT, mergeRuns, type PipelineLast, type PipelineList, type PipelineRow, type PipelineRunAt, type PipelineRuns, type PipelinesFound, type PipelineSummary, type PipelineToImport, type PipelineWhole } from "../../../plugin/shared/pipelines.ts";
 import { agoText, dayTime, plural } from "../../lib/format.ts";
 import { go, pipelinesHref, replaceHash, threadHref, useRoute, workspaceHref } from "../../lib/route.ts";
 import { useThreadRow } from "../../lib/store.ts";
@@ -10,9 +10,8 @@ import { showsAsNeeds } from "../../lib/sub-status.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Loading } from "../Loading.tsx";
-import { href, inRepo, isAt, kept, labels, LIST, located, pipelineAt, placeFor, request, useRead, useReads, type Location } from "./data.ts";
+import { href, inRepo, isAt, kept, labels, LIST, located, pipelineAt, placeFor, runsOn, useRead, useReads, type Location } from "./data.ts";
 import { Editor, keptEdit } from "./Editor.tsx";
-import { mergeHistory, type Runs } from "./history.ts";
 import { ImportButton, ImportDialog, unfit } from "./Import.tsx";
 import { More } from "./More.tsx";
 import { NewPipeline } from "./New.tsx";
@@ -37,8 +36,11 @@ function All() {
   const route = useRoute();
   const { folder, path, run, make, history } = route.pipeline || {};
   // Read again on a look back at the tab.
-  const { data, error, refresh } = useRead<PipelineList>(LIST, () => 0);
-  if (!data) return error ? <Issue error={error} refresh={refresh} /> : <Loading />;
+  const { data, old, error, refresh } = useRead<PipelineList>(LIST, () => 0, true);
+  // Last time's does for the list and the runs. An address of anything else, or of a workspace that isn't on that one,
+  // waits for the one there is now.
+  const waits = old && (run || path || make != null || !data.workspaces.some((w) => !route.workspace || w.id === route.workspace));
+  if (!data || waits) return error ? <Issue error={error} refresh={refresh} /> : <Loading />;
   const { workspaces } = data;
   if (!workspaces.length) return <Blank icon="folder" says="No workspaces yet."><a className="btn" href="#/workspaces/new">Add workspace</a></Blank>;
   // The workspaces that are the same one are one here.
@@ -67,7 +69,7 @@ function All() {
       {more}
     </div>
   );
-  if (history) return <>{tools()}<History key={picked?.id || ""} locs={workspaces.filter((w) => !picked || w.same === picked.id).flatMap((w) => located(w, w.checkouts))} /></>;
+  if (history) return <>{tools()}<History key={picked?.id || ""} workspace={picked?.id} locs={workspaces.filter((w) => !picked || w.same === picked.id).flatMap((w) => located(w, w.checkouts))} /></>;
   return <Cards key={picked?.id || ""} list={data} picked={picked} refresh={refresh} tools={tools} />;
 }
 
@@ -88,7 +90,7 @@ const Own = ({ at, children }: { at?: string; children: ReactNode }) => <><p cla
 // Which of them a repository has a newer version of, that can run here: read once the list is there, which doesn't wait.
 function useNewer(list: PipelineList) {
   const from = [...new Set(list.pipelines.filter((p) => p.path).map((p) => p.workspace))].filter((id) => list.workspaces.find((w) => w.id === id).checkouts.some((c) => c.online));
-  const { answers } = useReads<PipelinesFound>(from.map((id) => inRepo(id)));
+  const { answers } = useReads<PipelinesFound>(from.map((id) => inRepo(id)), undefined, true);
   return new Set(answers.flatMap((a) => (a?.data?.found || []).filter((f) => f.newer && !unfit(f)).map((f) => f.id)));
 }
 
@@ -109,7 +111,12 @@ function Cards({ list, picked, refresh, tools }: { list: PipelineList; picked: W
   );
   return <>
     {tools(<>
-      {(rows.length > 5 || filter) && <input type="search" aria-label="Search pipelines" placeholder="Search" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+      {(rows.length > 5 || filter) && (
+        <label className="at-find">
+          <Icon name="search" />
+          <input type="search" aria-label="Search pipelines" placeholder="Search" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        </label>
+      )}
       {rows.length > 0 && acts}
     </>)}
     {!rows.length && <Blank icon="branch" says="No pipelines yet.">{acts}</Blank>}
@@ -188,7 +195,7 @@ function One({ id }: { id: string }) {
   const [own, setOwn] = useState<PipelineWhole | null>(null);
   useEffect(() => setOwn(null), [read.data]);
   const all = own || read.data;
-  const found = useReads<PipelinesFound>(all?.pipeline.path && all.checkouts.some((c) => c.online) ? [inRepo(all.workspace.id)] : []);
+  const found = useReads<PipelinesFound>(all?.pipeline.path && all.checkouts.some((c) => c.online) ? [inRepo(all.workspace.id)] : [], undefined, true);
   const places = useMemo(() => (all ? located(all.workspace, all.checkouts) : []), [all]);
   if (!all) return read.error ? <Own><Blank says={read.error}><a className="btn" href={pipelinesHref()}>Pipelines</a></Blank></Own> : <Loading />;
   const { pipeline: p, workspace } = all;
@@ -240,7 +247,7 @@ function ByPath({ path, given, at, list }: { path: string; given: Workspace; at?
 /* ---------- the runs ---------- */
 
 // A phone can answer a gate while the run history is open.
-const refreshRuns = ({ runs }: Runs) =>
+const refreshRuns = ({ runs }: PipelineRuns) =>
   runs.some((r) => r.status === "running" || r.status === "waiting") ? 4000 : 0;
 
 // A folder with no Git history shouldn't bury pipelines from other checkouts.
@@ -268,15 +275,17 @@ function RunRow({ loc, run: r }: { loc: Location; run: PipelineSummary }) {
   );
 }
 
-function History({ locs }: { locs: Location[] }) {
+function History({ locs, workspace }: { locs: Location[]; workspace?: string }) {
   const [pages, setPages] = useState<string[]>([""]);
   const [filter, setFilter] = useState("");
-  // A checkout is asked once, for every run there. An older agentbook-cli has those of one workspace at a time.
-  const online = locs.filter((l, i) => l.source.online && (l.source.older || locs.findIndex((x) => isAt(x, l.source)) === i));
+  // Each machine by itself, so none waits for another.
+  const machines = [...new Set(locs.filter((l) => l.source.online).map((l) => l.source.machine))];
   const off = [...new Set(locs.filter((l) => !l.source.online).map((l) => l.label))];
-  const state = useReads<Runs>(online.map((loc) => request(loc, "runs", { before: pages.at(-1), filter })), refreshRuns);
-  const { rows, next } = mergeHistory(state.answers.map((a) => a?.data));
-  const errors = state.answers.flatMap((a, i) => a?.error ? [`${online[i].label} · ${a.error}`] : []);
+  const state = useReads<PipelineRuns>(machines.map((m) => runsOn(m, { workspace, before: pages.at(-1), filter })), refreshRuns, true);
+  const { runs, next } = mergeRuns<PipelineRunAt>(state.answers.flatMap((a) => a?.data || []));
+  // Not one in a folder that was added since the list from last time, which the next one has.
+  const rows = runs.flatMap((run) => locs.filter((l) => l.workspace === run.workspace && isAt(l, run)).map((loc) => ({ loc, run })));
+  const errors = state.answers.flatMap((a, i) => [...(a?.error ? [`${machines[i]} · ${a.error}`] : []), ...(a?.data?.unread || []).map((x) => [x.machine, x.root, x.error].join(" · "))]);
   return <>
     <div className="card pipe-list">
       <div className="pipe-list-head">
@@ -287,7 +296,7 @@ function History({ locs }: { locs: Location[] }) {
         </select>
       </div>
       {state.loading && <Loading />}
-      {rows.map(({ source, run }) => <RunRow key={`${online[source].workspace} ${run.id}`} loc={online[source]} run={run} />)}
+      {rows.map(({ loc, run }) => <RunRow key={`${run.workspace} ${run.id}`} loc={loc} run={run} />)}
       {!rows.length && !state.loading && !errors.length && <div className="pipe-blank">{filter ? "No matching runs." : "No runs yet."}</div>}
       {(pages.length > 1 || next) && <div className="pipe-list-head">
         <button type="button" className="btn" disabled={pages.length === 1} onClick={() => setPages(pages.slice(0, -1))}>Newer</button>
@@ -295,7 +304,7 @@ function History({ locs }: { locs: Location[] }) {
       </div>}
     </div>
     <Unavailable errors={errors} refresh={state.refresh} />
-    {off.length > 0 && <details className="card pipe-unavailable" open={!online.length}>
+    {off.length > 0 && <details className="card pipe-unavailable" open={!machines.length}>
       <summary>{plural(off.length, "checkout")} offline</summary>
       {off.map((label) => <div key={label}>{label}</div>)}
     </details>}

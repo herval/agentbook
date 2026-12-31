@@ -2,7 +2,8 @@
 // on them, and the bell's lines they haven't seen. What the page's bell shows, less what's only worth a look when
 // you're there (a routine that's failing, a thread Auto-archive took away).
 
-import { conversationOf, stateOf } from "../../plugin/shared/store.ts";
+import { saidFor, stateOf, warm } from "../../plugin/shared/store.ts";
+import { approvals } from "../../plugin/shared/agent-answers.ts";
 import { addedKey } from "../../plugin/shared/api.ts";
 import { MCP_ALLOW, MCP_DENY, argLines } from "../../plugin/shared/mcp-servers.ts";
 import { threadCapsOf } from "../../plugin/shared/runtimes.ts";
@@ -10,7 +11,7 @@ import { codeParts, plainWords } from "../../plugin/shared/text.ts";
 import type { Question } from "../../plugin/shared/types.ts";
 import type { Want } from "../phone-push.ts";
 import { accounts, relay, state } from "../core/state.ts";
-import { allPosts, keptOff, ownerOf, stepTurn, threadNameOf } from "../core/refs.ts";
+import { allPosts, keptOff, machinesOf, ownerOf, stepTurn, threadNameOf } from "../core/refs.ts";
 import type { PostRef } from "../core/types.ts";
 import { titleOf } from "./cli.ts";
 import { addedFor } from "./views.ts";
@@ -33,7 +34,8 @@ export function optionsOf(q: Pick<Question, "kind" | "options" | "routine"> & Pa
   if (q.routine || q.vault) return [];
   if (q.mcp) return callOf(q).length <= SHOWN && !q.mcp.more ? [{ value: MCP_ALLOW, label: MCP_ALLOW }, { value: MCP_DENY, label: MCP_DENY, bad: true }] : [];
   if (q.kind === "permission") return [{ value: "allow", label: "Allow" }, { value: "deny", label: "Deny", bad: true }];
-  if (q.kind === "approve") return [q.options?.[0]?.label || "Approve", q.options?.[1]?.label || "Reject"].map((x, i) => ({ value: x, label: coded(x), ...(i ? { bad: true } : {}) }));
+  // (Its yes and its no: what goes on for longer than this once is on its card.)
+  if (q.kind === "approve") return [approvals(q)[0], approvals(q).at(-1)].map((x, i) => ({ value: x, label: coded(x), ...(i ? { bad: true } : {}) }));
   if (q.kind === "choice") return (q.options || []).slice(0, 4).map((o) => ({ value: o.label, label: coded(o.label) }));
   return [];
 }
@@ -60,8 +62,9 @@ export function wantsOf(uid: string, up: Set<string> = new Set(), recentMs = REC
   }
   const thread = (p: PostRef) => ({ thread: p.id, title: cut(titleOf(p.s), 120), subtitle: threadNameOf(p), hash: threadHash(p.id) });
   const since = Date.now() - recentMs;
-  for (const p of allPosts()) {
-    if (ownerOf(p.D)?.id !== uid || p.s.archived || keptOff(uid, p.id)) continue;
+  const theirs = machinesOf(uid);
+  for (const p of allPosts((s, D) => !s.archived && theirs.has(D))) {
+    if (keptOff(uid, p.id)) continue;
     const open = asked.get(`${p.D.id}|${p.local}`) || [];
     for (const q of open) {
       needy.add(p.id);
@@ -71,7 +74,8 @@ export function wantsOf(uid: string, up: Set<string> = new Set(), recentMs = REC
     if (open.length) continue;
     const ended = p.s.failed?.at || p.s.turn_ended;
     if (!ended || (Date.parse(ended) < since && !about.has(p.id))) continue;
-    const { effective, asking } = stateOf(p.s, 0, 0, conversationOf(p.D.store.state, p.local).filter((m) => !m.queued), [], stepTurn(p.D, p.s));
+    warm(p.D.store.state, p.local);
+    const { effective, asking } = stateOf(p.s, 0, 0, saidFor(p.D.store.state, p.local), [], stepTurn(p.D, p.s));
     if (effective !== "needs" || !asking) continue;
     needy.add(p.id);
     wants.push({ kind: "needs", key: `needs:${p.id}:${asking.at}`, ...thread(p), body: cut(asking.line, 400) || "Needs you", reply: !!threadCapsOf(p.s).replies, at: asking.at });
@@ -83,7 +87,7 @@ export function wantsOf(uid: string, up: Set<string> = new Set(), recentMs = REC
     if (x.kind === "archived" || (gone[key] && gone[key] >= x.at)) continue;
     if (x.needs) asks++;
     if (x.seen) continue;
-    wants.push({ kind: "news", key: `news:${key}:${x.at}`, title: cut(x.title, 120), body: cut(x.text || SAYS[x.kind]?.(nameOf(x.by)) || "", 400), ...(x.kind === "news" ? { thread: x.id, reply: x.news === "turn" } : {}), hash: hashOf(x), at: x.at });
+    wants.push({ kind: "news", key: `news:${key}:${x.at}`, title: cut(x.title, 120), body: cut(x.text || SAYS[x.kind]?.(nameOf(x.by)) || "", 400), ...(x.kind === "news" ? { thread: x.id, reply: x.news === "turn" || x.news === "goal" } : {}), hash: hashOf(x), at: x.at });
   }
   return { wants, badge: needy.size + asks };
 }
@@ -101,5 +105,5 @@ const SAYS: Record<string, (who: string) => string> = {
   space: (who) => `${who} invited you.`,
 };
 // Where a tap on a line goes: the place the line itself has, on the page (a contact's thread, a post), or its kind's.
-const HASH: Record<string, (id: string) => string> = { task: (id) => `/tasks/${enc(id)}`, group: (id) => `/groups/${enc(id)}`, page: (id) => `/pages/${enc(id)}`, thread: threadHash, news: threadHash, contact: (id) => `/people/${enc(id)}`, "contact-ask": (id) => `/people/${enc(id)}` };
+const HASH: Record<string, (id: string) => string> = { task: (id) => `/tasks/${enc(id)}`, day: (id) => `/tasks/${enc(id)}`, group: (id) => `/groups/${enc(id)}`, page: (id) => `/pages/${enc(id)}`, thread: threadHash, news: threadHash, contact: (id) => `/people/${enc(id)}`, "contact-ask": (id) => `/people/${enc(id)}` };
 const hashOf = (x: { kind: string; id: string; link?: string | null }) => (x.link?.startsWith("#") ? x.link.slice(1) : HASH[x.kind]?.(x.id) || "/");

@@ -334,7 +334,7 @@ try {
   await tab.click(`${over}.querySelector(".tk-title")`);
   await until(() => tab.js(`!!${edit}`));
   const putBack = await tab.js(`[...${edit}.querySelectorAll(".chips .opt")].map((x) => x.textContent).join("|")`);
-  check(/^Any agent\|No workspace\|\W*Billing$/.test(putBack), `and drops what was picked in there (${putBack})`);
+  check(/^Any agent\|Date\|No workspace\|\W*Billing$/.test(putBack), `and drops what was picked in there (${putBack})`);
   await pickFor(edit, "Claude");
   await pickIn(edit, "page", "Your Tasks");
   await tab.click(`${over}.querySelector(".tk-links h2")`);
@@ -404,6 +404,27 @@ try {
   const all = "Empty the queue|A page about the queue and everything that waits in line behind it until Tuesday|Billing";
   const heronOn = await until(async () => { const o = await on(card("heron")); return o?.chips ? o : null; });
   check(heronOn?.chips === all && !heronOn.add && !heronOn.off && !heronOn.wide && heronOn.tall < 24, `a card says the task, page and group its thread is on, a line each at most, with no + or × (${JSON.stringify(heronOn)})`);
+  // On a phone, the thread it opens has them on one line under its title, with its state before them and the + after, and
+  // the title beside the buttons.
+  for (const width of [440, 390, 320]) {
+    const small = await openTab(`${URL}/#/?open=heron-0001`, cookie, width, 844, true);
+    await until(() => small.js(`${modal}?.querySelectorAll(".put-in").length === 3 && !!${modal}.querySelector(".wb-reply")`));
+    await sleep(300);
+    const line = await small.js(`(() => {
+      const h = ${modal}.querySelector(".bmodal-h"), r = (e) => e.getBoundingClientRect(), mid = (e) => Math.round(r(e).y + r(e).height / 2);
+      const labels = [...h.querySelectorAll(".bmodal-on > *")], t = h.querySelector("h2"), x = h.querySelector('[aria-label="Close"]'), who = h.querySelector(".bmodal-who");
+      return { state: labels[0].textContent.trim(), n: labels.length, lines: new Set(labels.map(mid)).size, least: Math.round(Math.min(...labels.slice(1, -1).map((e) => r(e).width))), right: Math.round(Math.max(...labels.map((e) => r(e).right))), title: Math.abs(mid(t) - mid(x)) < 3, under: r(who).top >= r(t).bottom, tall: Math.round(r(h).height), wide: h.scrollWidth > h.clientWidth };
+    })()`);
+    check(line?.state === "Needs you" && line.n === 5 && line.lines === (width === 320 ? 2 : 1) && line.least >= 45 && line.right <= width && line.title && line.under && !line.wide, `at ${width} px the open thread's state, task, page, group and + share ${width === 320 ? "two lines" : "a line"} (${JSON.stringify(line)})`);
+    await small.shot(`board-open-phone-${width}`);
+    await small.click(`${modal}.querySelector(".put-add")`);
+    await until(() => small.js(`!!${modal}.querySelector(".put-menu")`));
+    await sleep(300);
+    const menuAt = await small.js(`(() => { const r = ${modal}.querySelector(".put-menu").getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right) }; })()`);
+    check(menuAt && menuAt.left >= 0 && menuAt.right <= width, `and the + menu stays on the screen (${JSON.stringify(menuAt)})`);
+    await small.shot(`board-open-phone-${width}-menu`);
+    await small.cdp("Page.close");
+  }
   const larkOn = await on(card("lark"));
   check(larkOn && !larkOn.chips && !larkOn.add && (await tab.js(`!${card("lark")}.querySelector(".fcard-on").offsetHeight`)), `one on nothing has no + and no empty line (${JSON.stringify(larkOn)})`);
   await tab.click(card("lark"));

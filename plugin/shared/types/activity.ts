@@ -1,11 +1,12 @@
 // Launches, questions, to-dos, files, messages, outbox events, and paged history summaries. Types only, stripped by Node.
 
 import type { Mode } from "../runtimes.ts";
+import type { GoalStep } from "../goals.ts";
 import type { McpAsked } from "../mcp-servers.ts";
 import type { VaultAsked } from "../vault.ts";
 import type { DoneBy, Iso, RoutineRef, Visibility } from "./common.ts";
 import type { PingRef } from "./guests.ts";
-import type { HookWake, PollWake } from "./hooks.ts";
+import type { HookWait, HookWake, PollWake } from "./hooks.ts";
 import type { TurnShape } from "./shapes.ts";
 import type { RunState, SubRef, ThreadLife } from "./threads.ts";
 
@@ -77,6 +78,8 @@ export interface Launch {
   // Its person started it on Admin; `admin_in`: inside a group, a task or a page (as Session's).
   admin?: boolean;
   admin_in?: boolean;
+  // The goal its thread starts with (../goals.ts), in its person's words.
+  goal?: string;
   // Started from a preset: its name, which its thread's name takes with a number ("gannet 9": presetName).
   bird?: string | null;
   error: string | null;
@@ -121,6 +124,11 @@ export interface Question {
   sub?: SubRef | null;
   // The web page it's about: the one its agent says (ab_ask's `url`), or the one its browser is on (cli/web-pages.ts).
   web?: WebPage | null;
+  // The thread that leads this one (../goals.ts), which is asked first: it isn't its person's to answer until that one
+  // passes it on, or ends a turn without an answer.
+  lead?: string;
+  // The plan of one that leads, for its person's OK: what its card lists.
+  goal_steps?: GoalStep[];
   asked: Iso;
   answered: Iso | null;
   value: string | null;
@@ -243,10 +251,13 @@ export interface Message {
   ext?: string;
   routine?: RoutineRef;
   ping?: PingRef;
-  // A hook of its thread's own that woke it (ab_when, hooks.ts).
+  // A hook of its thread's own that woke it (ab_when, hooks.ts), and what that waited for.
   hook?: HookWake;
+  wait?: HookWait;
   // What it's told of a poll (polls.ts): to vote, or how one it asked closed. Not the owner's words.
   poll?: PollWake;
+  // News its machine woke it with for its goal (../goals.ts). Not the owner's words.
+  goal?: true;
   // Of its text, what its person wrote, when that isn't all of it: "" for a button its agent made, or their line over
   // what someone else said. Only their words put an agent on what they name (server/api/agents-on.ts).
   own?: string;
@@ -294,6 +305,8 @@ export interface MessageEvent {
   hook?: HookWake;
   // What it's told of a poll (polls.ts): to vote, or how one it asked closed. Not the owner's words.
   poll?: PollWake;
+  // News for its goal (../goals.ts). Not the owner's words.
+  goal?: true;
 }
 export interface FileEvent {
   type: "file";
@@ -317,6 +330,8 @@ export interface AnswerEvent {
   value: string | null;
   by: string | null;
   agent?: string;
+  // `agent` is the thread that leads this one, which it asked first.
+  lead?: true;
   // The change to their Vault it asked about.
   vault?: VaultAsked;
   skipped?: boolean;

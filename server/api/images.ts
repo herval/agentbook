@@ -1,26 +1,32 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import { bundle, ticketOf } from "../cli-bundle.ts";
 import type { KeptPasskeys } from "../../plugin/shared/connected-apps/process.ts";
 import { digestOf, pageRefusal } from "../../plugin/shared/signed.ts";
 import type { PasskeyKey } from "../../plugin/shared/signed.ts";
 import { accounts, relay, state } from "../core/state.ts";
-import { PUBLIC_ORIGIN } from "../config.ts";
+import { PAGE_MACHINE_ID, PUBLIC_ORIGIN } from "../config.ts";
 import { fail, ok, readBody, route, send, str } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import type { SignedBody } from "../core/types.ts";
+import { machineName } from "../core/machines.ts";
 import { isOwner } from "../core/refs.ts";
 import { connectors, images } from "../core/services.ts";
 import { connectorsMine } from "./connectors.ts";
 
+// A command's shape. The apps (SignRequest.swift, desktop/src/keys.rs) sign a command they don't know once they've asked
+// their person, and refuse anything else they don't know, so a new kind works in one installed before it.
+const asCommand = () => ({ machine: machineName(PAGE_MACHINE_ID) || "", cid: crypto.randomUUID(), args: {}, expires: new Date(Date.now() + 5 * 60e3).toISOString() });
 
 // What spends your money on boat, or makes or deletes a machine, you confirm with a passkey when you have one:
 // a session cookie alone doesn't do it. Unsigned, it's answered with what to sign
-// (428, as a machine's signed commands are: the page signs it and sends it again): { v: 1, kind, user, ...about, at }.
+// (428, as a machine's signed commands are: the page signs it and sends it again): { v: 1, kind, user, ...more, ...about, at }.
 // It holds on this page, within five minutes, once. -> true when it's confirmed; else it has answered.
 // `kept`: the passkeys that count, and the page and site they sign on, when that isn't this page's own list and
-// whichever page the request says it's from (./connected-apps.ts). `more`: what else is signed, which this doesn't look at.
+// whichever page the request says it's from (./connected-apps.ts). `more`: what else is signed, which this doesn't look
+// at: a command's shape, or {} for what the apps are to refuse.
 const confirmedOnce = new Set();
-export function confirmed(req: Req, res: Res, b: SignedBody, kind: string, about: Record<string, unknown> = {}, kept: KeptPasskeys | null = null, more: Record<string, unknown> = {}) {
+export function confirmed(req: Req, res: Res, b: SignedBody, kind: string, about: Record<string, unknown> = {}, kept: KeptPasskeys | null = null, more: Record<string, unknown> = asCommand()) {
   const keys = kept?.keys || accounts.passkeys(req.user.id);
   if (!keys.length) return true;
   const e = b.signed?.envelope;

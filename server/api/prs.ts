@@ -7,7 +7,7 @@ import { appConfig, installations, linksOf } from "../integrations/github-app.ts
 import type { Device } from "../relay.ts";
 import type { Session, Workspace } from "../../plugin/shared/types.ts";
 import { log, relay, state } from "../core/state.ts";
-import { allPosts, markAll, ownerOf } from "../core/refs.ts";
+import { allPosts, machinesOf, markAll, ownerOf } from "../core/refs.ts";
 import { primaryHere } from "../core/machines.ts";
 import { isSpokePage } from "../core/commands.ts";
 import { connectors, live, pushLive } from "../core/services.ts";
@@ -106,7 +106,7 @@ function prLinks(uid: string): string[] {
   if (had) return had;
   const urls: string[] = [];
   // By the machine's own field, not ownerOf: this walks every post, for every open page on every push.
-  for (const p of allPosts()) if (uid && p.D.user_id === uid) urls.push(...linkedUrls(p.s));
+  for (const p of allPosts((s, D) => !!s.prs && !!uid && D.user_id === uid)) urls.push(...linkedUrls(p.s));
   linksNow.set(uid, urls);
   return urls;
 }
@@ -272,8 +272,8 @@ function prsRead(uid: string, slug, r, heads) {
 }
 function prChanged(uid: string, url, card) {
   const u = url.toLowerCase();
-  for (const p of allPosts()) {
-    if (ownerOf(p.D)?.id !== uid) continue;
+  const theirs = machinesOf(uid);
+  for (const p of allPosts((s, D) => !!s.prs && theirs.has(D))) {
     const [key, pr] = Object.entries(p.s.prs || {}).find(([k]) => k.toLowerCase() === u) || [];
     if (!pr || pr.off) continue;
     const next = carry(pr.gh, card);

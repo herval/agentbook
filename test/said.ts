@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // What you say about something you point at, as a thread's message (web/lib/said.ts): a comment on lines of a diff,
-// and marks on a picture. What goes to the agent has to read back as the same quote in the thread.
+// marks on a picture, and comments on words in a file or a reply. What goes to the agent has to read back as the same quote in the thread.
 // Run: node test/said.ts
 
-import { dvcText, dvcWhere, dvQuote, marksQuote, marksText, saidShort } from "../web/lib/said.ts";
+import { dvcText, dvcWhere, dvQuote, marksQuote, marksText, saidShort, wordsQuote, wordsText } from "../web/lib/said.ts";
+import type { WordsOn } from "../web/lib/said.ts";
 
 let failures = 0;
-const check = (cond: unknown, label: string): void => {
-  console.log(`${cond ? "PASS" : "FAIL"}  ${label}`);
+const check = (cond: unknown, label: string, got = ""): void => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}${cond || !got ? "" : `\n      ${got}`}`);
   if (!cond) failures++;
 };
 
@@ -53,6 +54,31 @@ check(away.startsWith("Comments on the picture “Picture”, https://example.co
 check(marksQuote("Comments on the picture “x”, each at…:\nbut then words") === null && marksQuote("Comments on the picture") === null, "something else isn't read as marks");
 check(saidShort(marks) === "On “composer-phone.png”: 1. This bar should be the same blue 2. Title is too heavy\nand too long", "in a line: the picture, then each comment");
 check(saidShort("just a message") === "just a message", "anything else stays as it is");
+
+// ---------- words you selected ----------
+const spec = { title: "Saved carts, v2", at: "docs/saved-carts.md" };
+const said1: WordsOn[] = [{ file: spec, items: [{ quote: "After that the line goes, and the shopper isn't told.", text: "Tell them. One line on the cart page the day before is enough." }] }];
+const word = wordsText(said1);
+check(word === "Comments on “Saved carts, v2” (docs/saved-carts.md), each under the words it's on:\n\n1. > After that the line goes, and the shopper isn't told.\n   Tell them. One line on the cart page the day before is enough.", "words name the file and its path, then the words, quoted, over what you said", word);
+const back = (on: WordsOn[], rest = "") => {
+  const q = wordsQuote([wordsText(on), rest].filter(Boolean).join("\n\n"));
+  return JSON.stringify(q) === JSON.stringify({ on, rest });
+};
+check(back(said1), "and read back the same");
+check(back(said1, "Then ship it.\n\nThanks!"), "with what you wrote after them");
+const several: WordsOn[] = [
+  { file: spec, items: [{ quote: "one\n  two\nthree", text: "First line\n\nthird line" }, { quote: "> a quote (of a kind) > here", where: "in “… (x) of > a quote …”", text: "> Quoting back\n1. > not another one" }] },
+  { file: { title: "cart.ts" }, items: [{ quote: "if (a) > b", where: "lines 12–14", text: "Why?" }] },
+  { reply: { at: "18:09" }, items: [{ quote: "I left out reminder emails.", text: "Put them in" }] },
+  { reply: { at: "Dec 28, 09:12", by: "Claude's Sparrow" }, items: [{ quote: "Half the work", text: "Which half?" }] },
+];
+check(back(several, "3. > Not a comment, just how I write"), "several things, lines of their own, quotes in quotes and lists in what you said all stay apart", JSON.stringify(wordsQuote(wordsText(several))));
+check(wordsText(several).includes("\n\nComments on your reply (18:09), each under the words it's on:\n\n4. > I left out reminder emails.\n   Put them in"), "a reply of the agent that gets this is “your reply”, and the numbers go on");
+const lots = wordsText([{ file: spec, items: [{ quote: "word ".repeat(2000).trim(), text: "Too long" }] }]);
+check(lots.length < 1700 && wordsQuote(lots)?.on[0].items[0].quote.includes(" […] "), "long words are cut in the middle", String(lots.length));
+check(wordsQuote("Comments on “x”, each under the words it's on:\n\nbut then words") === null && wordsQuote("1. > just a list\n   of mine") === null && wordsQuote("") === null, "something else isn't read as words");
+check(saidShort(word) === "On “Saved carts, v2”: Tell them. One line on the cart page the day before is enough.", "in a line: the file, then what you said", saidShort(word));
+check(saidShort(`${wordsText(several.slice(1, 3))}\n\nGo on.`) === "On “cart.ts”: 1. Why? On the reply: 2. Put them in Go on.", "several, each by its number, then the rest", saidShort(`${wordsText(several.slice(1, 3))}\n\nGo on.`));
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);

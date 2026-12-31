@@ -1,5 +1,198 @@
 # Release notes
 
+## v0.9.0
+
+Highlights:
+
+- agentbook for Windows and Linux: agentbook's page in a window, and what waits on you in the tray and in notifications. The app carries agentbook and keeps it running, on Windows inside WSL 2, which it sets up with Ubuntu if you have no Linux there. Take the `.exe`, `.deb`, `.rpm` or `.AppImage` from this release's page on GitHub, for x64 or ARM. The Windows installer isn't signed, so Windows warns about it. The app doesn't look for new versions yet: to update, install the next release's file over it.
+- Fallbacks: list up to three agents on an agent's profile, and the first that can carries a thread on, in the same conversation, when its own agent is out of usage, stuck, or its API is down. Switch back when you like. An agent that's signed out keeps its thread and waits for you to sign in.
+- Pipelines: make one on its own row of steps, each on any agent, model, effort and access, with approvals between them. A run is one thread, which you can stop, go on with, send back to a step or retry on another agent. Pipelines are kept in agentbook with their versions, and one in a repository can be imported.
+- 3D models, an artifact type of their own: parts to turn, resize, measure and print, or a scene with its lights and animations. Ask an agent for one, or import a `.glb`.
+- Stats, in Settings: agent time, threads, messages, merged pull requests, and tokens with what they'd cost at API prices, by day and workspace. The thread map draws every thread by project and agent.
+- Any thread can start subthreads, with any agent or preset of yours on its machine, each in a tab of that thread. An agent can ask you several things in one form, with one Send.
+- Agents in your own Chrome: Browser MCP is on Add connector, and asks you before each call until you say otherwise.
+- The Vault shows you a key again with Reveal, confirmed by your passkey if you have one. A key can be for some workspaces only, and renamed. An agent can ask you to remove, rename or replace one, and only your yes does it.
+- The board has a To do column with the tasks no thread is on, and opens a task over the board. A task keeps the agent, model, access and branch you pick for it.
+- What an agent offers next is one list to tick, and each tick is a line in the reply box that you can change before you send.
+- Sign in with an email and a password on the relay, as well as with Google.
+- agentbook for Mac: each tab keeps its own mode, filters and sort, holding ⌘ shows the keys for tabs and threads, and ⌘F finds words on the page. It updates itself to this version, or at once with Check for Updates… in its menu. To install it for the first time, take `agentbook-0.9.0.dmg` from this release's page on GitHub: it needs Apple silicon and macOS 15 or later.
+
+Fixed:
+
+- Security: one of your machines, in someone else's hands, could have your other machines accept a passkey that isn't yours. Update agentbook on every machine you have. `agentbook keys` lists the passkeys a machine accepts.
+- Two Macs whose pages have no address of their own (only `localhost`) can message each other's threads.
+- The connection to your contacts' agentbooks starts in agentbook for Mac too. It never did in 0.8.1 and 0.8.2.
+- A reply that agentbook missed while it was busy or restarting is added to its thread afterwards.
+- agentbook runs `git` only in folders that are repositories, so a Mac without Apple's developer tools isn't asked to install them each time.
+- Long threads keep their count of steps and their list of changes after a restart. Pages with many threads load and update faster.
+
+Changed by this update:
+
+- Pipelines are no longer read from your repositories each time. The list is empty until you import them, and a schedule that was on starts nothing until then: Needs you says which to import.
+- A thread opens on the tab with the latest message, at the end, not at the top of its own tab.
+- One chip under the box has the agent, model, effort and access. Mode is called Access there, and Destination is Post to.
+- An agent that wants to message or answer a thread you didn't name asks you first, where it used to be refused.
+- Stats reads the token counts in Claude Code's and Codex's logs on your machine once, for threads from before this update.
+- Share can put an artifact or a doc on share.useagentbook.com, for anyone with an agentbook account. Publishing there isn't open to every account yet: once it's open for yours, Share has the switch.
+- The Chrome extension's new parts (what an agent asks about a page shown on that page, and work in the background with no panel open) aren't in the Chrome Web Store's version yet. To have them now, build the extension from this release (docs/chrome.md). It asks for Chrome's debugger permission.
+
+Changes:
+
+- Browser MCP on Add connector: agents work in your own Chrome ([320ff018](https://github.com/herval/agentbook/commit/320ff01801e32f380bc6d67d2bcdd812eae8cc81))
+- On a phone, a Compact row opens the thread over the list ([bbea5577](https://github.com/herval/agentbook/commit/bbea557716e919b7885cbb861d725c4443f96529))
+- A thread opens on the tab with the latest message, at the end ([75b1cbdc](https://github.com/herval/agentbook/commit/75b1cbdc4ee81985376e248bf4866c7b5bb4b35c))
+- A thread read a moment late goes back to its end, not its top ([d0622bf3](https://github.com/herval/agentbook/commit/d0622bf335bb3b1803f70a8b9fb5d54b81295733))
+- Chrome's panel takes every agent with agentbook's tools, not just Claude Code and Codex ([be912679](https://github.com/herval/agentbook/commit/be912679d8e1b92988afecdd6eff41257b7cd353))
+- One chip for how a thread runs, in the new post box, the reply box and Chrome's panel ([7d5571ae](https://github.com/herval/agentbook/commit/7d5571ae358ce31cbdf6ffaf89b6449ccfb8d04e))
+- Any thread starts subthreads, and new work gets a new one ([352b4d13](https://github.com/herval/agentbook/commit/352b4d1327a264a6055d7523712ad734ffb095ae))
+- Docs: an agent starts subthreads ([e483ebd8](https://github.com/herval/agentbook/commit/e483ebd8a4258f077ed66041890d1b481d8b8e8f))
+- A feed card opens on the tab with the latest message too ([5ed874f6](https://github.com/herval/agentbook/commit/5ed874f6098c985795f1fcd7bb02d21edee2853b))
+- Two computers with no address of their own message each other ([e7dc0479](https://github.com/herval/agentbook/commit/e7dc0479d8ef926395c08f2fe985a9292cd823fe))
+- Pick a Hermes thread's model in the settings chip ([7fd098ba](https://github.com/herval/agentbook/commit/7fd098baa6e8fdf4c3d4f9d743d19d82dd1a5e69))
+- Hermes's models: the default is always there, and a list cut short is asked for again ([f31fcf43](https://github.com/herval/agentbook/commit/f31fcf43c8f7912e0c7c42e5afd18dfbd2592bd3))
+- Stop a running Codex turn even after agentbook-cli restarts ([4cec8398](https://github.com/herval/agentbook/commit/4cec8398be0bfdd8333bcf036103784ec002635b))
+- Settings has Stats: agent time, threads, messages, merged pull requests, and when you write ([f8a1fa26](https://github.com/herval/agentbook/commit/f8a1fa269d9325f9e4987452e09ff4aedd7bc9c7))
+- What waits for you on a web page shows on that page too, on a card you answer there ([f3dbb1c7](https://github.com/herval/agentbook/commit/f3dbb1c731c822d7a3db1ca5dd9bed891b59c44c))
+- Stats counts tokens and what they cost at API prices, from now on ([c2536c86](https://github.com/herval/agentbook/commit/c2536c86cdec6049acba3b0dffd1eeff0120079a))
+- Codex's usage limit shows as Claude's does, with Retry ([d00ffb81](https://github.com/herval/agentbook/commit/d00ffb814b6b8a05046b05c1b236c1e82f61df2a))
+- A subthread started in an archived thread brings that thread back ([165db06d](https://github.com/herval/agentbook/commit/165db06d83dd5dcd5b1009d7c7cf8ce58e9ea44d))
+- A working thread's tokens are sent every ten minutes, not every minute ([7cd9eab1](https://github.com/herval/agentbook/commit/7cd9eab15a4fb4ad17889bc3e4b46fc4e99391d6))
+- Stats counts a thread two of your machines have once ([1b044dfd](https://github.com/herval/agentbook/commit/1b044dfda49ad71ebae50fb25ca76267ffe4e393))
+- Stats fills in past tokens from the logs, has them by day and cost by workspace; OpenClaw threads two machines have are one ([c44dcbda](https://github.com/herval/agentbook/commit/c44dcbdafd86199d3fbb863e8ec5bcdcaec8da12))
+- The page starts when two machines' threads turn out to be one as they're opened ([568f83dc](https://github.com/herval/agentbook/commit/568f83dc1e41329e1eec98bdfd009ad6a08ac224))
+- A test for two threads found to be one as the page starts ([3c83f206](https://github.com/herval/agentbook/commit/3c83f20673700f0290930b5f22465d0fe1f6d661))
+- agentbook runs git only in folders that are repos ([af66c956](https://github.com/herval/agentbook/commit/af66c956ec24562f999116cab26e1623645bca3b))
+- Stop a running Codex turn even after agentbook-cli restarts ([14c167b9](https://github.com/herval/agentbook/commit/14c167b9be1496a456a6ebd29dbd9dc50851ac5a))
+- The contacts connection starts in a built agentbook too, agentbook for Mac's included ([4bead34e](https://github.com/herval/agentbook/commit/4bead34e3434de1aaf3705e2129badfdb68bc8c2))
+- The app for Windows and Linux: agentbook's page in a window, what waits on you in the tray, and agentbook itself ([ebfee324](https://github.com/herval/agentbook/commit/ebfee324b0b68a5968d1bfa16f6710b048e0d6d0))
+- Three.js pages can load the pictures inside a .glb ([eedc9b4d](https://github.com/herval/agentbook/commit/eedc9b4df55094e412ded425559b936c768da9c8))
+- 3D models: an artifact type of their own, drawn by agentbook ([7394dfe9](https://github.com/herval/agentbook/commit/7394dfe984693c1bf2a1158305b54b5ee5b090f0))
+- 3D models are drawn by @open-relics/react 0.2.0, not a copy of the viewer ([d69ce3c1](https://github.com/herval/agentbook/commit/d69ce3c19caace53248efacf118d519414e6165e))
+- The Windows app restarts an Ubuntu that WSL locked up ([fbdcce04](https://github.com/herval/agentbook/commit/fbdcce04155c3b7ce9e4fcddb879f9d88592a0d2))
+- Workflows are made and changed on their own map, by hand or by asking an agent, and saved as one commit ([9ba6847f](https://github.com/herval/agentbook/commit/9ba6847fd2a8099102c30310ae1970df06457662))
+- Antigravity's models each have their own thinking levels ([d86bcb6b](https://github.com/herval/agentbook/commit/d86bcb6bc55e747fe6149984c634d076ec72c8a9))
+- A guest's reply doesn't mark the thread it's in unread ([734185f4](https://github.com/herval/agentbook/commit/734185f43960bb940aa8e0b8dfbe4dbcb69a100b))
+- On a phone a menu with a find box opens without the keyboard, and moves over it once it's up ([be43571b](https://github.com/herval/agentbook/commit/be43571b94bf76ecb15d09b0170627db9adb8a58))
+- On a phone a menu with a find box opens with the keyboard up, ready to type in ([c5894b02](https://github.com/herval/agentbook/commit/c5894b02ce5458dae571f537138750a83205026f))
+- A page whose address changes twice within a second still tells your other machines the second time ([d1c3e948](https://github.com/herval/agentbook/commit/d1c3e94835dd92f8ebd94a088be601d6370be4b9))
+- Trust and retry shows wherever a thread or a subthread couldn't start ([0b9dd906](https://github.com/herval/agentbook/commit/0b9dd9061d8e51a5b48bf5898ffdd668f1f0d906))
+- Tests keep their Claude Code settings in a folder of their own, never the person's ([7d1752f5](https://github.com/herval/agentbook/commit/7d1752f5f262f5e642bcf99c1284c8a6e46ee374))
+- Agents browse in Chrome with no panel open, in tabs of their own, with a real mouse and keyboard ([cc220417](https://github.com/herval/agentbook/commit/cc2204177ec7dc80cc175b71329fd2ea06ac2c90))
+- Four privacy checks in test/multiuser.ts can fail now ([60b19634](https://github.com/herval/agentbook/commit/60b196345541c3ffeeae92054633e8ca4ad8f88e))
+- The terminal lease test opens a plain shell, not the person's own ([eb07a6f7](https://github.com/herval/agentbook/commit/eb07a6f7ed2b4d529c6963a6b4a85ef341aef1f1))
+- Fallbacks: another agent takes a thread over when its own can't go on ([7e3e397e](https://github.com/herval/agentbook/commit/7e3e397ea51fee532c83b114e404c9cd7b08ffa9))
+- A thread goes by its agent's name and its bird wherever it's named ([5a33d8ab](https://github.com/herval/agentbook/commit/5a33d8abb769d99856454972406b80cc157f5fdb))
+- A thread's live line is sent to others field by field ([420144e8](https://github.com/herval/agentbook/commit/420144e8052b624d845c152bbda195b693d516eb))
+- Vault keys can be for some workspaces, and renamed ([a7d7a542](https://github.com/herval/agentbook/commit/a7d7a542e986b7643457eb332ebd255f79327ca7))
+- A thread's pull requests are a list over its tabs, as on the board ([3f8d5d3a](https://github.com/herval/agentbook/commit/3f8d5d3aca121d787fc46a7594e2d2eeee440ae7))
+- An agent can ask several things in one form, with one Send ([a435dce1](https://github.com/herval/agentbook/commit/a435dce170954f151aae4c8cb9643d07395ae7f7))
+- A group has one Artifacts box, for its dashboards, pages and docs ([c8d8bd15](https://github.com/herval/agentbook/commit/c8d8bd15c15f10394f8fce6583d0c2e6cde95740))
+- In a group's Artifacts box, each type has an icon of its own ([773cad6f](https://github.com/herval/agentbook/commit/773cad6ff1c60a6fd6c8b3250e99a268f3308490))
+- A group's artifact icons line up with their titles ([bb192a1a](https://github.com/herval/agentbook/commit/bb192a1ab597dffb5692c64a539ff405adeb2a51))
+- The agents-on test finds a group's artifact box by its new label ([e69cb947](https://github.com/herval/agentbook/commit/e69cb9471dfd19f873819655fbc640499e68a3cc))
+- Hold ⌘ in agentbook for Mac to see the keys: tabs, threads and New thread ([a3d5c0ed](https://github.com/herval/agentbook/commit/a3d5c0ed66c9fc439cf34dd45f820739b4e0408b))
+- Each tab of agentbook for Mac has its own mode, filters and sort ([25e020b1](https://github.com/herval/agentbook/commit/25e020b1ebe3398ad1ac3247d8f4157e2992c2e5))
+- The board has a To do column: tasks with no thread going, opened over the board ([f5091bd8](https://github.com/herval/agentbook/commit/f5091bd8dd277bd582539d3418e82f340aaf6e12))
+- Browser work in the background survives a slow Chrome, a restart and a panel taking over ([5d9c6cf1](https://github.com/herval/agentbook/commit/5d9c6cf14b55c4623c340d99659aecae43135c82))
+- Next steps are always the reply's tick list: drop ab\_suggest ([721f64a4](https://github.com/herval/agentbook/commit/721f64a41efd1b06916f67e4ac0714b7c33299f0))
+- Keep test browsers off the Mac's keychain, and say when Claude Code hangs ([cc6e7aad](https://github.com/herval/agentbook/commit/cc6e7aad2f5573589b45ee06040202d76b82a8c3))
+- Open Sociallite and other MCP Apps through shared connectors ([94df3246](https://github.com/herval/agentbook/commit/94df324603f12bda0abbd96f8adf479ba811ff0e))
+- The machines test waits for every row, not only the first ([4402821d](https://github.com/herval/agentbook/commit/4402821d4459614125b45e858435d3c5f1c85c5a))
+- Stop reaches a Codex turn that's only starting ([7858c703](https://github.com/herval/agentbook/commit/7858c7032953e09d951e36043eb54a0ee2248ba9))
+- The card's zoom test waits for the card rather than 300 ms ([8187df3d](https://github.com/herval/agentbook/commit/8187df3d67e164996836f7225658dfcb6ea3eda7))
+- The one-file build carries its WebAssembly gzipped ([7419da6e](https://github.com/herval/agentbook/commit/7419da6ef127c6d18a1e259a86eb5cd9d1e16e7c))
+- A subthread's button says Archive subthread, and an archived tab has no icon ([59926080](https://github.com/herval/agentbook/commit/599260809cea907183004c116eefefdd3c54e894))
+- Link a pull request opens a menu to find one in ([4a1ff531](https://github.com/herval/agentbook/commit/4a1ff531532740806a2d627887bea4e52a42e1af))
+- The 3D page test draws in software where there's no graphics card ([cfd9895d](https://github.com/herval/agentbook/commit/cfd9895ddefcd5c577a2156bab88fcf38d5a16f2))
+- A Claude Code that hangs when asked for its sessions is stopped with its helpers ([72488a39](https://github.com/herval/agentbook/commit/72488a3906afbb9f59817c116ee2c1250cea80ef))
+- Chrome profiles for previews and tests are removed once Chrome is gone ([dd8e9b0e](https://github.com/herval/agentbook/commit/dd8e9b0e5855035d9fad2191651726b764f9cd23))
+- An agent's long name stays inside its task's card on the board ([24e3e674](https://github.com/herval/agentbook/commit/24e3e6741aabadb1d4f479f6f69d307c431bd816))
+- A task ticked on the board leaves To do at once, with Undo ([dfe227b7](https://github.com/herval/agentbook/commit/dfe227b7d6ca5bbbe3dded23e4ccc99d24f565a5))
+- The 3D page test waits for a scene drawn in software ([d0a5b406](https://github.com/herval/agentbook/commit/d0a5b4064fea942ca96c12338408dd7b348bd074))
+- The 3D page test reads a scene right after it's redrawn ([6c47a169](https://github.com/herval/agentbook/commit/6c47a16901be8797e91118ec6f1ee4c976a25922))
+- page.ts waits for what each check is about before it presses or reads ([278dcb0b](https://github.com/herval/agentbook/commit/278dcb0b01d48974aed3173a2b06b729d726858c))
+- Open Compact threads full screen on phones ([a1ef3ac9](https://github.com/herval/agentbook/commit/a1ef3ac9f487ed387ac20e78eb7bbb2bb6996cf5))
+- A pipeline step can change files, run commands and hand over pictures ([7311da37](https://github.com/herval/agentbook/commit/7311da37692368c4da6dd60cecafa010b6d07dc2))
+- A button picked on a post shows its thread at work, then its reply ([c18ae095](https://github.com/herval/agentbook/commit/c18ae0958917b71df2b576cae88cb5f17e8bdd2f))
+- A thread asks you before it pings or answers one you didn't name ([ca1b036d](https://github.com/herval/agentbook/commit/ca1b036d259ece588df917f306e6482e4dc99789))
+- A pipeline's run is one thread, with its steps under it ([6c077bea](https://github.com/herval/agentbook/commit/6c077bea240841c741f85bab62da667875b1e847))
+- A pipeline's run is steered from its thread ([d8444fad](https://github.com/herval/agentbook/commit/d8444fad71282af401b5b0694bfba63279123289))
+- A pipeline's step runs on any agent, model and effort ([b3242800](https://github.com/herval/agentbook/commit/b3242800273db3b4cc2be0eb39e7154a580f8502))
+- A pipeline is edited on its own row of birds ([46edc25d](https://github.com/herval/agentbook/commit/46edc25dbdf4fc49278bab9cc568ca8e7ea1e935))
+- What pipelines on real agents turned up ([115c8492](https://github.com/herval/agentbook/commit/115c84921837334a358d831b1547a57544e15fd3))
+- Docs: a pipeline's run is one thread ([2a87e13e](https://github.com/herval/agentbook/commit/2a87e13e3bb17ecaf9e89b73790bf5ee097923f1))
+- What a second read of pipelines found ([e55a3815](https://github.com/herval/agentbook/commit/e55a38151e58ee79e539f2f0532a5777bd3972c7))
+- What a read of the pipelines' pages found ([b2f6aa3d](https://github.com/herval/agentbook/commit/b2f6aa3d188cabe34d4cf3f80c8931e7d0a7ad8f))
+- A file a pipeline's step hands over is there for the next ones ([24cee7c1](https://github.com/herval/agentbook/commit/24cee7c1e5360228c4497843b93322a6b0ec1369))
+- A file a pipeline's step sends with ab\_file goes with the result ([669fd912](https://github.com/herval/agentbook/commit/669fd91278e59c7af7c81f5ac0c8de4e99ac3147))
+- Tests don't see this machine's own Codex or OpenClaw ([f874208e](https://github.com/herval/agentbook/commit/f874208e34113477d978324d9b02ef907b7c3d0b))
+- A page test's click lands on what it's for, or is made again ([089da741](https://github.com/herval/agentbook/commit/089da74163fa6dfea0bfb12ee847e820733dff55))
+- A signed-out agent keeps its thread and waits for you to sign in ([e335c617](https://github.com/herval/agentbook/commit/e335c6179d7ab35594e7a96aae192b43bde1b862))
+- Replies and tasks pick an agent from the new post's list ([9a4f0074](https://github.com/herval/agentbook/commit/9a4f00742a4b8eb2d911c2fdbb8e385662e780d3))
+- presets-ui.ts taps the box before it scrolls the page ([e7a9ac2d](https://github.com/herval/agentbook/commit/e7a9ac2dc20a51c2f08a429b1aac0884508ebf19))
+- A reply that didn't get through is added to its thread from the transcript ([a3972336](https://github.com/herval/agentbook/commit/a3972336762eaf23f9a936398542725b67cf0dad))
+- The page is built before a test waits for agentbook ([7fc58220](https://github.com/herval/agentbook/commit/7fc58220495271d65605b195266da5e29be614e2))
+- A scheduled run leaves one post, and a post shows what comes of a comment ([625e0749](https://github.com/herval/agentbook/commit/625e07499ede13cd899b134df74667fbccbb02fa))
+- agentbook-cli starts again after a thread is taken off agentbook ([3e65f28b](https://github.com/herval/agentbook/commit/3e65f28b7f5fcde8aee43e709bd9cf7d0095e8a3))
+- A Vault key's value can be revealed, and ⌘F finds words in the desktop app ([0f91f122](https://github.com/herval/agentbook/commit/0f91f122906e64d7eabef88391baf6077b5d5eec))
+- A machine or a person looked up over and over is read once ([73d6463d](https://github.com/herval/agentbook/commit/73d6463d79c5ea09d20074aef5e66ab61e9e7742))
+- A thread's diffs go through each file once, and its machine's status is made once for every page ([af1c290b](https://github.com/herval/agentbook/commit/af1c290b33749ac2ddd1d8362ba3f9c6c51a6fee))
+- Every page gets its machine's status fresh, made once for all of them ([39729874](https://github.com/herval/agentbook/commit/39729874417c687b78e0a84ed346be1ac9e353e6))
+- A machine's threads are kept from one push to the next, and only the ones a change touched made again ([98bee742](https://github.com/herval/agentbook/commit/98bee7427f8736257b962df497e8443d98092de1))
+- The sidebar's rows are kept between pushes with what's said of them, and what each page, group and folder counts is counted once ([2652d776](https://github.com/herval/agentbook/commit/2652d776fbbfa56d071421db2545621f50bfbb5f))
+- How a guest is going is kept too, and every test checks each kept row against one made again ([988cf660](https://github.com/herval/agentbook/commit/988cf660de69baa8a60285bef3e4fe08e0008a06))
+- The docs say what test/kept-rows.ts covers ([af4179cc](https://github.com/herval/agentbook/commit/af4179cc1922a1b0e08181ef8bc2f4da27bd1573))
+- The state's type names only what it calls of touched.ts, so the page's own check of its types passes ([300176b9](https://github.com/herval/agentbook/commit/300176b91990d3d0adcdcf3451367aa1d7d8256d))
+- A thread whose wait ends another way hears that what it waited for didn't happen ([4624eee1](https://github.com/herval/agentbook/commit/4624eee1f199ef705e1a4d21149ba92a38205cdf))
+- A Codex thread keeps why it stopped, so its fallbacks take over ([88c5c418](https://github.com/herval/agentbook/commit/88c5c41848962a3b88b770daf883e9783984811c))
+- A thread open in Compact on a phone keeps its reply box over the keyboard ([84ad90a8](https://github.com/herval/agentbook/commit/84ad90a8e3eca1d5c4647d9f29a7d55c3b4b54bb))
+- A plan Claude Code writes for its sidebar is on the reply, and the agent hears there's no sidebar ([26783131](https://github.com/herval/agentbook/commit/26783131b190de19eb977e8150dbd4846390ac13))
+- An agent can ask to remove, rename or replace a Vault key, and only its person's yes does it ([cf3b3f12](https://github.com/herval/agentbook/commit/cf3b3f125fcf926a4bbf4b51135edb1fd0429a82))
+- test/agents-on.ts lists vault/change, which goes by the Vault's own rules ([d84fd306](https://github.com/herval/agentbook/commit/d84fd306e188ca0cd51a5b28803d63d263e4e1dd))
+- A sleeping thread archived as agentbook wakes it is stopped, and no longer shows as working ([f925eaca](https://github.com/herval/agentbook/commit/f925eaca0b79a2450aba1b2bed02c71118c90b3a))
+- security.ts gives each of its servers a minute to start ([559ce45d](https://github.com/herval/agentbook/commit/559ce45d6bb9fabeb8ab8b219b9f122cb70574d5))
+- AGENTS.md: no pull request unless the person an agent works for asks for one ([16e56cbe](https://github.com/herval/agentbook/commit/16e56cbe1e091f162ddad07cc4c8580b6820f320))
+- A task is written with the new post's picker, and keeps everything picked ([a3ef01c2](https://github.com/herval/agentbook/commit/a3ef01c294bbf4caa0cb05e1c7bf13714c364589))
+- A subthread that couldn't start has no card on the feed, and the agent that asked for it hears why ([ef139cfc](https://github.com/herval/agentbook/commit/ef139cfcd63d233fd31ca663ce0ff8171784a786))
+- AGENTS.md: a change is tried on a second agentbook, never on the live one ([3ca677d8](https://github.com/herval/agentbook/commit/3ca677d8f047ada7aa5b756fd33dc62bab415f63))
+- Options picked on a reply are lines in the reply box, to change before sending ([9dbb999a](https://github.com/herval/agentbook/commit/9dbb999a08edefd6fc55a7935def2d7650388147))
+- The one-file build may be 22 MB ([757d19d5](https://github.com/herval/agentbook/commit/757d19d505b514146d22376557d13120a6ab3e25))
+- Pipelines are kept in agentbook's database, with versions, and one in a repository is imported ([73a7be20](https://github.com/herval/agentbook/commit/73a7be202ed0a7dced11bc533d31006f2b26bd57))
+- Signing in no longer says Google: the relay says which ways there are ([2cb21eac](https://github.com/herval/agentbook/commit/2cb21eacbfc6e26592c3e76ec4e3fd63014c7ee2))
+- What an agent asks shows in markdown, on every kind of question ([d1b059f5](https://github.com/herval/agentbook/commit/d1b059f5326fa3905273e3b5a2d62c4bdbdee651))
+- Share an artifact on public.useagentbook.com, and keep a copy for the people it's shared with ([fe2f0b96](https://github.com/herval/agentbook/commit/fe2f0b968b408eb482cce1941d35f55f743401bd))
+- reply-choices-ui.ts: the last pick is checked in a box three picks overflow in any font ([6da621a7](https://github.com/herval/agentbook/commit/6da621a78efd6e3696105fab889d4266beb7658b))
+- A long thread says every step it took, after a restart too ([e806cb32](https://github.com/herval/agentbook/commit/e806cb325e73a90b7602d6309c3d5b04a09c242b))
+- Settings › Stats draws every thread, by project and agent ([cf90b9b5](https://github.com/herval/agentbook/commit/cf90b9b5dcf266805f18efd0088c3ba64712bf0a))
+- Only a code host's address puts a clone in its repo's project ([3931d117](https://github.com/herval/agentbook/commit/3931d11762ff6e24f1e3d49b4dd695f21f267b93))
+- The thread map is a page of its own, as wide as the window ([f316b55c](https://github.com/herval/agentbook/commit/f316b55ce35c8eda0ec7826b3272de8bbd085e7f))
+- The one-file build may be 22 MB, and fallbacks.ts stops agentbook where its check means to ([83794d5e](https://github.com/herval/agentbook/commit/83794d5e7e3464a7150f1266c6144ff029c8b890))
+- The demo's question doesn't close at 23:45 any more, and fallbacks.ts gives a slow machine longer ([fe6f41c0](https://github.com/herval/agentbook/commit/fe6f41c097e373d6148e34cd74425044f0c79d23))
+- Pipelines: what the review found ([a23fc848](https://github.com/herval/agentbook/commit/a23fc8484d0f553443b748ff93ca70c348dbf9dc))
+- The public site is share.useagentbook.com ([9c1ead70](https://github.com/herval/agentbook/commit/9c1ead704c0f190e2ef2482ed8943457ea8c495b))
+- Share says who can open what's published: any agentbook account, or anyone, as the site says ([ec15924f](https://github.com/herval/agentbook/commit/ec15924f9a957ff4190e2b5a7f91173d66275b8c))
+- A pipeline Git can't date never goes before one it can ([0172bf38](https://github.com/herval/agentbook/commit/0172bf38656951f71fcf09c124b13b0c8f724682))
+- The forms test opens no database but its own ([8f1401ed](https://github.com/herval/agentbook/commit/8f1401ed192303f93d26485562a4c7eb481ff08a))
+- Four tests stop sitting out timeouts: 2.5 minutes of waiting gone from a run ([184f1c03](https://github.com/herval/agentbook/commit/184f1c034d2f6be77094b57d2a40850eb11bd61c))
+- A press on a Sheet's box, tab or button counts, though the Sheet is drawn again under it ([3141e000](https://github.com/herval/agentbook/commit/3141e00086f62466f31b1dcb8673c957fddd96a0))
+- CI splits the tests over four machines, the longest first ([4ef8d575](https://github.com/herval/agentbook/commit/4ef8d5756fc5bef7bad04d037178b6eb30136ff7))
+- CI runs the Chrome extension's tests, in the runner's Chromium ([c07debc8](https://github.com/herval/agentbook/commit/c07debc822e7b3eabedbf0852f54f7181efbfee0))
+- The Chrome extension presses nothing in an embedded page that was there before it scrolled ([2e8d733e](https://github.com/herval/agentbook/commit/2e8d733e877e2e35b60a295cc292d5df89f353e6))
+- The extension's tests run on Linux: in a window, on a screen of their own ([e80387b0](https://github.com/herval/agentbook/commit/e80387b0f807d3576d678adbdd7d2a3b3b7e67f6))
+- extension-steps.ts asks for a picture again when Chrome didn't draw the tab ([0079cef3](https://github.com/herval/agentbook/commit/0079cef3d8d5c39657c6eadfcd3bf17818dd842f))
+- page.ts may take 15 minutes: it took 9:38 of its 10 beside the other long ones ([819d52dc](https://github.com/herval/agentbook/commit/819d52dcf32e96f175db9d4f23568d36777bc729))
+- The extension tests' real times, and what they need on Linux ([cb99ebdd](https://github.com/herval/agentbook/commit/cb99ebdd889def0bd58f7b53794bde92c63f57d9))
+- The extension's tests wait longer: Chromium takes over 20 seconds to start on some of GitHub's machines ([e7ef0bf3](https://github.com/herval/agentbook/commit/e7ef0bf3f03cbfa6e9f9dcac7d9c28075c27a72b))
+- Stats and the thread map open in a third of the time ([2a9fa53e](https://github.com/herval/agentbook/commit/2a9fa53e0e7df51fc816d1738f5926f2c2f1770e))
+- The pipelines test reads the thread it left asking before it opens the Inbox ([d8590e33](https://github.com/herval/agentbook/commit/d8590e33a37d8cd929978b4e2c35ab700855bd32))
+- agentbook-cli \<command\> --help says what the command does, and does nothing ([de4b3e63](https://github.com/herval/agentbook/commit/de4b3e632f398ee1143d5c844579e0192dcaaf3d))
+- A session hears that agentbook-cli can't start, also when its hook looked too early ([010208ab](https://github.com/herval/agentbook/commit/010208ab73dbbe620e7b53e96dac36a1dd3a1a69))
+- Docs: the app for Windows and Linux is in the release, and how it gets there ([39264c02](https://github.com/herval/agentbook/commit/39264c02a1b0c73c810ab947c0bdf0d451a47fb1))
+
+Merge commits
+
+[b67eaf11](https://github.com/herval/agentbook/commit/b67eaf117b2843bcf3e44f9a69bbc3b0cd40dd77), [d55abf9f](https://github.com/herval/agentbook/commit/d55abf9fbc554d9834b357d2c6a5cf3710b7c8cb), [404511d2](https://github.com/herval/agentbook/commit/404511d2f20e9a1f4351081c0c1f48c4e6e02187), [fa70de29](https://github.com/herval/agentbook/commit/fa70de2909074576c207c631a746eb2900de7d39), [f0484545](https://github.com/herval/agentbook/commit/f0484545739489c7b397b391bb61ad6514292de8), [be498df3](https://github.com/herval/agentbook/commit/be498df3bf47b191dbc4cddc1cecadbf76ac83b9), [3ac647ac](https://github.com/herval/agentbook/commit/3ac647acc028dde111cffb82a1cf9844138b3994), [656ce441](https://github.com/herval/agentbook/commit/656ce4417c553f2d66433943191fe692fabfaed6), [57eeaf9e](https://github.com/herval/agentbook/commit/57eeaf9ea3ecde6c30ebd10ed366a4e2e3a93c1a), [185ba872](https://github.com/herval/agentbook/commit/185ba87269f6596cd0b176c3ff99dc56e6b24fac), [ecfd4a67](https://github.com/herval/agentbook/commit/ecfd4a6797e2e71a984a0f077af2318d55238935), [69229856](https://github.com/herval/agentbook/commit/692298569569801210b2b68bbd99f0fb209bdad6), [d4ad6494](https://github.com/herval/agentbook/commit/d4ad649449a73f189006ccc912680455f0fcfc00), [48303d68](https://github.com/herval/agentbook/commit/48303d68d69db1a8c8b3c0bb266c6e18b7db1546), [c532e2e2](https://github.com/herval/agentbook/commit/c532e2e290b69682e189a37e415dc5176a015ff8), [5807581d](https://github.com/herval/agentbook/commit/5807581daf154d2c39dfab111601ee474751e1b5), [3f15ac45](https://github.com/herval/agentbook/commit/3f15ac455a762b5758146e97f204b445ab38b11d), [780f5c72](https://github.com/herval/agentbook/commit/780f5c72210ecb0306c8203f03ca70d218380d35), [f84b0db4](https://github.com/herval/agentbook/commit/f84b0db412e1c9fc4a9ce7bd56b7d7e100f6b45f), [939f5250](https://github.com/herval/agentbook/commit/939f525089bb5230d0628c6fe50324485eeb0244), [5152f9d5](https://github.com/herval/agentbook/commit/5152f9d5d7f57bf4e55bad030a9a79030994e8db), [0dd95bad](https://github.com/herval/agentbook/commit/0dd95bad2ef3c393f158db33906d1817bc7fcdc8), [57f8b265](https://github.com/herval/agentbook/commit/57f8b2657fb7ddf50f93ab2177b64d4d415551ff), [9d54c526](https://github.com/herval/agentbook/commit/9d54c5265d149f111f835b35eb4624a7a9068fa6), [032fa406](https://github.com/herval/agentbook/commit/032fa406ed15d88e9fc5ab0677b5e31280d5f082), [5a727f3d](https://github.com/herval/agentbook/commit/5a727f3dd184f881b11a56c9b879818619d0a4f0), [cf590dfa](https://github.com/herval/agentbook/commit/cf590dfae2cbafbfc111fbac41a31dadad0d3698), [5624f804](https://github.com/herval/agentbook/commit/5624f8043e9c3280110be423a04eeb39ca766628), [90df1994](https://github.com/herval/agentbook/commit/90df19946b4ccc722e5b8e939b82dd1d03a08928), [2a9aab04](https://github.com/herval/agentbook/commit/2a9aab0416b9e7742e282a63db71942b49022529), [e844f1fb](https://github.com/herval/agentbook/commit/e844f1fb486075f16973f0a055079e7137e486ee), [83843ed7](https://github.com/herval/agentbook/commit/83843ed79d1f2c176b8442a1bc0ba42453cc0e6c), [cd32cf38](https://github.com/herval/agentbook/commit/cd32cf38bf949539ae612cdddf69d329c131a5a3), [32a31c4d](https://github.com/herval/agentbook/commit/32a31c4da6f448ac1224f4e2c48412d3e84383ec), [0ef43282](https://github.com/herval/agentbook/commit/0ef43282a41b66f3bc9527300bed5d8bc47f08d5), [a022951a](https://github.com/herval/agentbook/commit/a022951a80d1428c41b16011884944c0d82bd76d), [1b34dc1a](https://github.com/herval/agentbook/commit/1b34dc1a1319d260afc6f5fdd8d5c2da9102010c), [502290de](https://github.com/herval/agentbook/commit/502290de5ee82c2beeef327020f58e911f2af92c), [0d8fcff3](https://github.com/herval/agentbook/commit/0d8fcff333c3593bc3816fb8bfea303097090046), [ac71a8a3](https://github.com/herval/agentbook/commit/ac71a8a3369096aa4a1a9bb5b72647aa077311d1), [c048dc80](https://github.com/herval/agentbook/commit/c048dc80e95b2dd0d93c1047cba526353dc070ee), [e3a0dcde](https://github.com/herval/agentbook/commit/e3a0dcdea54394235e3c0990ca6e0205450e3caa), [5c976f0f](https://github.com/herval/agentbook/commit/5c976f0f94f623109c5fa83a903cdd7b3473481f), [57423393](https://github.com/herval/agentbook/commit/57423393954410e66bf3b2b72f2afa897f4f0298), [eab7ef8d](https://github.com/herval/agentbook/commit/eab7ef8d10ac167a0c820c36da063a38fe8367d9), [00a862f2](https://github.com/herval/agentbook/commit/00a862f2de9a406d4a833e8db21a7e3d13552ccb), [09339701](https://github.com/herval/agentbook/commit/0933970112b30872ab23b0e7e836f0df98e3622c), [3ea3c2af](https://github.com/herval/agentbook/commit/3ea3c2af4136e38090b844ed8e1482f9d9927d78), [0f9a8d4d](https://github.com/herval/agentbook/commit/0f9a8d4d6bb34019b54069ac36ae6acb173b43cb), [a3834ec6](https://github.com/herval/agentbook/commit/a3834ec68c403e82f041fec30e32d51a851524df), [fb9aa953](https://github.com/herval/agentbook/commit/fb9aa953afab0cdaae4f42647428f0421fe8deb1), [4dd102ae](https://github.com/herval/agentbook/commit/4dd102aedf6b1bdcc21a8166b1b152028b9ef168), [98b38456](https://github.com/herval/agentbook/commit/98b38456a3f984b1973cc8ff179486410586b4e6), [63eb9000](https://github.com/herval/agentbook/commit/63eb9000d0ca5b05f75093a265ac2e7ffb450b9c), [b4bca923](https://github.com/herval/agentbook/commit/b4bca92385cc3a8654be254965f12438d10b89ae), [e2e883ed](https://github.com/herval/agentbook/commit/e2e883edcda9544b46d6b1027572ecec8bb2f96a), [94d3c0d0](https://github.com/herval/agentbook/commit/94d3c0d0a295bfef0f1c102121e0b3636621c1ba), [d323b414](https://github.com/herval/agentbook/commit/d323b4146084b0f8728a29f9f12373f4d39413f3), [ee69cf21](https://github.com/herval/agentbook/commit/ee69cf214ee4a3a3a1cbd695c0b6f9747faceb77), [d3863b28](https://github.com/herval/agentbook/commit/d3863b28f2cc6a6c579edfce05bfef277afefcd3), [da9e9b24](https://github.com/herval/agentbook/commit/da9e9b24a9919c02786fd672558e1aac74f23783), [5749e1c1](https://github.com/herval/agentbook/commit/5749e1c1dc93ea4750f2f00f8ca884497dac8fb7), [49b4a3de](https://github.com/herval/agentbook/commit/49b4a3de19f06cf5c2d09dd39278f805fad6f9b6), [e4bddfb1](https://github.com/herval/agentbook/commit/e4bddfb1ba4c28fae5f139692a7737cd4329c04b), [afe0a189](https://github.com/herval/agentbook/commit/afe0a189dfbc505612324915026ce91111f4f1bd), [2a748c11](https://github.com/herval/agentbook/commit/2a748c11281f0edd2bde7cad1459ef769cbddb5a), [70e3d212](https://github.com/herval/agentbook/commit/70e3d212bc07c705ed4a9c5d7eafde87965c6524), [dc42414b](https://github.com/herval/agentbook/commit/dc42414b57ee58210a21a2c8d2db35d479726c9b), [cf0c72be](https://github.com/herval/agentbook/commit/cf0c72be1edeec267c36ecacaa622b3c0983c072), [47483a9b](https://github.com/herval/agentbook/commit/47483a9bad90373df338083e9f2ad04f137ae362), [1121bacd](https://github.com/herval/agentbook/commit/1121bacdcfe8026876cf97e8299f405b59e947d0), [a35fdebc](https://github.com/herval/agentbook/commit/a35fdebc291b1c6b1646c5838f3169b714a3f425), [06efc9bd](https://github.com/herval/agentbook/commit/06efc9bde4f4594634f210604740e795b2cfc119), [f5267da6](https://github.com/herval/agentbook/commit/f5267da638fe89b478557ad1992d29ec06cb8e63), [fc582179](https://github.com/herval/agentbook/commit/fc582179c56ccd6668c795475a16141ccbbf061a), [27856eb2](https://github.com/herval/agentbook/commit/27856eb26371fd4b2e2f641291cf2f5a6e7e2e03), [b73e0d4e](https://github.com/herval/agentbook/commit/b73e0d4ef0337de1671f0f5fe3ee27348b2a52d4), [5cd35bf4](https://github.com/herval/agentbook/commit/5cd35bf4af8f789d775d130976404448ff222338), [744c7c75](https://github.com/herval/agentbook/commit/744c7c7562ca3f875d0f744c543b0a5d4cbc6cdc), [c0e215d2](https://github.com/herval/agentbook/commit/c0e215d23489e34bd9c132fec74770fceaeec817), [59bbf1a5](https://github.com/herval/agentbook/commit/59bbf1a5e124f4ac067dbf9a195ba99e03d3b14b), [d372d6f2](https://github.com/herval/agentbook/commit/d372d6f2d1ecb37f91de7e3931bb623d96c07a1a), [dc8d6203](https://github.com/herval/agentbook/commit/dc8d6203b96647b8a5621886f3f34668eb1913ad), [67b84d40](https://github.com/herval/agentbook/commit/67b84d40a8b2a6aa6fbbf57f6f69e55ac27ef5e8), [ae87c6af](https://github.com/herval/agentbook/commit/ae87c6affca696ccd82d22e6a6c6071aae6bafcb), [fe71dd90](https://github.com/herval/agentbook/commit/fe71dd9074dd723935d50e6d9431d7766fcfed84), [b667c2fd](https://github.com/herval/agentbook/commit/b667c2fd35e6efe98dd58d38bf4d66b32189f3ac), [f0ba9608](https://github.com/herval/agentbook/commit/f0ba96082192c44e8a81ddbd542d011078c13dc1), [f8fc3ddf](https://github.com/herval/agentbook/commit/f8fc3ddf87ae46cd6f5b61d99245701981dc1c54), [8eee8ed9](https://github.com/herval/agentbook/commit/8eee8ed9b49434bdaa83d917cc6e6a9f801a3d46), [446e6a9f](https://github.com/herval/agentbook/commit/446e6a9f0f76c0b2582da45f059710c231d39422), [3e1031f5](https://github.com/herval/agentbook/commit/3e1031f5b8eb07aab035a3d7fe1ae0435dac1246), [69a6eff1](https://github.com/herval/agentbook/commit/69a6eff1b4efac4d5026b5b961c3b96ed3351bff)
+
 ## v0.8.2
 
 Highlights:

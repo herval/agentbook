@@ -9,7 +9,7 @@ import type { Place, Ranked } from "../../lib/goto.ts";
 import { agentHref, connectorsHref, groupHref, machineHref, noteHref, pageHref, parseRoute, personHref, routineHref, scopeHref, taskHref, theirThingHref, threadHref, workspaceHref } from "../../lib/route.ts";
 import type { Term } from "../../lib/search.ts";
 import { sharedAt } from "../../lib/shared.ts";
-import { allRows, getApp, threadRow } from "../../lib/store.ts";
+import { allRows, getApp, knownRow, threadRow } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
 import type { AppState } from "../../lib/store.ts";
 import type { GroupRow, NoteRow, Route, TaskRow, Thread } from "../../lib/types.ts";
@@ -122,14 +122,14 @@ export const GoIco = ({ name }: { name: IconName }) => (
 const capFirst = (t: unknown) => String(t || "").replace(/^./, (c) => c.toUpperCase());
 // A note's threads that wait for you (a question of theirs asked since the note was made), and the ones working.
 const noteAsks = (n: NoteRow, s: AppState) => (n.threads || []).filter((id) => (s.data?.questions || []).some((q) => q.post === id && !q.answered && !(q.asked && q.asked < n.created)));
-const noteWorking = (n: NoteRow, s: AppState) => (n.threads || []).map((id) => threadRow(id, s)).filter((t) => t && (t.effective === "working" || t.busy));
+const noteWorking = (n: NoteRow, s: AppState) => (n.threads || []).map((id) => knownRow(id, s)).filter((t) => t && (t.effective === "working" || t.busy));
 const groupLive = (g: GroupRow, rows: Thread[]) => groupThreads(g, rows).filter((t) => t.effective === "working").length;
 const groupNeeds = (g: GroupRow, rows: Thread[]) => groupThreads(g, rows).filter((t) => t.effective === "needs").length;
 // Where a task stands, as far as its row here says (the old taskStatus's): done, a thread on it needs you, one is
 // working on it (live), or none of those.
 function taskGoing(t: TaskRow, s: AppState): "done" | "needs" | "live" | "" {
   if (t.done) return "done";
-  const threads = [...new Set((t.posts || []).map((e) => e.post))].map((id) => threadRow(id, s)).filter(Boolean);
+  const threads = [...new Set((t.posts || []).map((e) => e.post))].map((id) => knownRow(id, s)).filter(Boolean);
   return threads.some((x) => x.effective === "needs") ? "needs" : threads.some((x) => x.effective === "working") ? "live" : "";
 }
 const ARCHIVED = <span className="muted">archived</span>;

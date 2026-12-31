@@ -85,6 +85,10 @@ export interface RuntimeCaps {
   fullApart: boolean;
   // Whether its threads take slash commands, and whether one waits for a running turn to end.
   commands: false | "steer" | "wait";
+  // Whether its agent goes toward a goal on its own, by a /goal of its own that agentbook can hold and let go (goals.ts).
+  goals: boolean;
+  // Whether it says as it goes how many tokens a goal has used, which a limit on them needs.
+  goalTokens: boolean;
   // Whether a thread that won't stop can be force-stopped (its process killed).
   forceStop: boolean;
   // Whether its threads fall asleep when idle and are woken to take a message.
@@ -216,6 +220,8 @@ const LOCAL: RuntimeCaps = {
   modes: [],
   fullApart: false,
   commands: false,
+  goals: false,
+  goalTokens: false,
   forceStop: false,
   sleeps: false,
   keepsFolder: false,
@@ -242,7 +248,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     // Claude Code auto-backgrounds MCP tool calls at 120 s (telling the agent it can keep working and later waking
     // a second turn when the poll ends), while agentbook already wakes idle sessions when an answer arrives. So
     // ab_ask returns at once by default and caps explicit wait_seconds at 90 s.
-    caps: { ...LOCAL, delivery: { midTurn: "steer", idle: "wake" }, askWait: 0, askWaitMax: 90, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", forceStop: true, sleeps: true, keepsFolder: true, limits: "own", resumes: true, updates: true, installs: true, mcps: "connected" },
+    caps: { ...LOCAL, delivery: { midTurn: "steer", idle: "wake" }, askWait: 0, askWaitMax: 90, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", goals: true, forceStop: true, sleeps: true, keepsFolder: true, limits: "own", resumes: true, updates: true, installs: true, mcps: "connected" },
     about: "Coding agent in Claude Code",
     scheduler: "claude.ai",
     told: { shows: "Shows there on its own: your steps, plan (TodoWrite), pull requests, edits and screenshots, from your transcript." },
@@ -253,7 +259,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     maker: "OpenAI",
     procs: ["codex"],
     // Codex's MCP client drops tool calls after 60 s, so ab_ask returns at once by default and caps explicit waits at 45 s.
-    caps: { ...LOCAL, askWaitMax: 45, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", limits: "own", updates: true, installs: true, mcps: "connected" },
+    caps: { ...LOCAL, askWaitMax: 45, tools: "sure", groupFolders: true, side: true, models: true, efforts: true, switchesMode: "next", modes: MODES, commands: "wait", goals: true, goalTokens: true, limits: "own", updates: true, installs: true, mcps: "connected" },
     about: "Coding agent in Codex",
     scheduler: "Codex app",
     told: {
@@ -279,7 +285,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     name: "Hermes",
     procs: ["hermes"],
     // Its ACP modes have no Plan; what you write mid-turn steers a turn agentbook runs over ACP, and waits otherwise.
-    caps: { ...LOCAL, models: true, modelArgs: true, modes: ["ask", "auto", "full"], switchesMode: "now", commands: "wait", installs: true, channel: true, jobThreads: true },
+    caps: { ...LOCAL, models: true, modelArgs: true, modes: ["ask", "auto", "full"], switchesMode: "now", commands: "wait", goals: true, installs: true, channel: true, jobThreads: true },
     about: "Agent in Hermes",
     scheduler: "Hermes",
     told: {

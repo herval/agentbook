@@ -4,6 +4,7 @@
 // what's over the page as its person's do.
 import type { LiveLine, Worker } from "../../plugin/shared/api.ts";
 import type { PageNeed, PageNeeds } from "../../plugin/shared/chrome.ts";
+import { withLead } from "../../plugin/shared/goals.ts";
 import { sha256 } from "../../plugin/shared/hash.ts";
 import { endedAsking, stateOf } from "../../plugin/shared/store.ts";
 import type { Message, Question, Session, TurnShape, WebPage, WorkPage } from "../../plugin/shared/types.ts";
@@ -72,7 +73,7 @@ export function pageNeedsOf(req: Req): PageNeeds {
       const past = said.get(s.id) || state.cold?.summary(s.id)?.last_messages;
       // Its last reply, when that asks for something. Not of a run that takes no messages (Hermes's and OpenClaw's
       // scheduled jobs).
-      const end = !asks.length && !now?.rt?.blocked && endedAsking(past);
+      const end = !asks.length && !now?.rt?.blocked && !state.questions.some((q) => q.post === s.id && withLead(q)) && endedAsking(past);
       const reply = end && past.findLast((m) => m.from === "agent" && m.at === end.at);
       const pages = reply ? pagesOf(reply.shape) : [];
       if (pages.length) {

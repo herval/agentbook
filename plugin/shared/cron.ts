@@ -30,7 +30,20 @@ function fieldsOf(expr: string | null | undefined, strict = false) {
   return { mins, hours, on };
 }
 // The next time a cron matches after `from`, in this machine's time, as Claude Code reads it.
+// Kept, each expression's last: found by going minute by minute, it was asked for every routine at every push, and stays
+// the answer from the time it was found for until it comes.
+const found = new Map<string, { from: number; next: string; at: number }>();
 export function nextCron(expr: string | null | undefined, from = Date.now()): string | null {
+  const had = found.get(expr);
+  if (had && had.from <= from && from < had.at) return had.next;
+  const next = cronAfter(expr, from);
+  if (next) {
+    if (found.size > 500) found.clear();
+    found.set(expr, { from, next, at: Date.parse(next) });
+  }
+  return next;
+}
+function cronAfter(expr: string | null | undefined, from: number): string | null {
   try {
     const f = fieldsOf(expr);
     if (!f) return null;

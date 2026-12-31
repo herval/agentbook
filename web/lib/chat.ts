@@ -5,6 +5,11 @@
 // A chip is the Feed's own filters, said another way, so the address and the composer follow it as they follow any
 // filter: a workspace's is the Feed narrowed to that workspace, a group's to the group, an agent's to one that has no
 // workspace to pick, "needs you" is that status, and "all" is none of them.
+import { newsLines } from "../../plugin/shared/goals.ts";
+import { pingWords } from "../../plugin/shared/guests.ts";
+import { wholeName } from "../../plugin/shared/ids.ts";
+import { wakeOf } from "../../plugin/shared/wakes.ts";
+import { saidShort } from "./said.ts";
 import { backgroundOf, inTabs, runs } from "./subs.ts";
 import type { Sub } from "./subs.ts";
 import { splitReply } from "../components/thread/reply-split.ts";
@@ -87,16 +92,20 @@ export function lastLine(t: Thread, open: Question | null = null, subs: Sub[] = 
   if (ask?.poll) return { who: "", text: `${ask.poll.what === "result" ? "Poll closed" : "Asked to vote"}: ${ask.poll.title || "a poll"}`, at: ask.at };
   const ran = routineRun(ask ? ask.text : t.prompt);
   if (ran) return { who: "", text: `${ran} ran`, at: ask?.at || t.started || t.updated || "" };
-  if (ask) return { who: ask.routine || ask.ping || ask.hook ? "" : "you", text: plainLine(ask.text || ""), at: ask.at };
+  if (ask?.ping) return { who: "", text: `${wholeName(ask.ping.from_label, ask.ping.from_agent) || "An agent"}: ${plainLine(pingWords(ask.text))}`, at: ask.at };
+  const woke = ask?.hook ? wakeOf(ask)?.items[0] : null;
+  if (woke) return { who: "", text: [woke.name, plainLine(woke.line || woke.title)].filter(Boolean).join(": "), at: ask.at };
+  if (ask?.goal) return { who: "", text: plainLine(newsLines(ask.text)[0] || "News for the goal"), at: ask.at };
+  if (ask) return { who: ask.routine || ask.hook ? "" : "you", text: plainLine(saidShort(ask.text || "")), at: ask.at };
   return { who: t.prompt || (t.talk && t.text) ? "you" : "", text: plainLine(t.prompt || t.text || ""), at: t.started || t.updated || "" };
 }
 // The list: pinned ones first, then by when each last had something said in it, the latest on top.
 export const inOrder = <T extends { t: Pick<Thread, "id" | "pinned">; last: LastLine }>(rows: T[]): T[] => [...rows].sort((a, b) => Number(!!b.t.pinned) - Number(!!a.t.pinned) || b.last.at.localeCompare(a.last.at) || a.t.id.localeCompare(b.t.id));
 
 // The open thread as a chat (views/feed/ChatConvo.tsx): everything said in it, in the order it was said, each a bubble.
-// What isn't said in it but is someone's is a note, one line: another thread under it (an agent you brought in, a side
-// thread, one it started), where it last had a message, and a routine's run. A poll asked in it is a card, where it was
-// asked. Its steps, its subagents, what it ran and
+// What its agent waited for (ab_when) is a card, once that came. What isn't said in it but is someone's is a note, one
+// line: another thread under it (an agent you brought in, a side thread, one it started), where it last had a message,
+// and a routine's run. A poll asked in it is a card, where it was asked. Its steps, its subagents, what it ran and
 // what you let it run are the Workbench's.
 export interface ChatLine {
   key: string;

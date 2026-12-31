@@ -62,9 +62,11 @@ export function tokens(e: Edition, dark: boolean) {
   const press = mix(field, tintInk, 0.09);
   const muted = mix(logo, top, 0.22);
   const primary = dark ? legible(p.nightAction ?? tile, card) : p.action;
-  const tint = dark ? mix(card, primary, 0.12) : mix(card, tile, 0.17);
+  // CRT's tile is dark even in light mode. Use the phosphor color for highlights.
+  const highlight = p.tint ?? tile;
+  const tint = dark ? mix(card, primary, 0.12) : mix(card, highlight, 0.17);
   // Dark selections must leave room for the text highlight on top of an active row.
-  const active = dark ? mix(card, primary, 0.2) : mix(card, tile, 0.25);
+  const active = dark ? mix(card, primary, 0.2) : mix(card, highlight, 0.25);
   const accent = legible(legible(primary, card), active);
   const bg = dark ? p.night : p.base;
   const well = mix(card, ink, dark ? 0.075 : 0.048);
@@ -88,7 +90,7 @@ export function tokens(e: Edition, dark: boolean) {
     "ab-size": `${font.size / 16}rem`,
     "ab-corner": `${font.radius}px`, "ab-mini": mini, "ab-shape": font.form === "round" ? "999px" : mini,
     "ab-top": top, "ab-logo": logo, "ab-top-field": field, "ab-muted": Math.min(contrast(muted, press), contrast(muted, field), contrast(muted, top)) >= 4.5 ? muted : logo,
-    "ab-press": press, "ab-active": active, "ab-tint": tint, "ab-select": selection(dark ? active : tile, ink, [bg, card, well, tint, active]), "ab-a": accent, "ab-cta": primary,
+    "ab-press": press, "ab-active": active, "ab-tint": tint, "ab-select": selection(dark ? active : highlight, ink, [bg, card, well, tint, active]), "ab-a": accent, "ab-cta": primary,
     "ab-label": legible(dark ? p.ink : p.label, primary),
     "ab-rule": mix(card, ink, dark ? 0.4 : 0.67), "ab-badge": tile, "ab-badge-ink": legible(foreground, tile),
     "ab-tile": backed ? tile : "transparent", "ab-pad": backed ? "7%" : "0%",

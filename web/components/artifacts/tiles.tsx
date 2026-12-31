@@ -2,7 +2,7 @@
 // widgets, an app, a canvas or slides as a window with a picture of it, a doc as how it starts. Under it, its type and
 // title, what it is, what's going on with it, and when it last changed.
 import { threadLabelled, threadName } from "../../lib/agents.ts";
-import { agentOf, personOf, threadRow, useApp } from "../../lib/store.ts";
+import { agentOf, knownRow, personOf, threadRow, useApp } from "../../lib/store.ts";
 import { ago, hueVars, listText, pageStyle, plural } from "../../lib/format.ts";
 import { artType } from "../../lib/artifacts.ts";
 import type { ArtRow } from "../../lib/artifacts.ts";
@@ -174,7 +174,7 @@ export function SharedTile({ x, type, href }: { x: SharedRow; type: ArtRow["type
 
 // A doc's threads (the ones its comments talk to) that wait on you, and the ones working.
 export const noteAsks = (n: NoteRow, questions: Question[]) => (n.threads || []).filter((id) => questions.some((q) => q.post === id && !q.answered && !(q.asked && q.asked < n.created)));
-const noteWorking = (n: NoteRow): Thread[] => (n.threads || []).map((id) => threadRow(id)).filter((s) => s && (s.effective === "working" || s.busy));
+const noteWorking = (n: NoteRow): Thread[] => (n.threads || []).map((id) => knownRow(id)).filter((s) => s && (s.effective === "working" || s.busy));
 
 // A doc, as the sheet it is: how it starts, and who wrote it last.
 export function DocTile({ n }: { n: NoteRow }) {

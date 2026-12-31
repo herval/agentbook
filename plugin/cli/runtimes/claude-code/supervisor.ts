@@ -3,6 +3,7 @@
 // a session whose process went without saying so.
 
 import { learnCommand } from "../../drivers/claude.ts";
+import { within } from "../../../shared/times.ts";
 import type { Session } from "../../../shared/types.ts";
 import { mine } from "./host.ts";
 import type { ClaudeHost } from "./host.ts";
@@ -222,12 +223,17 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
   let ticked = Date.now();
   let listUntil = 0; // a session just said hello that the last listing didn't have: which kind it is, soon
   const listSoon = () => (listUntil = Date.now() + 3 * RUNTIME_MS);
+  // A machine keeps every start it ever made, and this is asked every second: only the last minutes' are looked at.
+  const startsLately = () => {
+    const lately = within(600e3);
+    return Object.values(state.launches).some((l) => !l.arrived && !l.error && lately(l.at) && state.agents[l.agent]?.kind === "claude-code");
+  };
   const listingNeeded = () =>
     Date.now() < listUntil ||
     resumes.size > 0 ||
     commanded.size > 0 ||
     waking.size > 0 ||
-    Object.values(state.launches).some((l) => !l.arrived && !l.error && state.agents[l.agent]?.kind === "claude-code" && Date.now() - Date.parse(l.at) < 600e3) ||
+    startsLately() ||
     Object.values(state.sessions).some((s) => s.state !== "done" && !s.asleep && claude.background(s.session_id));
   setInterval(() => {
     if (!started()) return;

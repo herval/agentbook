@@ -119,9 +119,11 @@ export function blank(): DriverDigest {
   return { steps: [], byId: new Map(), plan: null, turn: 0, tools: 0, errors: 0, worked: 0, context: 0, model: null, ai_title: null, n: 0, edits: [], commits: [], prs: {}, skill_uses: {}, mcp_uses: {}, asked: new Map() };
 }
 
-export function addSay(d: Digest, { id, at, text, aside }: { id: string; at: string | null; text: string | null | undefined; aside?: boolean }) {
+// `late`: known only now, though steps from after it are there already. It goes where its time is.
+export function addSay(d: Digest, { id, at, text, aside, late }: { id: string; at: string | null; text: string | null | undefined; aside?: boolean; late?: boolean }) {
   if (!text?.trim()) return;
-  d.steps.push({ id, turn: d.turn, at, kind: "say", text: said(text), ...(aside ? { aside } : {}) });
+  const after = late && at ? d.steps.findLastIndex((x) => !x.at || x.at < at) + 1 : d.steps.length;
+  d.steps.splice(after, 0, { id, turn: d.turn, at, kind: "say", text: said(text), ...(aside ? { aside } : {}) });
   trim(d);
 }
 // `args`: what the tool was asked, as an object or its JSON.

@@ -53,6 +53,18 @@ export interface Task {
   workspace: string | null;
   agent?: string | null;
   run?: TaskRun | null;
+  // The person it's for instead of an agent, by account id. Neither: it's for whoever.
+  for?: string | null;
+  // The day it's booked for (../days.ts): its agent starts then, or its person does it then.
+  day?: string | null;
+  // The thread that booked it last, one that leads by a goal (server/api/task-booking.ts). Its agent is that thread's pick
+  // then, not a person's, which puts that agent on nothing (server/core/acting.ts).
+  lead?: string | null;
+  // Who heard that its day is here: once for each day, and each person it's for.
+  told?: TaskTold | null;
+  // When the person it's for was given it: by the thread that booked it (`post`), or by its owner. As it was added, at that
+  // very moment.
+  given?: TaskGiven | null;
   // Its place on its owner's list, lowest first, and on the lists of the people it's shared with.
   rank: number;
   ranks?: Record<string, number>;
@@ -100,12 +112,29 @@ export interface TaskRun {
   branch?: string;
   gateway?: true;
 }
+// `brought`: by a thread that leads by a goal, with an agent that isn't on the task: it sees the task while that goes on,
+// and its agent is no more on it than before (server/core/acting.ts).
 export interface TaskSent {
   launch: string;
   agent: string | null;
   post: string | null;
   at: Iso;
   user?: string;
+  brought?: true;
+}
+// Its day came (server/api/task-days.ts), or it was given to a person for no day or one that's here: `lead` was told, or
+// `bell`, a person by account id, has it on their bell. `late`: when its lead heard that its person hasn't done it.
+export interface TaskTold {
+  day: string | null;
+  at: Iso;
+  lead?: string;
+  bell?: string;
+  late?: Iso;
+}
+export interface TaskGiven {
+  to: string;
+  at: Iso;
+  post?: string;
 }
 // A thread linked to a task: sent there, linked by you, or by an agent from its thread.
 export interface TaskPost {
@@ -126,6 +155,8 @@ export interface TaskPerson {
   at: Iso;
   // Its owner's username.
   by: string | null;
+  // On it only because it was given to them: off it again once it's someone else's.
+  booked?: true;
 }
 // The issue a task came from, as its connector last said.
 export interface TaskSource {

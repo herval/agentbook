@@ -119,7 +119,7 @@
   .sw-mode-pic { width: 36%; }
   .sw-mode-t { padding: 10px 12px 11px; }
   .sw-n { display: none; }
-  .sw-themes .edition-logo { height: clamp(92px, 15dvh, 120px); }
+  .sw-themes .edition-logo { height: clamp(84px, 11dvh, 100px); }
   .sw-range { width: 100%; margin-left: 0; }
   .sw-range button { flex: 1; }
   .sw-fold { margin-left: 0; }

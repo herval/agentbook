@@ -31,7 +31,9 @@ import { pictureSent } from "./api/queries.ts";
 import { terminals } from "./api/terminals.ts";
 import { archiveHear, offHear } from "./api/archive.ts";
 import { hear as marksHear, startMarks } from "./api/marks.ts";
+import { goalsHear } from "./api/goals.ts";
 import { hooksHear, startHooks } from "./api/hooks.ts";
+import { daysHear, startDays } from "./api/task-days.ts";
 import { pollsHear, startPolls } from "./api/polls.ts";
 import { yesHears } from "./api/thread-yes.ts";
 import { onPreviewName } from "./api/files.ts";
@@ -98,6 +100,7 @@ import { feedSoon, wirePeopleThings } from "./api/people-things.ts";
 import { wirePeopleComments } from "./api/people-comments.ts";
 import { wirePeopleSpaces } from "./api/people-spaces.ts";
 import "./api/sees.ts";
+import "./api/invited.ts";
 import "./api/open.ts";
 import "./api/signin.ts";
 import { startPublicSite } from "./api/public-site.ts";
@@ -120,10 +123,15 @@ startPublicSite();
 startMarks(hubsListed, pictureFromPages);
 // What threads wait for with ab_when: fired as it happens, and swept every minute for deadlines (api/hooks.ts).
 startHooks();
+// Tasks whose day it is (api/task-days.ts).
+startDays();
 startPolls();
 startFaces(pictureFromPages);
 export { meshPeers, setMachine, unlinkMesh } from "./api/mesh.ts";
 
+// What of a thread's changes says only how far it is (its counts, its model, what it used), as its machine reads its
+// transcript: most of what machines send, and as little to wait for as its steps (pushLive's `steps`).
+const DOING = new Set(["session.snapshot", "session.skills", "session.mcps"]);
 // What a machine's changes set going, everywhere: its machine's data (core/state.ts's relay) only calls these.
 whenRelay({
   onPicture: (D, op) => pictureSent(D, op),
@@ -146,7 +154,7 @@ whenRelay({
     if (info?.includes("machine")) hubsHeard(D);
     search.hearDevice(D, op);
     if (op?.t === "post.steps") pushSteps();
-    pushLive({ steps, all: false });
+    pushLive({ steps: steps || DOING.has(op?.t), all: false });
     startHear(D, op);
     groupsHear(D, op);
     reachHears(D, op);
@@ -156,6 +164,8 @@ whenRelay({
     offHear(D, op);
     marksHear(D, op);
     hooksHear(D, op);
+    goalsHear(D, op);
+    daysHear(D, op);
     pollsHear(D, op);
     yesHears(D, op);
     news?.hear(D, op);

@@ -23,6 +23,7 @@
 //   relay.acceptInvite(email, acct)             the invite to `email`, accepted on the relay's page by `acct`
 //   relay.mails                                 each invite it emailed: to whom, and the inviter's name and handle
 //   relay.invitesOn = false                     a relay from before invites by email
+//   relay.madeOn = false                        one from before it told the inviter who accepted
 //   relay.close()
 
 import crypto from "node:crypto";
@@ -71,7 +72,7 @@ export async function fakeRelay(port = 0) {
   const connections = new Map<string, { key: string; machine: string }>(); // account → its connection
   const online = new Map<string, number>(); // a presence key's hash → until when
   const emails = new Map<string, string>(); // account → the address it signed in with
-  type Inv = { id: string; email: string; from: string; handle: string; code: string; to: string | null; accepted?: boolean; created: string; expires: string };
+  type Inv = { id: string; email: string; from: string; handle: string; code: string; to: string | null; accepted?: string; created: string; expires: string };
   const invites = new Map<string, Inv>();
   const relay = {
     url: "",
@@ -86,13 +87,14 @@ export async function fakeRelay(port = 0) {
     seen: [] as string[],
     stalls: 0,
     invitesOn: true,
+    madeOn: true,
     mails: [] as { to: string; name: string | null; handle: string }[],
     invites: () => [...invites.values()],
     acceptInvite(email: string, acct: string) {
       const i = [...invites.values()].find((x) => x.email === email && !x.accepted && x.from !== acct);
       if (!i) throw new Error(`no invite to ${email} waiting`);
       i.to = acct;
-      i.accepted = true;
+      i.accepted = new Date().toISOString();
     },
     approve(userCode: string, acct = relay.person.acct, email?: string): string {
       if (email) {
@@ -279,6 +281,7 @@ export async function fakeRelay(port = 0) {
         }
         if (req.method === "GET") return json(200, { invites: [...invites.values()].filter((i) => i.to === m.account && connections.has(i.from)).map((i) => ({ id: i.id, from: i.from, key: connections.get(i.from)!.key, handle: i.handle, code: i.code, accepted: !!i.accepted, created: i.created, expires: i.expires })) });
       }
+      if (req.method === "GET" && u.pathname === "/invites/made" && relay.invitesOn && relay.madeOn) return json(200, { invites: [...invites.values()].filter((i) => i.from === m.account && i.accepted).map((i) => ({ id: i.id, accepted: i.accepted })) });
       const inv = /^\/invites\/([^/]+)$/.exec(u.pathname);
       if (req.method === "DELETE" && inv && relay.invitesOn) {
         const i = invites.get(inv[1]);

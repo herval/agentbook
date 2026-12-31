@@ -115,6 +115,15 @@ export function parseContentHash(raw: string): ContentRef | null {
   return { kind, acct, id, ...(w ? { w } : {}), ...(msg ? { msg } : {}), ...(changes ? { changes } : {}) };
 }
 
+const NO_ACCT_RE = new RegExp(`^#(${LINK_KINDS.join("|")})/([^/?]+)(?:\\?(.*))?$`);
+/** Where an address with no account in it goes (`#page/<id>`): the thing's own address on the agentbook that reads it.
+ *  Nothing gives one out, but an agent that writes a share link from memory drops the account. Null for any other. */
+export function placeWithoutAcct(raw: string): string | null {
+  const [, kind, id, q] = NO_ACCT_RE.exec(String(raw || "").trim()) || [];
+  const ref = kind ? parseContentHash(`#${kind}/-/${id}${q ? `?${q}` : ""}`) : null;
+  return ref && placeOf(ref.kind, ref.id) + subQuery(ref);
+}
+
 /** A thread's link, where a text has one: `acct` whose agentbook a share link is for, null for an address on an
  *  agentbook's own page; `msg` the message it opens at. */
 export interface ThreadLink {

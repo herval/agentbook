@@ -202,6 +202,7 @@ try {
   check(added.status === 200, "you make a passkey");
   const bare = await post(`/api/images/${SHOP}/build`, {}, { origin });
   check(bare.status === 428 && bare.sign?.kind === "image.build" && bare.sign.image === SHOP && bare.sign.user === "oscar" && bare.keys?.[0] === key.record.id, "now Build answers with what to sign, and the passkeys that may");
+  check(["machine", "cid", "expires"].every((k) => typeof bare.sign[k] === "string") && !!bare.sign.args, "in a command's shape, which the phone's app signs");
   const sign = (e) => ({ envelope: e, sig: signPayload(key, e, { origin, rpId: "127.0.0.1" }) });
   const other = await post(`/api/images/${SHOP}/build`, { signed: sign({ v: 1, kind: "image.build", user: "oscar", image: "other", at: new Date().toISOString() }) }, { origin });
   check(other.status === 403 && /isn't this/.test(other.error || ""), "a signature for another image doesn't do");

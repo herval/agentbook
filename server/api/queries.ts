@@ -104,6 +104,12 @@ queryRoute("/api/q/threads", (req, res, { query }) => {
   }
   return { records };
 });
+// Threads' rows by id (`ids`, by commas, 100 at most), as the chrome has them: for the archived ones it doesn't send, once
+// something on screen names them (web/lib/side.ts). One they may not see isn't there.
+queryRoute("/api/q/rows", (req, res, { query }) => {
+  const ids = new Set(String(query.get("ids") || "").split(",").filter(Boolean).slice(0, 100));
+  return { rows: ids.size ? rowsFor(req, (s) => ids.has(s.id), { talks: true }) : [] };
+});
 // The feed, a page at a time, as records (feed.ts): `filter`, `agent`, `workspace`, `page`, `group` (lists, by
 // commas) and `q` narrow it as the page's bar does; `n` of it (20, at most 100) after `after`, where the last page
 // of it ended (`next`). Its counts say how many each menu would show. With `live` (its page's stream), that page

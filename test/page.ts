@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { THEMES } from "../plugin/shared/themes.ts";
 import { freePort, spawnTied } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 import { pageCalled } from "./harness-ids.ts";
@@ -433,7 +434,7 @@ const editionOn = (t: typeof desktop, theme: string) => t.js<boolean>(`(async ()
   return false;
 })()`);
 check(await desktop.js(`document.querySelector('#set-appearance .theme-tiles button[aria-pressed=true]')?.value === "cutout"`), "Appearance shows Cutout before any theme has been saved");
-check(await desktop.js(`Array.from(document.querySelectorAll('#set-appearance .theme-tiles button'), b => b.value).join() === "getaway,cutout,slip,courier,longhand,original"`), "Appearance offers exactly six themes");
+check(await desktop.js(`Array.from(document.querySelectorAll('#set-appearance .theme-tiles button'), b => b.value).join()`) === THEMES.join(), "Appearance offers every theme in order");
 // Feed cards, a dialog rendered outside the feed, and Settings should all change on the same pick.
 await iphone.load(`${BASE}/#/`);
 await iphone.click(".top .search-btn");
@@ -444,7 +445,7 @@ const surface = (selector: string) => `(() => {
   return [css.borderTopRightRadius, css.backgroundColor].join('/');
 })()`;
 const looks = new Set<string>();
-for (const theme of ["cutout", "slip", "courier", "longhand", "getaway"]) {
+for (const theme of ["cutout", "slip", "courier", "longhand", "crt", "getaway"]) {
   await desktop.click(`#set-appearance .theme-tiles button[value="${theme}"]`);
   const changed = await editionOn(iphone, theme);
   const post = await iphone.js<string>(surface(".feed .card.post:not(.post--ask)"));
@@ -454,6 +455,24 @@ for (const theme of ["cutout", "slip", "courier", "longhand", "getaway"]) {
   const title = await desktop.js<string>(`getComputedStyle(document.querySelector('#set-appearance h3')).fontFamily`);
   check(changed && !!post && post === settings && dialog === settings && heading === title && !looks.has(post), `${theme} follows the account across the mobile feed, open search and desktop settings (${post}, ${dialog}, ${settings})`);
   looks.add(post);
+  if (theme === "crt") {
+    check(await iphone.js(`(() => {
+      const needs = document.querySelector(".needs-pill"), pencil = document.querySelector("[data-compose-fab]");
+      if (!needs || !pencil) return false;
+      const a = needs.getBoundingClientRect(), b = pencil.getBoundingClientRect();
+      const key = getComputedStyle(needs);
+      return a.top === b.top && a.bottom === b.bottom && a.right < b.left
+        && key.color === getComputedStyle(pencil).backgroundColor && key.borderColor === key.color && key.borderStyle === "solid"
+        && key.backgroundColor === getComputedStyle(document.querySelector(".feed .card.post")).backgroundColor;
+    })()`), "CRT aligns the phone's Needs you button with the pencil and outlines the count in the same green");
+    const raster = `getComputedStyle(document.querySelector(".feed .card.post")).backgroundImage.includes("repeating-linear-gradient")`;
+    const glow = `getComputedStyle(document.querySelector(".top .wordmark")).filter !== "none"`;
+    await iphone.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-contrast", value: "no-preference" }] });
+    check(await iphone.js(`${raster} && ${glow}`), "CRT has scanlines behind cards and a glowing wordmark");
+    await iphone.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-contrast", value: "more" }] });
+    check(await iphone.js(`!(${raster}) && !(${glow})`), "increased contrast removes both CRT effects");
+    await iphone.cdp("Emulation.setEmulatedMedia", { features: [] });
+  }
 }
 await iphone.load(`${BASE}/#/people/demo/settings`);
 check(await editionOn(iphone, "getaway") && await iphone.js(`document.querySelector('link[rel="icon"]').href.endsWith('/themes/tabs/getaway.svg')`), "the theme and tab icon survive a reload");
@@ -472,7 +491,7 @@ await iphone.click('#set-appearance .theme-tiles button[value="original"]');
 check(await editionOn(desktop, "original") && await desktop.js(`document.querySelector('link[rel="icon"]').href.endsWith('/favicon.ico')`), "Original on the phone restores the desktop's duck icon");
 await desktop.load(`${BASE}/#/people/demo/settings`);
 check(await editionOn(desktop, "original") && await desktop.js(`document.querySelector('link[rel="manifest"]').href.endsWith('/manifest.webmanifest')`), "a saved Original choice survives a reload");
-// The same six from search (Goto.tsx), as a gallery over whatever page you're on.
+// The same themes from search (Goto.tsx), as a gallery over whatever page you're on.
 await desktop.click(".search-trigger");
 await desktop.cdp("Input.insertText", { text: "themes" });
 check(await desktop.js(`(async () => { for (let i = 0; i < 50; i++) { const row = [...document.querySelectorAll('dialog[open] a, dialog[open] button')].find((e) => /^Themes/.test(e.textContent.trim())); if (row) return row.click(), true; await new Promise(r => setTimeout(r, 100)); } return false; })()`), "search finds Themes");
@@ -725,7 +744,8 @@ const asPost = reply.agents.slice(newAt).map((x) => x.replace(/^# New subthread 
 check(post.agents[0] === "~you" && asPost.length > 3 && asPost.join() === post.agents.slice(1).join() && reply.texts.slice(newAt).map((x) => x.replace("New subthread on ", "")).join() === post.texts.slice(1).join(), `those are the new post box's, under the same machines (${asPost.join(", ")}; ${post.agents.join(", ")})`);
 check(post.presets[0] === "gannet 2" && reply.presets.join() === post.presets.join() && reply.sets.every((x, i) => x && post.sets[i].startsWith(x)) && reply.wide.join() === post.wide.join() && reply.wide[0] === reply.wide[1], `and the panel has the same presets on top, with the pencil and ×, as wide (${JSON.stringify([post.presets, post.sets, post.wide])}; ${JSON.stringify([reply.presets, reply.sets, reply.wide])})`);
 for (const [box, { presets, sets, agents, texts, wide }] of Object.entries(forTask)) {
-  check(agents[0] === "" && texts[0] === "Any agent" && agents.slice(1).join() === post.agents.slice(1).join() && texts.slice(1).join() === post.texts.slice(1).join(), `${box} has the new post box's agents too, under Any agent (${texts.join(", ")})`);
+  // (You, whom it can be for as well as an agent, come between, with a letter for a picture.)
+  check(agents[0] === "" && texts[0] === "Any agent" && agents[1].startsWith("@") && /^\w?You$/.test(texts[1]) && agents.slice(2).join() === post.agents.slice(1).join() && texts.slice(2).join() === post.texts.slice(1).join(), `${box} has the new post box's agents too, under Any agent and You (${texts.join(", ")})`);
   check(presets.join() === post.presets.join() && sets.join() === post.sets.map((x) => x.replace(/ · Feed$/, "")).join() && wide.join() === post.wide.join(), `with its presets on top, and none of them on the feed (${JSON.stringify([presets, sets, wide])})`);
 }
 await pickChip("agent", `to:${IBIS}`);
@@ -1064,7 +1084,7 @@ await sleep(400);
 // A live theme switch on a narrow thread with failed checks and a pinned action.
 // Keep the menu open while the other tab changes the theme.
 await desktop.load(`${BASE}/#/people/demo/settings`);
-for (const theme of ["slip", "longhand", "getaway", "courier", "original", "cutout"]) {
+for (const theme of ["slip", "longhand", "getaway", "courier", "crt", "original", "cutout"]) {
   await desktop.click(`#set-appearance .theme-tiles button[value="${theme}"]`);
   const changed = await editionOn(iphone, theme);
   const thread = await iphone.js<{ label: string; gh: boolean; fits: boolean; menu: boolean }>(`(() => {
@@ -1967,22 +1987,23 @@ await desktop.js(`history.back()`);
 const wbBackTo = await wbWait(`${wb.rows[0]}|${wb.rows[0]}`);
 check(wbAddr.includes(`open=${wb.rows[0]}`) && wbLinked === `${wb.rows[2]}|${wb.rows[2]}` && wbLinkedHash.startsWith("#/?") && wbLinkedHash.includes(`open=${wb.rows[2]}`) && wbBackTo === `${wb.rows[0]}|${wb.rows[0]}`, `the Workbench's open thread is in the address, a thread's address opens it there, and Back goes to the one before (${JSON.stringify({ wbAddr, wbLinked, wbLinkedHash, wbBackTo })})`);
 // A rail row's Archive (shown on hover) archives its thread, and archiving the open one opens the row below it. The
-// request is answered here, so the demo's threads stay as they are for what follows. Where nothing can point
+// request is refused here, so the row comes back and the demo's threads stay as they are for what follows. Where nothing can point
 // (hover: none, as headless Chrome on Linux says it is) it's always there: there's no hover to show it.
 const wbArch = await desktop.js<{ hidden: boolean; sent: string }>(`(async () => {
   const box = document.querySelector('[data-wb-archive="${wb.rows[0]}"]');
+  const hidden = !!box && (matchMedia('(hover: none)').matches || getComputedStyle(box).display === 'none');
   const real = window.fetch;
   let sent = '';
   window.fetch = async (u, o) => {
     if (!String(u).endsWith('/flag')) return real(u, o);
     sent = String(u) + ' ' + (o && o.body);
-    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    return new Response('{"error":"Not in this test."}', { status: 409, headers: { 'content-type': 'application/json' } });
   };
   box?.click();
   for (let i = 0; i < 40 && !sent; i++) await new Promise((r) => setTimeout(r, 50));
   await new Promise((r) => setTimeout(r, 200));
   window.fetch = real;
-  return { hidden: !!box && (matchMedia('(hover: none)').matches || getComputedStyle(box).display === 'none'), sent };
+  return { hidden, sent };
 })()`);
 const wbAfter = await wbWait(`${wb.rows[1]}|${wb.rows[1]}`);
 check(wbArch.hidden && wbArch.sent === `/api/sessions/${encodeURIComponent(wb.rows[0])}/flag {"archived":true}` && wbAfter === `${wb.rows[1]}|${wb.rows[1]}`, `a Workbench row's Archive, hidden until you point at it, archives its thread and opens the row below (${JSON.stringify({ ...wbArch, wbAfter })})`);

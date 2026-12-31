@@ -40,9 +40,12 @@ export let phonePush: ReturnType<typeof createPhonePush> | null = null; // notif
 // a machine's (the relay says which of its things changed: liveHeard), so the pages look again at all they show.
 // A push waits twice as long as the last one took after it ended, so pushes take at most a third of the server's
 // time however busy it gets (with thousands of threads one takes tens of milliseconds, and machines report several
-// times a second): what changed meanwhile goes in the next one.
+// times a second): what changed meanwhile goes in the next one. One for only what threads are doing waits nine times as
+// long, a tenth of the server's time: agents at work keep it going all day, and nobody waits for it.
 const PUSH_MS = 80;
 const STEPS_MS = 1000;
+const PUSH_REST = 2;
+const STEPS_REST = 9;
 let pushTimer = null;
 let pushDue = 0;
 let pushedAt = 0;
@@ -50,7 +53,7 @@ let pushEnded = 0;
 let pushTook = 0;
 export function pushLive({ steps = false, all = true } = {}) {
   if (all) live.mark({ all: true });
-  const due = Math.max(Date.now() + PUSH_MS, steps ? pushedAt + STEPS_MS : 0, pushEnded + 2 * pushTook);
+  const due = Math.max(Date.now() + PUSH_MS, steps ? pushedAt + STEPS_MS : 0, pushEnded + (steps ? STEPS_REST : PUSH_REST) * pushTook);
   if (pushTimer && pushDue <= due) return;
   clearTimeout(pushTimer);
   pushDue = due;

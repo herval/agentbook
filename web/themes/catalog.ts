@@ -12,6 +12,7 @@ const fonts = {
   receipt: type("IBM Plex Mono", "DM Sans", "IBM Plex Mono", 600, 20, 1, 3, "receipt"),
   stamp: type("Source Serif 4", "IBM Plex Sans", "IBM Plex Mono", 700, 25, 0, 1, "stamp"),
   note: type("Source Serif 4", "DM Sans", "Geist Mono", 630, 24, 16, 7, "note"),
+  terminal: type("IBM Plex Mono", "Geist Mono", "Geist Mono", 600, 20, 3, 2, "terminal"),
 };
 
 export type Edition = Omit<(typeof catalog)[number], "id" | "font"> & {

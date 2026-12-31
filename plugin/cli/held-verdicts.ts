@@ -3,6 +3,7 @@
 // itself (toAnswer: lines to tick, steps, cards…). Agents send these in any order, so one that comes first waits
 // here, and goes on as soon as the rest is there. One nothing followed never shows: a yellow Needs you with no way to
 // answer only said that you were needed, not for what (Hermes, 2026-12-24: the approval was on another thread).
+import { unanswered } from "../shared/goals.ts";
 import type { Op, OpOf } from "../shared/ops.ts";
 import { toAnswer } from "../shared/shapes.ts";
 import type { State, TurnShape, Verdict } from "../shared/types.ts";
@@ -14,7 +15,7 @@ export const HELD_SAYS =
 export function createHeldVerdicts({ state, commit }: { state: Pick<State, "sessions" | "questions">; commit(op: OpOf<"session.shape">): unknown }) {
   const held = new Map<string, Verdict>();
   const todos = new Set<string>(); // posts whose turn left a to-do with buttons
-  const answerable = (post: string, shape: TurnShape | null | undefined) => toAnswer(shape) || todos.has(post) || state.questions.some((q) => q.post === post && !q.answered);
+  const answerable = (post: string, shape: TurnShape | null | undefined) => toAnswer(shape) || todos.has(post) || state.questions.some((q) => q.post === post && unanswered(q));
   const release = (post: string) => {
     const verdict = held.get(post);
     if (!verdict || !answerable(post, state.sessions[post]?.shape)) return;

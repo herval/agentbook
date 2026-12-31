@@ -56,6 +56,7 @@ import { Convo, ConvoOpts, useThinking } from "../../components/thread/Convo.tsx
 import { ChgSize, writable } from "../../components/thread/diff-view.tsx";
 import { EdTabs, LANES, startOf, startTitle, WbChanges, WbCommit, WbFile, WbPanel, WbViews, closeEd, edKey, keepEd, laneOf, needsYou, openEd, showEd, syncEd, useEdOn, useWbView } from "./WbIde.tsx";
 import type { EdTab, PTab, WbView } from "./WbIde.tsx";
+import { GoalBar } from "../../components/thread/GoalBar.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
@@ -504,11 +505,12 @@ export function Workbench({ feed: F, none, compose }: { feed: FeedList | null; n
   };
   // Archiving a row takes it off the rail: the open one's, the row below it opens (else the one above), as in a mail
   // inbox.
-  const archive = async (t: Thread) => {
+  const archive = (t: Thread) => {
     const rows = shown.filter((id) => !id.startsWith("launch:"));
     const at = rows.indexOf(t.id);
     const next = rows[at + 1] || rows[at - 1] || "";
-    if ((await archiveThread(t.id, !t.archived)) && t.id === open) setOpen(next, true);
+    void archiveThread(t.id, !t.archived);
+    if (!t.archived && t.id === open) setOpen(next, true);
   };
   // The address says what's open once the rail has loaded (one that doesn't gets it written in), and this browser keeps
   // what the address says (Back, a link).
@@ -1004,6 +1006,11 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
       {strip || run ? (
         <div className="wb-subtabs" data-tabs-of={s.id}>
           <SubTabs s={t} on={tabs} />
+        </div>
+      ) : null}
+      {s.goal?.text ? (
+        <div className="wb-goal">
+          <GoalBar s={t} />
         </div>
       ) : null}
       <div

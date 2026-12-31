@@ -24,7 +24,8 @@ import { guestsOn } from "../../components/post/PostHead.tsx";
 import { dismiss, failingWords, useBellLists } from "../../components/bar/bell.ts";
 import type { AskingThread, BellLine, Failing } from "../../components/bar/bell.ts";
 import { YoursLine } from "../../components/people/Sees.tsx";
-import { InviteActs, dismissInvite, inviteHref, inviteNote, inviteWhat, isAsk } from "../../components/bar/invites.tsx";
+import { InviteActs, dismissInvite, inviteHref, inviteIcon, inviteNote, inviteWhat, isAsk } from "../../components/bar/invites.tsx";
+import { linked } from "../../components/thread/Plain.tsx";
 import { peekOf } from "../../components/thread/Bubble.tsx";
 import { hasShape, ShapedBody } from "../../components/thread/ReplyShape.tsx";
 import { foldLabel, splitReply } from "../../components/thread/reply-split.ts";
@@ -192,22 +193,29 @@ function NewToThem({ x }: { x: BellLine }) {
   );
 }
 
+// What a task whose day is here has for a body.
+function DayNote({ id }: { id: string }) {
+  const note = useApp((s) => s.data?.tasks?.find((t) => t.id === id)?.note)?.trim();
+  return note ? <p className="post-text tkf-note">{linked(note)}</p> : null;
+}
+
 // Someone asking you something, naming you, or putting you in something of theirs: who, what, the note an ask came
 // with; Accept and Decline (an ask) or Open, and Dismiss.
 function InviteCardBody({ x, back }: { x: BellLine; back: boolean }) {
   const note = inviteNote(x);
+  const icon = inviteIcon(x);
   // What the line under the title doesn't say: what an ask gives away, or what to do about a message held for you.
   const why = x.kind === "contact-ask" ? "Contacts see only what you share with them." : isAsk(x) ? `You see nothing in "${x.title}" until you accept.` : x.kind === "comment" ? "The agent hasn't seen the message. Reply or send the message on from the thread." : "";
   return (
     <>
       <div className="inbox-card-head" data-invite={x.kind}>
         <div className="inbox-who">
-          {x.by || x.kind !== "sees" ? (
-            <PersonAvatar who={x.by} />
-          ) : (
+          {icon ? (
             <span className="inbox-rt-ico">
-              <Icon name="eye" />
+              <Icon name={icon} />
             </span>
+          ) : (
+            <PersonAvatar who={x.by} />
           )}
           <div className="inbox-who-txt">
             <div className="inbox-who-l1">
@@ -224,6 +232,8 @@ function InviteCardBody({ x, back }: { x: BellLine; back: boolean }) {
       <div className="inbox-card-scroll">
         {x.kind === "sees" ? (
           <NewToThem x={x} />
+        ) : x.kind === "day" ? (
+          <DayNote id={x.id} />
         ) : (
           <div className="inbox-asking-note">
             <span className="chip chip--sun">Needs you</span>

@@ -20,8 +20,8 @@ import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import { SeesLink } from "./Sees.tsx";
 
-// The box's own state, kept while you move about the page: the Add box, what's typed in it, and a remove waiting for
-// its second click (the username).
+// The box's own state, kept while you move about the page (People has the Add box too): the Add box, what's typed in it,
+// and a remove waiting for its second click (the username).
 interface CtState {
   adding: boolean;
   q: string;
@@ -169,7 +169,8 @@ function ContactRow({ r, sees, reload }: { r: Row; sees?: SeesCounts; reload: ()
   );
 }
 
-// An invite of yours by email, waiting for whoever signs in to agentbook with the address.
+// An invite of yours by email, waiting for whoever signs in to agentbook with the address; or accepted on the relay's
+// page, waiting for their agentbook.
 function EmailRow({ e, reload }: { e: EmailInvite; reload: () => unknown }) {
   const cancel = async () => {
     const r = await post(`/api/contacts/email-invites/${encodeURIComponent(e.code)}/cancel`);
@@ -178,16 +179,15 @@ function EmailRow({ e, reload }: { e: EmailInvite; reload: () => unknown }) {
   };
   return (
     <li className="fl-row">
-      <span className="av av--sm fl-mail" aria-hidden="true">
-        <Icon name="mail" />
-      </span>
+      <PersonAvatar who={e.email} />
       <div>
         <span className="fl-nm">
           <b>{e.email}</b>
-          <time>{agoText(e.at)}</time>
+          <time>{agoText(e.accepted || e.at)}</time>
         </span>
+        {e.accepted ? <p className="fl-where">Waiting for their agentbook</p> : null}
         <div className="fl-asks">
-          <span className="chip">{e.sent ? "Invited" : "Invited, not emailed"}</span>
+          <span className="chip">{e.accepted ? "Accepted" : e.sent ? "Invited" : "Invited, not emailed"}</span>
           <button className="btn btn--line btn--sm" type="button" onClick={cancel}>
             Cancel
           </button>
@@ -231,7 +231,12 @@ function Suggest({ d, reload }: { d: ContactsList; reload: () => unknown }) {
     </div>
   ) : null;
 }
-function AddBox({ d, reload }: { d: ContactsList; reload: () => unknown }) {
+export const openAdd = (adding: boolean) => {
+  setCt({ adding, suggest: adding, q: "", note: "" });
+  if (adding) void loadPeople();
+};
+export const useAdding = () => useCt((s) => s.adding);
+export function AddBox({ d, reload }: { d: ContactsList; reload: () => unknown }) {
   const { adding, q, note, suggest } = useCt();
   const input = useRef<HTMLInputElement>(null);
   // An @username finds only people this agentbook knows already: its own accounts, and anyone added before. The relay
@@ -291,7 +296,7 @@ function AddBox({ d, reload }: { d: ContactsList; reload: () => unknown }) {
 
 // Your contacts connection (server/contacts-connection.ts), when invites can't go from this page: where they go from,
 // or why there's none.
-function ConnectionNote({ connection }: { connection: ConnectionStatus }) {
+export function ConnectionNote({ connection }: { connection: ConnectionStatus }) {
   if (connection.state === "up" || connection.state === "starting") return null;
   return <p className="fl-invite fl-invite--off">{connection.state === "elsewhere" ? `Invite from ${connection.machine}'s page.` : `Contacts are off${connection.why ? `: ${connection.why}` : "."}`}</p>;
 }
@@ -308,11 +313,6 @@ export function ContactsBox({ contacts: d, connection, reload }: { contacts: Con
     );
   const rows = rowsOf(d);
   const asking = d.asks.filter((a) => !a.yours).length;
-  const add = () => {
-    const adding = !useCt.getState().adding;
-    setCt({ adding, suggest: adding, q: "", note: "" });
-    if (adding) loadPeople();
-  };
   return (
     <section className="card box fl-box">
       <h3>
@@ -325,7 +325,7 @@ export function ContactsBox({ contacts: d, connection, reload }: { contacts: Con
             </>
           )}
         </span>
-        <button className="fl-h-btn" type="button" onClick={add}>
+        <button className="fl-h-btn" type="button" onClick={() => openAdd(!useCt.getState().adding)}>
           <Icon name="plus" />
           Invite
         </button>

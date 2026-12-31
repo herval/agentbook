@@ -44,6 +44,7 @@ import type { Asker } from "../core/types.ts";
 import { bellSources } from "../core/bell.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import { contactOf, setElsewhere, threadRole } from "../core/follows.ts";
+import { calledBy, isAway, waitingFor } from "../core/invited.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import { unasked } from "../../plugin/shared/admin.ts";
 import { fullAccessGuards } from "../core/guards.ts";
@@ -97,7 +98,7 @@ const nameOf = (space: string): string => {
 };
 // Whose it is: only the page's person's things take people elsewhere, since they come in through that person's
 // connection.
-function ownerOfSpace(space: string): string | null {
+export function ownerOfSpace(space: string): string | null {
   const sp = parseSpace(space);
   const t = thing(space);
   if (!sp || !t) return null;
@@ -124,9 +125,27 @@ const inSpace = (space: string, uid: string): boolean => {
   return !!n && noteChain(n).some((x) => x.owner === n.owner && (x.people || []).some((p) => p.user === uid) && saidYes(`note:${x.id}`));
 };
 
+// Why someone on another agentbook (`who`: @ana, or their address) can't have `role` on one of yours, or null.
+type No = { error: string; status: number };
+export function onlyViewer(space: string, who: string, role: Role | undefined): No | null {
+  const sp = parseSpace(space);
+  const p = sp?.kind === "page" ? state.pages[sp.id] : undefined;
+  return onlyViewed(p) && role && role !== "view" ? { error: `${who} is on another agentbook, so can only be a Viewer of "${p!.title}".`, status: 400 } : null;
+}
+// Decision 5: what they write reaches the threads in it, which mustn't be in Full access then. One who may only view it
+// writes nothing there, but may be let to any time.
+export function fullAccessIn(space: string): No | null {
+  const sp = parseSpace(space)!;
+  const full = threadsIn(space).find(unasked);
+  if (!full) return null;
+  const [there, on] = sp.kind === "group" ? ["in the group", "in a group with a thread"] : sp.kind === "task" ? ["on the task", "on a task with a thread"] : ["tied to the doc", "on a doc tied to a thread"];
+  return { error: `"${threadNameOf(allPosts().find((p) => p.s === full || p.id === full.id), full.label || full.title || "A thread")}" ${there} ${full.admin ? "is on Admin" : "runs in Full access"}. Someone on another agentbook can't be ${on} ${full.admin ? "on Admin" : "in Full access"}, since what they write reaches that thread. Change the thread's mode first.`, status: 409 };
+}
+
 // Someone put in one of yours from its people route: someone elsewhere is asked first; taken out before they said
 // yes, the ask is taken back. Someone in it already, or taken out after they said yes, goes as anyone does.
 let applying = 0;
+elsewhere.remote = (uid) => connection.isRemote(uid);
 elsewhere.ask = (space, name, uid, remove, role) => {
   if (!connection.isRemote(uid)) return null;
   const u = accounts.byId(uid)!;
@@ -138,20 +157,14 @@ elsewhere.ask = (space, name, uid, remove, role) => {
     return { user: u.username, asked: false, taken_back: true };
   }
   const sp = parseSpace(space)!;
-  if (sp.kind === "page" && onlyViewed(state.pages[sp.id])) {
-    if (role && role !== "view") return { error: `@${u.username} is on another agentbook, so can only be a Viewer of "${state.pages[sp.id].title}".`, status: 400 };
-    role = "view";
-  }
+  const no = onlyViewer(space, `@${u.username}`, role);
+  if (no) return no;
+  if (sp.kind === "page" && onlyViewed(state.pages[sp.id])) role = "view";
   if (isIn(space, uid)) return null;
   if (ownerOfSpace(space) !== me()?.id) return { error: `Only ${me()?.display_name || "this page's person"}'s own things take people from other agentbooks.`, status: 403 };
   if (off) return { error: off, status: 409 };
-  // Decision 5: what they write reaches the threads in it, which mustn't be in Full access then. One who may only view it
-  // writes nothing there, but may be let to any time.
-  const full = threadsIn(space).find(unasked);
-  if (full) {
-    const [there, on] = sp.kind === "group" ? ["in the group", "in a group with a thread"] : sp.kind === "task" ? ["on the task", "on a task with a thread"] : ["tied to the doc", "on a doc tied to a thread"];
-    return { error: `"${threadNameOf(allPosts().find((p) => p.s === full || p.id === full.id), full.label || full.title || "A thread")}" ${there} ${full.admin ? "is on Admin" : "runs in Full access"}. Someone on another agentbook can't be ${on} ${full.admin ? "on Admin" : "in Full access"}, since what they write reaches that thread. Change the thread's mode first.`, status: 409 };
-  }
+  const full = fullAccessIn(space);
+  if (full) return full;
   // What they'd do in it, as picked; asked again with another while they haven't answered, that one.
   people().setSpacePerson(space, uid, "asked", now(), role);
   const as = roleOf(people().spacePerson(space, uid) || {});
@@ -531,6 +544,8 @@ fullAccessGuards.push(({ post, group, page, tasks }) => {
     const name = accounts.byId(r.user_id)?.username;
     if (name) there.set(r.space, [...(there.get(r.space) || []), `@${name}`]);
   }
+  // Someone you invited who's put on it as they accept (./invited.ts), the same.
+  for (const w of me() ? waitingFor(me()!.id) : []) if (isAway(w.who)) there.set(w.space, [...(there.get(w.space) || []), calledBy(w.invite.user)]);
   if (!there.size) return null;
   const on = (...spaces: string[]) => [...new Set(spaces.flatMap((s) => there.get(s) || []))];
   const areOn = (them: string[], where: string) => `${them.join(", ")} on another agentbook ${them.length === 1 ? "is" : "are"} ${where}.`;

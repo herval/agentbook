@@ -4,10 +4,10 @@
 // own, whose shell holds that file open. So the file says which processes are its: nothing here goes by a command's
 // words, or by a pid someone names.
 
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { runAside } from "./aside.ts";
 
 export const OUT_MAX = 64 * 1024; // the end of what it printed, as the page shows it
 const KILL_AFTER_MS = 4000; // how long it has to end on SIGTERM before SIGKILL
@@ -64,7 +64,7 @@ export function tail(file, max = OUT_MAX) {
   return { text: plain(text), size: st.size, cut, at: st.mtime.toISOString() };
 }
 
-const sh = (cmd: string, args: string[]) => new Promise<string>((resolve) => execFile(cmd, args, { timeout: 8000, maxBuffer: 1024 * 1024 }, (err, out) => resolve(String(out || ""))));
+const sh = (cmd: string, args: string[]) => new Promise<string>((resolve) => runAside(cmd, args, { timeout: 8000, maxBuffer: 1024 * 1024 }, (err, out) => resolve(String(out || ""))));
 
 // The processes that hold a file open: lsof where there is one, else /proc (a Linux box without it).
 async function holders(file) {

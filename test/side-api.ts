@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The page's chrome in its API: q/side answers everything but threads as records,
-// with what screens used to count from every thread, and rows of the threads that are open or that it names; a page
+// with what screens used to count from every thread, and rows of the threads that are open or that one of those names (the
+// other archived ones by id, q/rows); a page
 // that asked with its stream hears what changes in it, record by record, as its person may see it.
 // Run: node test/side-api.ts
 
@@ -161,7 +162,10 @@ try {
   await owner.post("/api/sessions/sess-2/flag", { archived: true });
   await settled();
   const q2 = await owner.get("/api/q/side");
-  check(same(keysOf(q2, "thread"), ["thread:sess-2", "thread:sess-3"]), "an archived thread has no row, unless something names it (sess-2 left a task)");
+  check(same(keysOf(q2, "thread"), ["thread:sess-3"]) && Object.values<Json>(q2.records).some((r) => r.from === "sess-2"), "an archived thread has no row, not even one that left a task");
+  const rows = (await owner.get("/api/q/rows?ids=sess-2,nope")).rows;
+  check(rows?.length === 1 && rows[0].id === "sess-2" && rows[0].archived === true && rows[0].title === "Two keys" && !("prompt" in rows[0]), "asked for by id, it does: its row alone");
+  check(same((await owner.get("/api/q/rows?ids=")).rows, []) && same((await alice.get("/api/q/rows?ids=sess-1,sess-2,sess-3")).rows, []), "none for someone who may not see them");
   check(q2.records["agent:claude"].sessions === 3, "and still counts as its agent's");
   check(same(keysOf(await alice.get("/api/q/side"), "thread"), []) && !keysOf(await alice.get("/api/q/side"), "agent").length && !keysOf(await alice.get("/api/q/side"), "task").length, "someone else sees none of it");
 
@@ -201,6 +205,21 @@ try {
   const fresh = await owner.get("/api/q/side");
   check(same(h.records, fresh.records) && same(h.order, fresh.order) && same(h.data, fresh.data), "after every event, the page's chrome is the chrome as asked for now");
   check(!("thread:sess-3" in h.records), "an archived thread's row goes");
+  const last = page.events.slice(seen).filter((e) => e.event === "side" && e.data.del?.includes("thread:sess-3"));
+  check(last.length === 1 && last[0].data.left?.["sess-3"]?.archived === true, "with its row as it is now, for what still names it");
+  await owner.post("/api/sessions/sess-3/flag", { archived: false });
+  await settled();
+  for (const e of page.events.slice(seen)) h.apply(e);
+  check(h.records["thread:sess-3"]?.archived === false && same(h.records, (await owner.get("/api/q/side")).records), "and it's back once it's taken out of Archived");
+  await owner.post("/api/sessions/sess-3/flag", { archived: true });
+  await settled();
+  // An open thread that names it brings it back, for its chip.
+  seen = page.events.length;
+  await req("POST", "/api/procs/box-4/post", { body: { title: "Four tests", text: "After @thread:sess-3 did the docs" } });
+  await settled();
+  for (const e of page.events.slice(seen)) h.apply(e);
+  check(h.records["thread:sess-3"]?.archived === true, "an archived thread that an open one names has a row");
+  await req("POST", "/api/procs/box-4/post", { body: { title: "Four tests", text: "Alone again" } });
   // One that's a subthread stays, for its parent's card, until the card's messages are all from after that.
   seen = page.events.length;
   await req("POST", "/api/hello", { body: { proc: "box-5", label: "bird5", agent: "Claude", session_id: "sess-5", cwd: project } });
@@ -234,6 +253,7 @@ try {
   await settled();
   for (const e of hers.events) hh.apply(e);
   check(!hh.records["agent:claude"] && !hh.records["thread:sess-4"], "and once they're off both, they're gone");
+  check(!hers.of("side").some((e) => e.data.left), "with no last row of what's no longer theirs to see");
 
   // ---------- your composer's presets ----------
   // One saved on another page of yours (or another hub, which comes the same way) reaches the pages open, and is yours

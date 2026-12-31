@@ -13,8 +13,8 @@
 // - it began while one of the session's calls that backgrounds something ran. A daemon a hook or a plugin started has
 //   the mark too, but no such call, so it isn't a thread's to stop.
 
-import { execFile } from "node:child_process";
 import fs from "node:fs";
+import { runAside } from "./aside.ts";
 
 export interface Proc {
   pid: number;
@@ -134,7 +134,7 @@ export const groupsOf = (procs: Proc[], { ids, spawns, uid, spare = [], now = Da
 
 /* ---------- reading the system's processes ---------- */
 
-const sh = (cmd: string, args: string[]) => new Promise<string>((resolve) => execFile(cmd, args, { timeout: 10000, maxBuffer: 32 * 1024 * 1024 }, (_err, out) => resolve(String(out || ""))));
+const sh = (cmd: string, args: string[]) => new Promise<string>((resolve) => runAside(cmd, args, { timeout: 10000, maxBuffer: 32 * 1024 * 1024 }, (_err, out) => resolve(String(out || ""))));
 
 // ps's elapsed time, [[dd-]hh:]mm:ss, in seconds.
 export function elapsed(t: string) {

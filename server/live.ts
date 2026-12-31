@@ -178,6 +178,8 @@ interface SideEvent {
   del?: string[];
   order?: Record<string, string[]>;
   data?: Side["data"];
+  // The rows of the threads in `del` that are only archived, by id: what named them on screen names them still.
+  left?: Record<string, unknown>;
 }
 interface FeedEvent {
   v: number;
@@ -510,6 +512,10 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
     const out: SideEvent = { v: s.v };
     if (Object.keys(put).length) out.put = put;
     if (del.length) out.del = del;
+    for (const k of del) {
+      const row = k.startsWith("thread:") && side.awayRow?.(k.slice(7));
+      if (row) (out.left ||= {})[row.id] = row;
+    }
     const order = JSON.stringify(side.order);
     if (order !== s.order) {
       const was: Side["order"] = JSON.parse(s.order);

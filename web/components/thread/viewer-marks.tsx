@@ -20,6 +20,7 @@ import { onScreen, putFixed } from "../../lib/screen.ts";
 import { getApp, threadRow } from "../../lib/store.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
+import type { Thread } from "../../lib/types.ts";
 import { markSet, markUrl, marks, marksChanged, useViewer } from "../../lib/viewer.ts";
 import type { MarkSet, ViewerFile } from "../../lib/viewer.ts";
 import { NOW_KEY, nowKey, queues, writable } from "./diff-view.tsx";
@@ -33,8 +34,9 @@ const DRAFT = "mark";
 const markThread = (f: ViewerFile) => threadRow(f.post || V().post);
 // Whether a picture takes marks: one you haven't sent, or one of a thread you can write to.
 export const markable = (f: ViewerFile | null | undefined) => !!(f && (f.image || isImage(f.name || "")) && (f.staged || writable(markThread(f))));
-let markEsc = 0; // when Esc last closed a mark's box
+let markEsc = 0; // when Esc last closed a box in the viewer
 export const markEscAt = () => markEsc;
+export const markEscNow = () => void (markEsc = Date.now());
 const sendingTo = new Set<string>(); // marks:<thread> being sent
 let picEl: HTMLImageElement | null = null; // the picture the marks are on, for its marked copy
 
@@ -117,6 +119,15 @@ async function marksKeep() {
   useViewer.setState({ kept: true, markOpen: null, open: false });
 }
 
+// What happened to `count` comments sent from the viewer, over which their thread isn't there to show it.
+export function commentsWent(r: Reply, s: Thread, count: number, queue: boolean) {
+  const n = plural(count, "comment");
+  const to = threadLabelled(s) || "the thread";
+  if (r.data.queued) toast(waits(r.data, `${to} gets ${n}`));
+  else if (r.data.resumed) toast(`Resuming ${to} with ${n}.`);
+  else toast(queue ? `${threadLabelled(s) || "The thread"} gets ${n} when this turn ends.` : `Sent ${n} to ${to}.`);
+}
+
 // Send them, in one message to its thread (held for after the turn while one runs, unless `now`).
 export async function marksSend(now = false) {
   const f = V().list[V().i];
@@ -145,11 +156,7 @@ export async function marksSend(now = false) {
   if (!r.ok) return marksChanged();
   marks.delete(url);
   useViewer.setState({ markOpen: null, open: false, kept: true });
-  const n = plural(pins.length, "comment");
-  const to = threadLabelled(s) || "the thread";
-  if (r.data.queued) toast(waits(r.data, `${to} gets ${n}`));
-  else if (r.data.resumed) toast(`Resuming ${to} with ${n}.`);
-  else toast(queue ? `${threadLabelled(s) || "The thread"} gets ${n} when this turn ends.` : `Sent ${n} to ${to}.`);
+  commentsWent(r, s, pins.length, queue);
   const route = getApp().route;
   if (route.name === "session" && route.id === s.id) reloadThread();
 }
@@ -349,7 +356,7 @@ function MarkBox({ m, i, p }: { m: MarkSet; i: number; p: Pin }) {
       ref={pop}
       onClick={(e) => e.stopPropagation()}
       // Esc closes the box, or the @ list over it: the viewer's cancel that follows doesn't close the viewer.
-      onKeyDownCapture={(e) => e.key === "Escape" && (markEsc = Date.now())}
+      onKeyDownCapture={(e) => e.key === "Escape" && markEscNow()}
       onSubmit={(e) => {
         e.preventDefault();
         add();

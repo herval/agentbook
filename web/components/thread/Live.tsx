@@ -3,6 +3,7 @@
 // a command printed (Subs.tsx has the rows).
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
+import { goalSleeps } from "../../../plugin/shared/goals.ts";
 import { drivenBy, waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { NARROW, setChrome } from "../../lib/chrome.ts";
@@ -61,7 +62,8 @@ export function stepNow(live: Live | null, got: Pick<Steps, "steps" | "turn"> | 
 // While the live line shows, Stop sits on it, next to the step it stops.
 // A pipeline's run stops while it waits for you too.
 export const stoppable = (s: Thread) => s.mine !== false && !s.asleep && (s.pipeline ? s.pipeline.status === "running" || s.pipeline.status === "waiting" : s.rt?.kind === "background" ? s.busy || ["working", "waiting"].includes(s.state) : !!drivenBy(s) && s.busy);
-export const showsLive = (s: Thread) => s.effective === "working" && !s.offline;
+// One whose goal sleeps until there's news works on nothing now: its goal's bar says what it waits for (GoalBar.tsx).
+export const showsLive = (s: Thread) => s.effective === "working" && !s.offline && !(goalSleeps(s) && !s.waking && !goingNow(s));
 export function StopButton({ s, className = "btn btn--line btn--sm" }: { s: Thread; className?: string }) {
   const force = useLiveUi((u) => u.unstopped.has(s.id));
   return (

@@ -10,7 +10,7 @@
 // made, which has a row of its own; "sent", one its thread's machine is making, until that says how it ended). Never what
 // was sent, nor what came back.
 
-import { transaction } from "../../plugin/shared/storage/sqlite.ts";
+import { prepared, transaction } from "../../plugin/shared/storage/sqlite.ts";
 import type { DatabaseSync } from "../../plugin/shared/storage/sqlite.ts";
 import type { McpTool } from "../../plugin/shared/mcp-client.ts";
 
@@ -54,12 +54,12 @@ export class McpTables {
   }
 
   list(connector: string): { at: string; title: string | null } | null {
-    const r = this.#db.prepare("select at, title from mcp_lists where connector = ?").get(connector) as { at: string; title: string | null } | undefined;
+    const r = prepared(this.#db, "select at, title from mcp_lists where connector = ?").get(connector) as { at: string; title: string | null } | undefined;
     return r ? { ...r } : null;
   }
   // A server's tools, in its order, those it dropped too.
   tools(connector: string): McpToolRow[] {
-    const rows = this.#db.prepare("select * from mcp_tools where connector = ? order by gone, ord").all(connector) as (Omit<McpToolRow, "ui"> & { ui: string | null })[];
+    const rows = prepared(this.#db, "select * from mcp_tools where connector = ? order by gone, ord").all(connector) as (Omit<McpToolRow, "ui"> & { ui: string | null })[];
     return rows.map(({ ui, ...r }) => ui ? { ...r, ui: JSON.parse(ui) } : r);
   }
   // Its tools as they are now: all of its rows, for the ones there were.

@@ -4,6 +4,7 @@
 import { useEffect } from "react";
 import { dropWatch, getJSON, loader, query } from "./api.ts";
 import { isTalkId } from "./format.ts";
+import { asLeft } from "./leaving.ts";
 import { getApp, setApp, takeRows, useApp } from "./store.ts";
 import type { OpenThread } from "./store.ts";
 import { sidesMoved } from "./sub-status.ts";
@@ -35,7 +36,7 @@ export async function openThread(id: string, { bar = false, around }: { bar?: bo
   const [q, steps, chg] = await Promise.all([query("/api/q/thread/:id", { id, n: 100, ...(around ? { around } : {}), ...(s.liveId ? { live: s.liveId } : {}) }), talk ? null : getJSON<Steps>(`/api/sessions/${enc(id)}/steps`), talk || bar ? null : getJSON<Changes>(changesUrl(id))]).finally(() => asking === id && (asking = null));
   if (getApp().open?.id !== id) return void (held.length = 0);
   takeRows([...(q?.thread_rows || []), ...(q?.beside || [])]);
-  setOpen({ detail: q && threadDetailOf(q), gone: !q, steps, chg, loading: false });
+  setOpen({ detail: q && asLeft(threadDetailOf(q)), gone: !q, steps, chg, loading: false });
   for (const [event, d] of held.splice(0)) heardLive(event, d);
 }
 // Stop showing it: the stream stops bringing what changes in it.
@@ -126,7 +127,7 @@ export function heardLive(event: string, d: LiveDelta) {
   let steps = o.steps;
   if (event === "put") {
     if (!d.records[key]) return;
-    detail = { ...d.records[key], ...keptOf(t) };
+    detail = { ...asLeft(d.records[key]), ...keptOf(t) };
   } else if (event === "del") {
     if (!d.keys.includes(key)) return;
     detail = null;

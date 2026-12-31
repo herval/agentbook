@@ -78,7 +78,8 @@ route("POST", "/api/browsers/authorize", async (req, res) => {
   if (!p || p.code || p.account || p.extension !== b.extension || p.origin !== req.headers.origin || req.headers["x-agentbook-user"] !== req.user.id) {
     return fail(res, 403, "Approval unavailable. Check the account and connect again.");
   }
-  if (!confirmed(req, res, b, "browser.connect", { id: p.id, extension: p.extension, origin: p.origin, name: p.name })) return;
+  // Never one for the apps to sign: it signs a browser in as its person.
+  if (!confirmed(req, res, b, "browser.connect", { id: p.id, extension: p.extension, origin: p.origin, name: p.name }, null, {})) return;
   p.account = identity(req);
   ok(res, p.account);
 });

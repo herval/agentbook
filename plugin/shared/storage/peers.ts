@@ -10,7 +10,7 @@
 // or stops sending to it at once. One for the whole process, whichever copy of this file the page was loaded from.
 
 import { EventEmitter } from "node:events";
-import { readsOf, transaction, type DatabaseSync } from "./sqlite.ts";
+import { prepared, readsOf, transaction, type DatabaseSync } from "./sqlite.ts";
 import type { Iso } from "../types.ts";
 
 // (A type, not an interface: a row node:sqlite reads is cast to it.)
@@ -49,7 +49,7 @@ export class PeerTables {
   }
   // Asked for each thread and each mark in every push (server/core/machines.ts), so a row is read once in each (Reads).
   #by(column: "name" | "key" | "machine", value: string): PeerRow | null {
-    const r = readsOf(this.#db).read(`peers ${column} ${value}`, () => this.#db.prepare(`select * from peers where ${column} = ?`).get(value) as PeerRow | undefined);
+    const r = readsOf(this.#db).read(`peers ${column} ${value}`, () => prepared(this.#db, `select * from peers where ${column} = ?`).get(value) as PeerRow | undefined);
     return r ? { ...r } : null;
   }
   get(name: string): PeerRow | null {

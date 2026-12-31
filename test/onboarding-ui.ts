@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { THEMES } from "../plugin/shared/themes.ts";
 import { fakeRelay } from "./fake-relay.ts";
 import { poolPort, spawnTied, testPort, cliKey } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
@@ -302,7 +303,7 @@ try {
     chrome: [".nav--top", ".col-side", ".menu-btn", "[data-menu]", ".compose"].filter((s) => document.querySelector(s)),
   }))()`)) as Json;
   check(first.steps === "Theme,Agents,History,Mode", `four steps, named (${first.steps})`);
-  check(first.lede === "Choose the look of your agentbook." && first.themes === 6, `the six themes, under one line (${first.lede})`);
+  check(first.lede === "Choose the look of your agentbook." && first.themes === THEMES.length, `all ${THEMES.length} themes, under one line (${first.lede})`);
   check(!first.chrome.length, `no sidebar, menu or feed until setup is done (${first.chrome.join()})`);
   check(await tab1.js(inView("[data-sw-next]")), "Next is in reach without scrolling");
   await tab1.js('[...document.querySelectorAll(".sw-themes button")].find((b) => b.textContent.includes("Getaway")).click()');
@@ -329,6 +330,8 @@ try {
   // A phone, while the machine waits: the button in reach on each step, nothing wider than the screen.
   const phone = await browser.openTab(`${skipEnv.page}/#/`, skipEnv.cookie, 393, 852, installsHermes);
   check(await until(() => phone.js(`${STEP} === "Theme" || null`)), "the wizard on a phone");
+  await phone.js(tap(".sw-themes button[value=crt]"));
+  check(await until(() => phone.js('document.documentElement.dataset.edition === "crt" && !!document.querySelector(".sw-themes button[value=crt][aria-pressed=true]")')), "CRT is selectable from the phone wizard");
   const fits: string[] = [];
   for (const s of ["Theme", "Agents", "History", "Mode"]) {
     await phone.js(`[...document.querySelectorAll(".sw-steps button")].find((b) => b.textContent.trim() === "${s}").click()`);

@@ -5,8 +5,10 @@
 import { agentName, DEFAULT_KIND, machineInfo, machineOf, many, onGitHub, startable, threadName, tildeOn, waits, workspaces } from "../../lib/agents.ts";
 import { post, type Reply } from "../../lib/api.ts";
 import { ago, plural } from "../../lib/format.ts";
-import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
+import { askRows } from "../../lib/side.ts";
+import { agentOf, getApp, knownRow, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
+import { useEffect } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import type { AgentRow, ChangedFile, Commit, GhPull, Thread } from "../../lib/types.ts";
@@ -113,6 +115,17 @@ export function useWorld() {
   useBump((s) => s.n);
   return data;
 }
+// The archived threads that worked on a branch or a pull request, which the chrome doesn't hold (lib/side.ts), for a screen
+// that shows who worked on each. `wips` goes without: what every card and the composer read of one isn't about them.
+export function useWipRows(on = true) {
+  const folders = useApp((s) => s.data?.folders);
+  const spaces = useApp((s) => s.data?.workspaces);
+  useEffect(() => {
+    if (!on) return;
+    const branches = (folders || []).flatMap((f) => ((f.wip || []) as { posts?: string[] }[]).flatMap((w) => w.posts || []));
+    askRows([...branches, ...(spaces || []).flatMap((w) => ((w.pulls?.pulls || []) as WipPr[]).flatMap((p) => [...(p.linked || []), ...(p.on_branch || [])]))]);
+  }, [on, folders, spaces]);
+}
 
 // Every project's WIP, from the folders sessions ran in (the server reads them from git): each with its machine,
 // the posts that worked on its branch (newest first), a title (its latest post's, else its last commit's subject,
@@ -123,7 +136,7 @@ export const wips = memo((): Wip[] => {
   for (const f of getApp().data?.folders || []) {
     const machine = machineOf(f);
     for (const w of (f.wip || []) as (Partial<Wip> & { posts?: unknown[] })[]) {
-      const posts = ((w.posts || []) as string[]).map(sessionById).filter(Boolean);
+      const posts = ((w.posts || []) as string[]).map((id) => knownRow(id)).filter(Boolean);
       const at = [w.at, ...posts.map((s) => s.updated)].filter(Boolean).sort().at(-1) || "";
       const state = posts.some((s) => s.effective === "needs") ? "needs" : posts.some((s) => s.effective === "working") ? "live" : w.dirty ? "dirty" : w.ahead ? "open" : "clear";
       const stale = (state === "dirty" || state === "open") && Date.now() - Date.parse(at) > 86400e3;
@@ -291,7 +304,7 @@ function wipsOf(ws: Ws): Wip[] {
     // has new work, the ones from before).
     const linked = new Set(p.linked || []);
     const posts = [...new Set([...(p.linked || []), ...(p.on_branch || [])])]
-      .map(sessionById)
+      .map((id) => knownRow(id))
       .filter((s) => s && (linked.has(s.id) || local.length || !p.closed || s.started <= p.closed))
       .sort((a, b) => b.started.localeCompare(a.started));
     const at = [p.updated, ...posts.map((s) => s.updated), ...local.map((w) => w.at)].filter(Boolean).sort().at(-1) || "";

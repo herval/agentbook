@@ -5,7 +5,7 @@ import { noteHref } from "../../lib/route.ts";
 import { useEffect, useState } from "react";
 import { agentName, fromNow, threadName } from "../../lib/agents.ts";
 import { ago, agoText, dayTime, hueVars, plural } from "../../lib/format.ts";
-import { useApp } from "../../lib/store.ts";
+import { threadRow, useApp } from "../../lib/store.ts";
 import type { By, PageChange } from "../../../plugin/shared/types.ts";
 import type { RoutineRow } from "../../lib/types.ts";
 import { Avatar, ThingFace } from "../Avatar.tsx";
@@ -47,7 +47,7 @@ export function FeedSwitch({ url, on, onDone }: { url: string; on: boolean | nul
 export function LinkChip({ link: l, onUnlink }: { link: { kind: string; id: string }; onUnlink?: () => void }) {
   const page = useApp((s) => (l.kind === "page" ? (s.data?.pages || []).find((x) => x.id === l.id) : null));
   const doc = useApp((s) => (l.kind === "note" ? (s.data?.notes || []).find((x) => x.id === l.id) : null));
-  const s = useApp((st) => (l.kind === "thread" ? st.rows[l.id] || st.more[l.id] : null));
+  const s = useApp((st) => (l.kind === "thread" ? threadRow(l.id, st) : null));
   const name = useApp(() => (l.kind === "agent" ? agentName(l.id) : ""));
   const unlink = onUnlink ? (
     <button className="rl-unlink" type="button" aria-label="Unlink it" title="Unlink it" onClick={onUnlink}>
@@ -354,7 +354,7 @@ export function useRoutineOnIt(threads: { at: string; post?: string | null; lid?
   return useApp((s) =>
     (threads || []).some((x) => {
       if (x.at < (since || "")) return false;
-      const t = x.post && (s.rows[x.post] || s.more[x.post]);
+      const t = x.post && threadRow(x.post, s);
       if (t) return !shelf(t) && t.effective === "working";
       const l = (s.data?.launches || []).find((y) => y.id === x.lid);
       return !!l && !l.error;
@@ -400,7 +400,7 @@ export const DiffLines = ({ d }: { d: RoutineDiff }) => (
 );
 export function WrittenBy({ by }: { by: By | null | undefined }) {
   const me = useApp((s) => s.me?.username);
-  const s = useApp((st) => (by?.post ? st.rows[by.post] || st.more[by.post] : null));
+  const s = useApp((st) => (by?.post ? threadRow(by.post, st) : null));
   if (!by || by.user) return <b>{by?.user && by.user !== me ? `@${by.user}` : "You"}</b>;
   return (
     <>

@@ -27,6 +27,8 @@ import type { Sub } from "../../lib/subs.ts";
 import { loadOlder } from "../../lib/thread.ts";
 import type { FPostRow, Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { HOOK_HEADER } from "../../../plugin/shared/hooks.ts";
+import { newsLines } from "../../../plugin/shared/goals.ts";
+import { wakeOf } from "../../../plugin/shared/wakes.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import type { IconName } from "../../components/Icon.tsx";
@@ -38,6 +40,7 @@ import { Bubble, pollShown, pollTold, quickOk, routineOfMsg, Undelivered, waitTo
 import { openBg, useFew } from "../../components/thread/BgTasks.tsx";
 import { closedBy } from "../../components/thread/guest-convo.tsx";
 import { guestsOn } from "../../components/thread/Guests.tsx";
+import { GoalBar } from "../../components/thread/GoalBar.tsx";
 import { Coded } from "../../components/thread/Plain.tsx";
 import { goingNow, showsLive, stoppable, StopButton } from "../../components/thread/Live.tsx";
 import { foldPics, knownFiles } from "../../components/thread/msg-pics.ts";
@@ -46,6 +49,7 @@ import { QueueTray, ReplyBox, WaitTray } from "../../components/thread/ReplyBox.
 import { splitReply } from "../../components/thread/reply-split.ts";
 import { hasShape, useShape } from "../../components/thread/ReplyShape.tsx";
 import { KIND_ICON, SubFailed, useSubs } from "../../components/thread/Subs.tsx";
+import { usePinger, WakeCard } from "../../components/thread/WakeCard.tsx";
 import type { SaidMsg, ThreadX } from "../../components/thread/types.ts";
 import { TalkReplyBox, TalkSentTo } from "../thread/TalkPage.tsx";
 import { ChatParts, PicksRoom } from "./ChatShape.tsx";
@@ -53,7 +57,7 @@ import { dayName, DoingNow, Dots, Face, useKeptAtEnd } from "./chat-parts.tsx";
 
 const NONE: Question[] = [];
 const firstLine = (text: string) => text.split("\n").find((l) => l.trim())?.trim() || "";
-const isNote = (m: Message, t: Thread) => !!m.hook || !!m.poll || !!routineOfMsg(m, t) || (m.from === "human" && !!routineRun(m.text));
+const isNote = (m: Message, t: Thread) => !!m.hook || !!m.goal || !!m.poll || !!routineOfMsg(m, t) || (m.from === "human" && !!routineRun(m.text));
 // Nothing to say.
 const isEmpty = (m: Message) => !m.text?.trim() && !m.file_id && !m.files?.length && !m.failed && !m.shape?.verdict?.line && !hasParts(m);
 // How a question is answered here. With several agents the box may write to another than the one asking, so one to
@@ -111,6 +115,11 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
   return (
     <>
       {narrow ? <PrsStrip t={t} /> : null}
+      {t.goal?.text ? (
+        <div className="cm-goal">
+          <GoalBar s={t} />
+        </div>
+      ) : null}
       <div className="cm-convo" ref={scroller} onScroll={onScroll}>
         <div className="cm-in" ref={inner}>
           {detail.older ? (
@@ -319,6 +328,7 @@ function MessageLine(x: { l: ChatLine; m: SaidMsg; s: ThreadDetail; last: boolea
 function MessageSaid({ l, m, s, last, act }: { l: ChatLine; m: SaidMsg; s: ThreadDetail; last: boolean; act: boolean }) {
   const t = s as unknown as ThreadX;
   const me = useApp((st) => st.me?.username);
+  const pinger = usePinger(m.ping);
   // A run of a routine, or a hook of its own that woke it: not anyone's words to it.
   const rt = routineOfMsg(m, t);
   const ran = rt?.name || (m.from === "human" ? routineRun(m.text) : "");
@@ -334,6 +344,22 @@ function MessageSaid({ l, m, s, last, act }: { l: ChatLine; m: SaidMsg; s: Threa
         {pollTold(m)}: <a href={postHref(m.poll.id)}>{m.poll.title || "the poll"}</a>
       </Note>
     );
+  if (m.goal) {
+    const news = newsLines(m.text);
+    return (
+      <Note icon="target">
+        {plainMentions(news[0] || "News for the goal")}
+        {news.length > 1 ? ` And ${news.length - 1} more.` : ""}
+      </Note>
+    );
+  }
+  const woke = m.hook ? wakeOf(m) : null;
+  if (woke)
+    return (
+      <div className="cm-say cm-card" data-chat-said={l.key}>
+        <WakeCard m={m} w={woke} s={t} />
+      </div>
+    );
   if (m.hook)
     return (
       <Note icon={m.hook.expired ? "clock" : "bell"}>
@@ -342,7 +368,7 @@ function MessageSaid({ l, m, s, last, act }: { l: ChatLine; m: SaidMsg; s: Threa
     );
   const { by: from, you, g, sender } = writerOf(m, s, me);
   const mine = you && !m.ping && !sender && !from;
-  const by: Teller | null = m.ping ? { name: pingFrom(m.ping), agent: threadRow(m.ping.from_post)?.agent } : from ? tellerOf(from) : sender ? { name: `@${sender}`, user: sender } : !you && g ? tellerOf(g as Thread) : null;
+  const by: Teller | null = m.ping ? { name: pingFrom(m.ping), agent: pinger } : from ? tellerOf(from) : sender ? { name: `@${sender}`, user: sender } : !you && g ? tellerOf(g as Thread) : null;
   const parts = you || m.command || !hasShape(m) ? null : <ChatParts m={m} s={t} act={act} last={last} />;
   // Who yours went to, where that could be more than one, or was no one.
   const guests = t.talk ? t.guests || [] : [];

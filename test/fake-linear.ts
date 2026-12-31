@@ -44,6 +44,7 @@ export interface Issue {
   priority: number;
   updatedAt: string;
   labels?: string[];
+  description?: string;
 }
 export function issue(team: string, n: number, title: string, extra: Partial<Issue> = {}): Issue {
   return { id: `issue-${team}-${n}`, identifier: `${team}-${n}`, title, team, state: "todo", assignee: "me", priority: 0, updatedAt: new Date(Date.now() - 3600e3).toISOString(), ...extra };
@@ -133,6 +134,7 @@ export function startLinear({ key, page = 100, others = {}, clientId = "test-cli
       return { issues: { nodes: all.slice(from, from + size).map((i) => node(i, who)), pageInfo: { hasNextPage: from + size < all.length, endCursor: String(from + size) } } };
     }
     const i = issues.find((x) => x.id === v.id);
+    if (op === "AgentbookBody") return { issue: i ? { description: i.description ?? null } : null };
     if (op === "AgentbookDoneStates" || op === "AgentbookTodoStates") {
       if (!i) return { issue: null };
       const type = op === "AgentbookDoneStates" ? "completed" : "unstarted";

@@ -154,6 +154,20 @@ export function PersonPage() {
   const keys = useLoad<Passkeys>(me ? "/api/passkeys" : null, heard);
   const apps = useLoad<ConnectedApps>(me && route.tab === "settings" ? "/api/connected-apps" : null);
   const contacts = useLoad<ContactsList>(me ? "/api/contacts" : null, heard);
+  // An invite accepted on the relay's page while their agentbook is off is nothing the bell hears of: asked for while
+  // you look at one that's waiting, and as you come back to the page.
+  const inviting = me && route.tab === "contacts" && !!contacts.data?.emails?.some((e) => !e.accepted);
+  const again = contacts.reload;
+  useEffect(() => {
+    if (!inviting) return;
+    const ask = () => void (document.visibilityState === "visible" && again());
+    const t = setInterval(ask, 15e3);
+    document.addEventListener("visibilitychange", ask);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", ask);
+    };
+  }, [inviting, again]);
   const reload = () => Promise.all([person.reload(), keys.reload(), contacts.reload(), things.reload(), sees.reload()]);
   const p = person.data ? { ...person.data, id } : person.missing ? { id, missing: true } : null;
 

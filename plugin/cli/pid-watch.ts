@@ -5,10 +5,10 @@
 // kept, only what can't be otherwise counts: this machine started after it last said anything, or it ran on a
 // machine of another name and its pid doesn't run here. A pid that never ran (a test's) is never taken for gone.
 
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { runAside } from "./aside.ts";
 
 export function createPidWatch({ home, hostname = () => os.hostname().split(".")[0], bootedAt = () => Date.now() - os.uptime() * 1000 }) {
   const file = path.join(home, "cli", "pids.json");
@@ -32,7 +32,7 @@ export function createPidWatch({ home, hostname = () => os.hostname().split(".")
     }
   };
   // When a process started, to the second, as ps says; null when it doesn't run.
-  const startOf = (pid) => new Promise((resolve) => execFile("ps", ["-o", "lstart=", "-p", String(pid)], { timeout: 3000 }, (e, out) => resolve(e ? null : Date.parse(String(out).trim()) || null)));
+  const startOf = (pid) => new Promise((resolve) => runAside("ps", ["-o", "lstart=", "-p", String(pid)], { timeout: 3000 }, (e, out) => resolve(e ? null : Date.parse(String(out).trim()) || null)));
 
   return {
     // A session said hello from its process (`post`: its thread): kept as its own, if it runs here.

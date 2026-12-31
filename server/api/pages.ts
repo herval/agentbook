@@ -3,6 +3,7 @@ import path from "node:path";
 import { pageFor } from "../policy.ts";
 import { localPicture, names, picture } from "../../plugin/shared/pictures.ts";
 import { changedWith, typeOfPage } from "../../plugin/shared/artifact-type.ts";
+import { CHECK_ROWS, checkKept } from "../../plugin/shared/touched.ts";
 import { contributes, dashboardWidgetFrom, filterInputs, outline, PAGE_WIDGETS, pageDetail, pageRole, postPages, taskItems, widgetFrom, writtenPage, type WidgetGiven, type WidgetWritten } from "../../plugin/shared/pages.ts";
 import { pageAdvice } from "../../plugin/shared/page-shape.ts";
 import { WIDGET_HEADERS, widgetDocument } from "../live-block.ts";
@@ -25,12 +26,12 @@ import { agentRef, allPosts, isOwner, ownerOf, postRef, viewerName } from "../co
 import { machineName, recordMachine } from "../core/machines.ts";
 import { notContact, seesPost, seesAgent, knowsAgent } from "../core/follows.ts";
 import { keptOut } from "../core/guards.ts";
-import { mayNot, noRole, pageMay, pageOwner } from "../core/may.ts";
+import { mayNot, noRole, pageMay, pageOwner, taskMay } from "../core/may.ts";
 import { dashboards, live } from "../core/services.ts";
 import { TASKS_DONE_MS, rowsFor } from "./views.ts";
 import { titleOf } from "./cli.ts";
 import { sendWebPicture, webPictures } from "./queries.ts";
-import { alike, inWorkspace, onTaskPage, pagesOfTask, postLabel, taskId, tickForAgent } from "./tasks.ts";
+import { alike, forWhom, inWorkspace, onTaskPage, pagesOfTask, postLabel, taskId, tickForAgent } from "./tasks.ts";
 import { routines, routinesArchivedWith } from "./routines.ts";
 import { blobOk, byYou, whoOf } from "./groups.ts";
 import { rowsBack } from "./app-data.ts";
@@ -39,7 +40,8 @@ import { uuidv7, wholeName } from "../../plugin/shared/ids.ts";
 import { atLeast, isRole, roleOf, ROLES_ON } from "../../plugin/shared/roles.ts";
 import { isListed } from "../../plugin/shared/runtimes.ts";
 import type { May } from "../../plugin/shared/roles.ts";
-import { actingAs, agentSees } from "../core/acting.ts";
+import { actingAs, agentSees, personOf } from "../core/acting.ts";
+import { leadShelves } from "./lead-asks.ts";
 import { agentRows, mostFor, putOn } from "./agents-on.ts";
 import { agentMayNot, notThere, notThereYet } from "../core/may.ts";
 
@@ -65,7 +67,7 @@ export const pageMine = (req: Viewer, p: Page) => !!req.user && pageOwner(p) ===
 export const pageKeptBy = (p: Page, o: Pick<User, "id" | "username" | "as"> | null | undefined) => atLeast(pageMay(o, p), "edit");
 // What an agent hears when it would change a page its person may only comment on, only view, or isn't on.
 export function notKept(p: Page, o: User) {
-  const own = agentMayNot(o, p.title, (u) => pageMay(u, p), "edit");
+  const own = agentMayNot(o, { kind: "page", id: p.id, title: p.title }, (u) => pageMay(u, p), "edit");
   if (own) return own;
   const owner = pageOwnerName(p) ? `@${pageOwnerName(p)}` : "its owner";
   const who = o.display_name || o.username;
@@ -104,8 +106,11 @@ function pageLaunches(page: string | null = null) {
 // every thread they get. Its callers only read it.
 let threadPagesMade: { key: string; out: Record<string, string> } | null = null;
 export const threadPages = () => {
-  const key = `${state.seq} ${relay.idsVersion()} ${[...relay.devices.values()].map((D) => `${D.id}:${D.store.state.seq}`).join(" ")}`;
-  if (threadPagesMade?.key !== key) threadPagesMade = { key, out: postPages({ launches: pageLaunches(), page_versions: state.page_versions, pages: state.pages, page_posts: state.page_posts }) };
+  // (A start on a machine is a change to every thread there: touched.ts.)
+  const key = `${state.seq} ${state.touched.all} ${relay.idsVersion()} ${[...relay.devices.values()].map((D) => `${D.id}:${D.store.state.touched.all}`).join(" ")}`;
+  const make = () => postPages({ launches: pageLaunches(), page_versions: state.page_versions, pages: state.pages, page_posts: state.page_posts });
+  if (threadPagesMade?.key !== key) threadPagesMade = { key, out: make() };
+  else if (CHECK_ROWS) checkKept("the page each thread is on", threadPagesMade.out, make());
   return threadPagesMade.out;
 };
 // Whether someone sees a page: its owner, its contributors, and the people in a group it's in.
@@ -708,7 +713,8 @@ export function pageWriteForAgent(D: Device, o: User, me: Asker, b): Reply & { i
   // Archived, with its routines, as an Owner does from the page: on its own, nothing written.
   if (b.archive === true) {
     if (!p) return { error: "Say which artifact to archive: page, its id.", status: 400 };
-    if (!atLeast(pageMay(o, p), "own")) return { error: `Not archived: an Owner of "${p.title}" archives it, and you aren't one.`, status: 403 };
+    const led = atLeast(pageMay(o, p), "own") || leadShelves(o, "page", p.id, p.title, pageMay(personOf(o), p));
+    if (led !== true) return led || { error: `Not archived: an Owner of "${p.title}" archives it, and you aren't one.`, status: 403 };
     commit({ t: "page.archive", pid: p.id, archived: true });
     routinesArchivedWith("page", p.id, true, by);
     return { id: p.id, archived: true, url: pageLink(p.id) };
@@ -763,16 +769,17 @@ export function pageTasksFrom(o: User, me: Asker, pid: string, tasks) {
 // tasks. One with an id, or that looks like a task already on the page, is that task: its note changes, it's ticked
 // or unticked as `done` says (as with ab_tasks, from the agent's thread, though it unticks only what an agent
 // ticked), and its text changes too when it gave the id. An open task on no page that looks the same (a to-do it
-// left before) joins the page. The rest are added on top of their list, in the order given, from its thread and
-// linked to it, in the workspace it works in, and for its agent when `for` is "me". Answers what happened to each.
+// left before) joins the page, where it's one the agent may change: being on its page would let it. The rest are added on
+// top of their list, in the order given, from its thread and linked to it, in the workspace it works in, and for its agent
+// when `for` is "me". Answers what happened to each.
 function pageTasksForAgent(o: User, me: Asker, page: string, items) {
   const owner = o.id;
-  const mine = Object.values(state.tasks).filter((t) => t.owner === owner && !t.removed);
+  const mine = Object.values(state.tasks).filter((t) => t.owner === owner && !t.removed && (onTaskPage(t, page) || atLeast(taskMay(o, t), "edit")));
   const onPage = mine.filter((t) => onTaskPage(t, page));
   const taken = new Set();
   const free = (t) => t && !taken.has(t.id);
   const like = (it, list) => list.find((t) => free(t) && t.text === it.text) || list.find((t) => free(t) && alike(it.text, t.text));
-  const forWhom = (f) => (!f || /^(you|them|the person|person)$/i.test(f) ? null : /^(me|myself|agent)$/i.test(f) ? me.agent || null : agentNamed(f, owner));
+  const agentFor = (f) => (!f || /^(you|them|the person|person)$/i.test(f) ? null : /^(me|myself|agent)$/i.test(f) ? me.agent || null : agentNamed(f, owner));
   const found = items.map((it) => {
     const t = it.id ? mine.find((x) => x.id === it.id) : like(it, onPage) || like(it, mine.filter((x) => !x.done && !pagesOfTask(x).length));
     if (t) taken.add(t.id);
@@ -787,7 +794,7 @@ function pageTasksForAgent(o: User, me: Asker, page: string, items) {
     const t = found[i];
     if (!t && it.id) return { id: it.id, missing: true };
     if (!t) {
-      const op = commit({ t: "task.add", tid: taskId(), owner, text: it.text, note: it.note || undefined, page, workspace: ws?.id || null, agent: forWhom(it.for), rank: rank++, from: me.post, posts: [{ post: me.post, at, by: "agent" }] });
+      const op = commit({ t: "task.add", tid: taskId(), owner, text: it.text, note: it.note || undefined, page, workspace: ws?.id || null, agent: agentFor(it.for), rank: rank++, from: me.post, posts: [{ post: me.post, at, by: "agent" }] });
       if (it.done) commit({ t: "task.done", tid: op.tid, done: true, by: me.post });
       return { id: op.tid, text: it.text, added: true, ...(it.done ? { done: true } : {}) };
     }
@@ -802,12 +809,12 @@ function pageTasksForAgent(o: User, me: Asker, page: string, items) {
   });
 }
 // The person's tasks on a page, for an agent: the open ones in their order, then the ones done in the last two
-// weeks. `for`: "me" when they're for the agent reading them.
+// weeks. `for`: "me" when they're for the agent reading them, "you" when they're the person's, or nobody's yet.
 export function pageTaskRows(owner, page, agent) {
   const list = Object.values(state.tasks).filter((t) => t.owner === owner && !t.removed && onTaskPage(t, page) && (!t.done || Date.now() - Date.parse(t.done_at) < TASKS_DONE_MS));
   const open = list.filter((t) => !t.done).sort((a, b) => a.rank - b.rank);
   const done = list.filter((t) => t.done).sort((a, b) => b.done_at.localeCompare(a.done_at));
-  return [...open, ...done].map((t) => ({ id: t.id, text: t.text, ...(t.note ? { note: t.note } : {}), for: !t.agent ? "you" : t.agent === agent ? "me" : agentRef(t.agent)?.a.name || t.agent, done: t.done, ...(t.done ? { done_by: t.done_by === "agent" ? postLabel(t.done_post) || "an agent" : t.done_by || "you" } : {}) }));
+  return [...open, ...done].map((t) => ({ id: t.id, text: t.text, ...(t.note ? { note: t.note } : {}), for: t.agent ? (t.agent === agent ? "me" : agentRef(t.agent)?.a.name || t.agent) : t.for && t.for !== owner ? forWhom(t) : "you", ...(t.day ? { day: t.day } : {}), done: t.done, ...(t.done ? { done_by: t.done_by === "agent" ? postLabel(t.done_post) || "an agent" : t.done_by || "you" } : {}) }));
 }
 // An agent of a person's (`owner`), by its page id or its name, among their machines' agents: its page id, or null.
 function agentNamed(f, owner) {

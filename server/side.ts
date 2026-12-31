@@ -2,9 +2,11 @@
 // composer and the menus show, but threads, as records by `type:id`: agents, pages, groups, WIPs of many, machines,
 // workspaces, tasks, routines, connectors, questions, notes, threads starting and folders. What screens used to
 // count from every thread a person has is counted here (an agent's threads and projects, a workspace's, what runs on
-// a machine, the threads on a WIP branch). And a row of each thread that's open or that one of them names: enough to
-// name it, link to it and say how it's going (ROW), not its results, prompt or messages, which the screens showing
-// those ask for (q/feed, q/thread, q/threads).
+// a machine, the threads on a WIP branch). And a row of each thread that's open, and of the archived ones an open one, a
+// question or a start names: enough to name it, link to it and say how it's going (ROW), not its results, prompt or
+// messages, which the screens showing those ask for (q/feed, q/thread, q/threads). An archived one that only a page, a
+// task, a routine or a branch names (most of what's ever been archived, after a while) isn't sent: the page asks for its row
+// when something on screen shows it (q/rows, web/lib/side.ts).
 //
 // sideOf(v): over the view a person may see (main.ts's viewForReq), { records, order, data }: `order`, each kind's
 // keys in the order the view has them; `data`, what isn't a record (this machine's name, GitHub, the preview host,
@@ -13,10 +15,13 @@
 import { workspacesOf } from "./feed.ts";
 import type { FeedThread, FeedView, Workspaces } from "./feed.ts";
 import type { FolderInfo } from "./relay.ts";
+import { goalOpen } from "../plugin/shared/goals.ts";
+import type { Goal } from "../plugin/shared/goals.ts";
 import { THREAD_MENTION } from "../plugin/shared/mentions.ts";
 import type { PipelineCourse } from "../plugin/shared/pipelines.ts";
 import type { Iso, Question } from "../plugin/shared/types.ts";
 import { addedKey } from "../plugin/shared/api.ts";
+import { latestFirst } from "../plugin/shared/times.ts";
 import { CHECK_ROWS, checkKept } from "../plugin/shared/touched.ts";
 import { thumbData, thumbWidgets } from "../plugin/shared/thumbs.ts";
 import type { AgentRow, ConnectorRow, FolderRow, GroupRow, LaunchRow, MachineRow, NoteRow, PageData, PageRow, RoutineRow, SideQ, SideRecord, TaskRow, Thread, WorkspaceRow } from "../plugin/shared/api.ts";
@@ -65,20 +70,28 @@ export interface SideView extends FeedView {
   online?: PageData["online"];
   shared?: PageData["shared"];
   asked?: PageData["asked"];
+  invited?: PageData["invited"];
   presets?: PageData["presets"];
 }
 // The chrome (sideOf): its records by `type:id`, each kind's keys in order, and what isn't a record.
-export type Side = Omit<SideQ, "watching">;
+// `awayRow`: the row of an archived thread, for one that has just gone from the chrome to be named by still (live.ts's
+// `left`); null for one that isn't theirs to see. Not enumerable, so it never goes out.
+export type Side = Omit<SideQ, "watching"> & { readonly awayRow?: (id: string) => Thread | null };
 
 // A thread's row: what lists, links, counts and chips read of it.
 export const ROW = ["id", "agent", "label", "title", "state", "effective", "waking", "finished", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "owner", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "cron", "launch", "rev", "cloud", "open_questions", "asking", "failed", "fallback", "guest_of", "pickup", "talk", "started_from", "under", "side_at", "unread", "unread_reason", "notable_at", "people", "through"] as const;
-type RowFields = Partial<Pick<Thread, Extract<(typeof ROW)[number], keyof Thread>>> & { pipeline?: Pick<PipelineCourse, "name" | "status"> };
+type RowFields = Partial<Pick<Thread, Extract<(typeof ROW)[number], keyof Thread>>> & { pipeline?: Pick<PipelineCourse, "name" | "status">; goal?: Goal };
+type RowGoal = Pick<Goal, "state" | "by" | "waits">;
+// A goal's, while it goes on: how it stands, and not what it is or what its checks said.
+const goalRow = (g: Goal | null | undefined): RowGoal | null => (goalOpen(g) ? { state: g!.state, by: g!.by, ...(g!.waits ? { waits: g!.waits } : {}) } : null);
 export function rowOf(s: RowFields & { id: string }, ws: Workspaces | null): Thread {
   const out: Thread = { workspaces: ws ? ws.of(s) : [], id: s.id };
   const into = out as unknown as Record<string, unknown>;
   for (const k of ROW) if (s[k] !== undefined) into[k] = s[k];
   // A pipeline's run: what it's called, not all of its steps.
   if (s.pipeline) into.pipeline = { name: s.pipeline.name, status: s.pipeline.status };
+  const goal = goalRow(s.goal);
+  if (goal) into.goal = goal;
   return out;
 }
 
@@ -98,6 +111,7 @@ function keptRowOf(s: RowFields & { id: string }, ws: Workspaces, kept: KeptRows
   const row = rowOf(s, ws);
   let objs: Record<string, string> | null = null;
   for (const k of ROW) if (typeof row[k as keyof Thread] === "object" && row[k as keyof Thread] !== null) (objs ||= {})[k] = JSON.stringify(row[k as keyof Thread]);
+  if (row.goal) (objs ||= {}).goal = JSON.stringify(row.goal);
   keptRows.add(CHECK_ROWS ? Object.freeze(row) : row);
   kept.set(s.id, { row, objs });
   return row;
@@ -108,17 +122,124 @@ function sameAs(s: RowFields, ws: Workspaces, { row, objs }: { row: Thread; objs
     const now = (s as Record<string, unknown>)[k];
     if (typeof now === "object" && now !== null ? objs?.[k] !== JSON.stringify(now) : now !== was[k]) return false;
   }
+  const goal = goalRow(s.goal);
+  if ((goal ? JSON.stringify(goal) : undefined) !== objs?.goal) return false;
   return s.pipeline?.name === row.pipeline?.name && s.pipeline?.status === row.pipeline?.status && ofSame(ws.of(s as { id: string }), row.workspaces);
 }
 
 const shelf = (s: SideThread) => !!(s.archived || s.hidden);
 // Pinned first, the latest pin on top; then by when they started, newest first (the feed's order).
-const feedOrder = (a: SideThread, b: SideThread) => Number(!!b.pinned) - Number(!!a.pinned) || (b.pinned_at || "").localeCompare(a.pinned_at || "") || (b.started || "").localeCompare(a.started || "");
-const newest = (a: SideThread, b: SideThread) => (b.started || "").localeCompare(a.started || "");
-const latest = (list: SideThread[], key: "updated"): string => list.reduce((m, x) => ((x[key] || "") > m ? x[key] : m), "");
+const feedOrder = (a: SideThread, b: SideThread) => Number(!!b.pinned) - Number(!!a.pinned) || latestFirst(a.pinned_at || "", b.pinned_at || "") || latestFirst(a.started || "", b.started || "");
+const newest = (a: SideThread, b: SideThread) => latestFirst(a.started || "", b.started || "");
 const distinct = <T>(xs: T[]): T[] => [...new Set(xs.filter(Boolean))];
 
+type Order = (a: SideThread, b: SideThread) => number;
+// Values threads have (their projects, their models), each with the thread that comes first of those with one: two lists'
+// come together in the order the threads would have had in one (valuesOf).
+type Firsts = Map<string, SideThread>;
+const first = (m: Firsts, value: string | null | undefined, s: SideThread, order: Order) => {
+  const had = value ? m.get(value) : null;
+  if (value && (!had || order(s, had) < 0)) m.set(value, s);
+};
+const valuesOf = (all: Firsts[], order: Order): string[] => {
+  const out: Firsts = new Map();
+  for (const m of all) for (const [value, s] of m) first(out, value, s, order);
+  return [...out].sort((a, b) => order(a[1], b[1])).map(([value]) => value);
+};
+const firstOf = (rows: (SideThread | null | undefined)[], order: Order): SideThread | null => rows.reduce<SideThread | null>((a, x) => (x && (!a || order(x, a) < 0) ? x : a), null);
+const sum = (xs: number[]): number => xs.reduce((n, x) => n + x, 0);
+const latest = (xs: string[]): string => xs.reduce((m, x) => (x > m ? x : m), "");
+const byUpdated: Order = (a, b) => latestFirst(a.updated || "", b.updated || "");
+
+// What the sidebar counts of a list of threads (in the view's order), once over it: a person's archived ones are counted
+// once for as long as they're the same (talliedShelf), and the rest at each push.
+interface AgentTally {
+  used: string;
+  syncing: boolean;
+  ended: number;
+  finished: number;
+  done: number;
+  files: number;
+  latest: SideThread;
+  repos: Firsts;
+  models: Firsts;
+}
+interface WsTally {
+  used: string;
+  // Those on no shelf.
+  open: SideThread[];
+  // By agent: how many, of which each that another started (`kids`: a pipeline's steps aren't counted, and which are is
+  // known later), how many run, the latest, the latest that's no pipeline's run, and their pages.
+  agents: Map<string | null, { threads: number; kids: SideThread[]; running: number; top: SideThread; own: SideThread | null; pages: Firsts }>;
+}
+interface Tally {
+  agents: Map<string | null, AgentTally>;
+  ws: Map<string, WsTally>;
+  // The threads that linked a pull request, and those that ran on a branch.
+  pr: Map<string, SideThread[]>;
+  branch: Map<string | null | undefined, SideThread[]>;
+  // Pipelines' runs, the ones another thread started, and the archived ones by the thread they're under.
+  runs: SideThread[];
+  started: SideThread[];
+  shelved: Map<string, SideThread[]>;
+}
+const overOf = (s: SideThread): string => s.under || s.started_from || (typeof s.guest_of === "string" ? s.guest_of : "");
+function tally(list: SideThread[], ws: Workspaces): Tally {
+  const out: Tally = { agents: new Map(), ws: new Map(), pr: new Map(), branch: new Map(), runs: [], started: [], shelved: new Map() };
+  const add = <K>(m: Map<K, SideThread[]>, k: K, s: SideThread) => {
+    const had = m.get(k);
+    if (!had) m.set(k, [s]);
+    else if (had.at(-1) !== s) had.push(s);
+  };
+  for (const s of list) {
+    const over = ["done", "idle"].includes(s.effective);
+    let a = out.agents.get(s.agent);
+    if (!a) out.agents.set(s.agent, (a = { used: "", syncing: false, ended: 0, finished: 0, done: 0, files: 0, latest: s, repos: new Map(), models: new Map() }));
+    if ((s.updated || "") > a.used) a.used = s.updated;
+    if (s.rt?.syncing) a.syncing = true;
+    if (over && !s.finished) a.ended++;
+    if (s.finished) a.done++;
+    if (s.finished && !shelf(s)) a.finished++;
+    a.files += Number(s.files) || 0;
+    if (feedOrder(s, a.latest) < 0) a.latest = s;
+    first(a.repos, s.repo, s, feedOrder);
+    first(a.models, s.model, s, feedOrder);
+    for (const id of ws.of(s)) {
+      let w = out.ws.get(id);
+      if (!w) out.ws.set(id, (w = { used: "", open: [], agents: new Map() }));
+      if ((s.updated || "") > w.used) w.used = s.updated;
+      if (!shelf(s)) w.open.push(s);
+      let x = w.agents.get(s.agent);
+      if (!x) w.agents.set(s.agent, (x = { threads: 0, kids: [], running: 0, top: s, own: null, pages: new Map() }));
+      x.threads++;
+      if (s.started_from) x.kids.push(s);
+      if (!shelf(s) && s.effective === "working") x.running++;
+      if (!s.pipeline) x.own ||= s;
+      first(x.pages, s.page, s, byUpdated);
+    }
+    for (const url in s.prs) add(out.pr, url.toLowerCase(), s);
+    add(out.branch, s.branch, s);
+    if (s.pipeline) out.runs.push(s);
+    if (s.started_from) out.started.push(s);
+    if (s.archived && overOf(s)) add(out.shelved, overOf(s), s);
+  }
+  return out;
+}
+const tallies = new WeakMap<SideThread[], { key: string; tally: Tally }>();
+function talliedShelf(kept: SideThread[], ws: Workspaces): Tally {
+  const had = tallies.get(kept);
+  if (had?.key === ws.key) return had.tally;
+  const made = tally(kept, ws);
+  tallies.set(kept, { key: ws.key, tally: made });
+  return made;
+}
+
 export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
+  const side = sideMade(v, v.shelf || { kept: [], rest: v.sessions }, kept);
+  if (CHECK_ROWS && v.shelf) checkKept("the sidebar with its archived threads counted before", side, sideMade(v, { kept: [], rest: v.sessions }, null));
+  return side;
+}
+function sideMade(v: SideView, { kept: shelved, rest }: { kept: SideThread[]; rest: SideThread[] }, kept: KeptRows | null): Side {
   const ws = workspacesOf(v);
   const machineOf = (x: { machine?: string }) => x.machine || v.machine;
   const records: Side["records"] = {};
@@ -130,75 +251,69 @@ export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
   };
   const named = new Set<string>(); // threads a record names, to send a row of
   const name = (id: string | null | undefined) => id && named.add(id);
-  // Threads by what the records below look them up by, in the view's order: their agent, the workspaces they ran in,
-  // the pull requests they linked, the branch they ran on, and the folder and branch they ran in (each once over every
-  // thread, which a person with many has thousands of, and not once for each record).
-  const add = <K>(m: Map<K, SideThread[]>, k: K, s: SideThread) => {
-    const list = m.get(k);
-    if (!list) m.set(k, [s]);
-    else if (list.at(-1) !== s) list.push(s);
-  };
-  const byAgent = new Map<string, SideThread[]>();
-  const byWs = new Map<string, SideThread[]>();
-  const byPr = new Map<string, SideThread[]>();
-  const byBranch = new Map<string, SideThread[]>();
-  const byPlace = new Map<string, SideThread[]>();
-  for (const s of v.sessions) {
-    add(byAgent, s.agent, s);
-    for (const id of ws.of(s)) add(byWs, id, s);
-    for (const url in s.prs) add(byPr, url.toLowerCase(), s);
-    add(byBranch, s.branch, s);
-    add(byPlace, `${machineOf(s)}\n${s.root}\n${s.branch}`, s);
-  }
+  // Someone else's archived thread on a branch or a pull request is sent: whether all on it are yours decides what you can
+  // do with it (web's wipCleanable), so the page has to know of it before it's asked.
+  const others = new Set(rest.filter((s) => s.archived && s.mine === false).map((s) => s.id));
+  const nameOthers = (ids: string[]) => others.size && ids.forEach((id) => others.has(id) && name(id));
+  // The threads counted, the archived ones apart, and how two of them go when what they're ordered by is the same: as the
+  // view has them.
+  const tallied = [talliedShelf(shelved, ws), tally(rest, ws)];
+  let places: Map<SideThread, number> | null = null;
+  const place = (s: SideThread) => (places ||= new Map(v.sessions.map((x, i) => [x, i]))).get(s);
+  const inOrder = (order: Order): Order => (a, b) => order(a, b) || (a === b ? 0 : place(a) - place(b));
+  const [byFeed, byLatest, byNewest] = [inOrder(feedOrder), inOrder(byUpdated), inOrder(newest)];
+  const both = <K>(of: (t: Tally) => Map<K, SideThread[]>, k: K): SideThread[] => tallied.flatMap((t) => of(t).get(k) || []);
   // Where threads are counted, a pipeline's run is one: it stands for its steps' own (`runs`: how), as on its card
   // (feed.ts's nestOf).
-  const runs = new Map(v.sessions.filter((s) => s.pipeline).map((s) => [s.id, s.effective]));
-  for (const { started_from: run, effective: e } of v.sessions) if (runs.has(run) && (e === "needs" || (e === "working" && runs.get(run) !== "needs"))) runs.set(run, e);
+  const runs = new Map(tallied.flatMap((t) => t.runs).map((s) => [s.id, s.effective]));
+  for (const { started_from: run, effective: e } of tallied.flatMap((t) => t.started)) if (runs.has(run) && (e === "needs" || (e === "working" && runs.get(run) !== "needs"))) runs.set(run, e);
   const counted = (s: SideThread) => !shelf(s) && !runs.has(s.started_from);
   const how = (s: SideThread) => runs.get(s.id) || s.effective;
   const hiddenAgents = new Set(v.agents.filter((a) => a.mine !== false && a.hidden).map((a) => a.id));
 
   // Agents: how their threads are going (the view counts those on the feed), and what they've done in all.
   for (const a of v.agents) {
-    const mine = [...(byAgent.get(a.id) || [])].sort(feedOrder);
+    const mine = tallied.flatMap((t) => t.agents.get(a.id) || []);
     put("agent", a.id, {
       ...a,
-      used: latest(mine, "updated"),
-      syncing: mine.some((s) => s.rt?.syncing),
-      ended: mine.filter((s) => ["done", "idle"].includes(s.effective) && !s.finished).length, // its idle ones: "N idle" on its card
-      finished: mine.filter((s) => s.finished && !shelf(s)).length,
-      done_total: mine.filter((s) => s.finished).length,
+      used: latest(mine.map((t) => t.used)),
+      syncing: mine.some((t) => t.syncing),
+      ended: sum(mine.map((t) => t.ended)), // its idle ones: "N idle" on its card
+      finished: sum(mine.map((t) => t.finished)),
+      done_total: sum(mine.map((t) => t.done)),
       // (Not `repos` or `models`: its agent record has those. `repos` says it clones a repo where it runs, and
       // `models` is what its machine says it can run.)
-      thread_repos: distinct(mine.map((s) => s.repo)),
-      thread_models: distinct(mine.map((s) => s.model)),
-      thread_files: mine.reduce((n, s) => n + (Number(s.files) || 0), 0),
-      latest: mine[0]?.id || null,
+      thread_repos: valuesOf(mine.map((t) => t.repos), byFeed),
+      thread_models: valuesOf(mine.map((t) => t.models), byFeed),
+      thread_files: sum(mine.map((t) => t.files)),
+      latest: firstOf(mine.map((t) => t.latest), byFeed)?.id || null,
     });
-    name(mine[0]?.id);
   }
 
   // Workspaces: their threads (not your hidden agents'), how they're going, which agents and pages they had, and,
   // for a repo on GitHub, the threads of each pull request: the ones that linked it, and the ones on its branch there
   // (the page keeps those from before it closed, unless its branch is still a WIP).
   let wsRunning = 0;
-  for (const s of v.sessions) if (counted(s) && how(s) === "working" && ws.of(s).length) wsRunning++;
+  for (const s of rest) if (counted(s) && how(s) === "working" && ws.of(s).length) wsRunning++;
   for (const w of v.workspaces || []) {
-    const all = byWs.get(w.id) || [];
-    const threads = all.filter((s) => !hiddenAgents.has(s.agent)).sort((a, b) => (b.updated || "").localeCompare(a.updated || ""));
-    const open = (...states: string[]) => threads.filter((s) => counted(s) && states.includes(how(s)));
+    const all = tallied.flatMap((t) => t.ws.get(w.id) || []);
+    const going = all.flatMap((t) => t.open).filter(counted);
+    const threads = going.filter((s) => !hiddenAgents.has(s.agent));
+    const open = (...states: string[]) => threads.filter((s) => states.includes(how(s)));
     const over = open("idle", "waiting", "done");
-    const agents = distinct(threads.filter((s) => !s.pipeline).map((s) => s.agent)).map((id) => {
-      const theirs = threads.filter((s) => s.agent === id);
-      return { id, threads: theirs.length, running: theirs.filter((s) => !shelf(s) && s.effective === "working").length, last: theirs[0].updated || theirs[0].started };
+    const shown = all.flatMap((t) => [...t.agents].filter(([id]) => !hiddenAgents.has(id)));
+    const agents = valuesOf(shown.map(([id, x]): Firsts => new Map(id && x.own ? [[id, x.own]] : [])), byLatest).map((id) => {
+      const theirs = shown.flatMap(([of, x]) => (of === id ? x : []));
+      const last = firstOf(theirs.map((x) => x.top), byLatest);
+      return { id, threads: sum(theirs.map((x) => x.threads)), running: sum(theirs.map((x) => x.running)), last: last.updated || last.started };
     });
     const rec: (typeof w) & { live: number; used: string; counts: Record<string, number>; agents: { id: string; threads: number; running: number; last: string }[]; pages: string[] } = {
       ...w,
-      live: all.filter((s) => counted(s) && how(s) === "working").length,
-      used: [w.created || "", latest(all, "updated")].sort().at(-1),
-      counts: { threads: threads.filter((s) => !runs.has(s.started_from)).length, done: over.filter((s) => s.finished).length, running: open("working").length, needs: open("needs").length, idle: over.filter((s) => !s.finished).length },
+      live: going.filter((s) => how(s) === "working").length,
+      used: [w.created || "", latest(all.map((t) => t.used))].sort().at(-1),
+      counts: { threads: sum(shown.map(([, x]) => x.threads - x.kids.filter((s) => runs.has(s.started_from)).length)), done: over.filter((s) => s.finished).length, running: open("working").length, needs: open("needs").length, idle: over.filter((s) => !s.finished).length },
       agents,
-      pages: distinct(threads.map((s) => s.page)),
+      pages: valuesOf(shown.map(([, x]) => x.pages), byLatest),
     };
     if (w.pulls?.pulls) {
       const checkouts = ws.list.find((x) => x.id === w.id)?.checkouts || [];
@@ -206,10 +321,9 @@ export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
       rec.pulls = {
         ...w.pulls,
         pulls: w.pulls.pulls.map((p) => {
-          const url = String(p.url || "").toLowerCase();
-          const linked = [...(byPr.get(url) || [])].sort(newest).map((s) => s.id);
-          const onBranch = (byBranch.get(p.head) || []).filter(inWs).sort(newest).map((s) => s.id);
-          for (const id of [...linked, ...onBranch]) name(id);
+          const linked = both((t) => t.pr, String(p.url || "").toLowerCase()).sort(byNewest).map((s) => s.id);
+          const onBranch = both((t) => t.branch, p.head).filter(inWs).sort(byNewest).map((s) => s.id);
+          nameOthers([...linked, ...onBranch]);
           return { ...p, linked, on_branch: onBranch };
         }),
       };
@@ -221,7 +335,7 @@ export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
   // that's off (all the page says of them): on, they change with every poll and every command it takes.
   for (const m of v.machines || []) {
     const quiet = m.online ? { seen: null, ...("waiting" in m ? { waiting: 0 } : {}) } : {};
-    put("machine", m.name, { ...m, ...quiet, running: v.sessions.filter((s) => counted(s) && how(s) === "working" && machineOf(s) === m.name).length });
+    put("machine", m.name, { ...m, ...quiet, running: rest.filter((s) => counted(s) && how(s) === "working" && machineOf(s) === m.name).length });
   }
 
   // Folders threads ran in, each branch with work not on main with the threads that worked on it (WIP).
@@ -230,8 +344,8 @@ export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
     const rec: FolderRow = { ...f, machine };
     if (Array.isArray(f.wip)) {
       rec.wip = f.wip.map((w) => {
-        const posts = [...(byPlace.get(`${machine}\n${w.root}\n${w.branch}`) || [])].sort(newest).map((s) => s.id);
-        posts.forEach(name);
+        const posts = both((t) => t.branch, w.branch).filter((s) => s.root === w.root && machineOf(s) === machine).sort(byNewest).map((s) => s.id);
+        nameOthers(posts);
         return { ...w, posts };
       });
     }
@@ -239,28 +353,15 @@ export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
   }
 
   // Pages, groups, and what's yours: tasks, routines, connectors, questions, threads starting.
-  const onPage = (p: { id: string }, id: string | null | undefined) => (id && p.id.includes("~") && !String(id).includes("~") ? `${p.id.split("~")[0]}~${id}` : id);
-  for (const p of v.pages || []) {
-    put("page", p.id, leanPage(p));
-    for (const by of [p.by, p.last?.by, ...(p.recent || []).map((r) => r.by), ...(p.widgets || []).map((w) => w.by)]) name(onPage(p, by?.post));
-    for (const x of p.posts || []) name(onPage(p, x.post));
-  }
-  for (const n of v.notes || []) {
-    put("note", n.id, n);
-    for (const id of n.threads || []) name(id);
-  }
+  // (An archived thread one of these names isn't sent for that: the page asks for its row once it shows it.)
+  for (const p of v.pages || []) put("page", p.id, leanPage(p));
+  for (const n of v.notes || []) put("note", n.id, n);
   for (const g of v.groups || []) put("group", g.id, g);
-  for (const t of v.tasks || []) {
-    put("task", t.id, t);
-    for (const id of [t.from, t.done_post, ...(t.posts || []).map((e) => e.post)]) name(id);
-  }
+  for (const t of v.tasks || []) put("task", t.id, t);
   // A routine says which threads it has going (it's looked at again when they change).
   const byRoutine = new Map<string, [string, string][]>();
-  for (const s of v.sessions) if (s.routine?.id && !s.archived) byRoutine.set(s.routine.id, [...(byRoutine.get(s.routine.id) || []), [s.id, s.effective]]);
-  for (const r of v.routines || []) {
-    put("routine", r.id, { ...r, threads: byRoutine.get(r.id) || [] });
-    for (const id of [r.thread, r.post, r.by?.post, r.fix?.post, ...(r.links || []).filter((l) => l.kind === "thread").map((l) => l.id)]) name(id);
-  }
+  for (const s of rest) if (s.routine?.id && !s.archived) byRoutine.set(s.routine.id, [...(byRoutine.get(s.routine.id) || []), [s.id, s.effective]]);
+  for (const r of v.routines || []) put("routine", r.id, { ...r, threads: byRoutine.get(r.id) || [] });
   for (const c of v.connectors || []) put("connector", c.id, c);
   for (const q of v.questions || []) {
     put("question", q.id, q);
@@ -273,20 +374,20 @@ export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
     name(l.under);
   }
 
-  // The thread each was started from, is a guest in, or names with @thread:<id>, for its chips (archived hosts and talks too).
+  // The thread each open one was started from, is a guest in, or names with @thread:<id>, for its chips (archived hosts and
+  // talks too).
   const nameRefs = (text: string | null | undefined) => {
     if (!text || !text.includes("@thread:")) return;
     for (const m of String(text).matchAll(THREAD_MENTION)) name(m[2]);
   };
-  for (const s of v.sessions) {
+  const open = rest.filter((s) => !s.archived);
+  for (const s of open) {
     name(s.started_from);
     name(s.under);
     if (typeof s.guest_of === "string") name(s.guest_of);
-    if (!s.archived) {
-      nameRefs(s.prompt);
-      nameRefs(s.text);
-      for (const m of s.last_messages || []) nameRefs(m.text);
-    }
+    nameRefs(s.prompt);
+    nameRefs(s.text);
+    for (const m of s.last_messages || []) nameRefs(m.text);
   }
   for (const t of v.talks || []) {
     if (!t.archived) {
@@ -296,13 +397,10 @@ export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
   }
   // The subthreads you archived since the oldest message their parent's card shows: the card keeps a greyed tab for each
   // (web/lib/subs.ts's onCard).
-  const open = new Map(v.sessions.filter((s) => !s.archived).map((s) => [s.id, s]));
-  for (const s of v.sessions) {
-    const parent = s.archived ? open.get(s.under || s.started_from || (typeof s.guest_of === "string" ? s.guest_of : "")) : null;
-    if (parent && (s.archived_at || "") >= (parent.last_messages?.[0]?.at || "")) name(s.id);
-  }
-  // Rows: every thread not archived, and the archived ones something here names.
-  const shown = v.sessions.filter((s) => !s.archived || named.has(s.id)).sort(feedOrder);
+  for (const s of open) for (const sub of both((t) => t.shelved, s.id)) if ((sub.archived_at || "") >= (s.last_messages?.[0]?.at || "")) name(sub.id);
+  // Rows: every thread not archived, and the archived ones named here.
+  const away = [...shelved, ...rest].filter((s) => s.archived && named.has(s.id));
+  const shown = [...open, ...away].sort(byFeed);
   for (const s of shown) put("thread", s.id, kept ? keptRowOf(s, ws, kept) : rowOf(s, ws));
   if (kept && kept.size > shown.length) {
     const ids = new Set(shown.map((s) => s.id));
@@ -314,7 +412,7 @@ export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
   // Live unread and needs-you summary for Feed badge and browser tab title.
   const dismissed = v.dismissed || {};
   const gone = (key: string, at: string | null | undefined) => key in dismissed && !(dismissed[key] < (at || ""));
-  const feedThreads = [...v.sessions, ...(v.talks || [])].filter((s) => !shelf(s) && !v.offFeed?.has(s.id) && !hiddenAgents.has(s.agent));
+  const feedThreads = [...rest, ...(v.talks || [])].filter((s) => !shelf(s) && !v.offFeed?.has(s.id) && !hiddenAgents.has(s.agent));
   const failedRoutines =
     (v.routines || []).filter((r) => !r.archived && r.on && !!r.live_v && r.fails >= 2 && !gone(r.id, r.last?.at)).length +
     (v.agents || []).filter((a) => a.mine !== false).reduce((n, a) => n + [...(a.routines?.failed || []), ...(a.pipelines || [])].filter((r) => !gone(`${a.id}/${r.id}`, r.at)).length, 0);
@@ -326,9 +424,15 @@ export function sideOf(v: SideView, kept: KeptRows | null = null): Side {
   const unread_counts = { total: needsTotal + unreadUpdates, needs: needsTotal, updates: unreadUpdates };
 
   // `added`: the bell's notifications, each `seen` or not (main.ts, addedFor). `dismissed`: the routines' failures they
-  // took off Needs you. `shared`, `asked` and `mesh_trouble`: only for the page's own person (people-spaces.ts, views.ts), and
+  // took off Needs you. `shared` and `mesh_trouble`: only for the page's own person (people-spaces.ts, views.ts), and
   // `mesh_trouble` is null rather than left out once it clears, since the page merges `data` into what it had.
-  return { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [], machines_gone: v.machines_gone || [], online: v.online || [], ...(v.shared ? { shared: v.shared } : {}), ...(v.asked ? { asked: v.asked } : {}), ...(v.prefs ? { prefs: v.prefs } : {}), ...(v.presets ? { presets: v.presets } : {}), ...(v.mesh_trouble !== undefined ? { mesh_trouble: v.mesh_trouble } : {}) } };
+  const side: Side = { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [], machines_gone: v.machines_gone || [], online: v.online || [], ...(v.shared ? { shared: v.shared } : {}), ...(v.asked ? { asked: v.asked } : {}), ...(v.invited ? { invited: v.invited } : {}), ...(v.prefs ? { prefs: v.prefs } : {}), ...(v.presets ? { presets: v.presets } : {}), ...(v.mesh_trouble !== undefined ? { mesh_trouble: v.mesh_trouble } : {}) } };
+  const awayRow = (id: string) => {
+    const s = [...v.sessions, ...(v.talks || [])].find((x) => x.id === id);
+    return s?.archived ? rowOf(s, ws) : null;
+  };
+  Object.defineProperty(side, "awayRow", { value: awayRow });
+  return side;
 }
 
 // A page as the chrome has it: its widgets without what they show, which its own screen asks for with the page

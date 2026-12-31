@@ -75,6 +75,7 @@ interface Answer {
   reviews?: SearchConn;
   issues?: SearchConn;
   nodes?: (GhNode | null)[];
+  node?: { body?: string | null } | null;
   closeIssue?: { issue?: GhNode | null };
   reopenIssue?: { issue?: GhNode | null };
   [alias: string]: unknown;
@@ -280,6 +281,13 @@ export async function lookup(c: ConnectorConf, ids: string[]): Promise<SourceIte
     found.push(...(d.nodes || []).filter((n) => n?.id).map((n) => itemOf(n, d.viewer?.login || null)));
   }
   return found;
+}
+
+// An issue's description, or a pull request's, in Markdown.
+export async function body(c: ConnectorConf, id: string): Promise<string> {
+  const d = await ask(c.key, "query($id: ID!) { node(id: $id) { ... on Issue { body } ... on PullRequest { body } } }", { id });
+  if (!d.node) throw new Error("GitHub has no such issue any more");
+  return d.node.body || "";
 }
 
 // Why an issue or a review isn't among the ones pulled any more, in words.

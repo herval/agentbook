@@ -8,17 +8,18 @@ import { threadRoleOf } from "../../../plugin/shared/roles.ts";
 import { PHONE, useMedia } from "../../lib/chrome.ts";
 import { listText } from "../../lib/format.ts";
 import { onScreen, putFixed } from "../../lib/screen.ts";
-import { agentOf, useApp } from "../../lib/store.ts";
+import { agentOf, calledBy, useApp } from "../../lib/store.ts";
 import type { AgentRow, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Sheet } from "../Sheet.tsx";
+import { usePending } from "./AskedElsewhere.tsx";
 import { Sharing } from "./Sharing.tsx";
 
 export interface ShareProps {
   // Who's on it besides you: people by username, agents by id; and how many more see it that aren't named.
   people: string[];
-  // Those asked onto it who haven't answered, by username.
+  // Those asked onto it who haven't answered, by username or by the address you invited them by.
   pending?: string[];
   agents?: string[];
   more?: number;
@@ -49,7 +50,7 @@ export function Share({ people, pending = [], agents = [], more = 0, everyone = 
     shut.current?.();
   }, []);
   const word = can ? "Share" : "People";
-  const names = [...people.map((u) => `@${u}`), ...pending.map((u) => `@${u} (pending)`), ...agents.map((a) => agentOf(a).name || "an agent"), ...(more ? [`${more} more`] : [])];
+  const names = [...people.map((u) => `@${u}`), ...pending.map((u) => `${calledBy(u)} (pending)`), ...agents.map((a) => agentOf(a).name || "an agent"), ...(more ? [`${more} more`] : [])];
   const says = `${word}: ${everyone ? listText(["people with the link", ...names]) : names.length ? `you, ${listText(names)}` : "only you"}`;
   const faces = [...people.map((u) => <PersonAvatar key={`u:${u}`} who={u} size="av--xs" letter={u[0]?.toUpperCase()} />), ...pending.map((u) => <PersonAvatar key={`p:${u}`} who={u} size="av--xs av--pending" letter={u[0]?.toUpperCase()} />), ...agents.map((a) => <Avatar key={`a:${a}`} agent={a} size="av--xs" />)];
   return (
@@ -161,6 +162,7 @@ function Floating({ btn, onClose, children }: { btn: RefObject<HTMLElement | nul
 // too, each with what. Someone else's that you only see through one of those has none.
 export function ThreadShare({ s, small = false, cls = "" }: { s: Thread; small?: boolean; cls?: string }) {
   const me = useApp((x) => x.me?.username);
+  const pending = usePending("thread", s.id);
   if (s.mine === false && !s.role) return null;
   const on = (s.people || []).map((p) => ({ user: p.user, role: threadRoleOf(p) }));
   // Only its Owners hear who else is on it: anyone else has their own row.
@@ -168,7 +170,7 @@ export function ThreadShare({ s, small = false, cls = "" }: { s: Thread; small?:
   const through = s.through || [];
   const owner = s.mine === false ? s.owner : me;
   return (
-    <Share people={[...new Set([...(s.mine === false && s.owner ? [s.owner] : []), ...people.map((p) => p.user), ...through.map((x) => x.user)])].filter((u) => u !== me)} more={through.reduce((n, x) => n + (x.more || 0), 0)} can={s.mine !== false || s.role === "own"} small={small} cls={cls}>
+    <Share people={[...new Set([...(s.mine === false && s.owner ? [s.owner] : []), ...people.map((p) => p.user), ...through.map((x) => x.user)])].filter((u) => u !== me)} pending={pending.map((p) => p.user)} more={through.reduce((n, x) => n + (x.more || 0), 0)} can={s.mine !== false || s.role === "own"} small={small} cls={cls}>
       {(close) => <Sharing kind="thread" id={s.id} may={s.mine === false ? s.role || null : "manage"} owner={owner} people={people} through={through} opens={() => ({})} small onClose={close} />}
     </Share>
   );
@@ -178,8 +180,9 @@ export function ThreadShare({ s, small = false, cls = "" }: { s: Thread; small?:
 export function AgentShare({ a }: { a: AgentRow }) {
   const me = useApp((s) => s.me?.username);
   const people = (a.people || []).map((p) => ({ user: p.user, role: threadRoleOf(p) }));
+  const pending = usePending("agent", a.id);
   return (
-    <Share people={people.map((p) => p.user)}>
+    <Share people={people.map((p) => p.user)} pending={pending.map((p) => p.user)}>
       {(close) => <Sharing kind="agent" id={a.id} head="New threads shared with" may="manage" owner={me} people={people} opens={() => ({})} small onClose={close} />}
     </Share>
   );

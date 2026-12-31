@@ -3,6 +3,9 @@
 //! running one's place at a moment no agent is mid-turn, and goes back if the new one doesn't start. Or, for someone who
 //! works on agentbook, a checkout of it that runs already. Or none (Off): this PC's agents are followed only while one
 //! runs. As agentbook for Mac's Runtime (mac/App/Sources/Runtime.swift).
+//!
+//! That agentbook then updates itself to main's newest commit (alpha releases, plugin/cli/alpha.ts in agentbook), unless
+//! that's off in Settings › Updates. The app keeps such a one until it carries a newer one itself.
 
 use serde_json::Value;
 use std::fs::File;
@@ -113,6 +116,16 @@ struct Carried {
     file: PathBuf,
     name: String,
     version: String,
+    node: Option<String>,
+    /// How many commits main had with it: which of two is newer. None on one built from changes nobody committed.
+    build: Option<u64>,
+}
+/// One that's in there.
+#[derive(Debug, PartialEq)]
+struct Put {
+    dir: String,
+    version: String,
+    node: Option<String>,
 }
 
 /// Where it goes. Prints the version's folder when that's there already, or else one to unpack into, marked with a +.
@@ -127,6 +140,26 @@ const PUT: &str = r#"
 to="$(dirname "$1")/$2"
 rm -rf "$to" && mv "$1" "$to" && echo "$to"
 "#;
+/// The version in use: its folder, its runtime.json and what the versions did there (state.json), a line each. Nothing
+/// where there's none.
+const USED: &str = r#"
+root="${AGENTBOOK_RUNTIMES:-${AGENTBOOK_ROOT:-$HOME/.agentbook}/runtime}"
+dir="$(readlink -f "$root/current" 2>/dev/null)"
+[ -f "$dir/runtime.json" ] || exit 0
+echo "$dir"
+tr -d '\n' < "$dir/runtime.json"; echo
+if [ -f "$root/state.json" ]; then tr -d '\n' < "$root/state.json"; echo; fi
+"#;
+/// What USED said, when that's an alpha release that `carried` isn't newer than, and that hasn't failed to start there.
+fn alpha(said: &str, carried: Option<u64>) -> Option<Put> {
+    let mut lines = said.lines();
+    let dir = lines.next()?.trim();
+    let info: Value = serde_json::from_str(lines.next()?).ok()?;
+    let did: Value = lines.next().and_then(|l| serde_json::from_str(l).ok()).unwrap_or_default();
+    let newer = info["alpha"] == true && info["build"].as_u64()? >= carried?;
+    let bad = !did["bad"][info["name"].as_str()?].is_null();
+    (newer && !bad).then(|| Put { dir: dir.into(), version: info["version"].as_str().unwrap_or("").into(), node: info["node"].as_str().map(String::from) })
+}
 /// The checkout that `root`, the plugin folder of what runs, is in, unless that's one of the app's versions. An
 /// agentbook whose page is elsewhere doesn't say its root: its command line does.
 const CHECKOUT: &str = r#"
@@ -163,7 +196,7 @@ impl Model {
         let (Some(name), Some(version)) = (said["name"].as_str(), said["version"].as_str()) else {
             return Err("This build of the app carries no agentbook.".into());
         };
-        Ok(Carried { file: dir.join("runtime.tar.gz"), name: name.into(), version: version.into() })
+        Ok(Carried { file: dir.join("runtime.tar.gz"), name: name.into(), version: version.into(), node: said["node"].as_str().map(String::from), build: said["build"].as_u64() })
     }
     pub fn carries(&self) -> Option<String> {
         self.carried().ok().map(|c| c.version)
@@ -187,20 +220,27 @@ impl Model {
         }
     }
 
-    /// The version the app carries, unpacked once. -> its folder in there.
-    async fn install(&self, place: &Place, c: &Carried) -> Result<String, String> {
-        let room = place.sh(ROOM, &[&c.name], 60).await?;
+    /// The one that runs there, or would: an alpha release in use, else the version the app carries.
+    async fn own(&self, place: &Place, c: &Carried) -> Result<Put, String> {
+        if let Some(used) = alpha(&place.sh(USED, &[], 60).await.unwrap_or_default(), c.build) {
+            return Ok(used);
+        }
+        Ok(Put { dir: self.install(place, c, &c.name).await?, version: c.version.clone(), node: c.node.clone() })
+    }
+    /// The version the app carries, unpacked once as `name`. -> its folder in there.
+    async fn install(&self, place: &Place, c: &Carried, name: &str) -> Result<String, String> {
+        let room = place.sh(ROOM, &[name], 60).await?;
         let at = room.lines().last().unwrap_or("").trim();
         let Some(tmp) = at.strip_prefix('+') else { return Ok(at.into()) };
         let file = File::open(&c.file).map_err(|e| format!("{}: {e}", c.file.display()))?;
         place.unpack(file, tmp).await?;
-        Ok(place.sh(PUT, &[tmp, &c.name], 60).await?.trim().into())
+        Ok(place.sh(PUT, &[tmp, name], 60).await?.trim().into())
     }
 
-    /// agentbook's own command, from the checkout or the version the app carries: what it prints.
+    /// agentbook's own command, from the checkout or the version that runs there: what it prints.
     pub async fn cli(&self, words: &[&str]) -> Result<String, String> {
         let place = self.place().map_err(|s| s.says().unwrap_or_default())?;
-        let dir = self.install(&place, &self.carried()?).await?;
+        let dir = self.own(&place, &self.carried()?).await?.dir;
         let checkout = self.saved().checkout;
         let mut all: Vec<&str> = checkout.as_deref().map(|c| vec!["--at", c]).unwrap_or_default();
         all.extend(words);
@@ -247,7 +287,7 @@ impl Model {
     /// One of the things run.mjs knows of the agentbook here: whether it's `off`, and where its `log` is.
     async fn at(&self, what: &str) -> Option<String> {
         let place = self.place().ok()?;
-        let dir = self.install(&place, &self.carried().ok()?).await.ok()?;
+        let dir = self.own(&place, &self.carried().ok()?).await.ok()?.dir;
         let said = place.run(&format!("{dir}/run"), &["--where"], 30).await.ok()?;
         let v: Value = serde_json::from_str(said.trim()).ok()?;
         match &v[what] {
@@ -310,12 +350,17 @@ impl Model {
             Ok(c) => c,
             Err(why) => return self.failed(why).await,
         };
-        let dir = match self.install(&place, &carried).await {
-            Ok(d) => d,
+        let own = match self.own(&place, &carried).await {
+            Ok(o) => o,
             Err(why) => return self.failed(format!("Couldn't put agentbook {} on {}: {why}", carried.version, place.name())).await,
         };
+        // An alpha release brings no Node: the next one takes the app's, once that's there. In a folder of its own, as an
+        // alpha release of the same commit has the name.
+        if own.node != carried.node {
+            let _ = self.install(&place, &carried, &format!("{}-app", carried.name)).await;
+        }
         if let Some(repo) = self.saved().checkout {
-            match place.run(&format!("{dir}/run"), &["--at", &repo, "webui", "--no-open"], 180).await {
+            match place.run(&format!("{}/run", own.dir), &["--at", &repo, "webui", "--no-open"], 180).await {
                 Ok(_) => return self.settle().await,
                 // Gone, or broken: the one the app carries.
                 Err(why) if !self.answers().await => {
@@ -325,11 +370,12 @@ impl Model {
                 Err(_) => return self.settle().await,
             }
         }
-        self.take_over(&place, &dir, &carried.version).await
+        self.take_over(&place, own).await
     }
 
-    async fn take_over(self: &Arc<Self>, place: &Place, dir: &str, version: &str) {
-        let out = match place.run(&format!("{dir}/run"), &["runtime", "use", "--json", "--wait", "0"], 180).await {
+    async fn take_over(self: &Arc<Self>, place: &Place, own: Put) {
+        let version = own.version;
+        let out = match place.run(&format!("{}/run", own.dir), &["runtime", "use", "--json", "--wait", "0"], 180).await {
             Ok(out) => out,
             Err(why) => return self.failed(why).await,
         };
@@ -338,7 +384,7 @@ impl Model {
             Some("busy") => {
                 self.check().await;
                 self.state(State::Waiting(format!("agentbook {version} waits for agents to finish.")));
-                let (me, place, dir, version) = (self.clone(), place.clone(), dir.to_string(), version.to_string());
+                let (me, place) = (self.clone(), place.clone());
                 self.spawn(async move {
                     loop {
                         tokio::time::sleep(Duration::from_secs(30)).await;
@@ -350,7 +396,7 @@ impl Model {
                     let _one = me.acting.lock().await;
                     // Something else was asked for meanwhile.
                     if matches!(me.now().state, State::Waiting(_)) {
-                        me.clone().again(place, dir, version).await;
+                        me.clone().again(place).await;
                     }
                 });
             }
@@ -365,9 +411,18 @@ impl Model {
             _ => self.settle().await,
         }
     }
-    // Boxed: one that waits again starts itself.
-    fn again(self: Arc<Self>, place: Place, dir: String, version: String) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
-        Box::pin(async move { self.take_over(&place, &dir, &version).await })
+    // Boxed: one that waits again starts itself. The one that runs may have updated itself meanwhile.
+    fn again(self: Arc<Self>, place: Place) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+        Box::pin(async move {
+            let own = match self.carried() {
+                Ok(c) => self.own(&place, &c).await,
+                Err(why) => Err(why),
+            };
+            match own {
+                Ok(own) => self.take_over(&place, own).await,
+                Err(why) => self.failed(why).await,
+            }
+        })
     }
 
     /// Whether agentbook answers here within 20 seconds.
@@ -531,5 +586,25 @@ impl Model {
         }
         self.save(|s| s.linux = Some(name.into()));
         self.start().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_alpha_release_stays_until_a_newer_one_is_carried() {
+        let said = |info: &str, state: &str| format!("/home/oscar/.agentbook/runtime/0.9.0-bbbbbbb\n{info}\n{state}\n");
+        let info = r#"{ "name": "0.9.0-bbbbbbb", "version": "0.9.0", "build": 101, "node": "v24.1.0", "alpha": true }"#;
+        let put = alpha(&said(info, r#"{ "used": ["0.9.0-bbbbbbb"], "bad": {} }"#), Some(100)).expect("newer than the one carried");
+        assert_eq!((put.dir.as_str(), put.version.as_str(), put.node.as_deref()), ("/home/oscar/.agentbook/runtime/0.9.0-bbbbbbb", "0.9.0", Some("v24.1.0")));
+        assert!(alpha(&said(info, "{}"), Some(101)).is_some(), "the same commit");
+        assert!(alpha(&said(info, ""), Some(100)).is_some(), "no state.json");
+        assert!(alpha(&said(info, "{}"), Some(102)).is_none(), "the app carries a newer one");
+        assert!(alpha(&said(info, "{}"), None).is_none(), "the app carries one from changes nobody committed");
+        assert!(alpha(&said(info, r#"{ "bad": { "0.9.0-bbbbbbb": { "why": "didn't answer" } } }"#), Some(100)).is_none(), "it didn't start here");
+        assert!(alpha(&said(r#"{ "name": "0.9.0-aaaaaaa", "version": "0.9.0", "build": 101 }"#, "{}"), Some(100)).is_none(), "one an app brought");
+        assert!(alpha("", Some(100)).is_none(), "none in use");
     }
 }

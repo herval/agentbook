@@ -111,7 +111,7 @@ export function renderText(state: ShowState, me: string | null = null, going: (s
     for (const u of mine.updates.slice(-5)) lines.push(`  Update ${ago(u.at)}: ${u.text}`);
     for (const a of Object.values(mine.attachments)) lines.push(`  Attachment "${a.key}" (${a.type}): ${a.title}`);
     const tasks = Object.values(state.tasks).filter((t) => !t.done && !t.removed && t.posts?.some((e) => e.post === me));
-    for (const t of tasks) lines.push(`  ${t.from === me ? (t.scope ? "To-do for the person, on your thread" : "To-do you left on the person's Tasks") : "Task linked to your thread"} (${t.id}, ab_tasks ticks it): ${t.text}`);
+    for (const t of tasks) lines.push(`  ${t.from === me ? (t.scope ? "To-do for the person, on your thread" : t.lead ? "Task you booked" : "To-do you left on the person's Tasks") : "Task linked to your thread"} (${t.id}, ab_tasks ticks it): ${t.text}`);
   }
   return lines.join("\n") + "\n";
 }

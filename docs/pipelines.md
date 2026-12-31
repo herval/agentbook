@@ -194,5 +194,5 @@ A run is a thread of a runtime of agentbook's own (`plugin/cli/runtimes/pipeline
 - `node test/pipeline-saved.ts` has versions as the database keeps them, and `node test/pipeline-import.ts` two machines with one repository: importing, a newer version, going back, and schedules that follow.
 - `node test/pipeline-factories.ts` has discovery, validation, transitions and history, and `node test/pipeline-schedules.ts` schedules on a clock of its own.
 - `node test/pipeline-editor.ts` changes pipelines without a page, `node test/pipeline-drafts.ts` checks what a save and a machine accept, and `node test/pipeline-asks.ts` asks an agent for a change.
-- `node test/pipelines-ui.ts` (the list and Run), `node test/pipeline-versions-ui.ts` (Import and Versions, with two machines), `node test/pipeline-run-ui.ts` (steering a run) and `node test/pipeline-editor-ui.ts` (the editor) use a desktop and a phone-sized tab in headless Chrome.
+- `node test/pipelines-ui.ts` (the list and Run), `node test/pipelines-list-ui.ts` (finding one, and coming back to the list and the runs), `node test/pipeline-versions-ui.ts` (Import and Versions, with two machines), `node test/pipeline-run-ui.ts` (steering a run) and `node test/pipeline-editor-ui.ts` (the editor) use a desktop and a phone-sized tab in headless Chrome.
 - `node test/gate.ts` covers machine policy.

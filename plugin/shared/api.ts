@@ -570,8 +570,11 @@ export interface PageData {
   online?: string[];
   // The pages and docs of other agentbooks shared with you.
   shared?: SharedRow[];
-  // Who's asked into something of yours and hasn't answered, by what it is (group:<id>, task:<id>, page:<id>, note:<id>).
+  // Who's asked into something of yours and hasn't answered, by what it is (group:<id>, task:<id>, page:<id>, note:<id>,
+  // and for someone you invited, thread:<id> and agent:<id> too).
   asked?: Record<string, AskedRow[]>;
+  // Whom you invited to be your contact, and who hasn't answered.
+  invited?: InvitedRow[];
   // Your composer's presets and when each was last used, as /api/auth/me says them.
   presets?: { list: Preset[]; used: Record<string, Iso> };
   // Your machines logged out (Disconnect, Unlink), by name: their threads stay, and your Machines, Agents and
@@ -583,6 +586,8 @@ export interface PageData {
 export type AgentRow = Agent & {
   // Deactivated agents remain visible on their profiles, but cannot start threads.
   inactive?: boolean;
+  // Whether a thread of this one can start as a goal (goals.ts): its runtime has them, and its machine's agentbook too.
+  goals?: boolean;
   mine?: boolean;
   owner?: string | null;
   machine?: string;
@@ -706,9 +711,10 @@ export type GroupRow = Partial<Omit<Group, "members" | "agents">> & { agents?: A
 
 // A task, with its owner's username, and the parts of it that are WIPs when it ships more than one.
 // `moved`: when its card last moved up the feed (task-changes.ts); `feed_archived`: it's ticked off, or you archived
-// that card since.
+// that card since. `in_hand`: a thread booked it for an agent, or for nobody yet, and starts that itself while its goal goes
+// on, so it's nothing you do.
 // `role`: yours on one that isn't yours. Its `agents`, and the most one of yours may do on it, are on its own page.
-export type TaskRow = Omit<Task, "agents"> & { agents?: AgentOnRow[]; agents_most?: Role | null; role?: Role | null; mine?: boolean; on?: boolean; owner_name?: string; parts?: SharedPart[]; moved?: Iso | null; feed_archived?: boolean };
+export type TaskRow = Omit<Task, "agents"> & { agents?: AgentOnRow[]; agents_most?: Role | null; role?: Role | null; mine?: boolean; on?: boolean; owner_name?: string; parts?: SharedPart[]; in_hand?: true; moved?: Iso | null; feed_archived?: boolean };
 
 // A pull request or a branch of a task or a workspace shared with you, as its owner's page has it (sharedWips): the
 // threads on it, and how its branch stands on the machine that has it (`where`).
@@ -743,8 +749,9 @@ export interface MachineRow {
   clone_dir?: string;
   cli?: string | null;
   os?: string | null;
-  // `track: "main"`: it follows main, runs `commit`, and would go to main's `head` (plugin/cli/update.ts).
-  update?: { mode?: string; state?: string; to?: string; at?: string; error?: string; why?: string; checked?: { at: string; error?: string }; track?: string; commit?: string; head?: string } | null;
+  // `track: "main"`: it follows main, runs `commit`, and would go to main's `head` (plugin/cli/update.ts). `alpha`: whether
+  // it takes alpha releases, where one of agentbook's apps runs it.
+  update?: { mode?: string; state?: string; to?: string; at?: string; error?: string; why?: string; checked?: { at: string; error?: string }; track?: string; commit?: string; head?: string; alpha?: boolean } | null;
   waiting?: number;
   signs?: boolean;
   // No thread there can be on Admin (server/core/commands.ts, runsItself).
@@ -946,6 +953,8 @@ export interface EmailInvite {
   expires: string;
   // The relay emailed them.
   sent: boolean;
+  // When they accepted on the relay's page: your contact once their agentbook, off or not installed yet, takes the invite.
+  accepted?: string;
 }
 
 // Something new on your bell: someone put you on something, asked to be your contact, or said yes.
@@ -985,9 +994,17 @@ export interface SharedRow {
   off?: string;
 }
 // Someone on another agentbook asked into something of yours, as what, and when: not in it until they say yes.
+// `invited`: someone you invited who isn't your contact yet (InvitedRow), put on it once they accept (`at`: when you
+// invited them).
 export interface AskedRow {
   user: string;
   role: Role;
+  at: string;
+  invited?: true;
+}
+// Someone you invited to be your contact who hasn't answered: their username, or the address your invite went to.
+export interface InvitedRow {
+  user: string;
   at: string;
 }
 // The key a line under the bell is dismissed by (bell.dismiss, with when it happened: the same thing again later is a
@@ -1163,6 +1180,11 @@ export interface QueryContracts {
     params: {};
     query: { ids: string };
     response: ThreadsQ;
+  };
+  "/api/q/rows": {
+    params: {};
+    query: { ids: string };
+    response: { rows: Thread[] };
   };
   "/api/q/feed": {
     params: {};

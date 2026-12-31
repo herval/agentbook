@@ -10,7 +10,7 @@ import { Shell } from "../../components/Shell.tsx";
 import { inScope, scopeSet } from "../../components/tasks/tasks.ts";
 import { TlGroup, useWorktreesView, WorktreesSeg } from "../../components/worktrees/Timeline.tsx";
 import { useWipClear, WipDoneFold, WipListRow } from "../../components/worktrees/WipRow.tsx";
-import { ghNote, useWorld, WIP_FILTERS, wipGroups, wipOrder, worktreesLens, type Ws } from "../../components/worktrees/wips.ts";
+import { ghNote, useWipRows, useWorld, WIP_FILTERS, wipGroups, wipOrder, worktreesLens, type Ws } from "../../components/worktrees/wips.ts";
 
 // After the note under a workspace, when agentbook's GitHub App is why GitHub won't show its repo: where on GitHub
 // to fix it.
@@ -29,6 +29,7 @@ function GhFix({ ws }: { ws: Ws }) {
 
 export function Worktrees() {
   const data = useWorld();
+  useWipRows();
   const route = useRoute();
   const [view] = useWorktreesView();
   const clear = useWipClear((s) => !!s.open.wt);

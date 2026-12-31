@@ -2,6 +2,7 @@ import { formAnswers } from "../../plugin/shared/forms.ts";
 import type { ScopeChanges } from "../work.ts";
 import { browserAnswered, endBrowsing } from "./browser-yes.ts";
 import { yesAnswered } from "./thread-yes.ts";
+import { leadAnswered } from "./lead-asks.ts";
 import { onSite } from "./site-hooks.ts";
 import { changeAnswered } from "./vault.ts";
 import { browserNote } from "../../plugin/shared/browser.ts";
@@ -421,7 +422,7 @@ route("POST", "/api/cloud/pull", async (req, res, { query }) => {
   const picked = b.people === undefined ? null : peoplePicked(req.user!.id, b.people);
   if (picked?.error) return fail(res, picked.status!, picked.error);
   const ref = str(b.ref, 1000);
-  const shared = picked?.people ? pullPeople(req, D, picked.people, codexTaskId(ref)) : null;
+  const shared = picked?.people ? pullPeople(req, D, picked.people, codexTaskId(ref), picked.waits) : null;
   try {
     await steer(req, res, D, "cloud.pull", { ref, ...(b.root ? { root: str(b.root, 1000) } : {}), lid: launchId() }, { done: (r) => (r.lid ? { ...r, lid: relay.idOf(D, r.lid) } : r), after: shared?.after, sending: shared?.sending });
   } finally {
@@ -659,6 +660,7 @@ route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {
     const post = relay.idOf(r.D, q.post);
     if (!b.skip) browserAnswered(req.user.id, post, q, str(b.value, 2000));
     yesAnswered(req.user.id, post, q, b.skip ? null : str(b.value, 2000));
+    leadAnswered(req.user.id, post, q, b.skip ? null : str(b.value, 2000));
   };
   // Publish on an agent's ask puts the artifact on the public site, by whoever pressed it here. One that can't go says why,
   // and the question stays.

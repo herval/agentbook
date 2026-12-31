@@ -197,6 +197,20 @@ export type PipelineAction = "approve" | "reject" | "back" | "retry" | "stop" | 
 export type PipelineList = { workspaces: { id: string; name: string; same: string; checkouts: PipelineCheckout[] }[]; pipelines: PipelineRow[] };
 export type PipelineWhole = { pipeline: PipelineRow & { definition: Pipeline; versions: number }; workspace: { id: string; name: string }; checkouts: PipelineCheckout[] };
 export type PipelinesFound = { found: PipelineToImport[]; unread: { machine: string; root: string; error: string }[] };
+// Runs, newest first, a page at a time. `next`: where the one after it begins.
+export type PipelineRunsPage<R extends PipelineSummary = PipelineSummary> = { runs: R[]; next?: string };
+// A machine's, each with the checkout it's in.
+export type PipelineRunAt = PipelineSummary & { workspace: string; machine: string; folder: string };
+export type PipelineRuns = PipelineRunsPage<PipelineRunAt> & Pick<PipelinesFound, "unread">;
+// The pages of several checkouts as one, with a run that two of them have once. Each is in the order of (updated, id), so
+// one cursor does for all of them, but never past what one of them has loaded, even where another's page is shorter.
+export function mergeRuns<R extends PipelineSummary>(pages: PipelineRunsPage<R>[]): PipelineRunsPage<R> {
+  const at = (r: R) => `${r.updated}/${r.id}`;
+  const runs = pages.flatMap((p) => p.runs).sort((a, b) => (at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0)).filter((r, i, all) => !i || at(r) !== at(all[i - 1]));
+  let next = runs.length > 50 ? at(runs[49]) : undefined;
+  for (const p of pages) if (p.next && (!next || p.next > next)) next = p.next;
+  return next ? { runs: runs.filter((r) => at(r) >= next), next } : { runs };
+}
 export type PipelineCheckout = {
   machine: string;
   folder: string;

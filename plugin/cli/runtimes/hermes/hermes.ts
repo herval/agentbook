@@ -12,7 +12,9 @@
 // - Starting a thread on Hermes's wall starts an ACP session in the folder picked. Writing on a thread sends a
 //   prompt: over ACP for sessions started that way (loading them first after a restart), or `hermes chat --resume`
 //   for its terminal sessions, which can't ask for approvals (Hermes denies them). Chat-channel sessions are read-only
-//   here: their channel delivers them. Stop cancels an ACP turn, or interrupts a `hermes chat` agentbook runs.
+//   here: their channel delivers them. Stop cancels an ACP turn, or interrupts a `hermes chat` agentbook runs; a turn
+//   Hermes started by itself in an ACP thread, or one from before agentbook restarted, it cuts in Hermes's gateway
+//   (gateway.ts), which is where ACP turns run.
 // - ACP's permission requests are Allow/Deny on the thread; Hermes denies one left unanswered for 5 minutes.
 //   Hermes has no questions to ask over ACP.
 // - The ACP sessions agentbook starts or loads have agentbook's tools (ab_post, ab_ask…).
@@ -60,10 +62,12 @@ import { poll } from "../kit/poll.ts";
 import { runtimeProviders } from "../../runtime-providers.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
 import { uuidv7 } from "../../../shared/ids.ts";
+import { goalAsk, goalCommand } from "../../../shared/goals.ts";
 import { CONFIRM_KEY } from "../../../shared/agent-answers.ts";
 import { shown as shownWorkers, stateOf } from "../../workers.ts";
 import type { Worker } from "../../workers.ts";
 import { createChannel } from "./channel.ts";
+import { cutTurn } from "./gateway.ts";
 import type { ChannelAsk, ChannelPost } from "./channel.ts";
 import type { AnswerEvent, PermissionEvent } from "../../../shared/types.ts";
 import type { Hosted, PastSession, Runtime, RuntimeContext, SlashCommand, SlashCommands, StartRequest } from "../runtime.ts";
@@ -71,6 +75,7 @@ import { CLI_HOME, conversationOf } from "../../../shared/store.ts";
 import { agentDataHome, bindAgentCallback } from "../../agent-context.ts";
 import { hermesHomeLive, hermesProfileArgs, hermesProfiles } from "./profile.ts";
 import { hermesRoutines } from "./cron.ts";
+import { GOAL_COMMAND, GOAL_ON, GOAL_SAYS, hermesGoals } from "./goal.ts";
 import { createModels } from "./models.ts";
 import type { AcpModels } from "./models.ts";
 import { hermesWorkspace } from "./workspace.ts";
@@ -193,6 +198,8 @@ interface Conv {
   sessions: Set<string>;
   // How many message rows of it were read: a command that became a turn wrote some.
   rows: number;
+  // Those of its rows whose words Hermes holds back (HELD), to look at again.
+  held: number[];
   // The last thing Hermes said in it that its database has, since its last prompt over ACP.
   replied: string;
   // Its chat on agentbook's channel, for one that's on it, and the last things Hermes said there that its database has.
@@ -246,6 +253,11 @@ export function createHermes(): Runtime {
 
   let created = "NULL AS created_source"; // Hermes before 1.0 has no created_source
   let chatId = "NULL AS chat_id"; // nor chat_id
+  let metas = false; // whether it has state_meta, where its goals are
+  // A turn Hermes starts by itself (a round of a goal, say) may end in a reply for nobody. Until it's over, Hermes keeps
+  // what's said in it hidden, marked as held; then it shows it, or leaves it hidden.
+  const HELD = "CASE WHEN display_kind = 'hidden' AND json_valid(display_metadata) THEN json_type(display_metadata, '$.pending_silence_turn') IS NOT NULL ELSE 0 END AS held";
+  let held = "0 AS held";
   function open() {
     if (db) return db;
     const file = path.join(HOME_DIR(), "state.db");
@@ -254,13 +266,15 @@ export function createHermes(): Runtime {
     const has = new Set(db.prepare("PRAGMA table_info(sessions)").all().map((c) => c.name));
     created = has.has("created_source") ? "created_source" : "NULL AS created_source";
     chatId = has.has("chat_id") ? "chat_id" : "NULL AS chat_id";
+    held = db.prepare("PRAGMA table_info(messages)").all().some((c) => c.name === "display_metadata") ? HELD : "0 AS held";
+    metas = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'state_meta'").all().length > 0;
     return db;
   }
   const all = (sql, ...args) => open()?.prepare(sql).all(...args) || [];
 
   const post = (id) => ctx.state.sessions[id];
   const conv = (id: string): Conv => {
-    if (!posts.has(id)) posts.set(id, { last: new Map(), digest: blank(), busy: false, source: null, sessions: new Set([id]), rows: 0, replied: "", texts: [], noted: 0 });
+    if (!posts.has(id)) posts.set(id, { last: new Map(), digest: blank(), busy: false, source: null, sessions: new Set([id]), rows: 0, held: [], replied: "", texts: [], noted: 0 });
     return posts.get(id);
   };
 
@@ -351,22 +365,27 @@ export function createHermes(): Runtime {
     for (const m of rows) {
       c.last.set(session, Math.max(c.last.get(session) || 0, m.id));
       weave(id, iso(m.timestamp));
-      if (m.display_kind === "hidden") continue;
-      const cron = c.source === "cron";
-      const { text, calls } = fold(c.digest, cron && m.role === "assistant" && nothingNew(textOf(m.content)) ? { ...m, content: "" } : m, post(id)?.cwd);
-      if (m.role === "user") {
-        // What a cron job's run is told is Hermes's words: the job's are on its thread already (ranFor).
-        if (live && text && !cron) ctx.emit({ e: "message", thread: id, from: "human", via: c.source && c.source !== "acp" ? c.source : "terminal", text });
-      }
-      if (m.role !== "assistant" || !text) continue;
-      // All Hermes keeps of a turn that failed is that it wasn't processed. Over ACP it said why too (whyStopped).
-      const failed = m.display_kind === "failed_turn";
-      if (!failed) c.replied = text;
-      if (!failed && c.chat) c.texts = [...c.texts, wordsOf(text)].slice(-12);
-      // A reply with no tools to run ends the turn: it's what Hermes says on the thread.
-      const shown = c.chat ? text.replace(FILE_TAG, "").trim() : text;
-      if (live && shown && !calls.length && !(failed && (c.chat || acpTurns.has(id)))) ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text: shown, ...(cron ? { when: iso(m.timestamp) || undefined } : {}) });
+      if (m.held) c.held.push(m.id);
+      if (m.held || m.display_kind !== "hidden") takeRow(id, m, live);
     }
+  }
+  function takeRow(id, m, live) {
+    const c = conv(id);
+    const cron = c.source === "cron";
+    const { text, calls } = fold(c.digest, cron && m.role === "assistant" && nothingNew(textOf(m.content)) ? { ...m, content: "" } : m, post(id)?.cwd);
+    if (m.role === "user") {
+      // What a cron job's run is told is Hermes's words: the job's are on its thread already (ranFor).
+      // Nor is what starts a round of its goal its person's words (goal.ts).
+      if (live && text && !cron && !GOAL_ON.test(text)) ctx.emit({ e: "message", thread: id, from: "human", via: c.source && c.source !== "acp" ? c.source : "terminal", text });
+    }
+    if (m.role !== "assistant" || !text) return;
+    // All Hermes keeps of a turn that failed is that it wasn't processed. Over ACP it said why too (whyStopped).
+    const failed = m.display_kind === "failed_turn";
+    if (!failed) c.replied = text;
+    if (!failed && c.chat) c.texts = [...c.texts, wordsOf(text)].slice(-12);
+    // A reply with no tools to run ends the turn: it's what Hermes says on the thread.
+    const shown = c.chat ? text.replace(FILE_TAG, "").trim() : text;
+    if (live && shown && !calls.length && !(failed && (c.chat || acpTurns.has(id)))) ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text: shown, ...(cron ? { when: iso(m.timestamp) || undefined } : {}) });
   }
   // A cron job's run, on its thread: called as its job is until Hermes names the run, starting with the job's prompt,
   // and with what the run said, however soon it was over. One whose job is gone has its prompt as Hermes gave it.
@@ -379,16 +398,28 @@ export function createHermes(): Runtime {
     take(id, row.id, rows, !!post(id));
     ctx.emit({ e: "changed", thread: id, save: true });
   }
-  // A message row on a digest: a turn begun, what it said and the tools it called, or how one of them went.
+  // What it said that Hermes held back until now, of a thread's rows read already. True when there was some.
+  function letGo(id): boolean {
+    const c = conv(id);
+    if (!c.held.length) return false;
+    const now = all(`SELECT id, display_kind, ${held} FROM messages WHERE id IN (${c.held.map(() => "?").join()})`, ...c.held);
+    c.held = now.filter((m) => m.held).map((m) => m.id);
+    const shown = now.filter((m) => !m.held && m.display_kind !== "hidden").map((m) => m.id);
+    if (shown.length) for (const m of all(`${messages()} WHERE id IN (${shown.map(() => "?").join()}) ORDER BY id`, ...shown)) takeRow(id, { ...m, late: true }, true);
+    return shown.length > 0;
+  }
+
+  // A message row on a digest: a turn begun, what it said and the tools it called, or how one of them went. Of one that's
+  // held back, only what it called, which is on it already once what it said comes (`late`).
   function fold(d, m, cwd) {
     const at = iso(m.timestamp) || new Date().toISOString();
     const steer = m.role === "user" && m.display_kind === "steer";
-    const text = steer ? steerWords(textOf(m.content)) : m.role === "user" ? textOf(m.content).trim().replace(MODEL_NOTE, "") : textOf(m.content).trim();
+    const text = m.held ? "" : steer ? steerWords(textOf(m.content)) : m.role === "user" ? textOf(m.content).trim().replace(MODEL_NOTE, "") : textOf(m.content).trim();
     const calls = m.role === "assistant" ? parse(m.tool_calls) || [] : [];
     if (m.role === "user") d.turn += steer ? 0 : 1;
     else if (m.role === "assistant") {
-      if (text) addSay(d, { id: `m${m.id}`, at, text });
-      for (const call of calls) {
+      if (text) addSay(d, { id: `m${m.id}`, at, text, late: m.late });
+      for (const call of m.late ? [] : calls) {
         const name = call.function?.name || call.name;
         addTool(d, { id: call.id, at, name, args: call.function?.arguments ?? call.arguments, cwd });
         // Hermes names an MCP server's tools mcp_<server>_<tool>, and a plugin's as they are; agentbook's are the ones
@@ -400,7 +431,8 @@ export function createHermes(): Runtime {
     return { text, calls };
   }
 
-  const MESSAGES = "SELECT id, role, content, tool_calls, tool_call_id, tool_name, timestamp, display_kind FROM messages WHERE session_id = ? AND active = 1 AND id > ? ORDER BY timestamp, id";
+  const messages = () => `SELECT id, role, content, tool_calls, tool_call_id, tool_name, timestamp, display_kind, ${held} FROM messages`;
+  const messagesAfter = (session: string, id: number) => all(`${messages()} WHERE session_id = ? AND active = 1 AND id > ? ORDER BY timestamp, id`, session, id);
 
   /* ---------- keeping up ---------- */
 
@@ -437,7 +469,7 @@ export function createHermes(): Runtime {
         c.source = row.source || c.source;
         // A session's first read is its history, unless it started since agentbook did.
         const read = c.last.has(row.id);
-        const rowsNew = all(MESSAGES, row.id, c.last.get(row.id) || 0);
+        const rowsNew = messagesAfter(row.id, c.last.get(row.id) || 0);
         if (!read) c.last.set(row.id, 0);
         if (!post(id)) {
           const cron = row.source === "cron";
@@ -452,13 +484,25 @@ export function createHermes(): Runtime {
         } else {
           const ran = c.digest.model;
           ensurePost(id, byId.get(id) || row);
+          const told = letGo(id);
           if (rowsNew.length) take(id, row.id, rowsNew, read || row.started_at > BOOT);
           const moved = read && c.digest.model !== ran; // on another model, by a /model typed to Hermes
-          if (rowsNew.length || moved) ctx.emit({ e: "changed", thread: id, ...(moved ? { save: true } : {}) });
+          if (rowsNew.length || told || moved) ctx.emit({ e: "changed", thread: id, ...(moved ? { save: true } : {}) });
         }
         busy.set(id, busy.get(id) || leased.has(row.id) || running.has(id) || acpTurns.has(id) || askedModel.has(id) || (!!c.chat && turning.has(c.chat) && !commanded.has(c.chat) && !answers.has(c.chat)));
       }
-      for (const [id, b] of busy) (weave(id), setBusy(id, b));
+      if (metas) for (const m of all("SELECT key, value FROM state_meta WHERE key >= 'goal:' AND key < 'goal;'") as { key: string; value: string }[]) {
+        const session = m.key.slice(5);
+        const id = rootOf.get(session);
+        if (id && post(id) && newest(id) === session) goals.look(id, m.value);
+      }
+      for (const [id, b] of busy) {
+        weave(id);
+        if (b) goals.working(id);
+        if (!b) rounds.delete(id);
+        else if (goals.on(id)) rounds.add(id);
+        setBusy(id, b || goals.between(id));
+      }
       noteWorkers(subs, leased);
       lastError = null;
     } catch (e) {
@@ -497,7 +541,7 @@ export function createHermes(): Runtime {
   function workerSteps(id, worker) {
     if (!(workers.get(id) || []).some((w) => w.id === worker) || !open()) return null;
     const d = blank();
-    for (const m of all(MESSAGES, worker, 0)) if (m.display_kind !== "hidden") fold(d, m, post(id)?.cwd);
+    for (const m of messagesAfter(worker, 0)) if (m.display_kind !== "hidden" || m.held) fold(d, m, post(id)?.cwd);
     return { steps: d.steps.slice(-WORKER_STEPS).map(({ id, kind, at, tool, title, text, done, error }) => ({ id, kind, at, tool, title, text, done, error })), n: d.tools };
   }
   // A cron run's steps and last reply, from its own session's messages (cron.ts).
@@ -505,8 +549,8 @@ export function createHermes(): Runtime {
     const d = blank();
     const cwd = all("SELECT cwd FROM sessions WHERE id = ?", session)[0]?.cwd || null;
     let reply = null;
-    for (const m of all(MESSAGES, session, 0)) {
-      if (m.display_kind === "hidden") continue;
+    for (const m of messagesAfter(session, 0)) {
+      if (m.display_kind === "hidden" && !m.held) continue;
       const { text, calls } = fold(d, m, cwd);
       if (m.role === "assistant" && text && !calls.length) reply = { text, at: iso(m.timestamp) };
     }
@@ -585,6 +629,7 @@ export function createHermes(): Runtime {
       if (u?.sessionUpdate !== "agent_message_chunk" || u.content?.type !== "text") return;
       const session = String(p.sessionId);
       const text = String(u.content.text || "");
+      if (GOAL_SAYS.test(text)) return;
       const heard = said.get(session);
       if (heard) heard.text += text;
       // A message comes in chunks with one id.
@@ -592,7 +637,7 @@ export function createHermes(): Runtime {
       const mid = String(u.messageId || "");
       if (last) lastSaid.set(session, { id: mid, text: last.id === mid ? last.text + text : text });
     },
-    onExit: () => (acpTurns.clear(), modeOf.clear()),
+    onExit: () => (acpTurns.clear(), modeOf.clear(), asItWas.clear()),
   });
 
   // Why a prompt failed, in Hermes's words: what its error says, else the last thing it said over ACP that its
@@ -629,6 +674,8 @@ export function createHermes(): Runtime {
     } catch {}
     return commands;
   }
+  // /goal, which it takes over ACP and doesn't list there.
+  const withGoal = (c: SlashCommands): SlashCommands => (c.list.some((x) => x.name === "goal") || !c.list.length ? c : { ...c, list: [...c.list, GOAL_COMMAND] });
   // Its commands for a thread: those Hermes last listed, or, before it ever has here, what it lists as the thread's
   // session opens over ACP (which the thread's next prompt would do anyway).
   async function listCommands(s): Promise<SlashCommands> {
@@ -641,17 +688,26 @@ export function createHermes(): Runtime {
       await attach(s.id, newest(s.id));
       await heard;
     }
-    return knownCommands() || { list: [], off: [] };
+    return withGoal(knownCommands() || { list: [], off: [] });
   }
 
-  // Its session, open over ACP: loaded, with agentbook's tools, unless it is already.
+  // Its session, open over ACP: loaded, with agentbook's tools, unless it is already. Hermes gives a session other tools
+  // only between turns, so one in the middle of a turn (a goal's round goes on while agentbook restarts) keeps those it
+  // has, agentbook's from before, and is loaded with them again the next time it's opened between turns.
+  const asItWas = new Set<string>();
   async function attach(id, sessionId) {
     const a = await acp.start();
-    if (a.open.has(sessionId)) return a;
+    if (a.open.has(sessionId) && !(asItWas.has(sessionId) && !conv(id).busy)) return a;
     if (!loading.has(sessionId)) {
       const cwd = post(id)?.cwd || os.homedir();
-      const load = a.rpc
-        .call<{ modes?: { currentModeId?: string }; models?: AcpModels }>("session/load", { sessionId, cwd, mcpServers: acp.equip(ctx, a, `hermes:${id}`, cwd) })
+      const open = (mcpServers: unknown[]) => a.rpc.call<{ modes?: { currentModeId?: string }; models?: AcpModels }>("session/load", { sessionId, cwd, mcpServers });
+      const load = open(acp.equip(ctx, a, `hermes:${id}`, cwd))
+        .then((r) => (asItWas.delete(sessionId), r))
+        .catch((e) => {
+          if (detailsOf(e.data) !== "session_busy") throw e;
+          asItWas.add(sessionId);
+          return open([]);
+        })
         .then(async (r) => {
           a.open.add(sessionId);
           noteMode(sessionId, r);
@@ -738,8 +794,12 @@ export function createHermes(): Runtime {
   // you write steers it (`/steer`), which Hermes takes as the next prompt instead when the turn ended meanwhile.
   async function acpPrompt(id, sessionId, text, command?: string) {
     const a = await attach(id, sessionId);
-    const steers = !command && acpTurns.has(id);
+    if (!command) await goals.begun(id);
+    else if (/^\/goal (--|resume\b)/.test(text)) goals.sent(id);
+    const steers = !command && inTurn(id);
+    if (steers) goals.steers(id);
     if (!steers) await modeFor(a, id, sessionId);
+    if (!steers && !command) await goals.beforeMessage(id);
     acpTurns.set(id, (acpTurns.get(id) || 0) + 1);
     if (!steers) {
       setBusy(id, true);
@@ -751,6 +811,7 @@ export function createHermes(): Runtime {
     a.rpc
       .call("session/prompt", { sessionId, prompt: [{ type: "text", text: steers ? `/steer ${text}` : text }] }, 0)
       .catch((e) => {
+        goals.failed(id);
         sync(); // what its database has of the turn, first
         ctx.emit({ e: "failed", thread: id, why: whyStopped(id, sessionId, e) });
       })
@@ -765,9 +826,33 @@ export function createHermes(): Runtime {
         const heard = command ? said.get(sessionId) : null;
         if (command) said.delete(sessionId);
         if (heard?.text.trim() && conv(id).rows === rows) ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text: printed(heard.text), command });
-        if (!left) setBusy(id, false);
+        // (A command's answer isn't the end of a round it went in beside.)
+        if (!left && !goals.between(id) && !(command && rounds.has(id))) setBusy(id, false);
       });
   }
+  // Whether it's in a turn that takes what's written to it: one of agentbook's, or a round of its goal, which Hermes
+  // starts by itself.
+  const inTurn = (id: string) => acpTurns.has(id) || (conv(id).busy && goals.on(id));
+  // Threads in a round of a goal.
+  const rounds = new Set<string>();
+  // Whether its turns run in the Hermes that's spoken to over ACP, wherever they came from: not one from a terminal.
+  const isHere = (id: string) => conv(id).source === "acp" || !!acp.current()?.open.has(newest(id));
+  // Whether the turn it's in is one Hermes started by itself: a goal's next round, or news of something it left running.
+  // ACP's cancel leaves that alone, and takes back what was written meanwhile, which waits for its end.
+  const startedItself = (id: string) => (all("SELECT display_kind FROM messages WHERE session_id = ? AND role = 'user' ORDER BY id DESC LIMIT 1", newest(id)) as { display_kind: string | null }[])[0]?.display_kind === "internal_notification";
+
+  const goals = hermesGoals({
+    row: (id) => (all("SELECT value FROM state_meta WHERE key = ?", `goal:${newest(id)}`) as { value: string }[])[0]?.value || null,
+    open: (id) => !!acp.current()?.open.has(newest(id)),
+    here: (id) => isHere(id),
+    say: async (id, text) => (await attach(id, newest(id))).rpc.call("session/prompt", { sessionId: newest(id), prompt: [{ type: "text", text }] }, 60e3),
+    run: (id, text) => acpPrompt(id, newest(id), text, "goal"),
+    busy: (id) => conv(id).busy,
+    prompted: (id) => acpTurns.has(id),
+    rows: (id) => (sync(), conv(id).rows),
+    held: (id, now) => ctx.goalHeld?.(id, now) || null,
+    seen: (id, goal) => void ctx.emit({ e: "goal", thread: id, goal }),
+  });
 
   // A terminal session continues with `hermes chat --resume`, without approvals (Hermes denies them). Hermes refuses a
   // source other than the one a session started with.
@@ -1051,13 +1136,16 @@ export function createHermes(): Runtime {
     if (c.source === "cron") throw new Error(blocked(id));
     const chat = chatOf(id);
     if (chat) return sendChat(id, chat, text, command);
+    // (A goal whose first word is one of /goal's own is still the goal.)
+    const ask = command === "goal" ? goalAsk(text) : null;
+    if (ask?.do === "set") text = goalCommand(ask.text, { dashes: true });
     if (c.source === "acp" || acp.current()?.open.has(newest(id))) return acpPrompt(id, newest(id), text, command);
     return chatResume(id, newest(id), text);
   }
 
   async function start(req: StartRequest) {
     if (req.gateway) return startChat(req);
-    const { cwd, prompt, shown = prompt, lid, mode, model, locked } = req;
+    const { cwd, prompt, shown = prompt, lid, mode, model, locked, goal } = req;
     startFolder(cwd);
     const a = await acp.start();
     // Its thread doesn't exist until Hermes names the session: the tools write to the launch's until then.
@@ -1073,11 +1161,19 @@ export function createHermes(): Runtime {
     ensurePost(id, { source: "acp", cwd, started_at: Date.now() / 1000 }, { lid, prompt });
     if (modeOf.get(id)) ctx.emit({ e: "fact", op: { t: "session.mode", post: id, mode: modeOf.get(id) } });
     ctx.emit({ e: "message", thread: id, from: "human", via: "dash", text: shown, resume: lid });
-    ctx.echo(id, prompt);
+    ctx.echo(id, goal ? goal.text : prompt);
     if (unmoded) ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text: `agentbook couldn't put Hermes in ${MODE_NAMES[mode]} mode, so it starts in ${MODE_NAMES[modeOf.get(id)] || "its own"}: ${unmoded}` });
     // Hermes may ask on the thread before it uses that model.
-    if (model) void toModel(id, model).catch((e) => says(id, unstarted(model, e))).then(() => acpPrompt(id, id, prompt)).finally(() => ctx.deliver(id));
-    else acpPrompt(id, id, prompt);
+    // A goal's first round takes the goal alone; what it's told beside it steers that round.
+    const begin = async () => {
+      if (!goal) return acpPrompt(id, id, prompt);
+      await acpPrompt(id, id, goalCommand(goal.text, { dashes: true }), "goal");
+      if (!goal.also) return;
+      ctx.echo(id, goal.also);
+      await acpPrompt(id, id, goal.also);
+    };
+    if (model) void toModel(id, model).catch((e) => says(id, unstarted(model, e))).then(begin).finally(() => ctx.deliver(id));
+    else void begin();
     return { id };
   }
 
@@ -1086,9 +1182,20 @@ export function createHermes(): Runtime {
   async function interrupt(id: string) {
     const chat = chatOf(id);
     if (chat) return channel.send(chat, "/stop", { quiet: true });
-    if (acpTurns.has(id)) return acp.cancel(newest(id));
-    if (running.has(id)) return void running.get(id).kill("SIGINT");
-    throw new Error("It's running in Hermes elsewhere. Stop it there.");
+    const asked = acpTurns.has(id);
+    if (isHere(id) && conv(id).busy && !(asked && !startedItself(id))) {
+      const cut = await cutTurn({ bin: bin(), args: hermesProfileArgs(), env: runtimeProviders.env("hermes") }, newest(id)).catch((e) => {
+        // One of a goal is the last one then, as the goal is held by now.
+        if (!asked && !goals.on(id)) throw e;
+        log(`hermes: couldn't cut the turn ${id} is in: ${e.message}`);
+        return false;
+      });
+      if (cut) return;
+    } else if (!asked) {
+      if (running.has(id)) return void running.get(id).kill("SIGINT");
+      throw new Error("Running in Hermes elsewhere: stop the turn there.");
+    }
+    acp.cancel(newest(id));
   }
 
   return {
@@ -1140,7 +1247,7 @@ export function createHermes(): Runtime {
     commands: { ready: (s) => (conv(s.id).source === "acp" || chatOf(s.id) ? true : "terminal"), list: async (s) => (chatOf(s.id) ? chatCommands : listCommands(s)) },
     // While its provider changes, and mid-turn but in an ACP turn of agentbook's or a chat, which take what you write as
     // a steer; a chat, while Hermes's gateway is away; and while it's switched to the model picked for it.
-    holds: (id) => runtimeProviders.changing("hermes") || (chatOf(id) ? !channel.connected() : !!posts.get(id)?.busy && !acpTurns.has(id)) || takesPick(id),
+    holds: (id) => runtimeProviders.changing("hermes") || (chatOf(id) ? !channel.connected() : !!posts.get(id)?.busy && !inTurn(id)) || takesPick(id),
     models: { list: () => models.list(), refuse: (s) => modelRefused(s.id) },
     // Over ACP only: a terminal session takes none from `hermes chat --resume`, and a channel's is its channel's.
     switches: {
@@ -1150,6 +1257,8 @@ export function createHermes(): Runtime {
         await inMode(await attach(s.id, newest(s.id)), newest(s.id), mode);
       },
     },
+    // Over ACP only: a chat in its gateway is its channel's, and one in a terminal takes no command from here.
+    goals: goals.driver,
     answer: (id, e) => answerChat(id, e) || acp.answer(e),
     interrupt,
     read: async (id) => conv(id).digest,

@@ -7,7 +7,7 @@ import type { Fallback } from "../../../plugin/shared/fallbacks.ts";
 import { modelName } from "../bar/compose-state.ts";
 import { post } from "../../lib/api.ts";
 import { clock, hhmm } from "../../lib/format.ts";
-import { agentOf, useApp } from "../../lib/store.ts";
+import { agentOf, threadRow, useApp } from "../../lib/store.ts";
 import type { Thread } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
 import type { Guest } from "../thread/guest-rows.ts";
@@ -77,7 +77,7 @@ export function FallbackLine({ s }: { s: Thread }) {
 export function FallbackLive({ s }: { s: Thread }) {
   const f = s.fallback;
   const id = elsewhere(f) ? f.post || f.lid : null;
-  const row = useApp((st) => (id ? st.rows[id] || st.more[id] : null));
+  const row = useApp((st) => (id ? threadRow(id, st) : null));
   const guest = (s.guests || []).find((g) => g.id === id);
   if (!id || s.mine === false) return null;
   const g = { ...(guest || {}), ...(row || {}), ...(guest?.rt ? { rt: guest.rt } : {}) } as Thread;

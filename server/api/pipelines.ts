@@ -5,8 +5,8 @@ import { folderId, sha256 } from "../../plugin/shared/hash.ts";
 import { uuidv7 } from "../../plugin/shared/ids.ts";
 import { fault, pipelineOf, readDraft, readPipeline } from "../../plugin/shared/pipeline-draft.ts";
 import type { Draft, PipelineAsk } from "../../plugin/shared/pipeline-draft.ts";
-import { PIPELINE_AGENT, PIPELINE_KINDS, harnessOf, rowOf, workerOf } from "../../plugin/shared/pipelines.ts";
-import type { FoundPipeline, Pipeline, PipelineCatalog, PipelineCheckout, PipelineFile, PipelineLast, PipelineList, PipelineOn, PipelineRow, PipelineRun, PipelineSummary, PipelineToImport, PipelineWhole, PipelinesFound } from "../../plugin/shared/pipelines.ts";
+import { PIPELINE_AGENT, PIPELINE_KINDS, harnessOf, mergeRuns, rowOf, workerOf } from "../../plugin/shared/pipelines.ts";
+import type { FoundPipeline, Pipeline, PipelineCatalog, PipelineCheckout, PipelineFile, PipelineLast, PipelineList, PipelineOn, PipelineRow, PipelineRun, PipelineRunAt, PipelineRuns, PipelineRunsPage, PipelineSummary, PipelineToImport, PipelineWhole, PipelinesFound } from "../../plugin/shared/pipelines.ts";
 import { isNewer, liveOf, versionsOf } from "../../plugin/shared/saved-pipelines.ts";
 import type { PipelineOrigin, SavedPipeline } from "../../plugin/shared/saved-pipelines.ts";
 import { canonical } from "../../plugin/shared/signed.ts";
@@ -247,23 +247,47 @@ route("POST", "/api/workspaces/:id/pipelines/import", async (req, res, { params 
 
 /* ---------- running one ---------- */
 
+// A run with its threads and files as the page knows them.
+const shown = <T extends { post?: string; files?: PipelineFile[] }>(D: Device, r: T) => ({
+  ...r, ...(r.post ? { post: relay.idOf(D, r.post) } : {}), ...(r.files ? { files: r.files.map((f) => ({ ...f, id: relay.idOf(D, f.id) })) } : {}),
+});
+const shownRun = <T extends PipelineSummary & Partial<PipelineRun>>(D: Device, r: T) => ({
+  ...shown(D, r), ...(r.thread ? { thread: relay.idOf(D, r.thread) } : {}), ...(r.visits ? { visits: r.visits.map((v) => shown(D, v)) } : {}),
+});
+
+// A machine's runs, all of them or those in `workspace`: one request, however many folders it has, which are asked at the
+// same time. Each folder is asked once, for every run there. An older agentbook-cli has those of one workspace at a time.
+route("GET", "/api/pipeline-runs", async (req, res, { query }) => {
+  const uid = asking(req);
+  const machine = query.get("machine"), only = query.get("workspace");
+  const here = (uid ? [...workspacesByCode(uid).values()] : [])
+    .filter((all) => !only || all.some((w) => w.id === only))
+    .flatMap((all) => checkouts(req, all).filter(({ source: s }) => s.online && s.machine === machine).flatMap((c) => (c.source.older ? all : all.slice(0, 1)).map((w) => ({ ...c, w }))))
+    .filter(({ source: s }, i, every) => s.older || every.findIndex((x) => x.source.root === s.root) === i);
+  const page = Object.fromEntries(["before", "filter"].flatMap((k) => (query.get(k) ? [[k, query.get(k)]] : [])));
+  const read = await Promise.all(here.map(({ D, source: { root }, w }) => relay.read(D, "read.pipelines", { root, workspace: w.id, view: "runs", ...page })));
+  const unread: PipelineRuns["unread"] = [];
+  const pages = read.map((r, i): PipelineRunsPage<PipelineRunAt> => {
+    const { D, source: { machine, folder, root }, w } = here[i];
+    const { runs = [], next, error } = (r.error ? r : r.data) as Answer & Partial<PipelineRunsPage>;
+    if (error) unread.push({ machine, root, error: String(error) });
+    return { runs: runs.map((x) => ({ ...shownRun(D, x), workspace: w.id, machine, folder })), next };
+  });
+  const answer: PipelineRuns = { ...mergeRuns(pages), unread };
+  ok(res, answer);
+});
+
 route("GET", "/api/workspaces/:id/pipelines", async (req, res, { params, query }) => {
   const w = workspace(req, res, params.id);
   if (!w) return;
   const view = query.get("view");
-  if (!["runs", "run", "ask"].includes(view)) return fail(res, 400, "No such view.");
+  if (!["run", "ask"].includes(view)) return fail(res, 400, "No such view.");
   const chosen = checkout(req, res, w, { machine: query.get("machine"), folder: query.get("folder") });
   if (!chosen) return;
   const { D, source } = chosen;
-  const args = { root: source.root, workspace: w.id, view };
-  for (const k of ["id", "before", "filter"]) if (query.get(k)) args[k] = query.get(k);
-  // A thread and the files on it, as the page knows them.
-  const threadOf = <T extends { post?: string; files?: PipelineFile[] }>(r: T) => ({
-    ...r, ...(r.post ? { post: relay.idOf(D, r.post) } : {}), ...(r.files ? { files: r.files.map((f) => ({ ...f, id: relay.idOf(D, f.id) })) } : {}),
-  });
-  const qualify = <T extends PipelineSummary & Partial<PipelineRun>>(r: T) => ({ ...threadOf(r), ...(r.thread ? { thread: relay.idOf(D, r.thread) } : {}), ...(r.visits ? { visits: r.visits.map(threadOf) } : {}) });
-  await readOf<Answer & { run?: PipelineRun; ask?: PipelineAsk; runs?: PipelineSummary[]; next?: string }>(res, D, "read.pipelines", args, {
-    as: (v) => v.run ? { run: qualify(v.run) } : v.ask ? { ask: threadOf(v.ask) } : { runs: (v.runs || []).map(qualify), next: v.next },
+  const args = { root: source.root, workspace: w.id, view, ...(query.get("id") ? { id: query.get("id") } : {}) };
+  await readOf<Answer & { run?: PipelineRun; ask?: PipelineAsk }>(res, D, "read.pipelines", args, {
+    as: (v) => (v.ask ? { ask: shown(D, v.ask) } : { run: shownRun(D, v.run) }),
   });
 });
 

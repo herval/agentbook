@@ -633,8 +633,9 @@ type Match = (e: KeptEdit) => boolean;
 
 // Works out a post's changes from its edits. `load(edit)` gives an edit's op when the edit only says where to
 // find it; `disk(abs)` the file as it is now (none for files on another machine).
-// `load`: an edit's op, read back from where it says; `disk`: a file as it is now (null: not there).
-export function createChanges({ load, disk = null }: { load: (e: KeptEdit) => EditOp | null | undefined; disk?: ((abs: string) => Known) | null }) {
+// `load`: an edit's op, read back from where it says; `disk`: a file as it is now (null: not there); `stamp`: what says
+// whether that's another file than it was, without reading it.
+export function createChanges({ load, disk = null, stamp = null }: { load: (e: KeptEdit) => EditOp | null | undefined; disk?: ((abs: string) => Known) | null; stamp?: ((abs: string) => string) | null }) {
   const ops = new Map<string, EditOp>(); // an edit's op, for the newest few hundred
   const memo = new Map<string, { key: string; at: number; value: ChangedFile[] }>(); // post + scope -> { key, at, value }
   const opOf = (e: KeptEdit): EditOp => {
@@ -649,11 +650,31 @@ export function createChanges({ load, disk = null }: { load: (e: KeptEdit) => Ed
     return op;
   };
 
+  // What each scope's edits did to a file (by its first and its last of them), kept while the thread edits that file no
+  // more: an edit anywhere asks for all of a thread's changes again, and most of its files are as they were. Only for
+  // edits that say where their op is, which is what tells one from another. `stamp`: the file's on disk, when its texts
+  // came from there (undefined: they didn't).
+  type Did = { ch: FileChange; nodiff: boolean };
+  type Kept = { edits: string; stamp: string | undefined; by: Map<string, Did> };
+  const did = new Map<string, Kept>(); // by post and file
+  const DID_MAX = 500;
+  function didTo(post: string, abs: string, list: KeptEdit[], useDisk: boolean): Kept | null {
+    if (list.some((e) => e.op || !e.src?.file)) return null;
+    const key = `${post}\u0000${abs}`;
+    const edits = `${useDisk}\n${list.map((e) => `${e.at} ${e.src.file} ${e.src.at} ${e.fi ?? ""}`).join("\n")}`;
+    const had = did.get(key);
+    did.delete(key); // the latest asked for last
+    const kept: Kept = had?.edits === edits && (had.stamp === undefined || had.stamp === stamp?.(abs)) ? had : { edits, stamp: undefined, by: new Map() };
+    did.set(key, kept);
+    if (did.size > DID_MAX) did.delete(did.keys().next().value);
+    return kept;
+  }
+
   // For each of `picks`, the files changed by the edits it matches, each with its kind, size, hunks and how they were
   // found. Files elsewhere than the session's folder come last, marked `elsewhere`; scratch files are left out.
   // A file's texts around its edits are worked out once for every pick: a thread with a hundred edits to a file has a
   // hundred steps, and going through all hundred again for each was most of what its changes took.
-  function compute(edits: KeptEdit[] | null | undefined, s: Where, picks: Match[], useDisk = true): ChangedFile[][] {
+  function compute(post: string, edits: KeptEdit[] | null | undefined, s: Where, picks: Match[], useDisk = true): ChangedFile[][] {
     const byFile = new Map<string, KeptEdit[]>();
     for (const e of edits || []) {
       if (scratch(e.abs, s)) continue;
@@ -663,21 +684,36 @@ export function createChanges({ load, disk = null }: { load: (e: KeptEdit) => Ed
     const found: ChangedFile[][] = picks.map(() => []);
     for (const [abs, all] of byFile) {
       const list = [...all].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+      const kept = didTo(post, abs, list, useDisk);
       let known: { fileOps: EditOp[]; K: Known[] } | null = null;
       picks.forEach((match, n) => {
         const from = list.findIndex(match);
         if (from < 0) return;
         const to = list.findLastIndex(match) + 1;
         const mine = list.slice(from, to);
-        if (!known) {
-          const fileOps = list.map(opOf);
-          known = { fileOps, K: statesOf(fileOps, disk && useDisk ? () => disk(abs) : null) };
+        let how = kept?.by.get(`${from}:${to}`);
+        if (!how) {
+          if (!known) {
+            const fileOps = list.map(opOf);
+            const read = () => {
+              // Its stamp from before it's read: one written in between is another file at the next look.
+              const at = stamp?.(abs);
+              if (kept && at !== kept.stamp) kept.by.clear();
+              if (kept && at !== undefined) kept.stamp = at;
+              else did.delete(`${post}\u0000${abs}`);
+              return disk(abs);
+            };
+            known = { fileOps, K: statesOf(fileOps, disk && useDisk ? read : null) };
+          }
+          const { fileOps, K } = known;
+          const ch = fileChange(fileOps, K, from, to);
+          how = { ch, nodiff: !ch.hunks.length && fileOps.slice(from, to).some((o) => o.unknown) };
+          // One that couldn't be read back may be next time.
+          if (!fileOps.some((o) => o.unknown)) kept?.by.set(`${from}:${to}`, how);
         }
-        const { fileOps, K } = known;
-        const ch = fileChange(fileOps, K, from, to);
+        const { ch, nodiff } = how;
         if (ch.kind === "gone") return;
         const cmd = mine.filter((e) => e.kind === "command").length;
-        const nodiff = !ch.hunks.length && fileOps.slice(from, to).some((o) => o.unknown);
         if (!ch.hunks.length && !nodiff) return;
         found[n].push({
           path: shownPath(abs, s, mine.at(-1).path),
@@ -719,7 +755,7 @@ export function createChanges({ load, disk = null }: { load: (e: KeptEdit) => Ed
       else missing.push(scope);
     }
     if (!missing.length) return out;
-    const found = compute(edits, s, missing.map((scope) => scopes.get(scope)), useDisk);
+    const found = compute(post, edits, s, missing.map((scope) => scopes.get(scope)), useDisk);
     missing.forEach((scope, n) => {
       out.set(scope, found[n]);
       memo.set(idOf(scope), { key, at: Date.now(), value: found[n] });

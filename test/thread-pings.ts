@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGate } from "../plugin/cli/gate.ts";
-import { applyGuest, PING_HEAD, PING_MAX_HOPS, PING_MAX_HOPS_LIMIT } from "../plugin/shared/guests.ts";
+import { applyGuest, PING_HEAD, PING_MAX_HOPS, PING_MAX_HOPS_LIMIT, pingFromLine, pingHeader, pingWords } from "../plugin/shared/guests.ts";
 import type { State } from "../plugin/shared/types.ts";
 import { makePasskey } from "./fake-passkey.ts";
 import { type Agentbook, spawnAgentbook, testPort } from "./harness.ts";
@@ -29,6 +29,16 @@ const check = (cond: unknown, label: string, extra: unknown = ""): void => {
   check(st.thread_pings?.h1?.hops === 3, "thread.ping_hops keeps a thread's count with no grant before it");
   applyGuest(st, { t: "thread.ping_hops", host: "h1", hops: 0 }, at);
   check(!st.thread_pings?.h1, "a count back to 0 is dropped");
+}
+
+// ---------- 1b. What a ping says, for the page ----------
+{
+  const head = pingHeader({ id: "pg-1", from_post: "p-1", from_label: "wren", from_agent: "Codex", hop: 1, max_hops: 6 }, "h1", 6);
+  const said = "The rows are 28 px now.\n\nSo is the header.";
+  const whys = ['where Oscar named your thread: "Tell Claude curlew (the promo). Then ab_ping it"', "which Oscar allowed to message yours", "which started yours", "which you started", "answering your ping"];
+  const left = whys.filter((why) => pingWords(`${head}\n\n${pingFromLine({ person: "Oscar", title: 'The "sheet" (v2), again', host: "h1", why, name: "Codex wren" })}\n\n${said}`) !== said);
+  check(!left.length, "a ping reads as its sender's words alone, whatever let it write", left.join(" / "));
+  check(pingWords(`${head}\n\n${said}`) === said && pingWords(said) === said, "one in the same conversation too");
 }
 
 // ---------- 2. The machine's gate ----------
@@ -251,6 +261,7 @@ try {
   const x2Msg = ((await x2.get("/events?ack=1")).events || []).find((e: Json) => e.event?.type === "message");
   const x2Text = String(x2Msg?.event?.text || "");
   check(PING_HEAD.test(x2Text) && x2Text.includes(askedX) && x2Text.includes("rebase before you deploy") && x2Msg.event.ping?.from_label === "petrel", "it hears it under the peer header, with what the person wrote that named it", x2Text.slice(0, 600));
+  check(pingWords(x2Text) === "main has the web edits now: rebase before you deploy", "and the page shows only what was sent", pingWords(x2Text).slice(0, 600));
   check(!(await owner.get("/api/sessions/sess-x2")).guests?.length && !(await owner.get("/api/sessions/sess-x1")).guests?.length, "neither thread joins the other");
   const answered = await x2.post("/thread/ping", { to: "petrel", text: "rebased, deploying from my branch" });
   check(answered.status === 200 && answered.hop === 2, "the thread it reached answers with a ping of its own (hop 2)", JSON.stringify(answered));

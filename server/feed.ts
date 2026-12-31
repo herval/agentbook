@@ -27,6 +27,7 @@
 import { found, haystack, searchWords, typoBudget } from "../plugin/shared/search.ts";
 import type { Message } from "../plugin/shared/api.ts";
 import { isTalkId } from "../plugin/shared/talks.ts";
+import { CHECK_ROWS, checkKept } from "../plugin/shared/touched.ts";
 import type { PipelineCourse } from "../plugin/shared/pipelines.ts";
 import type { Iso, UnreadReason } from "../plugin/shared/types.ts";
 import { FOLD_MS } from "../plugin/shared/feed-posts.ts";
@@ -111,6 +112,8 @@ export interface FeedTask {
   at?: Iso;
   moved?: Iso | null;
   feed_archived?: boolean;
+  // A thread booked it and starts it by itself (plugin/shared/api.ts's TaskRow).
+  in_hand?: boolean;
 }
 // A post you see (server/api/feed-posts.ts's postRow): who posted it, the group it's in, and how it stands for you.
 // `folded`: the quiet posts from its source that fold into its card, newest first.
@@ -179,6 +182,8 @@ export interface FeedView {
   machine?: string | null;
   // The threads that don't reach the person's own feed, by id.
   offFeed?: Set<string>;
+  // `sessions` in two (views.ts's View): their archived threads, the same list while nothing in them changed; and the rest.
+  readonly shelf?: { kept: FeedThread[]; rest: FeedThread[] };
 }
 // The address's narrowing (feedParams).
 export interface FeedParams {
@@ -294,6 +299,19 @@ function nestOf<T extends FeedThread>(pool: T[], holds: (s: T) => boolean = () =
   return { nested: (s: { id: string }) => root.has(s.id), as, has: (id: string | null) => byId.has(id) && (!!byId.get(id).pipeline || !shelf(byId.get(id))) };
 }
 
+// A person's archived threads in two, once for as long as they're the same: the ones under another or with one under them, or
+// a pipeline's run (nestOf looks at those with the rest), and the ones on their own.
+const ties = new WeakMap<FeedThread[], { tied: FeedThread[]; lone: FeedThread[] }>();
+function tiesOf<T extends FeedThread>(kept: T[]): { tied: T[]; lone: T[] } {
+  const had = ties.get(kept) as { tied: T[]; lone: T[] } | undefined;
+  if (had) return had;
+  const over = new Set(kept.map(parentId));
+  const isTied = (s: T) => !!s.pipeline || !!parentId(s) || over.has(s.id);
+  const out = { tied: kept.filter(isTied), lone: kept.filter((s) => !isTied(s)) };
+  ties.set(kept, out);
+  return out;
+}
+
 // The address's narrowing: `?filter=working&sort=activity&agent=a,b&workspace=w&page=p&group=g&q=words`. `feed=1`: it's your feed,
 // so of others' threads only what reaches you (not in the view's `offFeed`: an agent you follow, what you're in), and no
 // run of a routine that doesn't post there (in `offFeed` too, plugin/shared/routine-feed.ts); an agent's
@@ -353,12 +371,16 @@ export function foldPosts<X extends FeedFPost>(posts: X[]): X[] {
 // Workspaces, each with its checkouts on every machine, and the ones each thread ran in (or below): as app.js's
 // workspaces().
 export interface Workspaces {
+  // Which workspaces there are and where, for what's kept of the archived threads in them (side.ts).
+  key: string;
   list: { id: string; checkouts: { machine: string; root: string }[] }[];
   of: (s: { id: string }) => string[];
   under: (x: { root?: string | null; machine?: string }) => string[];
 }
-// Once per view, which nothing changes once it's made: the sidebar, a feed's list and its cards each ask.
+// Once per view, which nothing changes once it's made: the sidebar, a feed's list and its cards each ask. And where its
+// archived threads ran once for as long as neither they nor the workspaces change (`key`: those, and their checkouts).
 const placed = new WeakMap<FeedView, Workspaces>();
+const shelfPlaced = new WeakMap<FeedThread[], { key: string; of: Map<string, string[]> }>();
 export function workspacesOf(v: FeedView): Workspaces {
   const had = placed.get(v);
   if (had) return had;
@@ -382,11 +404,18 @@ export function workspacesOf(v: FeedView): Workspaces {
     roots.set(x.root, ids);
     return ids;
   };
-  const of = new Map<string, string[]>();
-  for (const s of v.sessions) if (s.root) of.set(s.id, under(s));
+  const placesOf = (threads: FeedThread[]) => new Map(threads.flatMap((s): [string, string[]][] => (s.root ? [[s.id, under(s)]] : [])));
+  const of = placesOf(v.shelf ? v.shelf.rest : v.sessions);
+  let away: Map<string, string[]> | null = null;
+  if (v.shelf) {
+    const key = JSON.stringify([v.machine, list]);
+    const had = shelfPlaced.get(v.shelf.kept);
+    if (had?.key !== key) shelfPlaced.set(v.shelf.kept, { key, of: (away = placesOf(v.shelf.kept)) });
+    else away = had.of;
+  }
   // A thread of a person's own is in the workspace it names.
   for (const t of v.talks || []) if (t.workspace) of.set(t.id, [t.workspace]);
-  const out = { list, of: (s: { id: string }) => of.get(s.id) || [], under };
+  const out = { list, key: v.shelf ? shelfPlaced.get(v.shelf.kept).key : "", of: (s: { id: string }) => of.get(s.id) || away?.get(s.id) || [], under };
   placed.set(v, out);
   return out;
 }
@@ -503,7 +532,14 @@ export interface Feed<T = FeedThread, P = FeedPage, L = FeedLaunch, R extends Fe
 // `theirs`: contacts' things from other agentbooks that reach you, for your feed (never in the view, which agents read).
 // `people`: those, and others' threads on your page that reach your feed (People's feed): nothing of yours, and nothing
 // narrows them but status and search.
-export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V, { filter = "all", sort = "started", order = "", scope, q = "", feed = false, people = false, subs = false }: FeedParams, { messages = null, theirs = [] }: { messages?: MessageHits | null; theirs?: R[] } = {}): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>> {
+type With<R> = { messages?: MessageHits | null; theirs?: R[] };
+export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V, params: FeedParams, more: With<R> = {}): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>> {
+  const f = feedMade(v, params, more, v.shelf);
+  const said = (x: typeof f) => ({ list: x.list.map((it) => [it.key, it.sort]), counts: x.counts, menus: x.menus });
+  if (CHECK_ROWS && v.shelf) checkKept("a feed without its archived threads", said(f), said(feedMade(v, params, more)));
+  return f;
+}
+function feedMade<V extends FeedView, R extends FeedTheir>(v: V, { filter = "all", sort = "started", order = "", scope, q = "", feed = false, people = false, subs = false }: FeedParams, { messages = null, theirs = [] }: With<R>, shelf?: V["shelf"]): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>> {
   const agents = new Map(v.agents.map((a) => [a.id, a]));
   const ws = workspacesOf(v);
   const search = q ? searchOf(v, q, messages) : null;
@@ -518,7 +554,13 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   // so; a thread of an agent's unless it says it isn't).
   const others = (s: FeedThread) => (s.talk ? !s.mine : s.mine === false);
   const reaches = (s: FeedThread) => (people ? others(s) && !v.offFeed?.has(s.id) : !feed || !!search || !v.offFeed?.has(s.id));
-  const items: ThreadIn<V>[] = [...v.sessions, ...(v.talks || [])].filter((s) => reaches(s) && (!search || search.finds(s)) && (!hiddenAgent(agents.get(s.agent)) || scope.agent.includes(s.agent)));
+  const isListed = (s: FeedThread) => reaches(s) && (!search || search.finds(s)) && (!hiddenAgent(agents.get(s.agent)) || scope.agent.includes(s.agent));
+  // On any filter but theirs, archived threads only count. One that's under no other and has none under it says nothing of
+  // the rest either, so those are counted (`lone`) and not gone through with them.
+  const apart = !search && filter !== "archived" && shelf ? { rest: shelf.rest, ...tiesOf(shelf.kept) } : null;
+  const pool: ThreadIn<V>[] = apart ? [...apart.rest, ...apart.tied] : v.sessions;
+  const items: ThreadIn<V>[] = [...pool, ...(v.talks || [])].filter(isListed);
+  const lone = apart ? apart.lone.filter((s) => isListed(s) && inScope(of, s)).length : 0;
   const pageMatches = (p: FeedPage) => !search || search.pageFinds(p);
   // The pages it can show: none when narrowed to an agent, a workspace or a group (a page isn't in one).
   const feedPages: PageIn<V>[] = people || scope.agent.length || scope.workspace.length || scope.group.length ? [] : (v.pages || []).filter((p) => (scope.page.length ? scope.page.includes(p.id) : p.followed) && pageMatches(p));
@@ -526,10 +568,11 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const away = (p: FeedPage) => !!p.archived || !!p.feed_archived;
   const shownPages = ["all", "pages"].includes(filter) ? feedPages.filter((p) => !away(p)) : filter === "archived" ? feedPages.filter(away) : [];
   // Tasks: on your feed alone, not a thread's own to-dos, nor in the Inbox's order; narrowed by their own agent (and
-  // the agents they were sent to), workspace, pages and group. One whose card you archived is under Archived.
+  // the agents they were sent to), workspace, pages and group. One whose card you archived is under Archived; one that the
+  // thread which booked it starts by itself is under Tasks alone.
   const taskOf: Record<ScopeKey, (t: FeedTask) => string[]> = { agent: (t) => [...new Set([t.agent, ...(t.sent || []).map((e) => e.agent)].filter(Boolean))], workspace: (t) => [t.workspace], page: (t) => [...(t.pages || []).map((e) => e.page), ...(t.page ? [t.page] : [])], group: (t) => [t.group] };
   const taskPool: TaskIn<V>[] = feed && order !== "inbox" ? (v.tasks || []).filter((t) => t.scope !== "thread" && (!search || search.terms.every((w) => found(taskHay(t), w)))) : [];
-  const taskShows = (t: FeedTask) => (t.feed_archived ? filter === "archived" : ["all", "tasks"].includes(filter));
+  const taskShows = (t: FeedTask) => (t.feed_archived ? filter === "archived" : filter === "tasks" || (filter === "all" && !t.in_hand));
   const feedTasks = taskPool.filter((t) => inScope(taskOf, t));
   const shownTasks = feedTasks.filter(taskShows);
   // Posts: on your feed, and on a group's page (narrowed to it); by their poster's agent, and their group. Not where
@@ -569,14 +612,14 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   // The status menu: how many each would show as the other menus narrow it. Pages, once some page could show;
   // Hidden, once something is.
   const postN = (f: string) => (f === "all" || f === "posts" || f === "needs" ? foldPosts(postPool.filter((p) => !p.feed_archived && (f !== "needs" || !!p.asks))).length : 0);
-  const stateN = (f: string) => (f === "pages" ? feedPages.filter((p) => !away(p)).length : f === "tasks" ? feedTasks.filter((t) => !t.feed_archived).length : f === "posts" ? postN(f) : threadsIn(f).length + postN(f)) + theirsShown.filter((r) => theirIn(r, f)).length;
+  const stateN = (f: string) => (f === "pages" ? feedPages.filter((p) => !away(p)).length : f === "tasks" ? feedTasks.filter((t) => !t.feed_archived).length : f === "posts" ? postN(f) : threadsIn(f).length + (f === "archived" ? lone : 0) + postN(f)) + theirsShown.filter((r) => theirIn(r, f)).length;
   // People's: its threads by how they go, then each kind.
   const states = people ? ["all", "working", "needs", "idle", "done", "threads", "pages", ...KINDS] : ["all", "unread", "working", "needs", "idle", "done"];
   if (!people && (feedPages.some((p) => !away(p)) || theirsShown.some((r) => r.type === "page") || filter === "pages")) states.push("pages");
   if (!people && (feedTasks.some((t) => !t.feed_archived) || filter === "tasks")) states.push("tasks");
   if (!people && (postPool.some((p) => !p.feed_archived) || filter === "posts")) states.push("posts");
   // Nothing of theirs is hidden or archived: People's feed has neither.
-  if (!people && (filter === "hidden" || v.sessions.some((s) => s.hidden && !s.archived))) states.push("hidden");
+  if (!people && (filter === "hidden" || pool.some((s) => s.hidden && !s.archived))) states.push("hidden");
   if (!people) states.push("archived");
   const counts = { states: Object.fromEntries(states.map((f) => [f, stateN(f)])), threads: threads.length + theirList.filter((r) => r.type === "thread").length, pages: shownPages.length + theirList.filter((r) => r.type === "page").length, tasks: shownTasks.length, posts: shownPosts.length };
 

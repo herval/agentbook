@@ -32,7 +32,8 @@ export interface AppState {
   booted: boolean;
   // The chrome (side.ts).
   data: PageData | null;
-  // Thread rows: the chrome's (every open thread, and those it names), then those other screens' answers brought.
+  // Thread rows: the chrome's (every open thread, the archived ones those name, and the ones asked for since, side.ts),
+  // then those other screens' answers brought.
   rows: Record<string, Thread>;
   more: Record<string, Thread>;
   // Everyone with an account here, for their avatars.
@@ -83,8 +84,18 @@ const fallbackAgent = (id: string): AgentSeen => {
 export const agentOf = (id: string | null | undefined, data = getApp().data): AgentSeen => (id == null ? PRIVATE_AGENT : data?.agents.find((a) => a.id === id) || fallbackAgent(id));
 export const useAgent = (id: string | null | undefined): AgentSeen => useApp((s) => agentOf(id, s.data));
 
-// A thread's row, wherever the page has it: the chrome's, another screen's, a card the feed shows, or the open thread.
+// A thread's row, wherever the page has it: the chrome's, another screen's, a card the feed shows, or the open thread. One
+// it doesn't have is asked for (side.ts), and what looked it up draws again with it: the chrome leaves out archived
+// threads that no open one names.
 export function threadRow(id: string | null | undefined, s: AppState = getApp()): Thread | undefined {
+  const row = knownRow(id, s);
+  if (!row && id) lookFor(id);
+  return row;
+}
+let lookFor: (id: string) => void = () => {};
+export const onUnknownRow = (ask: (id: string) => void) => void (lookFor = ask);
+// The same without asking, for what goes through many threads and only wants the ones going on.
+export function knownRow(id: string | null | undefined, s: AppState = getApp()): Thread | undefined {
   if (id == null) return undefined;
   return s.rows[id] || s.more[id] || (s.feed?.records[`thread:${id}`] as Thread) || (s.open?.id === id ? (s.open.detail as Thread) : undefined) || (s.behind?.id === id ? s.behind : undefined);
 }
@@ -103,6 +114,9 @@ export function takeRows(rows: Thread[] | null | undefined) {
 }
 export const allRows = (s: AppState = getApp()): Thread[] => [...Object.values(s.rows), ...Object.values(s.more).filter((r) => !s.rows[r.id])];
 
+// Someone you invited by email goes by the address until they accept, wherever a username would be.
+export const isAddress = (user: string) => user.includes("@");
+export const calledBy = (user: string) => (isAddress(user) ? user : `@${user}`);
 // A person, by their username: you, or someone with an account here.
 export const ME = "@me";
 const fallbackPeople = new Map<string, Person>();

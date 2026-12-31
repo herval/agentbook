@@ -11,6 +11,7 @@
 // each running Claude Code process to the post it's on; hooks and the MCP server address it by process.
 
 import { held } from "./fallbacks.ts";
+import { goalRests, goalWhy, openingLine, unanswered, withLead } from "./goals.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { goesInReply, isPicture, lifeKept, lifeOf } from "./life.ts";
@@ -20,7 +21,7 @@ import { HOME } from "./home.ts";
 import { applyRoutine, mergeRoutineOk, routineCodeGains } from "./routines.ts";
 import { applyPipeline } from "./saved-pipelines.ts";
 import { plainMentions } from "./mentions.ts";
-import { applyPage, pageSummary, postPages } from "./pages.ts";
+import { applyPage, pageOfPost, pageSummary, postPages } from "./pages.ts";
 import { stepTurn } from "./pipelines.ts";
 import { applyGroup, groupPostsFrom, groupSummary } from "./groups.ts";
 import { dropTypedOn } from "./notes-hubs.ts";
@@ -37,13 +38,14 @@ import { CHECK_ROWS, checkKept, Touched } from "./touched.ts";
 import { presetName } from "./presets.ts";
 import { applyAgent } from "./reducers/agents.ts";
 import { applyFollow } from "./reducers/follows.ts";
-import { applyLaunch, helloLaunch, wakes, wakesNow } from "./reducers/launches.ts";
+import { applyLaunch, helloLaunch, wakes, wakesNow, wokenBy } from "./reducers/launches.ts";
 import { applyMessage } from "./reducers/messages.ts";
 import { applyFile, applyQuestion, applyTodo } from "./reducers/questions.ts";
 import { applyServer } from "./reducers/server.ts";
 import { applySession, foldedInto, freeName, keepsNothing, pinsOf, pinTexts } from "./reducers/sessions.ts";
 import { applyTask, applyWorkspace, linkPost } from "./reducers/tasks.ts";
 import { markRuns } from "./routine-feed.ts";
+import { latestFirst, within } from "./times.ts";
 import { isListed } from "./runtimes.ts";
 import type { LiveLine } from "./api.ts";
 import type { ApplyContext } from "./reducers/common.ts";
@@ -232,7 +234,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
     const count = new Map<string, number>();
     for (const m of state.messages) count.set(m.post, (count.get(m.post) || 0) + 1);
     const stays = new Set<string>();
-    for (const q of state.questions) if (!q.answered) stays.add(q.post);
+    for (const q of state.questions) if (unanswered(q)) stays.add(q.post);
     for (const m of state.messages) if (m.queued || m.failed) stays.add(m.post);
     const lately = (p: string): number => Math.max(used.get(p) || 0, Date.parse(state.sessions[p]?.updated) || 0);
     const now = Date.now();
@@ -303,6 +305,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "session.group":
       case "session.wip":
       case "session.paged":
+      case "session.booked":
       case "session.when":
       case "session.visibility":
       case "session.where":
@@ -316,6 +319,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "session.mode":
       case "session.effort":
       case "session.fallback":
+      case "session.goal":
       case "session.fold":
       case "session.snapshot":
         applySession(state, op, ctx);
@@ -343,6 +347,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
         applyLaunch(state, op, now);
         break;
       case "question.ask":
+      case "question.pass":
       case "question.answer":
         applyQuestion(state, op, ctx);
         break;
@@ -377,6 +382,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "task.add":
       case "task.scope":
       case "task.edit":
+      case "task.told":
       case "task.done":
       case "task.sync":
       case "task.move":
@@ -567,8 +573,9 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       if (rec && "home" in op && rec.home === undefined) rec.home = (o.home as string | null) ?? null;
     }
     // Not the agents on one: that list is put together with another page's on its own (agents-on.ts), so a page that was
-    // away while the thing changed elsewhere doesn't have the later copy by saying who's on it.
-    if (op.t !== "record.put" && op.t !== "page.agents" && op.t !== "note.agents" && op.t !== "group.agents" && op.t !== "task.agents")
+    // away while the thing changed elsewhere doesn't have the later copy by saying who's on it. Nor that a task's day was
+    // told, the same (days.ts): one ticked off elsewhere before 9:00 would be open again.
+    if (op.t !== "record.put" && op.t !== "page.agents" && op.t !== "note.agents" && op.t !== "group.agents" && op.t !== "task.agents" && op.t !== "task.told")
       for (const [kind, id] of recordsOfOp(op)) {
         const rec = (state[kind] as Record<string, { changed?: string }> | undefined)?.[id];
         if (rec) rec.changed = now;
@@ -866,11 +873,13 @@ function picturesOf(out: FeedSummary | null | undefined, files: FileRecord[]): {
 // expired, its account, a usage limit, a refused request) stops it until someone does something, so it needs you.
 export const PASSING_ERRORS = new Set(["server_error", "overloaded"]);
 // What of a thread says whether it stopped, and how far along it is: a whole one, or a view's row of one.
-type Progress = Partial<Pick<Session, "state" | "busy" | "asleep" | "rests" | "archived" | "failed" | "dismissed" | "fallback">>;
+type Progress = Partial<Pick<Session, "state" | "busy" | "asleep" | "rests" | "archived" | "failed" | "dismissed" | "fallback" | "goal">>;
 // Whether you dismissed what it asked then, or the error that stopped it then (session.flag's `dismissed`).
 const dismissed = (s: Progress, at: Iso): boolean => !!s.dismissed && s.dismissed >= at;
 // Not one another agent has taken over, or is about to (fallbacks.ts).
 const stopped = (s: Progress): boolean => !held(s.fallback) && !s.busy && !s.archived && !!s.failed && !PASSING_ERRORS.has(s.failed.error) && !dismissed(s, s.failed.at);
+// Its goal goes nowhere (goals.ts), and waits for your word: until you write to it, or dismiss that.
+const stuck = (s: Progress): boolean => !s.busy && !s.archived && s.goal?.state === "stuck" && !dismissed(s, s.goal.since);
 // What stopped it, in a line: the first thing Claude Code said, without the link it gives.
 const stopLine = (f: SessionFailure): string => (f.text || "An API error ended its turn").split(/(?<=\.)\s/)[0].replace(/\s*\(https?:[^)]*\)/, "");
 
@@ -929,8 +938,10 @@ export function liveNow(s: Pick<Session, "state" | "turn_started">, live: LiveLi
 // rests, is done too, unless it asked you something: either way it isn't running, and writing to it picks it back up. One with
 // work going on its own between turns (`going`: a shell watching a CI run, a monitor) is working on that. One an API
 // error stopped needs you (`stopped`), and so does one whose turn ended saying it needs you or is blocked (`asking`,
-// endedAsking), until you write to it, dismiss it or archive it. One being woken with what you sent is working on that
-// (`waking`), though its turn starts a moment later.
+// endedAsking), until you write to it, dismiss it or archive it. One being woken with what you sent, or just
+// started with it, is working on that (`waking`), though its turn starts a moment later. One whose goal is on (goals.ts)
+// goes on by itself, asleep until there's news or not, and is idle when that's a day to come or a person; one whose goal is
+// stuck needs you.
 // `open`: its open questions; `going`: what it has going between turns; `asking`: what its last turn ended asking.
 export function effective(s: Progress, open: number, going = 0, asking: unknown = null, waking = false): "done" | "needs" | "working" | "idle" {
   if (waking && !open && s.state !== "waiting") return "working";
@@ -939,7 +950,8 @@ export function effective(s: Progress, open: number, going = 0, asking: unknown 
   // It can't go on until you do.
   if (stopped(s)) return "needs";
   if (s.busy || s.state === "working" || (going && !s.asleep)) return "working";
-  if (asking && !s.archived) return "needs";
+  if ((asking || stuck(s)) && !s.archived) return "needs";
+  if (s.goal?.state === "on" && !goalRests(s.goal) && !s.archived && (!s.failed || PASSING_ERRORS.has(s.failed.error))) return "working";
   return s.asleep || s.state === "done" ? "done" : "idle";
 }
 // Its state (`effective`), when it isn't a question or a prompt that makes it need you what does (`asking`, for the
@@ -952,20 +964,21 @@ export function stateOf(was: Session, open: number, going: number, said: Message
   // A pipeline's run asks at its approvals, and is over when the run is, whatever a step's last words were.
   const ended = s.pipeline || step ? null : endedAsking(said);
   const asking = ended && !dismissed(s, ended.at) ? ended : null;
-  const waking = !s.busy && launches.some((l) => wakes(s, l));
+  // A new thread whose agent said something had its first turn, whether or not that one's start was heard of.
+  const waking = !s.busy && launches.some((l) => wakes(s, l) && (l.resume || !said?.some((m) => m.from === "agent")));
   const e = effective(s, open, going, asking, waking);
   if (waking && e === "working") return { effective: e, waking: true };
   if (e === "needs") {
     if (open || s.state === "waiting") return { effective: e };
-    return { effective: e, asking: stopped(s) ? { kind: "stopped", line: stopLine(s.failed), at: s.failed.at } : asking };
+    return { effective: e, asking: stopped(s) ? { kind: "stopped", line: stopLine(s.failed), at: s.failed.at } : asking || (stuck(s) ? { kind: "stuck", line: goalWhy(s.goal, "stuck"), at: s.goal.since } : null) };
   }
-  if ((e === "idle" || e === "done") && !s.archived && (s.pipeline ? s.pipeline.status === "succeeded" : endedDone(said))) return { effective: e, finished: true };
+  if ((e === "idle" || e === "done") && !s.archived && s.goal?.state !== "on" && (s.pipeline ? s.pipeline.status === "succeeded" : endedDone(said))) return { effective: e, finished: true };
   return { effective: e };
 }
 
 // Without a title of its own, its runtime's name for it or else its prompt's first line, with the pages and widgets
 // either names in words (a name agentbook gave it at the start is that first line too: OpenClaw's).
-const titleOf = (s: Session, pages: Record<string, Page> = {}): string => s.title || (s.ai_title ? plainMentions(s.ai_title, pages) : null) || (s.prompt ? plainMentions(s.prompt.split("\n")[0], pages).slice(0, 120) : null) || "New thread";
+const titleOf = (s: Session, pages: Record<string, Page> = {}): string => s.title || (s.ai_title ? plainMentions(s.ai_title, pages) : null) || (s.prompt ? plainMentions(openingLine(s.prompt), pages).slice(0, 120) : null) || "New thread";
 
 // The feed: every post in summary, plus what needs you. Full conversations load per session. `going(s)`: what a
 // session has going between its turns, as its runtime knows it ([{ id, kind, title, started }]).
@@ -973,12 +986,61 @@ const titleOf = (s: Session, pages: Record<string, Page> = {}): string => s.titl
 type Work = { id: string; kind: string; title: string; started: Iso }[] | null;
 type Going = (s: Session) => Work;
 // Each thread's row, kept from one publicState to the next (`kept`, one per store): the same object while nothing in it
-// changed. `at`: its thread's number then (touched.ts); the rest, what a row takes from elsewhere. One a resume may be
-// waking is made each time: that shows for a while (WAKE_SHOWN_MS).
+// changed. `at`: its thread's number then (touched.ts); the rest, what a row takes from elsewhere. One a resume or
+// a start may be waking is made each time: that shows for a while (WAKE_SHOWN_MS).
 interface KeptRow { at: number; work: Work; step: boolean; page: string | null; row: ReturnType<ReturnType<typeof rowMaker>> }
 export type KeptRows = Map<string, KeptRow>;
+type Row = KeptRow["row"];
+// The archived threads of a store that are over or asleep, and nobody's step: nearly all a machine has after a while, whose
+// rows change only when an op touches one (touched.ts). What publicState makes of them is kept whole, so it goes through the
+// others alone. `now`: the number of the last change when they were (Touched); `rows`: which they are; `list`: their rows, in
+// the order they're listed; `counts`: what they come to.
+interface Still {
+  now: number;
+  rows: Set<string>;
+  list: Placed[];
+  counts: ReturnType<typeof countsOf>;
+}
+interface Placed { row: Row; i: number }
+const stills = new WeakMap<KeptRows, Still>();
+const isStill = (s: Session) => !!s.archived && (s.state === "done" || !!s.asleep) && !s.started_from;
+// How many threads each agent has and how they're going, and those that ran in each folder (`top`: the one listed first).
+type AgentCount = Record<"sessions" | "working" | "needs" | "idle" | "done" | "finished", number>;
+function countsOf(list: Placed[]) {
+  const agents = new Map<string, AgentCount>();
+  const folders = new Map<string, { sessions: number; live: number; top: Placed }>();
+  for (const x of list) {
+    const s = x.row;
+    const shown = !s.archived && !s.hidden;
+    let a = agents.get(s.agent);
+    if (!a) agents.set(s.agent, (a = { sessions: 0, working: 0, needs: 0, idle: 0, done: 0, finished: 0 }));
+    a.sessions++;
+    // What's live on it counts what's in the feed: an archived or hidden post isn't (unless it needs you).
+    if ((shown || s.effective === "needs") && s.effective in a) a[s.effective as keyof AgentCount]++;
+    if (shown && s.finished) a.finished++;
+    if (!s.root) continue;
+    const f = folders.get(s.root);
+    if (!f) folders.set(s.root, { sessions: 1, live: shown && s.effective !== "done" ? 1 : 0, top: x });
+    else {
+      f.sessions++;
+      if (shown && s.effective !== "done") f.live++;
+    }
+  }
+  return { agents, folders };
+}
+// Two lists in the same order, as one.
+function merged<T>(a: T[], b: T[], order: (x: T, y: T) => number): T[] {
+  const out: T[] = [];
+  let i = 0;
+  for (const y of b) {
+    while (i < a.length && order(a[i], y) < 0) out.push(a[i++]);
+    out.push(y);
+  }
+  while (i < a.length) out.push(a[i++]);
+  return out;
+}
 // Makes the rows of some of a store's threads (`some`; all of them without), going through its history once.
-function rowMaker(state: State, resumes: Launch[], some: Set<string> | null = null) {
+function rowMaker(state: State, waking: Launch[], some: Set<string> | null = null) {
   const open: Record<string, number> = {};
   const asked: Record<string, Question[]> = {};
   for (const q of state.questions) {
@@ -1000,7 +1062,7 @@ function rowMaker(state: State, resumes: Launch[], some: Set<string> | null = nu
     // the messages it shows from the server, cardRuns).
     const { skills, skill_uses, mcps, mcp_uses, runs, ...rest } = s;
     const said = out ? out.last_messages : latestSaid(msgs, filesBy[s.id] || []);
-    const how = stateOf(s, open[s.id], work?.length, out ? said : msgs, resumes, step);
+    const how = stateOf(s, open[s.id], work?.length, (asked[s.id] || []).some(withLead) ? [] : out ? said : msgs, waking, step);
     return {
       ...rest,
       title: titleOf(s, state.pages),
@@ -1022,51 +1084,72 @@ function rowMaker(state: State, resumes: Launch[], some: Set<string> | null = nu
 }
 export function publicState(state: State, { going = () => null, kept = null }: { going?: Going; kept?: KeptRows | null } = {}) {
   const pageOf = postPages(state);
-  const resumes = wakesNow(state.launches);
-  const woken = new Set(resumes.map((l) => l.post));
+  const waking = wakesNow(state);
+  const woken = wokenBy(state, waking);
   const { touched } = state;
-  const now = Object.values(state.sessions).map((s) => ({ s, work: s.state !== "done" && !s.asleep ? going(s) : null, step: stepTurn(state, s), page: pageOf[s.id] || null, at: touched?.at(s.id) ?? 0 }));
+  const all = Object.values(state.sessions);
+  // The archived ones as they were (Still), unless one of them changed, or another is one now.
+  let still = kept && touched ? stills.get(kept) : undefined;
+  const moved = (id: string) => still.rows.has(id) || (!!state.sessions[id] && isStill(state.sessions[id]));
+  if (still && (touched.all > still.now || touched.since(still.now).some(moved) || [...woken].some((id) => still.rows.has(id)))) still = undefined;
+  let others = all.flatMap((s, i) => (still?.rows.has(s.id) ? [] : { s, i }));
+  // (One that went without an op, with its person's data: server/purge.ts.)
+  if (still && all.length - others.length !== still.rows.size) [still, others] = [undefined, all.map((s, i) => ({ s, i }))];
+  const now = others.map(({ s, i }) => ({ s, i, work: s.state !== "done" && !s.asleep ? going(s) : null, step: stepTurn(state, s), page: pageOf[s.id] || null, at: touched?.at(s.id) ?? 0 }));
   const had = new Map<string, KeptRow>();
   if (kept && touched)
     for (const n of now) {
       const k = kept.get(n.s.id);
       if (k && k.at === n.at && k.work === n.work && k.step === n.step && k.page === n.page && !woken.has(n.s.id)) had.set(n.s.id, k);
     }
-  const row = rowMaker(state, resumes, had.size && !CHECK_ROWS ? new Set(now.filter((n) => !had.has(n.s.id)).map((n) => n.s.id)) : null);
-  const sessions = now.map(({ s, work, step, page, at }) => {
+  const row = rowMaker(state, waking, had.size && !CHECK_ROWS ? new Set(now.filter((n) => !had.has(n.s.id)).map((n) => n.s.id)) : null);
+  const rowOf = ({ s, work, step, page, at }: (typeof now)[number]): Row => {
     const k = had.get(s.id);
     if (k && CHECK_ROWS) checkKept(`thread ${s.id}'s row`, k.row, row(s, work, step, page));
     if (k) return k.row;
     const made = row(s, work, step, page);
     if (kept && touched) woken.has(s.id) ? kept.delete(s.id) : kept.set(s.id, { at, work, step, page, row: CHECK_ROWS ? Object.freeze(made) : made });
     return made;
-  });
+  };
+  // Each with its place among all of them, which decides between two with the same time.
+  const first = (a: Placed, b: Placed) => latestFirst(a.row.updated, b.row.updated) || a.i - b.i;
+  const rest = now.map((n): Placed => ({ row: rowOf(n), i: n.i })).sort(first);
   // A thread that's gone.
-  if (kept && kept.size > sessions.length) for (const id of kept.keys()) if (!state.sessions[id]) kept.delete(id);
-  sessions.sort((a, b) => b.updated.localeCompare(a.updated));
+  if (kept && kept.size > all.length) for (const id of kept.keys()) if (!state.sessions[id]) kept.delete(id);
+  if (!still && kept && touched) {
+    const list = rest.filter((x) => isStill(state.sessions[x.row.id]) && !woken.has(x.row.id));
+    stills.set(kept, { now: touched.now, rows: new Set(list.map((x) => x.row.id)), list, counts: countsOf(list) });
+  }
+  const sessions = (still ? merged(still.list, rest, first) : rest).map((x) => x.row);
+  const [a1, a2] = [countsOf(rest), still?.counts];
   const agents = Object.values(state.agents).filter(isListed).map((a) => {
-    const mine = sessions.filter((s) => s.agent === a.id);
-    // What's live on it counts what's in the feed: an archived or hidden post isn't (unless it needs you).
-    const count = (e) => mine.filter((s) => s.effective === e && ((!s.archived && !s.hidden) || e === "needs")).length;
-    const finished = mine.filter((s) => s.finished && !s.archived && !s.hidden).length;
-    return { ...a, sessions: mine.length, working: count("working"), needs: count("needs"), idle: count("idle"), done: count("done"), finished };
+    const [n, m] = [a1.agents.get(a.id), a2?.agents.get(a.id)];
+    const sum = (k: keyof AgentCount) => (n?.[k] || 0) + (m?.[k] || 0);
+    return { ...a, sessions: sum("sessions"), working: sum("working"), needs: sum("needs"), idle: sum("idle"), done: sum("done"), finished: sum("finished") };
   });
   // The folders sessions ran in (a checkout's, for one in a worktree), each with how many and how lately.
-  const folders: Record<string, { root: string; name: string; sessions: number; live: number; last: Iso }> = {};
-  for (const s of sessions) {
-    if (!s.root) continue;
-    const f = (folders[s.root] ||= { root: s.root, name: s.repo || path.basename(s.root), sessions: 0, live: 0, last: s.updated });
-    f.sessions++;
-    if (s.effective !== "done" && !s.archived && !s.hidden) f.live++;
+  const folders = [...new Set([...a1.folders.keys(), ...(a2?.folders.keys() || [])])]
+    .map((root) => {
+      const [n, m] = [a1.folders.get(root), a2?.folders.get(root)];
+      const top = !n || (m && first(m.top, n.top) < 0) ? m.top : n.top;
+      return { top, f: { root, name: top.row.repo || path.basename(root), sessions: (n?.sessions || 0) + (m?.sessions || 0), live: (n?.live || 0) + (m?.live || 0), last: top.row.updated } };
+    })
+    .sort((a, b) => first(a.top, b.top))
+    .map((x) => x.f);
+  if (still && CHECK_ROWS) {
+    const again = publicState(state, { going });
+    for (const [k, v] of Object.entries({ sessions, agents, folders: folders.sort((a, b) => b.last.localeCompare(a.last)) })) checkKept(`a machine's ${k}`, v, again[k]);
   }
   const recent = Date.now() - 3600e3;
+  const lately = within(600e3);
+  const failedLately = within(FAILED_START_KEPT_MS);
   return {
     seq: state.seq,
     agents,
     sessions,
-    folders: Object.values(folders).sort((a, b) => b.last.localeCompare(a.last)),
+    folders: folders.sort((a, b) => b.last.localeCompare(a.last)),
     questions: state.questions.filter((q) => !q.answered || Date.parse(q.answered) > recent),
-    launches: Object.values(state.launches).filter((l) => Date.now() - Date.parse(l.at) < (l.error && !l.archived && !l.post ? FAILED_START_KEPT_MS : 600e3)),
+    launches: Object.values(state.launches).filter((l) => (l.error && !l.archived && !l.post ? failedLately : lately)(l.at)),
     pages: Object.values(state.pages).map((p) => pageSummary(p, state)).sort((a, b) => b.updated.localeCompare(a.updated)),
     groups: Object.values(state.groups).map((g) => groupSummary(state, g)).sort((a, b) => b.updated.localeCompare(a.updated)),
   };
@@ -1092,12 +1175,16 @@ export function effectiveOf(state: State, key: string): ReturnType<typeof effect
   else kept.delete(key);
   return way.effective;
 }
+// What stateOf reads of a thread's conversation: nothing while its lead has a question of its (goals.ts), whose answer it
+// goes on with, whatever its last turn ended on.
+export const saidFor = (state: Pick<State, "messages" | "questions">, post: string): Message[] =>
+  state.questions.some((q) => q.post === post && withLead(q)) ? [] : state.messages.filter((m) => m.post === post && !m.queued);
 function wayOf(state: State, s: Session, step: boolean) {
   const key = s.id;
   const open = state.questions.reduce((n, q) => n + (q.post === key && !q.answered ? 1 : 0), 0);
   // Only what was started for it can be waking it, and nothing is while its turn runs.
-  const launches = s.busy ? [] : Object.values(state.launches).filter((l) => l.post === key);
-  return stateOf(s, open, 0, state.messages.filter((m) => m.post === key && !m.queued), launches, step);
+  const launches = s.busy ? [] : Object.values(state.launches).filter((l) => !l.post || l.post === key);
+  return stateOf(s, open, 0, saidFor(state, key), launches, step);
 }
 // One post, in full.
 // `going`: what it has going between its turns, as publicState's.
@@ -1116,12 +1203,12 @@ export function sessionDetail(state: State, key: string, { going = () => null }:
     title: titleOf(s, state.pages),
     own_title: s.title,
     open_questions: open,
-    ...stateOf(s, open, work?.length, messages.filter((m) => !m.queued), Object.values(state.launches), stepTurn(state, s)),
+    ...stateOf(s, open, work?.length, questions.some(withLead) ? [] : messages.filter((m) => !m.queued), Object.values(state.launches), stepTurn(state, s)),
     ...(work?.length ? { going: work } : {}),
     messages,
     files,
     questions,
-    page: postPages(state)[key] || null,
+    page: pageOfPost(state, key),
     life: lifeOf(s, { messages: [...messages], questions: [...questions], files: [...files] }),
   };
 }
