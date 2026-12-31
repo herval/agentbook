@@ -36,6 +36,7 @@ const CASES: [string, string, string, string, string][] = [
   ["both type before its full stop", "So far.", "So far, we know little.", "So far, it works.", "So far, it works, we know little."],
   ["words put in beside ones the other changed", "It ships on Monday", "It ships on Monday at noon", "It ships on Tuesday", "It ships on Tuesday at noon"],
   ["one takes out the paragraph the other changes", "A one\n\nB two words here", "A one", "A one\n\nB two words here, changed", "A one\n\nB two words here, changed"],
+  ["one takes an item out of the list it's in, the other rewords it", "- The first one\n    - The second, under it\n\nThe end", "- The first one\n\nThe end\n\n- The second, under it", "- The first one\n    - The second, no longer under it\n\nThe end", "- The first one\n\nThe end\n\n- The second, no longer under it"],
   ["one splits a paragraph, the other types at its end", "First half here. Second half here.", "First half here.\n\nSecond half here.", "First half here. Second half here. And more.", "First half here.\n\nSecond half here. And more."],
   ["one joins two paragraphs, the other changes the second", "First half.\n\nSecond half here.", "First half. Second half here.", "First half.\n\nSecond part here.", "First half. Second part here."],
   ["the same, the other way round", "First half.\n\nSecond half here.", "First half.\n\nSecond part here.", "First half. Second half here.", "First half. Second part here."],

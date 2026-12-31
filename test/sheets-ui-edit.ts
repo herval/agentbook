@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Changing a Sheet in a browser (web/sheet/, with the editor of @open-relics/react): typing in cells and formulas, the
-// menus of its columns, rows and tabs, dropdowns, copying, filling and undoing, and what a second person sees of it as it
-// happens.
+// menus of its columns, rows and tabs, dropdowns, copying, filling and undoing, colors, merged cells and charts, what a
+// second person sees of it as it happens, and one who can only see it.
 // Run: node test/sheets-ui-edit.ts (needs Chrome: CHROME=<path>; AGENTBOOK_SHOT_DIR=<folder> keeps pictures)
 
 import { check, sleep, start, until } from "./harness-chrome.ts";
@@ -111,7 +111,7 @@ await on(`document.querySelector("#tabs [aria-selected=true]").textContent === "
 
 // ---------- rows, columns, and what names them ----------
 await rowMenu(3);
-await on(`[...document.querySelectorAll(".mi span")].map((s) => s.textContent).join() === "Cut,Copy,Insert row above,Insert row below,Move up,Move down,Header,Delete row"`, "a row's menu", `[...document.querySelectorAll(".mi span")].map((s) => s.textContent).join()`);
+await on(`[...document.querySelectorAll(".mi span")].map((s) => s.textContent).join() === "Cut,Copy,Cell color,Text color,Merge cells,Insert chart,Insert row above,Insert row below,Move up,Move down,Header,Delete row"`, "a row's menu", `[...document.querySelectorAll(".mi span")].map((s) => s.textContent).join()`);
 await pick("Insert row above");
 await on(`${text("A4")} === "Long paddle" && ${text("A3")} === ""`, "a row goes in above");
 await at("D10");
@@ -280,6 +280,50 @@ await on(`${text("A6")} === "Total"`, "and in the other, where a cell below is b
 await f.type(" due");
 await f.key("Enter");
 await on(`${text("A6")} === "Total due" && ${text("A5")} === "Life jacket" && ${name} === "A7"`, "what's typed goes in the cell it was typed for", `[${text("A5")}, ${text("A6")}, ${name}]`);
+f = second;
+
+// ---------- colors, merged cells and charts ----------
+const tool = (label: string) => press(`[...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === ${JSON.stringify(label)} && b.offsetWidth)`);
+const fill = (c: string) => `getComputedStyle(${cell(c)}).backgroundColor`;
+const block = `document.querySelector("#grid .is-block > .c")?.offsetWidth`;
+await at("A3");
+await tool("Cell color");
+await press(`document.querySelector('.pop [aria-label="Green"]')`);
+await on(`${fill("A3")} !== ${fill("A4")}`, "a cell gets a color", `[${fill("A3")}, ${fill("A4")}]`);
+await at("A4");
+await tool("Text color");
+await press(`document.querySelector('.pop [aria-label="Purple"]')`);
+await on(`getComputedStyle(${cell("A4")}).color !== getComputedStyle(${cell("A5")}).color`, "and its words another", `getComputedStyle(${cell("A4")}).color`);
+await at("E12");
+await f.key("ArrowRight", 8);
+await tool("Merge cells");
+await on(`${block} > 200`, "two are made one", block);
+await at("D3");
+await press(cell("D5"), { modifiers: 8 });
+await tool("Insert chart");
+await on(`document.querySelector(".chart.is-picked svg")`, "a chart is drawn of what's selected");
+await other.shot("edit-chart");
+await f.key("Escape");
+await f.key("Escape");
+f = first;
+await on(`${fill("A3")} !== ${fill("A4")} && document.querySelector(".chart svg") && ${block} > 200`, "and the other page has all of it", `[${fill("A3")}, ${fill("A4")}, !!document.querySelector(".chart svg"), ${block}]`);
+
+// ---------- one who can only see it ----------
+const ann = (await t.req("POST", "/api/auth/test-person", { body: { username: "ann", display_name: "Ann" } })).cookie;
+await t.req("POST", "/api/people/ann/contact", { cookie: me, body: { act: "ask" } });
+await t.req("POST", "/api/people/oscar/contact", { cookie: ann, body: { act: "yes" } });
+await t.req("POST", `/api/pages/${id}/contributors`, { cookie: me, body: { user: "ann", role: "view" } });
+const v = await t.openTab(ann, 1280, 900);
+await v.go(`#/pages/${id}`);
+f = await nextFrame();
+await on(`${text("A3")} === "Red kayak" && ${fill("A3")} !== ${fill("A4")} && document.querySelector(".chart svg") && ${block} > 200`, "one who can only see it has it as it is, opened anew");
+const seen = await f.js(`[...document.querySelectorAll("button")].filter((b) => b.offsetWidth).map((b) => b.getAttribute("aria-label") || b.textContent.trim()).join()`);
+check(!/color|Merge|chart|Undo|Add tab/i.test(seen), "with nothing to change", seen);
+await press(`document.querySelector(".chart svg")`);
+await rowMenu(3);
+const offered = await f.js(`[!!document.querySelector(".chart.is-picked"), ...[...document.querySelectorAll(".mi span")].map((s) => s.textContent)].join()`);
+check(!/true|color|Merge|Insert|Delete|Cut|Move/.test(offered), "nor a chart to pick, nor a menu that changes a row", offered);
+await v.shot("edit-viewer");
 f = second;
 
 // ---------- a new one ----------

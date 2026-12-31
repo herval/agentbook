@@ -110,7 +110,7 @@ await tap("Slide");
 await tap("Hide");
 await on(`${at} === "Hidden / 6"`, "Hide keeps it out of the show");
 await tap("Add slide");
-await on(`${at} === "2 / 7" && ${slide}.querySelector("h2").textContent === "New slide"`, "Add slide puts a new one after that");
+await on(`${at} === "2 / 7" && getComputedStyle(${slide}.querySelector("h2"), "::before").content === '"Heading"'`, "Add slide puts a new one after that, which asks for a heading");
 const fresh = await f.js("location.hash.slice(1)");
 await on(`document.querySelector("#said").textContent === "Saved"`, "all of it saved", 12000);
 let order = JSON.parse(await fileAt("deck.json")).order as string[];
@@ -132,6 +132,25 @@ await key("z", ", metaKey: true");
 await on(`document.querySelector("#said").textContent === "Saved"`, "saved as it is now", 12000);
 order = JSON.parse(await fileAt("deck.json")).order;
 check(order.length === 7 && !order.includes(fresh), "with the slides that went gone from its files", order.join());
+// One in a layout, and a picture in the place that it has for one.
+await tap("New slide with a layout");
+await on(`[...document.querySelectorAll(".lay")].map((b) => b.lastElementChild.textContent).join() === "Title,Heading and text,Two columns,Text and picture,Picture and text,Full picture,Heading only,Blank"`, "a new slide may have a layout");
+await a.shot("slides-layouts");
+await f.js(`[...document.querySelectorAll(".lay")].find((b) => b.lastElementChild.textContent === "Text and picture").click()`);
+await on(`document.querySelectorAll("#strip .th").length === 8 && ${slide}.querySelector("[data-or-box=picture]")`, "with a place for a picture in this one");
+const laid = await f.js("location.hash.slice(1)");
+await tap("Picture");
+await f.js(`(async () => { const c = Object.assign(document.createElement("canvas"), { width: 40, height: 30 }); c.getContext("2d").fillRect(0, 0, 40, 30); const d = new DataTransfer(); d.items.add(new File([await new Promise((r) => c.toBlob(r))], "boat.png", { type: "image/png" })); const i = document.querySelector("#pictures"); i.files = d.files; i.dispatchEvent(new Event("change")); })()`);
+await on(`${slide}.querySelector("img")?.naturalWidth === 40 && !${slide}.querySelector("[data-or-box=picture]")`, "where one that's picked is put, and shows");
+await a.shot("slides-picture");
+await on(`document.querySelector("#said").textContent === "Saved"`, "saved with it", 12000);
+const boat = /<img src="(_blob\/[0-9a-f]{32}\.png)"/.exec(await fileAt(`slides/${laid}.html`))?.[1] || "";
+const bytes = boat && Buffer.from(await (await fetch(new URL(boat, new URL((await t.req("GET", `/api/pages/${id}/artifact`, { cookie: me })).url as string, t.URL)))).arrayBuffer());
+check(bytes && bytes.subarray(1, 4).toString() === "PNG" && bytes.readUInt32BE(16) === 40, "as a file of the deck's", `${boat} ${bytes && bytes.subarray(0, 40).toString("latin1")}`);
+await tap("Slide");
+await tap("Delete");
+await on(`document.querySelectorAll("#strip .th").length === 7 && document.querySelector("#said").textContent === "Saved"`, "and deleted", 12000);
+check(!(await fileAt(boat)).startsWith("\ufffdPNG"), "with its picture", (await fileAt(boat)).slice(0, 80));
 
 // ---------- someone else's change meanwhile ----------
 await f.js(`location.hash = "routes"`);
@@ -173,6 +192,8 @@ if (space.status === 200) {
     await on(`${at} === "1 / 6"`, "someone who can only look pages through the same deck");
     await press("h1");
     check(await f.js(`document.querySelector("#acts [aria-label='Add slide']").hidden && !${slide}.querySelector("h1").isContentEditable`), "and has nothing to change");
+    const tools = await f.js(`[...document.querySelectorAll("#acts button, #bar button")].filter((b) => b.offsetWidth).map((b) => b.getAttribute("aria-label") || b.textContent.trim()).join()`);
+    check(!/Undo|Text|Picture|Layout|Slide$|slide with/.test(tools), "nor anything to change them with", tools);
     f = mine;
   } else check(false, "someone who can only look has the deck open");
 } else check(false, "the deck is shared", space.text);

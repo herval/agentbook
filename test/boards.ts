@@ -78,6 +78,15 @@ check(same(linesIn("- **Cart** and `x`\n2. see [a](https://b.co/c)")[0].runs.map
   check(same(pagesOf(b).map((p) => p.id), ["p3", "p1"]) && pageOf(b, "e13") === null, "a page that was deleted has nothing on it");
 }
 {
+  // Its pages are one row, which the first one added makes.
+  const blank = boardFrom([[META, { v: 1, title: "", order: ["e1"] }], ["elements/e1", { type: "shape", ...at }]]);
+  const adds = (b: Board, id: string, page: Json) => applyBoard(b, [{ put: PAGES, data: { pages: { [id]: page } } }]).board;
+  const both = adds(adds(blank, "p2xaaaa", { name: "Shop", at: 1 }), "p2xbbbb", { name: "Returns", at: 2 });
+  check(same(pagesOf(both).map((p) => p.name), ["Page 1", "Shop", "Returns"]), "two people who each add its first page have both", both.pages);
+  const named = { ...both, pages: { pages: { ...(both.pages.pages as Json), p1: { name: "Order" } } } };
+  check(same(pagesOf(named).map((p) => p.name), ["Order", "Shop", "Returns"]), "its first page is first, whatever else is said of it", pagesOf(named));
+}
+{
   // Pictures and pen lines.
   const pic = elementFrom("e1", { type: "image", x: 0, y: 0, src: "/_blob/abc.png", alt: "The\nshop", crop: { zoom: 2, x: 0 }, turn: 90 }) as Json;
   check(pic.type === "image" && pic.w === 320 && pic.h === 200 && pic.alt === "The shop" && same(pic.crop, { zoom: 2, x: 0, y: 0.5 }) && pic.turn === 90, "a picture fills its box, closer where it says", pic);

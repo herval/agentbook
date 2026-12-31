@@ -164,13 +164,13 @@ function hand(tab: Tab) {
   return { press, edit, type, open, write, toast, says, save, editing, words, back };
 }
 // A frame that shows an artifact's file, by its address; and one that says `what` to `js`, as one that's there may be about
-// to give its place to the next.
-const shown = (path: string, not: string[] = []) => t.frame(new RegExp(`/api/artifact/[\\da-f]{32}/${path.replace(/\./g, "\\.")}`), not);
+// to give its place to the next, or not have drawn all of it yet.
+const shown = (path: string, not: string[] = [], ms?: number) => t.frame(new RegExp(`/api/artifact/[\\da-f]{32}/${path.replace(/\./g, "\\.")}`), not, ms);
 async function showing(path: string, js: string, what: (said: any) => boolean, ms = 8000) {
   let said: unknown;
   const f = await until(async () => {
     for (let not: string[] = []; ; ) {
-      const f = await shown(path, not);
+      const f = await shown(path, not, not.length ? 100 : undefined);
       if (!f) return null;
       said = await f.js(js);
       if (what(said)) return f;

@@ -5,14 +5,17 @@
 // page comes as rows (server/sheet-rows.ts).
 //
 // Formulas are kept by id (./sheet-refs.ts), so most of them stay as they are whatever moves. The ones that don't are
-// changed here: a range whose end is gone, and what a sort moves.
+// changed here: a range whose end is gone, and what a sort moves. What else names cells, by addresses, follows them too:
+// charts, colors by a rule and merged cells (./sheet-looks.ts).
 
 import { ROWS_MAX } from "./app-rows.ts";
-import { COLUMNS_MAX, TABS_MAX, cellProblem, columnFrom, held, isFormula, isSpill, keysBetween, nameProblem, shapeFrom, shown, valueOf } from "./sheet.ts";
+import { COLUMNS_MAX, TABS_MAX, address, cellProblem, columnFrom, held, isFormula, isSpill, keysBetween, nameProblem, shapeFrom, shown, valueOf } from "./sheet.ts";
 import type { Cell, Column, SheetRow, Tab, Value } from "./sheet.ts";
 import { msFrom, serialOf } from "./sheet-values.ts";
 import { rowsIn } from "./sheet-book.ts";
 import type { Book } from "./sheet-book.ts";
+import { apart, followed, handedOn, uncovered, under, unsortable } from "./sheet-looks.ts";
+import type { Say } from "./sheet-looks.ts";
 import { addressed, hasIds, indexOf, kept, mended, placed, shifted } from "./sheet-refs.ts";
 
 export type CellAt = [row: string, column: string, cell: Cell | null];
@@ -77,7 +80,7 @@ export function applyEdits(book: Book, edits: Edit[]): Done {
   let rows = 0;
   for (const list of w.now.rows.values()) rows += list.length;
   if (rows > ROWS_MAX) throw new EditError(`A Sheet holds up to ${ROWS_MAX.toLocaleString("en-US")} rows, and this makes ${rows.toLocaleString("en-US")}.`, edits.length - 1);
-  return { book: w.now, cells: w.cells, moved: w.moved };
+  return { book: uncovered(book, w.now), cells: w.cells, moved: w.moved };
 }
 
 // What of one isn't as it was in another: rows by their paths, as they're kept, those that are gone, and the shape.
@@ -145,20 +148,28 @@ class Work {
   }
 
   // Every formula there is, as `say` has it now (null: as it was).
-  #formulas(say: (formula: string, tab: string, row: SheetRow) => string | null): void {
+  #formulas(say: (formula: string, tab: string, row: SheetRow, column: string) => string | null): void {
     for (const [tab, rows] of this.now.rows) {
       let next: SheetRow[] | null = null;
       for (let y = 0; y < rows.length; y++) {
         let cells: Record<string, Cell> | null = null;
         for (const [c, cell] of Object.entries(rows[y].cells)) {
           if (!isFormula(cell)) continue;
-          const formula = say(cell.formula, tab, rows[y]);
+          const formula = say(cell.formula, tab, rows[y], c);
           if (formula != null && formula !== cell.formula) (cells ||= { ...rows[y].cells })[c] = { ...cell, formula };
         }
         if (cells) (next ||= [...rows])[y] = { ...rows[y], cells };
       }
       if (next) this.#set(tab, next);
     }
+  }
+  // The same for all else that names cells, too. `put`: the rows or columns that are new there, or were moved.
+  #follow(was: Book, say: Say, put?: ReadonlySet<string>): void {
+    this.#formulas((f, own, r, c) => say(f, own, { row: r.id, column: c }));
+    this.now = followed(was, this.now, say, put);
+  }
+  #may(why: string | null): void {
+    if (why) no(why);
   }
 
   make(e: Edit): void {
@@ -174,15 +185,16 @@ class Work {
       this.#set(t.id, [...room.rows.slice(0, i), ...fresh.map((r, n) => ({ ...r, at: room.keys[n] })), ...room.rows.slice(i)]);
       const last = i === rows.length;
       if (!last) this.moved = true;
-      return this.#formulas((f, own) => placed(f, own, this.now, t.id, last ? 0 : fresh.length, 0));
+      return this.#follow(was, (f, own) => placed(f, own, this.now, t.id, last ? 0 : fresh.length, 0), new Set(fresh.map((r) => r.id)));
     }
     if (e?.kind === "deleteRows") {
       const t = this.#tab(e.tab);
       const rows = rowsIn(was, t.id);
       const gone = new Set(this.#places(indexOf(rows), e.rows, "row"));
-      this.#set(t.id, rows.filter((_, y) => !gone.has(y)));
+      const before = (this.now = handedOn(was, t.id, { rows: gone }));
+      this.#set(t.id, rowsIn(before, t.id).filter((_, y) => !gone.has(y)));
       this.moved = true;
-      return this.#formulas((f, own) => placed(mended(f, own, was, this.now) ?? f, own, this.now, t.id, -gone.size, 0));
+      return this.#follow(before, (f, own) => placed(mended(f, own, before, this.now) ?? f, own, this.now, t.id, -gone.size, 0));
     }
     if (e?.kind === "moveRows") {
       const t = this.#tab(e.tab);
@@ -192,18 +204,22 @@ class Work {
       const set = new Set(from);
       const rest = rows.filter((_, y) => !set.has(y));
       let to = this.#after(at, e.after, "row");
+      this.#may(apart(was, t.id, "rows", from, to));
       to -= from.filter((y) => y < to).length;
+      if (from.every((y, n) => y === to + n)) return; // they're there
       const room = this.#keys(rest, to, from.length);
       this.#set(t.id, [...room.rows.slice(0, to), ...from.map((y, n) => ({ ...rows[y], at: room.keys[n] })), ...room.rows.slice(to)]);
       this.moved = true;
       const ids = new Set(from.map((y) => rows[y].id));
-      return this.#formulas((f, own) => mended(f, own, was, this.now, { tab: t.id, rows: ids }));
+      const moves = { tab: t.id, rows: ids };
+      return this.#follow(was, (f, own, cell) => mended(f, own, was, this.now, moves, cell), ids);
     }
     if (e?.kind === "orderRows") {
       const t = this.#tab(e.tab);
       const rows = rowsIn(was, t.id);
       const at = indexOf(rows);
       const order = this.#places(at, e.rows, "row");
+      this.#may(unsortable(was, t.id, new Set(order)));
       const slots = [...order].sort((a, b) => a - b);
       const next = [...rows];
       const down = new Map<string, number>(); // how far each row went
@@ -217,7 +233,7 @@ class Work {
       this.#set(t.id, next);
       this.moved = true;
       // As spreadsheets have it: a formula that moved names the cells beside where it is now, and any other, the places it
-      // named, whatever's there now.
+      // named, whatever's there now. So does a chart.
       return this.#formulas((f, own, r) => {
         if (!hasIds(f) || (own !== t.id && !f.includes(`«${t.id}!`))) return null;
         return kept(shifted(addressed(f, own, was), own === t.id ? down.get(r.id) || 0 : 0, 0), own, this.now);
@@ -252,7 +268,7 @@ class Work {
       const frozen = t.frozen?.columns && i < t.frozen.columns ? { frozen: { ...t.frozen, columns: Math.min(20, t.frozen.columns + fresh.length) } } : {};
       this.#change({ ...t, columns: [...t.columns.slice(0, i), ...fresh, ...t.columns.slice(i)], ...frozen });
       if (!last) this.moved = true;
-      this.#formulas((f, own) => placed(f, own, this.now, t.id, 0, last ? 0 : fresh.length));
+      this.#follow(was, (f, own) => placed(f, own, this.now, t.id, 0, last ? 0 : fresh.length), new Set(fresh.map((c) => c.id)));
       if (e.cells?.length) this.#write(this.#tab(t.id), e.cells);
       return;
     }
@@ -263,10 +279,11 @@ class Work {
       const ids = new Set([...gone].map((x) => t.columns[x].id));
       const still = t.frozen?.columns ? t.frozen.columns - [...gone].filter((x) => x < t.frozen!.columns!).length : 0;
       const { frozen: f, ...bare } = t;
+      const before = (this.now = handedOn(was, t.id, { columns: gone }));
       this.#change({ ...bare, columns: t.columns.filter((_, x) => !gone.has(x)), ...held(f?.rows || 0, still, f) });
-      this.#set(t.id, rowsIn(was, t.id).map((r) => (Object.keys(r.cells).some((c) => ids.has(c)) ? { ...r, cells: Object.fromEntries(Object.entries(r.cells).filter(([c]) => !ids.has(c))) } : r)));
+      this.#set(t.id, rowsIn(before, t.id).map((r) => (Object.keys(r.cells).some((c) => ids.has(c)) ? { ...r, cells: Object.fromEntries(Object.entries(r.cells).filter(([c]) => !ids.has(c))) } : r)));
       this.moved = true;
-      return this.#formulas((x, own) => placed(mended(x, own, was, this.now) ?? x, own, this.now, t.id, 0, -gone.size));
+      return this.#follow(before, (x, own) => placed(mended(x, own, before, this.now) ?? x, own, this.now, t.id, 0, -gone.size));
     }
     if (e?.kind === "moveColumns") {
       const t = this.#tab(e.tab);
@@ -274,12 +291,15 @@ class Work {
       const from = this.#places(at, e.columns, "column").sort((a, b) => a - b);
       const set = new Set(from);
       let to = this.#after(at, e.after, "column");
+      this.#may(apart(was, t.id, "columns", from, to));
       to -= from.filter((x) => x < to).length;
+      if (from.every((x, n) => x === to + n)) return;
       const rest = t.columns.filter((_, x) => !set.has(x));
       this.#change({ ...t, columns: [...rest.slice(0, to), ...from.map((x) => t.columns[x]), ...rest.slice(to)] });
       this.moved = true;
       const ids = new Set(from.map((x) => t.columns[x].id));
-      return this.#formulas((f, own) => mended(f, own, was, this.now, { tab: t.id, columns: ids }));
+      const moves = { tab: t.id, columns: ids };
+      return this.#follow(was, (f, own, cell) => mended(f, own, was, this.now, moves, cell), ids);
     }
     if (e?.kind === "setColumn") {
       const t = this.#tab(e.tab);
@@ -311,6 +331,7 @@ class Work {
       const wrong = nameProblem(name, was.shape.tabs.filter((x) => x !== t).map((x) => x.name));
       if (wrong) no(wrong);
       this.#change({ ...t, name });
+      this.now = followed(was, this.now, () => null);
       this.moved = true;
       return this.#named(name);
     }
@@ -332,7 +353,7 @@ class Work {
       rows.delete(t.id);
       this.now = { shape: { ...was.shape, tabs: tabs.filter((x) => x !== t) }, rows };
       this.moved = true;
-      return this.#formulas((f, own) => mended(f, own, was, this.now));
+      return this.#follow(was, (f, own) => mended(f, own, was, this.now));
     }
     if (e?.kind === "setFrozen") {
       const t = this.#tab(e.tab);
@@ -360,6 +381,7 @@ class Work {
     const rows = rowsIn(this.now, t.id);
     const at = indexOf(rows);
     const columns = new Set(t.columns.map((c) => c.id));
+    const hidden = under(this.now, t.id);
     const next = new Map<number, Record<string, Cell>>();
     for (const [row, column, given] of cells) {
       const y = at.get(row) ?? no("That row is gone.");
@@ -372,6 +394,8 @@ class Work {
       if (cell != null) {
         const wrong = cellProblem(cell);
         if (wrong) no(`"${t.name}" can't hold that: ${wrong}.`);
+        const over = hidden.get(`${row}/${column}`);
+        if (over) no(`${address(y, t.columns.findIndex((c) => c.id === column))} is under the merged cell ${over}, so nothing written there would be seen: write to ${over}.`);
       }
       const copy = line === rows[y].cells ? { ...line } : line;
       if (cell == null) delete copy[column];

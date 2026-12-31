@@ -333,8 +333,8 @@ export function pagesOf(b: Board): BoardPage[] {
   const here = said.filter(([, p]) => p.gone !== true);
   if (!said.some(([id]) => id === FIRST)) here.unshift([FIRST, { at: -Infinity }]);
   const ids = new Set(here.map(([id]) => id));
-  const at = (p: Data) => (typeof p.at === "number" ? p.at : Infinity);
-  here.sort(([a, x], [b, y]) => (at(x) === at(y) ? byName(a, b) : at(x) - at(y)));
+  const at = (id: string, p: Data) => (typeof p.at === "number" ? p.at : id === FIRST ? -Infinity : Infinity);
+  here.sort(([a, x], [b, y]) => (at(a, x) === at(b, y) ? byName(a, b) : at(a, x) - at(b, y)));
   const out: BoardPage[] = [];
   const add = (under: string, deep: number) => {
     for (const [id, p] of here) {
@@ -352,9 +352,8 @@ export function pageOf(b: Board, id: string, d: Data = b.elements.get(id) || {})
   const joins = d.type === "arrow" ? [d.from, d.to].find((e) => typeof e === "string" && e !== id && b.elements.has(e)) : undefined;
   const on = joins ? b.elements.get(joins as string)! : d;
   const page = typeof on.page === "string" && PAGE_ID.test(on.page) ? on.page : FIRST;
-  const said = isObj(b.pages.pages) ? b.pages.pages[page] : undefined;
-  if (isObj(said)) return said.gone === true ? null : page;
-  return FIRST;
+  const said = page !== FIRST && isObj(b.pages.pages) ? b.pages.pages[page] : undefined;
+  return !isObj(said) ? FIRST : said.gone === true ? null : page;
 }
 // The id a new element gets: above every other's number. Two people may each make one at once, so one made by hand ends in
 // letters of its own (e12.k3f), and no two are the same.
@@ -466,7 +465,8 @@ export function applyBoard(was: Board, edits: unknown, known?: Known): BoardDone
     if (!isObj(e.data)) return refuse("a change has no fields.");
     // Someone took it off while you changed it: it stays off.
     if (e.set != null && !had) continue;
-    const now = e.set != null ? merged(had!, e.data) : e.data;
+    // Its pages are one row: two people who each make its first ones have them all.
+    const now = e.set != null || (path === PAGES && had) ? merged(had!, e.data) : e.data;
     if (had && same(had, now)) continue;
     check(path, now, had);
     put(path, now);

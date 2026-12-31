@@ -95,6 +95,11 @@ const tells = (text: string, bad = false) => {
   line.textContent = text;
   line.classList.toggle("is-bad", bad);
 };
+// A picture that was put on a slide is one of the files as the editor has them, as data: its bytes, for agentbook.
+function sent(text: string): string | Blob {
+  const [, type, bytes] = /^data:([^;,]+);base64,(.*)$/s.exec(text) || [];
+  return bytes === undefined ? text : new Blob([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], { type });
+}
 // The files that aren't as agentbook has them: null for one that's gone.
 function unsaved(): Map<string, string | null> {
   const out = new Map<string, string | null>();
@@ -126,7 +131,7 @@ async function save() {
     const app = await window.claude?.use("artifact");
     if (!app) throw { code: "not_granted" };
     const files: Record<string, object> = {};
-    for (const [p, text] of what) files[p] = text === null ? { delete: true, ifMatch: had.get(p)!.sha } : { content: p === DECK_JSON ? covered(text) : text, ifMatch: had.get(p)?.sha ?? null };
+    for (const [p, text] of what) files[p] = text === null ? { delete: true, ifMatch: had.get(p)!.sha } : { content: p === DECK_JSON ? covered(text) : sent(text), ifMatch: had.get(p)?.sha ?? null };
     const r = (await app.publish(files)) as { shas?: Record<string, string> };
     for (const [p, text] of what) text === null ? had.delete(p) : had.set(p, { text, sha: r.shas?.[p] || null });
     saving = false;

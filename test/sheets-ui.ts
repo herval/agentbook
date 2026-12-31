@@ -131,7 +131,7 @@ await on(`${cell("A2")}?.textContent === "Blue kayak" && ${cell("D2")}.textConte
 await a.shot("xlsx-in");
 
 // ---------- one from another Open Relics app ----------
-// What agentbook makes none of itself, and keeps as it came: a cell over several, colors by a rule, a chart.
+// One from another app, with a cell over several, colors by a rule and a chart.
 const theirs = {
   "sheet.json": JSON.stringify({ tabs: [{ id: "t1", name: "Costs", columns: [{ id: "month", width: 120 }, { id: "cost", width: 120, format: "$#,##0" }], conditionalFormats: [{ range: "B2:B4", when: { ">": 100 }, style: { fill: "red" } }], charts: [{ id: "c1", kind: "bar", title: "June went over", x: "A2:A4", series: [{ values: "B2:B4" }], at: "C1:F8" }] }] }),
   "rows.json": JSON.stringify({ t1: [{ cells: { month: "Costs, first half" }, merged: { month: { columns: 2 } } }, ...[["Apr", 80], ["May", 95], ["Jun", 140]].map(([month, cost]) => ({ cells: { month, cost } }))] }),

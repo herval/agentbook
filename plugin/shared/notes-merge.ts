@@ -247,11 +247,14 @@ function pair(base: Part[], side: Part[]): Paired {
     if (from.has(j)) last = from.get(j)!;
     else after.set(last, [...(after.get(last) || []), j]);
   });
+  // Moved out of the list it was in, one is no deeper than where it is now.
   const moved = new Map<number, number>();
   const spare = [...after.values()].flat();
+  const flat = (p: Part) => p.k.replace(/^\v+/, "");
   to.forEach((j, i) => {
     if (j >= 0 || base[i].k.length <= 12) return;
-    const at = spare.find((x) => side[x].k === base[i].k && ![...moved.values()].includes(x));
+    const free = spare.filter((x) => flat(side[x]) === flat(base[i]) && ![...moved.values()].includes(x));
+    const at = free.find((x) => side[x].k === base[i].k) ?? free[0];
     if (at !== undefined) moved.set(i, at);
   });
   return { to, two, after, moved };

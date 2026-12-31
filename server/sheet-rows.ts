@@ -198,7 +198,7 @@ function sayAgain(was: Book, book: Book, by: ReturnType<typeof changesFrom>, new
         let to = cell.formula;
         if (isFormula(then) && then.formula === to) {
           if (!isNews) continue;
-          for (const m of moves) to = placed(mended(to, t.id, was, book, m) ?? to, t.id, book, m.tab, m.down, m.right);
+          for (const m of moves) to = placed(mended(to, t.id, was, book, m, { row: r.id, column: c }) ?? to, t.id, book, m.tab, m.down, m.right);
           // As the page's editor does, which leaves one that names a cell that's gone (#REF!) as it is: with two rules, the page
           // and the server would go on putting right what the other says.
         } else if (to.includes("#") && !to.includes("#REF!")) to = kept(addressed(to, t.id, book), t.id, book);

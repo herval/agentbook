@@ -122,9 +122,9 @@ export async function browserFor(name: string, URL: string, cookie: string, exte
     } else if (m.method === "Runtime.exceptionThrown") errors.push([m.params?.exceptionDetails?.exception?.description || m.params?.exceptionDetails?.text || "an error", ...(m.params?.exceptionDetails?.stackTrace?.callFrames || []).slice(0, 6).map((c: Json) => `  at ${c.functionName || "?"} ${c.lineNumber}:${c.columnNumber}`)].join("\n"));
   });
   // A page's frame that Chrome runs on its own (a sandboxed one), by its address: scripts run in it, and clicks. `not`:
-  // the ids of ones it isn't (another tab's, or one a reload replaced).
-  async function frame(url: RegExp, not: string[] = []) {
-    const t = await until(async () => ((await send("Target.getTargets")).result?.targetInfos || []).find((x: Json) => x.type === "iframe" && url.test(x.url) && !not.includes(x.targetId)), 8000);
+  // the ids of ones it isn't (another tab's, or one a reload replaced). `ms`: how long to wait for one.
+  async function frame(url: RegExp, not: string[] = [], ms = 8000) {
+    const t = await until(async () => ((await send("Target.getTargets")).result?.targetInfos || []).find((x: Json) => x.type === "iframe" && url.test(x.url) && !not.includes(x.targetId)), ms);
     if (!t) return null;
     const sid = (await send("Target.attachToTarget", { targetId: t.targetId, flatten: true })).result?.sessionId;
     const js = async (expression: string) => {
