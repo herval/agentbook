@@ -10,7 +10,7 @@ import { qrCode, qrPath } from "../web/lib/qr.ts";
 import { makePasskey, signPayload } from "./fake-passkey.ts";
 import { hermesHome } from "./harness-hermes.ts";
 import { buildExtension } from "../extension/build.ts";
-import { afterPage } from "../plugin/shared/browser.ts";
+import { afterPage, browserProtocol } from "../plugin/shared/browser.ts";
 import { THEMES, DEFAULT_THEME, type ThemeId } from "../plugin/shared/themes.ts";
 import { findEdition } from "../web/themes/catalog.ts";
 import { tokens } from "../web/themes/palette.ts";
@@ -580,6 +580,8 @@ try {
   console.log("PASS  Link review shows the destination without the private query");
   // Always allow is for clicks and text on that site, less a button that pays, deletes, sends or publishes and what leads or belongs elsewhere.
   await page.js(`document.body.append(Object.assign(document.createElement("a"), { href: ${JSON.stringify(widget + "/")}, textContent: "Widget site" }))`);
+  const asPerson = ["Leave a comment", "Follow", "5 Likes. Like", "Aceitar"];
+  await page.js(`document.body.append(...${JSON.stringify(asPerson)}.map((label) => Object.assign(document.createElement("button"), { ariaLabel: label, onclick: () => { document.querySelector("output").innerText = label; } })))`);
   read = await result({ action: "read", tab: tab.id });
   const refOf = (label: string, from = read) => from.controls.find((c) => c.label === label).ref;
   const more = { action: "click", tab: tab.id, ref: refOf("Show more") };
@@ -609,12 +611,13 @@ try {
   assert.equal(await page.js('document.querySelector("[aria-label=Filter]").value'), "December fixes");
   await asksAgain({ action: "click", tab: tab.id, ref: refOf("Confirm purchase") }, once, "a purchase asks each time");
   await asksAgain({ action: "click", tab: tab.id, ref: refOf("Delete report") }, once, "a deletion asks each time");
+  for (const label of asPerson) await asksAgain({ action: "click", tab: tab.id, ref: refOf(label) }, once, label + " asks each time");
   await asksAgain({ action: "click", tab: tab.id, ref: refOf("Widget site") }, once, "a link to another site asks each time");
   const [embed] = await liveFrames();
   const embedRead = await result({ action: "read", tab: tab.id, frame: embed.frame });
   await asksAgain({ action: "click", tab: tab.id, frame: embed.frame, ref: refOf("Update widget", embedRead) }, once, "another site's frame asks each time");
   assert.equal(await output(), "All results");
-  console.log("PASS  One Always allow covers clicks, fills and replaced text on that site, not purchases, deletions, other sites' links or their frames");
+  console.log("PASS  One Always allow covers clicks, fills and replaced text on that site, not purchases, deletions, comments, follows, likes, acceptances, other sites' links or their frames");
   await choose("Browser", "Manual");
   await asksAgain(more, once, "Manual asks for everything");
   await choose("Browser", "Auto");
@@ -629,25 +632,39 @@ try {
   await asksAgain(more, all, "taken back, a click asks");
   console.log("PASS  Manual asks for an always-allowed click too, and the Browser menu takes one back");
   // A file an agent hands over is a message with no words.
-  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-  for (const [name, title] of [["cover.png", "Cover, 1 by 1"], ["notes.csv", ""]]) {
-    assert.equal((await req("POST", "/api/procs/box-chrome/files", { body: { name, title, content_base64: png } })).status, 200);
+  const png = fs.readFileSync(path.join(import.meta.dirname, "../web/icons/scamper-512.png")).toString("base64");
+  for (const [name, title] of [["cover.png", "Cover, 512 by 512"], ["notes.csv", ""], ["broken.png", ""]]) {
+    assert.equal((await req("POST", "/api/procs/box-chrome/files", { body: { name, title, content_base64: name === "cover.png" ? png : Buffer.from("not a picture").toString("base64") } })).status, 200);
   }
   const lastAnswer = () => js('[...document.querySelectorAll(".answer")].at(-1)?.innerText.replace(/\\s+/g, " ").trim()');
-  assert(await until(async () => /^png Cover, 1 by 1 1 KB csv notes\.csv 1 KB$/i.test(await lastAnswer() || "")), "files with no reply yet: " + await lastAnswer());
+  const pictures = () => js('[...document.querySelectorAll(".answer:last-of-type .cover img")].map(i => i.alt + " " + i.naturalWidth).join()');
+  assert(await until(async () => await pictures() === "Cover, 512 by 512 512"), "the picture itself: " + await screen());
+  assert(await until(async () => /^Cover, 512 by 512 csv notes\.csv 1 KB png broken\.png 1 KB$/i.test(await lastAnswer() || "")), "files with no reply yet: " + await lastAnswer());
   await shot("files-alone");
   assert.equal((await req("POST", "/api/procs/box-chrome/messages", { body: { from: "agent", text: "Both files are attached." } })).status, 200);
-  assert(await until(async () => /^Both files are attached\. png Cover/i.test(await lastAnswer() || "")), "and in the reply: " + await lastAnswer());
+  assert(await until(async () => /^Both files are attached\. Cover, 512 by 512 csv/i.test(await lastAnswer() || "")), "and in the reply: " + await lastAnswer());
+  assert(await until(() => js('(() => { const c = document.querySelector(".chat"); return c.scrollHeight - c.scrollTop - c.clientHeight < 2; })()')), "the conversation stays at its end");
   assert(await js('[...document.querySelectorAll(".answer, .user")].every(e => e.innerText.trim())'), "no empty message");
   await shot("files");
-  await click(".answer .file");
+  // The panel's own call, for a file of a thread: only a picture, and only of the thread named.
+  const picturesOf = (file: string, post: string) => js(`chrome.storage.local.get("connection").then(async ({ connection }) => {
+    const r = await fetch(${JSON.stringify(origin)} + "/api/chrome", { method: "POST", credentials: "omit",
+      headers: { "content-type": "application/json", authorization: "Browser " + connection.secret, "x-agentbook-hub": ${JSON.stringify(origin)} },
+      body: JSON.stringify({ op: "picture", post: ${JSON.stringify(post)}, file: ${JSON.stringify(file)}, version: 1, protocol: ${browserProtocol} }) });
+    return r.status + " " + r.headers.get("content-type").split(";")[0];
+  })`);
+  const fileIds = await js('[...document.querySelectorAll(".answer:last-of-type a[href*=\'/api/files/\']")].map(a => decodeURIComponent(a.pathname.split("/").pop()))') as string[];
+  const ownPost = (await req("GET", "/api/browser", { cookie })).threads.find((t) => t.title === "December release").id as string;
+  assert.equal(await picturesOf(fileIds[0], ownPost), "200 image/png");
+  assert.equal(await picturesOf(fileIds[1], ownPost), "404 application/json", "not a file that's no picture");
+  await click(".answer .cover a");
   const picture = await until(() => js(`chrome.tabs.query({}).then(all => all.find(t => t.url.startsWith(${JSON.stringify(origin + "/api/files/")}) && t.status === "complete"))`));
   assert(picture, "the file opened in a tab");
   const opening = await attach((await targets()).find((t) => t.url === picture.url)!.targetId);
-  assert.equal(await opening.js('document.contentType + " " + document.images[0]?.naturalWidth'), "image/png 1");
+  assert.equal(await opening.js('document.contentType + " " + document.images[0]?.naturalWidth'), "image/png 512");
   await js(`chrome.tabs.remove(${picture.id}).then(() => chrome.tabs.update(${tab.id}, {active: true})).then(() => 1)`);
   assert(await until(() => js("!document.hidden")));
-  console.log("PASS  Files an agent hands over show by name, in the reply that comes next, and open in a tab with the person's sign-in");
+  console.log("PASS  An agent's pictures and files show in the reply that comes next, and open in a tab with the person's sign-in");
   const unknown = tool({ action: "open", url: site + "/unseen" });
   assert(await sees(".decision"));
   await click(".decision .outline");
@@ -929,6 +946,7 @@ try {
   await js(`(() => {
     const data = new DataTransfer();
     data.items.add(new File(["quoted phrases"], "search-notes.txt", {type: "text/plain"}));
+    data.items.add(new File([Uint8Array.from(atob(${JSON.stringify(png)}), (c) => c.charCodeAt(0))], "results.png", {type: "image/png"}));
     document.querySelector("ab-box").dispatchEvent(new ClipboardEvent("paste", {clipboardData: data, bubbles: true, cancelable: true}));
   })()`);
   assert(await sees('[aria-label="Remove search-notes.txt"]'));
@@ -977,6 +995,10 @@ try {
   const { task: put } = await req("GET", "/api/tasks/" + todo.id, { cookie });
   assert(put.sent?.length || put.posts?.length, "the thread is on the task");
   assert(await js('!!document.querySelector(".user .mchip--person img[src^=\'data:\']")'), "the contact too");
+  await shot("sent-files");
+  assert(await until(() => js('document.querySelector(".user .cover img")?.naturalWidth === 512')), "and the picture sent: " + await screen());
+  assert.match(await js('document.querySelector(".user").innerText'), /search-notes\.txt/);
+  assert(!/Attached files/.test(await screen()), await screen());
   const about = JSON.stringify(started.find((c) => c.method === "turn/start").params.input);
   assert(/@bea: /.test(about) && !/@cato: /.test(about), "the agent is told who the contact is: " + about);
   assert.equal((await req("GET", "/api/sessions/th-new-1", { cookie: bea })).status, 404, "and the contact doesn't see the thread");
@@ -985,6 +1007,7 @@ try {
   const signatures = await signedCount();
   await setAccess("auto");
   const picked = async () => (await req("GET", "/api/sessions/th-new-1", { cookie })) as Json;
+  assert.equal(await picturesOf(fileIds[0], (await picked()).id), "404 application/json", "not another thread's picture");
   assert(await until(async () => { const s = await picked(); return (s.mode_pick || s.mode) === "auto"; }), JSON.stringify(await picked()).slice(0, 600) + await screen());
   assert(await until(async () => await accessNow() === "auto"), await accessNow());
   assert(await signedCount() > signatures, "the passkey signed the switch");

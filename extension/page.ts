@@ -3,9 +3,10 @@
 import type { BrowserAction, Where } from "../plugin/shared/browser.ts";
 
 export type Target = { ref: string; kind: string; label: string; link?: string; replaces?: boolean; grave?: boolean };
-// What a control says when pressing it pays, deletes, sends or publishes: in English, Portuguese, Spanish, French and
-// German, without accents.
-export const graveWords = String.raw`\b(send|publish|post|tweet|reply|submit|deploy|delete|remove|erase|discard|destroy|unsubscribe|subscribe|purchase|payment|checkout|check out|(place|confirm|complete) (your |my )?order|buy|pay|donate|transfer|withdraw|confirm|authori[sz]e|approve|merge|invite|share|enviar|envia|publicar|postar|responder|excluir|apagar|deletar|remover|eliminar|borrar|descartar|comprar|pagar|pague|pagamento|pago|finalizar|confirmar|autorizar|aprovar|aprobar|transferir|assinar|doar|compartilhar|compartir|convidar|envoyer|publier|supprimer|effacer|acheter|payer|valider|confirmer|partager|senden|absenden|veroffentlichen|loschen|entfernen|kaufen|bezahlen|zahlungspflichtig|bestellen|bestatigen|teilen)\b`;
+// What a control says when pressing it pays, deletes, sends or publishes, or comments, follows, likes or accepts as the
+// person: in English, Portuguese, Spanish, French and German, without accents. "Like" is also a word of any headline's,
+// so it counts only where a line starts or ends with it.
+export const graveWords = String.raw`\b(send|publish|post|tweet|reply|submit|deploy|delete|remove|erase|discard|destroy|unsubscribe|subscribe|purchase|payment|checkout|check out|(place|confirm|complete) (your |my )?order|buy|pay|donate|transfer|withdraw|confirm|authori[sz]e|approve|merge|invite|share|enviar|envia|publicar|postar|responder|excluir|apagar|deletar|remover|eliminar|borrar|descartar|comprar|pagar|pague|pagamento|pago|finalizar|confirmar|autorizar|aprovar|aprobar|transferir|assinar|doar|compartilhar|compartir|convidar|envoyer|publier|supprimer|effacer|acheter|payer|valider|confirmer|partager|senden|absenden|veroffentlichen|loschen|entfernen|kaufen|bezahlen|zahlungspflichtig|bestellen|bestatigen|teilen|comment|comentar|comentario|commenter|commentaire|kommentieren|kommentar|(un)?follow(?! up)|seguir|suivre|abonner|folgen|entfolgen|abonnieren|accept|aceitar|aceito|aceptar|acepto|accepter|akzeptieren|annehmen|curtir|descurtir|me gusta|j.aime|gefallt mir)\b|^\W*(react )?(un)?like\b|\b(un)?like\W*$`;
 // What a step (steps.ts) is about to do with a control, for real input to follow.
 // click: where to press. text: the same, in a field. key: what has the focus. option: a dropdown's, set at once.
 // over: where to point or drop. view: scrolled to. there: only whether it's on the page.
@@ -142,13 +143,13 @@ export async function onPage(input: PageOp): Promise<PageResult> {
     const description = [label(e), e.id, e.getAttribute("name"), e.getAttribute("title"), path].join(" ");
     return sensitive.test(description) || /send|publish|post\b|submit|delete|remove|erase|discard|destroy|upload|download|share|save|accept|confirm|subscribe|cancel|revoke|connect|purchase|payment|checkout|order\b|buy\b|pay\b|transfer|sign[\s_-]*(in|out|up)|log[\s_-]*(in|out)|authorize|approve|invite|password|account|security/i.test(description);
   }
-  // Pays, deletes, sends or publishes, as far as the words on a control and its form say.
-  const words = new RegExp(input.words || "(?!)", "i");
+  // Whether to ask each time, as far as the words on a control and its form say.
+  const words = new RegExp(input.words || "(?!)", "im");
   function grave(e: HTMLElement) {
     const a = link(e);
     let path = a?.pathname || "";
     try { path = decodeURIComponent(path); } catch { return true; }
-    const says = [label(e), e.id, e.getAttribute("name"), e.getAttribute("title"), e.getAttribute("value"), path].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]/g, " ").normalize("NFD").replace(/\p{M}/gu, "");
+    const says = [label(e), e.id, e.getAttribute("name"), e.getAttribute("title"), e.getAttribute("value"), path].join("\n").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]/g, " ").normalize("NFD").replace(/\p{M}/gu, "");
     if (words.test(says)) return true;
     // "Continue" on a form with a card, or a password.
     const form = (e as HTMLButtonElement).form;

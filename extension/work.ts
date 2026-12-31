@@ -40,7 +40,7 @@ async function act(tabs: OwnTabs, { id, command: raw, left, granted, approved }:
   const active = () => Date.now() < deadline;
   if (command.action === "tabs") {
     await claim();
-    return { tabs: await tabs.mine(), groups: [], mode: "Background", limits: "No side panel is open, so these are only the tabs you opened in this thread. Open a page with open" + (granted ? "." : ": the first use asks the person.") + " A button that pays, deletes, sends or publishes asks the person each time. Groups" + (real() ? "" : ", screenshots, steps") + " and the person's own tabs need the side panel." };
+    return { tabs: await tabs.mine(), groups: [], mode: "Background", limits: "No side panel is open, so these are only the tabs you opened in this thread. Open a page with open" + (granted ? "." : ": the first use asks the person.") + " A button that pays, deletes, sends, publishes, comments, follows, likes or accepts asks the person each time. Groups" + (real() ? "" : ", screenshots, steps") + " and the person's own tabs need the side panel." };
   }
   if (!granted) throw new Error("The person hasn't allowed tabs of your own.");
   if (command.action === "open") {

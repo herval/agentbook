@@ -9,7 +9,7 @@ import { MenuPick } from "../web/components/MenuPick.tsx";
 import { Toaster } from "../web/components/Toaster.tsx";
 import { plainMentions } from "../web/lib/mentions.tsx";
 import type { Thread } from "../web/lib/types.ts";
-import { foldPics, knownFiles } from "../web/components/thread/msg-pics.ts";
+import { foldPics, knownFiles, namedFiles, typedText } from "../web/components/thread/msg-pics.ts";
 import { setStaged, useStaged } from "../web/components/thread/staged.tsx";
 import { Pairing } from "./pairing.tsx";
 import type { Connection } from "./pairing.tsx";
@@ -255,7 +255,7 @@ function Conversation({ book, data, refresh, tab: home, windowId, run, updateRun
   // A file an agent hands over is a message with no words. As in the app, the reply that comes next takes it.
   const known = knownFiles({} as Thread, t.current?.files);
   const said = foldPics(t.messages, known).map((m) => ({
-    ...m, files: [...m.files || [], ...m.file_id ? [{ id: m.file_id, name: "File" }] : []].map((f) => known.get(f.id) || f),
+    ...m, text: m.from === "human" ? typedText(m.text) : m.text, files: [...namedFiles(m, known), ...m.file_id ? [{ id: m.file_id, name: "File" }] : []].map((f) => ({ ...known.get(f.id) || f, post: t.post })),
   })).filter((m) => m.text?.trim() || m.files.length);
   const feed = [
     ...said.map((m) => ({ at: m.at, key: m.id, step: false, item: m.from === "human" ? <Said text={m.text} files={m.files} book={book} /> : <Answer text={m.text} files={m.files} book={book} /> })),
@@ -282,7 +282,10 @@ function Conversation({ book, data, refresh, tab: home, windowId, run, updateRun
       thread={going ? { id: t.post || initial || "", title: title || "Thread", agent: agentId || "", state: t.question || t.current?.effective === "needs" ? "needs" : running || t.opening ? "working" : undefined } : undefined}
       open={() => void book.show(t.post).catch(fail)} disconnect={() => disconnect()} />
     <main>
-    <div className="chat" ref={chat} tabIndex={0} aria-label="Conversation" onScroll={(e) => {
+    <div className="chat" ref={chat} tabIndex={0} aria-label="Conversation" onLoadCapture={() => {
+      // A picture takes its room once it's here.
+      if (bottom.current) chat.current!.scrollTop = chat.current!.scrollHeight;
+    }} onScroll={(e) => {
       const el = e.currentTarget;
       bottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
     }}>

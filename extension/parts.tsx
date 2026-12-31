@@ -1,16 +1,17 @@
-import { useContext, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Edition, icon } from "./theme.ts";
 import type { ButtonHTMLAttributes } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import { approvals } from "../plugin/shared/agent-answers.ts";
+import { isPicture } from "../plugin/shared/life.ts";
 import type { Question } from "../plugin/shared/types.ts";
 import { plainMentions } from "../web/lib/mentions.tsx";
 import { FileFace } from "../web/components/thread/FileChip.tsx";
 import type { FileLike } from "../web/components/thread/FileChip.tsx";
 import { Coded, plainParts } from "../web/components/thread/Plain.tsx";
 import { grant } from "./connection.ts";
-import type { Book } from "./connection.ts";
+import type { Book, Picture } from "./connection.ts";
 import type { Review } from "./actions.ts";
 import { Kit } from "./kit.tsx";
 
@@ -76,14 +77,39 @@ export const Answer = ({ text, files, book }: { text: string; files: FileLike[];
   <Files files={files} book={book} />
 </div>;
 
-// What came with a message, as the app's own chips. The panel can't show a picture that's on the hub: a click opens
-// any file in a tab there, with the person's sign-in.
-function Files({ files, book }: { files: FileLike[]; book: Book }) {
-  return files.length ? <Kit><div className="msg-files">
-    {files.map((f) => <a key={f.id} className="file" target="_blank" rel="noopener noreferrer" href={book.origin + "/api/files/" + encodeURIComponent(f.id)} title={f.name}>
-      <FileFace name={f.name} title={f.title} note={f.draft ? "Draft" : f.size ? Math.max(1, Math.round(f.size / 1024)).toLocaleString() + " KB" : ""} />
-    </a>)}
-  </div></Kit> : null;
+// What came with a message, as in the app: its pictures, and the rest as chips.
+const Files = ({ files, book }: { files: FileLike[]; book: Book }) =>
+  files.length ? <Kit><div className="msg-files">{files.map((f) => <File key={f.id} f={f} book={book} />)}</div></Kit> : null;
+
+// A click opens it in a tab on the hub, with the person's sign-in. The panel has no sign-in there, so it asks for a
+// picture over its own connection, once that's near, and has a chip until it's here, or where it doesn't come.
+function File({ f, book }: { f: FileLike; book: Book }) {
+  const [picture, setPicture] = useState<Picture>();
+  const at = useRef<HTMLAnchorElement>(null);
+  const { id, post } = f;
+  const pictured = !!post && isPicture(f) && !f.draft;
+  useEffect(() => {
+    if (!pictured) return;
+    let gone = false;
+    const near = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      near.disconnect();
+      void book.picture(post, id).then((p) => { if (!gone) setPicture(p); }, () => {});
+    }, { root: at.current!.closest(".chat"), rootMargin: "400px" });
+    near.observe(at.current!);
+    return () => {
+      gone = true;
+      near.disconnect();
+    };
+  }, [pictured, post, id, book]);
+  const link = { ref: at, target: "_blank", rel: "noopener noreferrer", href: book.origin + "/api/files/" + encodeURIComponent(id), title: f.name };
+  if (!picture) return <a className="file" {...link}>
+    <FileFace name={f.name} title={f.title} note={f.draft ? "Draft" : f.size ? Math.max(1, Math.round(f.size / 1024)).toLocaleString() + " KB" : ""} />
+  </a>;
+  return <div>
+    <div className="cover cover--1 cover--msg"><a className="cv-p tall" {...link}><img {...picture} alt={f.title || f.name} /></a></div>
+    {f.title && f.title !== f.name && <p className="cv-cap">{f.title}</p>}
+  </div>;
 }
 
 export function Approval({ review, focus }: { review: Review; focus: (tab: number) => void }) {

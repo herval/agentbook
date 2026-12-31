@@ -191,7 +191,7 @@ export function listen({ book, tabs, post, mode, until, review, log, fail }: Act
       const { target } = await tabs.page(s, { op: "preview", command, ticket: id });
       if (!target) throw new Error("Control no longer available.");
       control = target.label;
-      // Never for good: a button that pays, deletes, sends or publishes, a link to another site, and what another site
+      // Never for good: a button that asks each time (graveWords in page.ts), a link to another site, and what another site
       // has embedded. In Manual, everything asks.
       const keeps = !manual && !target.grave && (!target.link || target.link.startsWith(url.origin + "/")) && (!s.frame || new URL(s.url).origin === url.origin);
       if (!until && !(keeps && (await alwaysOn(book.id)).includes(url.origin))) await ask({

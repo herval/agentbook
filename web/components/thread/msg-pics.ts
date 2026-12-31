@@ -19,6 +19,10 @@ export function knownFiles(s: Thread | ThreadDetail, page?: KnownFile[] | null):
   return out;
 }
 
+// What the person wrote, without what agentbook adds after it for the agent: the pages and widgets it names, and
+// the files attached.
+export const typedText = (text: string) => String(text || "").split(/\n\n(?:Named|Attached files):\n/)[0];
+
 // The files the message that started a thread came with. Its runtime has that message from its agent's own
 // transcript, which names them at its end (Attached files:, each by where it's kept here) but doesn't carry them:
 // those of the thread's own it names, by that.

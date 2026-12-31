@@ -41,7 +41,7 @@ const pages: Record<string, (other: string) => string> = {
 <div style="padding:20px"><iframe src="${other}/inner" width="400" height="160"></iframe><iframe src="/inner2" width="400" height="160" style="border:7px solid"></iframe></div>
 <script>setTimeout(()=>{const b=document.createElement('button');b.textContent='Late';b.onclick=()=>log('late');document.body.prepend(b)},2500)</script>`,
   inner: () => `<div style="height:90px"></div><button onclick="parent.postMessage(event.isTrusted ? 'real' : 'scripted','*')">Inside</button><input aria-label="In" oninput="parent.postMessage(this.value,'*')">`,
-  asks: () => `<h1>Mail</h1><input aria-label="Subject"><button onclick="log('sent')">Send</button>
+  asks: () => `<h1>Mail</h1><input aria-label="Subject"><button onclick="log('sent')">Send</button><button onclick="log('liked')">5 Likes. Like</button><button onclick="log('more')">You may also like these</button>
 <div contenteditable="true" aria-label="Message" onkeydown="if (event.key === 'Enter' && !event.shiftKey) log('enter')">Hi</div>
 <button onclick="log('said ' + confirm('Delete 3 files?'))">Tidy</button><button onclick="log('sure ' + confirm('Are you sure?'))">Ask</button>
 <form onsubmit="log('searched');return false"><input aria-label="Look for"><button>Search</button></form>
@@ -201,7 +201,11 @@ try {
   // Repeated whole by an agent that didn't listen: up to the button, and through it.
   all(await steps(mail, { do: "scroll", direction: "down" }, { do: "click", ...named("button", "Send") }, { do: "find", text: "mail" }), 3);
   assert.deepEqual(await read(mail, "said"), ["sent", "sent"]);
-  pass("A button that sends stops the steps until the person says yes, once for each press");
+  assert.match((await steps(mail, { do: "click", ...named("button", "5 Likes. Like") })).said, /Not run yet/, "a like too");
+  await says("Don't click");
+  all(await steps(mail, { do: "click", ...named("button", "You may also like these") }), 1);
+  assert.deepEqual(await read(mail, "said"), ["sent", "sent", "more"]);
+  pass("A button that sends or likes stops the steps until the person says yes, once for each press");
 
   await read(mail, "said.length = 0");
   assert.match((await steps(mail, { do: "press", css: "[aria-label=Message]", key: "Enter" })).said, /“Message”/);

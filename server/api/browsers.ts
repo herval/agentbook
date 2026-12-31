@@ -6,8 +6,10 @@ import { chromeNames, chromePairVersion, threadSettings } from "../../plugin/sha
 import type { BrowserApproval, ChromeAccount, ChromeCall, ChromeName } from "../../plugin/shared/chrome.ts";
 import { browserProtocol, usesChrome } from "../../plugin/shared/browser.ts";
 import { sha256 } from "../../plugin/shared/hash.ts";
+import { isPicture } from "../../plugin/shared/life.ts";
 import { PAIR_MS, pairNumber } from "../../plugin/shared/phones.ts";
 import { assertionRefusal } from "../../plugin/shared/signed.ts";
+import { fileOf } from "../../plugin/shared/store.ts";
 import type { PasskeySignature } from "../../plugin/shared/types.ts";
 import { PUBLIC_ORIGIN } from "../config.ts";
 import { live, phonePush } from "../core/services.ts";
@@ -20,6 +22,7 @@ import type { BrowserRow } from "../storage/browsers.ts";
 import { browsers } from "./browser-yes.ts";
 import { browserWork, panelCall, privateThreadOf, revokeBrowser } from "./browser.ts";
 import { chromeStart, knownRoot, namesShared } from "./browser-app.ts";
+import { fileBytes, fileHeaders } from "./files.ts";
 import { confirmed } from "./images.ts";
 import { nextPageNeeds, pageNeedsOf } from "./page-needs.ts";
 import { phoneOf, phones } from "./phones.ts";
@@ -297,6 +300,16 @@ export async function chromeRequest(req: Req, res: Res, pageOrigin: PageOrigin) 
     res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-accel-buffering": "no" });
     res.write(JSON.stringify({ event: "snapshot", data }) + "\n");
     return;
+  }
+  if (b.op === "picture") {
+    const r = typeof b.file === "string" && relay.resolve(b.file);
+    const f = r && fileOf(r.D.store.state, r.local);
+    if (!f?.post || relay.idOf(r.D, f.post) !== b.post || !isPicture(f)) return fail(res, 404, "Unknown file");
+    const got = await fileBytes(r.D, f);
+    if (!browsers.get(hash, origin, extension) || !canRead(b.post)) return bad();
+    if ("error" in got) return fail(res, got.status, got.error);
+    res.writeHead(200, { ...fileHeaders(f, true), "content-length": got.buf.length, "cache-control": "no-store" });
+    return void res.end(got.buf);
   }
   const shared = b.op === "say" && typeof b.text === "string" && namesShared(user, b.text);
   if (shared) return fail(res, 409, shared);

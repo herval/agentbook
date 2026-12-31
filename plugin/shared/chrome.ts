@@ -92,6 +92,8 @@ export type ChromeCall =
   | { op: "set"; post: string; what: ThreadSetting; value: string }
   | { op: "watch"; post: string }
   | { op: "thread"; post: string; before?: string }
+  // The bytes of a picture in the thread.
+  | { op: "picture"; post: string; file: string }
   // `need`: from what waits on a web page, by its key. `own`: what the person wrote of it, "" for a button their agent made.
   | { op: "say"; post: string; text: string; files?: string[]; need?: string; own?: string }
   | { op: "stop"; post: string }
