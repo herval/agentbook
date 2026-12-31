@@ -184,7 +184,7 @@ async function stop() {
       return e.message;
     }
   })();
-  check(/data\.kind should be 'line', 'bar', 'stacked' or 'scatter'/.test(missing) && /data\.x is missing/.test(missing) && /data\.series\[0\]\.values\[1\] should be a number, not "slow"/.test(missing), "what it needs and doesn't have is missing, and a value that isn't a number is named where it is");
+  check(/data\.kind should be 'line', 'area', 'bar', .* or 'states'/.test(missing) && /data\.x is missing/.test(missing) && /data\.series\[0\]\.values\[1\] should be a number, not "slow"/.test(missing), "what it needs and doesn't have is missing, and a value that isn't a number is named where it is");
   const notes = [];
   const cut = widgetFrom({ id: "slo", type: "table", data: { columns: ["Service"], rows: Array.from({ length: 520 }, (_, i) => [`s${i}`]), sorted: true } }, null, notes);
   check(cut.data.rows.length === 500 && !("sorted" in cut.data) && notes.some((n) => /kept the first 500 of the 520 in data\.rows/.test(n)) && notes.some((n) => /left out data\.sorted: there's no such field/.test(n)), "what's past its limits is cut, and a field it doesn't have left out, each with a note for whoever wrote it");

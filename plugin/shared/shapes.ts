@@ -4,7 +4,7 @@
 // message), ab_cards (places, products, prices against a limit), ab_slots (times to pick from), ab_path (the stages
 // it went through, dead ends too) and ab_highlight (what matters in its reply, or in what it read); and what the work
 // looks like: ab_compare (pictures with a job: before and after, options to pick, a desktop and
-// a phone; or numbers that moved), ab_diagram (boxes and arrows) and ab_chart (numbers plotted, lines or bars). And
+// a phone; or numbers that moved), ab_diagram (boxes and arrows) and ab_chart (numbers plotted). And
 // what it would otherwise write as prose: on ab_verdict, the calls it made on its own
 // (calls) and what's next (open); ab_move, steps only the person can do; ab_shape, how something works step by
 // step (flow), what happens in each case (cases), a whole in its parts (parts), words that changed (wording) and a
@@ -12,7 +12,7 @@
 // its store (session.shape).
 
 import { localPicture } from "./pictures.ts";
-import { CHART_KINDS, cleanData, noteLines } from "./widgets.ts";
+import { chartIsDots, chartRows, cleanData, noteLines } from "./widgets.ts";
 import type { Card, Cases, ChartSeries, Clip, Compare, CompareKind, Draft, DraftKind, Excerpts, Flow, Move, OpenItem, Parts, PathStage, ShapeAct, ShapeCheck, Slots, TurnCall, TurnShape, VerdictKind, VerdictStage, Wording } from "./types.ts";
 import { labelMax } from "./ids.ts";
 
@@ -289,20 +289,24 @@ function diagramOf(d: ShapeGiven["diagram"]): { error?: string; diagram?: TurnSh
   return { diagram: { ...(text(d.title, 120) ? { title: text(d.title, 120) } : {}), ...kept }, notes: noteLines(out.notes) };
 }
 
-// A chart: a page's chart widget, checked as one (widgets.ts): lines, bars side by side or stacked, or a scatter. A
-// series with more numbers than x has labels draws only as many, so it's told.
+// A chart: a page's chart widget, checked as one (widgets.ts). A series with more numbers than x has labels draws only as
+// many, so it's told.
+const OWN_ROWS: Record<string, string> = { boxes: "{ name, min, q1, median, q3, max, far? }", parts: "{ name, value?, in? }", flows: "{ from, to, value }", spans: "{ name, start, end? }" };
 function chartOf(c: ShapeGiven["chart"]): { error?: string; chart?: TurnShape["chart"]; notes?: string[] } {
-  const scatter = c?.kind === "scatter";
-  if (!c || typeof c !== "object" || !Array.isArray(c.series) || !c.series.length || (!scatter && (!Array.isArray(c.x) || !c.x.length))) return fail(scatter ? "a scatter needs series: [{ name, points: [[x, y], ..] }]" : "chart needs x: [labels] and series: [{ name, values: [numbers] }]");
-  if (c.kind != null && !CHART_KINDS.includes(String(c.kind))) return fail(`chart.kind should be ${CHART_KINDS.map((k) => `'${k}'`).join(", ")}, not ${JSON.stringify(c.kind)}`);
+  const dots = chartIsDots(c?.kind);
+  const own = chartRows(c?.kind);
+  const none = (v: unknown) => !Array.isArray(v) || !v.length;
+  if (own && none(c?.[own])) return fail(`a ${c?.kind} needs ${own}: [${OWN_ROWS[own]}] (ab_artifact_guide, topic charts)`);
+  if (!own && (!c || typeof c !== "object" || none(c.series) || (!dots && c.kind !== "histogram" && none(c.x)))) return fail(dots ? `a ${c?.kind} needs series: [{ name, points: [[x, y], ..] }]` : "chart needs x: [labels] and series: [{ name, values: [numbers] }]");
   const out = { errors: [] as string[], notes: [] as string[] };
-  const { title, ...data } = c;
+  const { title, ...data } = c!;
   const kept = cleanData("chart", data, out, { at: "chart" });
   if (out.errors.length) return fail(out.errors.slice(0, 3).join(" "));
   const n = kept.x?.length;
   // A chart's series are each a line's.
-  if (!scatter) for (const s of kept.series as ChartSeries[]) if (s.values.length > n) out.notes.push(`"${s.name}" has ${s.values.length} values for ${n} x labels: only the first ${n} show.`);
-  return { chart: { ...(text(title, 120) ? { title: text(title, 120) } : {}), ...kept, series: kept.series as ChartSeries[] }, notes: noteLines(out.notes) };
+  const series = kept.series as ChartSeries[] | undefined;
+  if (n && !dots && !own) for (const s of series || []) if ((s.values?.length || 0) > n) out.notes.push(`"${s.name}" has ${s.values!.length} values for ${n} x labels: only the first ${n} show.`);
+  return { chart: { ...(text(title, 120) ? { title: text(title, 120) } : {}), ...kept, series }, notes: noteLines(out.notes) };
 }
 
 // A button: { label, says } (says: what a click sends; the label when it doesn't say), or only its label.

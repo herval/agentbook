@@ -13,7 +13,6 @@
 //   whether it does (a chart's x, unless it's a scatter). max: how long a text or a list can be; past it, the rest
 //   is cut.
 // - shape and say: what the description shows after the field's name, and in brackets after that.
-// - told: of a "one", those the description says, where there are more: what a person picks by hand.
 // - hide: kept, but not in the description: what the page itself sets, like a list item's `ok`.
 
 import { BODY_MAX } from "./text.ts";
@@ -31,7 +30,7 @@ interface FieldBase {
 export type Field =
   | (FieldBase & { t: "text" | "bool" | "url" | "status" | "cell" | "any" })
   | (FieldBase & { t: "num"; null?: boolean })
-  | (FieldBase & { t: "one"; of: readonly string[]; told?: readonly string[] })
+  | (FieldBase & { t: "one"; of: readonly string[] })
   | (FieldBase & { t: "list"; of: Field })
   | ObjField;
 type ObjField = FieldBase & { t: "obj"; fields: Record<string, Field>; more?: boolean; short?: string };
@@ -59,15 +58,16 @@ export const ATTACHABLE: WidgetType[] = ["table", "metric", "note", "link", "cha
 // A diagram's box: lit (on), ticked (done), red (failed) or grey (off).
 export const NODE_STATES: NodeState[] = ["on", "done", "failed", "off"];
 export const WIDGET_MAX = 200 * 1024; // a widget's data, as JSON
-// What a chart can be: lines over its x labels, bars side by side or stacked, or a scatter of points. Those are what agents
-// are told of.
-export const CHART_KINDS: string[] = ["line", "bar", "stacked", "scatter"];
-// The rest are made by hand, in a dashboard's editor (@open-relics/react, which draws them all): each with values as a
-// line has, points as a scatter has, or a list of its own.
+// What a chart can be (@open-relics/react draws them all): with values for each x label, with points, or with a list of its own.
+// Agents read what each takes in ab_artifact_guide's topic charts.
 export const CHART_ROWS: Record<string, string> = { box: "boxes", treemap: "parts", sunburst: "parts", sankey: "flows", gantt: "spans", states: "spans" };
-const ALL_CHARTS: string[] = [...CHART_KINDS, "area", "combo", "bubble", "pie", "donut", "funnel", "waterfall", "histogram", "heatmap", "calendar", "radar", "multiples", ...Object.keys(CHART_ROWS)];
+export const CHART_KINDS: string[] = ["line", "area", "bar", "stacked", "combo", "scatter", "bubble", "pie", "donut", "funnel", "waterfall", "histogram", "heatmap", "calendar", "radar", "multiples", ...Object.keys(CHART_ROWS)];
+// Those that draw one series.
+const CHART_ONE = new Set<unknown>(["pie", "donut", "funnel", "waterfall", "calendar"]);
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const MOMENT = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 export const chartIsDots = (kind: unknown): boolean => kind === "scatter" || kind === "bubble";
-const chartRows = (kind: unknown): string | undefined => (typeof kind === "string" && Object.hasOwn(CHART_ROWS, kind) ? CHART_ROWS[kind] : undefined);
+export const chartRows = (kind: unknown): string | undefined => (typeof kind === "string" && Object.hasOwn(CHART_ROWS, kind) ? CHART_ROWS[kind] : undefined);
 // The most series a kind draws: small ones are many.
 export const chartSeriesMax = (kind: unknown): number => (kind === "heatmap" || kind === "multiples" ? 60 : 8);
 // A time filter's values: periods that count back from when you look, "24h", "7d", "30d", "2w".
@@ -94,7 +94,7 @@ export const WIDGETS: Record<string, WidgetKind> = {
     name: "A chart",
     width: "two-thirds",
     fields: {
-      kind: { t: "one", of: ALL_CHARTS, told: CHART_KINDS, say: "line by default; stacked: bars stacked, each series a part of its x's total; scatter: a dot for each of its series' points, numbers on both axes, with no x" },
+      kind: { t: "one", of: CHART_KINDS, say: "line by default; stacked: bars stacked, each series a part of its x's total; combo: bars, and lines for series with line: true; scatter: a dot for each of its series' points, numbers on both axes, with no x; pie, donut, funnel, waterfall and calendar draw one series. bubble, histogram, and the last six, which have a list of their own (boxes, parts, flows, spans) in place of series: ab_artifact_guide, topic charts" },
       x: { t: "list", of: { t: "text", max: 40 }, max: 400, need: (d) => !chartIsDots(d.kind) && d.kind !== "histogram" && !chartRows(d.kind), shape: "[labels]" },
       series: {
         t: "list",
@@ -116,7 +116,7 @@ export const WIDGETS: Record<string, WidgetKind> = {
       x_unit: { t: "text", max: 20, say: "a scatter's x: 'lines'" },
       target: { t: "obj", short: "value", fields: { value: { t: "num", need: true }, label: { t: "text" } } },
       markers: { t: "list", max: 6, of: { t: "obj", short: "x", fields: { x: { t: "text", max: 40, need: true }, label: { t: "text", max: 60 } } }, say: "the moments that matter: a line at that x label (a scatter's, at that number), with what happened ('a41c9e deployed')" },
-      // What the kinds made by hand have.
+      // What some kinds have (the guide's topic charts).
       horizontal: { t: "bool", hide: true },
       stacked: { t: "bool", hide: true },
       right_unit: { t: "text", hide: true },
@@ -129,19 +129,21 @@ export const WIDGETS: Record<string, WidgetKind> = {
       max: { t: "num", hide: true },
       boxes: {
         t: "list",
+        need: (d) => chartRows(d.kind) === "boxes",
         max: 60,
         hide: true,
-        of: { t: "obj", fields: { name: { t: "text", max: 120 }, min: { t: "num" }, q1: { t: "num" }, median: { t: "num" }, q3: { t: "num" }, max: { t: "num" }, far: { t: "list", max: 100, of: { t: "num" } } } },
+        of: { t: "obj", fields: { name: { t: "text", max: 120, need: true }, min: { t: "num" }, q1: { t: "num" }, median: { t: "num" }, q3: { t: "num" }, max: { t: "num" }, far: { t: "list", max: 100, of: { t: "num" } } } },
       },
-      parts: { t: "list", max: 400, hide: true, of: { t: "obj", fields: { name: { t: "text", max: 120 }, value: { t: "num" }, in: { t: "text", max: 130 }, id: { t: "text", max: 130 } } } },
-      flows: { t: "list", max: 200, hide: true, of: { t: "obj", fields: { from: { t: "text", max: 120 }, to: { t: "text", max: 120 }, value: { t: "num" } } } },
+      parts: { t: "list", need: (d) => chartRows(d.kind) === "parts", max: 400, hide: true, of: { t: "obj", fields: { name: { t: "text", max: 120, need: true }, value: { t: "num" }, in: { t: "text", max: 130 }, id: { t: "text", max: 130 } } } },
+      flows: { t: "list", need: (d) => chartRows(d.kind) === "flows", max: 200, hide: true, of: { t: "obj", fields: { from: { t: "text", max: 120, need: true }, to: { t: "text", max: 120, need: true }, value: { t: "num" } } } },
       spans: {
         t: "list",
+        need: (d) => chartRows(d.kind) === "spans",
         max: 400,
         hide: true,
         of: {
           t: "obj",
-          fields: { name: { t: "text", max: 120 }, start: { t: "text", max: 40 }, end: { t: "text", max: 40 }, text: { t: "text", max: 120 }, status: { t: "one", of: STATUS }, done: { t: "num" }, after: { t: "list", max: 20, of: { t: "text", max: 120 } } },
+          fields: { name: { t: "text", max: 120, need: true }, start: { t: "text", max: 40, need: true }, end: { t: "text", max: 40 }, text: { t: "text", max: 120 }, status: { t: "one", of: STATUS }, done: { t: "num" }, after: { t: "list", max: 20, of: { t: "text", max: 120 } } },
         },
       },
     },
@@ -161,6 +163,18 @@ export const WIDGETS: Record<string, WidgetKind> = {
         if (chartIsDots(kind) && !s.points) out.errors.push(`${at}.series[${i}].points is missing: a ${kind}'s series are points, [[x, y], ..].`);
         if (!chartIsDots(kind) && !chartRows(kind) && !s.values) out.errors.push(`${at}.series[${i}].values is missing: one for each x (points are a scatter's).`);
       });
+      // What's kept and doesn't show, or not as meant. A row a person has half filled in the editor is kept without its numbers.
+      for (const [rows, needs] of [["boxes", ["min", "q1", "median", "q3", "max"]], ["flows", ["value"]]] as [string, string[]][])
+        if (chartRows(kind) === rows)
+          ((d[rows] || []) as Record<string, unknown>[]).forEach((row, i) => {
+            const gone = needs.filter((k) => row[k] == null);
+            if (gone.length) out.notes.push(`${at}.${rows}[${i}] has no ${gone.join(", ")}, so it doesn't show.`);
+          });
+      if (CHART_ONE.has(kind) && (d.series?.length || 0) > 1) out.notes.push(`${at}: a ${kind} draws one series, so only the first shows.`);
+      const odd = kind === "calendar" ? (d.x || []).find((x) => !DAY.test(String(x))) : undefined;
+      if (odd !== undefined) out.notes.push(`${at}.x: a calendar's labels are days, like 2026-10-03, so ${shown(odd)} doesn't show.`);
+      for (const s of chartRows(kind) === "spans" ? d.spans || [] : [])
+        for (const v of [s.start, s.end]) if (v != null && !MOMENT.test(String(v))) out.notes.push(`${at}.spans: ${shown(v)} is no day or time, like 2026-10-03 or 2026-10-03T14:00, so "${s.name}" doesn't show.`);
       return { ...d, kind };
     },
   },
@@ -372,7 +386,7 @@ function diagramPost(d: WidgetData, out: CleanOut, at: string): DiagramData {
 
 function fieldDoc(name: string, f: Field): string {
   const shape = f.shape ?? (f.t === "list" && f.of?.t === "obj" ? `[${objDoc(f.of.fields)}]` : f.t === "list" ? "[..]" : f.t === "obj" ? objDoc(f.fields) : "");
-  const say = f.t === "one" ? [quoted(f.told ?? f.of), f.say].filter(Boolean).join(", ") : f.say;
+  const say = f.t === "one" ? [quoted(f.of), f.say].filter(Boolean).join(", ") : f.say;
   return `${name}${f.need ? "" : "?"}${shape ? `: ${shape}` : ""}${say ? ` (${say})` : ""}`;
 }
 const objDoc = (fields: Record<string, Field>): string => `{ ${Object.entries(fields).filter(([, f]) => !f.hide).map(([n, f]) => fieldDoc(n, f)).join(", ")} }`;
@@ -422,7 +436,7 @@ function clean(f: Field, v: unknown, at: string, out: CleanOut): unknown {
     case "url":
       return typeof v === "string" && /^https?:\/\/\S/i.test(v.trim()) ? v.trim() : wrong("a web address (https://…)");
     case "one":
-      return (f.of as readonly unknown[]).includes(v) ? v : wrong(either(f.told ?? f.of));
+      return (f.of as readonly unknown[]).includes(v) ? v : wrong(either(f.of));
     case "status":
       if (isStatus(v)) return v;
       if (isObj(v) && isStatus(v.status)) return { status: v.status, ...(v.text != null ? { text: String(v.text) } : {}) };

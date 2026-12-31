@@ -26,7 +26,6 @@ export type Text = string | number;
 export type Status = "ok" | "warn" | "bad" | "idle";
 export type ChartKind =
   | "line" | "bar" | "stacked" | "scatter"
-  // Made by hand (widgets.ts).
   | "area" | "combo" | "bubble" | "pie" | "donut" | "funnel" | "waterfall" | "histogram" | "box" | "heatmap" | "calendar" | "radar" | "multiples" | "treemap" | "sunburst" | "sankey" | "gantt" | "states";
 export type NodeState = "on" | "done" | "failed" | "off";
 // A widget's data, as widgets.ts keeps it: each kind has some of these fields (a metric's value, a table's rows…), and
@@ -44,6 +43,11 @@ export interface WidgetData {
   x?: Text[];
   series?: (number | null)[] | ChartSeries[];
   x_unit?: Text;
+  // What some kinds of chart have in place of series.
+  boxes?: { name?: Text; min?: number; q1?: number; median?: number; q3?: number; max?: number; far?: number[] }[];
+  parts?: { name?: Text; value?: number; in?: Text; id?: Text }[];
+  flows?: { from?: Text; to?: Text; value?: number }[];
+  spans?: { name?: Text; start?: Text; end?: Text; text?: Text; status?: Status; done?: number; after?: Text[] }[];
   target?: { value: number; label?: Text };
   markers?: { x: Text; label?: Text }[];
   // A table: its columns, rows, and the column it's sorted by.

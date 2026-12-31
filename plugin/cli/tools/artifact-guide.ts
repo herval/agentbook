@@ -449,20 +449,59 @@ The folder, handed to ab_artifact_write (the title is model.json's):
 
 Then look with ab_artifact_check, which opens it wide and on a phone, light and dark. Black means no light, white too much of it; an empty frame is a view that looks the wrong way, or a scene in millimetres. Turn it off its first view too, if you can: the back has to be right as well.`;
 
-const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial: EDITORIAL, diagrams: DIAGRAMS, check: CHECK, canvas: CANVAS, slides: SLIDES, data: DATA, dashboard: DASHBOARD, sheets: SHEETS, whiteboard: WHITEBOARD, "design-system": SYSTEM, "3d": MODEL, site: SITE };
+const CHARTS = `# Charts
+
+The chart of ab_chart (on your reply), ab_attach (on your thread) and a dashboard's chart widget: the same data for each. kind says which. In ab_chart, what a kind has beside x, series, unit, x_unit, target, markers and its own list goes in more: { "horizontal": true }; anywhere else, in data with the rest.
+
+Pick by the question, and stay with line or bar when they answer it. A pie past six parts, or a radar past eight corners, is a bar chart.
+
+## With values for each x
+
+{ "kind": "area", "x": ["Mon", "Tue"], "series": [{ "name": "Web", "values": [21, 20] }, { "name": "App", "values": [14, 15] }], "stacked": true, "unit": "k" }
+- line, area, bar, stacked: up to 8 series. area takes stacked: true. bar and stacked take horizontal: true, a row for each label, for long names. before: true on a series is the period before, drawn dashed.
+- combo: bars, and a line for each series with line: true. right: true puts a series on a scale of its own at the right, whose unit is right_unit.
+- pie, donut: one series, a part for each x. A donut's center: { "value": "868k", "label": "in 2026" }, else the sum.
+- funnel: one series, how many are left at each step, from the first.
+- waterfall: one series, what's added and taken away (-14) step by step, the first being where it starts. total names a last bar with what they add up to. good: "up" or "down" colours the changes.
+- histogram: series with the values themselves and no x, counted for you; bins is about how many bars. Counted already: values are the counts and edges where each bar begins, and the last ends (one more than the values).
+- heatmap: a row of cells for each series, up to 60.
+- calendar: one series, x the days (2026-10-03).
+- radar: a corner for each x, a shape for each series. max is what's at the edge.
+- multiples: a small line chart for each series, up to 60, on one scale.
+
+## With points
+
+{ "kind": "bubble", "unit": " pts", "x_unit": " €", "size_unit": " bags", "series": [{ "name": "Blends", "points": [{ "x": 9, "y": 81, "size": 1240, "label": "House" }] }] }
+- scatter: points [x, y] or { x, y, label }. bubble: with size.
+
+## With a list of their own, and no series
+
+{ "kind": "box", "unit": " min", "boxes": [{ "name": "Old", "min": 10.8, "q1": 11.9, "median": 12.6, "q3": 13.8, "max": 15.9, "far": [18.2] }] }
+{ "kind": "treemap", "unit": "k", "parts": [{ "name": "Beans" }, { "name": "Colombia", "in": "Beans", "value": 61 }, { "name": "Ethiopia", "in": "Beans", "value": 38 }] }
+{ "kind": "sankey", "flows": [{ "from": "Visits", "to": "Signed up", "value": 30 }, { "from": "Visits", "to": "Left", "value": 70 }] }
+{ "kind": "gantt", "spans": [{ "name": "Plans", "start": "2026-02-16", "end": "2026-03-06", "done": 100 }, { "name": "Building", "start": "2026-03-09", "end": "2026-04-17", "done": 60, "after": ["Plans"] }], "markers": [{ "x": "2026-03-02", "label": "Keys" }] }
+{ "kind": "states", "spans": [{ "name": "API", "start": "2026-12-05T06:30", "end": "2026-12-05T11:10", "status": "ok", "text": "Up" }, { "name": "API", "start": "2026-12-05T11:10", "end": "2026-12-05T11:50", "status": "bad", "text": "Down" }] }
+- box: q1, median and q3 are what a quarter, a half and three quarters of the values are under; min and max the ends of what isn't far off; far the values that are.
+- treemap and sunburst: in names the part it's in, by its id, or its name where it has none. One with parts in it has no value: it's as large as they are.
+- sankey: all one way. None leads back to where it's from.
+- gantt: a row each. states: a row for each name, with all of its spans. start and end are a day, or a day and a time; with no end, it's still going. status is ok, warn, bad or idle. A marker's x is a day or a time, or now.
+
+A dashboard's panel that asks a query can be line, area, bar or stacked (shape.kind).`;
+
+const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial: EDITORIAL, diagrams: DIAGRAMS, charts: CHARTS, check: CHECK, canvas: CANVAS, slides: SLIDES, data: DATA, dashboard: DASHBOARD, sheets: SHEETS, whiteboard: WHITEBOARD, "design-system": SYSTEM, "3d": MODEL, site: SITE };
 
 export default tool({
   name: "ab_artifact_guide",
-  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, canvas (several screens side by side), slides (a deck to present), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas, which ab_sheet makes), whiteboard (shapes and arrows people move and add to), design-system (a brand's colors, type and components kept once, and how to draw with one), 3d (a 3D model: parts to turn, resize and print, a scene to look around in, or a .glb you have), data (rows the page keeps, who's looking, saving files), site (one made in ChatGPT, brought over as a page), check.",
+  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, charts (the 22 kinds of ab_chart, ab_attach and dashboards, and what each takes), canvas (several screens side by side), slides (a deck to present), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas, which ab_sheet makes), whiteboard (shapes and arrows people move and add to), design-system (a brand's colors, type and components kept once, and how to draw with one), 3d (a 3D model: parts to turn, resize and print, a scene to look around in, or a .glb you have), data (rows the page keeps, who's looking, saving files), site (one made in ChatGPT, brought over as a page), check.",
   inputSchema: {
     type: "object",
     properties: {
-      topic: { type: "string", enum: ["frame", "design", "editorial", "diagrams", "canvas", "slides", "data", "dashboard", "sheets", "whiteboard", "design-system", "3d", "site", "check"], description: "One topic. Leave it out for frame and design together." },
+      topic: { type: "string", enum: ["frame", "design", "editorial", "diagrams", "charts", "canvas", "slides", "data", "dashboard", "sheets", "whiteboard", "design-system", "3d", "site", "check"], description: "One topic. Leave it out for frame and design together." },
     },
   },
   brief: "ab_artifact_guide: read before writing an artifact: the frame's rules and how to design it well.",
   async run(args) {
     const t = typeof args.topic === "string" ? TOPICS[args.topic] : null;
-    return text(t || `${FRAME}\n\n${DESIGN}\n\nMore: topic editorial (a landing page, game, app or tool), diagrams, canvas (several screens side by side), slides (a deck to present), data (what it keeps between visits, who's looking), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas), whiteboard (shapes and arrows people move and add to), design-system (making one, and drawing with one the person has), 3d (a 3D model or scene), site (one made in ChatGPT, brought over), check.`);
+    return text(t || `${FRAME}\n\n${DESIGN}\n\nMore: topic editorial (a landing page, game, app or tool), diagrams, charts (ab_chart's kinds), canvas (several screens side by side), slides (a deck to present), data (what it keeps between visits, who's looking), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas), whiteboard (shapes and arrows people move and add to), design-system (making one, and drawing with one the person has), 3d (a 3D model or scene), site (one made in ChatGPT, brought over), check.`);
   },
 });
