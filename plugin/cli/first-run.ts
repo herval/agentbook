@@ -42,21 +42,39 @@ const PAGE = (relayHost: string) => `<!doctype html>
   <p class="muted"><small>Through ${relayHost}, which keeps your account and your machines, and nothing else.</small></p>
 </main>
 <script>
-const say = document.getElementById("say"), go = document.getElementById("go");
-let next;
+const say = document.getElementById("say"), go = document.getElementById("go"), first = say.textContent;
+const get = (path) => fetch(path).then((r) => r.json()).catch(() => null);
+let next, since = 0;
 async function look() {
-  const s = await fetch("/api/first-run/status").then((r) => r.json()).catch(() => null);
-  if (!s) { say.textContent = "Starting your agentbook…"; go.disabled = true; return setTimeout(() => location.reload(), 1000); }
-  if (s.state === "done") { say.textContent = "Connected! Opening your agentbook…"; go.disabled = true; return setTimeout(() => location.reload(), 700); }
-  if (s.state === "failed") { say.textContent = s.error; say.className = "err"; go.textContent = "Sign in"; go.disabled = false; return; }
-  if (s.state === "waiting") {
+  // One at a time, however often the button is pressed.
+  clearTimeout(next);
+  // Signed in, agentbook starts again on the account, and for some seconds nothing answers here. The page loads again
+  // only once the account's does: too early, an app's web view keeps this page and never tries again.
+  const up = await get("/api/health");
+  if (up && !up.firstRun) return location.reload();
+  const s = up && (await get("/api/first-run/status"));
+  if (!s || s.state === "done") {
+    since = since || Date.now();
+    const late = Date.now() - since > 90e3;
+    say.textContent = late ? "agentbook didn't start within 90 seconds." : "Starting agentbook…";
+    say.className = late ? "err" : "";
+    go.hidden = true;
+  } else if (since) {
+    // Started again on no account all the same.
+    since = 0;
+    say.textContent = first;
+    say.className = "";
+    go.textContent = "Sign in";
+    go.hidden = go.disabled = false;
+  }
+  if (s && s.state === "failed") { say.textContent = s.error; say.className = "err"; go.textContent = "Sign in"; go.disabled = false; return; }
+  if (s && s.state === "waiting") {
     // The tab may be closed by now: the button opens the same sign-in again.
     go.textContent = "Reopen sign-in page";
     go.disabled = false;
     say.innerHTML = "Sign in on the page that opened, and add this machine if the code there is <code></code>.";
     say.querySelector("code").textContent = s.code;
   }
-  // One at a time, however often the button is pressed.
   clearTimeout(next);
   next = setTimeout(look, 800);
 }
@@ -64,6 +82,9 @@ go.onclick = async () => {
   go.disabled = true;
   const r = await fetch("/api/first-run/start", { method: "POST" }).then((r) => r.json()).catch(() => ({ error: "agentbook didn't answer. Try again." }));
   if (r.error) { say.textContent = r.error; say.className = "err"; go.disabled = false; return; }
+  say.className = "";
+  // The account's page goes on signing in here (web/views/auth/SignIn.tsx), whoever signed in to it first elsewhere.
+  try { sessionStorage.setItem("agentbook.first-run", "1"); } catch {}
   // agentbook for Mac opens both a new window and an address that isn't its page's in the browser, and gives back no
   // window: asked for both, it opened two tabs. An address is opened however long the code took.
   if (/\\bagentbook-app\\//.test(navigator.userAgent) || !window.open(r.url, "_blank")) location.href = r.url;
