@@ -101,7 +101,14 @@ route("GET", "/api/folders", async (req, res, { query }) => {
 route("GET", "/api/branches", async (req, res, { query }) => {
   const D = deviceFor(req, query.get("machine"));
   if (!D) return fail(res, 403, "Only a machine's owner can see its branches.");
-  await readOf(res, D, "read.branches", { root: str(query.get("root"), 2000) });
+  const root = str(query.get("root"), 2000);
+  // A folder threads ran in: its machine says which it has as they change, and what's on each that isn't on main.
+  const known = relay.infoOf(D).folders?.folders?.find((f) => f.root === root);
+  if (Array.isArray(known?.branches)) {
+    const work = new Map((known.wip || []).filter((w) => w.dirty || w.ahead).map(({ branch, base, dirty, ahead, behind }) => [branch, { base, dirty, ahead, behind }]));
+    return ok(res, { branch: known.branch ?? null, branches: known.branches.map((b) => ({ ...b, ...work.get(b.name) })) });
+  }
+  await readOf(res, D, "read.branches", { root });
 });
 
 // Writing on an agent's wall starts a session on its machine, in the background. Files you attach go with it.

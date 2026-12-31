@@ -10,7 +10,7 @@ import { Shell } from "../../components/Shell.tsx";
 import { inScope, scopeSet } from "../../components/tasks/tasks.ts";
 import { TlGroup, useWorktreesView, WorktreesSeg } from "../../components/worktrees/Timeline.tsx";
 import { useWipClear, WipDoneFold, WipListRow } from "../../components/worktrees/WipRow.tsx";
-import { ghNote, useWipRows, useWorld, WIP_FILTERS, wipGroups, wipOrder, worktreesLens, type Ws } from "../../components/worktrees/wips.ts";
+import { ghNote, readingGit, useWipRows, useWorld, WIP_FILTERS, wipGroups, wipOrder, worktreesLens, type Ws } from "../../components/worktrees/wips.ts";
 
 // After the note under a workspace, when agentbook's GitHub App is why GitHub won't show its repo: where on GitHub
 // to fix it.
@@ -39,7 +39,7 @@ export function Worktrees() {
   const f = WIP_FILTERS.find(([k]) => k === route.status) || WIP_FILTERS[0];
   const narrowed = scopeSet(scope);
   // Each project's worktrees come a moment after the rest, the first time: git is read in the background.
-  const reading = (data?.folders || []).some((x) => x.sessions && !("wip" in x));
+  const reading = readingGit(data?.folders);
   const tl = view === "timeline";
   const shows = (x) => f[2](x) && inScope(worktreesLens.of, x, scope);
   // GitHub being read, or out of reach, for a workspace on it; and connecting it, when none is.

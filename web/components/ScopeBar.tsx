@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { agentName, hiddenAgent, workspaces } from "../lib/agents.ts";
 import { PHONE, setChrome, useChrome, useMedia } from "../lib/chrome.ts";
+import { boardAsk } from "../lib/feed.ts";
 import { plural } from "../lib/format.ts";
 import { useDismiss, usePref } from "../lib/hooks.ts";
 import { markAllRead, useUnreadCounts } from "../lib/read.ts";
@@ -631,7 +632,8 @@ export function ScopeBar({ name, acts, feed, title, h1, bare, sticky, after, emp
   const set = (b.statusSet ? 1 : 0) + SCOPE_KEYS.filter((k) => scope[k].length).length;
   const keys = (empty && !set ? [] : H ? HERE[name] : ["page", "agent", "workspace", "status"]) as MenuKey[];
   // People's: everything it shows, of every kind.
-  const here = H && b.F && b.F.ask === hereAsk(name, route.id, b.here, b.status, q, b.sort) ? b.F.counts : null;
+  const plain = H ? hereAsk(name, route.id, b.here, b.status, q, b.sort) : "";
+  const here = H && b.F && (b.F.ask === plain || b.F.ask === boardAsk(plain)) ? b.F.counts : null;
   const count = !keys.length || name === "feed" ? "" : !H ? fbCount(name, b.lens, scope, b.status) : !here ? "" : name === "people" ? `${here.states[b.status] || 0} shared with you` : plural(here.threads, "thread");
   const H1 = h1 ? "h1" : "h2";
   const room = useRoom();

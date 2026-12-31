@@ -3,7 +3,7 @@
 // straight to it, and Stop stops it, not its subthreads. And which of a thread's side threads said more since its page
 // read them.
 import { allRows, getApp, type AppState } from "./store.ts";
-import { needsYouIn, rowsUnder, statusSub } from "./subs.ts";
+import { needsYouIn, rowsUnder, statusSub, workingWhileAsked } from "./subs.ts";
 import type { LaunchRow, Thread } from "./types.ts";
 
 // Worked out once per state of the rows, not by every chip and row that asks.
@@ -21,6 +21,7 @@ export const sidesMoved = (id: string, read: Thread[], st: AppState = getApp()):
     .join();
 // The row it returns is the page's own, so a selector can return it as it is.
 export const statusSubOf = (s: Thread, st: AppState = getApp()): Thread | LaunchRow | null => statusSub(s, underOf(st), st.data?.launches || []);
+export const workingWhileAskedOf = (s: Thread, st: AppState) => workingWhileAsked(s, underOf(st), st.data?.launches || [], st.data?.questions || []);
 export const showsAsNeeds = (s: Thread, st: AppState = getApp()) => s.effective === "needs" || needsOf(statusSubOf(s, st));
 export const showsAsLive = (s: Thread, st: AppState = getApp()) => {
   const x = statusSubOf(s, st);

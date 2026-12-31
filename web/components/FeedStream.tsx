@@ -130,7 +130,9 @@ function Stream({ name, id = "", acts, empty, always = false, compose = {} }: St
   // says when there's nothing.
   const menus = always || listedOf(F) > 0 || bar.statusSet || bar.narrowed || !!q;
   const head = (bare: boolean) => <ScopeBar name={name} feed={F} acts={menus ? acts : null} bare={bare} sticky after={fresh} empty={!menus} />;
-  const none = F && !F.list.some((k) => F.records[k]) ? empty(F, bar.status) : null;
+  // The board lists only threads: with something else on the feed, its columns are empty, not the feed.
+  const elsewhere = view === "board" && F ? F.counts.threads + F.counts.pages + F.counts.tasks + F.counts.posts : 0;
+  const none = F && !elsewhere && !F.list.some((k) => F.records[k]) ? empty(F, bar.status) : null;
   if (view === "inbox")
     return (
       <>

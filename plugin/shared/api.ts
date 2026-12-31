@@ -1,6 +1,6 @@
 // JSON contracts and query URLs shared by agentbook-server and its browser. No server or DOM imports.
 // Browser state belongs in web/lib/types.ts; stored records belong in shared/types.ts.
-import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Prefs, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineRef, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace, WorkPage } from "./types.ts";
+import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PageLast, PlanItem, PrChecks, Prefs, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineRef, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace, WorkPage } from "./types.ts";
 import type { RunsOn } from "./clouds.ts";
 import type { AdminPlace } from "./admin.ts";
 import type { Mode, RuntimeId } from "./runtimes.ts";
@@ -672,7 +672,9 @@ export function listedModel(list: { id: string }[] | null | undefined, ran: stri
 // thumbnail; "stale" once the page has filled them in from an older version of it. `oks`: its list's items waiting
 // for an OK. `role`: what its owner lets you do with it, when they put you on it (roles.ts).
 // `talk`: what's said on it, in brief (pages.ts's pageTalk): how many comments are open.
-export type PageRow = Omit<Page, "machine" | "agents"> & { agents?: AgentOnRow[]; talk?: { open: number; mark: string }; mine?: boolean; owner?: string | null; followed?: boolean; can_edit?: boolean; can_comment?: boolean; role?: Role | null; machine?: string | null; face?: unknown; shot?: string; posts?: { post: string }[]; lean?: boolean | "stale"; oks?: number };
+// An artifact comes without its files, from the chrome and the feed (server/side.ts's briefArtifact): `type`, what they
+// make it, and `size`, how many and their bytes; `last.more`, how many changes of its latest version aren't listed.
+export type PageRow = Omit<Page, "machine" | "agents" | "last"> & { last?: PageLast & { more?: number }; type?: PageType; size?: { files: number; bytes: number }; agents?: AgentOnRow[]; talk?: { open: number; mark: string }; mine?: boolean; owner?: string | null; followed?: boolean; can_edit?: boolean; can_comment?: boolean; role?: Role | null; machine?: string | null; face?: unknown; shot?: string; posts?: { post: string }[]; lean?: boolean | "stale"; oks?: number };
 
 // One agent on a thing, as its panel lists it. Someone else's that isn't shared with you has no name: only whose it is.
 export interface AgentOnRow {
@@ -838,8 +840,10 @@ export interface ConnectorRow {
   signed_out?: boolean;
 }
 
-// A folder a machine has threads in, or a checkout beside them (the composer's Where): its repo, its branch, and its
-// branches and WIP when threads ran there.
+// A folder a machine has threads in, or a checkout beside them (the composer's Where): its repo, its branch, and, when
+// threads ran there, the branches with work on them (`wip`). The chrome sends the ones it names, with `full_v`, which
+// changes as the rest do: a screen that lists them all gets those (FolderFull, `whole` once the page has filled them in),
+// and the composer's Branch menu its `branches`. `gone`: branches its threads were on that aren't there any more.
 export interface FolderRow {
   machine: string;
   root: string;
@@ -852,9 +856,27 @@ export interface FolderRow {
   branch?: string | null;
   branches?: { name: string; at?: string }[];
   wip?: FolderWip[] | null;
+  full_v?: string;
+  whole?: boolean;
+  gone?: string[];
   // Why its main branch, which its workspace keeps up to date, is behind the remote's (plugin/cli/main-branch.ts).
   main_stuck?: string;
   tab?: string;
+}
+
+// A folder's branches with work on them, all of them, and the ones gone, of every thread that ran there (q/folders): by
+// the folder's id in the chrome, "<machine>|<folder>".
+export interface FolderFull {
+  id: string;
+  full_v: string;
+  wip?: FolderWip[] | null;
+  gone: string[];
+}
+// Folders' in full, with the rows of other people's archived threads on those branches: whose they are says what you can do
+// with one.
+export interface FoldersQ {
+  folders: FolderFull[];
+  rows: Thread[];
 }
 
 // A branch of a folder's, as its machine lists it (cli/wip.ts): its threads, and how far it is from its base.
@@ -1186,9 +1208,14 @@ export interface QueryContracts {
     query: { ids: string };
     response: { rows: Thread[] };
   };
+  "/api/q/folders": {
+    params: {};
+    query: { of?: string };
+    response: FoldersQ;
+  };
   "/api/q/feed": {
     params: {};
-    query: { live?: string; filter?: string; sort?: string; order?: string; agent?: string; workspace?: string; page?: string; group?: string; feed?: string; people?: string; subs?: string; q?: string; n?: number; after?: string };
+    query: { live?: string; filter?: string; sort?: string; order?: string; agent?: string; workspace?: string; page?: string; group?: string; feed?: string; people?: string; subs?: string; cards?: "board"; q?: string; n?: number; after?: string };
     response: FeedQ;
   };
   "/api/q/search": {
@@ -1222,7 +1249,8 @@ export interface LiveWatchRequest {
 export type FileView = Pick<FileRecord, "id" | "post" | "from" | "name" | "title" | "size" | "draft" | "at"> & Partial<FileRecord>;
 
 // Feed cards carry runs qualified by message id; a raw thread listing can still contain the stored map.
-export type ThreadCard = Omit<Thread, "runs"> & { runs?: RunSeen[] | null };
+// `said`: on the board's cards alone, what it last said, in a line (last-said.ts), in place of its messages.
+export type ThreadCard = Omit<Thread, "runs"> & { runs?: RunSeen[] | null; said?: string };
 
 // Path values and query values are encoded separately, including scopes and pagination cursors.
 export function queryUrl<P extends QueryPath>(path: P, input: QueryInput<P>): string {
@@ -1275,6 +1303,7 @@ export function feedQuery(search: URLSearchParams): QueryInput<"/api/q/feed"> {
     group: search.get("group") ?? undefined,
     feed: search.get("feed") ?? undefined,
     ...(people ? { people } : {}),
+    ...(search.get("cards") === "board" ? { cards: "board" as const } : {}),
     q: search.get("q") ?? undefined,
     live: search.get("live") ?? undefined,
     after: search.get("after") ?? undefined,

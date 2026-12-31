@@ -4,11 +4,11 @@ import { post } from "../lib/api.ts";
 import { ago, pageStyle } from "../lib/format.ts";
 import { pageHref, threadHref } from "../lib/route.ts";
 import { agentOf, threadRow, useApp } from "../lib/store.ts";
-import { showsAsLive, showsAsNeeds } from "../lib/sub-status.ts";
+import { showsAsLive, showsAsNeeds, workingWhileAskedOf } from "../lib/sub-status.ts";
 import { toast } from "../lib/toast.ts";
 import type { LaunchRow as Launch, PageRow, Thread } from "../lib/types.ts";
 import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "./Avatar.tsx";
-import { StatusChip } from "./Chips.tsx";
+import { LiveChip, StatusChip } from "./Chips.tsx";
 import { Icon } from "./Icon.tsx";
 import { guestHostId, guestsOn, PutChips } from "./post/PostHead.tsx";
 import { Hl } from "./post/util.tsx";
@@ -34,8 +34,14 @@ function guestInText(host: Thread | null): string {
 export function ThreadRow({ thread: s, repo = true, agent = true, boxed = false, idle = true, on = false }: { thread: Thread; boxed?: boolean; idle?: boolean; on?: boolean } & RowOpts) {
   const hostId = guestHostId(s);
   const host = useApp((st) => (hostId ? threadRow(hostId, st) : null));
-  const live = useApp((st) => showsAsLive(s, st));
-  const isNeeds = useApp((st) => showsAsNeeds(s, st));
+  const gs = s.talk ? guestsOn(s) : null;
+  // With the question in a box, follow the working agent for the Live chip. Other rows have StatusChip.
+  const live = useApp((st) => {
+    if (boxed && gs) return s.archived ? null : gs.find((g) => g.effective === "working" || g.effective === "starting") || null;
+    if (boxed) return workingWhileAskedOf(s, st);
+    return showsAsLive(s, st) ? s : null;
+  });
+  const isNeeds = useApp((st) => boxed || showsAsNeeds(s, st));
   const rowCls = [
     "act-row",
     isNeeds ? "act-row--ask" : "",
@@ -44,19 +50,18 @@ export function ThreadRow({ thread: s, repo = true, agent = true, boxed = false,
     .filter(Boolean)
     .join(" ");
   // A thread of yours: your face, and who's in it.
-  if (s.talk) {
-    const gs = guestsOn(s);
+  if (gs) {
     const where = [s.mine === false ? `@${s.owner}'s` : "Yours", gs.length ? `with ${gs.map((g) => threadName(g)).join(", ")}` : ""].filter(Boolean).join(" · ");
     return (
       <Row s={s} cls={rowCls} face={s.mine === false ? <PersonAvatar who={s.owner} /> : <YouAvatar />} title={s.title} where={where} on={on}>
-        {boxed ? null : s.effective === "needs" ? (
+        {!boxed && s.effective === "needs" ? (
           <span className="chip chip--sun">Needs you</span>
-        ) : s.effective === "working" ? (
+        ) : live ? (
           <span className="chip chip--live">
             <i className="pulse" />
             Working
           </span>
-        ) : s.archived ? (
+        ) : !boxed && s.archived ? (
           <span className="chip">Archived</span>
         ) : null}
       </Row>
@@ -67,7 +72,7 @@ export function ThreadRow({ thread: s, repo = true, agent = true, boxed = false,
   const where = [who, agent && !inCloud(s) ? whereWords(s.agent) : "", guestInText(host), repo && s.repo ? s.repo : "", s.mine === false ? `@${postOwner(s)}'s` : ""].filter(Boolean).join(" · ");
   return (
     <Row s={s} cls={rowCls} face={<Avatar agent={s.agent} size="av--sm" on={live ? "active" : false} />} title={s.title || threadName(s)} where={where} on={on}>
-      {boxed && !s.offline ? null : <StatusChip thread={s} idle={idle} />}
+      {boxed && !s.offline ? live && <LiveChip sub={live === s ? null : live} /> : <StatusChip thread={s} idle={idle} />}
     </Row>
   );
 }

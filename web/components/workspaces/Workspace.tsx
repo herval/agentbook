@@ -18,7 +18,7 @@ import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
 import { IssueSyncSeg, effectiveIssueSync, setWorkspaceIssueSync } from "../tasks/connectors.tsx";
 import { WipDoneFold, WipListRow, useWipClear } from "../worktrees/WipRow.tsx";
-import { ghNote, useWipRows, wipOrder, wipsIn } from "../worktrees/wips.ts";
+import { ghNote, readingGit, useAllBranches, useWipRows, wipOrder, wipsIn } from "../worktrees/wips.ts";
 import type { Ws } from "../worktrees/wips.ts";
 
 // A workspace of yours as the chrome has it, with what the server counts of it: its threads (`counts`), the agents
@@ -140,6 +140,7 @@ function WsName({ w }: { w: WsFull }) {
 
 export function WsHead({ w, tab, about = false, onSettings }: { w: WsFull; tab: string; about?: boolean; onSettings: () => void }) {
   useWipClear((s) => s.open);
+  useAllBranches();
   const c = w.counts || {};
   const [running, needs, idle, done] = [c.running || 0, c.needs || 0, c.idle || 0, c.done || 0];
   const open = wipsIn(w).filter((x) => x.state !== "clear").length;
@@ -476,7 +477,7 @@ export function WsWip({ w }: { w: WsFull }) {
   const showDone = useWipClear((s) => !!s.open[key]);
   const list = [...wipsIn(w)].sort(wipOrder);
   const note = ghNote(w);
-  const reading = (folders || []).some((x) => x.sessions && !("wip" in x));
+  const reading = readingGit(folders);
   const open = list.filter((x) => x.state !== "clear");
   const done = list.filter((x) => x.state === "clear");
   const rows = [...open, ...(showDone ? done : [])];

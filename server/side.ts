@@ -7,11 +7,14 @@
 // messages, which the screens showing those ask for (q/feed, q/thread, q/threads). An archived one that only a page, a
 // task, a routine or a branch names (most of what's ever been archived, after a while) isn't sent: the page asks for its row
 // when something on screen shows it (q/rows, web/lib/side.ts).
+// A folder's branches go the same way: it's sent with the ones something here names (an open thread's, a task's, a
+// group's, a pull request's), and a screen that lists them all asks for the rest (q/folders).
 //
 // sideOf(v): over the view a person may see (main.ts's viewForReq), { records, order, data }: `order`, each kind's
 // keys in the order the view has them; `data`, what isn't a record (this machine's name, GitHub, the preview host,
 // how many threads run in a workspace, and threads still cloning).
 
+import crypto from "node:crypto";
 import { workspacesOf } from "./feed.ts";
 import type { FeedThread, FeedView, Workspaces } from "./feed.ts";
 import type { FolderInfo } from "./relay.ts";
@@ -21,10 +24,11 @@ import { THREAD_MENTION } from "../plugin/shared/mentions.ts";
 import type { PipelineCourse } from "../plugin/shared/pipelines.ts";
 import type { Iso, Question } from "../plugin/shared/types.ts";
 import { addedKey } from "../plugin/shared/api.ts";
+import { typeOfPage } from "../plugin/shared/artifact-type.ts";
 import { latestFirst } from "../plugin/shared/times.ts";
 import { CHECK_ROWS, checkKept } from "../plugin/shared/touched.ts";
 import { thumbData, thumbWidgets } from "../plugin/shared/thumbs.ts";
-import type { AgentRow, ConnectorRow, FolderRow, GroupRow, LaunchRow, MachineRow, NoteRow, PageData, PageRow, RoutineRow, SideQ, SideRecord, TaskRow, Thread, WorkspaceRow } from "../plugin/shared/api.ts";
+import type { AgentRow, ConnectorRow, FolderFull, FolderRow, FoldersQ, GroupRow, LaunchRow, MachineRow, NoteRow, PageData, PageRow, RoutineRow, SideQ, SideRecord, TaskRow, Thread, WorkspaceRow } from "../plugin/shared/api.ts";
 
 // A thread as the chrome reads it, besides what the feed does.
 export interface SideThread extends FeedThread {
@@ -76,7 +80,8 @@ export interface SideView extends FeedView {
 // The chrome (sideOf): its records by `type:id`, each kind's keys in order, and what isn't a record.
 // `awayRow`: the row of an archived thread, for one that has just gone from the chrome to be named by still (live.ts's
 // `left`); null for one that isn't theirs to see. Not enumerable, so it never goes out.
-export type Side = Omit<SideQ, "watching"> & { readonly awayRow?: (id: string) => Thread | null };
+// `foldersFull`: folders' branches, all of them (q/folders), by their ids here, or every folder's; not enumerable either.
+export type Side = Omit<SideQ, "watching"> & { readonly awayRow?: (id: string) => Thread | null; readonly foldersFull?: (ids?: Set<string> | null) => FoldersQ };
 
 // A thread's row: what lists, links, counts and chips read of it.
 export const ROW = ["id", "agent", "label", "title", "state", "effective", "waking", "finished", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "owner", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "cron", "launch", "rev", "cloud", "open_questions", "asking", "failed", "fallback", "guest_of", "pickup", "talk", "started_from", "under", "side_at", "unread", "unread_reason", "notable_at", "people", "through"] as const;
@@ -126,6 +131,15 @@ function sameAs(s: RowFields, ws: Workspaces, { row, objs }: { row: Thread; objs
   if ((goal ? JSON.stringify(goal) : undefined) !== objs?.goal) return false;
   return s.pipeline?.name === row.pipeline?.name && s.pipeline?.status === row.pipeline?.status && ofSame(ws.of(s as { id: string }), row.workspaces);
 }
+
+// A list a machine sent (a folder's branches), as a few letters that change when it does: worked out once for each it sends.
+const marks = new WeakMap<object, string>();
+const short = (text: string) => crypto.createHash("sha1").update(text).digest("base64url").slice(0, 10);
+const markOf = (list: object | null | undefined): string => {
+  if (!list) return "";
+  if (!marks.has(list)) marks.set(list, short(JSON.stringify(list)));
+  return marks.get(list)!;
+};
 
 const shelf = (s: SideThread) => !!(s.archived || s.hidden);
 // Pinned first, the latest pin on top; then by when they started, newest first (the feed's order).
@@ -338,20 +352,6 @@ function sideMade(v: SideView, { kept: shelved, rest }: { kept: SideThread[]; re
     put("machine", m.name, { ...m, ...quiet, running: rest.filter((s) => counted(s) && how(s) === "working" && machineOf(s) === m.name).length });
   }
 
-  // Folders threads ran in, each branch with work not on main with the threads that worked on it (WIP).
-  for (const f of v.folders || []) {
-    const machine = machineOf(f);
-    const rec: FolderRow = { ...f, machine };
-    if (Array.isArray(f.wip)) {
-      rec.wip = f.wip.map((w) => {
-        const posts = both((t) => t.branch, w.branch).filter((s) => s.root === w.root && machineOf(s) === machine).sort(byNewest).map((s) => s.id);
-        nameOthers(posts);
-        return { ...w, posts };
-      });
-    }
-    put("folder", `${machine}|${f.root}`, rec);
-  }
-
   // Pages, groups, and what's yours: tasks, routines, connectors, questions, threads starting.
   // (An archived thread one of these names isn't sent for that: the page asks for its row once it shows it.)
   for (const p of v.pages || []) put("page", p.id, leanPage(p));
@@ -398,6 +398,46 @@ function sideMade(v: SideView, { kept: shelved, rest }: { kept: SideThread[]; re
   // The subthreads you archived since the oldest message their parent's card shows: the card keeps a greyed tab for each
   // (web/lib/subs.ts's onCard).
   for (const s of open) for (const sub of both((t) => t.shelved, s.id)) if ((sub.archived_at || "") >= (s.last_messages?.[0]?.at || "")) name(sub.id);
+  // Folders threads ran in, each branch with work not on main with the threads that worked on it (WIP). Only the branches
+  // something here names are sent, without what only a screen of them all shows (where each left main): one with an open
+  // thread's work, a task's, one put in a task or a group, and a pull request's. `full_v`: there's more, which q/folders
+  // has, and it changes when that does.
+  const taken = new Set([...(v.tasks || []).flatMap((t) => (t.ship?.items || []).map((i) => i.id)), ...(v.groups || []).flatMap((g) => (g.wips || []).map((w) => w.id))]);
+  const tasked = new Set((v.tasks || []).flatMap((t) => (t.posts || []).map((p) => p.post)));
+  const heads = new Set((v.workspaces || []).flatMap((w) => (w.pulls?.pulls || []).map((p) => p.head)));
+  const isNamed = new Set([...open.map((s) => s.id), ...named]);
+  // The branches of its folder a thread was on that aren't there any more: of the threads sent, or all of them.
+  const goneOf = (threads: SideThread[]) => {
+    const on = new Map<string, Set<string>>();
+    for (const s of threads) if (s.root && s.branch && s.mine !== false) (on.get(`${machineOf(s)}|${s.root}`) || on.set(`${machineOf(s)}|${s.root}`, new Set()).get(`${machineOf(s)}|${s.root}`)!).add(s.branch);
+    return (f: FolderInfo, id: string): string[] => {
+      const there = on.has(id) && Array.isArray(f.branches) && new Set([f.branch, ...f.branches.map((b) => b.name)]);
+      return there ? [...on.get(id)!].filter((b) => !there.has(b)) : [];
+    };
+  };
+  const folders = (v.folders || []).map((f) => {
+    const machine = machineOf(f);
+    const wip = Array.isArray(f.wip) ? f.wip.map((w) => ({ ...w, posts: both((t) => t.branch, w.branch).filter((s) => s.root === w.root && machineOf(s) === machine).sort(byNewest).map((s) => s.id) })) : null;
+    const more = !!wip?.length || Array.isArray(f.branches);
+    return { f, machine, id: `${machine}|${f.root}`, wip, full_v: more ? short([markOf(f.wip), markOf(f.branches), f.branch, ...(wip || []).map((w) => w.posts.join())].join("\n")) : null };
+  });
+  const goneHere = goneOf([...rest, ...shelved].filter((s) => isNamed.has(s.id)));
+  for (const { f, machine, id, wip, full_v } of folders) {
+    const { branches: _, wip: was, ...rec } = f;
+    const row: FolderRow = { ...rec, machine };
+    if ("wip" in f) row.wip = !wip ? (was as null) : wip.filter((w) => taken.has(w.id) || heads.has(w.branch) || w.posts.some((p) => isNamed.has(p) || tasked.has(p))).map(({ fork: _f, base_head: _b, root: _r, ...w }) => (nameOthers(w.posts), w));
+    if (full_v) row.full_v = full_v;
+    const gone = goneHere(f, id);
+    if (gone.length) row.gone = gone;
+    put("folder", id, row);
+  }
+  const foldersFull = (ids: Set<string> | null = null): FoldersQ => {
+    const goneAll = goneOf(v.sessions);
+    const list = folders.filter((x) => x.full_v && (!ids || ids.has(x.id))).map(({ f, id, wip, full_v }): FolderFull => ({ id, full_v: full_v!, ...("wip" in f ? { wip } : {}), gone: goneAll(f, id) }));
+    const theirs = new Set(list.flatMap((x) => (x.wip || []).flatMap((w) => w.posts || [])).filter((p) => others.has(p)));
+    return { folders: list, rows: rest.filter((s) => theirs.has(s.id)).map((s) => rowOf(s, ws)) };
+  };
+
   // Rows: every thread not archived, and the archived ones named here.
   const away = [...shelved, ...rest].filter((s) => s.archived && named.has(s.id));
   const shown = [...open, ...away].sort(byFeed);
@@ -432,6 +472,7 @@ function sideMade(v: SideView, { kept: shelved, rest }: { kept: SideThread[]; re
     return s?.archived ? rowOf(s, ws) : null;
   };
   Object.defineProperty(side, "awayRow", { value: awayRow });
+  Object.defineProperty(side, "foldersFull", { value: foldersFull });
   return side;
 }
 
@@ -440,12 +481,27 @@ function sideMade(v: SideView, { kept: shelved, rest }: { kept: SideThread[]; re
 // draws and a filter's values, and how many of its list's items wait for an OK (`oks`), which its sidebar counts.
 // `lean`: the page fills it in from what it asks for. Query definitions already omit answers. Saved widgets on the same dashboard still need trimming.
 export function leanPage(p: PageRow): PageRow {
+  if (p.kind === "artifact") return briefArtifact(p, 0);
   if (!p.widgets?.length || p.widgets.every((w) => w.query)) return p;
   const thumbs = new Set(thumbWidgets(p).map((w) => w.id));
   let oks = 0;
   for (const w of p.widgets) if (w.type === "list" && Array.isArray(w.data?.items)) for (const it of w.data.items) if (it?.ask === "ok" && it.ok == null) oks++;
   const widgets = p.widgets.map((w) => (w.type === "filter" ? w : { ...w, data: thumbs.has(w.id) ? thumbData(w.type, w.data) : {} }));
   return { ...p, widgets, lean: true, oks };
+}
+
+// An artifact without its files, which can be hundreds: what they make it, how many and how big. Its own screen asks for
+// them (GET /api/pages/:id/files). And of what its latest version changed, the first `changes` files, which its card on the
+// feed lists, and how many more.
+export function briefArtifact({ files, ...p }: PageRow, changes: number): PageRow {
+  const all = Object.values(files || {});
+  const changed = (p.last?.changes || []).filter((c) => c.file);
+  return {
+    ...p,
+    type: typeOfPage({ kind: p.kind, files }),
+    size: { files: all.length, bytes: all.reduce((n, f) => n + f.size, 0) },
+    ...(changed.length > changes ? { last: { ...p.last!, changes: changed.slice(0, changes), more: changed.length - changes } } : {}),
+  };
 }
 
 // What changed between two answers: the records to put (new or different, as JSON says), the keys gone, and the

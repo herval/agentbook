@@ -219,6 +219,7 @@ function PageLiveLine({ p }: { p: PageRec }) {
 function ArtifactChanges({ p }: { p: PageRec }) {
   const [busy, setBusy] = useState(false);
   const files = (p.last?.changes || []).filter((c) => c.file);
+  const more = (p.last?.more || 0) + Math.max(0, files.length - 5);
   const undo = async () => {
     setBusy(true);
     const res = await post<{ version: number; changed?: boolean }>(`/api/pages/${encodeURIComponent(p.id)}/restore`, { v: p.version - 1 });
@@ -237,7 +238,7 @@ function ArtifactChanges({ p }: { p: PageRec }) {
               <span>{c.text || ""}</span>
             </li>
           ))}
-          {files.length > 5 ? <li className="more">and {plural(files.length - 5, "more file")}</li> : null}
+          {more ? <li className="more">and {plural(more, "more file")}</li> : null}
         </ul>
       ) : null}
       {p.can_edit && p.version > 1 && !p.archived ? (

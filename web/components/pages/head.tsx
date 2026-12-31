@@ -147,7 +147,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
   const dash = hasQueries(p);
   const art = isArtifact(p);
   const type = typeOfPage(p);
-  const nFiles = Object.keys(p.files || {}).length;
+  const size = artifactSize(p);
   const edits = art ? EDITED[type] : undefined;
   // Edit opens the copy on the Page tab: an artifact's at the page of it, or the screen, that's shown there.
   const edit = () => {
@@ -230,7 +230,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
                 {art ? (
                   <a className="chip" href={pageHref(p, "source")} title="Files">
                     <Icon name="code" />
-                    {plural(nFiles, "file")}, {fileSize(artifactSize(p))}
+                    {plural(size.files, "file")}, {fileSize(size.bytes)}
                   </a>
                 ) : null}
                 {art && cameFrom(p.from) ? (
@@ -261,7 +261,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
       </div>
       <nav className="tabs" aria-label={artType(type).one}>
         {tabLink("page", artType(type).one)}
-        {art ? tabLink("source", "Source", nFiles) : null}
+        {art ? tabLink("source", "Source", size.files) : null}
         {(p.routines || []).length || (p.mine && !p.archived && !art) ? tabLink("routines", "Routines", (p.routines || []).length || null) : null}
         {tabLink("versions", "Versions", p.version)}
         {tab === "page" && !e ? <FullBtn className="btn btn--sm tab-end pg-full" /> : null}

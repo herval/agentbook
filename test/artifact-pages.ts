@@ -207,6 +207,18 @@ try {
   const v1 = p.files;
   check(v1["index.html"].type.startsWith("text/html") && v1["css/site.css"].size === 19 && /^[0-9a-f]{64}$/.test(v1["app.js"].sha), "each file is kept by its hash, with its size and what it's served as");
 
+  // The sidebar's row and the feed's card: what its files make it and their size, not each of them.
+  const rowed = async (id: string) => [(await oscar.get("/api/q/side")).records[`page:${id}`], (await oscar.get("/api/q/feed?filter=pages")).records[`page:${id}`]];
+  const bytes = Object.values(v1 as Record<string, { size: number }>).reduce((n, f) => n + f.size, 0);
+  const [inSide, onFeed] = await rowed(DEMO);
+  check([inSide, onFeed].every((r) => r && !("files" in r) && r.type === "page" && r.size.files === 4 && r.size.bytes === bytes), "the sidebar and the feed get its type, how many files and their size, not the files", JSON.stringify([inSide, onFeed]));
+  check(!inSide?.last.changes.length && inSide?.last.more === 4 && onFeed?.last.changes.length === 4 && !onFeed.last.more, "and only its card lists what changed", JSON.stringify([inSide?.last, onFeed?.last]));
+  const many = await tool({ title: "Seven", html: "<p>seven</p>" });
+  const SEVEN = idIn(say(many));
+  await claude.post("/artifacts", { artifact: SEVEN, files: Object.fromEntries(["index.html", ...Array.from({ length: 7 }, (_, i) => `f${i}.txt`)].map((f) => [f, b64(`new ${f}`)])) });
+  const [, seven] = await rowed(SEVEN);
+  check(seven?.last.changes.length === 5 && seven.last.more === 3 && seven.last.changes.every((c: Json) => c.file), "five of them at most, and how many more", JSON.stringify(seven?.last));
+
   const edited = await tool({ artifact: DEMO, edits: [{ file: "app.js", find: "Hello from app.js", replace: "Hi from app.js" }], summary: "Said hi" });
   p = await page();
   check(!edited.isError && /Saved v2/.test(say(edited)) && /app\.js \+1 −1/.test(say(edited)) && p.version === 2 && p.files["app.js"].sha !== v1["app.js"].sha && p.files["index.html"].sha === v1["index.html"].sha, "an edit changes one file, makes v2, and says the lines it changed", say(edited));

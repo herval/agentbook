@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// What you say about something you point at, as a thread's message (web/lib/said.ts): a comment on lines of a diff,
+// What you say about something you point at, as a thread's message (plugin/shared/said.ts): a comment on lines of a diff,
 // marks on a picture, and comments on words in a file or a reply. What goes to the agent has to read back as the same quote in the thread.
 // Run: node test/said.ts
 
-import { dvcText, dvcWhere, dvQuote, marksQuote, marksText, saidShort, wordsQuote, wordsText } from "../web/lib/said.ts";
+import { dvcText, dvcWhere, dvQuote, marksQuote, marksText, saidShort, wordsQuote, wordsText } from "../plugin/shared/said.ts";
 import type { WordsOn } from "../web/lib/said.ts";
 
 let failures = 0;

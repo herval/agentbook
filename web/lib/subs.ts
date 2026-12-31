@@ -10,9 +10,10 @@
 // person, server/api/people-comments.ts): their messages, held for you until you send one on to its agent, reject or take
 // it down, your replies, and once you send one on, that message and its agent's answer, all in their tab.
 import { wholeName } from "../../plugin/shared/ids.ts";
+import { firstPara } from "../../plugin/shared/last-said.ts";
 import { TALK_ID } from "../../plugin/shared/talks.ts";
 import { passedWho } from "../../plugin/shared/people-said.ts";
-import type { Going, LaunchRow, Left, Message, PersonSaid, Step, Thread, Worker } from "./types.ts";
+import type { Going, LaunchRow, Left, Message, PersonSaid, Question, Step, Thread, Worker } from "./types.ts";
 
 export type SubKind = "side" | "task" | "guest" | "subagent" | "command" | "monitor" | "process" | "person";
 export type SubState = "starting" | "running" | "needs" | "idle" | "done" | "failed" | "stopped";
@@ -86,7 +87,6 @@ function threadState(r: Thread): SubState {
   if (r.effective === "needs") return "needs";
   return "idle";
 }
-export const firstPara = (t: string | null | undefined) => (t || "").split(/\n\s*\n/)[0].replace(/\s+/g, " ").trim() || null;
 
 export interface SubsIn {
   // The threads it started, and those its subthreads did (`under` it), as its page has them (with their reply), or the
@@ -419,15 +419,9 @@ export function rowsUnder(rows: Thread[]): Map<string, Thread[]> {
   }
   return by;
 }
-// The subthread a thread's status shows, when its own state says less: one that needs you (a question, a permission,
-// a stop) makes it Needs you, even while it works; else, while it isn't working itself, one that's working, or a side
-// thread or guest still starting, makes it Live. A subthread is a side thread, a thread it started or a guest in it,
-// or one under those. Its subagents, commands and monitors already make it working (store.ts's effective); what it left
-// running on its own (a dev server) isn't work. The feed sorts and filters a parent the same way (server/feed.ts's
-// nestOf). Not for one that needs you or waits for its owner itself, is archived, or whose machine is off; nor from a
-// subthread that's archived, or on a machine that's off.
-export function statusSub(s: Thread, under: Map<string, Thread[]>, launches: LaunchRow[] = []): Thread | LaunchRow | null {
-  if (s.effective === "needs" || s.effective === "waiting" || s.archived || s.offline) return null;
+// The side threads, tasks and guests under a thread, including those further down. Skip archived branches and
+// the rows of machines that are off. A start belongs to the topmost thread once the server knows it.
+function activeUnder(s: Thread, under: Map<string, Thread[]>) {
   const seen = new Set([s.id]);
   const kids: Thread[] = [];
   const walk = (pid: string) => {
@@ -439,17 +433,41 @@ export function statusSub(s: Thread, under: Map<string, Thread[]>, launches: Lau
     }
   };
   walk(s.id);
+  return { kids, seen };
+}
+const startingUnder = (seen: Set<string>, launches: LaunchRow[]) =>
+  launches.find((l) => !l.post && !l.error && !l.archived && seen.has(l.under || l.started_from || l.side_of || l.guest_of || "")) || null;
+
+// When there's one status, Needs you takes precedence over Live, as in the feed's filters (server/feed.ts's nestOf).
+export function statusSub(s: Thread, under: Map<string, Thread[]>, launches: LaunchRow[] = []): Thread | LaunchRow | null {
+  if (s.effective === "needs" || s.effective === "waiting" || s.archived || s.offline) return null;
+  const { kids, seen } = activeUnder(s, under);
   const needs = kids.find(needsYouIn);
   if (needs) return needs;
   if (s.effective !== "idle" && s.effective !== "done") return null;
-  return kids.find((r) => r.effective === "working") || launches.find((l) => seen.has(l.under || l.side_of || l.guest_of || "") && !l.post && !l.error && !l.archived) || null;
+  return kids.find((r) => r.effective === "working") || startingUnder(seen, launches);
+}
+
+// Compact already shows the question below the row. Look for work independently, even on the thread asking:
+// an open question makes its effective state "needs", but only a blocking prompt holds the turn (page-needs.ts).
+export function workingWhileAsked(s: Thread, under: Map<string, Thread[]>, launches: LaunchRow[], questions: Question[]): Thread | LaunchRow | null {
+  if (s.archived || s.offline || s.effective === "waiting") return null;
+  const working = (r: Thread) => {
+    if (r.effective === "working") return true;
+    if (r.effective !== "needs" || !r.busy || r.state === "waiting") return false;
+    // The card carries its own questions. For a subthread the page has them, alongside its row.
+    return !(r.questions ?? questions).some((q) => q.post === r.id && !q.answered && !q.sub && (q.kind === "permission" || q.hook || q.blocks));
+  };
+  if (working(s)) return s;
+  const { kids, seen } = activeUnder(s, under);
+  return kids.find(working) || startingUnder(seen, launches);
 }
 const isThread = (x: Thread | LaunchRow): x is Thread => "effective" in x && !!x.effective;
 // It needs you, so its parent shows Needs you (statusSub); else it's working or starting, so its parent shows Live.
 export const needsYouIn = (x: Thread | LaunchRow) => isThread(x) && (x.effective === "needs" || !!x.open_questions);
 // Why its parent shows that: the chip's words, and its head's ("Claude dunlin needs you in Codex starling", "has Codex
 // starling working"). `name`: its thread's whole name (threadLabelled in agents.ts).
-export const statusSubWords = (x: Thread | LaunchRow, name: string) => (!isThread(x) ? "A subthread is starting" : needsYouIn(x) ? `${name || "A subthread"} needs you` : `${name || "A subthread"} is working`);
+export const liveSubWords = (x: Thread | LaunchRow, name: string) => (!isThread(x) ? "A subthread is starting" : `${name || "A subthread"} is working`);
 export const statusSubVerb = (x: Thread | LaunchRow, name: string) => (!isThread(x) ? "has a subthread starting" : needsYouIn(x) ? `needs you in ${name || "a subthread"}` : `has ${name || "a subthread"} working`);
 
 // A subthread that's a thread of its own (a side thread, a thread another started, a guest) has no row of its own in the

@@ -33,7 +33,7 @@ import { agentRoutineHref } from "../routines/routines.ts";
 import { LoopChip } from "./Loops.tsx";
 import type { BranchWip } from "./parts.ts";
 import { pipelineHref, stepNamed } from "../pipelines/RunRow.tsx";
-import { prMeta, wipHref, wipOfPost, wipWhy } from "../worktrees/wips.ts";
+import { prMeta, useBranchOf, wipHref, wipOfPost, wipWhy } from "../worktrees/wips.ts";
 import { openNewGroup } from "../groups/groups.ts";
 import { addWorkspace } from "../workspaces/addws.ts";
 import { Hl, myRoutineHref, seen, useStartedFrom, useThreadGroup, useThreadNote, useThreadPage } from "./util.tsx";
@@ -116,10 +116,11 @@ function branchWip(s: Thread): BranchWip | null {
 export function BranchChip({ thread: s }: { thread: Thread }) {
   // What it says of its worktree, field by field, and whether its branch is gone from its folder: it draws again when
   // those change, not on every update of the rows or the folders (whose rows change on every turn).
+  useBranchOf(s);
   const w = useApp(useShallow(() => (s.mine !== false ? branchWip(s) : null)));
   const gone = useApp((st) => {
     const f = s.mine !== false && s.root ? (st.data?.folders || []).find((x) => x.root === s.root && machineOf(x) === machineOf(s)) : null;
-    return !!f && Array.isArray(f.branches) && f.branch !== s.branch && !f.branches.some((b) => b.name === s.branch);
+    return !!f?.gone?.includes(s.branch);
   });
   const name = <Hl text={s.branch} />;
   if (!w) {

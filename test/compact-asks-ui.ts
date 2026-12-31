@@ -120,6 +120,7 @@ try {
     await req("POST", "/api/hello", { body: { proc: `p-${name}`, label: name, agent: "Claude", session_id: `${name}-0001`, cwd: HOME } });
     await req("POST", `/api/procs/p-${name}/post`, { body: { title } });
   };
+  const turn = (name: string, running: boolean) => req("POST", `/api/procs/p-${name}/status`, { body: running ? { state: "working", turn: "start" } : { state: "idle", turn: "end" } });
   const ask = async (name: string, title: string, body: object) => {
     await thread(name, title);
     await req("POST", `/api/procs/p-${name}/questions`, { body });
@@ -145,7 +146,9 @@ try {
   // A subthread's, and a tool with a name wider than a phone.
   const TOOL = "mcp__claude_ai_Google_Drive__download_file_content";
   await thread("quail", "Watch the queue");
-  await ask("swift", "Check the alarms", { kind: "permission", title: "Allow the download?", tool_name: TOOL, preview: "fileId: 1Zk3\nexportMimeType: text/csv", request_id: "r3" });
+  await thread("swift", "Check the alarms");
+  await turn("swift", true);
+  await req("POST", "/api/procs/p-swift/questions", { body: { kind: "permission", title: "Allow the download?", tool_name: TOOL, preview: "fileId: 1Zk3\nexportMimeType: text/csv", request_id: "r3" } });
   await req("POST", "/api/sessions/swift-0001/from", { cookie, body: { from: "quail-0001" } });
   await ends("dunlin", "What's in the renewal", "3 clauses matter", "The rest is the same as last year's.", ["Renew it", "Not now"]);
   await ends("tern", "Book the venue", "Three things to check first", "1. The date still works.\n2. The deposit is fine.\n3. Forty chairs are enough.", [], "blocked");
@@ -184,6 +187,29 @@ try {
   const row = (tab: Tab, name: string): Promise<string> => tab.js(`(() => { const a = ${rowOf(name)}; return a ? a.innerText.replace(/\\s+/g, " ") : null; })()`);
 
   const tab = await open(1280, 1600, false);
+  // A question can stay open while another thread on the same row starts and stops working.
+  // The chip names a working subthread on hover, has no title for the row's own agent, and goes away at rest.
+  const live = (t: Tab, name: string, title: string | null, boxed = true) => until(() => t.js(`(() => {
+    const r = ${rowOf(name)}, chip = r?.querySelector(".chip--live");
+    if (!r || !!${boxOf(name)} !== ${boxed} || r.querySelector(".chip--sun")) return false;
+    if (!!r.querySelector(".av .on") !== ${title !== null}) return false;
+    return ${title === null} ? !chip : chip?.offsetWidth > 0 && chip.innerText.trim() === "Live" && chip.title === ${JSON.stringify(title)};
+  })()`), 4000);
+  check(await live(tab, "heron", null), "a question alone doesn't show Live");
+  await turn("heron", true);
+  check(await live(tab, "heron", ""), "the agent can keep working while asking a question");
+  await turn("heron", false);
+  check(await live(tab, "heron", null), "the agent can end the turn without closing the question");
+  await thread("ibis", "Check the queue");
+  await req("POST", "/api/sessions/ibis-0001/from", { cookie, body: { from: "heron-0001" } });
+  await turn("ibis", true);
+  check(await live(tab, "heron", "Claude ibis is working"), "a newly started subthread shows Live above the parent's question");
+  await turn("ibis", false);
+  check(await live(tab, "heron", null), "Live goes when the subthread stops, and the question stays");
+  await turn("quail", true);
+  check(await live(tab, "quail", ""), "a working parent shows Live above a subthread's permission prompt");
+  await turn("ibis", true);
+  check(await live(tab, "heron", "Claude ibis is working"), "a new turn brings Live back on the same row");
   check((await tab.js("document.querySelectorAll('[data-row-ask]').length")) === 11, "every thread that needs you has a box under its row, and the idle one has none");
   check((await tab.js("document.querySelectorAll('.feed-rows .act-row .chip--sun').length")) === 0, "no row says Needs you over a box that says it");
   check((await tab.js("[...document.querySelectorAll('.feed-rows .act-row .chip')].filter((c) => c.textContent.trim() === 'Idle').length")) === 0 && /Dinner on Friday/.test(await row(tab, "lark")), `an idle thread's row doesn't say Idle (${await row(tab, "lark")})`);
@@ -259,6 +285,14 @@ try {
   check((await answered("wren"))?.value === "allow", "Allow allows it");
   await press(tab, "heron", "Not yet");
   check((await answered("heron"))?.value === "Not yet", "a choice is sent as it's written");
+  check(await live(tab, "heron", "Claude ibis is working", false), "answering leaves Live while the subthread works");
+  await turn("ibis", false);
+  check(await live(tab, "heron", null, false), "the row goes idle once both are done");
+  await req("POST", "/api/sessions/ibis-0001/from", { cookie, body: { from: "quail-0001" } });
+  await turn("quail", false);
+  check(await live(tab, "quail", null), "a permission prompt on its own has no Live indicator");
+  await turn("ibis", true);
+  check(await live(tab, "quail", "Claude ibis is working"), "one subthread works while another waits for permission");
   const line = `${boxOf("plover")}.querySelector("ab-box")`;
   const write = async (text: string) => {
     await tab.js(`(() => { ${line}.focus(); getSelection().selectAllChildren(${line}); document.execCommand("insertText", false, ${JSON.stringify(text)}); })()`);
@@ -294,14 +328,38 @@ try {
 
   const phone = await browser.openTab(`${URL}/`, cookie, 390, 844, true);
   await until(() => phone.js("document.querySelectorAll('[data-row-ask]').length >= 3"));
+  check(await live(phone, "quail", "Claude ibis is working"), "Live and the subthread's prompt show together on a phone too");
   const fits = (await phone.js(`(() => { const b = ${boxOf("kite")}.getBoundingClientRect(); const r = ${rowOf("kite")}.querySelector(".av").getBoundingClientRect(); return { wide: document.documentElement.scrollWidth, left: Math.abs(b.left - r.left), right: b.right }; })()`)) as Json;
   check(fits.wide <= 390 && fits.left < 2 && fits.right <= 390, `on a phone the box is as wide as the row, and the page no wider than the screen (${JSON.stringify(fits)})`);
   const out = (await phone.js(`[...document.querySelectorAll("[data-row-ask]")].flatMap((b) => [...b.querySelectorAll(":not(.cmd *, svg *)")].filter((el) => el.getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5 || (el.matches(".ask-flag, .ask-row") && el.scrollWidth > el.clientWidth + 1)).map((el) => b.dataset.rowAsk + " " + (el.className || el.tagName)))`)) as string[];
   check((await said(phone, "quail"))?.includes(TOOL) && !out.length, `nor does anything stick out of a box, with a tool's name that long (${JSON.stringify(out)})`);
   const small = await on(phone, "robin");
   check(small.chips === all && !small.edits && small.inside && small.own && small.thread, `a row on a phone has the chips too, inside the row (${JSON.stringify(small)})`);
+  await turn("ibis", false);
+  check(await live(phone, "quail", null), "the phone drops Live when the working sibling stops");
+  await turn("ibis", true);
+  check(await live(phone, "quail", "Claude ibis is working"), "the phone brings Live back without reloading or answering");
   await sleep(200);
   await phone.shot("compact-asks-phone");
+
+  // Back to the top for a new row. On a thread of your own the agents are guests, and the chip says Working.
+  await phone.js("window.scrollTo(0, 0)");
+  const talk = await req("POST", "/api/talks", { cookie, body: { text: "Plan the release" } });
+  for (const name of ["jay", "gull"]) {
+    await thread(name, "Check the release");
+    await req("POST", `/api/talks/${talk.id}/send`, { cookie, body: { mid: talk.mid, join: `${name}-0001` } });
+  }
+  await req("POST", "/api/procs/p-jay/questions", { body: { title: "Which build?", options: ["Beta", "Stable"] } });
+  const guestsWorking = (working: boolean) => until(() => phone.js(`(() => {
+    const box = document.querySelector('[data-row-ask="${talk.id}"]');
+    const r = document.querySelector('.feed-rows .act-row:has(a[href*="${talk.id}"])');
+    return box?.innerText.includes("Which build?") && !!r && (r.querySelector(".chip--live")?.innerText.trim() === "Working") === ${working};
+  })()`), 4000);
+  check(await guestsWorking(false), "a guest asking alone leaves the row at rest");
+  await turn("gull", true);
+  check(await guestsWorking(true), "your thread shows Working when one guest works and another asks");
+  await turn("gull", false);
+  check(await guestsWorking(false), "the guest's question stays after the other stops");
 
   // One that doesn't get there. `refuse`: what the page is told, until the next.
   const refuse = (why: string | null) => tab.js(`(() => {

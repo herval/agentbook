@@ -7,8 +7,8 @@
 // Run: node test/subs.ts
 
 import { passedFrom, passedNote, passedText } from "../plugin/shared/people-said.ts";
-import { backgroundOf, fullName, inBackground, inTabs, latestOf, latestTab, listOrder, needsTab, needsYouIn, nestsUnder, onCard, parentOf, rowsUnder, runs, saidRuns, settledAt, stateWord, statusSub, statusSubVerb, subAt, subLine, subsOf, tabsOf, talks } from "../web/lib/subs.ts";
-import type { Step, Thread } from "../web/lib/types.ts";
+import { backgroundOf, fullName, inBackground, inTabs, latestOf, latestTab, listOrder, needsTab, needsYouIn, nestsUnder, onCard, parentOf, rowsUnder, runs, saidRuns, settledAt, stateWord, statusSub, statusSubVerb, subAt, subLine, subsOf, tabsOf, talks, workingWhileAsked } from "../web/lib/subs.ts";
+import type { Question, Step, Thread } from "../web/lib/types.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string): void => {
@@ -209,6 +209,7 @@ const working = [sideOf({ effective: "working" })];
 check(!shows(working, { ...idle, effective: "needs" } as Thread) && !shows(working, { ...idle, archived: true } as Thread) && !shows(working, { ...idle, offline: true } as Thread), "a parent that needs you, is archived or is off shows that instead");
 check(!shows(working, { ...idle, effective: "working" } as Thread), "a parent working shows as working on its own");
 check(shows([], idle, [{ id: "l9", side_of: "egret", error: null }]) === "live:l9" && shows([], idle, [{ id: "l8", guest_of: "egret", error: null }]) === "live:l8", "a side thread or a guest still starting makes it live");
+check(shows([], idle, [{ id: "l0", started_from: "egret" }]) === "live:l0", "an agent's subthread counts from launch too");
 check(!shows([], idle, [{ id: "l9", side_of: "egret", error: "No such folder" }, { id: "l7", side_of: "egret", error: null, post: "ibis" }, { id: "l6", error: null }]), "not one that couldn't start, one that's a thread now, or a start of no thread's");
 check(!shows([{ id: "a", started_from: "b", effective: "idle" }, { id: "b", started_from: "a", effective: "idle" }] as unknown as Thread[], { id: "a", effective: "idle" } as Thread), "threads under each other end the search");
 check(shows([sideOf({ effective: "needs" })]) === "needs:ibis" && shows([{ ...guest, effective: "idle", open_questions: 1 } as Thread]) === "needs:plover", "a subthread that needs you, or asks you something, makes its parent need you");
@@ -217,6 +218,19 @@ check(shows([{ ...guest, effective: "working" }, sideOf({ effective: "needs" })]
 check(shows([sideOf({}), { id: "heron", started_from: "ibis", effective: "needs" } as unknown as Thread], { ...idle, effective: "done" } as Thread) === "needs:heron", "from further down, and on a parent that ended too");
 check(!shows([sideOf({ effective: "needs" })], { ...idle, effective: "waiting" } as Thread), "a parent waiting for its owner shows that");
 check(statusSubVerb(sideOf({ effective: "needs" }), "Claude ibis") === "needs you in Claude ibis" && statusSubVerb(sideOf({ effective: "working" }), "Claude ibis") === "has Claude ibis working" && statusSubVerb({ id: "l9" } as never, "") === "has a subthread starting", "its head says which, and how");
+
+// Compact shows the question separately. A turn can carry on while an answer is pending.
+{
+  const busy: Thread = { ...idle, effective: "needs", state: "working", busy: true };
+  const ask = (q: Partial<Question> = {}) => ({ post: idle.id, kind: "choice", ...q }) as Question;
+  const live = (q: Partial<Question>, kids: Thread[] = [], s = busy) => workingWhileAsked(s, rowsUnder(kids), [], [ask(q)])?.id;
+  check(live({}) === idle.id && !live({}, [], { ...busy, busy: false, state: "idle" }), "only a turn still working on an open question shows Live");
+  check(!live({ kind: "permission" }) && !live({ hook: true }) && !live({ blocks: true }) && !live({}, [], { ...busy, state: "waiting" }), "a permission, a hook, a blocking question or a terminal wait holds a busy turn");
+  check(!live({}, [], { ...busy, questions: [ask({ blocks: true })] }), "the card has its own questions before the page catches up");
+  check(live({ blocks: true, sub: { id: "a1", title: "Check CI" } }) === idle.id && live({ blocks: true, answered: T(4) }) === idle.id, "a subagent's prompt or one answered already doesn't hold the agent");
+  check(live({ blocks: true }, working) === "ibis" && !live({ blocks: true }, [sideOf({ effective: "working", archived: true }), { ...guest, offline: true }]), "a blocked thread still shows a working child, except one archived or offline");
+  check(workingWhileAsked({ ...busy, busy: false }, rowsUnder([]), [{ id: "l0", started_from: busy.id }], [])?.id === "l0", "a subthread starting shows Live while a question stays open");
+}
 
 // People elsewhere who wrote on it: a tab each (by who), held for you until you send one on or reject it;
 // what you sent on and its agent's answer are in the tab, not among the thread's own messages.

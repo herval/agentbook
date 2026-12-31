@@ -110,6 +110,12 @@ queryRoute("/api/q/rows", (req, res, { query }) => {
   const ids = new Set(String(query.get("ids") || "").split(",").filter(Boolean).slice(0, 100));
   return { rows: ids.size ? rowsFor(req, (s) => ids.has(s.id), { talks: true }) : [] };
 });
+// Folders' branches with work on them, all of them: the chrome has only the ones it names (side.ts), and a screen that lists
+// them asks for the rest. `of`: which folders, by their ids there, a line each (every one, left out).
+queryRoute("/api/q/folders", (req, res, { query }) => {
+  const of = String(query.get("of") || "").split("\n").filter(Boolean);
+  return sideOf(viewForReq(req)).foldersFull(of.length ? new Set(of) : null);
+});
 // The feed, a page at a time, as records (feed.ts): `filter`, `agent`, `workspace`, `page`, `group` (lists, by
 // commas) and `q` narrow it as the page's bar does; `n` of it (20, at most 100) after `after`, where the last page
 // of it ended (`next`). Its counts say how many each menu would show. With `live` (its page's stream), that page
@@ -140,9 +146,9 @@ queryRoute("/api/q/feed", (req, res, { query }) => {
   const refTexts: (string | null | undefined)[] = [];
   for (const it of shown) {
     if (it.kind !== "thread") continue;
-    const rec = records[it.key] as { prompt?: string | null; text?: string | null; last_messages?: { text?: string | null }[] } | undefined;
+    const rec = records[it.key] as { prompt?: string | null; text?: string | null; last_messages?: { text?: string | null }[]; said?: string } | undefined;
     if (!rec) continue;
-    refTexts.push(rec.prompt, rec.text, ...(rec.last_messages || []).map((m) => m.text));
+    refTexts.push(rec.prompt, rec.text, rec.said, ...(rec.last_messages || []).map((m) => m.text));
   }
   const refIds = mentionedThreadIds(refTexts);
   const thread_rows = refIds.size ? rowsFor(req, (s) => refIds.has(s.id), { talks: true }) : undefined;

@@ -18,6 +18,7 @@ import { useApp } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
 import type { FeedList, FPostRow, LaunchRow, PageRow, TaskRow, TheirCard, Thread } from "../../lib/types.ts";
 import { openFiles, viewerFile } from "../../lib/viewer.ts";
+import { lastSaid, plainLine } from "../../../plugin/shared/last-said.ts";
 import type { Attachment as AttachmentRec } from "../../../plugin/shared/types.ts";
 import { Avatar, ThingFace } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
@@ -37,7 +38,6 @@ import { Diagram } from "../../components/visual/Diagram.tsx";
 import { MovedNumbers } from "../../components/visual/MovedNumbers.tsx";
 import { PageThumb } from "../../components/visual/PageThumb.tsx";
 import type { DiagramIn } from "../../lib/visual.ts";
-import { lastSaid, plainLine } from "./Board.tsx";
 import { Who } from "./board-parts.tsx";
 
 // Each picture's height for its width, once it has loaded: its pin has its room from the start the next time.

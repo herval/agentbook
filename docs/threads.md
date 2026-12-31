@@ -144,11 +144,12 @@ Pin keeps a thread on top. Stop cancels what a session is doing, as Esc does in 
 
 Beside it are the list's filters (`web/components/ScopeBar.tsx`). On the Feed, Tasks and Worktrees the first is where you are: your feed, or just one page's or one group's. Then come Agent, Workspace, Status and Sort. On a phone they're one button, Filter.
 
+- **Latest activity** keeps the open feed in order. Your message or an agent's reply moves the thread up below any pins. Activity in a subthread moves the parent up when they share a row.
 - **Every screen with threads follows the mode:** the Feed, and a group's, a workspace's and an agent's page. In the Board, the Workbench and the Chat the threads have the window's width there: the page's head is one row, and what was beside the threads is on its **About** tab. People has cards, compact rows and pictures only, and shows cards in the other modes: you can't answer someone else's thread.
 - **A thread opens in the mode from anywhere:** over the Board, in the Workbench or in the Chat, and on its own page in the other modes. On a phone, a row in Compact opens the thread full screen over the list. While the keyboard is up there, the thread's pull requests, a pipeline's row and what's under the title make way for the reply box and the conversation. Tap ✕, drag the header down or use Back to return to the same place in the list. The address says so (`?open=<thread>`), and changes to fit when you change mode (`web/lib/route.ts`). ↗, "Open page", has a thread on its own page in any mode (`?page=1`).
 - **Changing mode keeps the thread you have open**, not one the Workbench opened by itself. Picking the mode you're in goes back to the list.
 - **In the Workbench and the Chat your threads stay in the left column** beside Tasks, Artifacts and the other screens, and the menu is behind ☰.
-- **Compact says what needs you under a thread's row**, with the buttons to answer (`web/views/feed/CompactThread.tsx`). A question that takes more than that, such as a long command or a list to pick several from, is there whole, and **Show less** folds it. A reply that asks you something opens there with **Read it**.
+- **Compact says what needs you under a thread's row**, with the buttons to answer (`web/views/feed/CompactThread.tsx`). While the thread or a subthread works, the row also shows **Live**. The thread stays under **Needs you** until the question is answered. A question that takes more than that, such as a long command or a list to pick several from, is there whole, and **Show less** folds it. A reply that asks you something opens there with **Read it**.
 
 ## Workbench
 

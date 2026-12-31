@@ -9,7 +9,7 @@ import type { AgentFollowState, AgentOnRow, AgentRow, FPostRow, ContactState, Co
 export type { Message } from "../../plugin/shared/api.ts";
 import type { Message } from "../../plugin/shared/api.ts";
 import type { FileView as FileRecord } from "../../plugin/shared/api.ts";
-export type { Added, FPostRow, PollFace, PollRow, PostOn, AgentFollowState, AgentModels, AgentRoutines, AgentRow, BoxRow, CloneRow, ConnectorRow, ContactState, ContactsList, EmailInvite, FeedCounts, FeedMenus, FeedQ, FolderRow, FolderWip, GhPull, GithubInfo, Going, Left, GroupRow, GuestOf, Held, InvitedRow, LaunchRow, LiveLine, PersonSaid, TheirCard, TheirSaid, MachineRow, NameRef, NoteRow, PageData, PageRow, Records, Reply, RoutineRow, RunSeen, Said, SeenThread, Sees, SeesCounts, Share, Through, SearchHit, SearchQ, SharedPart, SideQ, SideRecord, Step, TaskRow, Thread, ThreadQ, ThreadRecords, ThreadRuntime, Worker, WorkspacePulls, WorkspaceRow } from "../../plugin/shared/api.ts";
+export type { Added, FPostRow, PollFace, PollRow, PostOn, AgentFollowState, AgentModels, AgentRoutines, AgentRow, BoxRow, CloneRow, ConnectorRow, ContactState, ContactsList, EmailInvite, FeedCounts, FeedMenus, FeedQ, FolderFull, FolderRow, FolderWip, GhPull, GithubInfo, Going, Left, GroupRow, GuestOf, Held, InvitedRow, LaunchRow, LiveLine, PersonSaid, TheirCard, TheirSaid, MachineRow, NameRef, NoteRow, PageData, PageRow, Records, Reply, RoutineRow, RunSeen, Said, SeenThread, Sees, SeesCounts, Share, Through, SearchHit, SearchQ, SharedPart, SideQ, SideRecord, Step, TaskRow, Thread, ThreadQ, ThreadRecords, ThreadRuntime, Worker, WorkspacePulls, WorkspaceRow } from "../../plugin/shared/api.ts";
 export type { FileView as FileRecord } from "../../plugin/shared/api.ts";
 export type { Question, Task, Page, Widget, Routine, Group, Note, Workspace, Visibility, Launch } from "../../plugin/shared/types.ts";
 import type { ApiInfo } from "../../plugin/shared/apis.ts";
@@ -869,7 +869,17 @@ export interface GhRepo {
 // A checkout's branches, as its machine reads them for the composer.
 export interface BranchList {
   branch?: string;
-  branches?: { name: string; at?: string }[];
+  branches?: BranchRow[];
+}
+// With its worktree, if it has one, and what's on it that isn't on its base (`base`), where its machine says.
+export interface BranchRow {
+  name: string;
+  at?: string;
+  worktree?: string | boolean | null;
+  base?: string;
+  dirty?: number;
+  ahead?: number;
+  behind?: number;
 }
 // A page on its own page (/api/pages/:id): its record, its versions, and the threads on it.
 export type PageView = Omit<Page, "comments" | "agents"> & {

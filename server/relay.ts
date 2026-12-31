@@ -179,6 +179,8 @@ export type FolderInfo = {
   sessions?: number;
   live?: number;
   last?: Iso;
+  // Its other branches, each with the worktree it's checked out in, and the ones with work on them.
+  branches?: { name: string; worktree?: string | null }[];
   wip?: FolderWip[];
   main_stuck?: string;
 };

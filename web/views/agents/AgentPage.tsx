@@ -32,7 +32,7 @@ import { LimitsCard, useLimits } from "../../components/agents/Limits.tsx";
 import { FallbacksCard } from "../../components/agents/Fallbacks.tsx";
 import { McpTab } from "../../components/agents/AgentMcps.tsx";
 import type { AgentRow } from "../../components/agents/types.ts";
-import { useWipRows, useWorld } from "../../components/worktrees/wips.ts";
+import { readingGit, useWipRows, useWorld } from "../../components/worktrees/wips.ts";
 import { FeedStream } from "../../components/FeedStream.tsx";
 import { HereShell, useHereView } from "../../components/HereShell.tsx";
 
@@ -122,7 +122,7 @@ export function AgentPage() {
   const folder = useAgentFolder(a);
   // A Worktrees tab only on an agent with some.
   const trees = a ? agentWips(a.id) : [];
-  const reading = (data?.folders || []).some((x) => x.sessions && !("wip" in x));
+  const reading = readingGit(data?.folders);
   // Where its threads' MCP servers come from (caps.mcps), for an agent of an ACP harness's kind: what it's handed.
   const mcpFrom = a ? (kindCaps(a.kind || DEFAULT_KIND)?.mcps ?? "handed") : false;
   // A tab it doesn't have, at its address (Worktrees once git's read and it has none, Routines with none, MCP on

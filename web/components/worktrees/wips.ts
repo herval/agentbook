@@ -1,17 +1,18 @@
 // Every branch and pull request the page knows of (app.ts's "WIP", "every pull request and branch, by where it is" and
-// "a branch's pull request"): each project's branches from git (the folders' `wip`, from q/side), each workspace on
+// "a branch's pull request"): each project's branches from git (the folders' `wip`: from q/side, the ones something there
+// names, and from q/folders, all of them, while a screen lists them: useAllBranches), each workspace on
 // GitHub's pull requests, a branch with a pull request as that pull request, where each stands in a word, and what
 // starts work on one. Worked out once per state of the chrome (its data, and the thread rows it names).
 import { agentName, DEFAULT_KIND, machineInfo, machineOf, many, onGitHub, startable, threadName, tildeOn, waits, workspaces } from "../../lib/agents.ts";
-import { post, type Reply } from "../../lib/api.ts";
+import { getJSON, post, type Reply } from "../../lib/api.ts";
 import { ago, plural } from "../../lib/format.ts";
-import { askRows } from "../../lib/side.ts";
+import { askRows, inChrome, wantFolders } from "../../lib/side.ts";
 import { agentOf, getApp, knownRow, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { useEffect } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import type { AgentRow, ChangedFile, Commit, GhPull, Thread } from "../../lib/types.ts";
+import type { AgentRow, BranchList, ChangedFile, Commit, FolderRow, GhPull, Thread } from "../../lib/types.ts";
 import type { PrCard } from "../../../plugin/shared/types.ts";
 import { codeParts } from "../../../plugin/shared/text.ts";
 
@@ -115,9 +116,23 @@ export function useWorld() {
   useBump((s) => s.n);
   return data;
 }
+// For a screen that lists every branch, or counts them: the chrome has only the ones something in it names, so each
+// folder's others are asked for while it shows (lib/side.ts).
+export function useAllBranches(on = true) {
+  useEffect(() => (on ? wantFolders("*") : undefined), [on]);
+}
+// For what shows how a thread's branch stands: the chrome says that of the threads it has a row of; of an archived one it
+// doesn't, its folder's branches are asked for.
+export function useBranchOf(s: Thread | null | undefined) {
+  const of = s && s.mine !== false && s.root && s.branch && !inChrome(s.id) ? `${machineOf(s)}|${s.root}` : null;
+  useEffect(() => (of ? wantFolders(of) : undefined), [of]);
+}
+// Whether some folder's branches are still to come: its machine is reading git, or the page has yet to get them.
+export const readingGit = (folders: FolderRow[] | null | undefined) => (folders || []).some((f) => f.sessions && (!("wip" in f) || (f.full_v && !f.whole)));
 // The archived threads that worked on a branch or a pull request, which the chrome doesn't hold (lib/side.ts), for a screen
 // that shows who worked on each. `wips` goes without: what every card and the composer read of one isn't about them.
 export function useWipRows(on = true) {
+  useAllBranches(on);
   const folders = useApp((s) => s.data?.folders);
   const spaces = useApp((s) => s.data?.workspaces);
   useEffect(() => {
@@ -389,6 +404,7 @@ export function cleanableBranch(s: Thread | null | undefined) {
 // The same for a component: it draws again when its button would change (another branch, or none), not on every update
 // of the chrome as useWorld does, which drew every card's button again on each.
 export function useCleanable(s: Thread | null | undefined): Wip | null {
+  useBranchOf(s);
   useBump((b) => b.n);
   useApp(() => {
     const w = cleanableBranch(s);
@@ -462,7 +478,8 @@ export function prPlace(x: Wip): { machine: string; root: string; here: boolean;
   const ok = x.ws.checkouts.filter((c) => machineInfo(c.machine).online !== false && (c.sessions || c.branch !== undefined));
   const c = ok.find((o) => o.machine === getApp().data?.machine) || ok[0];
   if (!c) return null;
-  const has = c.branch === x.branch || (c.branches || []).some((b) => b.name === x.branch);
+  // (Its branch is there with no work on it, which its machine says when it's asked: prLaunch.)
+  const has = c.branch === x.branch;
   return { machine: c.machine, root: c.root, here: c.branch === x.branch, branch: x.branch, has };
 }
 export async function prLaunch(x: Wip, prompt: string, extra: { task?: string; agent?: string } = {}): Promise<Launched> {
@@ -470,6 +487,7 @@ export async function prLaunch(x: Wip, prompt: string, extra: { task?: string; a
   if (!at) return toast(`No machine has a checkout of ${x.ws.name} to work in.`), { ok: false };
   const a = wipAgent({ machine: at.machine, posts: x.posts });
   if (!a) return toast(`No agent on ${at.machine} can start a thread here.`), { ok: false };
+  if (!at.has) at.has = !!(await getJSON<BranchList>(`/api/branches?${new URLSearchParams({ root: at.root, machine: at.machine })}`).catch((): null => null))?.branches?.some((b) => b.name === x.branch);
   const about = `This is about pull request #${x.number} (${x.pr.url}), on its branch ${x.branch}.${at.has ? "" : ` Check it out first: gh pr checkout ${x.number}.`}`;
   const r = await post("/api/launch", { prompt: `${about}\n\n${prompt}`, root: at.root, agent: a.id, machine: at.machine, ...(at.here ? {} : at.has ? { worktree: true, branch: at.branch } : { worktree: true }), ...extra });
   if (r.ok) toast(`Started. ${agentName(extra.agent || a.id)} is on it, on #${x.number}.`);

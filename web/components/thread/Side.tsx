@@ -22,7 +22,7 @@ import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { useStartedFrom } from "../post/util.tsx";
 import { ThreadRows } from "../ThreadRow.tsx";
-import { useWorld, wipHref, wipOfPost } from "../worktrees/wips.ts";
+import { useBranchOf, useWorld, wipHref, wipOfPost } from "../worktrees/wips.ts";
 import { applyCloud, OffButton, teleport } from "./Actions.tsx";
 import { ADMIN } from "../../../plugin/shared/admin.ts";
 import { modeSetIn, modesOf, modeWaits, offersAdmin, ranOn, switchesHere, switchTo } from "./switches.ts";
@@ -253,6 +253,7 @@ export const wsOfThread = (s: { workspaces?: string[] | null }) => {
 // "agentbook, on its-branch" on its page; `split`, its workspace and its branch a row each (WhereRows).
 function ProjectRow({ s, split = false }: { s: Thread; split?: boolean }) {
   useWorld();
+  useBranchOf(s);
   useApp((st) => st.data?.workspaces);
   const branched = !!s.branch && s.branch !== "HEAD";
   if (split) {
