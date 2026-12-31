@@ -100,6 +100,7 @@ node test/storage-boundary.ts # only the storage layer (plugin/shared/storage*, 
 node test/lookups.ts  # a machine or a person looked up over and over: read once in each run of the code, and never old after it
 node test/shared-status.ts # what a machine says of itself: made once for every page it sends to, and never old
 node test/archived-rows-ui.ts # an archived thread that a task or a branch names: asked for once by the screen that shows it, in a real browser
+node test/board-feed-ui.ts # what the board gets of the feed: threads alone, each with a line of what it last said, and the other modes with all of it still, in a real browser
 node test/folder-branches-ui.ts # a folder's branches: the page gets the ones something on it names, and a screen that lists them all asks for the rest, in a real browser
 node test/kept-rows.ts # a push makes again only the threads a change touched, and what's kept of the others is what would be made from nothing
 node test/accounts.ts # accounts: the page's person and others, signing in and out, what's gone (passwords, invites)

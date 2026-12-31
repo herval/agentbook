@@ -10,6 +10,7 @@
 // person, server/api/people-comments.ts): their messages, held for you until you send one on to its agent, reject or take
 // it down, your replies, and once you send one on, that message and its agent's answer, all in their tab.
 import { wholeName } from "../../plugin/shared/ids.ts";
+import { firstPara } from "../../plugin/shared/last-said.ts";
 import { TALK_ID } from "../../plugin/shared/talks.ts";
 import { passedWho } from "../../plugin/shared/people-said.ts";
 import type { Going, LaunchRow, Left, Message, PersonSaid, Step, Thread, Worker } from "./types.ts";
@@ -86,7 +87,6 @@ function threadState(r: Thread): SubState {
   if (r.effective === "needs") return "needs";
   return "idle";
 }
-export const firstPara = (t: string | null | undefined) => (t || "").split(/\n\s*\n/)[0].replace(/\s+/g, " ").trim() || null;
 
 export interface SubsIn {
   // The threads it started, and those its subthreads did (`under` it), as its page has them (with their reply), or the

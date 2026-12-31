@@ -1215,7 +1215,7 @@ export interface QueryContracts {
   };
   "/api/q/feed": {
     params: {};
-    query: { live?: string; filter?: string; sort?: string; order?: string; agent?: string; workspace?: string; page?: string; group?: string; feed?: string; people?: string; subs?: string; q?: string; n?: number; after?: string };
+    query: { live?: string; filter?: string; sort?: string; order?: string; agent?: string; workspace?: string; page?: string; group?: string; feed?: string; people?: string; subs?: string; cards?: "board"; q?: string; n?: number; after?: string };
     response: FeedQ;
   };
   "/api/q/search": {
@@ -1249,7 +1249,8 @@ export interface LiveWatchRequest {
 export type FileView = Pick<FileRecord, "id" | "post" | "from" | "name" | "title" | "size" | "draft" | "at"> & Partial<FileRecord>;
 
 // Feed cards carry runs qualified by message id; a raw thread listing can still contain the stored map.
-export type ThreadCard = Omit<Thread, "runs"> & { runs?: RunSeen[] | null };
+// `said`: on the board's cards alone, what it last said, in a line (last-said.ts), in place of its messages.
+export type ThreadCard = Omit<Thread, "runs"> & { runs?: RunSeen[] | null; said?: string };
 
 // Path values and query values are encoded separately, including scopes and pagination cursors.
 export function queryUrl<P extends QueryPath>(path: P, input: QueryInput<P>): string {
@@ -1302,6 +1303,7 @@ export function feedQuery(search: URLSearchParams): QueryInput<"/api/q/feed"> {
     group: search.get("group") ?? undefined,
     feed: search.get("feed") ?? undefined,
     ...(people ? { people } : {}),
+    ...(search.get("cards") === "board" ? { cards: "board" as const } : {}),
     q: search.get("q") ?? undefined,
     live: search.get("live") ?? undefined,
     after: search.get("after") ?? undefined,

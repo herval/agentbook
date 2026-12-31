@@ -23,8 +23,7 @@ import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import type { AppState } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
-import { saidShort } from "../../lib/said.ts";
-import { firstPara } from "../../lib/subs.ts";
+import { lastSaid } from "../../../plugin/shared/last-said.ts";
 import type { FeedList, LaunchRow as Launch, Question, Scope, TaskRow, Thread } from "../../lib/types.ts";
 import { Avatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
@@ -70,17 +69,6 @@ function boardLane(t: Thread, st: AppState = getApp()): Lane {
 }
 const threadsOf = (F: FeedList | null) => (F?.list || []).filter((k) => k.startsWith("thread:")).map((k) => F.records[k] as Thread | undefined).filter((t): t is Thread => !!t);
 const latest = (t: Thread) => t.notable_at || t.updated || t.started || "";
-// What it last said: its last reply's verdict line, or the reply itself, or its latest update, as the Inbox's rows.
-export function lastSaid(t: Thread): string {
-  const m = (t.last_messages || []).filter((x) => x.from === "agent").at(-1);
-  return (m?.shape?.verdict?.line ? String(m.shape.verdict.line) : "") || (m?.text ? plainLine(saidShort(m.text)) : "") || t.updates?.at(-1)?.text || t.text || "";
-}
-// A reply's first paragraph as a line, without its markdown's marks (bold, code, a link's, a heading's or a list's).
-export const plainLine = (text: string) =>
-  (firstPara(text) || "")
-    .replace(/^(#+|>|[-*]|\d+\.)\s+/, "")
-    .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")
-    .replace(/\*\*|`/g, "");
 
 // The thread open over it (&open=<thread>): a card's, or any thread's address while Board is the mode (route.ts inMode).
 export function BoardOpen() {

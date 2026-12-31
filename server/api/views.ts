@@ -32,6 +32,7 @@ import type { User } from "../accounts.ts";
 import type { Device, QueuedCommand } from "../relay.ts";
 import type { StartArgs } from "../storage/relay.ts";
 import type { PageSeen } from "../policy.ts";
+import { lastSaid } from "../../plugin/shared/last-said.ts";
 import type { CodeRun, FileRecord, Iso, Launch, Message, Message as StoredMessage, NewsItem, Page, Question, RoutineRef, Task, VerdictKind } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
 import type { Req, Viewer } from "../core/http.ts";
@@ -875,6 +876,25 @@ function postCard(req: Viewer, p: PostRow, ctx: PushMemo): FPostRow {
 }
 // How many files an artifact's card on the feed lists of those its latest version changed (web's ArtifactChanges).
 const CARD_FILES = 5;
+// How much of what a thread last said goes on its card on the board, which shows four lines of it at most.
+const SAID_MAX = 400;
+// A thread's card on the board (web/views/feed/Board.tsx): a line of what it last said and its first pull request, without
+// what only its card in the other modes shows. Once per card, however many pages show the board.
+const boardCards = new WeakMap<ThreadCard, ThreadCard>();
+function boardCard(card: ThreadCard): ThreadCard {
+  let small = boardCards.get(card);
+  if (small) return small;
+  const { last_messages: _m, last_files: _f, last_pictures: _p, updates: _u, attachments: _a, life: _l, prompt: _t, transcript: _tr, pins: _pi, runs: _r, prs, ...rest } = card as ThreadCard & Record<string, unknown>;
+  const pr = Object.entries(card.prs || {}).find(([, p]) => p?.url && !p.off);
+  const gh = pr?.[1].gh;
+  small = {
+    ...rest,
+    said: lastSaid(card).slice(0, SAID_MAX),
+    ...(pr ? { prs: { [pr[0]]: { ...pr[1], gh: gh && { number: gh.number, title: gh.title, url: gh.url, state: gh.state, checks: gh.checks } } } } : {}),
+  } as ThreadCard;
+  boardCards.set(card, small);
+  return small;
+}
 // The feed as a request's person sees it (feed.ts), and what each thing on it shows: a thread's card; a thread still
 // starting; a page; a contact's from elsewhere. `behind(key)`: the card's key of the thread behind a post on it, which
 // may be no card of this feed itself (it's archived, or filtered out). `live(id)`: what a thread is doing this moment.
@@ -886,7 +906,8 @@ export function feedSeen(req: Viewer, params: ReturnType<typeof feedParams>, ctx
   if (words.length && !searches.has(asked)) searches.set(asked, feedMessageHits(req, words) ?? searchMessages(words, messagesSeen(req)));
   const f = feedOf(v, params, { messages: words.length ? searches.get(asked) : null, theirs: params.feed || params.people ? theirFeeds.flatMap((fn) => fn(req)) : [] });
   const byKey = new Map(f.list.map((it) => [it.key, it]));
-  const card = cardsIn(req, v, ctx);
+  const whole = cardsIn(req, v, ctx);
+  const card: typeof whole = params.board ? (x) => boardCard(whole(x)) : whole;
   const record = (k: string): FeedQ["records"][string] | null => {
     const it = byKey.get(k);
     if (it) return it.kind === "thread" ? card(it.x) : it.kind === "fpost" ? postCard(req, it.x as PostRow, ctx) : it.kind === "page" && it.x.kind === "artifact" ? briefArtifact(it.x as PageRow, CARD_FILES) : it.x;

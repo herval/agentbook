@@ -40,6 +40,12 @@ let found: Found | null = null;
 const taken = (records: FeedList["records"]) => Object.fromEntries(Object.entries(records).map(([k, r]) => [k, k.startsWith("thread:") ? asLeft(r) : r])) as FeedList["records"];
 export const serverFound = (q: string) => (found && found.q === q ? found : null);
 
+// The board's ask, of the same feed: only what has a card there, threads and starts, each thread with only what that card
+// shows (server/api/views.ts's boardCard).
+export const boardAsk = (ask: string) => `${ask}&cards=board`;
+// The board of the list another mode just showed, until its own comes.
+const toBoard = (F: FeedList | null, ask: string): FeedList | null => (F?.ask && boardAsk(F.ask) === ask ? { ...F, ask, v: 0, watching: false, fresh: [], list: F.list.filter((k) => k.startsWith("thread:") || k.startsWith("launch:")) } : null);
+
 // The list from the top (`n` of it), or more of it after what it has.
 export async function loadFeed(ask: string, { more = false, n = FEED_N } = {}) {
   const F = getApp().feed;
@@ -120,7 +126,7 @@ export function useFeedList(ask: string | null, n = FEED_N): FeedList | null {
   useEffect(() => {
     if (ask == null) return;
     const had = getApp().feed;
-    setApp({ feed: back.get(ask) || (had?.ask === ask ? had : null) });
+    setApp({ feed: back.get(ask) || (had?.ask === ask ? had : toBoard(had, ask)) });
     const typing = !!had && new URLSearchParams(had.ask || "").get("q") !== new URLSearchParams(ask).get("q");
     const t = setTimeout(() => loadFeed(ask, { n }), typing ? 150 : 0);
     let scrolled = window.scrollY;

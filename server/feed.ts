@@ -197,6 +197,8 @@ export interface FeedParams {
   people?: boolean;
   // Every subthread a card of its own too, as a search has them.
   subs?: boolean;
+  // For the board, which has only threads and starts: nothing else is in its list, though the counts still have the rest.
+  board?: boolean;
 }
 // What searching every message found (main.ts's searchMessages): the words some message has as typed, and, by
 // thread, the words its messages have as typed and with typos, and the message that has the most.
@@ -317,7 +319,8 @@ function tiesOf<T extends FeedThread>(kept: T[]): { tied: T[]; lone: T[] } {
 // run of a routine that doesn't post there (in `offFeed` too, plugin/shared/routine-feed.ts); an agent's
 // profile, a group's or a workspace's page and a search list every thread you see. `people=1`: People's feed, only
 // others' things that reach your feed: contacts' from elsewhere (`theirs`), and others' threads on your page. `subs=1`:
-// every subthread a card of its own too.
+// every subthread a card of its own too. `cards=board`: what the board draws alone, threads and starts, each thread as
+// little as its card there shows (views.ts's boardCard).
 export function feedParams(query: URLSearchParams | Record<string, string>): FeedParams {
   const get = (k: string): string => (isQuery(query) ? query.get(k) : query[k]) ?? "";
   const filter = FEED_FILTERS.includes(get("filter")) ? get("filter") : "all";
@@ -325,11 +328,11 @@ export function feedParams(query: URLSearchParams | Record<string, string>): Fee
   const sort: FeedSort = (FEED_SORTS as readonly string[]).includes(rawSort) ? (rawSort as FeedSort) : "started";
   const order = get("order") === "inbox" ? "inbox" : "";
   const scope = Object.fromEntries(SCOPE_KEYS.map((k) => [k, [...new Set(String(get(k)).split(",").filter(Boolean))].slice(0, 50)])) as Record<ScopeKey, string[]>;
-  return { filter, sort, ...(order ? { order } : {}), scope, q: String(get("q")).slice(0, 200), feed: get("feed") === "1", ...(get("people") === "1" ? { people: true } : {}), ...(get("subs") === "1" ? { subs: true } : {}) };
+  return { filter, sort, ...(order ? { order } : {}), scope, q: String(get("q")).slice(0, 200), feed: get("feed") === "1", ...(get("people") === "1" ? { people: true } : {}), ...(get("subs") === "1" ? { subs: true } : {}), ...(get("cards") === "board" ? { board: true } : {}) };
 }
 const isQuery = (q: URLSearchParams | Record<string, string>): q is URLSearchParams => typeof q.get === "function";
 // The same, as a key: two pages asking for the same feed get the same answer.
-export const feedKey = ({ filter, sort = "started", order = "", scope, q, feed = false, people = false, subs = false }: FeedParams): string => JSON.stringify([filter, order, SCOPE_KEYS.map((k) => [...scope[k]].sort()), q, ...(feed ? ["feed"] : []), ...(people ? ["people"] : []), ...(sort !== "started" ? [sort] : []), ...(subs ? ["subs"] : [])]);
+export const feedKey = ({ filter, sort = "started", order = "", scope, q, feed = false, people = false, subs = false, board = false }: FeedParams): string => JSON.stringify([filter, order, SCOPE_KEYS.map((k) => [...scope[k]].sort()), q, ...(feed ? ["feed"] : []), ...(people ? ["people"] : []), ...(sort !== "started" ? [sort] : []), ...(subs ? ["subs"] : []), ...(board ? ["board"] : [])]);
 
 // What a search looks through of a thread, as the page did: its title, label, repo, branch, text, prompt, results
 // and latest messages. Every message is searched too (`messages`, main.ts's searchMessages).
@@ -539,7 +542,7 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   if (CHECK_ROWS && v.shelf) checkKept("a feed without its archived threads", said(f), said(feedMade(v, params, more)));
   return f;
 }
-function feedMade<V extends FeedView, R extends FeedTheir>(v: V, { filter = "all", sort = "started", order = "", scope, q = "", feed = false, people = false, subs = false }: FeedParams, { messages = null, theirs = [] }: With<R>, shelf?: V["shelf"]): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>> {
+function feedMade<V extends FeedView, R extends FeedTheir>(v: V, { filter = "all", sort = "started", order = "", scope, q = "", feed = false, people = false, subs = false, board = false }: FeedParams, { messages = null, theirs = [] }: With<R>, shelf?: V["shelf"]): Feed<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>> {
   const agents = new Map(v.agents.map((a) => [a.id, a]));
   const ws = workspacesOf(v);
   const search = q ? searchOf(v, q, messages) : null;
@@ -607,7 +610,7 @@ function feedMade<V extends FeedView, R extends FeedTheir>(v: V, { filter = "all
   const listed: Exclude<Item, { kind: "launch" }>[] = [...threads.map((s) => ({ key: `thread:${s.id}`, kind: "thread" as const, x: inbox && nest ? nest.as(s) : s })), ...shownPages.map((p) => ({ key: `page:${p.id}`, kind: "page" as const, x: p })), ...shownTasks.map((t) => ({ key: `task:${t.id}`, kind: "task" as const, x: t })), ...shownPosts.map((p) => ({ key: `fpost:${p.id}`, kind: "fpost" as const, x: p })), ...theirList.map((r) => ({ key: `their:${r.id}`, kind: "their" as const, x: r }))];
   for (const it of listed) it.sort = inbox ? inboxSortKey(it as Exclude<FeedItem, { kind: "launch" }>) : sortKey((it.kind === "thread" && nest && sort !== "oldest" ? { ...it, x: nest.as(it.x) } : it) as Exclude<FeedItem, { kind: "launch" }>, sort);
   listed.sort((a, b) => compare(a.sort, b.sort));
-  const list: Item[] = [...launches.map((l): Item => ({ key: `launch:${l.id}`, kind: "launch", x: l, sort: null })), ...listed];
+  const list: Item[] = [...launches.map((l): Item => ({ key: `launch:${l.id}`, kind: "launch", x: l, sort: null })), ...(board ? listed.filter((it) => it.kind === "thread") : listed)];
 
   // The status menu: how many each would show as the other menus narrow it. Pages, once some page could show;
   // Hidden, once something is.

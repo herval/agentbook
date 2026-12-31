@@ -146,9 +146,9 @@ queryRoute("/api/q/feed", (req, res, { query }) => {
   const refTexts: (string | null | undefined)[] = [];
   for (const it of shown) {
     if (it.kind !== "thread") continue;
-    const rec = records[it.key] as { prompt?: string | null; text?: string | null; last_messages?: { text?: string | null }[] } | undefined;
+    const rec = records[it.key] as { prompt?: string | null; text?: string | null; last_messages?: { text?: string | null }[]; said?: string } | undefined;
     if (!rec) continue;
-    refTexts.push(rec.prompt, rec.text, ...(rec.last_messages || []).map((m) => m.text));
+    refTexts.push(rec.prompt, rec.text, rec.said, ...(rec.last_messages || []).map((m) => m.text));
   }
   const refIds = mentionedThreadIds(refTexts);
   const thread_rows = refIds.size ? rowsFor(req, (s) => refIds.has(s.id), { talks: true }) : undefined;

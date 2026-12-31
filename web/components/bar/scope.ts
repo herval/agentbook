@@ -6,6 +6,7 @@
 // is each page's own. Several of one kind show what's in any of them; picks of two kinds, what's in both.
 import { create } from "zustand";
 import { hiddenAgent, startable, workspaces } from "../../lib/agents.ts";
+import { boardAsk } from "../../lib/feed.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { modeOf } from "../../lib/app-mode.ts";
 import type { AppMode } from "../../lib/app-mode.ts";
@@ -78,8 +79,13 @@ export const feedViewOf = (v: string, name: ScopeName = "feed", status = "all"):
 // A here page's sort: the one this browser kept for feeds (agentbook.feedSort); only the Feed's address says one.
 export const hereSort = (kept: string): FeedSort => ((FEED_SORTS as readonly string[]).includes(kept) ? (kept as FeedSort) : "started");
 // The ask of a feed's list (FeedStream.tsx), as its bar has it: the Feed's (its address's scope, status and sort, else
-// the ones this browser kept), or a here page's (what its bar picked while you're on it).
+// the ones this browser kept), or a here page's (what its bar picked while you're on it). The board asks for less of the
+// same (lib/feed.ts's boardAsk).
 export function useStreamAsk(name: "feed" | HereName, id: string, view: FeedView, q: string): string {
+  const ask = usePlainAsk(name, id, view, q);
+  return view === "board" ? boardAsk(ask) : ask;
+}
+function usePlainAsk(name: "feed" | HereName, id: string, view: FeedView, q: string): string {
   const route = useRoute();
   const [kept] = usePref("feedFilter", "all");
   const [sortKept] = usePref("feedSort", "started");
