@@ -69,11 +69,11 @@ export function hereAsk(name: HereName, id: string, here: Scope = NO_SCOPE, filt
 }
 // How a feed shows in the app's mode (lib/app-mode.ts): as the mode is, on the Feed and on a group's, a workspace's and
 // an agent's page; People, whose threads aren't yours to answer, has cards, compact rows and pictures. The board's columns
-// are the statuses, so with one status picked (`status`) it shows as cards, as the Tasks board turns back into its list.
+// are the statuses, so a board has no Status menu (ScopeBar.tsx), and a status in its address or kept from another mode
+// narrows nothing there.
 export type FeedView = AppMode;
-export const feedViewOf = (v: string, name: ScopeName = "feed", status = "all"): FeedView => {
+export const feedViewOf = (v: string, name: ScopeName = "feed"): FeedView => {
   const [mode] = modeOf(v);
-  if (mode === "board" && status !== "all") return "cards";
   return name === "people" && mode !== "compact" && mode !== "pictures" ? "cards" : mode;
 };
 // A here page's sort: the one this browser kept for feeds (agentbook.feedSort); only the Feed's address says one.
@@ -91,13 +91,14 @@ function usePlainAsk(name: "feed" | HereName, id: string, view: FeedView, q: str
   const [sortKept] = usePref("feedSort", "started");
   const [scopeKept] = usePref<Scope>("feedScope", NO_SCOPE);
   const here = useBar((s) => hereScopeOf(s, route));
-  const filter = useBar((s) => hereFilterOf(s, route));
+  const picked = useBar((s) => hereFilterOf(s, route));
+  const filter = view === "board" ? "all" : picked;
   // Inbox respects a Status picked; with none, it's what's unread.
   // The chat is always by latest activity, the newest last.
   const inbox = view === "inbox";
   if (name !== "feed") return hereAsk(name, id, here, inbox && filter === "all" ? "unread" : filter, q, view === "chat" ? "activity" : hereSort(sortKept), inbox ? "inbox" : "");
   const scope = feedScope(route, scopeKept);
-  const status = feedStatus(route, kept);
+  const status = view === "board" ? "all" : feedStatus(route, kept);
   const sort = feedSort(route, sortKept);
   return inbox ? feedAsk(scope, status !== "all" ? status : "unread", q, sort, "inbox") : feedAsk(scope, status, q, view === "chat" ? "activity" : sort);
 }

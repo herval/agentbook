@@ -126,6 +126,17 @@ try {
   check(blocked.opened.join() === [`window ${started.url}`, `address ${started.url}`].join(), "or in place of this page, where the browser blocks that");
   check(!mac.off && mac.button === "Reopen sign-in page", "and while it waits, the button opens the same page again, for a tab that was closed");
 
+  // The page through the yes and the restart after, as an app's web view has it: one load that fails there leaves the
+  // page as it was, with nothing to try again.
+  const reloads: (Json | null)[] = [];
+  const texts: string[] = [];
+  {
+    const el = { innerHTML: "", className: "", disabled: false, hidden: false, querySelector: () => ({ textContent: "" }) };
+    const says = { ...el, set textContent(t: string) { texts.push(t); }, get textContent() { return texts.at(-1) || ""; } };
+    const location = { reload: () => void fetch(PAGE + "/api/health").then((r) => r.json() as Promise<Json>).catch(() => null).then((h) => reloads.push(h)) };
+    vm.runInNewContext(/<script>([\s\S]+)<\/script>/.exec(html || "")![1], { document: { getElementById: (id: string) => (id === "go" ? { ...el, textContent: "" } : says) }, navigator: { userAgent: "agentbook-app/1" }, location, fetch: (p: string, o?: RequestInit) => fetch(PAGE + p, o), setTimeout, clearTimeout });
+  }
+  await sleep(300);
   relay.approve(started.code);
   const home = path.join(ROOT, "accounts", ada.acct);
   const handed = await until(async () => {
@@ -140,6 +151,10 @@ try {
     return r.ok ? ((await r.json()) as Json) : null;
   }, 30e3);
   check(me?.account === true && me.user === null, "at the same address, the page is the account's now");
+  await until(async () => reloads.length, 10e3);
+  await sleep(1500);
+  check(reloads.length === 1 && reloads[0]?.ok && !reloads[0].firstRun, `the first run's page loads again once, and only when the account's page answers (${JSON.stringify(reloads)})`);
+  check(texts.at(-1) === "Starting agentbook…", `and says so until then (${texts.at(-1)})`);
 
   // Signing in there: the relay, and back.
   const jar = new Map<string, string>();

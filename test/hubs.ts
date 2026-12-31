@@ -262,6 +262,9 @@ try {
   check(await until(async () => (await isBeta(A)) && (await isBeta(B)) && (await isBeta(C)), 30e3), "every hub's page has beta as the primary oscar picked, acting as it");
   const picked = `beta primary ${at3.beta}, alpha ${at3.alpha}, gamma here`;
   check(machinesOn("gamma") === picked, `and agentbook-cli machines, on gamma, has beta first (${machinesOn("gamma")})`);
+  // What agentbook's app on a phone goes by when the hub it shows is off (server/api/phones.ts).
+  const phoneHubs = async (base: string) => (((await get(base, "/api/phones/hubs")).hubs || []) as Json[]).map((h) => `${h.name}${h.primary ? " primary" : ""} ${h.here ? "here" : h.page}`).sort().join(", ");
+  check((await phoneHubs(A)) === `alpha here, beta primary ${at3.beta}, gamma ${at3.gamma}`, `and a phone hears of all three from alpha's page, with beta as primary (${await phoneHubs(A)})`);
   // ---------- records travel page to page (server/records.ts) ----------
   const edited = await post(B, `/api/pages/${plans.id}/write`, { title: "Alpha plans, from beta" });
   check(edited.status === 200, `oscar changes it on beta's page (${edited.status} ${edited.error || ""})`);
@@ -443,6 +446,7 @@ try {
   check(await until(() => kept(C, "gamma"), 20e3), "and so does gamma's, the spoke");
   const spoke = `beta primary ${at3.beta}, alpha here, gamma spoke ${at3.gamma}`;
   check(machinesOn("alpha") === spoke, `agentbook-cli machines on alpha says gamma's page has only its own (${machinesOn("alpha")})`);
+  check((await phoneHubs(A)) === `alpha here, beta primary ${at3.beta}` && (await phoneHubs(C)) === `alpha ${at3.alpha}, beta primary ${at3.beta}`, `and a phone on alpha hears only of beta, and on gamma, that gamma isn't one (${await phoneHubs(A)}; ${await phoneHubs(C)})`);
   check(await until(() => !!(/dropped 2 other machines' threads/.test(logOf("gamma"))), 20e3), "gamma's page drops the other two machines' threads");
   check(/vault: dropped 1 key your hubs sent/.test(logOf("gamma")), "and the Vault key the hubs sent it");
   check((await post(A, "/api/vault", { name: "AFTER_TOKEN", value: V1 })).status === 200 && (await until(() => keyOn(B, "AFTER_TOKEN"), 20e3)), "a key saved on alpha's page now reaches beta's");

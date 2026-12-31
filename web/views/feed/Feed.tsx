@@ -110,8 +110,7 @@ function EmptyFeed({ status }: { status: string }) {
 
 export function Feed() {
   const [viewKept] = usePref(MODE_KEY, "cards");
-  const { status } = useBarSet("feed");
-  const view = feedViewOf(viewKept, "feed", status);
+  const view = feedViewOf(viewKept, "feed");
   // The Inbox has no box to start a thread in until you ask for one (⌘N in agentbook for Mac: HoldKeys.tsx).
   const writing = useChrome((c) => c.inboxNew);
   useEffect(() => () => setChrome({ inboxNew: false }), []);

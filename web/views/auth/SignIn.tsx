@@ -3,7 +3,7 @@
 // page to sign in to yet: `agentbook webui` serves its first run instead (plugin/cli/first-run.ts), and a page whose
 // machine was never logged in says how to.
 import { useEffect, useRef } from "react";
-import { signInElsewhere, signinNote, signInWithPhone, usePhoneSignIn } from "../../lib/session.ts";
+import { FIRST_RUN_KEY, signInElsewhere, signinNote, signInWithPhone, usePhoneSignIn } from "../../lib/session.ts";
 import { hubsName, shell, tellShell } from "../../lib/shell.ts";
 import { useApp } from "../../lib/store.ts";
 import { addMacHash } from "./AddMac.tsx";
@@ -49,11 +49,13 @@ function BrowserSignIn() {
   useEffect(() => button.current?.focus(), []);
   // The first sign-in, right after the machine was put on the account: the person just signed in on the relay's
   // page, so this goes straight on, with no second button to press. Once only, and never after one that didn't work.
+  // The tab or app that put the machine there does too when it isn't the first (FIRST_RUN_KEY): the browser may have
+  // opened the page from the relay's before it.
   // So does the page that adds a computer (AddMac.tsx), opened from its app's own Sign in.
   useEffect(() => {
     const mac = !!addMacHash();
     const once = mac ? "agentbook.mac-signin" : "agentbook.first-signin";
-    if ((!auth.first && !mac) || !auth.account || signinNote || sessionStorage.getItem(once)) return;
+    if ((!auth.first && !mac && !sessionStorage.getItem(FIRST_RUN_KEY)) || !auth.account || signinNote || sessionStorage.getItem(once)) return;
     sessionStorage.setItem(once, "1");
     signInElsewhere();
   }, [auth.first, auth.account]);

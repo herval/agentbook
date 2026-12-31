@@ -27,7 +27,7 @@ These are the Status filter's own words and rules (`inFilter` in `web/components
 - **The right column leaves**, as on the Tasks board: Needs you is the first column. Coming up and the Tasks card go with it while the board shows.
 - **The composer stays** on top, the whole width.
 - **Only threads.** Pages, tasks and people's posts have no status, so they stay in Cards and Compact; the demo's 3 pages aren't on the board. Tasks have their own board.
-- **Picking one status** in Status shows that status as Cards, the way the Tasks board falls back to its list.
+- **No Status menu** on the board (herval, 2026-12-31), as its columns are the statuses. Until then, picking one showed that status as Cards. Archived threads have a button in the bar instead, **Archived**, which adds a column with them at the end.
 - **On the Feed only**, like Inbox and Workbench. It asks for 100 threads at a time, as Compact does.
 - **On a phone** the columns scroll sideways, one at a time (as the Tasks board does).
 

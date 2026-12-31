@@ -20,7 +20,9 @@ packages:
     path: ${AGENTBOOK_KIT}
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
-    from: "2.6.4"
+    # One version, not a range: the Keychain lets each build of generate_appcast at the update key only once someone
+    # says so at the Mac's screen, and a release would stop there (docs/mac.md, Release).
+    exactVersion: "2.11.2"
 
 settings:
   base:
