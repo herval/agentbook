@@ -26,9 +26,9 @@ const is = (got: string, want: string, label: string) => check(got === want, lab
 
 /* ---------- words ---------- */
 
-is(of("# One", "#### Four", "Some **bold**, *italic*, ~~gone~~, `a_b*c` and <u>under</u>.", "", "---", "> said\n> twice"), "# One\n\n### Four\n\nSome **bold**, *italic*, ~~gone~~, `a_b*c` and <u>under</u>.\n\n---\n\n> said\n> twice", "headings, marks, a line and a quote come as they are, an empty block goes");
+is(of("# One", "#### Four", "Some **bold**, *italic*, ~~gone~~, `a_b*c` and <u>under</u>.", "", "---", "> said\n> twice"), "# One\n\n#### Four\n\nSome **bold**, *italic*, ~~gone~~, `a_b*c` and <u>under</u>.\n\n---\n\n> said  \n> twice", "headings, marks, a line and a quote come as they are, an empty block goes");
 is(of("1. One", "2. Two", "- [ ] To do", "- [x] Done"), "1. One\n2. Two\n- [ ] To do\n- [x] Done", "a list of a block an item is one list");
-is(of("1. One\n   - Under\n     - Deeper\n2. Two", "- a\n    - by four\n- b"), "1. One\n  - Under\n    - Deeper\n2. Two\n- a\n  - by four\n- b", "a list in a list is as deep as it was, however far it's set in");
+is(of("1. One\n   - Under\n     - Deeper\n2. Two", "- a\n    - by four\n- b"), "1. One\n   - Under\n     - Deeper\n2. Two\n- a\n  - by four\n- b", "a list in a list is as deep as it was, however far it's set in");
 is(of("A price of \\$5, snake\\_case\\_name, 5 \\* 3, a\\.b, \\[not a link\\] and a\\:b"), "A price of $5, snake_case_name, 5 * 3, a.b, [not a link] and a:b", "backslashes before plain characters go");
 check((() => { const h = inlineHtml(parseBlocks(of("2 \\* 3 \\* 4 and \\_so\\_"))[0].md); return !/<i>|\\/.test(h) && /2 ∗ 3 ∗ 4/.test(h); })(), "two stars that are only stars don't make words italic", of("2 \\* 3 \\* 4"));
 check(parseBlocks(of("\\# not a heading"))[0].t === "p" && parseBlocks(of("1\\. not a list"))[0].t === "p" && parseBlocks(of("\\- nor this"))[0].t === "p", "nor does a line that starts with a plain # or 1. become something");
@@ -39,7 +39,7 @@ is(of("![Alt](https://example.com/a.png)"), "[Alt](https://example.com/a.png)", 
 
 /* ---------- its own blocks ---------- */
 
-is(of("> [!CALLOUT] ⚠️\n>\n> **Decision needed:** who owns it.\n>\n> - Maya prepares\n> - [x] Told them"), "> ⚠️ **Decision needed:** who owns it.\n> • Maya prepares\n> ✓ Told them", "a callout keeps its icon and its lines");
+is(of("> [!CALLOUT] ⚠️\n>\n> **Decision needed:** who owns it.\n>\n> - Maya prepares\n> - [x] Told them"), "> ⚠️ **Decision needed:** who owns it.  \n> • Maya prepares  \n> ✓ Told them", "a callout keeps its icon and its lines");
 check(parseBlocks(of("> \\[!CALLOUT\\]\n>\n> No icon")).map((b) => [b.t, b.emoji, b.md].join()).join() === "callout,💡,No icon", "one with no icon has ours");
 is(of("```codex-prompt\nCheck the prices again\n```", "```math\nA = \\pi r^2\n```", "```mermaid\ngraph TD; A-->B\n```", "```ts\nconst a = \"[x](project-file:file_1)\";\n```"), "```ask\nCheck the prices again\n```\n\n```math\nA = \\pi r^2\n```\n\n```mermaid\ngraph TD; A-->B\n```\n\n```ts\nconst a = \"[x](project-file:file_1)\";\n```", "a prompt has an Ask button, a formula and a diagram are drawn, and code is left alone");
 check((() => { const b = parseBlocks(of("````md\n```js\nx\n```\n````")); return b.length === 1 && b[0].md === "```js\nx\n```"; })(), "code with a fence in it stays in one block", of("````md\n```js\nx\n```\n````"));

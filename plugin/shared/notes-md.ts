@@ -3,9 +3,9 @@
 // shared by the page (web/) and the server (notes.ts): markdown into blocks and back, an agent's suggestions
 // laid over the text, and the plain words of a note.
 //
-// A block is { t, md } and, by its kind: done (a to-do), emoji (a callout), lang (code), depth (how far a list
-// item is in, 0 to 3), toggle (a bullet that folds what's under it), href and label (a note inside this one). `md` is
-// the block's inline markdown; code keeps its text as it is.
+// A block is { t, md } and, by its kind: done (a to-do), emoji (a callout), lang (code), depth (how many items of a list
+// it's in), toggle (a bullet that folds what's under it), href and label (a note inside this one). `md` is the block's
+// inline markdown; code keeps its text as it is.
 //
 // What markdown has no words for is written so it still reads as markdown (design/unified-artifacts.md):
 // - a table is GFM's; its columns' widths, its coloured cells and the ones that span others go on a line under it:
@@ -21,12 +21,13 @@
 //   video or a sound to play;
 // - a ```ask block is a question with a button that puts it to an agent;
 // - {: align=center} (or right) on the line under a paragraph, a heading, a quote or a callout sets it there;
-// - in a table's cell, a line that starts "- ", "1. " or "- [ ] " is an item of a list, and ``` around some, code (a cell's
-//   lines are apart by <br>). Lists in a cell written as HTML (<ul><li data-checked="true">) are read as those.
+// - in a table's cell, a line that starts "- ", "1. " or "- [ ] " is an item of a list (a cell's lines are apart by <br>).
+//   ``` around some of them is code: each of those is read as a line of code. Lists in a cell written as HTML
+//   (<ul><li data-checked="true">) are read as lines too.
 // Anything else markdown has that a block can't edit (raw HTML, say) is "raw": shown as markdown shows it, and changed
 // in the note's markdown.
 
-export const KINDS = ["p", "h1", "h2", "h3", "todo", "ul", "ol", "quote", "callout", "code", "hr", "sub", "table", "img", "fn", "toc", "choices", "file", "ask", "raw"];
+export const KINDS = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "todo", "ul", "ol", "quote", "callout", "code", "hr", "sub", "table", "img", "fn", "toc", "choices", "file", "ask", "raw"];
 export interface Block {
   t: string;
   md?: string;
@@ -34,6 +35,8 @@ export interface Block {
   emoji?: string;
   lang?: string;
   depth?: number;
+  // The number a list starts with, on its first item, when that isn't 1.
+  start?: number;
   href?: string;
   label?: string;
   toggle?: boolean;
@@ -65,19 +68,36 @@ export interface Suggestion {
 const LIST = new Set(["ul", "ol", "todo"]);
 const EMOJI = /^\p{Extended_Pictographic}(?:\ufe0f|\u200d\p{Extended_Pictographic})*/u;
 
-// A suggestion, laid over the markdown it changes: these characters never come from typing or from an agent
-// (the server takes them out of what it's given), so the page can tell a suggestion from the words around it.
-export const SG = { open: "\u0001", mid: "\u0002", to: "\u0003", end: "\u0004" };
-const SG_STRIP = /[\u0001-\u0004]/g;
-export const cleanText = (s: unknown): string => String(s ?? "").replace(SG_STRIP, "").replace(/\r\n?/g, "\n");
+// What an agent or a page gives, without the few signs no text has a use for.
+export const cleanText = (s: unknown): string => String(s ?? "").replace(/[\u0001-\u0004]/g, "").replace(/\r\n?/g, "\n");
 
 /* ---------- tables and pictures ---------- */
 
 // A table's row as its cells: "\|" is a bar in one, and <br> a new line in it.
 const cellsOf = (l: string): string[] => {
   const s = l.trim().replace(/^\|/, "").replace(/(^|[^\\])\|$/, "$1");
-  return s.split(/(?<!\\)\|/).map((c) => cellLines(c.trim().replace(/\\\|/g, "|")).replace(/<br\s*\/?>/gi, "\n"));
+  return s.split(/(?<!\\)\|/).map((c) => codeLines(cellLines(c.trim().replace(/\\\|/g, "|")).replace(/<br\s*\/?>/gi, "\n")));
 };
+// A cell's line that's code, between more ` signs than any in it.
+const asCode = (l: string): string => {
+  const has = new Set([...l.matchAll(/`+/g)].map(([x]) => x.length));
+  let n = 1;
+  while (has.has(n)) n++;
+  const pad = /^`|`$|^ .*\S.* $/.test(l) ? " " : "";
+  return "`".repeat(n) + pad + l + pad + "`".repeat(n);
+};
+// Code between ``` in a cell, where only this app would read it as that, as lines of code.
+const CELL_CODE = /(?:^|\||<br\s*\/?>)\s*```[\w+#.-]*\s*(?:<br|\||$)/im;
+function codeLines(c: string): string {
+  if (!c.includes("```")) return c;
+  const out: string[] = [];
+  let code = false;
+  for (const l of c.split("\n")) {
+    if ((code ? /^\s*```\s*$/ : /^\s*```[\w+#.-]*\s*$/).test(l)) code = !code;
+    else out.push(code && l.trim() ? asCode(l) : l);
+  }
+  return out.join("\n");
+}
 // A cell whose lists, to-dos and code are HTML (ChatGPT's pages write them so), as lines of markdown.
 const CHARS: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 const unescaped = (s: string): string => s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (all, d, x, name) => (d || x ? String.fromCodePoint(Math.min(0x10ffff, d ? Number(d) : parseInt(x, 16))) : (CHARS[name.toLowerCase()] ?? all)));
@@ -103,7 +123,7 @@ function cellLines(c: string): string {
   });
   return s.replace(/[ \t]*\n\s*\n+/g, "\n").replace(/((?:^|\n)\s*(?:- (?:\[[ x]\] )?|1\. ))\s*\n/g, "$1").replace(/^\n+|\n+$/g, "").replace(/\u0005(\d+)\u0006/g, (_, i) => kept[i]);
 }
-const cellMd = (c: string): string => unlay(c).replace(/\|/g, "\\|").replace(/\n/g, "<br>").trim();
+const cellMd = (c: string): string => c.replace(/\|/g, "\\|").replace(/\n/g, "<br>").trim();
 const ATTRS = /^\s*\{:\s*(.*?)\s*\}\s*$/;
 const attr = (s: string, name: string): string => new RegExp(`(?:^|\\s)${name}=(?:"([^"]*)"|(\\S+))`).exec(s)?.slice(1).find((x) => x != null) || "";
 const pairs = (s: string): [string, string][] => s.split(/\s+/).map((x) => /^(\d+,\d+):(.+)$/.exec(x)).filter(Boolean).map((m) => [m[1], m[2]]);
@@ -111,9 +131,7 @@ const pairs = (s: string): [string, string][] => s.split(/\s+/).map((x) => /^(\d
 function tableOf(lines: string[], more: string): Block | null {
   const dashes = lines[1] ? cellsOf(lines[1]) : [];
   if (lines.length < 2 || !dashes.length || !dashes.every((c) => /^:?-+:?$/.test(c))) return null;
-  // A suggestion that reaches past one cell can't be shown in them: the table is drawn without it.
-  const whole = lines.every((l) => cellsOf(l).every((c) => (c.match(/\u0001/g) || []).length === (c.match(/\u0004/g) || []).length));
-  const rows = [lines[0], ...lines.slice(2)].map((l) => cellsOf(whole ? l : unlay(l)));
+  const rows = [lines[0], ...lines.slice(2)].map(cellsOf);
   const n = Math.max(dashes.length, rows[0].length);
   const b: Block = { t: "table", rows: rows.map((r) => Array.from({ length: n }, (_, i) => r[i] ?? "")) };
   const align = dashes.map((d) => (/^:-+:$/.test(d) ? "center" : /-:$/.test(d) ? "right" : /^:-/.test(d) ? "left" : "") as "" | "left" | "center" | "right");
@@ -164,164 +182,357 @@ export function choicesOf(blocks: Block[]): Record<string, { text: string; color
 
 /* ---------- markdown into blocks, and back ---------- */
 
-export function parseBlocks(md: unknown): Block[] {
-  const out: Block[] = [];
+// A block as a text has it: its lines and the number of the first, how many columns in that one starts, and how many what's
+// in the item around it does (0 in none); the blank lines between the one before it (`prev`) and it. One that was made here
+// has only its `b`.
+export interface Part {
+  b: Block;
+  src?: string[];
+  line?: number;
+  at?: number;
+  from?: number;
+  gap?: string[];
+  prev?: Part;
+  // An item with the number of the one before it, as when they're all "1.".
+  again?: boolean;
+}
+// Where the sign of an item is, and where what's in it starts.
+interface In {
+  at: number;
+  in: number;
+  // Its number, or the last one's in its list.
+  n?: number;
+}
+const BLANKS = /^[ \t]*/;
+// How many columns the blanks at the start of a line take, from column `from` on: a tab goes to the next fourth.
+const columns = (l: string, from = 0): number => {
+  let n = from;
+  for (const c of BLANKS.exec(l)![0]) n += c === "\t" ? 4 - (n % 4) : 1;
+  return n - from;
+};
+const moved = (l: string, by: number): string => (by && l.trim() ? " ".repeat(Math.max(0, columns(l) + by)) + l.replace(BLANKS, "") : l);
+const FENCE = /^(`{3,})([^`]*)$|^(~{3,})(.*)$/;
+const RULE = /^([-*_])([ \t]*\1){2,}[ \t]*$/;
+const SIGN = /^([-*+]|(\d{1,9})[.)])(?:([ \t]+)(.*))?$/;
+const DASHES = /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+const HARD = /( {2,}|\\)$/;
+// HTML that starts a block of its own, right under words too.
+const HTML = /^<(?:!--|[?]|![a-z]|(?:script|pre|style|textarea)(?:[\s>]|$)|\/?(?:address|article|aside|blockquote|body|center|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|\/?>|$))/i;
+// Where what's in the item that `l` starts begins: after its sign and the blanks that follow, or after one of them when
+// they're many, or there's nothing after.
+const inItem = (l: string): number => {
+  const at = columns(l);
+  const [, sign, , space = "", body = ""] = SIGN.exec(l.replace(BLANKS, ""))!;
+  const wide = columns(space, at + sign.length);
+  return at + sign.length + (body.trim() && wide <= 4 ? wide : 1);
+};
+// A quote's lines, each on a line of its own: markdown would join those that only follow one another.
+const quoted = (body: string[]): string[] => {
+  let fence = "";
+  return body.map((l, i) => {
+    const mark = /^\s*(```+|~~~+)/.exec(l)?.[1];
+    const inside = !!fence;
+    if (mark) fence = !fence ? mark : l.trim().startsWith(fence) ? "" : fence;
+    const next = body[i + 1];
+    const apart = inside || mark || !next?.trim() || !l.trim() || HARD.test(l) || /^\s*(?:#{1,6}\s|\||\{:|>)/.test(l) || /^\s*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|```|~~~|\||\{:|>)/.test(next) || RULE.test(l.trim());
+    return apart ? l : `${l.trimEnd()}  `;
+  });
+};
+const QUOTE = /^\s*>\s?/;
+
+// A text's blocks as it has them, and the lines after the last. What's written in a way of ours (between $$, a list in HTML in
+// a cell) has its lines the way all of markdown's readers take them.
+function read(md: unknown): { parts: Part[]; tail: string[] } {
   const lines = String(md ?? "").replace(/\r\n?/g, "\n").split("\n");
-  let para: Block = null;
-  const flush = () => { if (para) out.push({ ...para, md: para.md.replace(/( {2,}|\\)$/, "").trimEnd() }); para = null; };
-  for (let i = 0; i < lines.length; i++) {
+  const parts: Part[] = [];
+  const items: In[] = []; // the items the next line may be in
+  let gap: string[] = [];
+  let para: Part | null = null; // the words it may go on with
+  let i = 0;
+  const put = (b: Block, src: string[], at: number, from: number): Part => {
+    const p: Part = { b, src, line: i, at, from, gap, prev: parts[parts.length - 1] };
+    gap = [];
+    parts.push(p);
+    return p;
+  };
+  for (; i < lines.length; i++) {
     const l = lines[i];
-    let m;
-    if ((m = l.match(/^\s*(```+|~~~+)\s*([\w+#.-]*)\s*$/))) {
-      flush();
-      const fence = m[1];
-      const body: string[] = [];
-      while (++i < lines.length && !lines[i].trim().startsWith(fence)) body.push(lines[i]);
-      if (m[2] === "toc") out.push({ t: "toc" });
-      else if (m[2] === "choices") out.push({ t: "choices", md: body.join("\n") });
-      else if (m[2] === "ask" || m[2] === "codex-prompt") out.push({ t: "ask", md: body.join("\n").trim() });
-      else out.push({ t: "code", lang: m[2] || "", md: body.join("\n") });
+    const last = parts[parts.length - 1];
+    if (!l.trim()) {
+      // An item that says nothing ends here.
+      if (para && LIST.has(para.b.t) && !para.b.md) items.pop();
+      para = null;
+      gap.push(l);
       continue;
     }
-    if (!l.trim()) { flush(); continue; }
+    const s = l.replace(BLANKS, "");
+    const at = columns(l);
+    const inside = (least: (x: In) => number): number => { let n = items.length; while (n && at < least(items[n - 1])) n--; return n; };
+    const deep = inside((x) => x.in);
+    const from = deep ? items[deep - 1].in : 0;
+    const more = deep ? { depth: deep } : {};
+    // One of its own, whose lines are these up to `end`, or `src`.
+    const block = (b: Block, end = i + 1, src = lines.slice(i, end)) => { items.length = deep; para = null; put({ ...b, ...more }, src, at, from); i = end - 1; };
+    // Further in than a block may be: code, where it doesn't go on with words.
+    const far = at - from > 3 && !para;
+    let m: RegExpExecArray | null;
+
+    if ((m = FENCE.exec(s))) {
+      const [mark, info] = [m[1] || m[3], (m[2] ?? m[4]).trim()];
+      const closes = new RegExp(`^\\s*${mark[0]}{${mark.length},}\\s*$`);
+      let j = i + 1;
+      while (j < lines.length && !closes.test(lines[j])) j++;
+      const closed = j < lines.length;
+      // One that's never closed goes on to the end of what it's in.
+      if (!closed && deep) for (j = i + 1; j < lines.length && (!lines[j].trim() || columns(lines[j]) >= from); ) j++;
+      const body = lines.slice(i + 1, j);
+      // Lines that aren't as far in as the item would end it.
+      const least = Math.min(...body.filter((x) => x.trim()).map((x) => columns(x)));
+      const by = least < from ? at - least : 0;
+      const code = body.map((x) => moved(moved(x, by), -at)).join("\n");
+      const [word] = info.split(/\s/);
+      const ours = word === "codex-prompt" ? "ask" : /^(?:latex|tex|katex)$/.test(word) ? "math" : "";
+      const b: Block = word === "toc" ? { t: "toc" } : word === "choices" ? { t: "choices", md: code } : ours === "ask" || word === "ask" ? { t: "ask", md: code.trim() } : { t: "code", lang: ours || info, md: code };
+      block(b, closed ? j + 1 : j, [ours ? l.replace(info, ours) : l, ...body.map((x) => moved(x, by)), ...(closed ? [lines[j]] : [])]);
+      continue;
+    }
     // a formula between $$, on lines of their own or around it
-    if ((m = l.match(/^\s*\$\$(?:\s*|(.+?)\$\$\s*)$/))) {
-      const body: string[] = m[1] ? [m[1].trim()] : [];
+    if ((m = /^\$\$(?:\s*|(.+?)\$\$\s*)$/.exec(s))) {
       let j = i;
-      if (!m[1]) while (++j < lines.length && !/^\s*\$\$\s*$/.test(lines[j])) body.push(lines[j]);
+      if (!m[1]) while (++j < lines.length && !/^\s*\$\$\s*$/.test(lines[j]));
       // One that's never closed is only words.
       if (j < lines.length) {
-        flush();
-        out.push({ t: "code", lang: "math", md: body.join("\n") });
-        i = j;
+        const body = m[1] ? [m[1].trim()] : lines.slice(i + 1, j).map((x) => moved(x, -at));
+        const pad = " ".repeat(at);
+        block({ t: "code", lang: "math", md: body.join("\n") }, j + 1, fenced("math", body.join("\n")).split("\n").map((x) => (x ? pad + x : x)));
         continue;
       }
     }
     // where the words over it are set
-    const set = ATTRS.exec(l);
+    const set = at - from < 4 ? ATTRS.exec(l) : null;
     const side = set && attr(set[1], "align");
-    if (set && (side === "center" || side === "right")) {
-      flush();
-      const last = out[out.length - 1];
-      if (last && SET.has(last.t)) { last.at = side; continue; }
+    if (side === "left" || side === "center" || side === "right") {
+      if (!last || !SET.has(last.b.t)) { block({ t: "raw", md: s }); continue; }
+      if (side !== "left") last.b.at = side;
+      last.src!.push(...(at && !gap.length ? [""] : gap), l);
+      gap = [];
+      para = null;
+      continue;
+    }
+    // a line of = signs, or of dashes that aren't the three of a divider, makes a heading of the words over it
+    if (para?.b.t === "p" && /^(?:=+|--|-{4,})\s*$/.test(s) && at - from < 4) {
+      para.src!.push(l);
+      Object.assign(para.b, { t: s.startsWith("=") ? "h1" : "h2", md: para.b.md!.trimEnd() });
+      para = null;
+      continue;
+    }
+    if (!far && RULE.test(s)) { block({ t: "hr" }); continue; }
+    // an item of a list. One that says nothing only goes under another.
+    if ((m = SIGN.exec(s)) && (m[3] || !para || LIST.has(para.b.t))) {
+      const depth = inside((x) => x.at + 2);
+      const beside = items[depth];
+      const n = m[2] ? Number(m[2]) : 0;
+      const its = depth ? items[depth - 1].in : 0;
+      items.length = depth;
+      items.push({ at, in: inItem(l), n: n || beside?.n });
+      const body = m[4] ?? "";
+      const box = m[2] ? null : /^\[([ xX])\](?:\s+(.*))?$/.exec(body);
+      const folds = m[2] ? null : /^>\s?(.*)$/.exec(body);
+      const b: Block = box ? { t: "todo", done: box[1] !== " ", depth, md: box[2] ?? "" } : folds ? { t: "ul", toggle: true, depth, md: folds[1] } : m[2] ? { t: "ol", depth, md: body, ...(n !== 1 && !beside?.n ? { start: n } : {}) } : { t: "ul", depth, md: body };
+      para = put(b, [l], at, its);
+      para.again = !!n && n === beside?.n;
+      continue;
+    }
+    if (far) {
+      let j = i + 1;
+      while (j < lines.length && (!lines[j].trim() || columns(lines[j]) >= from + 4)) j++;
+      while (!lines[j - 1].trim()) j--;
+      block({ t: "code", lang: "", md: lines.slice(i, j).map((x) => moved(x, -from - 4)).join("\n") }, j);
+      continue;
     }
     // a picture alone on its line, a table (with what its next line says of it); raw HTML is kept as written
     const img = imgOf(l);
-    if (img) { flush(); out.push(img); continue; }
-    if (/^\s*\|/.test(l) || /^\s*!\[[^\]]*\]\([^)]*\)\s*$/.test(l) || /^\s*<(?!\/?(?:u|mark|sup|sub|span)\b)[a-z!/]/i.test(l)) {
-      flush();
-      const raw = [l];
-      const table = /^\s*\|/.test(l);
-      while (table && i + 1 < lines.length && /^\s*\|/.test(lines[i + 1])) raw.push(lines[++i]);
-      const more = table && i + 1 < lines.length ? ATTRS.exec(lines[i + 1]) : null;
-      const t = table ? tableOf(raw, more?.[1] || "") : null;
-      if (t && more) i++;
-      out.push(t || { t: "raw", md: raw.join("\n") });
+    if (img) { block(img); continue; }
+    const bars = s.startsWith("|");
+    if (bars || (s.includes("|") && lines[i + 1]?.includes("|") && DASHES.test(lines[i + 1].trim()) && cellsOf(l).length === cellsOf(lines[i + 1]).length)) {
+      let j = i + 1;
+      while (j < lines.length && (bars ? /^\s*\|/.test(lines[j]) : lines[j].includes("|")) && columns(lines[j]) - from < 4) j++;
+      const says = j < lines.length ? ATTRS.exec(lines[j]) : null;
+      const t = tableOf(lines.slice(i, j), says?.[1] || "");
+      const end = t && says ? j + 1 : j;
+      // Its cells' code and their lists in HTML, and a line of dashes that isn't as long as its first, are this page's own.
+      const its = lines.slice(i, j).join("\n");
+      const ours = t && (cellsOf(l).length !== cellsOf(lines[i + 1]).length || /<(?:ul|ol|li|p|pre)\b/i.test(its) || CELL_CODE.test(its));
+      block(t || { t: "raw", md: lines.slice(i, j).map((x) => moved(x, -at)).join("\n") }, end, ours ? tableMd(t).split("\n").map((x) => " ".repeat(at) + x) : undefined);
       continue;
     }
-    if ((m = l.match(/^\[\^([\w-]{1,20})\]:\s?(.*)$/))) { flush(); para = { t: "fn", label: m[1], md: m[2] }; continue; }
-    if ((m = l.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/))) { flush(); out.push({ t: `h${Math.min(3, m[1].length)}`, md: m[2] }); continue; }
-    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(l)) { flush(); out.push({ t: "hr" }); continue; }
-    const depth = (s: string): number => Math.min(3, Math.floor(s.replace(/\t/g, "  ").length / 2));
-    if ((m = l.match(/^(\s*)[-*+]\s+\[([ xX])\]\s?(.*)$/))) { flush(); para = { t: "todo", done: m[2] !== " ", depth: depth(m[1]), md: m[3] }; continue; }
-    if ((m = l.match(/^(\s*)[-*+]\s+>\s?(.*)$/))) { flush(); para = { t: "ul", toggle: true, depth: depth(m[1]), md: m[2] }; continue; }
-    if ((m = l.match(/^(\s*)[-*+]\s+(.*)$/))) { flush(); para = { t: "ul", depth: depth(m[1]), md: m[2] }; continue; }
-    if ((m = l.match(/^(\s*)\d+[.)]\s+(.*)$/))) { flush(); para = { t: "ol", depth: depth(m[1]), md: m[2] }; continue; }
-    if ((m = l.match(/^\s*>\s?(.*)$/))) {
-      flush();
-      const body = m[1];
-      const em = body.match(EMOJI);
+    if (HTML.test(s) || (!para && /^(?:!\[[^\]]*\]\([^)]*\)|<(?!\/?(?:u|mark|sup|sub|span)\b)\/?[a-z][^>]*>)\s*$/i.test(s))) {
+      let j = i + 1;
+      // A comment ends where it says so, and other HTML at a blank line.
+      const ends = s.startsWith("<!--") ? lines.findIndex((x, k) => k >= i && x.includes("-->")) + 1 : 0;
+      if (ends) j = ends;
+      else while (j < lines.length && lines[j].trim()) j++;
+      block({ t: "raw", md: lines.slice(i, j).map((x) => moved(x, -at)).join("\n") }, j);
+      continue;
+    }
+    if ((m = /^\[\^([\w-]{1,20})\]:\s?(.*)$/.exec(s))) {
+      items.length = deep;
+      para = put({ t: "fn", label: m[1], md: m[2], ...more }, [l], at, from);
+      items.push({ at: at + 2, in: at + 4 });
+      continue;
+    }
+    if (at - from < 4 && (m = /^(#{1,6})(?:[ \t]+(.*?))??(?:[ \t]+#+)?[ \t]*$/.exec(s))) { block({ t: `h${m[1].length}`, md: m[2] ?? "" }); continue; }
+    if (s.startsWith(">")) {
+      let j = i + 1;
       // "> 💡 text" is a callout; a quote's next lines are the same quote
-      const b: Block = em && body.slice(em[0].length).startsWith(" ") ? { t: "callout", emoji: em[0], md: body.slice(em[0].length).trim() } : { t: "quote", md: body };
-      while (i + 1 < lines.length && /^\s*>/.test(lines[i + 1]) && !EMOJI.test(lines[i + 1].replace(/^\s*>\s?/, ""))) b.md += "\n" + lines[++i].replace(/^\s*>\s?/, "");
-      out.push(b);
+      while (j < lines.length && QUOTE.test(lines[j]) && !EMOJI.test(lines[j].replace(QUOTE, ""))) j++;
+      const signs = lines.slice(i, j).map((x) => QUOTE.exec(x)![0]);
+      const body = quoted(signs.map((sign, k) => lines[i + k].slice(sign.length)));
+      const [first, ...rest] = body.map((x) => x.replace(HARD, ""));
+      const em = first.match(EMOJI)?.[0];
+      const b: Block = em && first.slice(em.length).startsWith(" ") ? { t: "callout", emoji: em, md: [first.slice(em.length).trim(), ...rest].join("\n") } : { t: "quote", md: [first, ...rest].join("\n") };
+      block(b, j, body.map((x, k) => (columns(signs[k]) - from < 4 ? signs[k] : signs[0]) + x));
       continue;
     }
-    // a file of the doc's, alone on its line
-    if ((m = l.trim().match(/^\[([^\]]*)\]\((files\/[\w.-]+)\)$/))) { flush(); out.push({ t: "file", label: m[1], href: m[2] }); continue; }
-    // a note inside this one: a link to it, alone on its line
-    if ((m = l.trim().match(/^\[([^\]]*)\]\(#\/notes\/([\w-]+)\)$/))) { flush(); out.push({ t: "sub", label: m[1], href: m[2] }); continue; }
-    // a line goes on with the block before it, a list item's included, unless it starts one
-    if (para) {
-      const hard = /( {2,}|\\)$/.test(para.md);
-      para.md = (hard ? para.md.replace(/( {2,}|\\)$/, "") + "\n" : para.md.trimEnd() + " ") + l.replace(/^\s+/, "");
+    // a file of the doc's, or a note inside this one: a link to it, alone on its line
+    if ((m = /^\[([^\]]*)\]\((files\/[\w.-]+)\)$/.exec(s.trim()))) { block({ t: "file", label: m[1], href: m[2] }); continue; }
+    if ((m = /^\[([^\]]*)\]\(#\/notes\/([\w-]+)\)$/.exec(s.trim()))) { block({ t: "sub", label: m[1], href: m[2] }); continue; }
+    // where links go, by their names: nobody sees those lines
+    if (!para && /^\[[^\]^][^\]]*\]:\s*\S/.test(s)) { block({ t: "raw", md: s }); continue; }
+    // a line goes on with the words before it, a list item's included, unless it starts something
+    if (para && (para.b.md || !LIST.has(para.b.t))) {
+      const { b } = para;
+      para.src!.push(l);
+      b.md = (HARD.test(b.md!) ? `${b.md!.replace(HARD, "")}\n` : `${b.md!.trimEnd()} `) + s;
       continue;
     }
-    para = { t: "p", md: l.replace(/^\s+/, "") };
+    items.length = deep;
+    para = put({ t: "p", md: s, ...more }, [l], at, from);
   }
-  flush();
-  return out;
+  for (const { b } of parts) if (SAYS.has(b.t)) b.md = b.md!.replace(HARD, "").trimEnd();
+  return { parts, tail: gap };
 }
+export const partsOf = (md: unknown): Part[] => read(md).parts;
+export const parseBlocks = (md: unknown): Block[] => read(md).parts.map((p) => p.b);
 
 // A block between fences longer than any in it.
 const fenced = (lang: string, md: string): string => {
   const f = "`".repeat(Math.max(3, ...[...md.matchAll(/^\s*(`{3,})/gm)].map((m) => m[1].length + 1)));
   return `${f}${lang}\n${md}\n${f}`;
 };
+const HEADS = ["h1", "h2", "h3", "h4", "h5", "h6"];
 // What's set in the middle or on the right, by a line under it.
-const SET = new Set(["p", "h1", "h2", "h3", "quote", "callout"]);
-const blockMd = (b: Block, n: number): string => `${linesOf(b, n)}${b.at && SET.has(b.t) ? `\n{: align=${b.at}}` : ""}`;
-// A block's line(s) in the note's markdown. A soft line break in a block ("\n" in its md) is written as a hard
-// break, two spaces and a new line, so it comes back.
-function linesOf(b: Block, n: number): string {
-  const md = String(b.md ?? "").replace(/\n/g, "  \n" + "  ".repeat(b.depth || 0) + (LIST.has(b.t) ? "  " : ""));
-  const pad = "  ".repeat(b.depth || 0);
-  switch (b.t) {
-    case "h1": return `# ${md}`;
-    case "h2": return `## ${md}`;
-    case "h3": return `### ${md}`;
-    case "ul": return `${pad}- ${b.toggle ? "> " : ""}${md}`;
-    case "ol": return `${pad}${n}. ${md}`;
-    case "todo": return `${pad}- [${b.done ? "x" : " "}] ${md}`;
-    case "quote": return String(b.md ?? "").split("\n").map((l) => `> ${l}`).join("\n");
-    case "callout": return `> ${b.emoji || "💡"} ${String(b.md ?? "").split("\n").filter((l, i) => !i || l.trim()).map((l) => (EMOJI.test(l) ? `\u2060${l}` : l)).join("\n> ")}`.replace(/^> (\S+) \u2060/, "> $1 ");
-    case "code": return fenced(b.lang || "", b.md ?? "");
-    case "hr": return "---";
-    case "sub": return `[${b.label || "Untitled"}](#/notes/${b.href})`;
-    case "table": return tableMd(b);
-    case "img": return imgMd(b);
-    case "fn": return `[^${b.label || "1"}]: ${String(b.md ?? "").replace(/\n/g, " ")}`;
-    case "toc": return "```toc\n```";
-    case "choices": return "```choices\n" + (b.md ?? "") + "\n```";
-    case "file": return `[${String(b.label || "").replace(/[[\]\n]/g, " ").trim() || b.href!.slice("files/".length)}](${b.href})`;
-    case "ask": return fenced("ask", b.md ?? "");
-    case "raw": return b.md ?? "";
-    default: return md;
-  }
+const SET = new Set(["p", ...HEADS, "quote", "callout"]);
+// The kinds that are a line of words.
+const SAYS = new Set(["p", "ul", "ol", "todo", "fn"]);
+// A block's lines in the note's markdown, `n` its number in its list. A new line in its words is written as a hard break, two
+// spaces and a new line, so it comes back.
+function linesOf(b: Block, n: number): string[] {
+  const md = String(b.md ?? "");
+  const says = (sign: string, wide = sign.length): string => sign + md.replace(/\n/g, `  \n${" ".repeat(wide)}`);
+  const own = ((): string => {
+    switch (b.t) {
+      case "h1": case "h2": case "h3": case "h4": case "h5": case "h6": return says(`${"#".repeat(Number(b.t[1]))} `, 0);
+      case "ul": return says(b.toggle ? "- > " : "- ", 2);
+      case "ol": return says(`${n}. `);
+      case "todo": return says(`- [${b.done ? "x" : " "}] `, 2);
+      case "quote": return quoted(md.split("\n")).map((l) => `> ${l}`).join("\n");
+      case "callout": return quoted(md.split("\n").filter((l, i) => !i || l.trim()).map((l, i) => (i && EMOJI.test(l) ? `\u2060${l}` : l))).map((l, i) => (i ? `> ${l}` : `> ${b.emoji || "💡"} ${l}`)).join("\n");
+      case "code": return fenced(b.lang || "", md);
+      case "hr": return "---";
+      case "sub": return `[${b.label || "Untitled"}](#/notes/${b.href})`;
+      case "table": return tableMd(b);
+      case "img": return imgMd(b);
+      case "fn": return `[^${b.label || "1"}]: ${md.replace(/\n/g, " ")}`;
+      case "toc": return "```toc\n```";
+      case "choices": return `\`\`\`choices\n${md}\n\`\`\``;
+      case "file": return `[${String(b.label || "").replace(/[[\]\n]/g, " ").trim() || b.href!.slice("files/".length)}](${b.href})`;
+      case "ask": return fenced("ask", md);
+      case "raw": return md;
+      default: return says("", 0);
+    }
+  })();
+  return [...own.split("\n"), ...(b.at && SET.has(b.t) ? [`{: align=${b.at}}`] : [])];
 }
-export function joinBlocks(blocks: Block[]): string {
-  const out: string[] = [];
-  const count: number[] = [];
-  blocks.forEach((b, i) => {
-    if (b.t === "ol") { const d = b.depth || 0; count.length = d + 1; count[d] = (count[d] || 0) + 1; }
-    else if (!LIST.has(b.t)) count.length = 0;
-    out.push(blockMd(b, count[b.depth || 0] || 1));
-    const next = blocks[i + 1];
-    if (next) out.push(LIST.has(b.t) && LIST.has(next.t) ? "\n" : "\n\n");
+// Whether one may be right under another with no blank line between: words would go on with the words above them, dashes make
+// a heading of them, and an item that says nothing, or starts at a number that isn't 1, be more of them.
+const ENDED = new Set([...HEADS, "hr", "code", "toc", "choices", "ask", "table"]);
+const PARAGRAPH = new Set(["p", "fn", "sub", "file", "img", "raw"]);
+function close(a: Block, b: Block, first: string): boolean {
+  if (a.t === "raw") return b.t === "raw" || /-->\s*$/.test(a.md!);
+  const [item, within] = [LIST.has(a.t), (b.depth || 0) > (a.depth || 0)];
+  // An item that says nothing has no words, and a blank line would end it.
+  if (ENDED.has(a.t) || (item && !a.md) || (a.at && !a.depth)) return a.t !== "table" || !(PARAGRAPH.has(b.t) || b.t === "table");
+  const quote = a.t === "quote" || a.t === "callout" || (!!a.toggle && within);
+  if (PARAGRAPH.has(b.t)) return false;
+  if (b.t === "hr") return !first.trim().startsWith("-") || quote || (item && !within);
+  if (b.t === "table") return !quote && a.t !== "fn" && (item ? within : (a.depth || 0) === (b.depth || 0));
+  if (b.t === "quote" || b.t === "callout") return !quote;
+  if (b.t === "code") return FENCE.test(first.trim());
+  if (LIST.has(b.t)) return (item && !within) || /^\s*(?:[-*+]|1[.)])\s+\S/.test(first);
+  return true;
+}
+const likeOne = (a: Part | undefined, b: Part | undefined): boolean => a === b || (!!a && !!b && linesOf(a.b, 1).join("\n") === linesOf(b.b, 1).join("\n"));
+// Blocks as one text, and where each is in it. One that has its lines keeps them as they're written, moved to where it's in
+// the item it's in now: this page's own lists go in by two a step, and markdown's by the width of the sign they're under.
+// `count`: an item's number is the one after the last one's, as when they come from two texts.
+export function joinParts(parts: Part[], count = false): { text: string; at: [number, number][] } {
+  const items: In[] = [];
+  const at: [number, number][] = [];
+  let text = "";
+  parts.forEach((p, i) => {
+    const { b, src, gap } = p;
+    const before = parts[i - 1];
+    if (before && gap?.length && LIST.has(before.b.t) && !before.b.md) items.pop();
+    const deep = Math.min(b.depth || 0, items.length);
+    const from = deep ? items[deep - 1].in : 0;
+    const beside = items[deep];
+    const list = LIST.has(b.t);
+    const said = b.t !== "ol" ? undefined : src && !count ? Number(/\d+/.exec(src[0])![0]) : b.start ?? 1;
+    const n = said === undefined ? beside?.n : !beside?.n || (src && !count) ? said : p.again ? beside.n : beside.n + 1;
+    let col = from;
+    let lines: string[];
+    if (src) {
+      const rel = p.at! - p.from!;
+      const code = b.t === "code" && !FENCE.test(src[0].trim());
+      if (rel >= 0 && (rel < 4 || code)) col += rel;
+      // Not in an item that's further left than it was.
+      if (beside && col >= (list ? beside.at + 2 : beside.in)) col = list ? beside.at : from;
+      lines = src.map((l) => moved(l, col - p.at!));
+      if (said !== undefined) lines[0] = lines[0].replace(/\d+/, (x) => (Number(x) === n ? x : String(n)));
+    } else lines = linesOf(b, n ?? 1).map((l) => (l ? " ".repeat(from) + l : l));
+    if (before) {
+      const near = close(before.b, b, lines[0]);
+      const listed = list && (LIST.has(before.b.t) || !!before.b.depth);
+      text += gap?.length ? `\n${gap.map((l) => `${l}\n`).join("")}` : near && (gap ? listed || likeOne(p.prev, before) : listed) ? "\n" : "\n\n";
+    }
+    items.length = deep;
+    if (list) items.push({ at: col, in: inItem(lines[0]), n });
+    else if (b.t === "fn") items.push({ at: col + 2, in: col + 4 });
+    const start = text.length;
+    text += lines.join("\n");
+    at.push([start, text.length]);
   });
-  return out.join("").replace(/\s+$/, "") + "\n";
+  return { text, at };
+}
+export const joinBlocks = (blocks: Block[]): string => `${joinParts(blocks.map((b) => ({ b }))).text.replace(/\s+$/, "")}\n`;
+// A doc's markdown as every reader of markdown takes it, the package's editor and a relic's among them: what's written in a way
+// that only this app reads as it's meant is written in theirs, and all the rest stays as it is.
+export function standardMd(md: unknown): string {
+  const { parts, tail } = read(md);
+  return [...(parts[0]?.gap ?? []), ...(parts.length ? [joinParts(parts).text] : []), ...tail].join("\n");
 }
 
-// A selection across blocks, from block `i` to block `j`. `head` and `tail` are what it leaves of those two: with it
-// taken out, block i has both, and none of the blocks between are left.
-export function cutBlocks(blocks: Block[], i: number, j: number, head: string, tail: string): Block[] {
-  return [...blocks.slice(0, i), { ...blocks[i], md: head + tail }, ...blocks.slice(j + 1)];
-}
-// That selection as markdown. `first` and `last` are what it takes of those two.
-export function sliceBlocks(blocks: Block[], i: number, j: number, first: string, last: string): string {
-  return joinBlocks(blocks.slice(i, j + 1).map((b, k) => (k === 0 ? { ...b, md: first } : i + k === j ? { ...b, md: last } : b))).trimEnd();
-}
-
-/* ---------- inline: markdown into the editor's HTML, and back ---------- */
+/* ---------- a line's words as HTML ---------- */
 
 const esc = (s: unknown): string => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 // "@page", "@page/widget", "@note:<id>", "@ws:<id>", or an agent, a thread or a person by name: the page says which are
 // chips (chip(token) gives its HTML, or nothing for a token that names nothing).
-const TOKEN = /(^|[\s(\u0001\u0002\u0003])@((?:ws|note|group|task):[a-z0-9][a-z0-9-]*|[a-z0-9][\w-]*(?:\/[\w.-]*\w)?)(?![\w/-])/gi;
+const TOKEN = /(^|[\s(])@((?:ws|note|group|task):[a-z0-9][a-z0-9-]*|[a-z0-9][\w-]*(?:\/[\w.-]*\w)?)(?![\w/-])/gi;
 const SAFE_URL = /^(https?:|mailto:|#\/|files\/[\w.-]+$)/i;
 // TeX in a line: $x^2$. As GitHub reads it, so a price isn't one: no space inside the signs, no letter or digit against
 // them outside.
-const TEX = /(^|[^\\$\w])\$(?![\s$])([^$\n\u0001-\u0004]{1,600}?)(?<![\s\\])\$(?![\w$])/g;
+const TEX = /(^|[^\\$\w])\$(?![\s$])([^$\n]{1,600}?)(?<![\s\\])\$(?![\w$])/g;
 
 // A date or a choice in the words, and a footnote's number: each a chip, kept as it's written (data-x).
 const DATE_CHIP = /\[\[(\d{4}-\d{2}-\d{2})\]\]/g;
@@ -333,105 +544,28 @@ export const dateWords = (d: string): string => {
 };
 const xchip = (x: string, cls: string, words: string, more = "") => `<span class="dchip ${cls}" contenteditable="false" data-x="${esc(x)}"${more}>${esc(words)}</span>`;
 
-export function inlineHtml(md: unknown, { chip = () => null, sugg = () => "", tone = () => "", file = (href) => href }: { file?: (href: string) => string; chip?: (token: string) => string | null; sugg?: (id: string) => string; tone?: (name: string, value: string) => string } = {}): string {
+export function inlineHtml(md: unknown, { chip = () => null, tone = () => "", file = (href) => href }: { file?: (href: string) => string; chip?: (token: string) => string | null; tone?: (name: string, value: string) => string } = {}): string {
   const keep: string[] = [];
   const hold = (html: string): string => `\u0005${keep.push(html) - 1}\u0006`;
   let s = String(md ?? "");
   // code spans first: nothing in them is markdown
   s = s.replace(/`([^`\n]+)`/g, (_, c) => hold(`<code>${esc(c)}</code>`));
   s = s.replace(TEX, (_, pre, tex) => `${pre}${hold(`<span class="tex" contenteditable="false" data-x="${esc(`$${tex}$`)}" data-tex="${esc(tex)}">${esc(tex)}</span>`)}`);
+  s = s.replace(/\\([!-/:-@[-`{-~])/g, (_, c) => hold(esc(c)));
   s = s.replace(DATE_CHIP, (all, d) => hold(xchip(all, "dchip--date", dateWords(d))));
   s = s.replace(CHOICE_CHIP, (all, name, v) => ((c) => hold(xchip(all, "dchip--choice", v.trim(), `${c ? ` data-c="${c}"` : ""} title="${esc(name.trim())}"`)))(colour(tone(name.trim(), v.trim()))));
   s = s.replace(NOTE_REF, (all, n) => hold(`<sup class="fnr" contenteditable="false" data-x="${esc(all)}">${esc(n)}</sup>`));
   s = s.replace(/\[([^[\]\n]+)\]\(([^)\s]+)\)/g, (all, text, href) => (SAFE_URL.test(href) ? hold(/^files\//.test(href) ? `<a href="${esc(file(href))}" data-h="${esc(href)}">` : `<a href="${esc(href)}">`) + text + hold("</a>") : all));
   s = s.replace(TOKEN, (all, pre, tok) => { const c = chip(tok); return c ? pre + hold(c) : all; });
   s = esc(s);
-  // a suggestion laid over the text: what it takes out, then what it puts in
-  s = s.replace(/\u0001([\w-]+)\u0002([\s\S]*?)\u0003([\s\S]*?)\u0004/g, (_, id, from, to) => (from ? `<del class="sg" data-s="${id}"${sugg(id)}>${from}</del>` : "") + (to ? `<ins class="sg" data-s="${id}"${sugg(id)}>${to}</ins>` : ""));
   // how words look, where markdown has no mark for it: these tags and no others, with no attribute but a colour of ours
   s = s.replace(/&lt;(u|sup|sub)&gt;([\s\S]*?)&lt;\/\1&gt;/g, "<$1>$2</$1>")
     .replace(/&lt;(mark|span)(?: data-c=&quot;(\w+)&quot;)?&gt;([\s\S]*?)&lt;\/\1&gt;/g, (all, tag, c, inner) => (tag === "mark" || colour(c) ? `<${tag}${colour(c) ? ` data-c="${colour(c)}"` : ""}>${inner}</${tag}>` : all));
   s = s.replace(/\*\*([^*\n]+?)\*\*/g, "<b>$1</b>").replace(/__([^_\n]+?)__/g, "<b>$1</b>")
     .replace(/(^|[^\w*])\*([^*\n]+?)\*(?!\w)/g, "$1<i>$2</i>").replace(/(^|[^\w])_([^_\n]+?)_(?!\w)/g, "$1<i>$2</i>")
-    .replace(/~~([^~\n]+?)~~/g, "<s>$1</s>").replace(/[\n\u2028]/g, "<br>");
+    .replace(/~~([^~\n]+?)~~/g, "<s>$1</s>").replace(/\n/g, "<br>");
   return s.replace(/\u0005(\d+)\u0006/g, (_, i) => keep[i]);
 }
-
-// A cell's lines: as a line's words when that's all they are, else each in a box of its own, which says what it is
-// (`data-l`, the mark it starts with in markdown) so it's read back as it was; its bullet, number or tick is drawn.
-const ITEM = /^(\s*)(- \[[ xX]\]|[-*+]|\d+[.)])\s+(.*)$/;
-export function cellHtml(md: unknown, opts: Parameters<typeof inlineHtml>[1] = {}): string {
-  const lines = String(md ?? "").split("\n");
-  if (!lines.some((l) => ITEM.test(l) || /^```/.test(l))) return inlineHtml(md, opts);
-  const out: string[] = [];
-  const count: number[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const code = /^```([\w+#.-]*)\s*$/.exec(lines[i]);
-    if (code) {
-      const body: string[] = [];
-      while (++i < lines.length && !/^```\s*$/.test(lines[i])) body.push(lines[i]);
-      out.push(`<pre class="cl-code" data-lang="${esc(code[1])}" spellcheck="false">${esc(body.join("\n"))}</pre>`);
-      continue;
-    }
-    const m = ITEM.exec(lines[i]);
-    const depth = m ? Math.min(3, Math.floor(m[1].length / 2)) : 0;
-    if (!m) {
-      count.length = 0;
-      out.push(`<div class="cl">${inlineHtml(lines[i], opts) || "<br>"}</div>`);
-      continue;
-    }
-    const done = /^- \[([ xX])\]/.exec(m[2])?.[1];
-    const ol = /^\d/.test(m[2]);
-    count.length = depth + 1;
-    count[depth] = ol ? (count[depth] || 0) + 1 : 0;
-    const l = `${"  ".repeat(depth)}${done ? `- [${done === " " ? " " : "x"}] ` : ol ? "1. " : "- "}`;
-    out.push(`<div class="cl cl--${done ? "todo" : ol ? "ol" : "ul"}${done && done !== " " ? " is-done" : ""}" data-l="${l}" data-n="${done ? (done === " " ? "" : "✓") : ol ? `${count[depth]}.` : "•"}"${depth ? ` style="--depth:${depth}"` : ""}>${inlineHtml(m[3], opts) || "<br>"}</div>`);
-  }
-  return out.join("");
-}
-
-// The editor's HTML back into inline markdown. A suggestion isn't part of the note until it's accepted, so its
-// <del> stays as written and its <ins> goes; a comment's shading is only shading.
-// node: the editor's DOM, as inlineMd reads it (the server, which has no DOM, checks this file too).
-export interface EditorNode {
-  nodeType: number;
-  nodeValue: string | null;
-  textContent: string | null;
-  childNodes: Iterable<EditorNode>;
-  tagName?: string;
-  dataset?: { m?: string; ref?: string; x?: string; c?: string; h?: string; l?: string; lang?: string };
-  classList?: { contains(token: string): boolean };
-  getAttribute?(name: string): string | null;
-}
-export function inlineMd(node: EditorNode): string {
-  let out = "";
-  for (const n of node.childNodes) {
-    if (n.nodeType === 3) { out += n.nodeValue.replace(/\u00a0/g, " "); continue; }
-    if (n.nodeType !== 1) continue;
-    const tag = n.tagName;
-    // a chip: what it names, as its token
-    if (n.dataset?.m || n.dataset?.ref) { out += `@${n.dataset.m || n.dataset.ref}`; continue; }
-    if (n.dataset?.x) { out += n.dataset.x; continue; }
-    if (tag === "INS" && n.classList.contains("sg")) continue;
-    if (tag === "BR") { out += "\n"; continue; }
-    if (tag === "PRE") { out += `${out && !out.endsWith("\n") ? "\n" : ""}\`\`\`${n.dataset?.lang || ""}\n${String(n.textContent ?? "").replace(/\n$/, "")}\n\`\`\``; continue; }
-    const inner = inlineMd(n);
-    if (!inner) continue;
-    if (tag === "B" || tag === "STRONG") out += wrap(inner, "**");
-    else if (tag === "I" || tag === "EM") out += wrap(inner, "_");
-    else if (tag === "S" || tag === "STRIKE" || (tag === "DEL" && !n.classList.contains("sg"))) out += wrap(inner, "~~");
-    else if (tag === "CODE") out += "`" + n.textContent + "`";
-    else if (tag === "A" && SAFE_URL.test(n.dataset?.h || n.getAttribute("href") || "")) out += `[${inner}](${n.dataset?.h || n.getAttribute("href")})`;
-    else if (tag === "U" || tag === "SUP" || tag === "SUB") out += wrap(inner, `<${tag.toLowerCase()}>`, `</${tag.toLowerCase()}>`);
-    else if (tag === "MARK") out += wrap(inner, colour(n.dataset?.c) ? `<mark data-c="${colour(n.dataset.c)}">` : "<mark>", "</mark>");
-    else if (tag === "SPAN" && colour(n.dataset?.c) && !n.classList.contains("cm")) out += wrap(inner, `<span data-c="${colour(n.dataset.c)}">`, "</span>");
-    else if (tag === "DIV" || tag === "P") out += (out && !out.endsWith("\n") ? "\n" : "") + (n.dataset?.l || "") + (n.dataset?.l !== undefined || n.classList?.contains("cl") ? inner.replace(/\n+$/, "").replace(/\n/g, " ") : inner);
-    else out += inner;
-  }
-  return out;
-}
-// "**x **" isn't bold in markdown: the marks hug the words, and the spaces go outside them
-const wrap = (s: string, m: string, end = m): string => { const a = s.match(/^\s*/)[0], z = s.match(/\s*$/)[0], t = s.trim(); return t ? a + m + t + end + z : s; };
 
 /* ---------- suggestions ---------- */
 
@@ -445,10 +579,9 @@ export function findIn(md: unknown, find: string, nth = 0): number {
   return at < 0 ? first : at;
 }
 
-// The note's markdown with its open suggestions laid over it, for the page: [{ id, find, replace }] in order, each
-// where its words are. One whose words aren't there any more, or overlap one before it, isn't shown
-// (`missing`).
-export function overlay(md: unknown, suggestions: Suggestion[]): { md: string; missing: string[] } {
+// The note's markdown with its open suggestions laid over it, as an agent reads them: CriticMarkup, {~~old~>new~~}. Each is
+// where its words are; one whose words aren't there any more, or overlap one before it, isn't shown (`missing`).
+export function critic(md: unknown, suggestions: Suggestion[]): { md: string; missing: string[] } {
   const spots: (Suggestion & { at: number })[] = [];
   const missing: string[] = [];
   for (const s of suggestions) {
@@ -458,18 +591,8 @@ export function overlay(md: unknown, suggestions: Suggestion[]): { md: string; m
   }
   spots.sort((a, b) => b.at - a.at);
   let out = String(md);
-  // a new line in what it puts in stays in its block until it's accepted
-  for (const s of spots) out = out.slice(0, s.at) + SG.open + s.id + SG.mid + s.find + SG.to + String(s.replace).replace(/\n/g, "\u2028") + SG.end + out.slice(s.at + s.find.length);
+  for (const { at, find, replace } of spots) out = out.slice(0, at) + (find && replace ? `{~~${find}~>${replace}~~}` : find ? `{--${find}--}` : `{++${replace}++}`) + out.slice(at + find.length);
   return { md: out, missing };
-}
-
-// The markdown again without what overlay() laid over it.
-export const unlay = (md: unknown): string => String(md ?? "").replace(/\u0001[\w-]+\u0002([\s\S]*?)\u0003[\s\S]*?\u0004/g, "$1");
-
-// The same, the way an agent reads it: CriticMarkup, {~~old~>new~~}.
-export function critic(md: unknown, suggestions: Suggestion[]): { md: string; missing: string[] } {
-  const { md: laid, missing } = overlay(md, suggestions);
-  return { md: laid.replace(/\u0001[\w-]+\u0002([\s\S]*?)\u0003([\s\S]*?)\u0004/g, (_, a, b) => (a && b ? `{~~${a}~>${b}~~}` : a ? `{--${a}--}` : `{++${b}++}`)).replace(/\u2028/g, "\n"), missing };
 }
 
 // Accepting one: its words, replaced. Null when they aren't there any more.
@@ -480,8 +603,10 @@ export function accept(md: string, s: Pick<Suggestion, "find" | "replace" | "nth
 
 /* ---------- plain words ---------- */
 
+// Where some words in a quote are set, on a line under them.
+const SIDE = /\n[ \t]*\{:[^\n]*\}[ \t]*(?=\n|$)/g;
 // A note's words without its markdown, for search and for a line about it.
-const plainInline = (md: string): string => String(md || "").replace(DATE_CHIP, (_, d) => dateWords(d)).replace(CHOICE_CHIP, "$2").replace(NOTE_REF, "").replace(TEX, "$1$2").replace(/<\/?(?:u|sup|sub|mark|span)(?: data-c="\w+")?>/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_~`]+/g, "");
+const plainInline = (md: string): string => String(md || "").replace(SIDE, "").replace(DATE_CHIP, (_, d) => dateWords(d)).replace(CHOICE_CHIP, "$2").replace(NOTE_REF, "").replace(TEX, "$1$2").replace(/<\/?(?:u|sup|sub|mark|span)(?: data-c="\w+")?>/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\\([!-/:-@[-`{-~])|[*_~`]+/g, (_, c) => c ?? "");
 export function plainText(md: unknown): string {
   return parseBlocks(md)
     .filter((b) => !["hr", "code", "raw", "toc", "choices"].includes(b.t))

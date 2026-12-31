@@ -109,6 +109,7 @@ Also left out until something needs them: `dictation`, `tts`, `desktop`, `files`
 | Font, page width | `look` on the doc's record |
 | Instructions for agents | `guide` on the doc's record, read with the doc |
 
+- **The page is the doc editor of `@open-relics/react`** (MIT, github.com/herval/open-relics), as slides and a whiteboard are: web/components/notes/DocEdit.tsx opens it with the doc's text, and editor.tsx saves what's typed. What only agentbook has (comments and suggestions on the words, people and agents by name, figures, questions, who may do what) is handed to it: as marks on the text's places, as names, and as blocks that agentbook draws. What's wrong with typing, tables, lists or undoing is put right there, for every app that opens relics.
 - Formulas are drawn by KaTeX as MathML, which browsers set themselves, so agentbook ships none of its fonts. It's a piece of its own (`tex/tex.js`), loaded when the first formula shows.
 - The Ask button fills in a comment and leaves sending to the person, so a doc can't start an agent by itself.
 - The schedule is a routine linked to the doc (`{ kind: "note", id }`), not a setting of the doc's. It runs, shows and is paused like every other, is archived with the doc, and works in a folder of the doc's own when it names none. What its owner's passkey signs names the doc (plugin/cli/gate.ts).

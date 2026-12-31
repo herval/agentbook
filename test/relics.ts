@@ -64,6 +64,8 @@ const inflate = (b: Uint8Array, size: number) => zlib.inflateRawSync(b, { maxOut
   const sha = (t: typeof d.tabs[number]) => Object.fromEntries(Object.entries(t.files).map(([n, p]) => [n, { sha: p }]));
   const back = docOut({ title: d.title, text: d.tabs[0].text, files: sha(d.tabs[0]), look: d.look }, [{ id: "plan-first", title: "First", text: d.tabs[1].text, files: sha(d.tabs[1]) }], files["doc.json"]);
   const says = JSON.parse(back.texts["doc.json"]);
+  const own = docOut({ title: "T", text: "$$x$$\n\n| a |\n| - |\n| ```js<br>y<br>``` |", files: {} }, []).texts["doc.md"];
+  check(own === "# T\n\n```math\nx\n```\n\n| a |\n| --- |\n| `y` |", "what agentbook has a way of its own for goes out as every reader takes it", own);
   check(back.texts["doc.md"].startsWith("# Plan\n\n![Plan]") && says.theme === "dusk" && says.tabs[0].pinned === true && says.tabs[0].file === "tabs/a.md" && back.texts["tabs/a.md"] && Object.keys(back.files).length === 3, "and going out it has its title, its tabs' own names and what agentbook doesn't know", back);
 }
 {

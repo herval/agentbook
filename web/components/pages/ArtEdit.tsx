@@ -77,7 +77,7 @@ const OWN: Partial<Record<PageType, string>> = { "design system": DESIGN_JSON, "
 // A canvas has its screens drawn without their scripts where agentbook's own viewer has no more than two of them at once.
 const SMALL = "(max-width: 720px), (max-width: 960px) and (max-height: 480px), (pointer: coarse)";
 function Editor({ p, e, editors: { RelicEditor, Refused } }: { p: PageRec; e: Edit; editors: Editors }) {
-  const { as, at, files, others, home } = e.art;
+  const { as, at, files, was, others, home } = e.art;
   const pid = p.id;
   const type = typeOfPage(p);
   const theme = useSyncExternalStore(onThemeChange, effectiveTheme);
@@ -86,7 +86,7 @@ function Editor({ p, e, editors: { RelicEditor, Refused } }: { p: PageRec; e: Ed
   const host = useMemo<Host>(() => {
     const assets = Object.keys(others);
     return {
-      assets,
+      paths: [...Object.keys(was!), ...assets],
       assetUrl(path) {
         // A picture may be named without its ending, and a file that an app was given (_blob/<its id>) isn't one of these.
         const its = others[path] ?? others[/^_blob\/[^./]+$/.test(path) ? assets.find((x) => x.startsWith(`${path}.`)) ?? "" : ""];
@@ -97,7 +97,7 @@ function Editor({ p, e, editors: { RelicEditor, Refused } }: { p: PageRec; e: Ed
         renderFrame: (frame) => (frame.kind === "canvas" ? <ScreenLook pid={pid} path={frame.path} title={frame.title} files={frame.files as Record<string, string>} /> : undefined),
       }),
     };
-  }, [pid, as, others, home, small]);
+  }, [pid, as, was, others, home, small]);
   const own = as === "files" ? OWN[type] : undefined;
   const readers = useMemo(() => (own ? [{ marker: own, Component: () => null }] : undefined), [own]);
   // A Sheet and a whiteboard are their rows, not what their files say.

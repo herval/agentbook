@@ -1,7 +1,7 @@
-// A note's page (#/notes/:id): its head, its title and icon, its words as blocks you edit in place,
-// its foot, and beside them its threads and comments. Ported from the old page's renderNote and its loaders: the note
-// is fetched when the page opens, on each stream hello, and when the chrome says it changed (a comment, an answer, a
-// suggestion, a version, or a comment's launch became its thread). The editor keeps what you're typing (noteTake).
+// A note's page (#/notes/:id): its head, its title and icon, its words as blocks you edit in place (DocEdit.tsx),
+// its foot, and beside them its threads and comments. The note is fetched when the page opens, on each stream hello, and
+// when the chrome says it changed (a comment, an answer, a suggestion, a version, or a comment's launch became its
+// thread). What you're typing is kept (editor.tsx's noteTake).
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { ThingFace } from "../../components/Avatar.tsx";
 import { ThingFacePicker } from "../../components/agents/AvatarPicker.tsx";
@@ -10,16 +10,17 @@ import { SideColumn, useSideThreads } from "../../components/SideColumn.tsx";
 import { Loading } from "../../components/Loading.tsx";
 import { post } from "../../lib/api.ts";
 import { useSided } from "../../components/Shell.tsx";
-import { NE, noteDocDraw, noteEmojiPick, noteFocus, noteFresh, noteListen, noteReanchor, noteSave, noteTitleTyped } from "../../components/notes/editor.tsx";
+import { NE, noteEmojiPick, noteFocus, noteFresh, noteSave, noteTitleTyped } from "../../components/notes/editor.tsx";
+import { NoteDoc } from "../../components/notes/DocEdit.tsx";
 import { NoteCrumbs, NoteTools } from "../../components/notes/Head.tsx";
-import { NotePop, NoteToolbar } from "../../components/notes/Pop.tsx";
+import { NoteEmoji, NoteSuggest } from "../../components/notes/Pop.tsx";
 import { NoteKeep, NoteLookPanel } from "../../components/notes/Keep.tsx";
 import { NoteVersions } from "../../components/notes/Versions.tsx";
 import { NoteTabs } from "../../components/notes/Tabs.tsx";
 import { NoteRail } from "../../components/notes/Rail.tsx";
-import { getNote, loadNote, noteOpen, noteRo, resetNote, useNote } from "../../components/notes/store.ts";
-import type { NoteFull } from "../../components/notes/store.ts";
+import { getNote, loadNote, noteRo, resetNote, useNote } from "../../components/notes/store.ts";
 import { MENU, useMedia } from "../../lib/chrome.ts";
+import { loadEditors } from "../../lib/editors.ts";
 import { plural } from "../../lib/format.ts";
 import { onHello } from "../../lib/live.ts";
 import { artifactsHref } from "../../lib/artifacts.ts";
@@ -49,6 +50,8 @@ export function NotePage() {
     noteFresh();
     resetNote();
     loadNote();
+    // Its editor comes beside it. When that can't, the doc says so in its words' place.
+    loadEditors("doc").catch(() => {});
     const off = onHello(() => void loadNote());
     return () => {
       off();
@@ -131,8 +134,8 @@ export function NotePage() {
         {ro ? null : <NoteKeep n={n} />}
       </main>
       <NoteRail n={n} />
-      <NotePop />
-      <NoteToolbar />
+      <NoteEmoji />
+      <NoteSuggest />
     </div>
   );
 }
@@ -163,44 +166,8 @@ function NoteTitle({ ro }: { ro: boolean }) {
       onKeyDown={(e) => {
         if (e.key !== "Enter") return;
         e.preventDefault();
-        noteFocus(0, "start");
+        noteFocus();
       }}
     />
   );
-}
-
-// Its words: the element the editor draws the blocks in and reads them back from (editor.tsx), with the page's own
-// listeners on while it's open. It's drawn again when the editor took new words (NE.drawn), when it becomes read-only
-// or not, and its comments' words shaded again when they change.
-function NoteDoc({ n, ro }: { n: NoteFull; ro: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const draft = useNote((s) => s.draft);
-  const md = useNote((s) => s.md);
-  useLayoutEffect(() => {
-    NE.doc = ref.current;
-    NE.drawn = false;
-    const off = noteListen();
-    return () => {
-      off();
-      if (NE.doc === ref.current) NE.doc = null;
-    };
-  }, []);
-  const roWas = useRef(ro);
-  useLayoutEffect(() => {
-    if (roWas.current !== ro) {
-      roWas.current = ro;
-      NE.drawn = false;
-    }
-    if (!NE.drawn) noteDocDraw();
-  });
-  const key = noteOpen(n, draft)
-    .map((c) => `${c.id}\u0000${c.quote}\u0000${c.nth}`)
-    .join("\u0001");
-  const keyWas = useRef(key);
-  useLayoutEffect(() => {
-    if (keyWas.current === key) return;
-    keyWas.current = key;
-    if (!md) noteReanchor();
-  }, [key, md]);
-  return <div className="doc-b" data-note-doc ref={ref} />;
 }

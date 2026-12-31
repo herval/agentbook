@@ -5,6 +5,7 @@
 // Run: node test/full-ui.ts (needs Chrome: CHROME=<path>; AGENTBOOK_SHOT_DIR=<folder> keeps pictures)
 
 import { check, sleep, start, until } from "./harness-chrome.ts";
+import { BLOCK, cursorAfter, pickWords } from "./harness-doc.ts";
 
 const t = await start("full-ui", 5340, 10);
 const { req, cookie } = t;
@@ -130,11 +131,11 @@ try {
   const note = (await req("POST", "/api/notes", { cookie, body: { title: "Plan", text: "We open on Tuesday.\n\n- One\n- Two\n" } })).id as string;
   const second = (await req("POST", "/api/notes", { cookie, body: { title: "Costs", text: "Ten.\n", parent: note, tab: true } })).id as string;
   await a.go(`#/notes/${note}`);
-  await until(() => a.js(`document.querySelectorAll("[data-note-doc] .blk").length === 3`));
+  await until(() => a.js(`document.querySelectorAll("${BLOCK}").length === 3`));
   await a.click(".nh-tools [data-full]");
   s = await full(a);
   check(s && !s.chrome && s.says === "Plan" && s.full, "a doc is its words and its name, and nothing beside them", JSON.stringify(s));
-  await a.js(`(() => { const el = document.querySelector("[data-note-doc] .bt"); el.focus(); const n = el.firstChild; getSelection().collapse(n, n.length); })()`);
+  await a.js(cursorAfter("Tuesday."));
   await a.type(" Or not.");
   await a.key("Escape");
   check((await until(async () => /Tuesday\. Or not\./.test((await req("GET", `/api/notes/${note}`, { cookie })).text))) && (await seen(a)).full, "it's written in as ever, and Escape while typing isn't for full screen");
@@ -145,8 +146,8 @@ try {
     check(await until(async () => ((x) => x.says === "Costs" && x.full)(await seen(a)), 6000), "a tab of it opens in full screen too", JSON.stringify(await seen(a)));
   }
   await a.go(`#/notes/${note}?full=1`);
-  await until(() => a.js(`document.querySelectorAll("[data-note-doc] .blk").length === 3`));
-  await a.js(`(() => { const n = document.querySelector("[data-note-doc] .bt").firstChild; getSelection().setBaseAndExtent(n, 3, n, 7); document.dispatchEvent(new Event("selectionchange")); document.querySelector("[data-note-doc] .bt").dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); })()`);
+  await until(() => a.js(`document.querySelectorAll("${BLOCK}").length === 3`));
+  await a.js(pickWords("open"));
   const bar = await until(() => a.js(`(() => { const b = [...document.querySelectorAll("button")].find((x) => x.getClientRects().length && /^Comment$/.test((x.innerText || x.title || x.getAttribute("aria-label") || "").trim())); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`), 5000);
   if (bar) await a.clickAt(bar.x, bar.y);
   check(!!bar && (await out(a)) && (await a.js(`!!document.querySelector(".note-rail")?.getClientRects().length`)), "a comment leaves it, as it's written beside its words", JSON.stringify([bar, await seen(a)]));

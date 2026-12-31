@@ -255,8 +255,10 @@ export function NoteMsg({ n = null, m, listed = false }: { n?: NoteFull | null; 
   );
 }
 // A suggestion in its comment: Accept and Reject while it's open, then what became of it. In the list (B), what it
-// changes is shown too, since its words may be a screen away.
+// changes is shown too, since its words may be a screen away, as it is where the doc has no place to mark it: in what a
+// formula is drawn from, say.
 function SuggBox({ n, sid, listed }: { n: NoteFull; sid: string; listed: boolean }) {
+  const unmarked = useNote((s) => s.pos[sid] === -1);
   const x = (n.suggestions || []).find((s) => s.id === sid);
   if (!x) return null;
   if (x.state !== "open")
@@ -274,7 +276,7 @@ function SuggBox({ n, sid, listed }: { n: NoteFull; sid: string; listed: boolean
     );
   const gone = !NE.saved.includes(x.find);
   const diff =
-    listed && !gone ? (
+    (listed || unmarked) && !gone ? (
       <div className="cc-diff">
         <del>{x.find}</del> <ins>{x.replace}</ins>
       </div>

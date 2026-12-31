@@ -27,6 +27,9 @@ function styles(): Promise<void> {
     document.head.append(link);
   });
 }
+const ready = new Map<EditorKind, Editors>();
+// The editors when this kind's is ready to be drawn, or nothing yet.
+export const editorsNow = (kind: EditorKind): Editors | null => ready.get(kind) ?? null;
 // The editors, with this kind's ready to be drawn. What failed to load is asked for again the next time.
 export async function loadEditors(kind: EditorKind): Promise<Editors> {
   // What web/edit/ has for React (server/web-assets.ts).
@@ -39,5 +42,6 @@ export async function loadEditors(kind: EditorKind): Promise<Editors> {
     });
   const editors = await loading;
   await editors.loadEditor(kind);
+  ready.set(kind, editors);
   return editors;
 }

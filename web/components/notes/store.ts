@@ -1,17 +1,15 @@
-// The open note's page: the note as the server has it, and what the page shows of it beside its
-// words: the comment that's open, the one you're starting, where each comment's words are, its title and icon as you
-// type them, the menus (/ and @, a block's, an emoji) and the selection's toolbar. The editor (editor.tsx) changes these;
-// the head, the rail and the menus (React) draw them.
-import type { ReactNode } from "react";
+// The open note's page: the note as the server has it, its words as you have them, and what the page shows of it beside
+// those: the comment that's open, the one you're starting, where each comment's words are, its title and icon as you
+// type them, and the lines an agent was just @'d in. editor.tsx changes these; the head, the rail and the words
+// (DocEdit.tsx) draw them.
 import { create } from "zustand";
 import { getJSON, post } from "../../lib/api.ts";
 import { setDraft } from "../../lib/hooks.ts";
 import { noteHref } from "../../lib/route.ts";
 import { getApp, takeRows, threadRow } from "../../lib/store.ts";
-import type { AgentRow, NoteCommentView, NoteRow, NoteView, Question, Thread } from "../../lib/types.ts";
+import type { NoteCommentView, NoteRow, NoteView, Question } from "../../lib/types.ts";
 import type { Role } from "../../../plugin/shared/roles.ts";
 import type { NoteMet, NoteVersion } from "../../../plugin/shared/types.ts";
-import type { Named } from "./html.ts";
 import type { AgentOnRow } from "../../../plugin/shared/api.ts";
 
 // A note on its own page: what /api/notes/:id says beyond its summary: the threads tied to it (`ties`), its versions,
@@ -38,45 +36,12 @@ export type NoteVersionRow = Pick<NoteVersion, "id" | "v" | "at" | "by" | "hand"
 // A comment you're starting: its words, and which of the places they are in the note.
 export type NoteComment = NoteCommentView;
 
-// A row of a menu: a block kind (/), an agent (`a`) or a thread (`s`) to ask, a page, widget, note or workspace to name,
-// an emoji (`e`), or an action of a block's menu; or a line between (`sep`).
-export interface PopItem extends Named {
-  a?: AgentRow;
-  s?: Thread;
-  e?: string;
-  t?: string;
-  l?: string;
-  g?: string;
-  k?: ReactNode;
-  red?: boolean;
-  sep?: boolean;
-  run?: () => void;
-}
-// What a menu is opened for: the block (`i`) or the table's cell (`el`) typed in, where its / or @ is (`start`), or what
-// picking does (`pick`, an emoji; `items`, a block's menu).
-export interface PopCtx {
-  el?: HTMLElement;
-  i?: number | null;
-  typed?: boolean;
-  start?: number;
-  pick?: (e: string) => void;
-  items?: PopItem[];
-}
-export interface Pop {
-  kind: "slash" | "at" | "emoji" | "menu";
-  ctx: PopCtx;
-  sel: number;
-  q: string;
-  items: PopItem[];
-  rect: { left: number; top: number; bottom: number };
-}
-// The selection's toolbar: where the selection is, whether it reaches across blocks, and a link being written; or, for
-// someone who can only comment, the words they're suggesting others for (`suggest`).
-export interface Tb {
-  rect: { left: number; top: number; width: number };
-  cross: boolean;
-  link: { range: Range; i: number } | null;
-  suggest?: string | null;
+// An agent or a thread @'d in a line, while the cursor's in it: who it'd ask, by its token in the words.
+export interface Ask {
+  tok: string;
+  name: string;
+  agent: string;
+  to: { agent: string } | { thread: string };
 }
 
 export interface NoteState {
@@ -88,7 +53,7 @@ export interface NoteState {
   // The comment open (its card's box ready), and the one you're starting.
   active: string | null;
   draft: (NoteComment & { note: string }) | null;
-  // Where each open comment's words are in the note's words (-1: not in it any more).
+  // Where each open comment's words are in the note's words, and each suggestion's (-1: not in it any more).
   pos: Record<string, number>;
   // The note as its markdown (Markdown).
   md: boolean;
@@ -97,13 +62,23 @@ export interface NoteState {
   versions: string | null; // its versions, open there too: the one that's open, or "" for none
   res: boolean;
   threadsAll: boolean;
-  pop: Pop | null;
-  tb: Tb | null;
+  // The lines an agent was just @'d in, by the block's id in the editor.
+  asks: Record<number, Ask>;
+  // The emoji to pick from, for its icon: what it's beside, and the one the keys are at.
+  emojis: { rect: { left: number; top: number; bottom: number }; at: number } | null;
+  // The words that someone who can only comment suggests others for, and where those are.
+  suggest: { find: string; rect: { left: number; top: number; width: number } } | null;
 }
-const FRESH = { note: null, title: "", emoji: "", active: null, draft: null, pos: {}, md: false, look: false, versions: null, res: false, threadsAll: false, pop: null, tb: null };
+const FRESH = { note: null, title: "", emoji: "", active: null, draft: null, pos: {}, md: false, look: false, versions: null, res: false, threadsAll: false, asks: {}, emojis: null, suggest: null };
 export const useNote = create<NoteState>(() => ({ ...FRESH }));
 export const getNote = useNote.getState;
 export const setNote = useNote.setState;
+// Its words, as Markdown: the server's, with what's typed since. By themselves, so that what's around them isn't drawn again
+// at each letter.
+const useText = create<{ text: string }>(() => ({ text: "" }));
+export const useDocText = () => useText((s) => s.text);
+export const docText = () => useText.getState().text;
+export const setDocText = (text: string) => useText.setState({ text });
 // Where what's written in a comment's box is kept (lib/hooks.ts), by the comment's id, or the page's for a new one on it.
 export const noteBox = (id: string) => `cc:${id}`;
 export const resetNote = () => {
@@ -134,8 +109,6 @@ export const begunByMe = (c: NoteComment) => {
 };
 export const noteNames = (n: NoteFull) => (n.people || []).map((p) => p.user);
 export const openSugg = (n: NoteFull | null | undefined) => (n?.suggestions || []).filter((x) => x.state === "open");
-// What's drawn over its words: what's suggested, and where two changes met.
-export const overKey = (n: NoteFull | null | undefined) => JSON.stringify([openSugg(n).map((x) => [x.id, x.nth]), n?.met]);
 export const noteOpen = (n: NoteFull | null | undefined, draft = getNote().draft): NoteComment[] => [...(draft && draft.note === n?.id ? [draft] : []), ...(n?.comments || []).filter((c) => !c.resolved)];
 // A question its thread asked you since the comment began, which is likely about it (an older one isn't).
 export const noteQuestion = (c: NoteComment, questions: Question[] = getApp().data?.questions || []) => (c.thread ? questions.find((q) => q.post === c.thread && !q.answered && !(q.asked && c.at && q.asked < c.at)) || null : null);

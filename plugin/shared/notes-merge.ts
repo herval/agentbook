@@ -9,10 +9,10 @@
 // - The same words: `b`'s stay, and `a`'s are handed back (`clashes`), for who asked to keep beside them.
 // - Taken out by one, changed by the other: the changed one stays. Moved by one, changed by the other: both.
 // - Something added by each at the same place: both, `b`'s first.
-// So no words either of them wrote are lost, and none are there twice.
+// So no words either of them wrote are lost, and none are there twice. What neither changed stays as it's written.
 
-import { joinBlocks, parseBlocks } from "./notes-md.ts";
-import type { Block } from "./notes-md.ts";
+import { joinBlocks, joinParts, parseBlocks, partsOf as read } from "./notes-md.ts";
+import type { Block, Part as Written } from "./notes-md.ts";
 
 // A change of the same words: the block as it stays (`kept`, from `b`), as it would have been (`other`, from `a`), and
 // where the kept one ends in the text.
@@ -24,18 +24,33 @@ export interface Clash {
 export interface Merged {
   text: string;
   clashes: Clash[];
-  // The blocks, as they are now, in which both changed something.
+  // The blocks in which both changed something, as the text has them.
   met: string[];
 }
-// A block, and its markdown on its own, which is what's compared.
-interface Part {
-  b: Block;
+// A block as its text has it. What's compared is its markdown on its own as this app writes it (`k`), so one that's written
+// otherwise ("* " for a list, another number) is the same; `w` is that as it's written. A mark for each item it's in comes
+// first in both.
+interface Part extends Written {
   k: string;
+  w: string;
 }
-const partOf = (b: Block): Part => ({ b, k: joinBlocks([b]).trimEnd() });
-const partsOf = (md: string): Part[] => parseBlocks(md).map(partOf);
-// A text as the editor writes it, so one that was written otherwise ("* " for a list) compares as the same.
-export const tidy = (md: string): string => joinBlocks(parseBlocks(md));
+const DEEP = "\v";
+const partOf = (p: Written): Part => {
+  const deep = DEEP.repeat(p.b.depth || 0);
+  const k = deep + joinBlocks([{ ...p.b, depth: 0, start: 1 }]).trimEnd();
+  return { ...p, k, w: p.src ? deep + p.src.map((l) => l.replace(/^[ \t]+/, (x) => " ".repeat(Math.max(0, x.length - p.at!)))).join("\n") : k };
+};
+const partsOf = (md: string): Part[] => {
+  const all = read(md).map(partOf);
+  all.forEach((p, i) => (p.prev = all[i - 1]));
+  return all;
+};
+// Blocks from what's compared.
+function parse(k: string): Part[] {
+  const deep: number[] = [];
+  const text = k.split("\n").map((l, i) => l.replace(/^\v+/, (x) => ((deep[i] = x.length), ""))).join("\n");
+  return read(text).map((p) => partOf({ ...p, b: { ...p.b, ...(p.b.depth || deep[p.line!] ? { depth: (deep[p.line!] || 0) + (p.b.depth || 0) } : {}) } }));
+}
 
 /* ---------- what changed between two lists ---------- */
 
@@ -122,7 +137,7 @@ function words(base: string, a: string, b: string): string | null {
   const out = both(t, wordHunks(t, toks(a)), wordHunks(t, toks(b)))?.join("");
   if (out == null) return null;
   // It has to be as many blocks as the side that split it has, of a kind one of them made it, with no mark left open.
-  const [p, pa, pb] = [out, a, b].map((x) => parseBlocks(x));
+  const [p, pa, pb] = [out, a, b].map((x) => parse(x).map((z) => z.b));
   const few = Math.max(pa.length, pb.length);
   if (!p.length || (p.length !== few && !(pa.length === 2 && pb.length === 2 && p.length === 3))) return null;
   if (p[0].t !== pa[0]?.t && p[0].t !== pb[0]?.t) return null;
@@ -132,17 +147,18 @@ function words(base: string, a: string, b: string): string | null {
 }
 // A table or code: its lines as a doc's blocks are, each line by its words.
 function lines(base: string, a: string, b: string): string | null {
-  const kind = parseBlocks(base)[0]?.t;
-  if ((kind !== "table" && kind !== "code") || [a, b].some((x) => parseBlocks(x)[0]?.t !== kind)) return null;
-  const asParts = (s: string): Part[] => s.split("\n").map((k) => ({ b: { t: "line" }, k }));
+  const kind = parse(base)[0]?.b.t;
+  if ((kind !== "table" && kind !== "code") || [a, b].some((x) => parse(x)[0]?.b.t !== kind)) return null;
+  const line = (k: string): Part => ({ b: { t: "line" }, k, w: k });
+  const asParts = (s: string): Part[] => s.split("\n").map(line);
   const word = (o: string, p: string, q: string) => {
     const t = toks(o);
     return both(t, wordHunks(t, toks(p)), wordHunks(t, toks(q)))?.join("") ?? null;
   };
-  const r = together(asParts(base), asParts(a), asParts(b), word, (k) => [{ b: { t: "line" }, k }]);
+  const r = together(asParts(base), asParts(a), asParts(b), word, (k) => [line(k)]);
   const md = r.out.map((x) => x.k).join("\n");
-  const got = parseBlocks(md);
-  return !r.clashes.length && got.length === 1 && got[0].t === kind && (kind !== "table" || new Set(r.out.filter((x) => /^\s*\|/.test(x.k)).map((x) => x.k.split(/(?<!\\)\|/).length)).size === 1) ? md : null;
+  const got = parse(md);
+  return !r.clashes.length && got.length === 1 && got[0].b.t === kind && (kind !== "table" || new Set(r.out.filter((x) => /^\s*\|/.test(x.k)).map((x) => x.k.split(/(?<!\\)\|/).length)).size === 1) ? md : null;
 }
 
 /* ---------- which block became which ---------- */
@@ -241,9 +257,9 @@ function pair(base: Part[], side: Part[]): Paired {
   return { to, two, after, moved };
 }
 // Two blocks of `base` one side joined into one: one block for all three, so what the other did to either goes with it.
-const WORDY = new Set(["p", "quote", "callout", "ul", "ol", "todo", "h1", "h2", "h3"]);
+const WORDY = new Set(["p", "quote", "callout", "ul", "ol", "todo", "h1", "h2", "h3", "h4", "h5", "h6"]);
 function joined(base: Part[], a: Part[], b: Part[]): [Part[], Part[], Part[]] {
-  const one = (x: Part, y: Part): Part => partOf({ ...x.b, md: `${x.b.md || ""} ${y.b.md || ""}`.trim() });
+  const one = (x: Part, y: Part): Part => partOf({ b: { ...x.b, md: `${x.b.md || ""} ${y.b.md || ""}`.trim() }, gap: x.gap, prev: x.prev });
   for (const [side, other, flip] of [[a, b, false], [b, a, true]] as const) {
     const p = pair(base, side);
     const q = pair(base, other);
@@ -265,7 +281,8 @@ function joined(base: Part[], a: Part[], b: Part[]): [Part[], Part[], Part[]] {
 
 /* ---------- all of it ---------- */
 
-type Out = Part & { clash?: string; met?: boolean };
+// `of`: which block of `base` it is.
+type Out = Part & { clash?: string; met?: boolean; of?: number };
 function together(base: Part[], a: Part[], b: Part[], word: (o: string, p: string, q: string) => string | null, parse: (k: string) => Part[]) {
   const x = pair(base, a);
   const y = pair(base, b);
@@ -273,27 +290,44 @@ function together(base: Part[], a: Part[], b: Part[], word: (o: string, p: strin
   const clashes: string[] = [];
   const at = (p: Paired, side: Part[], i: number): Part[] | null => (p.to[i] < 0 ? null : p.two.has(i) ? [side[p.to[i]], side[p.to[i] + 1]] : [side[p.to[i]]]);
   const key = (p: Part[]) => p.map((z) => z.k).join("\n\n");
-  // A block both still have, as each has it.
-  const meet = (i: number, p: Part[], q: Part[]): Out[] => {
-    const o = base[i].k;
+  const wrote = (p: Part[]) => p.map((z) => z.w).join("\n\n");
+  // A block both still have, as each has it; a list that begins there begins at the number one of them gave it.
+  const meet = (i: number, p: Part[], q: Part[]): Out[] =>
+    met(i, p, q).map((z, j) => {
+      const start = (p[j]?.b.start === base[i].b.start ? q : p)[j]?.b.start;
+      return z.b.t !== "ol" || z.b.start === start ? z : { ...z, b: { ...z.b, start } };
+    });
+  const met = (i: number, p: Part[], q: Part[]): Out[] => {
+    const [o, w] = [base[i].k, base[i].w];
     const [kp, kq] = [key(p), key(q)];
-    if (kp === kq || kq === o) return p;
+    const [wp, wq] = [wrote(p), wrote(q)];
+    // The same words: as whoever wrote them otherwise has them.
+    if (kp === kq) return wp === w ? q : p;
+    if (kq === o) return p;
     if (kp === o) return q;
-    const m = word(o, kp, kq);
-    if (m != null) return parse(m).map((z) => ({ ...z, met: m !== kp && m !== kq }));
+    const m = word(w, wp, wq) ?? word(o, kp, kq);
+    if (m != null) {
+      // Each stands where it stood on the side that has as many.
+      const from = p.length > q.length ? p : q;
+      const both = m !== wp && m !== wq && m !== kp && m !== kq;
+      return parse(m).map((z, j) => ({ ...z, gap: from[j]?.gap, prev: from[j]?.prev, met: both }));
+    }
     clashes.push(kp);
-    return q.map((z, j) => (j === q.length - 1 ? { ...z, clash: kp, met: true } : z));
+    // What stays has its words on one line, where a suggestion can be put on them.
+    const flat = (z: Part): Part => (WORDY.has(z.b.t) && z.src && z.src.length > 1 ? partOf({ b: z.b, gap: z.gap, prev: z.prev }) : z);
+    return q.map((z, j) => (j === q.length - 1 ? { ...flat(z), clash: kp, met: true } : flat(z)));
   };
+  const now = (i: number, all: Out[]): Out[] => all.map((z) => ({ ...z, of: i }));
   const wasAt = (p: Paired, j: number) => [...p.moved].find(([, to]) => to === j)?.[0] ?? -1;
   // What each added after block `g`, `b`'s first; one that moved there has what the other did to its words.
   const put = (g: number) => {
     const theirs = (y.after.get(g) || []).flatMap((j) => {
       const i = wasAt(y, j);
-      return i < 0 || x.moved.has(i) ? [b[j]] : meet(i, at(x, a, i) || [b[j]], [b[j]]);
+      return i < 0 || x.moved.has(i) ? [b[j]] : now(i, meet(i, at(x, a, i) || [b[j]], [b[j]]));
     });
     const mine = (x.after.get(g) || []).flatMap((j) => {
       const i = wasAt(x, j);
-      return i < 0 ? [a[j]] : y.moved.has(i) ? [] : meet(i, [a[j]], at(y, b, i) || [a[j]]);
+      return i < 0 ? [a[j]] : y.moved.has(i) ? [] : now(i, meet(i, [a[j]], at(y, b, i) || [a[j]]));
     });
     out.push(...theirs, ...mine.filter((z) => !theirs.some((t) => t.k === z.k)));
   };
@@ -301,30 +335,44 @@ function together(base: Part[], a: Part[], b: Part[], word: (o: string, p: strin
   base.forEach((o, i) => {
     if (!x.moved.has(i) && !y.moved.has(i)) {
       const [p, q] = [at(x, a, i), at(y, b, i)];
-      if (p && q) out.push(...meet(i, p, q));
-      else if (p && key(p) !== o.k) out.push(...p);
-      else if (q && key(q) !== o.k) out.push(...q);
+      if (p && q) out.push(...now(i, meet(i, p, q)));
+      else if (p && key(p) !== o.k) out.push(...now(i, p));
+      else if (q && key(q) !== o.k) out.push(...now(i, q));
     }
     put(i);
+  });
+  // Under what the one it was under became, one stands as it stood.
+  const was = new Map<Written, number>(base.map((z, i) => [z, i]));
+  for (const [p, side] of [[x, a], [y, b]] as const) p.to.forEach((j, i) => j >= 0 && (was.set(side[j], i), p.two.has(i) && was.set(side[j + 1], i)));
+  out.forEach((z, i) => {
+    const over = z.prev && was.get(z.prev);
+    if (i && over !== undefined && over === out[i - 1].of) z.prev = out[i - 1];
   });
   return { out, clashes };
 }
 export function mergeText(base: string, a: string, b: string): Merged {
-  const parse = (k: string) => parseBlocks(k).map(partOf);
   const [o, p, q] = joined(partsOf(base), partsOf(a), partsOf(b));
   const { out } = together(o, p, q, (k, x, y) => lines(k, x, y) ?? words(k, x, y), parse);
-  const blocks = out.map((x) => x.b);
-  const clashes = out.flatMap((x, i) => (x.clash === undefined ? [] : [{ kept: x.k, other: x.clash, end: joinBlocks(blocks.slice(0, i + 1)).trimEnd().length }]));
-  return { text: joinBlocks(blocks), clashes, met: out.filter((x) => x.met).map((x) => x.k) };
+  const { text, at } = joinParts(out, true);
+  const has = (i: number) => text.slice(...at[i]);
+  const clashes = out.flatMap((x, i) => (x.clash === undefined ? [] : [{ kept: has(i), other: signed(x.clash.replace(/\v/g, ""), has(i)), end: at[i][1] }]));
+  return { text: `${text.replace(/\s+$/, "")}\n`, clashes, met: out.flatMap((x, i) => (x.met ? [has(i)] : [])) };
+}
+// An item with the sign another has, when both are of one kind of list: "3." for "1.", "*" for "-".
+const LEADS = /^\s*([-*+]|\d{1,9}[.)])(?=\s)/;
+function signed(md: string, as: string): string {
+  const [x, y] = [LEADS.exec(md)?.[1], LEADS.exec(as)?.[1]];
+  return x && y && /^\d/.test(x) === /^\d/.test(y) ? md.replace(x, y) : md;
 }
 
 // A clash as a suggestion: the fewest words of the line that stayed (`find`, at `at` in the text) and what the other had
 // there. Null when a suggestion can't say it: code, a table, or more than one line.
 export function asSuggestion(c: Clash): { find: string; replace: string; at: number } | null {
-  const [k, o] = [parseBlocks(c.kept), parseBlocks(c.other)];
-  if (k.length !== 1 || o.length !== 1 || !WORDY.has(k[0].t) || c.kept.includes("\n")) return null;
-  const start = c.end - c.kept.length;
-  const [x, y] = [toks(c.kept), toks(c.other)];
+  const kept = c.kept.trimStart();
+  const [k, o] = [parseBlocks(kept), parseBlocks(c.other)];
+  if (k.length !== 1 || o.length !== 1 || !WORDY.has(k[0].t) || kept.includes("\n")) return null;
+  const start = c.end - kept.length;
+  const [x, y] = [toks(kept), toks(c.other)];
   let s = 0;
   while (s < x.length && s < y.length && x[s] === y[s]) s++;
   let e = 0;
@@ -335,7 +383,7 @@ export function asSuggestion(c: Clash): { find: string; replace: string; at: num
   const replace = y.slice(s, y.length - e).join("");
   const whole = (t: string) => !open(t) && (t.match(/[[\]()$]/g) || []).length % 2 === 0;
   if (find.trim() && whole(find) && whole(replace)) return { find, replace, at: start + x.slice(0, s).join("").length };
-  return { find: c.kept, replace: c.other, at: start };
+  return { find: kept, replace: c.other, at: start };
 }
 
 /* ---------- places that move with the text ---------- */
@@ -383,8 +431,3 @@ export function movedOff(was: string, now: string, off: number): number {
   }
   return Math.max(0, Math.min(now.length, to));
 }
-// Which block of `now` each block of `was` became (-1: it's gone).
-export const movedBlocks = (was: Block[], now: Block[]): number[] => {
-  const p = pair(was.map(partOf), now.map(partOf));
-  return p.to.map((j, i) => (j >= 0 ? j : (p.moved.get(i) ?? -1)));
-};
