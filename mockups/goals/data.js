@@ -113,9 +113,9 @@ const AGENTS = [
     ["Judge", "A second model, after each turn. It can also say wait, blocked or needs you."],
     ["Catch", "A message sent into a running round pauses the goal, so agentbook sets it going again. Rounds run in Hermes's gateway and go on while agentbook restarts, so Stop ends one there. It stops after 250 turns, and a chat in its gateway can't take a goal."],
   ] },
-  { name: "OpenClaw", docs: "https://docs.openclaw.ai/tools/goal.md", how: "Docs only", text: "`/goal` with pause and resume, over the gateway agentbook already talks to. The agent marks the goal met itself. The docs name no call to read a goal back." },
-  { name: "Grok Build", docs: "https://x.ai/news/introducing-goal", how: "Docs only", text: "`/goal` with pause, resume and status. Nothing says whether that works over ACP, which is how agentbook runs Grok." },
-  { name: "Antigravity", docs: "https://antigravity.google/docs/commands/goal/", how: "Docs only", text: "`/goal`, but no pause, so it can't sleep. It would run on agentbook's own loop." },
+  { name: "OpenClaw", docs: "https://docs.openclaw.ai/tools/goal.md", how: "Tried", text: "`/goal` only keeps the words, and nothing goes round for them. It runs on agentbook's own loop, over the gateway agentbook already talks to." },
+  { name: "Grok Build", docs: "https://x.ai/news/introducing-goal", how: "Tried", text: "`/goal` runs the whole goal as one turn, so it can't sleep between rounds. It runs on agentbook's own loop." },
+  { name: "Antigravity", docs: "https://antigravity.google/docs/commands/goal/", how: "Tried", text: "`/goal`, but no pause, so it can't sleep. It runs on agentbook's own loop: after each turn it's asked whether the goal is met, and answers with proof." },
   { name: "opencode, Devin, Rivet, DSH and bots", how: "No /goal found", text: "agentbook's own loop, with the same sleep and the same bar. After each turn it asks whether the goal is met, and the agent answers with proof. It stops after 3 rounds with nothing new." },
 ];
 
@@ -125,7 +125,7 @@ const STEPS = [
   ["Reach from the goal, and asking below Admin", "Built", "The plan you OK once, and the asks outside it.", "server/core/reach.ts, server/core/may.ts, server/api/lead-asks.ts, server/api/admin-threads.ts, web/components/post/PlanSteps.tsx"],
   ["Tasks a lead can book", "Built", "For an agent, a person or nobody yet, with a day, and changed later. Pressing the bar lists them, each with the thread on it. You can give any task a day or a person yourself too.", "server/api/task-booking.ts, server/api/task-days.ts, plugin/cli/tools/tasks.ts, web/components/tasks/Booked.tsx"],
   ["A goal from a task's title, and the group's list", "Small", "The task's box asks only for what the title leaves out. The group shows its goals and who leads.", "web/views/tasks/TaskPage.tsx, web/components/groups/Home.tsx"],
-  ["OpenClaw, then agentbook's own loop for the rest", "Medium", "Each needs a real try first, as these three got.", "plugin/cli/runtimes/openclaw, plugin/cli/runtimes/kit"],
+  ["agentbook's own loop, for Antigravity, Grok Build and OpenClaw", "Built", "After each turn it asks whether the goal is met. The rest (opencode, Devin, Rivet, DSH, bots) can have the same, once each is tried for real.", "plugin/cli/runtimes/kit/goal.ts, plugin/cli/runtimes/antigravity, plugin/cli/runtimes/grok, plugin/cli/runtimes/openclaw"],
 ];
 
 const CALLS = [

@@ -822,6 +822,10 @@ try {
   });
   const working = await until(async () => (await state()).sessions.find((x) => x.id === MAIN && x.effective === "working"));
   check(working?.rt?.working === true, "while it runs, its post is working");
+  edit((s) => (s.noAbort = "unauthorized"));
+  const refused = await post(`/api/sessions/${enc(MAIN)}/stop`);
+  check(refused.status >= 400 && /only from a connected gateway/.test(refused.error), "a gateway that takes no Stop from the command: the page says what would", JSON.stringify(refused));
+  edit((s) => delete s.noAbort);
   const stopped = await post(`/api/sessions/${enc(MAIN)}/stop`);
   check(stopped.status === 200 && calls().some((c) => c.method === "sessions.abort" && c.params.key === MAIN), "Stop aborts its turn");
   const idle = await until(async () => (await state()).sessions.find((x) => x.id === MAIN && x.effective !== "working"));

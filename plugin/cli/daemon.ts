@@ -559,6 +559,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         // Whether its person agreed to that, for Codex, at login (a machine from before that question: yes).
         codexTools: () => gate.settings().codex_tools !== false,
         goalHeld: (post, now) => goals.held(post, now),
+        goalRound: (post, seen, round) => goals.rounded(post, seen, round),
+        goalFacts: (post) => leadNote(post),
         historyFrom,
         spent: (post) => work.spent(post),
         pastSince,
@@ -3723,7 +3725,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     standIn: (post) => fallbacks.standIn(post),
     asking: (q) => asking(q),
     ready: (s) => commandsReady(s),
-    going: (s) => (s.cloud || s.asleep ? [] : rtOf(s)?.going?.(s) || []),
+    going: (s) => (s.cloud || s.asleep ? [] : rtOf(s)?.goals?.left?.(s) || rtOf(s)?.going?.(s) || []),
     resuming: (s) => wakesNow(state).some((l) => wakes(s, l)),
     retries: (s) => cut.get(s.id)?.over === false,
     did: async (s, since) => {
@@ -4584,11 +4586,18 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   };
   // A goal given to a thread that's there has it lead (shared/goals.ts). A Claude Code session starts again to take one,
   // and is told so as it does (contextFor); any other gets it as a note, which the goal's first round takes in.
+  // (One whose rounds agentbook runs has that with the goal: goalFacts.)
   async function tellLead(post: string) {
-    const s = state.sessions[post];
-    if (!leads(s) || rtOf(s)?.id === "claude-code") return;
+    const rt = rtOf(state.sessions[post]);
+    if (rt?.id === "claude-code" || rt?.goals?.tells) return;
+    const text = await leadNote(post);
+    if (text) commit({ t: "event.deliver", post, event: { type: "note", text } });
+  }
+  async function leadNote(post: string): Promise<string | null> {
+    if (!leads(state.sessions[post])) return null;
     const r = await ask("POST", "/goal/where", { post }).catch((): null => null);
-    if (leads(state.sessions[post])) commit({ t: "event.deliver", post, event: { type: "note", text: `agentbook: ${leadFacts(personNamed(), s.goal, { where: r?.where || null, asks: !s.admin, all: runsAll(s) })}` } });
+    const s = state.sessions[post];
+    return leads(s) ? `agentbook: ${leadFacts(personNamed(), s.goal, { where: r?.where || null, asks: !s.admin, all: runsAll(s) })}` : null;
   }
   // What you sent on the side: a side thread, a new Claude Code session that goes on from this
   // thread's conversation so far with what you wrote, in the background, in the same folder, while this thread goes on

@@ -179,6 +179,14 @@ try {
   await sleep(300);
   check([403, 404].includes(theirs.status) && !gw.sends.slice(mark).some((x) => /Open a terminal on tower/.test(x.params?.message || "")), `nor start a thread with biscuit (${theirs.status})`);
 
+  // A goal's rounds are agentbook's words, not his.
+  mark = gw.sends.length;
+  await oscar.post("/api/launch", { prompt: "The YT Studio job is over", agent: "openclaw-main", goal: true });
+  const of = (re: RegExp) => gw.sends.slice(mark).find((x) => re.test(x.params?.message || ""));
+  const round = await until(() => of(/^\[Goal check[^]*The YT Studio job is over/));
+  check(of(/^Your goal: The YT Studio job is over/)?.owner === true && round?.method === "chat.send" && round.owner === false, "a goal oscar sets starts as the owner's, and its rounds, which are agentbook's words, go without admin");
+  await oscar.post(`/api/sessions/${encodeURIComponent(round?.params.sessionKey || "")}/goal`, { do: "clear" });
+
   // ---------- what admin lets oscar do ----------
   const run = await oscar.post("/api/agents/openclaw-main/routines/digest", { action: "run" });
   check(run.status === 200, `Run now works (${run.status} ${run.error || ""})`);

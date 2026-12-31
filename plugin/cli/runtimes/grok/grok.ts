@@ -18,6 +18,8 @@
 // - Its permission requests are Allow/Deny on the thread, but for agentbook's own tools, which are allowed here, as
 //   the other runtimes pre-approve them. A Deny ends grok's turn, which the thread says.
 // - Its slash commands are those it lists (available_commands_update), sent as a prompt that starts with the slash.
+// - A goal goes on in rounds agentbook runs itself (kit/goal.ts), one after the other in one long turn of the thread's.
+//   grok has a /goal of its own, which is left out: it runs the whole goal as one turn, with no end of a round to sleep at.
 // - grok keeps each session's updates (log.ts), which agentbook reads, read-only, for a thread's steps after a
 //   restart. Writing on the thread then loads its session again, with agentbook's tools.
 // - A command it runs in the background outlives its turn: grok lists those (background_tasks), and the thread lists
@@ -43,8 +45,11 @@ import type { Mode } from "../../../shared/runtimes.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
 import { runtimeProviders } from "../../runtime-providers.ts";
 import { runCommand } from "../../runtime-update.ts";
+import { didSteps } from "../../goals.ts";
 import { CARRY_ON, createAcp, tasksCut } from "../kit/acp.ts";
 import type { AcpServer } from "../kit/acp.ts";
+import { GOAL_COMMAND, goalLoop, goalSet, openGoal } from "../kit/goal.ts";
+import type { GoalRound, GoalTurn } from "../kit/goal.ts";
 import { poll } from "../kit/poll.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
 import { addSay, addTool, blank, liveOf, quietTool, short, summaryOf, toolDone, toolTitle } from "../kit/steps.ts";
@@ -109,6 +114,20 @@ interface AcpResult {
   models?: ModelState;
   configOptions?: ConfigOption[];
   stopReason?: string;
+  _meta?: { usage?: Usage };
+}
+// What a turn used: what it read from its cache is part of its input here.
+interface Usage {
+  inputTokens?: number;
+  cachedReadTokens?: number;
+  outputTokens?: number;
+}
+const tokensOf = (u: Usage | null | undefined): number => Math.max(0, (Number(u?.inputTokens) || 0) - (Number(u?.cachedReadTokens) || 0)) + (Number(u?.outputTokens) || 0);
+// How a turn ended: stopped, or with what went wrong; and what it used.
+interface Ended {
+  cut?: boolean;
+  error?: string | null;
+  used?: Usage | null;
 }
 interface Conv {
   digest: DriverDigest;
@@ -135,6 +154,8 @@ interface Conv {
   mode?: Mode | null;
   // An ask of this turn's denied: grok ends its turn on one, as a Stop does (its stop reason `cancelled`).
   denied?: boolean;
+  // Whether the turn it's in was stopped from here.
+  cut?: boolean;
 }
 
 const fresh = (replay: Conv["replay"] = null): Conv => ({ digest: blank(), busy: false, reply: "", segment: null, calls: new Map(), replay, tasks: new Map(), subs: new Map(), kids: new Map() });
@@ -174,9 +195,10 @@ export function modelsOf(r: AcpResult | null | undefined): (Models & { option: s
   return { list, default: def, ...(efforts.length ? { efforts, effort } : {}), option: m?.id || null, effortOption: e?.id || null };
 }
 
-// Its slash commands, as grok lists them: those that take something have a hint (`<query>` when they need it).
+// Its slash commands, as grok lists them, but for its /goal, as a thread's is agentbook's: those that take something have
+// a hint (`<query>` when they need it).
 export function commandsOf(list: unknown): SlashCommands {
-  const rows = (Array.isArray(list) ? list : []).filter((c) => c && typeof c.name === "string" && /^[\w:.-]+$/.test(c.name));
+  const rows = (Array.isArray(list) ? list : []).filter((c) => c && typeof c.name === "string" && /^[\w:.-]+$/.test(c.name) && c.name !== GOAL_COMMAND.name);
   const out: SlashCommand[] = rows.filter((c) => !NOT_HERE[c.name]).map((c) => {
     const hint = typeof c.input?.hint === "string" ? short(c.input.hint, 200) : "";
     return { name: c.name, hint, description: short(String(c.description || ""), 200), takes: !c.input ? "" : /^</.test(hint) ? "req" : "opt", from: "built-in" };
@@ -452,7 +474,7 @@ export function createGrok(): Runtime {
         return;
       }
       case "turn_completed":
-        if (c.own) ownEnded(id);
+        if (c.own) ownEnded(id, { stopped: u.stop_reason === "cancelled", used: u.usage });
         return;
       case "model_changed":
         if (typeof u.model_id === "string" && u.model_id !== c.digest.model) {
@@ -625,41 +647,98 @@ export function createGrok(): Runtime {
     }
   }
 
+  // Its goal's rounds (kit/goal.ts).
+  const loop = goalLoop({
+    goal: (id) => post(id)?.goal || null,
+    busy: (id) => conv(id).busy || !!conv(id).sending,
+    waits: (id) => ctx.pending(id).length > 0,
+    left: (id) => leftOf(conv(id)),
+    run: (id, round) => void next(id, round),
+    over: async (id, seen, round) => (ctx.goalRound ? ctx.goalRound(id, seen, round) : "this agentbook-cli runs no goals"),
+  });
+  async function next(id: string, { text, turn }: GoalRound) {
+    try {
+      await prompt(id, text, { of: turn });
+    } catch (e) {
+      lastError = e.message;
+      failed(id, e.message);
+      if (conv(id).busy) rests(id);
+    }
+  }
+  // A turn in the session it has, loaded if need be, in the mode and on the model and effort picked for it. `of`: what
+  // it is of its goal.
+  async function prompt(id: string, text: string, { then, of }: { then?: string; of?: GoalTurn } = {}) {
+    const c = conv(id);
+    c.sending = true;
+    c.cut = false;
+    try {
+      const a = await ready(id);
+      await modeFor(a, id);
+      await pick(a, id);
+      await effortFor(a, id);
+      // Stopped meanwhile, between two rounds.
+      if (c.cut) return rests(id);
+      turn(a, id, text, then, of);
+    } finally {
+      c.sending = false;
+    }
+  }
+
   // A prompt as a turn: the thread works until grok answers it, then says the turn's reply. `then`: what goes after
   // it (the first prompt's context).
-  function turn(a: AcpServer, id: string, text: string, then?: string) {
+  function turn(a: AcpServer, id: string, text: string, then?: string, of?: GoalTurn) {
     const c = conv(id);
-    begin(id);
+    begin(id, of);
     const began = Date.now();
     const prompt = [{ type: "text", text }, ...(then ? [{ type: "text", text: then }] : [])];
     a.rpc
       .call<AcpResult>("session/prompt", { sessionId: id, prompt }, 0)
       .then((r) => {
         lastError = null;
+        const odd = r?.stopReason && !["end_turn", "cancelled"].includes(r.stopReason) ? `${r.stopReason.replace(/_/g, " ")}.` : null;
         if (c.reply.trim()) say(id, c.reply);
-        if (r?.stopReason === "cancelled" && c.denied) say(id, `${NAME} stopped there, as what it asked to do was denied. Say what it should do instead.`);
-        else if (!c.reply.trim() && r?.stopReason && !["end_turn", "cancelled"].includes(r.stopReason)) failed(id, `${r.stopReason.replace(/_/g, " ")}.`);
+        else if (odd) failed(id, odd);
+        return { cut: r?.stopReason === "cancelled", error: c.reply.trim() && r?.stopReason !== "refusal" ? null : odd, used: r?._meta?.usage };
       })
-      .catch((e) => {
+      .catch((e): Ended => {
         lastError = e.message;
         failed(id, e.message);
+        return { error: e.message };
       })
-      .then(() => ended(id, began));
+      .then((how) => ended(id, began, how));
   }
-  function begin(id: string) {
+  function begin(id: string, of?: GoalTurn) {
     const c = conv(id);
+    loop.began(id, of);
     c.busy = true;
+    c.cut = false;
     c.reply = "";
     c.segment = null;
     c.denied = false;
     c.digest.turn++;
     ctx.emit({ e: "turn.start", thread: id });
   }
-  function ended(id: string, began: number) {
+  function ended(id: string, began: number, { cut = false, error = null, used = null }: Ended) {
     const c = conv(id);
     c.digest.worked += Date.now() - began;
-    c.busy = false;
     c.segment = null;
+    const denied = cut && !!c.denied && !c.cut;
+    if (denied) say(id, `${NAME} stopped: the last request was denied. Write what to do instead.`);
+    if (!loop.has(id)) return rests(id);
+    // One toward its goal: the thread stays in its turn while the next round follows.
+    changed(id, true);
+    const since = new Date(began).toISOString();
+    loop
+      .over(id, { said: c.reply, did: didSteps(c.digest.steps, since), since, tokens: tokensOf(used), cut: (cut && !denied) || c.cut, error, stuck: denied ? `What ${NAME} asked to do was denied.` : null })
+      .catch((e): null => {
+        ctx.log(`grok: ${post(id)?.label || id}'s goal: ${e.message}`);
+        return null;
+      })
+      .then((round) => (round && !c.cut ? next(id, round) : rests(id)));
+  }
+  // The thread's turn is over.
+  function rests(id: string) {
+    conv(id).busy = false;
     changed(id, true);
     ctx.emit({ e: "turn.end", thread: id });
   }
@@ -671,7 +750,7 @@ export function createGrok(): Runtime {
     conv(id).own = { began: Date.now(), timer: setTimeout(() => ownEnded(id), STALL) };
   }
   // That turn's end: what it said after its last tool call is its reply. `why`: grok stopped, and why.
-  function ownEnded(id: string, { why }: { why?: string } = {}) {
+  function ownEnded(id: string, { why, stopped = false, used }: { why?: string; stopped?: boolean; used?: Usage } = {}) {
     const c = conv(id);
     if (!c.own) return;
     clearTimeout(c.own.timer);
@@ -679,7 +758,7 @@ export function createGrok(): Runtime {
     c.own = null;
     if (why) failed(id, why);
     else if (c.reply.trim()) say(id, c.reply);
-    ended(id, began);
+    ended(id, began, { cut: stopped, error: why, used });
   }
 
   // Each thread's background tasks and subagents going, kept on disk as well, for when agentbook stops: they stop with
@@ -707,7 +786,7 @@ export function createGrok(): Runtime {
     }
   }
 
-  async function start({ cwd, prompt, shown = prompt, lid, model, effort, mode }: StartRequest) {
+  async function start({ cwd, prompt, shown = prompt, lid, model, effort, mode, goal }: StartRequest) {
     startFolder(cwd);
     const context = await ctx.context({ launch: lid, cwd, background: true });
     const want: Mode = mode && RUNTIMES.grok.caps.modes.includes(mode) ? mode : "auto";
@@ -728,7 +807,8 @@ export function createGrok(): Runtime {
       if (effort) await effortFor(a, id, effort);
       else if (now) ctx.emit({ e: "fact", op: { t: "session.effort", post: id, effort: now } });
       changed(id, true);
-      turn(a, id, prompt, context);
+      if (goal) turn(a, id, openGoal(goal.text), [goal.also, context].filter(Boolean).join("\n\n"), { goal: goal.text });
+      else turn(a, id, prompt, context);
       return { id };
     } catch (e) {
       lastError = e.message;
@@ -892,19 +972,7 @@ export function createGrok(): Runtime {
     },
     start,
     holds: (id) => runtimeProviders.changing("grok") || conv(id).busy,
-    async send(id, text, _files, opts) {
-      const c = conv(id);
-      c.sending = true;
-      try {
-        const a = await ready(id);
-        await modeFor(a, id);
-        await pick(a, id);
-        await effortFor(a, id);
-        turn(a, id, opts?.command && !text.startsWith("/") ? `/${opts.command} ${text}`.trim() : text);
-      } finally {
-        c.sending = false;
-      }
-    },
+    send: (id, text) => prompt(id, text, { then: loop.beside(id), of: loop.message(id, text) }),
     answer: (id, e) => {
       if (e.type === "permission" && e.behavior !== "allow") conv(id).denied = true;
       return acp.answer(e);
@@ -912,8 +980,9 @@ export function createGrok(): Runtime {
     async interrupt(id) {
       const c = conv(id);
       if (!c.busy) throw new Error(`${NAME} isn't working on this thread.`);
+      c.cut = true;
       acp.cancel(id);
-      if (c.own) ownEnded(id);
+      if (c.own) ownEnded(id, { stopped: true });
     },
     async read(id) {
       if (!conv(id).digest.steps.length) reload(id);
@@ -928,7 +997,18 @@ export function createGrok(): Runtime {
     blocked: () => (!enabled ? "Grok is off on this machine." : !bin() ? MISSING : null),
     resumeCommand: () => null, // its ACP process has the session open; a terminal grok on it too would be two writers
     models: { list: () => models },
-    commands: { list: async () => commands || { list: [], off: [] } },
+    // grok takes its own as the words of a prompt.
+    commands: {
+      list: async () => ({ list: [GOAL_COMMAND, ...(commands?.list || [])], off: commands?.off || [] }),
+      async run(id, text, command) {
+        if (command !== GOAL_COMMAND.name) return prompt(id, text.startsWith("/") ? text : `/${command} ${text}`.trim());
+        const words = goalSet(text);
+        if (words) await prompt(id, openGoal(words), { then: (await ctx.goalFacts?.(id)) || undefined, of: { goal: words } });
+        else if (!text.replace(/^\/goal\b/, "").trim()) ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text: loop.show(post(id)), command: "goal" });
+        // (Taken off, its agent is told beside the next message.)
+      },
+    },
+    goals: loop.driver,
     // Its mode switches in the session grok has open: at once when nothing of it runs, else before its next prompt.
     switches: {
       mode: async (s, mode) => {

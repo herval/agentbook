@@ -53,12 +53,16 @@ import { sameFolder } from "../kit/hosted.ts";
 import { poll } from "../kit/poll.ts";
 import type { Poll } from "../kit/poll.ts";
 import { onPath } from "../kit/spawn.ts";
-import { going as workerGoing, shown as shownWorkers, stateOf } from "../../workers.ts";
+import { goalOpen } from "../../../shared/goals.ts";
+import { going as workerGoing, goingOf as workersGoing, shown as shownWorkers, stateOf } from "../../workers.ts";
 import type { Worker } from "../../workers.ts";
 import { limitsReader, openclawLimitsOf } from "../../limits.ts";
+import { didSteps } from "../../goals.ts";
+import { GOAL_COMMAND, goalLoop, goalSet, openGoal } from "../kit/goal.ts";
+import type { GoalRound, GoalTurn } from "../kit/goal.ts";
 import { cronPrompt, fold, forwarded, idOf, joined, keyAgent, MIME, mediaLines, mediaOf, midTurn, once, reported, sentIn, sentOf, seqOf, startsTurn, toolSent, yoursOf } from "./messages.ts";
 import type { OcDigest } from "./messages.ts";
-import type { Hosted, MediaOpts, PastSession, Runtime, RuntimeContext, RuntimeRow, SendOpts, SentFile, StartRequest } from "../runtime.ts";
+import type { Going, Hosted, MediaOpts, PastSession, Runtime, RuntimeContext, RuntimeRow, SendOpts, SentFile, StartRequest } from "../runtime.ts";
 
 const DAYS = Number(process.env.AGENTBOOK_OPENCLAW_DAYS || 0); // only sessions active in the last DAYS days (0: all of them)
 const PAGE = Number(process.env.AGENTBOOK_OPENCLAW_PAGE || 200); // sessions listed per call
@@ -66,6 +70,8 @@ const READERS = 4; // histories read at once while catching up with sessions age
 // What OpenClaw keeps in place of a message too big for its history: nothing anyone said.
 const OMITTED = /^\[Claude CLI history record omitted/;
 const QUIET_MS = 60 * 60e3; // a session idle this long is over, until it's active again
+const FAILED = /^The agent run failed before producing a reply\.?$/; // its agent's words for a turn that did, with no why
+const STILL_RUNS = /^Command still running \(session ([^\s,)]+)/; // what its exec tool answers as one goes on by itself
 // A cron job's own session, which each run of it takes over, and the job's id. The key a run has of its own
 // (":run:<id>") is only in cron.runs, and a webhook's run has a key like this with no job behind it.
 const JOB_KEY = /^agent:[^:]+:cron:([^:]+)$/;
@@ -86,7 +92,7 @@ function toolInput(request: { detail?: string; description?: string }): string {
   } catch {}
   return text;
 }
-const EVENTS = new Set(["sessions.changed", "session.message", "session.tool", "chat", "exec.approval.requested", "exec.approval.resolved", "plugin.approval.requested", "plugin.approval.resolved", "question.requested", "question.resolved", "cron", "skills.changed"]);
+const EVENTS = new Set(["sessions.changed", "session.message", "session.tool", "chat", "exec.approval.requested", "exec.approval.resolved", "plugin.approval.requested", "plugin.approval.resolved", "question.requested", "question.resolved", "cron", "skills.changed", "task"]);
 const CRON_MS = Number(process.env.AGENTBOOK_OPENCLAW_CRON_MS || 30000); // how often its routines are listed
 const SKILLS_MS = Number(process.env.AGENTBOOK_OPENCLAW_SKILLS_MS || 30 * 60e3); // how often its agents' skills are listed
 const AGENTS_MS = Number(process.env.AGENTBOOK_OPENCLAW_AGENTS_MS || 5 * 60e3); // and its agents themselves
@@ -168,6 +174,35 @@ interface Kept {
   media: ReturnType<typeof mediaOf>;
   held?: { id: string; job: { job: string; name: string; text: string }; at: string } | null;
   loaded: boolean;
+  // `at`: when the last entry read was said, by the gateway's clock.
+  at: string;
+  // When what was last sent it got there, among agentbook's looks at the sessions (`looks`), and how much is on its way:
+  // a look from before that says nothing of the turn it set off.
+  sent: number;
+  sending: number;
+  // The turn it's in, or was: when it began, here and by `at`; whether agentbook set it off for its goal; what its agent
+  // said last in it, or how it failed; and whether it was stopped from here (`stops`: how often it has been).
+  since: string;
+  from: string;
+  round: boolean;
+  said: string;
+  broke: string | null;
+  cut: boolean;
+  stops: number;
+  // Its turn is over, and agentbook sees whether another round of its goal follows.
+  closing: boolean;
+  // The commands it left running, for a thread with a goal (null: not asked yet), and the call that started each that
+  // went on by itself, by the id OpenClaw runs it under.
+  left: Going[] | null;
+  shells: Map<string, string>;
+}
+
+// What a look at a session says of its last turn, of all its row has (sessions.list).
+interface Row {
+  updatedAt?: number;
+  lastActivityAt?: number;
+  status?: string;
+  lastRunError?: unknown;
 }
 
 export function createOpenClaw(): Runtime {
@@ -192,6 +227,7 @@ export function createOpenClaw(): Runtime {
   // Looking at its sessions every few seconds (sync), and longer apart while it can't: 10s after a failure, doubling
   // to 5 minutes (kit/poll.ts).
   let loop: Poll | null = null;
+  let looks = 0; // its looks, and what's sent between them, in the order they came (Kept's `sent`)
   let gw = null; // the direct connection to a gateway, when one is set
   let gwState: GatewayState | null = null;
   // The owner's connection, with admin (gateway.ts's ADMIN_SCOPES): open while agentbook's device token has
@@ -577,7 +613,7 @@ export function createOpenClaw(): Runtime {
       // `upTo`: when the newest message the post has from the history was said, by who said it (copy()).
       const upTo = {};
       for (const m of kept) if (m.ext && Date.parse(m.at) > (upTo[m.from] || 0)) upTo[m.from] = Date.parse(m.at);
-      sessions.set(key, { updated: 0, active: false, running: false, cursor: null, seq: 0, seen: new Set(), posted, before, upTo, legacy: !posted.size && kept.some(copied), digest: blank(), say: null, media: [], loaded: false });
+      sessions.set(key, { updated: 0, active: false, running: false, cursor: null, seq: 0, seen: new Set(), posted, before, upTo, legacy: !posted.size && kept.some(copied), digest: blank(), say: null, media: [], loaded: false, at: "", sent: 0, sending: 0, since: "", from: "", round: false, said: "", broke: null, cut: false, stops: 0, closing: false, left: null, shells: new Map() });
     }
     return sessions.get(key);
   };
@@ -676,6 +712,7 @@ export function createOpenClaw(): Runtime {
   // agent (commands.list): OpenClaw's own and one for each skill it can use, with what each takes. A command comes in
   // through chat.send as one typed in Telegram does. Left out (`off`, with why): what agentbook's operator scopes
   // can't run (only an admin's or the gateway owner's may), what means nothing here, and what agentbook does itself.
+  // Its own /goal is only words its session keeps, which nothing goes round for: a thread's is agentbook's.
   const NOT_HERE = {
     new: "starts over, which OpenClaw lets only an admin do from outside: give agentbook admin in this machine’s OpenClaw setup on the Agents tab, or start a new thread on its wall",
     reset: "starts over, which OpenClaw lets only an admin do from outside: give agentbook admin in this machine’s OpenClaw setup on the Agents tab, or start a new thread on its wall",
@@ -714,13 +751,14 @@ export function createOpenClaw(): Runtime {
     const nameOf = (c) => String(c.name || "").replace(/^\//, "");
     const what = (x) => (x.choices?.length ? x.choices.map((o) => o?.value ?? o).join("|") : x.name);
     const hintOf = (args) => (Array.isArray(args) ? args : []).map((x) => (x.required ? `<${what(x)}>` : `[${what(x)}]`)).join(" ");
-    const rows = (Array.isArray(r?.commands) ? r.commands : []).filter((c) => nameOf(c));
-    const list = rows
+    const rows = (Array.isArray(r?.commands) ? r.commands : []).filter((c) => nameOf(c) && nameOf(c) !== GOAL_COMMAND.name);
+    const own = rows
       .filter((c) => !notHere(nameOf(c)))
       .map((c) => {
         const args = Array.isArray(c.args) ? c.args : [];
         return { name: nameOf(c), hint: hintOf(args), description: short(c.description, 200), from: c.source === "skill" ? "skill" : c.source === "plugin" ? "plugin" : "built-in", takes: args.some((x) => x.required) ? "req" : c.acceptsArgs || args.length ? "opt" : "" };
       });
+    const list = [GOAL_COMMAND, ...own];
     const off = rows.filter((c) => notHere(nameOf(c))).map((c) => ({ name: nameOf(c), why: notHere(nameOf(c)) }));
     commandLists.set(a, { at: Date.now(), list, off });
     return { list, off };
@@ -826,18 +864,87 @@ export function createOpenClaw(): Runtime {
   // A session that's running (or just was) is working: its turn began (the core brings back one that was done). Once
   // it stops, what the agent said last is its reply, and the turn is over. One that's quiet for an hour is over until
   // it's active again.
-  function setActive(key, active, updatedMs?: number) {
+  // `row`: the session as the gateway lists it.
+  function setActive(key, active, row: Row = {}) {
     const s = post(key);
     const se = session(key);
     if (!s) return;
-    if (active) ctx.emit({ e: "turn.start", thread: key });
+    const updatedMs = Number(row.updatedAt || row.lastActivityAt) || 0;
+    if (active && !se.active) turnOn(key);
+    else if (active) ctx.emit({ e: "turn.start", thread: key });
+    else if (se.closing) return;
     else if (se.active || s.busy) {
       reply(key);
-      ctx.emit({ e: "turn.end", thread: key });
+      if (rounds.has(key)) void turnOver(key, row);
+      else ctx.emit({ e: "turn.end", thread: key });
     } else if (s.state !== "done" && updatedMs && Date.now() - updatedMs > QUIET_MS && !(workers.get(key) || []).some(workerGoing)) {
       ctx.emit({ e: "gone", thread: key, reason: "Quiet", ended: iso(updatedMs), rests: true });
     }
     se.active = active;
+  }
+
+  /* ---------- its goal ---------- */
+
+  // A goal's rounds, which agentbook runs (kit/goal.ts): one after the other, in one long turn of the thread's.
+  const rounds = goalLoop({
+    goal: (key) => post(key)?.goal || null,
+    busy: (key) => session(key).active || session(key).closing || session(key).sending > 0,
+    waits: (key) => ctx.pending(key).length > 0,
+    left: (key) => [...(session(key).left || []), ...workersGoing(workers.get(key))],
+    run: (key, round) => void nextRound(key, round),
+    over: async (key, seen, round) => (ctx.goalRound ? ctx.goalRound(key, seen, round) : "this agentbook-cli runs no goals"),
+  });
+  // A turn of its begins: one that something sent from here set off (`of`: what that is of its goal), or one OpenClaw
+  // started, for a channel or because a command it left ended.
+  function turnOn(key: string, of?: GoalTurn) {
+    const se = session(key);
+    const since = new Date().toISOString();
+    Object.assign(se, { active: true, closing: false, cut: false, since, from: se.loaded ? se.at : since, round: !!of, said: "", broke: null });
+    rounds.began(key, of);
+    ctx.emit({ e: "turn.start", thread: key });
+  }
+  // The turn of one with a goal is over: the next round follows, or it rests. Its thread stays in its turn meanwhile.
+  async function turnOver(key: string, row: Row) {
+    const se = session(key);
+    Object.assign(se, { active: false, closing: true });
+    await loadLeft(key);
+    const state = stateOf(row.status);
+    const did = didSteps(se.digest.steps, se.from);
+    // What it says itself of why it failed, or what its session says of that.
+    const why = !se.said && (state === "failed" || state === "timed out") ? String(row.lastRunError || `Its turn ${state}.`) : null;
+    const error = (FAILED.test(se.broke || "") && why) || se.broke || why;
+    // As a command it left ends, OpenClaw wakes its agent and has it say nothing (NO_REPLY): no round of its goal.
+    const silent = !se.round && !se.said && !error && did === "talked";
+    const round = await rounds.over(key, { said: se.said, did, since: se.since, cut: silent || se.cut || state === "stopped", error }).catch((e): null => {
+      log(`OpenClaw: ${post(key)?.label || key}'s goal: ${e.message}`);
+      return null;
+    });
+    if (!se.closing) return; // another turn has begun
+    if (round && !se.cut) await nextRound(key, round);
+    else rests(key);
+  }
+  async function nextRound(key: string, { text, turn }: GoalRound) {
+    try {
+      await tell(key, text, { of: turn });
+    } catch (e) {
+      ctx.emit({ e: "failed", thread: key, why: e.message });
+      if (!session(key).active) rests(key);
+    }
+  }
+  function rests(key: string) {
+    session(key).closing = false;
+    ctx.emit({ e: "turn.end", thread: key });
+  }
+  // The commands a session's agent left running, as the gateway lists its tasks. A gateway from before it kept them has none.
+  async function loadLeft(key: string) {
+    const se = session(key);
+    const r = await call("tasks.list", { sessionKey: key, status: ["queued", "running"], limit: 50 }, 10000).catch((): null => null);
+    const left = (Array.isArray(r?.tasks) ? r.tasks : [])
+      .filter((t) => t.kind === "exec" && (t.status === "running" || t.status === "queued"))
+      .map((t): Going => ({ id: t.id, kind: "shell", title: se.digest.byId.get(se.shells.get(t.sourceId))?.title || "A command", started: iso(t.startedAt || t.createdAt) }));
+    const same = JSON.stringify(left) === JSON.stringify(se.left || []);
+    se.left = left;
+    if (!same) changed(key);
   }
 
   /* ---------- the subagents a session starts ---------- */
@@ -995,7 +1102,9 @@ export function createOpenClaw(): Runtime {
     // agentbook's first read of it since it started adds only what's newer than what the post already has from the
     // history, by who said it. What's older was copied, or left out, by the rules agentbook had then (a turn's last
     // words, what it sent OpenClaw itself), and reading it again by today's would add messages to turns long over.
-    if (!se.loaded && Date.parse(m.when) < (se.upTo[m.from] || 0)) return;
+    // (That newest one may be there by another id: agentbook read some without theirs, up to 0.9.0.)
+    const [when, upTo] = [Date.parse(m.when), se.upTo[m.from] || 0];
+    if (!se.loaded && (when < upTo || (when === upTo && conversationOf(ctx.state, key).some((x) => x.ext && x.from === m.from && Date.parse(x.at) === when && x.text === m.text)))) return;
     const files = keep(key, ext, media, m.from);
     ctx.emit({ e: "message", thread: key, ext, ...m, files });
     if (se.loaded || young) for (const fid of files) ctx.fetchFile(fid);
@@ -1036,6 +1145,7 @@ export function createOpenClaw(): Runtime {
     if (se.seen.has(id)) return;
     se.seen.add(id);
     const at = iso(m.timestamp || entry.timestamp) || new Date().toISOString();
+    if (at > se.at) se.at = at;
     const seq = (entry.__openclaw || m.__openclaw)?.seq;
     if (startsTurn(m)) {
       reply(key); // the turn before it is over
@@ -1057,8 +1167,11 @@ export function createOpenClaw(): Runtime {
       if (!text.trim()) return;
       addSay(d, { id: `${id}:say`, at, text });
       se.say = { id: `${id}:say`, text, at };
+      if (at > se.from) se.broke = text;
     } else {
       const said = fold(d, m, id, at, post(key)?.cwd);
+      const shell = m.role === "toolResult" && STILL_RUNS.exec(textOf(m.content))?.[1];
+      if (shell) se.shells.set(shell, m.toolCallId);
       const media = m.role === "assistant" ? [...mediaOf(m, seq), ...sentOf([...sentIn(m), ...toolSent(m, key)], seq)] : [];
       se.media.push(...media);
       if (joined(m) && !said) {
@@ -1067,6 +1180,7 @@ export function createOpenClaw(): Runtime {
         return;
       }
       // A reply that's only a picture (or a video, a sound, a file) is a reply too.
+      if (said && at > se.from) Object.assign(se, m.stopReason === "error" ? { said: "", broke: said } : { said, broke: null });
       if (said) se.say = { id: `${id}:say`, text: said, at };
       else if (media.length && !se.say) se.say = { id: `${id}:say`, text: "", at };
     }
@@ -1219,6 +1333,7 @@ export function createOpenClaw(): Runtime {
     try {
       if (Date.now() - agentsAt > AGENTS_MS) await loadAgents();
       if (Date.now() - presenceAt > 5 * 60e3) await loadPresence();
+      const look = ++looks;
       const rows = await listSessions();
       if (!gw && !connected) reached(true); // through the command; a gateway's connection says for itself
       connected = true;
@@ -1245,9 +1360,10 @@ export function createOpenClaw(): Runtime {
         ensurePost(row);
         if (ctx.keptOff(row.key)) continue;
         if (!se.loaded) catchUp(row.key);
-        else if (updated !== se.updated || active) await readHistory(row.key).catch((e) => log(`openclaw history ${row.key}: ${e.message}`));
+        else if (updated !== se.updated || active || se.active) await readHistory(row.key).catch((e) => log(`openclaw history ${row.key}: ${e.message}`));
         se.updated = updated;
-        setActive(row.key, active, updated);
+        if (active || (!se.sending && look > se.sent)) setActive(row.key, active, row);
+        if (!se.active && !se.closing && (se.left ? se.left.length : goalOpen(post(row.key)?.goal))) await loadLeft(row.key);
       }
       await syncAsks();
       if (Date.now() - jobsAt > CRON_MS) await loadRoutines();
@@ -1296,12 +1412,43 @@ export function createOpenClaw(): Runtime {
   // `command`: a slash command, which OpenClaw runs as it does one typed in Telegram, and never steers into a run.
   // `owner`: all of it is this machine's owner's own words (delivery.ts), which go over the owner's connection.
   async function send(key: string, text: string, files: (AnswerFile | FileEvent)[] = [], { command = null, owner = false }: Partial<SendOpts> = {}) {
-    const se = session(key);
+    if (command === GOAL_COMMAND.name) return setGoal(key, text, owner);
     const { attachments, left } = attachmentsOf(files);
     leftBehind(key, left);
     if (!text.trim() && !attachments.length) return;
-    await (owner ? ownerCall : call)("chat.send", { sessionKey: key, message: text, idempotencyKey: idem(), ...(attachments.length ? { attachments } : {}), ...(se.active && !command ? { queueMode: "steer" } : {}) }, attachments.length ? 120e3 : 30000);
-    if (!se.active) setActive(key, true);
+    // (A command goes as typed, with nothing beside it.)
+    const beside = command ? undefined : rounds.beside(key);
+    await tell(key, [text, beside].filter(Boolean).join("\n\n"), { attachments, command, owner, of: command ? undefined : rounds.message(key, text) });
+  }
+  // A typed `/goal …`, whose words are on its thread already (cli/goals.ts's typed).
+  async function setGoal(key: string, text: string, owner = false) {
+    const words = goalSet(text);
+    // (Taken off, its agent is told beside the next message.)
+    if (!words && text.replace(/^\/goal\b/, "").trim()) return;
+    if (!words) return void ctx.emit({ e: "message", thread: key, from: "agent", via: "dash", text: rounds.show(post(key)), command: GOAL_COMMAND.name });
+    const facts = (await ctx.goalFacts?.(key)) || "";
+    await tell(key, [openGoal(words), facts].filter(Boolean).join("\n\n"), { owner: owner && !facts, of: { goal: words } });
+  }
+  // Words of anyone's as a turn of the session's, or into the one it's in.
+  async function tell(key: string, message: string, { attachments = [], command = null, owner = false, of }: { attachments?: ReturnType<typeof attachmentsOf>["attachments"]; command?: string | null; owner?: boolean; of?: GoalTurn } = {}) {
+    const se = session(key);
+    const { stops } = se;
+    se.sending++;
+    try {
+      await (owner ? ownerCall : call)("chat.send", { sessionKey: key, message, idempotencyKey: idem(), ...(attachments.length ? { attachments } : {}), ...(se.active && !command ? { queueMode: "steer" } : {}) }, attachments.length ? 120e3 : 30000);
+    } finally {
+      se.sending--;
+    }
+    se.sent = ++looks;
+    if (!se.active) turnOn(key, of);
+    else if (of) {
+      se.round = true;
+      rounds.began(key, of);
+    }
+    // Stopped as that was on its way.
+    if (se.stops !== stops) {
+      await abort(key).catch((e) => log(`OpenClaw: couldn't stop ${key}: ${e.message}`));
+    }
     setTimeout(() => void loop?.now(), 1500).unref?.();
   }
 
@@ -1310,12 +1457,15 @@ export function createOpenClaw(): Runtime {
   // is (`title`): OpenClaw names only the sessions its own apps start, so its list would show the key. A gateway from
   // before sessions had a permission mode, or a name given at the start, turns that field away: the session starts
   // without it, and the thread says so for the mode.
-  async function start({ agent, prompt, shown = prompt, title, files = [], lid, mode }: StartRequest) {
+  async function start({ agent, prompt, shown = prompt, title, files = [], lid, mode, goal }: StartRequest) {
     const id = String(agent).startsWith(AGENT) ? String(agent).slice(AGENT.length) : "main";
     const { attachments, left } = attachmentsOf(files);
     const displayName = title ? short(title, 120) : "";
     const permissionMode = mode ? PERMISSION_MODES[mode] : undefined;
-    let params: Record<string, unknown> = { agentId: id, key: `agentbook-${lid}`, message: prompt, idempotencyKey: lid, ...(displayName ? { displayName } : {}), ...(permissionMode ? { permissionMode } : {}), ...(attachments.length ? { attachments } : {}) };
+    const message = goal ? [openGoal(goal.text), goal.also].filter(Boolean).join("\n\n") : prompt;
+    // (One start is never two sessions, by its idempotencyKey, which OpenClaw takes only from a device of its own: the
+    // `openclaw` command is none.)
+    let params: Record<string, unknown> = { agentId: id, key: `agentbook-${lid}`, message, ...(gw ? { idempotencyKey: lid } : {}), ...(displayName ? { displayName } : {}), ...(permissionMode ? { permissionMode } : {}), ...(attachments.length ? { attachments } : {}) };
     const create = (p: Record<string, unknown>) => ownerCall("sessions.create", p, attachments.length ? 120e3 : 30000);
     let r;
     for (;;) {
@@ -1332,19 +1482,33 @@ export function createOpenClaw(): Runtime {
     const unmoded = !!permissionMode && !("permissionMode" in params);
     if (r?.runStarted === false && r.runError) throw new Error(r.runError.message || String(r.runError));
     const key = r.key;
-    session(key);
+    session(key).sent = ++looks;
     // Its history has the prompt as yours: the thread shows what you posted instead.
-    ctx.echo(key, prompt);
+    ctx.echo(key, message);
     ensurePost({ key, agentId: id, createdAt: Date.now(), updatedAt: Date.now(), ...("displayName" in params ? { displayName } : {}) }, { lid, prompt });
     ctx.emit({ e: "message", thread: key, from: "human", via: "dash", text: shown, files: files.map((f) => f.id), resume: lid });
     if (unmoded) ctx.emit({ e: "message", thread: key, from: "agent", via: "dash", text: "This OpenClaw gateway doesn't take a mode for a session yet, so it works in the gateway's own." });
     leftBehind(key, left);
-    setActive(key, true);
+    turnOn(key, goal ? { goal: goal.text } : undefined);
+    session(key).from = ""; // all there is of it
     return { id: key };
   }
 
+  // Only what started a turn may stop it, says OpenClaw 2026.9.4, or one with admin. Each run of the `openclaw` command is
+  // someone new to it, so none of them may.
+  async function abort(key: string) {
+    const se = session(key);
+    se.cut = true;
+    try {
+      await call("sessions.abort", { key, clearQueued: true });
+    } catch (e) {
+      se.cut = false; // the turn goes on, and counts
+      throw !gw && /^unauthorized\b/i.test(e.message) ? new Error("OpenClaw takes Stop only from a connected gateway. Connect the gateway under Add agents.") : e;
+    }
+  }
   async function interrupt(key: string) {
-    await call("sessions.abort", { key, clearQueued: true });
+    session(key).stops++;
+    await abort(key);
   }
 
   async function read(key: string) {
@@ -1929,12 +2093,14 @@ export function createOpenClaw(): Runtime {
     // Its MCP servers: agentbook's, whose tools its plugin on the gateway gives OpenClaw's agents, once it says it has
     // them.
     mcps: (id) => (tools?.installed ? handedMcps(ctx, id) : null),
-    working: (key) => !!sessions.get(key)?.active,
+    working: (key) => !!sessions.get(key)?.active || !!sessions.get(key)?.closing,
     // Its history is being read, which its thread shows meanwhile.
     syncing: (key) => waiting.includes(key) || reading.has(key),
     blocked: (s) => (JOB_KEY.test(s.id) ? "OpenClaw doesn't take messages in a cron job's own session. The job's runs add to this thread." : null),
     resumeCommand: (s) => (JOB_KEY.test(s.id) ? null : `openclaw tui --session ${s.session_id}`),
     commands: { list: (s) => commands(s) },
+    goals: rounds.driver,
+    going: (s) => sessions.get(s.id)?.left || [],
     workers: { list: workersOf, steps: workerStepsOf },
     // Its agents' files are on the gateway's machine, which may not be this one.
     files: {

@@ -9,6 +9,7 @@ import { waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { clock } from "../../lib/format.ts";
 import { useNow } from "../../lib/hooks.ts";
+import { plainMentions } from "../../lib/mentions.tsx";
 import { taskHref, threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -86,7 +87,7 @@ function Bar({ s, g }: { s: Thread; g: Goal }) {
               <Icon name="down" className="chev" />
             </span>
           </b>
-          {sameGoal(why, s.title) ? null : <span>{why}</span>}
+          {sameGoal(why, s.title) ? null : <span>{plainMentions(why)}</span>}
         </span>
       </button>
       {mine ? (
@@ -118,7 +119,7 @@ function More({ id, s, g, why, going, onEdit }: { id: string; s: Thread; g: Goal
             {before.map((c) => (
               <li key={c.at} className={c.met ? "is-met" : undefined}>
                 <time dateTime={c.at}>{clock(c.at)}</time>
-                <span>{c.why}</span>
+                <span>{plainMentions(c.why)}</span>
               </li>
             ))}
           </ol>

@@ -5,7 +5,8 @@
 // answered by fake-openclaw-state.ts; the ones that change something broadcast sessions.changed. It ticks every
 // `tickMs`, as OpenClaw does every 30s, and it can go away for a while (down, up) or go quiet (freeze). It can
 // hold back its answers to one method (hold), as a busy gateway takes minutes to read a history, and say what
-// was added to a session's history as session.message events (tell).
+// was added to a session's history as session.message events (tell). With `plays`, a turn takes a while
+// (fake-openclaw-turns.ts).
 //
 // Scopes, as OpenClaw has them: a device is approved for the scopes it first asked for, its token has those, and a
 // connection asking for more than its token has is turned down (AUTH_SCOPE_MISMATCH), or for more than its device
@@ -30,6 +31,7 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { answer, type OcState, type Params } from "./fake-openclaw-state.ts";
+import { createTurns } from "./fake-openclaw-turns.ts";
 
 // A device as the gateway keeps it: approved or waiting, what it asked for, what it was approved for (`scopes`), its
 // token and what that has.
@@ -149,7 +151,7 @@ const ADMIN = "operator.admin";
 const ADMIN_ONLY = new Set(["cron.run", "cron.update", "cron.add", "cron.remove", "config.patch"]);
 const within = (asked: string[] | undefined, has: string[] | null | undefined) => (asked || []).every((x) => (has || []).includes(x) || (has || []).includes(ADMIN));
 
-export function startGateway({ dir, token, port = 0, tickMs = 30000 }: { dir: string; token?: string; port?: number; tickMs?: number }) {
+export function startGateway({ dir, token, port = 0, tickMs = 30000, plays = false }: { dir: string; token?: string; port?: number; tickMs?: number; plays?: boolean }) {
   const devices = new Map<string, Device>(); // device id -> { approved, deviceToken, scopes (what it was approved for), tokenScopes }
   const upgrades = new Map<string, Upgrade>(); // request id -> { deviceId, scopes, result, waiters: [resolve] }
   const sends: { method: string; params: FrameParams; owner: boolean }[] = []; // chat.send and sessions.create: { method, params, owner }
@@ -157,6 +159,7 @@ export function startGateway({ dir, token, port = 0, tickMs = 30000 }: { dir: st
   let limited = false; // turning every sign-in away, as after too many failed ones from an address
   let frozen = false; // connected, but saying and answering nothing, like a gateway on a laptop that slept
   const held = new Map<string, [Conn, Frame][]>(); // method -> the requests for it not answered yet
+  const refused = new Map<string, string>(); // method -> what it says instead of answering
   const requests = new Map<string, string>(); // request id -> device id
   const bootstraps = new Map<string, Bootstrap>(); // bootstrap token -> { expiresAt, deviceId, revoked }
   const conns = new Set<Conn>();
@@ -286,6 +289,7 @@ export function startGateway({ dir, token, port = 0, tickMs = 30000 }: { dir: st
     if (f.method === "connect") return connect(c, f);
     if (!c.hello) return refuse(c, f.id, "unauthorized: connect first");
     if (held.has(f.method)) return held.get(f.method).push([c, f]);
+    if (refused.has(f.method)) return refuse(c, f.id, refused.get(f.method)!);
     const admin = (c.scopes || []).includes(ADMIN);
     if (ADMIN_ONLY.has(f.method) && !admin) return c.send({ type: "res", id: f.id, ok: false, error: { code: "INVALID_REQUEST", message: "missing scope: operator.admin" } });
     if (f.method === "chat.send" || f.method === "sessions.create") sends.push({ method: f.method, params: f.params || {}, owner: admin });
@@ -317,7 +321,7 @@ export function startGateway({ dir, token, port = 0, tickMs = 30000 }: { dir: st
       return Promise.resolve(handler({ params: f.params || {}, client: { connId: c.connId, connectionSignal: c.ended.signal }, respond })).catch((e) => refuse(c, f.id, e.message));
     }
     try {
-      c.send({ type: "res", id: f.id, ok: true, payload: answer(dir, f.method, f.params || {}) });
+      c.send({ type: "res", id: f.id, ok: true, payload: turns?.answer(f.method, f.params || {}) || answer(dir, f.method, f.params || {}) });
       if (CHANGES.has(f.method)) broadcast("sessions.changed", { reason: f.method });
     } catch (e) {
       refuse(c, f.id, e.message, (e as ErrorWithDetails).details);
@@ -508,6 +512,11 @@ export function startGateway({ dir, token, port = 0, tickMs = 30000 }: { dir: st
       held.delete(method);
       for (const [c, f] of waiting) onRequest(c, f);
     },
+    // Answers `method` with this error from now on (null: as it does).
+    refuse(method: string, message: string | null) {
+      if (message) refused.set(method, message);
+      else refused.delete(method);
+    },
     // How many requests for `method` it's holding.
     holding: (method: string) => held.get(method)?.length || 0,
     // What was added to a session's history from its `from`th entry on, as session.message events: each with
@@ -520,6 +529,8 @@ export function startGateway({ dir, token, port = 0, tickMs = 30000 }: { dir: st
         broadcast("session.message", { sessionKey: key, agentId: x.agentId, message: { ...m, __openclaw: { ...m.__openclaw, id, seq: i + 1 } }, messageId: id, messageSeq: i + 1 });
       });
     },
+    // What agentbook's tools answered its agents, with `plays`.
+    called: () => turns?.called || [],
     connects,
     fetches,
     ranges,
@@ -550,6 +561,7 @@ export function startGateway({ dir, token, port = 0, tickMs = 30000 }: { dir: st
       server.close();
     },
   };
+  const turns = plays ? createTurns({ dir, broadcast, tell: gateway.tell, run: gateway.run }) : null;
   return new Promise<typeof gateway>((resolve) =>
     server.listen(port, "127.0.0.1", () => {
       gateway.url = `ws://127.0.0.1:${portOf()}`;

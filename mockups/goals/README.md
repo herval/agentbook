@@ -20,7 +20,7 @@ The spec for starting a thread **as a goal**: a goal makes the thread the lead o
 | Woken | any message; met one round later | `turn/start` with the news, then `status: "active"`; met three rounds later |
 | Trap | waiting rules written into the goal make the checker call it met | the pause has to land before the turn ends |
 
-Hermes 1.0.8 took `/goal` over ACP: the first round follows by itself seconds later, `/goal wait <pid> <why>` holds it, `/goal unwait` lets it go, and a message steered into a round pauses the goal. OpenClaw, Grok Build and Antigravity were read in their docs only.
+Hermes 1.0.8 took `/goal` over ACP: the first round follows by itself seconds later, `/goal wait <pid> <why>` holds it, `/goal unwait` lets it go, and a message steered into a round pauses the goal. OpenClaw, Grok Build and Antigravity were read in their docs only, until 31 December: they go on agentbook's own loop now ([design/goals.md](../../design/goals.md#or-agentbooks)).
 
 Then all three led a goal at once, each in a group on Auto, with the build of steps 1 to 3: Codex was done after 60 seconds, Claude Code after 91, Hermes after 123, with one plan to OK each.
 

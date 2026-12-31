@@ -69,6 +69,7 @@ node test/gate.ts     # the gate: a fake server sends a real CLI good and bad co
 node test/goals.ts    # a thread with a goal: its rounds, asleep while its threads work, woken with what they say, Pause, a limit, stuck, a side thread off it (Claude Code)
 node test/goal-loop.ts # what a goal does when things go wrong or cross: two leads that ping each other, a queue on hold, an error, a command left running, archived
 node test/goal-agents.ts # a goal on Codex and Hermes, each with its own /goal (ONLY=codex or ONLY=hermes for one)
+node test/goal-rounds.ts # a goal whose rounds agentbook runs itself, on Antigravity, Grok and OpenClaw: what counts as met, asleep and woken, paused, stopped, stuck on an error, over a restart (`grok` after it for one)
 node test/goal-fallbacks.ts # a goal its thread's fallbacks go on with, and what comes back with it
 node test/leads.ts    # what a lead may do in its group: its plan OK'd once, what it asks after that, its threads' questions
 node test/booked.ts   # work a lead books on Tasks, for an agent or a person, with a day: who may, who hears on the day, and how the goal sleeps until then
