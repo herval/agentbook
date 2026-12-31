@@ -61,7 +61,7 @@ export interface Shell {
 declare global {
   interface Window {
     agentbookShell?: Shell;
-    // For agentbook for Mac: whether loading this page again would lose something (main.tsx).
+    // For agentbook for Mac and the iPhone app: whether loading this page again would lose something (main.tsx).
     agentbookBusy?: () => boolean;
   }
 }

@@ -15,6 +15,8 @@ import { toast } from "./toast.ts";
 import type { AuthMe, Person } from "./types.ts";
 
 const AFTER_SIGNIN_KEY = "agentbook.after-signin";
+// Set by the page that put this machine on the account (plugin/cli/first-run.ts), whose tab signs in by itself after, once.
+export const FIRST_RUN_KEY = "agentbook.first-run";
 
 // What the last sign-in through the relay came back with (?signin=…, server/api/signin.ts), taken off the address
 // once: the sign-in page says it.
@@ -61,6 +63,7 @@ export async function boot() {
   if (!me?.user) return void (me && shell() && !readPref(LEFT, false) && signInWithPhone());
   if (readPref(LEFT, false)) setPref(LEFT, false);
   try {
+    sessionStorage.removeItem(FIRST_RUN_KEY);
     const saved = sessionStorage.getItem(AFTER_SIGNIN_KEY);
     if (saved) {
       sessionStorage.removeItem(AFTER_SIGNIN_KEY);

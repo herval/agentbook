@@ -204,7 +204,8 @@ What differs from the plan:
 - **The relay keeps no table of phones.** The plan had one. A hub already has its phones' push addresses, and says the address with each notification, so the relay stores nothing new.
 - **At your desk, your phone waits 30 seconds.** If you clicked or typed in a browser in the last 2 minutes, a notification holds for 30 seconds, and doesn't go if you saw to it meanwhile.
 - **Sharing goes to a thread you have**, not a new one.
-- **Not built:** the other hub sending while the paired one is off, and a Live Activity.
+- **Another hub while one is off** (2026-12-31): a phone paired with several hubs goes on at the next one that answers, and back to your primary (`Standby.swift` in agentbook-ios, `GET /api/phones/hubs` here). It's paired with each by its own code.
+- **Not built:** the other hub sending notifications while the one in use is off and the app is closed, and a Live Activity.
 - **The sign-in stays 30 days**, and Face ID renews it.
 
 Two things the Simulator can't show, so they're for a real phone: a key the Secure Enclave guards with Face ID (the Simulator's doesn't), and the extension opening a notification (its pushes skip extensions; the app opening one itself is tested, and shares the code).

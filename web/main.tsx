@@ -54,8 +54,9 @@ document.addEventListener("visibilitychange", () => document.visibilityState ===
 alsoWriting(editing);
 const askFirst = (e: Event) => e.preventDefault();
 usePageUi.subscribe(() => (editing() ? window.addEventListener : window.removeEventListener)("beforeunload", askFirst));
-// agentbook for Mac asks before it loads this page at another of its addresses (move in mac/App/Sources/Model.swift). A
-// dialog counts too, but not Add phone's code, which opens again with the page, until a phone waits there for your yes.
-if (shell()?.platform === "macos") window.agentbookBusy = () => writing() || anyStaged() || !!document.querySelector("dialog[open]:not(.modal--phone), [data-phone-ask]");
+// agentbook for Mac asks before it loads this page at another of its addresses (move in mac/App/Sources/Model.swift), and
+// the iPhone app before it goes on at another hub (Standby.swift in agentbook-ios). A dialog counts too, but not Add
+// phone's code, which opens again with the page, until a phone waits there for your yes.
+if (shell()?.platform === "macos" || shell()?.platform === "ios") window.agentbookBusy = () => writing() || anyStaged() || !!document.querySelector("dialog[open]:not(.modal--phone), [data-phone-ask]");
 createRoot(document.getElementById("root")).render(<App />);
 boot();
