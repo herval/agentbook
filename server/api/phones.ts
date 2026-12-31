@@ -22,9 +22,11 @@ import type { PairPayload, PhoneClaim, PhonePush, SigninPayload } from "../../pl
 import type { PasskeyKey } from "../../plugin/shared/signed.ts";
 import type { PasskeySignature } from "../../plugin/shared/types.ts";
 import { sha256 } from "../../plugin/shared/hash.ts";
+import { isLocalhost } from "../../plugin/shared/hosts.ts";
+import { PeerTables } from "../../plugin/shared/storage/peers.ts";
 import { phoneAddress } from "../../plugin/shared/page-address.ts";
 import type { PhoneAddress } from "../../plugin/shared/page-address.ts";
-import { PUBLIC_ORIGIN } from "../config.ts";
+import { ACCOUNT, PUBLIC_ORIGIN } from "../config.ts";
 import { accounts, firstAdmin, log, storage } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req } from "../core/http.ts";
@@ -35,6 +37,7 @@ import type { PhoneRow } from "../storage/phones.ts";
 import { deviceFor } from "../core/refs.ts";
 import { wantsOf } from "./phone-notes.ts";
 import { prefsOf } from "./prefs.ts";
+import { hubsView } from "./mesh.ts";
 import { cookieToken } from "./people.ts";
 import { PAGE_OK, bring, signedHere } from "./passkeys.ts";
 import { terminals } from "./terminals.ts";
@@ -249,6 +252,29 @@ route("GET", "/api/phones/waiting", (req, res) => {
   const waiting = wants.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
   // The theme too: the app's icon in the menu bar is the theme's.
   ok(res, { badge, waiting, theme: prefsOf(req.user.id).theme });
+});
+
+// Your hubs, each with every thread, for the app to go on at another one it's paired with while this one is off
+// (AgentbookKit's Standby.swift in agentbook-ios). `page`: where a phone opens it, so not one that opens only on its own
+// computer. `here`: this one. `primary`: the one you picked, where the app goes back to.
+export interface PhoneHub {
+  id: string;
+  name: string;
+  page: string;
+  here: boolean;
+  primary: boolean;
+}
+route("GET", "/api/phones/hubs", (req, res) => {
+  const view = req.user.id === ACCOUNT?.person ? hubsView() : null;
+  const machines = view?.machines || [];
+  const peers = storage.use(PeerTables);
+  const hubs = machines.filter((m) => m.hub).flatMap((m): PhoneHub[] => {
+    // This page's own machine comes first (hubsView).
+    const here = m === machines[0];
+    const page = here ? PUBLIC_ORIGIN : peers.byMachine(m.id)?.site;
+    return page && (here || localOk() || !isLocalhost(page)) ? [{ id: m.id, name: m.name, page, here, primary: view.primary?.chosen === m.id }] : [];
+  });
+  ok(res, { hubs });
 });
 
 // Where this phone's notifications go, from the phone itself; `token` null for none.
