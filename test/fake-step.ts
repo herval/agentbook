@@ -10,7 +10,8 @@ export function stepIn(text: string): Record<string, unknown> | null {
 // A round of a goal (/goal), as a stand-in agent does one: what FAKE_GOAL says now, a JSON file the test writes. `call`:
 // a tool of agentbook's it calls in that round, once. `end`: how it, or its judge, ends the goal, and `why`; or its plan is
 // out of usage (Codex). It changes a file too, but for one that only talks (`talks`) or runs a command (`looks`). `gap`: how
-// long till the next one starts, or its judge is through with it (Hermes).
+// long till the next one starts, or its judge is through with it (Hermes). `leaves`: it leaves a command running, once, until
+// the file of that name is there (Antigravity).
 export interface GoalRound {
   say?: string;
   talks?: boolean;
@@ -20,12 +21,13 @@ export interface GoalRound {
   call?: [string, object];
   end?: "done" | "blocked" | "needs_user" | "usage";
   why?: string;
+  leaves?: string;
 }
 export function goalRound(): GoalRound {
   const file = process.env.FAKE_GOAL;
   if (!file || !fs.existsSync(file)) return {};
   const r = JSON.parse(fs.readFileSync(file, "utf8")) as GoalRound;
-  if (r.call) fs.writeFileSync(file, JSON.stringify({ ...r, call: undefined }));
+  if (r.call || r.leaves) fs.writeFileSync(file, JSON.stringify({ ...r, call: undefined, leaves: undefined }));
   return r;
 }
 export async function callBook(url: string, name: string, args: object): Promise<unknown> {

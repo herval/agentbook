@@ -40,7 +40,7 @@ const check = (cond: unknown, label: string, extra: unknown = ""): void => {
   const typed = { command: "goal" };
   check(goesIn({ queue_paused: "stopped" }, typed) && goesIn({ goal: goal("on"), queue_paused: "stopped" }, typed) && !goesIn({ goal: goal("paused"), queue_paused: "stopped" }, typed), "a goal set or taken off goes through that one too, unless the goal itself is held");
   check(!goesIn({ goal: goal("on"), queue_paused: "stopped" }, {}) && goesIn({ goal: goal("paused") }, {}), "what its person wrote waits with the queue alone");
-  check(capsOf("codex").goalTokens && !capsOf("claude-code").goalTokens && !capsOf("hermes").goalTokens, "only Codex says as it goes how many tokens a goal has used, which a limit on them needs");
+  check(["codex", "antigravity", "grok"].every((k) => capsOf(k).goalTokens) && !["claude-code", "hermes", "openclaw"].some((k) => capsOf(k).goalTokens), "only Codex, Antigravity and Grok say as they go how many tokens a goal has used, which a limit on them needs");
 }
 
 // ---------- 2. Claude Code threads ----------

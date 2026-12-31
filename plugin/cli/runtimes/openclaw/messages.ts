@@ -6,6 +6,7 @@ import { textOf } from "../../../shared/text.ts";
 import path from "node:path";
 import { addSay, addTool, blank, toolDone } from "../kit/steps.ts";
 import { countMcp } from "../../../shared/mcps.ts";
+import { ownWords } from "../kit/goal.ts";
 import type { DriverDigest } from "../kit/steps.ts";
 
 // A thread's steps, and the turn its agent last said something in (`spoke`): a claude-cli agent's record of a run says
@@ -52,7 +53,7 @@ export const withoutMedia = (text) => mediaLines(text).text;
 // sent are and what's in them) or after it (where it saved the files agentbook sent with it; the pictures it
 // hands a claude-cli agent, as `@<path>` lines; yours come as the message's media). null when OpenClaw wrote
 // all of it: another session's or a tool's result handed to the agent ("[Inter-session message]"), a
-// reminder, a command that finished, a turn a restart cut short. OpenClaw says whose a message is (`provenance`), except in a claude-cli agent's
+// reminder, a command that finished, a turn a restart cut short; and when agentbook did, for the thread's goal. OpenClaw says whose a message is (`provenance`), except in a claude-cli agent's
 // history, which it reads back from Claude Code's transcript; there its words tell.
 // A command its agent left running in the background wakes the agent when it ends, with "Exec completed (<id>, code 0) ::
 // <the end of its output>" ("Exec failed (…)" and, from a node, "Exec finished (node=…)") as a message with no `provenance`:
@@ -81,7 +82,7 @@ export function yoursOf(text, provenance?: { kind?: string } | null) {
   if (provenance?.kind && provenance.kind !== "external_user") return null;
   if (String(text || "").includes("[Inter-session message]")) return null;
   const t = withoutAttached(String(text || "").replace(RESUMED, "").replace(NOTES, "").replace(SKILLS, "")).replace(CLI_IMAGES, "").trim();
-  return OPENCLAWS.some((re) => re.test(t)) ? null : CUT.test(t) ? "" : t;
+  return OPENCLAWS.some((re) => re.test(t)) ? null : CUT.test(t) ? "" : ownWords(t);
 }
 // What a cron job tells its agent, in a session of the job's own or one it names (`--session session:<name>`):
 // "[cron:<job> <name>] <its prompt>", then the time and what OpenClaw tells a run nobody's watching. It comes with no
@@ -193,10 +194,11 @@ export function toolSent(m, key) {
 // its reply once.
 export const once = (media) => media.filter((x, i) => !x.ref?.source || !media.some((y, j) => y.name.toLowerCase() === x.name.toLowerCase() && (!y.ref?.source || j < i)));
 
-// A history entry's id in OpenClaw (or, for one without, what it says, and when).
+// A history entry's id in OpenClaw (or, for one without, what it says, and when): the same one whether it came in a
+// page of the history, as it is, or with what's new since a cursor, or an event, inside what those say of it.
 export const idOf = (entry) => {
   const m = entry?.message || entry;
-  return entry?.id || m?.id || entry?.__openclaw?.id || `${m?.role}:${m?.timestamp || ""}:${textOf(m?.content).slice(0, 60)}`;
+  return entry?.id || m?.id || m?.__openclaw?.id || entry?.messageId || `${m?.role}:${m?.timestamp || ""}:${textOf(m?.content).slice(0, 60)}`;
 };
 // Where in its session's history an entry is (OpenClaw numbers them from 1), or 0 when it doesn't say.
 export const seqOf = (entry) => Number((entry?.message || entry)?.__openclaw?.seq) || 0;

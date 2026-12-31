@@ -16,7 +16,6 @@
 
 import type { GoalDriver, GoalSeen } from "../../goals.ts";
 
-export const GOAL_COMMAND = { name: "goal", hint: "[<goal>|clear|pause|resume]", description: "Keep going until the goal is met", takes: "opt" as const, from: "built-in" as const };
 // What `/goal …` answers itself, which says nothing the thread's bar doesn't.
 export const GOAL_SAYS = /^(⊙ Goal set|⏳ Goal parked|▶ (Wait barrier cleared|Goal resumed)|⏸ Goal paused|✓ Goal cleared)/;
 // A round Hermes started: its prompt is Hermes's words, not its person's.

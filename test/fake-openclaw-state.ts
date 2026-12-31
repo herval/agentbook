@@ -80,6 +80,8 @@ export interface OcState {
   // An agent's artifacts' bytes, by artifact id.
   media?: Record<string, string>;
   unreachable?: string;
+  // What it says to a Stop, as 2026.9.4 to one that didn't start the turn.
+  noAbort?: string;
   // The sessions.create fields it doesn't know.
   unknownCreate?: string[];
   // Commands waiting to be allowed (exec.approval), and its tools (plugin.approval: Read, Skill… on a Claude CLI
@@ -200,8 +202,9 @@ export function answer(dir: string, method: string, params: Params = {}) {
       // A session whose history takes a while to read (`slowMs`), to see its post syncing meanwhile.
       if (x.slowMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, x.slowMs);
       // As the gateway pages it: what's new since a cursor (or a reset, when that's more than a page), or else
-      // the latest `limit` entries, `offset` back from the newest, saying whether there are older ones.
-      const all = x.messages.map((m, i) => ({ ...shown(m), id: m.__openclaw?.id || `${x.sessionId || x.key}#${i}`, __openclaw: { ...m.__openclaw, seq: i + 1 } }));
+      // the latest `limit` entries, `offset` back from the newest, saying whether there are older ones. An entry's id
+      // is in what it says of itself (__openclaw), and what's new comes each inside what an event says of it.
+      const all = x.messages.map((m, i) => ({ ...shown(m), __openclaw: { ...m.__openclaw, id: m.__openclaw?.id || `${x.sessionId || x.key}#${i}`, seq: i + 1 } }));
       const limit = Number(params.limit) || 200;
       const tail = { deltaCursor: `c${all.length}:${x.sessionId}`, sessionInfo: { hasActiveRun: !!x.hasActiveRun } };
       if (params.cursor) {
@@ -209,7 +212,7 @@ export function answer(dir: string, method: string, params: Params = {}) {
         const from = Number(at);
         // Another session under this key (a cron job's next run) has none of what was read.
         if (sessionId !== String(x.sessionId) || from > all.length || all.length - from > limit) return { kind: "reset" };
-        return { kind: "delta", messages: all.slice(from), ...tail };
+        return { kind: "delta", messages: all.slice(from).map((message) => ({ sessionKey: x.key, agentId: x.agentId, message, messageId: message.__openclaw.id, messageSeq: message.__openclaw.seq })), ...tail };
       }
       const end = all.length - (Number(params.offset) || 0);
       const start = Math.max(0, end - limit);
@@ -242,6 +245,7 @@ export function answer(dir: string, method: string, params: Params = {}) {
       return { status: "started", runId: `run-${now}` };
     }
     case "sessions.abort":
+      if (s.noAbort) throw new Error(s.noAbort);
       find(params.key).hasActiveRun = false;
       save();
       return { ok: true, aborted: true };

@@ -12,7 +12,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import { STEP_TOOL, callBook, stepIn } from "./fake-step.ts";
+import { STEP_TOOL, callBook, goalRound, stepIn } from "./fake-step.ts";
 
 if (process.argv[2] !== "acp") process.exit(1);
 const dir = process.env.FAKE_AGY_DIR;
@@ -32,6 +32,8 @@ const options = (s) => [
   ...(process.env.FAKE_NO_MODES ? [] : [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: s.mode, options: MODES.map((value) => ({ value, name: value })) }]),
 ];
 const saved = (id) => path.join(dir, `session-${id}.json`);
+// Its slash commands, said as a session starts or loads.
+const commands = (id) => update(id, { sessionUpdate: "available_commands_update", availableCommands: [{ name: "goal", description: "Run until the specified goal is completely finished." }, { name: "plan", description: "Plan carefully before executing a task." }] });
 // Its transcript, as agy writes it: one record a step, a tool call's arguments JSON-encoded.
 const record = (id, s, r) => {
   if (s.cwd.includes("no-transcript")) return;
@@ -68,14 +70,14 @@ function reply(id, s, text) {
 // it ends (here, once FAKE_AGY_DIR/<release> exists), agy wakes by itself and works on with no prompt running: the
 // call's update, a thought, a command, its answer, each answer ending in a usage_update, and no result. A slow one's
 // command waits until a session/cancel fails it, and then nothing more comes, as with real agy.
-async function background(id, s, text) {
+async function background(id, s, text, line = "") {
   const release = path.join(dir, /until (\S+)/.exec(text)?.[1] || "release");
   const input = { CommandLine: "npm run build", IsDaemon: false, WaitMsBeforeAsync: 1000, toolSummary: "Build it" };
   const call = { toolCallId: crypto.randomUUID(), name: "run_command", args: input, rawInput: input, title: input.CommandLine, kind: "execute", status: "in_progress" };
   emit(id, s, { sessionUpdate: "tool_call", ...call });
   record(id, s, { source: "MODEL", type: "PLANNER_RESPONSE", model: `${s.model}-${s.level}`, tool_calls: [called(call.name, input)] });
   record(id, s, { source: "MODEL", type: "GENERIC", status: "RUNNING", content: `Tool is running as a background task with task id: ${id}/task-${s.step}` });
-  reply(id, s, "Started the build in the background.");
+  reply(id, s, `Started the build in the background.${line && `\n\n${line}`}`);
   (async () => {
     while (!fs.existsSync(release)) await new Promise((r) => setTimeout(r, 100));
     emit(id, s, { sessionUpdate: "tool_call_update", toolCallId: call.toolCallId, status: "completed", content: [{ type: "content", content: { type: "text", text: "Command exited with code 0." } }] });
@@ -90,7 +92,7 @@ async function background(id, s, text) {
     if (slow) await new Promise<void>((resolve) => (s.cancel = resolve));
     emit(id, s, { sessionUpdate: "tool_call_update", toolCallId: next.toolCallId, status: slow ? "failed" : "completed", content: [{ type: "content", content: { type: "text", text: slow ? "Cancelled" : "dist/app.js" } }] });
     record(id, s, { source: "MODEL", type: "GENERIC", status: slow ? "ERROR" : "DONE", content: slow ? "Cancelled" : "dist/app.js" });
-    if (!slow) reply(id, s, "The build finished: dist/app.js.");
+    if (!slow) reply(id, s, `The build finished: dist/app.js.${line && `\n\n${line}`}`);
     keep(id, s);
   })();
   return { stopReason: "end_turn" };
@@ -105,10 +107,54 @@ async function step(id, s, args) {
   reply(id, s, allowed ? "Reported the step." : "Couldn't report the step.");
   return { stopReason: "end_turn" };
 }
+// A round of a goal agentbook runs itself (kit/goal.ts), as fake-step.ts's FAKE_GOAL says: it edits a file or runs a
+// command, calls a tool of agentbook's, and ends its reply with the line it was asked for, once `why` says what's in it.
+async function round(id, s) {
+  const r = goalRound();
+  // As long as a model takes, at the least: what a round did is told from the one before by when.
+  if (await cancelled(s, 20)) return { stopReason: "cancelled" };
+  if (r.end === "usage") throw new Error(r.why || "Individual quota reached.");
+  if (r.leaves) return background(id, s, `until ${r.leaves}`, `Goal not met: ${r.why}`);
+  if (!r.talks) {
+    const file = path.join(s.cwd, "README.md");
+    const input = r.looks ? { CommandLine: "ls", WaitMsBeforeAsync: 5000 } : { TargetFile: file };
+    const call = { toolCallId: crypto.randomUUID(), name: r.looks ? "run_command" : "replace_file_content", args: input, rawInput: input, title: r.looks ? "ls" : "Edit README.md", kind: r.looks ? "execute" : "edit", status: "in_progress", locations: [{ path: file }], ...(r.looks ? {} : { content: [{ type: "diff", path: file, oldText: "before\n", newText: "after\n" }] }) };
+    emit(id, s, { sessionUpdate: "tool_call", ...call });
+    emit(id, s, { sessionUpdate: "tool_call_update", toolCallId: call.toolCallId, status: "completed", content: [] });
+  }
+  if (r.call) {
+    const [tool, args] = r.call;
+    const call = { toolCallId: crypto.randomUUID(), name: `mcp_agentbook_${tool}`, args, rawInput: args, title: `Run mcp_agentbook_${tool}`, kind: "other", status: "pending" };
+    emit(id, s, { sessionUpdate: "tool_call", ...call });
+    await permission(id, call);
+    log({ cmd: "called", tool, result: await callBook(s.servers.find((x) => x.name === "agentbook").url, tool, args) });
+    emit(id, s, { sessionUpdate: "tool_call_update", toolCallId: call.toolCallId, status: "completed", content: [] });
+  }
+  if (await cancelled(s, r.ms || 100)) return { stopReason: "cancelled" };
+  const how = r.end === "done" ? "met" : r.end ? "blocked" : "not met";
+  reply(id, s, `${r.say || "Went on."}${r.why ? `\n\nGoal ${how}: ${r.why}` : ""}`);
+  return { stopReason: "end_turn", usage: { inputTokens: 1000, outputTokens: 100, cachedReadTokens: 5000, totalTokens: 6100 } };
+}
+// Whether it's cancelled within so long.
+const cancelled = (s, ms) =>
+  new Promise<boolean>((resolve) => {
+    const t = setTimeout(() => resolve(false), ms);
+    s.cancel = () => (clearTimeout(t), resolve(true));
+  });
 async function prompt(id, s, text) {
   s.history.push({ sessionUpdate: "user_message_chunk", content: { type: "text", text } });
+  keep(id, s);
   record(id, s, { source: "USER_EXPLICIT", type: "USER_INPUT", content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` });
+  if (/^(Your goal:|\[Goal check|\[News for your goal)/.test(text)) return round(id, s);
   if (/^fail/.test(text)) throw new Error("Upstream unavailable");
+  // Picked up after a restart, it goes on with that.
+  if (/^agentbook: agentbook restarted/.test(text)) text = s.history.filter((u) => u.sessionUpdate === "user_message_chunk").map((u) => u.content.text).findLast((x) => /^linger/.test(x)) || text;
+  // Until FAKE_AGY_DIR/<release> exists.
+  if (/^linger/.test(text)) {
+    while (!fs.existsSync(path.join(dir, /until (\S+)/.exec(text)?.[1] || "release"))) if (await cancelled(s, 100)) return { stopReason: "cancelled" };
+    reply(id, s, `Done: ${text}`);
+    return { stopReason: "end_turn" };
+  }
   if (text === "Hit the quota") {
     reply(id, s, "\n⚠ Individual quota reached. Resets in 2h23m20s.\n");
     return { stopReason: "end_turn" };
@@ -191,6 +237,7 @@ input.on("line", async (line) => {
         firstServerUrl ||= p.mcpServers?.find((x) => x.name === "agentbook")?.url || null;
         sessions.set(id, s);
         keep(id, s);
+        commands(id);
         result = { sessionId: id, configOptions: options(s) };
         break;
       }
@@ -199,12 +246,15 @@ input.on("line", async (line) => {
         s = { ...was, cwd: p.cwd, servers: p.mcpServers };
         firstServerUrl ||= p.mcpServers?.find((x) => x.name === "agentbook")?.url || null;
         sessions.set(p.sessionId, s);
+        commands(p.sessionId);
         for (const u of s.history) update(p.sessionId, u);
         result = { configOptions: options(s) };
         break;
       }
       case "session/set_config_option":
         if (p.configId === "model" && MODELS.includes(p.value)) {
+          // A test that wants the time before a prompt long says so with this file.
+          if (fs.existsSync(path.join(dir, "slow-model"))) await new Promise((r) => setTimeout(r, 2000));
           s.model = p.value;
           if (!LEVELS[s.model].includes(s.level)) s.level = "medium";
         } else if (p.configId === "thought_level" && LEVELS[s.model].includes(p.value)) s.level = p.value;
@@ -223,6 +273,8 @@ input.on("line", async (line) => {
         s.busy = true;
         try {
           const args = stepIn(p.prompt.map((x) => x.text).join("\n"));
+          // No agent answers in the millisecond it's asked, which would have its steps as old as its turn.
+          if (process.env.FAKE_GOAL) await new Promise((r) => setTimeout(r, 5));
           result = args ? await step(p.sessionId, s, args) : await prompt(p.sessionId, s, p.prompt[0].text);
         } finally {
           s.busy = false;

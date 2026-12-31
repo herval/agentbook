@@ -31,6 +31,9 @@
 // - agy is agentbook's child, so a turn running when agentbook stops (a commit's self-reload) stops with it, and so do
 //   the background tasks it left (kept in antigravity-going.json for this). As agentbook starts again, that session is
 //   loaded and told to carry on, or that it won't hear from those tasks, and the Allow/Deny asks it left are closed.
+// - A goal goes on in rounds agentbook runs itself (kit/goal.ts), one after the other in one long turn of the thread's.
+//   agy has a /goal of its own, which goes on until agy says it's met and can't be held meanwhile, so what's sent never
+//   starts with that. Its other slash commands go to it as typed, between turns.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -38,7 +41,10 @@ import { RUNTIMES } from "../../../shared/runtimes.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
 import { seenTool } from "../../transcript.ts";
+import { didSteps } from "../../goals.ts";
 import { byTitleOnly, CARRY_ON, createAcp, tasksCut } from "../kit/acp.ts";
+import { GOAL_COMMAND, goalLoop, goalSet, openGoal } from "../kit/goal.ts";
+import type { GoalRound, GoalTurn } from "../kit/goal.ts";
 import { runtimeProviders } from "../../runtime-providers.ts";
 import type { AcpServer } from "../kit/acp.ts";
 import { poll } from "../kit/poll.ts";
@@ -46,7 +52,7 @@ import { onPath, onPathKept, startFolder } from "../kit/spawn.ts";
 import { addSay, addTool, blank, liveOf, quietTool, short, summaryOf, toolDone } from "../kit/steps.ts";
 import { handedMcps, mcpServersIn, setMcp, toolFiles } from "../kit/mcps.ts";
 import type { DriverDigest, Step } from "../kit/steps.ts";
-import type { Going, Models, Runtime, RuntimeContext, StartRequest } from "../runtime.ts";
+import type { Going, Models, Runtime, RuntimeContext, SlashCommand, StartRequest } from "../runtime.ts";
 import { agyMcpConfig, agyMcpTools, bookCall, callArgsKey, cleanLeakedMcpDirs, digestOf, namedTool, readLog, unansweredBookCall } from "./log.ts";
 
 const AGENT = "antigravity";
@@ -64,7 +70,27 @@ const WORK = new Set(["agent_message_chunk", "agent_thought_chunk", "tool_call",
 const GOING_FILE = () => path.join(CLI_HOME, "antigravity-going.json");
 const MISSING = "Antigravity CLI isn't installed here (the agy command). Install it with brew install --cask antigravity-cli.";
 const MODELS_FILE = () => path.join(CLI_HOME, "antigravity-models.json");
+const COMMANDS_FILE = () => path.join(CLI_HOME, "antigravity-commands.json");
+const saved = (file: string): any => {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
+function save(file: string, value: unknown): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify(value));
+  fs.renameSync(`${file}.tmp`, file);
+}
 const authError = (s: string) => /authenticat|sign.?in|log.?in|credentials|api key/i.test(s);
+// How a turn ended: as agy meant it to, stopped, or with what went wrong; and what it used.
+interface Ended {
+  finished: boolean;
+  cut?: boolean;
+  error?: string | null;
+  used?: Usage | null;
+}
 const errorText = (s: string) => {
   const text = String(s || "Antigravity refused").replace(/^(Internal error|Invalid params): /, "");
   return authError(text) ? `${text} Run agy in a terminal and sign in, then retry from agentbook.` : text;
@@ -94,7 +120,14 @@ interface AcpResult {
   models?: ModelState;
   configOptions?: ConfigOption[];
   stopReason?: string;
+  usage?: Usage;
 }
+// What a turn used, of which what came from its cache is a count of its own.
+interface Usage {
+  inputTokens?: number;
+  outputTokens?: number;
+}
+const tokensOf = (u: Usage | null | undefined): number => (Number(u?.inputTokens) || 0) + (Number(u?.outputTokens) || 0);
 // What's known of a thread's session: its steps, whether it works, its reply so far (and the step it's in), its tool
 // calls, how it picks a model (`option`: the config option's id, or null for ACP's model state), and, while agy
 // replays it, whether that's taken as its steps (`replay`: "fold") or was already shown ("skip").
@@ -117,6 +150,9 @@ interface Conv {
   sending?: boolean;
   // A turn agy started by itself, with no prompt to end it: when it began, and the timer that ends it once agy is quiet.
   own?: { began: number; timer?: ReturnType<typeof setTimeout> } | null;
+  // What the turn it's in has used so far, and whether it was stopped.
+  used?: Usage | null;
+  cut?: boolean;
   // The tool calls of the turn running, and those still running after their turn ended: its background tasks.
   made: Set<string>;
   left: Map<string, Going>;
@@ -136,6 +172,10 @@ export const pickable = (list: { id: string }[] | null | undefined, model: strin
   return list.some((m) => m.id === family) ? family : null;
 };
 const flat = (vs?: ConfigValue[]): ConfigValue[] => (vs || []).flatMap((v) => (Array.isArray(v.options) ? flat(v.options) : [v])).filter((v) => typeof v.value === "string");
+
+// Its slash commands and skills, as agy lists them, but for its /goal: a thread's is agentbook's.
+const commandsOf = (list: unknown): SlashCommand[] =>
+  (Array.isArray(list) ? list : []).filter((c) => typeof c?.name === "string" && /^[\w:.-]+$/.test(c.name) && c.name !== GOAL_COMMAND.name).map((c) => ({ name: c.name, hint: "", description: short(String(c.description || ""), 200), takes: "opt" }));
 
 // Each model's thinking levels, and the one it starts at.
 type Levels = Map<string, { efforts: string[]; effort: string | null }>;
@@ -189,11 +229,10 @@ export function createAntigravity(): Runtime {
   const enabled = process.env.AGENTBOOK_AGY !== "0";
   const bin = () => onPath(process.env.AGENTBOOK_AGY_BIN || "agy");
   let lastError: string | null = null;
-  let models: Models | null = null;
-  try {
-    const saved = JSON.parse(fs.readFileSync(MODELS_FILE(), "utf8"));
-    if (Array.isArray(saved?.list) && saved.list.every((m) => typeof m?.id === "string")) models = saved;
-  } catch {}
+  const kept = saved(MODELS_FILE());
+  let models: Models | null = Array.isArray(kept?.list) && kept.list.every((m) => typeof m?.id === "string") ? kept : null;
+  // Kept as the models are: agy says them as a session starts or loads, which may be long after agentbook does.
+  let commands = commandsOf(saved(COMMANDS_FILE()));
   const posts = new Map<string, Conv>();
   const post = (id: string) => ctx.state.sessions[id];
   const conv = (id: string): Conv => {
@@ -270,17 +309,27 @@ export function createAntigravity(): Runtime {
     if (JSON.stringify(list) === JSON.stringify(models)) return;
     models = list;
     try {
-      fs.mkdirSync(path.dirname(MODELS_FILE()), { recursive: true });
-      fs.writeFileSync(`${MODELS_FILE()}.tmp`, JSON.stringify(list));
-      fs.renameSync(`${MODELS_FILE()}.tmp`, MODELS_FILE());
+      save(MODELS_FILE(), list);
     } catch (e) {
       ctx.log(`Antigravity models: ${e.message}`);
+    }
+  }
+  function noteCommands(said: unknown) {
+    const list = commandsOf(said);
+    if (JSON.stringify(list) === JSON.stringify(commands)) return;
+    commands = list;
+    try {
+      save(COMMANDS_FILE(), list);
+    } catch (e) {
+      ctx.log(`Antigravity commands: ${e.message}`);
     }
   }
 
   // What agy says of a session, on its thread's steps: while a turn runs, and as it replays one it loads after a
   // restart (its turns, by the person's messages; what's said in them is already on the thread).
   function onUpdate({ sessionId: id, update: u }: { sessionId?: string; update?: Record<string, any> }) {
+    // These come as a session starts, before agentbook knows its id.
+    if (u?.sessionUpdate === "available_commands_update") return noteCommands(u.availableCommands);
     if (!id || !u || !posts.has(id)) return;
     const c = conv(id);
     if (c.replay === "skip") return;
@@ -341,6 +390,7 @@ export function createAntigravity(): Runtime {
         break;
       case "usage_update":
         if (Number.isFinite(u.used)) d.context = u.used;
+        if (!replaying && u._meta?.antigravity?.turnUsage) c.used = u._meta.antigravity.turnUsage;
         break;
       case "current_model_update":
         if (u.currentModelId) d.model = u.currentModelId;
@@ -492,31 +542,69 @@ export function createAntigravity(): Runtime {
     await set.catch((e) => say(id, `agentbook couldn't put ${NAME} in ${MODE_NAMES[mode || "auto"] || "Auto"} mode, so this thread carries on in ${m.currentValue}: ${e.message}`));
   }
 
+  // Its goal's rounds (kit/goal.ts).
+  const loop = goalLoop({
+    goal: (id) => post(id)?.goal || null,
+    busy: (id) => conv(id).busy || !!conv(id).sending,
+    waits: (id) => ctx.pending(id).length > 0,
+    left: (id) => [...conv(id).left.values()],
+    run: (id, round) => void next(id, round),
+    over: async (id, seen, round) => (ctx.goalRound ? ctx.goalRound(id, seen, round) : "this agentbook-cli runs no goals"),
+  });
+  async function next(id: string, { text, turn }: GoalRound) {
+    try {
+      await prompt(id, text, { of: turn });
+    } catch (e) {
+      lastError = e.message;
+      failed(id, e.message);
+      if (conv(id).busy) rests(id);
+    }
+  }
+  // A turn in the session it has, loaded if need be, on the model picked for it. `of`: what it is of its goal.
+  async function prompt(id: string, text: string, { then, of }: { then?: string; of?: GoalTurn } = {}) {
+    const c = conv(id);
+    c.sending = true;
+    c.cut = false;
+    try {
+      const a = await ready(id);
+      await pick(a, id);
+      // Stopped meanwhile, between two rounds.
+      if (c.cut) return rests(id);
+      turn(a, id, text, then, of);
+    } finally {
+      c.sending = false;
+    }
+  }
+
   // A prompt as a turn: the thread works until agy answers it, then says the turn's reply. `then`: what goes after
   // it (the first prompt's context).
-  function turn(a: AcpServer, id: string, text: string, then?: string) {
+  function turn(a: AcpServer, id: string, text: string, then?: string, of?: GoalTurn) {
     const c = conv(id);
-    begin(id);
+    begin(id, of);
     const began = Date.now();
     const prompt = [{ type: "text", text }, ...(then ? [{ type: "text", text: then }] : [])];
     a.rpc
       .call<AcpResult>("session/prompt", { sessionId: id, prompt }, 0)
       .then((r) => {
         lastError = null;
+        const odd = r?.stopReason && !["end_turn", "cancelled"].includes(r.stopReason) ? `${r.stopReason.replace(/_/g, " ")}.` : null;
         if (c.reply.trim()) say(id, c.reply);
-        else if (r?.stopReason && !["end_turn", "cancelled"].includes(r.stopReason)) failed(id, `${r.stopReason.replace(/_/g, " ")}.`);
-        return r?.stopReason === "end_turn";
+        else if (odd) failed(id, odd);
+        return { finished: r?.stopReason === "end_turn", cut: r?.stopReason === "cancelled", error: c.reply.trim() && r?.stopReason !== "refusal" ? null : odd, used: r?.usage };
       })
-      .catch((e) => {
+      .catch((e): Ended => {
         lastError = e.message;
         failed(id, e.message);
-        return false;
+        return { finished: false, error: e.message };
       })
-      .then((finished) => ended(id, began, finished));
+      .then((how) => ended(id, began, how));
   }
-  function begin(id: string) {
+  function begin(id: string, of?: GoalTurn) {
     const c = conv(id);
+    loop.began(id, of);
     c.busy = true;
+    c.cut = false;
+    c.used = null;
     c.reply = "";
     c.segment = null;
     c.made.clear();
@@ -525,7 +613,7 @@ export function createAntigravity(): Runtime {
   }
   // A turn's end. The commands it ran that are still running went to the background, when it ended as agy meant it to
   // (a daemon, a server it started, never ends, so it isn't waited on).
-  function ended(id: string, began: number, finished: boolean) {
+  function ended(id: string, began: number, { finished, cut = false, error = null, used = null }: Ended) {
     const c = conv(id);
     for (const k of finished ? c.made : []) {
       const u = c.calls.get(k);
@@ -536,8 +624,26 @@ export function createAntigravity(): Runtime {
     c.made.clear();
     keepLeft();
     c.digest.worked += Date.now() - began;
-    c.busy = false;
     c.segment = null;
+    if (!loop.has(id)) return rests(id);
+    // One toward its goal: the thread stays in its turn while the next round follows.
+    changed(id, true);
+    const since = new Date(began).toISOString();
+    loop
+      .over(id, { said: c.reply, did: didSteps(c.digest.steps, since), since, tokens: tokensOf(used || c.used), cut: cut || c.cut, error })
+      .catch((e): null => {
+        ctx.log(`Antigravity: ${post(id)?.label || id}'s goal: ${e.message}`);
+        return null;
+      })
+      .then((round) => {
+        if (!round || c.cut) return rests(id);
+        move(id);
+        return next(id, round);
+      });
+  }
+  // The thread's turn is over.
+  function rests(id: string) {
+    conv(id).busy = false;
     changed(id, true);
     // Before the turn's end, which sends what waited for it: that goes in the mode picked meanwhile.
     move(id);
@@ -560,34 +666,28 @@ export function createAntigravity(): Runtime {
     c.own = null;
     if (why) failed(id, why);
     else if (c.reply.trim()) say(id, c.reply);
-    ended(id, began, !why && !stopped);
+    ended(id, began, { finished: !why && !stopped, cut: stopped, error: why });
   }
 
   // Each thread's background tasks, kept on disk as well, for when agentbook stops: they stop with agy, its child.
-  let kept = "";
+  let keptLeft = "";
   function keepLeft() {
     const all = JSON.stringify(Object.fromEntries([...posts].filter(([, c]) => c.left.size).map(([id, c]) => [id, [...c.left.values()]])));
-    if (all === kept) return;
-    kept = all;
+    if (all === keptLeft) return;
+    keptLeft = all;
     try {
-      fs.mkdirSync(path.dirname(GOING_FILE()), { recursive: true });
-      fs.writeFileSync(`${GOING_FILE()}.tmp`, all);
-      fs.renameSync(`${GOING_FILE()}.tmp`, GOING_FILE());
+      save(GOING_FILE(), JSON.parse(all));
     } catch (e) {
       ctx.log(`Antigravity background tasks: ${e.message}`);
     }
   }
   // Those the last agentbook left running as it stopped.
   function leftBefore(): Record<string, Going[]> {
-    try {
-      const v = JSON.parse(fs.readFileSync(GOING_FILE(), "utf8"));
-      return v && typeof v === "object" ? v : {};
-    } catch {
-      return {};
-    }
+    const v = saved(GOING_FILE());
+    return v && typeof v === "object" ? v : {};
   }
 
-  async function start({ cwd, prompt, shown = prompt, lid, model, effort, mode, locked }: StartRequest) {
+  async function start({ cwd, prompt, shown = prompt, lid, model, effort, mode, locked, goal }: StartRequest) {
     startFolder(cwd);
     const context = await ctx.context({ launch: lid, cwd, background: true });
     try {
@@ -613,7 +713,8 @@ export function createAntigravity(): Runtime {
       sayLevel(id);
       if (!locked) await inMode(a, id, r, mode);
       changed(id, true);
-      turn(a, id, prompt, context);
+      if (goal) turn(a, id, openGoal(goal.text), [goal.also, context].filter(Boolean).join("\n\n"), { goal: goal.text });
+      else turn(a, id, prompt, context);
       return { id, ...(c.effort ? { effort: c.effort } : {}) };
     } catch (e) {
       lastError = e.message;
@@ -744,21 +845,14 @@ export function createAntigravity(): Runtime {
     holds: (id) => runtimeProviders.changing("antigravity") || conv(id).busy,
     async send(id, text) {
       move(id);
-      const c = conv(id);
-      c.sending = true;
-      try {
-        const a = await ready(id);
-        await pick(a, id);
-        turn(a, id, text);
-      } finally {
-        c.sending = false;
-      }
+      await prompt(id, text, { then: loop.beside(id), of: loop.message(id, text) });
     },
     // Whichever agy asked: one moving into Full access asked in the other.
     answer: (id, e) => guardedAcp.answer(e) || fullAcp.answer(e),
     async interrupt(id) {
       const c = conv(id);
       if (!c.busy) throw new Error(`${NAME} isn't working on this thread.`);
+      c.cut = true;
       acpFor(post(id)?.mode).cancel(id);
       if (c.own) ownEnded(id, { stopped: true });
     },
@@ -775,6 +869,24 @@ export function createAntigravity(): Runtime {
     blocked: () => (!enabled ? "Antigravity is off on this machine." : !onPathKept(process.env.AGENTBOOK_AGY_BIN || "agy") ? MISSING : null),
     resumeCommand: () => null, // its ACP process has the session open; a terminal agy on it too would be two writers
     models: { list: () => models },
+    // agy takes its own as the words of a prompt.
+    commands: {
+      list: async () => ({ list: [GOAL_COMMAND, ...commands], off: [] }),
+      async run(id, text, command) {
+        if (command !== GOAL_COMMAND.name) {
+          move(id);
+          return prompt(id, text);
+        }
+        const words = goalSet(text);
+        if (words) {
+          const facts = await ctx.goalFacts?.(id);
+          move(id);
+          await prompt(id, openGoal(words), { then: facts || undefined, of: { goal: words } });
+        } else if (!text.replace(/^\/goal\b/, "").trim()) ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text: loop.show(post(id)), command: "goal" });
+        // (Taken off, its agent is told beside the next message.)
+      },
+    },
+    goals: loop.driver,
     // Its mode switches at once, in the session agy has open. Full access runs in an agy of its own (acpFor), which a
     // thread moves into or out of at once when nothing of it runs, else once that ends (move).
     switches: {

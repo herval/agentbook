@@ -20,7 +20,7 @@ So two things are apart now:
 ## Each agent's own
 
 A goal is set in the agent, not made up here. Its app has the loop, the check and the words for it, and a person who
-opens the thread there finds the goal they set. What agentbook adds is what none has: sleeping while there's nothing to
+opens the thread there finds the goal they set. (Where nothing there can hold it: [below](#or-agentbooks).) What agentbook adds is what none has: sleeping while there's nothing to
 do but wait, being woken with the news, and a say over other threads.
 
 | | Claude Code (2.1.358) | Codex (0.180) | Hermes (1.0.8, over ACP) |
@@ -49,8 +49,46 @@ took finding out:
   it has, so one that's opened then keeps those. What's said in a round Hermes started is hidden in its database until
   the round is over: its steps show meanwhile, and its words then.
 
-OpenClaw, Grok Build, Antigravity and the ones in a vendor's cloud have no goal agentbook can set, or none tried. Their
-composer has no such menu.
+The rest (opencode, DSH, bots, the ones in a vendor's cloud) have no goal agentbook can set, or none tried. Their composer
+has no such menu.
+
+## Or agentbook's
+
+Three have a `/goal` that doesn't fit. Antigravity's (1.5.32) goes on until its agent says it's met: nothing pauses it, so it
+can't sleep. Grok's (1.0.122) runs the whole goal as one turn, with subagents that check it, so there's no end of a round to
+sleep at or for its person's words to go in at: three one-line steps took it 4½ minutes. OpenClaw's (2026.9.4) is only words
+its session keeps, with nothing that goes round for them. Their rounds are agentbook's own
+(`plugin/cli/runtimes/kit/goal.ts`), and an agent with no `/goal` at all can have the same:
+
+- **A round is a question.** As a turn ends, the next prompt asks whether the goal is met, each part with its proof from
+  the conversation. If something is missing its agent goes on with the work in that same turn, so asking costs no turn of
+  its own, but for the last one.
+- **The answer is a line** at the end of each reply: "Goal met: …", "Goal not met: …", "Goal blocked: …". It's the check on
+  the bar. A reply with no such line is not met, for what it says first.
+- **Met counts only when asked.** The turn that did the work says it's done too early, and one that answers its person
+  isn't about the goal. Both are asked first.
+- **Held is not asked.** There's nothing to pause in the agent, and nothing that a restart loses.
+- **What's left out:** a second model as the judge, as Claude Code and Hermes have. It would need a model of agentbook's own.
+  An agent that shows no proof can say it's met, as with Codex.
+
+Antigravity was tried for real with 1.5.32 (Gemini Neon): a lead that started a thread, slept, and was met with proof in 2
+rounds; one line a turn over 7 rounds, with agentbook started again in the middle of one; Pause, Stop, Resume and taken off.
+agy keeps a turn open while a command it left in the background runs, so that costs no round either.
+
+Two differ in how a turn ends:
+
+- **Grok** ends its turn when what it asked to do is denied. That's Stuck, with that as why: asked again, it would only ask
+  for the same. Tried for real with 1.0.122 (Grok 4.7): one small step a turn over 4 rounds, with Pause, Stop, Resume, and
+  agentbook started again in the middle of one; a denied command, then a word that has it go on; a command in the
+  background, which it waited for inside its second round.
+- **OpenClaw** runs its turns in its gateway, so a round goes on while agentbook starts again, and agentbook hears that one
+  is over from the gateway's list of sessions. What its person writes goes into the round it's on. A command its agent left
+  running is one of the gateway's tasks (`tasks.list`). As that ends, OpenClaw wakes the agent and has it say nothing, which
+  is no round: agentbook asks after that. Rounds go over agentbook's everyday connection: the owner's, with admin, takes
+  only the owner's own words. Tried for real with a 2026.9.4 gateway. With a scripted model: a command in the background
+  slept through, a message steered in, Pause, Stop, Resume, agentbook started again in the middle of a round, a model that
+  fails, and met. With a small local one (Qwen, 9B): three files, one a round, met with proof. Through the
+  `openclaw` command, with no gateway connected, rounds are slower and Stop is refused; the rest goes the same.
 
 ## Starting one
 
@@ -227,13 +265,13 @@ waits for another (the lead knows); booking for an agent on another machine, whi
 - **An agent it brings in** from outside the group, or the task, sees that from the one thread, while the goal runs. That
   puts it in neither: its other threads see nothing of them, and the thread itself no more once the goal is over.
 - **A side thread** off a lead leads nothing and has no goal.
-- **A fallback** with a goal of its own takes it over with the thread and gives it back; without one it's paused. What
+- **A fallback** that takes goals takes it over with the thread and gives it back; with one that doesn't, it's paused. What
   becomes of the goal there is the thread's: other words, a limit, met, taken off. Whoever had it before is held.
 - **A question of a thread with its lead** can't be answered from the page: two answers would cross.
 
 ## Not built
 
 - **A goal from a task** (step 5): its title as the goal, and a group's list as one.
-- Goals in a pipeline or a routine; a goal for OpenClaw, Grok Build and Antigravity.
+- Goals in a pipeline or a routine; a goal for the agents that have none yet (opencode, Devin, Rivet, DSH, bots).
 - A thread in Hermes's gateway takes no goal: there's nothing to hold its rounds with.
 - Hermes looks at a wait again only as a turn ends, and lets it lapse after 30 minutes. A wait that long wasn't tried.

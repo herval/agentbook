@@ -17,7 +17,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import { STEP_TOOL, callBook, stepIn } from "./fake-step.ts";
+import { STEP_TOOL, callBook, goalRound, stepIn } from "./fake-step.ts";
 
 const dir = process.env.FAKE_GROK_DIR;
 const home = process.env.GROK_HOME;
@@ -83,7 +83,10 @@ const BUILT_IN = [
   { name: "compact", description: "Compress conversation history to save context window", input: null },
   { name: "always-approve", description: "Toggle always-approve mode (skip all permission prompts)", input: { hint: "on|off" } },
   { name: "deep-research", description: "Research with bounded parallel agents", input: { hint: "<query>" } },
+  { name: "goal", description: "Set or manage a goal", input: { hint: "<objective> [--budget <tokens>] | status | pause | resume | clear" } },
 ];
+// What each turn uses, with what it read from its cache in its input.
+const USED = { inputTokens: 6000, cachedReadTokens: 5000, outputTokens: 100, totalTokens: 6100 };
 const saved = (id: string) => path.join(dir, `session-${id}.json`);
 const keep = (id: string, s) => fs.writeFileSync(saved(id), JSON.stringify({ cwd: s.cwd, model: s.model, effort: s.effort, yolo: s.yolo, auto: s.auto, history: s.history }));
 // What it keeps of a session, one JSON line an update, as grok writes updates.jsonl.
@@ -140,18 +143,24 @@ function say(id: string, s, text: string) {
   s.history.push(u);
   record(id, s, "session/update", u);
 }
-const turnDone = (id: string, s, promptId: string | null, stop = "end_turn") => notice(id, s, { sessionUpdate: "turn_completed", prompt_id: promptId, stop_reason: stop, usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 } });
+const turnDone = (id: string, s, promptId: string | null, stop = "end_turn") => notice(id, s, { sessionUpdate: "turn_completed", prompt_id: promptId, stop_reason: stop, ...(stop === "cancelled" ? {} : { usage: USED }) });
 const cancelled = (s) => new Promise<void>((resolve) => (s.cancel = resolve));
+// Whether it's cancelled within so long.
+const within = (s, ms: number) =>
+  new Promise<boolean>((resolve) => {
+    const t = setTimeout(() => resolve(false), ms);
+    s.cancel = () => (clearTimeout(t), resolve(true));
+  });
 
 // A command left running in the background (`is_background`): its call stays in progress as the turn ends, and grok
 // lists it. Once it ends (FAKE_GROK_DIR/<release> exists), grok says so and wakes by itself, with no prompt running:
 // a command, then its answer, and the turn's end. A slow one's command waits for a session/cancel.
-async function background(id: string, s, text: string) {
+async function background(id: string, s, text: string, line = "") {
   const release = path.join(dir, /until (\S+)/.exec(text)?.[1] || "release");
   const call = await tool(id, s, "run_terminal_command", "execute", { command: "npm run build", description: "Build it", is_background: true }, { title: "Execute `npm run build`", background: true });
   const task = { task_id: `bg-${s.history.length}`, kind: "bash", description: "npm run build", command: "npm run build", status: "running", started_at: new Date().toISOString() };
   notice(id, s, { sessionUpdate: "background_tasks", tasks: [task] });
-  say(id, s, "Started the build in the background.");
+  say(id, s, `Started the build in the background.${line && `\n\n${line}`}`);
   (async () => {
     while (!fs.existsSync(release)) await sleep(100);
     emit(id, s, { sessionUpdate: "tool_call_update", toolCallId: call, status: "completed", content: [{ type: "content", content: { type: "text", text: "exit: 0" } }] });
@@ -162,7 +171,7 @@ async function background(id: string, s, text: string) {
     s.cancelled = false;
     // Slow enough for a page polling it to see the turn.
     await tool(id, s, "run_terminal_command", "execute", { command: slow ? "npm test" : "ls dist", description: "Check the build" }, { title: `Execute \`${slow ? "npm test" : "ls dist"}\``, output: "dist/app.js", wait: slow ? () => cancelled(s) : () => sleep(1500) });
-    if (!slow) say(id, s, "The build finished: dist/app.js.");
+    if (!slow) say(id, s, `The build finished: dist/app.js.${line && `\n\n${line}`}`);
     turnDone(id, s, null, slow ? "cancelled" : "end_turn");
     keep(id, s);
   })();
@@ -222,11 +231,47 @@ async function step(id: string, s, args: object) {
   say(id, s, ok ? "Reported the step." : "Couldn't report the step.");
   return "end_turn";
 }
+// A round of a goal agentbook runs itself (kit/goal.ts), as fake-step.ts's FAKE_GOAL says: it edits a file (which asks,
+// in Ask) or runs a command, calls a tool of agentbook's, and ends its reply with the line it was asked for, once `why`
+// says what's in it.
+async function round(id: string, s) {
+  const r = goalRound();
+  // As long as a model takes, at the least: what a round did is told from the one before by when.
+  if (await within(s, 20)) return "cancelled";
+  if (r.end === "usage") throw new Error(r.why || "Quota reached.");
+  if (r.leaves) return background(id, s, `until ${r.leaves}`, `Goal not met: ${r.why}`);
+  if (!r.talks) {
+    const file = path.join(s.cwd, "README.md");
+    const ok = r.looks
+      ? await tool(id, s, "run_terminal_command", "execute", { command: "ls", description: "Look" }, { title: "Execute `ls`", output: "README.md" })
+      : await tool(id, s, "search_replace", "edit", { file_path: file, old_string: "before", new_string: "after" }, { ask: !s.yolo && !s.auto, title: `Edit \`${file}\``, diff: { path: file, oldText: "before\n", newText: "after\n" } });
+    if (ok !== true) return "cancelled";
+  }
+  if (r.call) {
+    const [name, args] = r.call;
+    const wait = async () => log({ cmd: "called", tool: name, result: await callBook(s.servers.find((x) => x.name === "agentbook").url, name, args) });
+    await tool(id, s, "use_tool", "other", { tool_name: `agentbook__${name}`, tool_input: args }, { ask: !s.yolo, title: `agentbook__${name}`, output: "Done.", wait });
+  }
+  if (await within(s, r.ms || 100)) return "cancelled";
+  const how = r.end === "done" ? "met" : r.end ? "blocked" : "not met";
+  say(id, s, `${r.say || "Went on."}${r.why ? `\n\nGoal ${how}: ${r.why}` : ""}`);
+  return "end_turn";
+}
 async function prompt(id: string, s, text: string, promptId: string) {
   const u = { sessionUpdate: "user_message_chunk", content: { type: "text", text } };
   s.history.push(u);
   record(id, s, "session/update", u);
+  keep(id, s);
   s.cancelled = false;
+  if (/^(Your goal:|\[Goal check|\[News for your goal)/.test(text)) return round(id, s);
+  // Picked up after a restart, it goes on with that.
+  if (/^agentbook: agentbook restarted/.test(text)) text = s.history.filter((x) => x.sessionUpdate === "user_message_chunk").map((x) => x.content.text).findLast((x) => /^linger/.test(x)) || text;
+  // Until FAKE_GROK_DIR/<release> exists.
+  if (/^linger/.test(text)) {
+    while (!fs.existsSync(path.join(dir, /until (\S+)/.exec(text)?.[1] || "release"))) if (await within(s, 100)) return "cancelled";
+    say(id, s, `Done: ${text}`);
+    return "end_turn";
+  }
   if (/^fail/.test(text)) throw new Error("Upstream unavailable");
   if (/^crash/.test(text)) {
     console.error("Grok test process crashed");
@@ -329,6 +374,8 @@ input.on("line", async (line) => {
       case "session/set_config_option":
         if (typeof p.value !== "string") throw Object.assign(new Error("Invalid params"), { code: -32602 });
         if (p.configId === "model" && MODELS.some((x) => x.modelId === p.value)) {
+          // A test that wants the time before a prompt long says so with this file.
+          if (fs.existsSync(path.join(dir, "slow-model"))) await sleep(2000);
           s.model = p.value;
           const levels = levelsOf(s.model);
           if (!levels.includes(s.effort)) s.effort = levels.find((v) => MODELS.find((x) => x.modelId === s.model)._meta.reasoningEfforts.find((e) => e.value === v).default) || null;
@@ -347,9 +394,11 @@ input.on("line", async (line) => {
         const promptId = crypto.randomUUID();
         try {
           const args = stepIn(p.prompt.map((x) => x.text).join("\n"));
+          // No agent answers in the millisecond it's asked, which would have its steps as old as its turn.
+          if (process.env.FAKE_GOAL) await sleep(5);
           const stopReason = args ? await step(p.sessionId, s, args) : await prompt(p.sessionId, s, p.prompt[0].text, promptId);
           turnDone(p.sessionId, s, promptId, stopReason);
-          result = { stopReason };
+          result = { stopReason, ...(stopReason === "cancelled" ? {} : { _meta: { usage: USED } }) };
         } finally {
           s.busy = false;
           keep(p.sessionId, s);

@@ -166,7 +166,7 @@ try {
   check(editAsk?.preview.includes("OUTSIDE.md") && editAsk.preview.includes("before") && editAsk.preview.includes("after"), "an edit it asks to make shows the file, before and after");
   await send(`/api/questions/${editAsk.id}/answer`, { value: "deny" });
   check(await until(() => calls().some((c) => c.cmd === "permission" && c.outcome?.optionId === "reject-once")), "Deny picks its reject-once option");
-  check((await said(id, "Grok stopped there, as what it asked to do was denied. Say what it should do instead.")) && (await idle(id)), "which ends grok's turn, and the thread says why");
+  check((await said(id, "Grok stopped: the last request was denied. Write what to do instead.")) && (await idle(id)), "which ends grok's turn, and the thread says why");
 
   await write(id, "slow investigation");
   await until(async () => (await all()).sessions.find((s) => s.id === id)?.effective === "working");

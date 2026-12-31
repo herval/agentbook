@@ -85,7 +85,8 @@ export interface RuntimeCaps {
   fullApart: boolean;
   // Whether its threads take slash commands, and whether one waits for a running turn to end.
   commands: false | "steer" | "wait";
-  // Whether its agent goes toward a goal on its own, by a /goal of its own that agentbook can hold and let go (goals.ts).
+  // Whether a thread of it takes a goal: by its agent's own /goal, which agentbook can hold and let go, or in rounds
+  // agentbook runs itself (cli/goals.ts).
   goals: boolean;
   // Whether it says as it goes how many tokens a goal has used, which a limit on them needs.
   goalTokens: boolean;
@@ -272,7 +273,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "openclaw",
     name: "OpenClaw",
     procs: ["openclaw"],
-    caps: { ...LOCAL, where: "own", localFiles: false, attach: "upload", askWait: 300, askWaitMax: 300, modes: MODES, commands: "steer", limits: "shared", avatars: true, jobThreads: true },
+    caps: { ...LOCAL, where: "own", localFiles: false, attach: "upload", askWait: 300, askWaitMax: 300, modes: MODES, commands: "steer", goals: true, limits: "shared", avatars: true, jobThreads: true },
     about: "Agent in OpenClaw",
     scheduler: "OpenClaw",
     told: {
@@ -311,7 +312,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     name: "Antigravity",
     maker: "Google",
     procs: ["agy"],
-    caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, askWaitMax: 300, tools: "sure", models: true, switchesMode: "now", modes: MODES, fullApart: true, installs: true, mcps: "configured" },
+    caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, askWaitMax: 300, tools: "sure", models: true, switchesMode: "now", modes: MODES, fullApart: true, commands: "wait", goals: true, goalTokens: true, installs: true, mcps: "configured" },
     about: "Coding agent in Antigravity CLI",
     told: {
       shows: "Shows there on its own: your tool calls, plan and replies. What you ask to do appears there as Allow/Deny.",
@@ -325,7 +326,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     name: "Grok",
     maker: "xAI",
     procs: ["grok"],
-    caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, askWaitMax: 300, tools: "sure", models: true, efforts: true, switchesMode: "now", modes: ["ask", "auto", "full"], commands: "wait", updates: true, installs: true, mcps: "configured" },
+    caps: { ...LOCAL, discovers: "own", delivery: { midTurn: "hold", idle: "send" }, askWait: 300, askWaitMax: 300, tools: "sure", models: true, efforts: true, switchesMode: "now", modes: ["ask", "auto", "full"], commands: "wait", goals: true, goalTokens: true, updates: true, installs: true, mcps: "configured" },
     about: "Coding agent in Grok CLI",
     told: {
       shows: "Shows there on its own: your tool calls, plan and replies. What you ask to do appears there as Allow/Deny.",

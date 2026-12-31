@@ -13,6 +13,7 @@ import type { Digest, Live, Summary } from "./kit/steps.ts";
 import type { WebNow } from "../web-pages.ts";
 import type { SpentKept } from "../../shared/tokens.ts";
 import type { GoalDriver, GoalSeen } from "../goals.ts";
+import type { GoalCheck } from "../../shared/goals.ts";
 import type { Tally } from "../../shared/tally.ts";
 import type { SpentInLogs } from "../log-tokens.ts";
 import type { Worker } from "../workers.ts";
@@ -99,6 +100,10 @@ export interface RuntimeContext {
   // Why a thread's goal is held just now, its rounds not to go on after the one it's on (cli/goals.ts), or null. `now`:
   // as a message goes to it, which is then no reason itself.
   goalHeld?(thread: string, now?: boolean): string | null;
+  // A round of a goal agentbook runs itself is over (kit/goal.ts): how it stands goes on the thread's record, and why no
+  // other round follows comes back, or null for going on. And what one that leads is told with such a goal.
+  goalRound?(thread: string, seen: GoalSeen, round: { did?: GoalCheck["did"]; since?: string }): Promise<string | null>;
+  goalFacts?(thread: string): Promise<string | null>;
   // From when its server keeps history (ms).
   historyFrom(): number;
   // The tokens a post had used as they were last kept (work.ts), for a runtime whose agent only says a running total.
@@ -413,7 +418,8 @@ export interface Runtime {
   // Its slash commands: whether a thread takes one from here now (or why not: it's open in a "terminal", or its
   // "agent" doesn't), the list, and a command run as a call of its own.
   commands?: { ready?(s: Session): Promise<true | "terminal" | "agent"> | true | "terminal" | "agent"; list(s: Session): Promise<SlashCommands>; run?(thread: string, text: string, command: string): Promise<unknown> };
-  // Its agent's own /goal (caps.goals), as agentbook holds its rounds and lets them go (../goals.ts).
+  // Its goals (caps.goals), as agentbook holds their rounds and lets them go (../goals.ts): its agent's own /goal, or
+  // rounds agentbook runs itself (kit/goal.ts).
   goals?: GoalDriver & { refuse?(s: Session): string | null };
   // Its workers, and one's steps when it keeps them apart from the list's.
   // `stop`: stop one that's going, where the runtime can: `now` when it has stopped (a Codex agent's turn,
