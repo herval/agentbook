@@ -2,8 +2,8 @@ import { agentWhere, appName, archivedNow, drivenBy, inCloud, runtimeOfRow, thre
 import { machineHref } from "../lib/route.ts";
 import { useApp } from "../lib/store.ts";
 import { statusSubOf } from "../lib/sub-status.ts";
-import { needsYouIn, statusSubWords } from "../lib/subs.ts";
-import type { Thread } from "../lib/types.ts";
+import { liveSubWords, needsYouIn } from "../lib/subs.ts";
+import type { LaunchRow, Thread } from "../lib/types.ts";
 import { Icon } from "./Icon.tsx";
 
 // The machine a thread runs on, as a pill going to its page; an OpenClaw agent's gateway ("tower"), which agentbook
@@ -39,6 +39,15 @@ export function MachineChip({ thread: s }: { thread: Pick<Thread, "agent" | "mac
   );
 }
 
+export function LiveChip({ sub }: { sub: Thread | LaunchRow | null }) {
+  return (
+    <span className="chip chip--live" title={sub ? liveSubWords(sub, threadLabelled(sub)) : undefined}>
+      <i className="pulse" />
+      Live
+    </span>
+  );
+}
+
 // `idle`: whether one that's idle says so. Where most rows are, the chip is only noise (a compact feed).
 export function StatusChip({ thread: s, idle = true }: { thread: Thread; idle?: boolean }) {
   const sub = useApp((st) => statusSubOf(s, st));
@@ -50,17 +59,11 @@ export function StatusChip({ thread: s, idle = true }: { thread: Thread; idle?: 
     );
   if (s.effective === "needs" || (sub && needsYouIn(sub)))
     return (
-      <span className="chip chip--sun" title={sub ? statusSubWords(sub, threadLabelled(sub)) : undefined}>
+      <span className="chip chip--sun" title={sub ? `${threadLabelled(sub) || "A subthread"} needs you` : undefined}>
         Needs you
       </span>
     );
-  if (s.effective === "working" || sub)
-    return (
-      <span className="chip chip--live" title={sub ? statusSubWords(sub, threadLabelled(sub)) : undefined}>
-        <i className="pulse" />
-        Live
-      </span>
-    );
+  if (s.effective === "working" || sub) return <LiveChip sub={sub} />;
   if (s.effective === "waiting") return <span className="chip">Waiting</span>;
   if (archivedNow(s))
     return (
