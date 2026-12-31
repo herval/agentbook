@@ -7,7 +7,8 @@
 // go on: ab_verdict), while a hook of its own waits (ab_when), while work
 // it left going will wake it, and while a message waits in its queue, which goes in between two rounds. They go on
 // (`go`) once none of that holds. How each agent is held and let go is its runtime's (Runtime.goals): Claude Code's Stop
-// hook asks as each round ends (`holding`), Codex's goal is paused, Hermes's waits on this process.
+// hook asks as each round ends (`holding`), Codex's goal is paused, Hermes's waits on this process, and Antigravity, whose
+// rounds agentbook runs itself (runtimes/kit/goal.ts), isn't asked for another.
 //
 // What one of its threads asks about the work goes to it first (`firstToAsk`), and to their person once it passes that on,
 // lets it lie, or its goal is over.
@@ -56,15 +57,20 @@ export interface GoalDriver {
   go?(s: Session): Promise<boolean> | boolean;
   // The goal its agent goes toward now, and when that was set there: null for none, undefined when that can't be told.
   has?(s: Session): Promise<GoalHad | null | undefined> | GoalHad | null | undefined;
+  // What it left going that wakes it, where that's more than its runtime lists for its thread (Runtime.going): its
+  // subagents too.
+  left?(s: Session): Going[];
   // What its agent does once the goal is met, where it's the agent that says so: a few words for what wakes it.
   met?: string;
+  // It tells its agent what one that leads is told, with the goal's words (RuntimeContext.goalFacts).
+  tells?: boolean;
 }
 export interface GoalsHost {
   state: State;
   commit: <T extends OpKind>(op: OpOf<T>) => unknown;
   log: (...a: unknown[]) => void;
   person: () => string;
-  // A thread's runtime's part; null for an agent with no /goal of its own.
+  // A thread's runtime's part; null for an agent that takes no goals.
   driver: (s: Session) => GoalDriver | null;
   // The thread another one took over for its agent (cli/fallbacks.ts), whether one is away that way, and the thread that
   // has it meanwhile.
@@ -257,10 +263,12 @@ export function createGoals(h: GoalsHost) {
     telling.has(s.id) || state.outbox.some((o) => o.post === s.id && !o.delivered && !o.failed && o.event.type !== "permission" && (!s.busy || (o.event.type === "message" && !!o.event.command && !(o.event.command === "goal" && !!s.goal?.set && took.get(s.id) === s.goal.set))));
   const asks = (post: string): boolean => state.questions.some((q) => q.post === post && h.asking(q));
   const asksLead = (post: string): boolean => state.questions.some((q) => q.post === post && withLead(q));
-  // When its person last said something to it, on the thread or to what it asked.
+  // When its person last said something to it, on the thread or to what it asked. (Not when they allowed or denied what it
+  // does: the round it's in goes on with that, or is stopped by it. Nor the goal, as the first message of a thread that
+  // starts as one.)
   const theirWords = (m: { [k: string]: any }): boolean => !m.goal && !m.ping && !m.hook && !m.poll && !m.routine && !m.command;
   const spoke = (post: string): Iso =>
-    [state.messages.findLast((m) => m.post === post && m.from === "human" && theirWords(m))?.at, ...state.questions.filter((q) => q.post === post && q.by === "human").map((q) => q.answered)].filter((x): x is string => !!x).sort().at(-1) || "";
+    [state.messages.findLast((m) => m.post === post && m.from === "human" && theirWords(m) && !sameGoal(m.text, goalOf(post)?.text || ""))?.at, ...state.questions.filter((q) => q.post === post && q.by === "human" && q.kind !== "permission").map((q) => q.answered)].filter((x): x is string => !!x).sort().at(-1) || "";
   // Its last turn ended saying it needs its person, or can't go on without them, which one more round would only repeat.
   // As a round ends, that's on its reply already, or not yet.
   function needsThem(s: Session): boolean {
@@ -406,6 +414,14 @@ export function createGoals(h: GoalsHost) {
     held.set(post, !!why);
     if (why) touch(post);
     return why;
+  }
+  // A round agentbook ran itself is over (runtimes/kit/goal.ts), with the check its agent made of it: why no other follows,
+  // once that's on the record, or null for going on.
+  async function rounded(post: string, x: GoalSeen, round: { did?: GoalCheck["did"]; since?: Iso }): Promise<string | null> {
+    const why = holding(post, round);
+    await seen(post, x);
+    const g = goalOf(post);
+    return why || (g?.state === "on" ? null : `the goal is ${g?.state || "off"}`);
   }
   // The same, for one whose turn is over, or, with `now`, that a message goes to this moment.
   function heldNow(post: string, now = false): string | null {
@@ -788,7 +804,7 @@ export function createGoals(h: GoalsHost) {
     if (!s) return;
     if (open.has(post)) touch(post);
     // Another agent took the thread over, or its own has it back. Whoever stood in before is through with the goal then,
-    // and one with no /goal of its own doesn't go on with it.
+    // and one that takes no goals doesn't go on with it.
     if (op.t === "session.fallback" && !op.fallback && (s.goal || gone.has(post))) void relieved(post).catch((e) => log(`goals: ${s.label}: ${e.message}`));
     if (op.t === "session.fallback" && s.goal) {
       held.delete(post);
@@ -838,11 +854,12 @@ export function createGoals(h: GoalsHost) {
   /* ---------- as its agent has it ---------- */
 
   // What a runtime read of a thread's goal, one after the other for each thread.
-  function seen(post: string, x: GoalSeen): void {
+  function seen(post: string, x: GoalSeen): Promise<void> {
     const last = lines.get(post) || Promise.resolve();
     const next = last.then(() => take(post, x)).catch((e) => log(`goals: ${state.sessions[post]?.label || post}: ${e.message}`));
     lines.set(post, next);
     void next.finally(() => lines.get(post) === next && lines.delete(post));
+    return next;
   }
   async function take(post: string, x: GoalSeen): Promise<void> {
     const s = state.sessions[post];
@@ -1057,7 +1074,7 @@ export function createGoals(h: GoalsHost) {
   }, LOOK_MS).unref?.();
 
   return {
-    heard, seen, holding, held: heldNow, typed, act, stopped, stopping, recover, begin, firstToAsk, hasFirst, pass,
+    heard, seen, holding, rounded, held: heldNow, typed, act, stopped, stopping, recover, begin, firstToAsk, hasFirst, pass,
     // What its server saw happen, for it to hear with the rest (post.goal_news).
     tell: (post: string, text: string) => tell(post, `s:${text}`, { text }),
     // Whether a thread leads others here, or is one a goal waits for.

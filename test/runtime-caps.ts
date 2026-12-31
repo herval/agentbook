@@ -40,14 +40,14 @@ check(which((c) => c.installs) === "claude-code,codex,hermes,dsh,antigravity,gro
 check(which((c) => c.channel) === "hermes", "one adds agentbook to Hermes as a chat channel");
 check(which((c) => c.avatars) === "openclaw", "only OpenClaw gives its agents pictures to go back to (AVATAR_FROM)");
 check(kinds((c) => c.side) === "claude-code,codex", "side threads go on from Claude Code and Codex threads");
-check(kinds((c) => c.commands && c.models && !c.modelArgs) === "claude-code,codex,grok,acp", "a /model is checked against the models of Claude Code, Codex, Grok and ACP");
+check(kinds((c) => c.commands && c.models && !c.modelArgs) === "claude-code,codex,antigravity,grok,acp", "a /model is checked against the models of Claude Code, Codex, Antigravity, Grok and ACP");
 check(which((c) => c.modelArgs) === "hermes", "and Hermes's goes to Hermes as typed");
 check(
   all
     .filter((r) => r.procs.length && r.caps.commands)
     .map((r) => r.id)
-    .join(",") === "codex,openclaw,hermes,grok,acp",
-  "the driven threads that take slash commands are Codex's, OpenClaw's, Hermes's, Grok's and ACP's",
+    .join(",") === "codex,openclaw,hermes,antigravity,grok,acp",
+  "the driven threads that take slash commands are Codex's, OpenClaw's, Hermes's, Antigravity's, Grok's and ACP's",
 );
 check(which((c) => c.applies) === "codex-cloud" && which((c) => !c.replies) === "codex-cloud", "Codex Cloud's tasks apply here, and take replies on their own page");
 check(
