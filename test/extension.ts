@@ -220,7 +220,8 @@ try {
       return;
     }
     await open(name);
-    assert(await until(() => js(`${menuRows(name)}.some(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)}))`), 20000), `${name}: no ${row} in ${await js(`${menuRows(name)}.map(e => e.textContent).join(" | ")`)}`);
+    // One that's off, like Unattended until the panel hears that a turn is over, takes no click.
+    assert(await until(() => js(`${menuRows(name)}.some(e => !e.hidden && !e.matches(":disabled, [aria-disabled=true]") && e.textContent.includes(${JSON.stringify(row)}))`), 20000), `${name}: no ${row} in ${await js(`${menuRows(name)}.map(e => e.textContent).join(" | ")`)}`);
     await js(`${menuRows(name)}.find(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)})).click()`);
     assert(await until(() => js('!document.querySelector(".pk-menu")')), name + " menu closed: " + await screen());
   };
@@ -580,7 +581,7 @@ try {
   console.log("PASS  Link review shows the destination without the private query");
   // Always allow is for clicks and text on that site, less a button that pays, deletes, sends or publishes and what leads or belongs elsewhere.
   await page.js(`document.body.append(Object.assign(document.createElement("a"), { href: ${JSON.stringify(widget + "/")}, textContent: "Widget site" }))`);
-  const asPerson = ["Leave a comment", "Follow", "5 Likes. Like", "Aceitar"];
+  const asPerson = ["Leave a comment", "Follow", "5 Likes. Like", "Aceitar", "Add friend", "Join group", "Conectar"];
   await page.js(`document.body.append(...${JSON.stringify(asPerson)}.map((label) => Object.assign(document.createElement("button"), { ariaLabel: label, onclick: () => { document.querySelector("output").innerText = label; } })))`);
   read = await result({ action: "read", tab: tab.id });
   const refOf = (label: string, from = read) => from.controls.find((c) => c.label === label).ref;
@@ -595,6 +596,7 @@ try {
     assert.match(await going, /declined/i);
   };
   const all = "Decline,Always allow,Allow once", once = "Decline,Allow once";
+  assert.match((await result({ action: "tabs" })).limits, /Clicks and text ask too, so/);
   const firstMore = result(more);
   assert(await sees(".decision"));
   assert.equal(await answers(), all);
@@ -603,6 +605,7 @@ try {
   await click(".decision .buttons button:nth-child(2)");
   assert((await firstMore).done);
   assert.equal(await output(), "All results");
+  assert((await result({ action: "tabs" })).limits.includes("except on " + new URL(site).origin + ","), "the agent hears where clicks don't ask");
   await page.js('document.querySelector("output").innerText = ""');
   assert((await result(more)).done);
   assert.equal(await output(), "All results");
@@ -617,7 +620,7 @@ try {
   const embedRead = await result({ action: "read", tab: tab.id, frame: embed.frame });
   await asksAgain({ action: "click", tab: tab.id, frame: embed.frame, ref: refOf("Update widget", embedRead) }, once, "another site's frame asks each time");
   assert.equal(await output(), "All results");
-  console.log("PASS  One Always allow covers clicks, fills and replaced text on that site, not purchases, deletions, comments, follows, likes, acceptances, other sites' links or their frames");
+  console.log("PASS  One Always allow covers clicks, fills and replaced text on that site, not purchases, deletions, comments, follows, likes, acceptances, friends, groups, connections, other sites' links or their frames");
   await choose("Browser", "Manual");
   await asksAgain(more, once, "Manual asks for everything");
   await choose("Browser", "Auto");
@@ -995,8 +998,12 @@ try {
   const { task: put } = await req("GET", "/api/tasks/" + todo.id, { cookie });
   assert(put.sent?.length || put.posts?.length, "the thread is on the task");
   assert(await js('!!document.querySelector(".user .mchip--person img[src^=\'data:\']")'), "the contact too");
-  await shot("sent-files");
+  // A panel behind another tab asks for no picture: its own tab in front, then back.
+  await js(`chrome.tabs.update(${tab.id}, {active: true}).then(() => 1)`);
+  assert(await until(() => js("!document.hidden")));
   assert(await until(() => js('document.querySelector(".user .cover img")?.naturalWidth === 512')), "and the picture sent: " + await screen());
+  await shot("sent-files");
+  await js(`chrome.tabs.update(${pinned.id}, {active: true}).then(() => 1)`);
   assert.match(await js('document.querySelector(".user").innerText'), /search-notes\.txt/);
   assert(!/Attached files/.test(await screen()), await screen());
   const about = JSON.stringify(started.find((c) => c.method === "turn/start").params.input);

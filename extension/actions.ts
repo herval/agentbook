@@ -2,7 +2,7 @@
 // tab, organizes the window's and follows known links; reading any other tab,
 // edits, new URLs and closing ask. Clicks and edits can be allowed for good on a
 // site.
-import { browserAction, maxScreenshot } from "../plugin/shared/browser.ts";
+import { browserAction, eachTime, maxScreenshot } from "../plugin/shared/browser.ts";
 import type { BrowserRequest, Screenshot } from "../plugin/shared/browser.ts";
 import type { Book } from "./connection.ts";
 import type { Tabs, Snapshot } from "./tabs.ts";
@@ -100,12 +100,14 @@ export function listen({ book, tabs, post, mode, until, review, log, fail }: Act
       if (manual) await ask({ verb: "List tabs" });
       await claim();
       const { tabs: list, groups } = await tabs.describe();
+      const always = (await alwaysOn(book.id)).filter((site) => list.some((t) => t.site === site));
       note("Checked " + count(list.length, "tab"));
       return {
         tabs: list, groups, mode: mode(),
         ...(until && { remaining: runActions - actions, expires: new Date(until).toISOString(),
           limits: "Only the listed tabs on their sites, discovered same-site paths, navigation and disclosure controls, empty text fields and tab groups. No new permissions, screenshots, submits, replacements or closing tabs." }),
-        ...(!until && !manual && { limits: "The active tab is open to you. Reading any other tab, one you opened included, asks the person first: read only the ones the task needs." }),
+        ...(!until && !manual && { limits: "The active tab is open to you. Reading any other tab, one you opened included, asks the person first: read only the ones the task needs."
+          + (always.length ? " Clicks and text ask too, except on " + always.join(", ") + ", where the person always allows them. There: " + eachTime : " Clicks and text ask too, so don't ask about one with ab_ask as well.") }),
       };
     }
     if (command.action === "group" || command.action === "ungroup" || command.action === "close") {
