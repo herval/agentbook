@@ -78,6 +78,12 @@ export function Approval({ review, focus }: { review: Review; focus: (tab: numbe
     const allow = !review.grant || await grant(review.grant).catch(() => false);
     review.decide(allow);
   };
+  const always = async () => {
+    setPending(true);
+    // Not kept: allowed this once, and the next one asks.
+    await review.always!().catch(() => {});
+    review.decide(true);
+  };
   return <section className="decision" aria-live="polite">
     <div className="row"><strong>{review.verb}</strong>
       {review.site && (review.tab ? <button className="source" onClick={() => focus(review.tab!)}>{review.site}<Icon name="open" /></button> : <bdi>{review.site}</bdi>)}
@@ -87,6 +93,7 @@ export function Approval({ review, focus }: { review: Review; focus: (tab: numbe
     {review.text !== undefined && <pre>{review.text || "Clear field"}</pre>}
     <div className="buttons">
       <button className="outline" onClick={() => review.decide(false)}>Decline</button>
+      {review.always && <button className="outline" disabled={pending} title={`${review.verb} on ${new URL(review.site!).host}, in every thread`} onClick={always}>Always allow</button>}
       <button className="primary" disabled={pending} onClick={yes}>{review.allow || (review.grant ? "Allow site" : "Allow once")}</button>
     </div>
   </section>;

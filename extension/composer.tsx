@@ -14,6 +14,7 @@ import { MsgBox } from "../web/components/MsgBox.tsx";
 import { stage, StagedChips } from "../web/components/thread/staged.tsx";
 import { RunChip, threadRun } from "../web/components/thread/ThreadChips.tsx";
 import type { Mode } from "./actions.ts";
+import { askAgain, useAlways } from "./always.ts";
 import { Kit } from "./kit.tsx";
 import type { Launch } from "./launch.ts";
 import { Icon } from "./parts.tsx";
@@ -24,7 +25,9 @@ type Thread = ThreadQ["records"][ThreadQ["thread"]];
 const Tool = ({ label, icon, off, onClick }: { label: string; icon: ReactNode; off: boolean; onClick: () => void }) =>
   <button className="icon-btn" type="button" aria-label={label} title={label} disabled={off} onClick={onClick}>{icon}</button>;
 
-export function Composer({ input, draft, site, thread, launch, busy, running, stopping, canPoint, canSend, tabs, mode, setMode, full, locked, point, screenshot, review, focus, changed, send, stop }: {
+export function Composer({ profile, input, draft, site, thread, launch, busy, running, stopping, canPoint, canSend, tabs, mode, setMode, full, locked, point, screenshot, review, focus, changed, send, stop }: {
+  // The connection to agentbook, by its id.
+  profile: string;
   input: RefObject<HTMLElement | null>;
   // Where the box's text and files are kept.
   draft: string;
@@ -53,7 +56,7 @@ export function Composer({ input, draft, site, thread, launch, busy, running, st
           <Tool label="Point to page" icon={<Icon name="target" />} off={!canPoint} onClick={point} />
           <Tool label="Screenshot" icon={<Icon name="camera" />} off={!canPoint} onClick={screenshot} />
           {full && <Tool label="Attach files" icon={<AppIcon name="clip" />} off={busy} onClick={() => pickFile((list: File[]) => stage(draft, list), true)} />}
-          <BrowserPick mode={mode} setMode={setMode} running={running} locked={locked} />
+          <BrowserPick profile={profile} mode={mode} setMode={setMode} running={running} locked={locked} />
           <span className="cp-gap" />
           {running && <button className="compose-send cp-stop" type="button" aria-label="Stop" title="Stop" disabled={stopping} onClick={stop}><AppIcon name="stop" /></button>}
           {(!running || canSend) && <button className="compose-send" type="submit" disabled={!canSend}><AppIcon name="arrowUp" /><span className="q-lbl">{thread ? "Send" : "Start"}</span></button>}
@@ -78,9 +81,14 @@ export function Composer({ input, draft, site, thread, launch, busy, running, st
 }
 
 const browserIcon = { Auto: "screen", Manual: "hand", Unattended: "clock" } as const;
-function BrowserPick({ mode, setMode, running, locked }: { mode: Mode; setMode: (m: Mode) => void; running: boolean; locked: boolean }) {
-  return <MenuPick id="browser" label="Browser" set={mode !== "Auto"} onPick={(v) => setMode(v as Mode)}
+function BrowserPick({ profile, mode, setMode, running, locked }: { profile: string; mode: Mode; setMode: (m: Mode) => void; running: boolean; locked: boolean }) {
+  const always = Object.entries(useAlways(profile));
+  return <MenuPick id="browser" label="Browser" what="site" set={mode !== "Auto"} onPick={(v) => { if (v in browserIcon) setMode(v as Mode); }} onRemove={(site) => void askAgain(profile, site)}
     btnClass={"icon-btn cp-browser" + (mode === "Auto" ? "" : " is-set") + (mode === "Unattended" ? " is-risk" : "")} title={"Browser: " + mode}
     face={<><Icon name={browserIcon[mode]} />{mode !== "Auto" && <span>{mode}</span>}</>}
-    rows={(["Auto", "Manual", "Unattended"] as const).map((m): MenuRow => ({ value: m, text: m, face: <Icon name={browserIcon[m]} />, on: m === mode, off: locked || (m === "Unattended" && running) }))} />;
+    rows={[
+      ...(["Auto", "Manual", "Unattended"] as const).map((m): MenuRow => ({ value: m, text: m, face: <Icon name={browserIcon[m]} />, on: m === mode, off: locked || (m === "Unattended" && running) })),
+      ...(always.length ? [{ divider: "Always allowed" }] : []),
+      ...always.map(([site, verbs]): MenuRow => ({ value: site, text: new URL(site).host, sub: verbs.join(", "), title: site, remove: "Ask again" })),
+    ]} />;
 }

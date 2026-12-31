@@ -1,12 +1,14 @@
 // A side-panel conversation has one live reader. Auto reads the panel's own
 // tab, organizes the window's and follows known links; reading any other tab,
-// edits, new URLs and closing ask.
+// edits, new URLs and closing ask. A click or a fill can be allowed for good on
+// its site.
 import { browserAction, maxScreenshot } from "../plugin/shared/browser.ts";
 import type { BrowserRequest, Screenshot } from "../plugin/shared/browser.ts";
 import type { Book } from "./connection.ts";
 import type { Tabs, Snapshot } from "./tabs.ts";
 import { site, pageUrl, documentOf, siteAccess, tabName } from "./tabs.ts";
 import { pause } from "./account.ts";
+import { allowAlways, isAlways } from "./always.ts";
 
 export type Mode = "Auto" | "Manual" | "Unattended";
 export const runMinutes = 10;
@@ -18,6 +20,8 @@ export interface Review {
   text?: string;
   grant?: string;
   allow?: string;
+  // Keeps a yes for the next ones like this (always.ts).
+  always?: () => Promise<unknown>;
   tab?: number;
   parent?: string;
   preview?: Snapshot;
@@ -187,7 +191,14 @@ export function listen({ book, tabs, post, mode, until, review, log, fail }: Act
       const { target } = await tabs.page(s, { op: "preview", command, ticket: id });
       if (!target) throw new Error("Control no longer available.");
       control = target.label;
-      if (!until) await ask({ ...details, verb: command.action === "click" ? "Click" : target.replaces ? "Replace text" : "Fill", target: target.label + (target.link ? "\n" + target.link : ""), ...(command.action === "fill" ? { text: command.text } : {}) });
+      const does = command.action === "click" ? "Click" : target.replaces ? "Replace text" : "Fill";
+      // Never for good: a button that pays, deletes, sends or publishes, a link to another site, and what another site
+      // has embedded. In Manual, everything asks.
+      const keeps = !manual && !target.grave && (!target.link || target.link.startsWith(url.origin + "/")) && (!s.frame || new URL(s.url).origin === url.origin);
+      if (!until && !(keeps && await isAlways(book.id, url.origin, does))) await ask({
+        ...details, verb: does, target: target.label + (target.link ? "\n" + target.link : ""), ...(command.action === "fill" ? { text: command.text } : {}),
+        ...(keeps && { always: () => allowAlways(book.id, url.origin, does) }),
+      });
     } else if (!free && !asked) {
       await ask({ ...details, verb: command.action === "scroll" ? "Scroll " + command.direction : verb, ...(!manual && command.action === "read" && { allow: "Allow" }) });
     }

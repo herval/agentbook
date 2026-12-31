@@ -80,7 +80,7 @@ Click the mascot at the top of the panel and choose **Disconnect**, or use **Set
 
 The panel gets the names of your agents, threads, pages and their widgets, docs, tasks, groups and workspaces, and the names and pictures of your contacts, for the lists in the box. What’s inside a doc, a page or a task stays on the hub. A search sends what you typed to the hub, and gets the matching threads with a few words around each match. Opening the thread list on a GitHub pull request’s page sends the pull request’s repo and number. For the cards on web pages, Chrome gets each question or reply that waits, with the pages and the name of the thread, and keeps those and a half-written answer until Chrome closes.
 
-Chrome stores the profile credential locally, restricted to trusted extension contexts. The hub keeps a hash, the hub address, extension ID, profile name, creation time and last use. The QR code contains the address and a one-time request code. Disconnect before uninstalling. If Chrome can’t reach the hub, **Forget on Chrome** clears local storage. Remove the profile from the hub in Settings as well.
+Chrome stores the profile credential and the sites you always allow locally, restricted to trusted extension contexts. The hub keeps a hash, the hub address, extension ID, profile name, creation time and last use. The QR code contains the address and a one-time request code. Disconnect before uninstalling. If Chrome can’t reach the hub, **Forget on Chrome** clears local storage. Remove the profile from the hub in Settings as well.
 
 ## Try two tabs
 
@@ -130,11 +130,14 @@ Use trusted sites. Scripts can autosave changes or run other actions when a fiel
 | Open a discovered same-site path | Allowed | Ask | Allowed for eligible links |
 | Open an unknown URL | Ask | Ask | Blocked |
 | Use a screenshot | Review each image | Review each image | Only an image attached before the run |
-| Click or fill a field | Ask each time | Ask each time | Navigation, disclosure controls and empty plain text fields only |
-| Submit a form or overwrite a draft | Ask each time | Ask each time | Blocked |
+| Click or fill a field | Ask, until **Always allow** | Ask each time | Navigation, disclosure controls and empty plain text fields only |
+| Submit a form or overwrite a draft | Ask, until **Always allow** | Ask each time | Blocked |
+| Click a button that pays, deletes, sends or publishes, or a link to another site | Ask each time | Ask each time | Blocked |
 | Close tabs | Ask each time | Ask each time | Blocked |
 
 In Auto, a tab the agent opened counts as any other tab: reading the page asks. **Allow** is good for that page as it’s loaded, until the agent’s turn ends. A reload, another address on the same site or a frame inside asks again. The list of tabs doesn’t ask, so the agent sees the title and address of every web tab in the window.
+
+**Always allow** on a card covers what the card says, **Click**, **Fill** or **Replace text**, on that site, in every thread of this Chrome, in Auto. The other two still ask. The button is missing where every press asks: a button that pays, deletes, sends or publishes (by the words on the button, as [with no panel open](#with-no-panel-open), so one that says something else gets through), a link to another site, and another site’s frame. A click on **Save** or **Next** can submit a form. The **Browser** menu lists the sites under **Always allowed**: × makes one ask again. **Disconnect** clears the list.
 
 Automatic link opens require the exact path without a query or fragment, discovered during the turn on a top page that remains shared and unchanged. Unattended clicks use a narrow list of navigation and disclosure controls. Payment, account and destructive labels are filtered. A blocked action requires a new attended message.
 

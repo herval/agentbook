@@ -305,7 +305,7 @@ function Conversation({ book, data, refresh, tab: home, windowId, run, updateRun
         <Small name="close" label="Stop picking" onClick={() => void tabs.cancel()} /></div>}
       {run?.active ? <RunBar run={run} fail={fail} /> : plan ?
         <ConfirmRun pages={plan.pages} agent={plan.agent.name + " @ " + plan.agent.machine} attached={!!tabs.attachment} frame={selected?.tab.frame?.url} pending={adding} close={() => setPlan(undefined)} start={() => void startRun()} /> :
-        <Composer input={input} draft={t.box} site={current && new URL(current.url!).host} thread={t.current} launch={going ? undefined : launch}
+        <Composer profile={book.id} input={input} draft={t.box} site={current && new URL(current.url!).host} thread={t.current} launch={going ? undefined : launch}
           busy={t.sending || picking} running={running} stopping={t.stopping} canPoint={canPoint} canSend={canSend} tabs={tabs}
           mode={mode} setMode={setMode} full={!!data.app} locked={!!t.review || t.sending || adding || !!preview}
           point={() => onPage(point)} screenshot={() => onPage(screenshot)} review={() => setPreview(tabs.attachment!.tab)}
