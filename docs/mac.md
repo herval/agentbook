@@ -126,6 +126,11 @@ This builds from a clean tree. It signs everything with the team's Developer ID,
 - Apple: the App IDs `com.useagentbook.mac` and `com.useagentbook.mac.notifications` with Push Notifications, a Developer ID Application certificate in the Keychain, and a Developer ID provisioning profile for each App ID. The profiles are named `agentbook Mac` and `agentbook Mac notifications`; for other names, set `AGENTBOOK_MAC_PROFILE` and `AGENTBOOK_MAC_EXTENSION_PROFILE`.
 - Notarizing: an App Store Connect API key (a Team key), in the Vault as `APPLE_NOTARY_KEY` (the .p8 file's text), `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER`. The Vault takes no name that starts with `AGENTBOOK_`. Its box is one line, which takes the .p8's line breaks out; `make mac-release` puts them back.
 - Sparkle: the EdDSA key that Sparkle's `generate_keys` keeps in the Keychain (`dist/mac/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin`, after `make mac`). Its public half, which `generate_keys -p` prints, is `SPARKLE_KEY` in [mac.ts](../scripts/mac.ts) (`AGENTBOOK_SPARKLE_KEY` for another). Keep a copy of the private half: `generate_keys -x <file>` writes it to a file, and `generate_keys -f <file>` puts it in another Mac's Keychain.
+- Sparkle's version: [project.yml](../mac/project.yml) names one, because macOS asks for the Mac's password the first time each new build of `generate_appcast` reads that key, and a release waits at that dialog. After raising the version, run `make mac`, then this in Terminal on the Mac that releases, and choose Always Allow. It ends by saying it found no archives, which is fine:
+
+  ```sh
+  dist/mac/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast "$(mktemp -d)"
+  ```
 - The relay: `com.useagentbook.mac` in its push topics, so it passes the Mac's notifications to Apple.
 
 ## Test
