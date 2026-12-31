@@ -6,14 +6,16 @@
 // worth), what it's doing, what it last said, or what it finished with; and its pull request. In a column the feed's
 // sort decides the order. Idle shows 8 and then Show N more; Done shows the past week and then the older ones too, once you ask. Threads
 // still starting are on top of Running. Pages and posts have no status, so they stay in Cards and Compact.
+// Archived, at the bar's end, adds a last column with the archived ones, each with Unarchive (herval, 2026-12-31).
 // To do's cards are the Tasks board's (components/tasks/Board.tsx): dragged up and down To do and nowhere else. One you tick leaves at once, with Undo for a few seconds (herval, 2026-12-28).
 // No dragging a thread (herval, 2026-12-13): a card's column is its thread's state, set by its agent; you move a thread by
 // answering it, writing to it or archiving it (its corner, on hover).
 // A click anywhere on a card opens its thread or its task over the board (BoardThread.tsx, BoardTask.tsx), which the
 // address has (&open=<thread>, &open=task:<id>).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { agentName, threadLabelled, threadName } from "../../lib/agents.ts";
+import { useArchived } from "../../lib/archived.ts";
 import { useChrome } from "../../lib/chrome.ts";
 import { nowOf } from "../../lib/feed.ts";
 import { ago, hueVars, plural } from "../../lib/format.ts";
@@ -91,8 +93,21 @@ function openTask(e: MouseEvent) {
   pushHash(openHref(getApp().route, `task:${r.id}`));
 }
 
-// `none`: what the page says with no threads, shown once there's nothing to do either.
-export function FeedBoard({ name = "feed", id = "", feed: F, none: nothing = null }: { name?: "feed" | HereName; id?: string; feed: FeedList | null; none?: ReactNode }) {
+// Archived, in the board's bar: its column shown or not. There once something is archived.
+export function ArchivedToggle({ feed: F, on, set }: { feed: FeedList | null; on: boolean; set: (on: boolean) => void }) {
+  if (!on && !F?.counts.states.archived) return null;
+  return (
+    <div className={`fb-f fb-archived${on ? " is-set" : ""}`}>
+      <button className="fb-opt" type="button" aria-pressed={on} aria-label="Archived" title="Archived" onClick={() => set(!on)}>
+        <Icon name="archive" />
+        <span className={on ? "fb-v" : undefined}>Archived</span>
+      </button>
+    </div>
+  );
+}
+
+// `none`: what the page says with no threads, shown once there's nothing to do either. `archived`: with its column.
+export function FeedBoard({ name = "feed", id = "", feed: F, none: nothing = null, archived = false }: { name?: "feed" | HereName; id?: string; feed: FeedList | null; none?: ReactNode; archived?: boolean }) {
   const { scope } = useBarSet(name);
   // A group's, a workspace's or an agent's page has the tasks of that one.
   const tasksIn: Scope = name === "feed" || name === "people" ? scope : { ...scope, [name]: [id] };
@@ -104,7 +119,7 @@ export function FeedBoard({ name = "feed", id = "", feed: F, none: nothing = nul
   // A question asked or answered, or a subthread needing you or working, moves a thread between columns, and back.
   useApp((st) => threads.map((t) => `${t.id}:${boardLane(t, st)}`).join());
   if (!F) return null;
-  if (nothing && !todo.tasks.length && !todo.theirs.length) return nothing;
+  if (nothing && !archived && !todo.tasks.length && !todo.theirs.length) return nothing;
   const starting = F.list.filter((k) => k.startsWith("launch:")).map((k) => F.records[k] as unknown as Launch | undefined).filter((l): l is Launch => !!l && !l.post);
   const by: Record<Lane, Thread[]> = { needs: [], running: [], idle: [], done: [] };
   for (const t of threads) by[boardLane(t)].push(t);
@@ -145,12 +160,43 @@ export function FeedBoard({ name = "feed", id = "", feed: F, none: nothing = nul
   };
   return (
     <>
-      <div className="board fboard" onClick={openTask}>
+      <div className={`board fboard${archived ? " has-archived" : ""}`} onClick={openTask}>
         <TodoColumn {...todo} scope={tasksIn} />
         {LANES.map(([k, name, none]) => col(k, name, none))}
+        {archived && F.ask ? <ArchivedColumn ask={F.ask} count={F.counts.states.archived || 0} /> : null}
       </div>
       <FeedMore feed={F} />
     </>
+  );
+}
+
+// The archived ones, as the bar and the search narrow the board. Where the columns scroll sideways, it comes into view.
+function ArchivedColumn({ ask, count }: { ask: string; count: number }) {
+  const { shelf, more, showMore, back } = useArchived(ask, count);
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const board = ref.current?.closest(".board");
+    board?.scrollTo({ left: board.scrollWidth });
+  }, []);
+  return (
+    <section ref={ref} className="board-col" data-board-lane="archived" aria-label="Archived">
+      <h2 className="board-h">
+        <span className="fb-mark">
+          <Icon name="archive" />
+        </span>
+        <span>Archived</span>
+        {shelf && <span className="n">{shelf.total}</span>}
+      </h2>
+      {shelf?.threads.map((t) => (
+        <BoardCard key={t.id} t={t} lane={t.finished ? "done" : "idle"} back={() => back(t.id)} />
+      ))}
+      {more > 0 && (
+        <button className="fcol-more" type="button" onClick={showMore}>
+          Show {more} more
+        </button>
+      )}
+      {shelf && !shelf.threads.length ? <p className="board-empty">Nothing archived.</p> : null}
+    </section>
   );
 }
 
@@ -221,9 +267,11 @@ function TodoColumn({ tasks, theirs, scope }: ReturnType<typeof useTodo> & { sco
   );
 }
 
-function BoardCard({ t, lane }: { t: Thread; lane: Lane }) {
+// `back`: on an archived one, whose corner has Unarchive: called once it's back.
+function BoardCard({ t, lane, back }: { t: Thread; lane: Lane; back?: () => void }) {
   const where = whereOf(t);
-  const unread = !!t.unread && lane !== "needs";
+  const unread = !!t.unread && lane !== "needs" && !back;
+  const put = back ? "Unarchive" : "Archive";
   const at = latest(t);
   let body: ReactNode = null;
   if (lane === "needs") body = <BoardAsk t={t} />;
@@ -262,7 +310,7 @@ function BoardCard({ t, lane }: { t: Thread; lane: Lane }) {
       {body}
       <BoardPr t={t} />
       {archivable(t) && (
-        <button className="fcard-x" type="button" title="Archive" aria-label={`Archive ${t.title || "this thread"}`} onClick={() => void archiveThread(t.id, true, true)}>
+        <button className="fcard-x" type="button" title={put} aria-label={`${put} ${t.title || "this thread"}`} onClick={() => void (back ? archiveThread(t.id, false).then((ok) => ok && back()) : archiveThread(t.id, true, true))}>
           <Icon name="archive" />
         </button>
       )}

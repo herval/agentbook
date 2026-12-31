@@ -8,7 +8,7 @@
 // with nothing listed too; else once something is (or it narrows), and until then the bar is the mode alone. `compose`:
 // what a thread started in the Workbench or the chat goes with (the page's group, or its agent), null where none can
 // start.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { NARROW, useChrome, useMedia } from "../lib/chrome.ts";
@@ -24,7 +24,7 @@ import { FeedCards, FeedMore } from "./ThreadCard.tsx";
 import { LaunchRow, PageRowLine } from "./ThreadRow.tsx";
 import { feedViewOf, useStreamAsk } from "./bar/scope.ts";
 import type { HereName } from "./bar/scope.ts";
-import { BoardOpen, FeedBoard } from "../views/feed/Board.tsx";
+import { ArchivedToggle, BoardOpen, FeedBoard } from "../views/feed/Board.tsx";
 import { Chat } from "../views/feed/Chat.tsx";
 import { CompactOpen, CompactThread } from "../views/feed/CompactThread.tsx";
 import { InboxDeck } from "../views/feed/InboxDeck.tsx";
@@ -106,6 +106,7 @@ function Stream({ name, id = "", acts, empty, always = false, compose = {} }: St
   const [viewKept] = usePref(MODE_KEY, "cards");
   const bar = useBarSet(name);
   const view = feedViewOf(viewKept, name);
+  const [archived, setArchived] = useState(false); // the board's Archived column
   const ask = useStreamAsk(name, id, view, q);
   // Compact, Board, Pictures, Inbox, Workbench and Chat ask for 100 at a time, Cards 20.
   const nAt = useRef<{ ask: string; n: number } | null>(null);
@@ -128,7 +129,24 @@ function Stream({ name, id = "", acts, empty, always = false, compose = {} }: St
   // The bar heads the list: inside Compact's one card, and on the page's background above cards, pictures, or what it
   // says when there's nothing.
   const menus = always || listedOf(F) > 0 || bar.statusSet || bar.narrowed || !!q;
-  const head = (bare: boolean) => <ScopeBar name={name} feed={F} acts={menus ? acts : null} bare={bare} sticky after={fresh} empty={!menus} />;
+  const head = (bare: boolean, more: ReactNode = null) => (
+    <ScopeBar
+      name={name}
+      feed={F}
+      acts={
+        menus ? (
+          <>
+            {more}
+            {acts}
+          </>
+        ) : null
+      }
+      bare={bare}
+      sticky
+      after={fresh}
+      empty={!menus}
+    />
+  );
   // The board lists only threads: with something else on the feed, its columns are empty, not the feed.
   const elsewhere = view === "board" && F ? F.counts.threads + F.counts.pages + F.counts.tasks + F.counts.posts : 0;
   const none = F && !elsewhere && !F.list.some((k) => F.records[k]) ? empty(F, bar.status) : null;
@@ -158,8 +176,8 @@ function Stream({ name, id = "", acts, empty, always = false, compose = {} }: St
   if (view === "board")
     return (
       <>
-        {head(true)}
-        <FeedBoard name={name} id={id} feed={F} none={none} />
+        {head(true, <ArchivedToggle feed={F} on={archived} set={setArchived} />)}
+        <FeedBoard name={name} id={id} feed={F} none={none} archived={archived} />
       </>
     );
   if (view === "pictures")
