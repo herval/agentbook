@@ -65,7 +65,8 @@ function theirs(req: Req): KeptPasskeys & { kept: boolean } {
 function signed(req: Req, res: Res, b: SignedBody, kind: string, about: Record<string, unknown>): boolean {
   const k = theirs(req);
   if (!k.keys.length) return void fail(res, 409, k.kept ? "Connecting an app takes a passkey this machine trusts, and none of yours is one." : "Connecting an app takes a passkey. Make one first.", { passkey: false });
-  return !!confirmed(req, res, b, kind, about, k);
+  // Never one for the phone's or computer's app to sign: it lets another app in as its person.
+  return !!confirmed(req, res, b, kind, about, k, {});
 }
 // The machine this page runs on, which is the one that keeps them, by the name the page has for it.
 const machineHere = (req: Req): string | null => machineName(ownMachine()) ?? [...relay.devices.values()].find((D) => isOwner(req, D) && relay.infoOf(D)?.machine?.gate?.server_here === true)?.name ?? null;
