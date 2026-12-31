@@ -55,7 +55,7 @@ node test/rings.ts    # the thread map, a page of its own from there: which agen
 node test/one-gateway.ts # an OpenClaw thread two of your machines have is one thread; twins.ts (the ids they share)
 node test/tokens.ts   # the tokens a thread used: from Claude Code's transcripts and Codex's running total, their list prices, kept across a restart
 node test/step-counts.ts # how many steps a long thread took: what's before the part agentbook-cli follows, counted from its transcript or Codex's history, across restarts
-node test/said.ts     # a comment on diff lines, and marks on a picture, as a message: what the agent reads, read back
+node test/said.ts     # a comment on diff lines, marks on a picture, and comments on words, as a message: what the agent reads, read back
 node test/hub.ts      # a server and a laptop's CLI: threads, messages that wait, the gate's log
 node test/forms.ts    # a form an agent asks you to fill in (ab_form): its fields, the answers and the file it gets; forms-ui.ts (on a thread and in Compact, in a real browser)
 node test/rests.ts    # a Codex thread that Codex lets go of: what it asked stays on Needs you, and your answer picks it up
@@ -140,6 +140,7 @@ node test/routine-feed-ui.ts # whether a routine's runs post to the feed, for ag
 node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automations
 node test/multiuser.ts # several people on one server: everything each can read and change of the others', machines with one name
 node test/purge.ts    # what goes from the database when an account is deleted, and when a machine becomes a spoke
+node test/word-comments-ui.ts # comments on words you select, in a file and in a reply: written, waiting over the reply box, sent, and a quote pressed, on the thread's page, in Chat, on a card and on a phone, in a real browser
 node test/pictures-ui.ts # the feed as pictures: one pin a post, its cover, the wall's columns, and comments on a picture, in a real browser; pins.ts (which picture, which column)
 node test/pictures.ts # pictures from the web in threads and pages: kept on the server, fetched only as named, only from the internet
 node test/email-invites.ts # invites by email: one to someone without agentbook, found as they log in, accepted with no second yes; one taken back, one declined

@@ -1,8 +1,8 @@
 // The box to write to a thread (the old page's replyBox), at the foot of its conversation and on its card: what you
 // write goes to the selected agent (or the agents it names), held for after the turn while one runs (Enqueue), at once (Send
 // now), or on the side (a side thread). Over it, what's waiting: what its machine hasn't taken yet (WaitTray) and
-// what you queued (QueueTray); and for an ended or sleeping thread, how writing to it resumes or wakes it (ResumeNote),
-// or that its folder is gone and what puts it back.
+// what you queued (QueueTray), and the comments on words that go with it (CommentsTray); and for an ended or sleeping
+// thread, how writing to it resumes or wakes it (ResumeNote), or that its folder is gone and what puts it back.
 import { useContext, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
@@ -18,6 +18,8 @@ import { webUrl } from "../../lib/format.ts";
 import { refusedStart } from "../../lib/start-error.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Held, Message, Thread } from "../../lib/types.ts";
+import { commentsText, putBackComments, takeComments, waitingOn } from "../../lib/word-comments.ts";
+import type { WordComment } from "../../lib/word-comments.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
@@ -41,6 +43,7 @@ import { sayToThread, sentToast } from "./send.ts";
 import { StagedChips, putBackStaged, saidWith, stagedOf, takeStaged } from "./staged.tsx";
 import { useSideRead } from "./side-read.ts";
 import { SwitchChips } from "./Switch.tsx";
+import { CommentsTray } from "./WordComments.tsx";
 import { PingFace, PingName, WakeCard } from "./WakeCard.tsx";
 import type { NewSub } from "./guest-rows.ts";
 import type { ThreadX, UnderPost } from "./types.ts";
@@ -504,20 +507,27 @@ export function ResumeNote({ s }: { s: Thread }) {
 // gets to see.
 // A box's draft key: a thread's own, or the one under a feed post (`under`, the post's id).
 const boxKey = (id: string, under?: string) => (under ? `fp:${under}` : `c:${id}`);
+// The comments waiting over a box (`of`: whose they are, lib/word-comments.ts) go in front of what it says, in the same
+// message. `to`: the thread that gets them. `own`: what you wrote, when that isn't all of `said`.
+function withComments(list: WordComment[], id: string, to: string | null, said: string, own: string | undefined): { said: string; own?: string } {
+  if (!list.length) return own === undefined ? { said } : { said, own };
+  const mine = list.map((c) => ({ ...c, text: asMentions(id, c.text.trim()) }));
+  return { said: commentsText(mine, to, said), own: [...mine.map((c) => c.text), own ?? said].filter(Boolean).join("\n\n") };
+}
 // `fpost`: the feed post whose box it's written in, which it shows under too.
-async function sendFrom(s: Thread, key: string, how: "queue" | "now" | "side", typed?: string, fpost?: string, onSent?: () => void) {
+async function sendFrom(s: Thread, key: string, how: "queue" | "now" | "side", { typed, fpost, onSent, of = s.id }: { typed?: string; fpost?: string; onSent?: () => void; of?: string } = {}) {
   const id = s.id;
   const under = fpost ? { fpost, rid: uuidv7() } : undefined;
   if (useSending.getState()[key]) return;
   const text = (typed ?? getDraft(key)).trim();
   const staged = stagedOf(key);
-  if (!text && !staged.length) return;
+  if (!text && !staged.length && !waitingOn(of).length) return;
   // Resolve against today's thread, including a guest that may have left since this box rendered.
   const current = threadToSend(id) || s;
   // An agent or a model picked that nobody here has starts a subthread, unless the box names who it's to.
   const at = replyMentions(id, text);
   const fresh = at.host || at.to.length ? null : freshOf(current);
-  if (fresh) return startFresh(current, fresh, key, text, staged, under);
+  if (fresh) return startFresh(current, fresh, key, text, staged, under, of);
   const named = replyTargets(current, text);
   if (!named) return toast("That agent left this thread. Choose who receives this draft.");
   const receivers = replyThreads(current, text);
@@ -525,7 +535,7 @@ async function sendFrom(s: Thread, key: string, how: "queue" | "now" | "side", t
   if (how === "side") {
     if (receivers.length !== 1) return toast("Choose one recipient to start a subthread from.");
     if (!sideOk(receiver)) return toast(`${agentOf(receiver.agent).name} can't start a subthread from this thread.`);
-    return void sendSide(receiver, key, text, staged, {}, under);
+    return void sendSide(receiver, key, text, staged, {}, under, of);
   }
   // A slash command its agent runs goes as one, and waits for a turn that's running to end; one it can't run from
   // here, or that needs what it takes, stays in the box, saying so.
@@ -538,6 +548,8 @@ async function sendFrom(s: Thread, key: string, how: "queue" | "now" | "side", t
   sending(key, true);
   setDraft(key, "");
   takeStaged(key);
+  // A slash command goes alone: the comments wait for the next message.
+  const comments = command ? [] : takeComments(of);
   if (told) going(true);
   let r: Reply = { ok: false };
   try {
@@ -545,8 +557,7 @@ async function sendFrom(s: Thread, key: string, how: "queue" | "now" | "side", t
     const files = await sendStaged(staged, parent ? (parent.talk ? null : parent.id) : id);
     // An agent it mentions further on, rather than being to it, goes as @agent:<id>: whoever gets it is told who that is.
     const whole = (t: string) => saidWith(command ? t : asMentions(id, t), staged);
-    const all = whole(said);
-    const mine = own === undefined ? undefined : whole(own);
+    const { said: all, own: mine } = withComments(comments, id, receivers.length === 1 ? receiver.id : null, whole(said), own === undefined ? undefined : whole(own));
     const byMe = mine === undefined ? {} : { own: mine };
     r = command
       ? await post(`/api/sessions/${encodeURIComponent(receiver.id)}/messages`, { text: all, files, ...(queue ? { queue: true } : {}), command, ...byMe, ...under })
@@ -568,6 +579,7 @@ async function sendFrom(s: Thread, key: string, how: "queue" | "now" | "side", t
       if (told) going(false);
       putBack(key, text);
       putBackStaged(key, staged);
+      putBackComments(of, comments);
     }
   }
 }
@@ -601,24 +613,26 @@ export async function sendAbout(to: Thread, key: string, wrap: (said: string) =>
 // The subthread picked in its agent or model menu, started: on the same agent, a side thread that goes on from the
 // conversation it was picked in; another agent, or a preset, joins the conversation, in a thread of its own. Then the box is back to
 // who it wrote to before.
-async function startFresh(s: Thread, sub: NewSub, key: string, text: string, staged: File[], under?: UnderPost) {
+async function startFresh(s: Thread, sub: NewSub, key: string, text: string, staged: File[], under?: UnderPost, of = s.id) {
   if (sub.from) {
     const from = sub.from === s.id ? s : replyThreads(s, "").find((r) => r.id === sub.from) || threadForReply(sub.from);
     if (!from) return toast("The thread is gone. Pick another agent.");
-    if (await sendSide(from, key, text, staged, { model: sub.model || undefined, effort: sub.effort || undefined, mode: sub.mode || undefined }, under)) setFresh(s.id, null);
+    if (await sendSide(from, key, text, staged, { model: sub.model || undefined, effort: sub.effort || undefined, mode: sub.mode || undefined }, under, of)) setFresh(s.id, null);
     return;
   }
-  if (!text) return toast("Say what the subthread should do.");
+  if (!text && !waitingOn(of).length) return toast("Say what the subthread should do.");
   if (text.startsWith("/")) return toast("A subthread starts from words, not a slash command.");
   const { said, own } = asSent(key, text);
   sending(key, true);
   setDraft(key, "");
   takeStaged(key);
+  const comments = takeComments(of);
   let r: Reply = { ok: false };
   try {
     const files = await sendStaged(staged, guestParent(s)?.id || s.id);
     const preset = presetOf(sub);
-    r = await sendToGuests(s.id, { to: [preset ? `preset:${preset.bird}` : `agent:${sub.agent}`], host: false }, { text: saidWith(asMentions(s.id, said), staged), own: own === undefined ? undefined : saidWith(asMentions(s.id, own), staged), files, how: sub, under });
+    const all = withComments(comments, s.id, null, saidWith(asMentions(s.id, said), staged), own === undefined ? undefined : saidWith(asMentions(s.id, own), staged));
+    r = await sendToGuests(s.id, { to: [preset ? `preset:${preset.bird}` : `agent:${sub.agent}`], host: false }, { text: all.said, own: all.own, files, how: sub, under });
     if (r.ok || r.data?.lid) {
       setFresh(s.id, null);
       if (getApp().route.name === "session") reloadThread();
@@ -632,23 +646,26 @@ async function startFresh(s: Thread, sub: NewSub, key: string, text: string, sta
     else {
       putBack(key, text);
       putBackStaged(key, staged);
+      putBackComments(of, comments);
     }
   }
 }
 // On the side (sideOk): a side thread goes on from its conversation with this, and the thread never hears of it. `how`:
 // the model, effort and mode picked for it, else the thread's. -> whether it went.
-async function sendSide(s: Thread, key: string, text: string, staged: File[], how: { model?: string; effort?: string; mode?: string } = {}, under?: UnderPost): Promise<boolean> {
+async function sendSide(s: Thread, key: string, text: string, staged: File[], how: { model?: string; effort?: string; mode?: string } = {}, under?: UnderPost, of = s.id): Promise<boolean> {
   const no = (why: string) => (toast(why), false);
-  if (!text) return no("Say what the subthread should do.");
+  if (!text && !waitingOn(of).length) return no("Say what the subthread should do.");
   if (text.startsWith("/")) return no("A subthread starts from words, not a slash command.");
   const { said, own } = asSent(key, text);
   sending(key, true);
   setDraft(key, "");
   takeStaged(key);
+  const comments = takeComments(of);
   let r: Reply = { ok: false };
   try {
     const files = await sendStaged(staged, s.id);
-    r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: saidWith(said, staged), ...(own === undefined ? {} : { own: saidWith(own, staged) }), files, side: true, ...how, ...under });
+    const { said: words, ...mine } = withComments(comments, s.id, s.id, saidWith(said, staged), own === undefined ? undefined : saidWith(own, staged));
+    r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: words, ...mine, files, side: true, ...how, ...under });
     if (r.ok) {
       toast(r.data.queued ? waits(r.data, "the subthread starts") : "Subthread started.");
       reloadThread();
@@ -663,6 +680,7 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[], ho
     else {
       putBack(key, text);
       putBackStaged(key, staged);
+      putBackComments(of, comments);
     }
   }
   return r.ok || !!r.data?.lid;
@@ -756,9 +774,10 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, under,
     how.current = "queue";
     const words = (text ?? getDraft(key)).trim();
     const toIts = !fresh && h !== "side" && (!picked || picked === s.id);
-    if (onWords && words && toIts && !stagedOf(key).length) return void sendWords(key, (t) => onWords(t).then((r) => (r.ok && unpickBox(key), r)), words);
-    sendFrom(s, key, h, text, under, onSent);
+    if (onWords && words && toIts && !stagedOf(key).length && !waitingOn(of).length) return void sendWords(key, (t) => onWords(t).then((r) => (r.ok && unpickBox(key), r)), words);
+    sendFrom(s, key, h, { typed: text, fpost: under, onSent, of });
   };
+
   // A poll asks the agents in the conversation, so a lone one has no button for it.
   const canPoll = !under && !s.archived && guestsOn(s).length > 0;
   if (polling && canPoll)
@@ -777,6 +796,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, under,
         className={`cmt-form${q ? " is-queueing" : ""}${sideTo ? " has-side" : ""}${gone ? " is-off" : ""}`}
         data-comment={under ? undefined : s.id}
         data-fpost={under}
+        data-words-box={of}
         onKeyDownCapture={(e) => {
           // ⌘⇧Enter (Ctrl+Shift+Enter off a Mac) sends on the side, where the box has that; MsgBox's Enter sends, and
           // says whether ⌘Enter (Ctrl+Enter off a Mac) or ⌥Enter asked to send it now.
@@ -794,6 +814,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, under,
       >
         {/* Under a post, a box that starts a subthread says so on its button alone: the thread that takes no messages isn't there. */}
         {under && fresh ? null : unavailable}
+        <CommentsTray of={of} form={form} send={(now) => !off && go(q && now ? "now" : "queue")} />
         <SendBox draft={key} placeholder={placeholder} label={fresh ? "New subthread" : showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={fresh ? off && !busy : ((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => atRows(s.id, words, before)} presets onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} noFiles={gone} onInput={(text) => !text.trim() && unpickBox(key)} extra={
           <>
             {parallel !== null && !!draft.trim() && (

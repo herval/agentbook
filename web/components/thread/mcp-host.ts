@@ -2,6 +2,7 @@
 // The frame gets a response to a tool call only after approval in agentbook's own chrome.
 import { APP_CALL_BYTES, APP_MAX_HEIGHT, MCP_APP_VERSION, appNetwork } from "../../../plugin/shared/mcp-apps.ts";
 import type { McpAppCall, McpAppView } from "../../../plugin/shared/mcp-apps.ts";
+import { openWeb } from "../../lib/links.ts";
 import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
 
 type Action = { call: McpAppCall } | { text: string } | { link: string };
@@ -96,7 +97,7 @@ export function hostApp(frame: HTMLIFrameElement, view: McpAppView, online: bool
         if (!allow) return error(-32000, "Declined.");
         if ("call" in action) return reply(await host.call(action.call));
         if ("text" in action) host.draft(action.text);
-        else window.open(action.link, "_blank", "noopener,noreferrer");
+        else openWeb(action.link);
         reply({});
       } catch (e) {
         error(-32000, e.message);

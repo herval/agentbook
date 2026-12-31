@@ -1,6 +1,6 @@
 // Where you are: the address after the # names a screen (parseRoute), and every link on the page is one of these
 // addresses, so a reload, a link someone sends or Back opens the same screen. Old addresses still open what they did.
-import { parseContentHash } from "../../plugin/shared/links.ts";
+import { parseContentHash, placeWithoutAcct } from "../../plugin/shared/links.ts";
 import { pipelineLink, type PipelinePage } from "../../plugin/shared/pipelines.ts";
 import { appMode, opensHere, rowsOpenOver } from "./app-mode.ts";
 import { isTalkId } from "./format.ts";
@@ -43,6 +43,9 @@ function pipelineParams(q: URLSearchParams) {
 export function parseRoute(hash: string = location.hash): Route {
   const ref = parseContentHash(hash);
   if (ref) return { name: "open", kind: ref.kind, acct: ref.acct, id: ref.id, w: ref.w || null, msg: ref.msg || null, changes: ref.changes || null };
+  // The relay sends a share link on with what's after its #, so one with no account comes here as #page/<id>.
+  const own = placeWithoutAcct(hash);
+  if (own) return parseRoute(own);
   let h = hash.slice(1) || "/";
   try {
     h = decodeURIComponent(h);
