@@ -5,7 +5,8 @@
 //     for non-contacts, targeted connection `want` pull-on-miss, and uniform 404 for unshared, revoked, non-contact, or
 //     nonexistent items;
 //   - the links the server gives out (server/core/links.ts): the relay's, never its own address, and they open here;
-//   - in a real browser, where there is one: Copy link, and a link clicked in the page opens there, not in a new tab.
+//   - in a real browser, where there is one: Copy link, and a link clicked in the page opens there, not in a new tab,
+//     nor on the relay when it's cmd- or middle-clicked, or an agent wrote it without its account.
 // Run: node test/open-links.ts
 
 import { spawnSync } from "node:child_process";
@@ -14,7 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { contentLink, parseContentHash, parseContentLink, placeOf } from "../plugin/shared/links.ts";
+import { contentLink, parseContentHash, parseContentLink, placeOf, placeWithoutAcct } from "../plugin/shared/links.ts";
 import { inviteLink, readInvite } from "../server/contacts-connection.ts";
 import { irohModule } from "../plugin/contacts-connection/spawn.ts";
 import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
@@ -79,6 +80,12 @@ const check = (cond: unknown, label: string) => {
   check(stripped?.w === "ok" && !stripped?.msg, "only allowlisted sub-queries for that kind are kept");
   for (const bad of ["", "#/pages/roadmap", "#unknown/acct_01JABC/id", "#page/bad acct/id", "#page/acct_01JABC/%E0%A4%A", "https://relay.useagentbook.com/invite#page/acct/id"]) {
     check(parseContentLink(bad, relay) === null, `rejects invalid link: ${JSON.stringify(bad)}`);
+  }
+
+  // Written without its account, an address goes to the thing on the agentbook that reads it.
+  check(placeWithoutAcct("#page/roadmap?w=ok&evil=1") === `${placeOf("page", "roadmap")}?w=ok` && placeWithoutAcct(`#thread/${encodeURIComponent(oddId)}`) === placeOf("thread", oddId), "an address with no account goes to the thing here");
+  for (const bad of ["", "#/pages/roadmap", "#unknown/id", "#page/", "#page/acct_01JABC/roadmap", "#page/%E0%A4%A"]) {
+    check(placeWithoutAcct(bad) === null, `which this isn't: ${JSON.stringify(bad)}`);
   }
 }
 
@@ -314,6 +321,36 @@ try {
       check(await until(() => tab.js(`location.hash === ${JSON.stringify(placeOf("thread", talk.id))}`), 5000), "clicked, the link opens the thread in the same tab");
       const tabs = (await tab.cdp("Target.getTargets")).result?.targetInfos?.filter((x: Json) => x.type === "page" && /\/open/.test(x.url));
       check(!tabs?.length && (await tab.js("window.opened")) === 0, "and no tab opens on the relay");
+
+      // Cmd-, ctrl- and middle-clicked, the browser (or the app around the page) opens the tab: at this page's address, not
+      // the relay's, and the link is the relay's again after, for Copy Link.
+      await tab.js(`location.hash = ${JSON.stringify(placeOf("task", task))}`);
+      check(await until(() => tab.js(`!!(${link})`), 5000), "the task's link again");
+      const goes = (type: string, how: object) => tab.js(`(async () => {
+        const a = ${link}, was = [a.getAttribute("href"), a.getAttribute("target")];
+        let went = null;
+        addEventListener(${JSON.stringify(type)}, (e) => { went = [a.getAttribute("href"), a.getAttribute("target"), e.defaultPrevented]; e.preventDefault(); }, { once: true });
+        a.dispatchEvent(new MouseEvent(${JSON.stringify(type)}, { bubbles: true, cancelable: true, composed: true, ...${JSON.stringify(how)} }));
+        await new Promise((r) => setTimeout(r, 20));
+        return JSON.stringify({ went, back: a.getAttribute("href") === was[0] && a.getAttribute("target") === was[1], relay: was[0].includes("/open#") });
+      })()`);
+      const newTab = JSON.stringify({ went: [placeOf("thread", talk.id), null, false], back: true, relay: true });
+      for (const [what, type, how] of [["cmd-click", "click", { metaKey: true }], ["ctrl-click", "click", { ctrlKey: true }], ["middle-click", "auxclick", { button: 1 }]] as const) {
+        const got = await goes(type, how);
+        check(got === newTab, `a ${what} on the link opens its tab here (${got})`);
+      }
+      // An agent that writes the link from memory drops the account: clicked, or sent on here by the relay, it still opens.
+      const short = `${relay.url}/open#thread/${talk.id}`;
+      const shortTask = (await post(alice, "/api/tasks", { text: "Read this", note: `Read ${short}.` })).id as string;
+      await tab.js(`(window.opened = 0, location.hash = ${JSON.stringify(placeOf("task", shortTask))})`);
+      const shortLink = `[...document.querySelectorAll("a[href]")].find((a) => a.getAttribute("href") === ${JSON.stringify(short)})`;
+      check(await until(() => tab.js(`!!(${shortLink})`), 5000), "a link with no account in it");
+      await tab.js(`${shortLink}.click()`);
+      check(await until(() => tab.js(`location.hash === ${JSON.stringify(placeOf("thread", talk.id))} && document.body.textContent.includes("Where links go")`), 5000), "clicked, it opens the thread here");
+      check((await tab.js("window.opened")) === 0, "and no tab opens");
+      await tab.go("#/");
+      await tab.js(`location.hash = ${JSON.stringify(new URL(short).hash)}`);
+      check(await until(() => tab.js(`!!document.querySelector('[aria-label="Copy link"]') && document.body.textContent.includes("Where links go")`), 5000), "and its address from the relay opens the thread too");
       await tab.shot("open-links");
       check(!browser.errors.length, `no errors on the page ${browser.errors.join("\n")}`);
     } finally {
