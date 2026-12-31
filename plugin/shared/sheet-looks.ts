@@ -112,6 +112,20 @@ export function handedOn(book: Book, tab: string, gone: { rows?: Set<number>; co
 }
 const sized = (was: Thing, rows: number, columns: number): Thing => withFields(was, { rows: rows > 1 ? rows : undefined, columns: columns > 1 ? columns : undefined });
 
+/* ---------- charts, as an agent reads of them ---------- */
+
+// What each of a tab's charts is: its title, its kind, where it lies, and the cells that it draws.
+export function chartsIn(tab: Tab): object[] {
+  const { charts } = tab as Tab & { charts?: unknown };
+  return (Array.isArray(charts) ? charts : []).filter(isObj).map((c) => ({
+    ...(typeof c.title === "string" && c.title ? { title: c.title } : {}),
+    kind: c.kind ?? "line",
+    at: c.at,
+    ...(c.x === undefined ? {} : { x: c.x }),
+    series: (Array.isArray(c.series) ? c.series : []).filter(isObj).map((s) => s.values),
+  }));
+}
+
 /* ---------- where each is now ---------- */
 
 const LOST = "#REF!";

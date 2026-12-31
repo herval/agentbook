@@ -105,7 +105,7 @@ Write a folder with no index.html, which is agentbook's viewer (it pages through
 - slides/<id>.html for each: one <section id="<id>">, the same id, and nothing around it. Not a whole document, no script in it.
 - deck.css: what the slides share. Colours and sizes as variables on :root, the type, and a few layouts as classes on the section. Keep a slide's own style for what only it has.
 - Pictures and other files beside them, by their path from the folder's top (media/boat.jpg), whatever file names them.
-The person changes words, notes, the order and which slides there are by hand, and each is a version like yours: read a slide again (ab_page_read) before you change it, and change it with edits.
+The person changes words, pictures, where things are, layouts, notes, the order and which slides there are by hand, and each is a version like yours: read a slide again (ab_page_read) before you change it, and change it with edits. Attributes that start with data-or- are the editor's: leave them.
 
 A slide is a canvas of 1920 × 1080 px (1440 × 1080 for 4:3), drawn scaled to whatever screen there is. So:
 - Everything in px of that canvas. No vw, no media query, no scrolling: what doesn't fit is cut off. One slide looks the same on a phone, so never smaller words for one.
@@ -245,7 +245,7 @@ A good one:
 - Columns wide enough for what's in them. Tabs, headers and labels short, in the person's language.
 - Check what it says before you hand it over: read a few results, and fix any formula that comes to an error.
 
-Functions: nearly all of Google Sheets' and Excel's, with ARRAYFORMULA, FILTER, SORT, UNIQUE, XLOOKUP, LET, LAMBDA, MAP, REGEXMATCH, SPLIT, SPARKLINE and HYPERLINK. Lacking: QUERY (use FILTER, SORT, SUMIFS, GROUPBY), MMULT, MINVERSE, MDETERM, IMPORTRANGE, IMPORTDATA, GOOGLEFINANCE, GOOGLETRANSLATE, IMAGE and a few of bonds'. Patterns are RE2's, as in Google Sheets: no lookaheads. It has no charts, merged cells, cell colours, notes or conditional formats: when they're the point, build a page that keeps its rows (topic data), or a dashboard.
+Functions: nearly all of Google Sheets' and Excel's, with ARRAYFORMULA, FILTER, SORT, UNIQUE, XLOOKUP, LET, LAMBDA, MAP, REGEXMATCH, SPLIT, SPARKLINE and HYPERLINK. Lacking: QUERY (use FILTER, SORT, SUMIFS, GROUPBY), MMULT, MINVERSE, MDETERM, IMPORTRANGE, IMPORTDATA, GOOGLEFINANCE, GOOGLETRANSLATE, IMAGE and a few of bonds'. Patterns are RE2's, as in Google Sheets: no lookaheads. ab_sheet makes no charts, merged cells or cell colours. The person can add those by hand, your edits keep them with their cells, and a read says where a tab's mergedCells and charts are: write to the first cell of a merged one. There are no notes either. When any of them is the point, build a page that keeps its rows (topic data), or a dashboard.
 
 Its files, for ab_artifact_write: sheet.json ({ locale, timeZone, tabs: [{ id, name, columns: [{ id, width, type, format, options }], frozen: { rows } }] }), and once, rows.json ({ "<tab id>": [{ cells: { "<column id>": value }, head: true }] }). ab_sheet is less work, and the only way to change the cells of one that exists.`;
 
