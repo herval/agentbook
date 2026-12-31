@@ -11,13 +11,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { startExe } from "./fake-exe.ts";
+import { makePasskey, signPayload } from "./fake-passkey.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 
 const BASE = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-exe-"));
 const HUB_PORT = testPort(7050);
-const HUB = `http://127.0.0.1:${HUB_PORT}`;
+const HUB = `http://localhost:${HUB_PORT}`;
 
 let failures = 0;
 const check = (cond: unknown, label: string) => {
@@ -44,8 +45,8 @@ const get = async (p: string) => {
   const r = await raw(p);
   return { status: r.status, ...((await r.json().catch(() => ({}))) as Json) };
 };
-const post = async (p: string, body: unknown = {}) => {
-  const r = await raw(p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const post = async (p: string, body: unknown = {}, headers: Record<string, string> = {}) => {
+  const r = await raw(p, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
   return { status: r.status, ...((await r.json().catch(() => ({}))) as Json) };
 };
 const machine = async (name: string) => (await stateOf(get)).machines?.find((m) => m.name === name);
@@ -137,9 +138,32 @@ try {
   // ---------- a connector with machines, removed ----------
   const two = await post("/api/cloud/machines", { connector: cid, name: "ab-2" });
   check(two.status === 200, "another machine is made");
+
+  // With a passkey, each is confirmed with it, in a command's shape: the phone's app signs a command it doesn't know, and
+  // refuses anything else it doesn't (SignRequest.swift).
+  const command = (e: Json) => ["machine", "cid", "expires"].every((k) => typeof e?.[k] === "string") && !!e.args;
+  const origin = HUB;
+  const key = makePasskey(-7, "phone");
+  const o = await post("/api/passkeys/options");
+  await post("/api/passkeys", { id: key.record.id, alg: key.record.alg, spki: key.record.spki, name: "phone", clientDataJSON: Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: o.challenge, origin })).toString("base64url") });
+  const sign = (e: Json) => ({ signed: { envelope: e, sig: signPayload(key, e, { origin, rpId: "localhost" }) } });
+  const third = { connector: cid, name: "ab-3" };
+  const toMake = await post("/api/cloud/machines", third, { origin });
+  check(toMake.status === 428 && toMake.sign?.kind === "cloud.make" && toMake.sign.machine === "ab-3" && command(toMake.sign) && !asked(/^new --name=ab-3 /).length, `with a passkey, making one answers with what to sign, as a command (${JSON.stringify(toMake.sign)})`);
+  const elsewhere = await post("/api/cloud/machines", { ...third, name: "ab-4", ...sign(toMake.sign) }, { origin });
+  check(elsewhere.status === 403 && !asked(/^new --name=ab-4 /).length, "a yes for one machine makes no other");
+  const signed = await post("/api/cloud/machines", { ...third, ...sign(toMake.sign) }, { origin });
+  check(signed.status === 200 && asked(/^new --name=ab-3 /).length === 1, `signed, it's made (${signed.error || signed.machine})`);
+  const toDelete = await post("/api/machines/ab-3/cloud/delete", {}, { origin });
+  check(toDelete.status === 428 && toDelete.sign?.kind === "cloud.delete" && toDelete.sign.machine === "ab-3" && command(toDelete.sign), "so does deleting it");
+  const deleted = await post("/api/machines/ab-3/cloud/delete", sign(toDelete.sign), { origin });
+  check(deleted.status === 200 && asked(/^rm ab-3$/).length === 1, `signed, it's deleted (${deleted.error || deleted.deleted})`);
+
   const ask = await post(`/api/connectors/${cid}/delete`);
   check(ask.status === 409 && ask.machines?.some((m) => m.name === "ab-2"), "removing the connector asks what becomes of its machine");
-  const gone = await post(`/api/connectors/${cid}/delete`, { machines: "delete" });
+  const toRemove = await post(`/api/connectors/${cid}/delete`, { machines: "delete" }, { origin });
+  check(toRemove.status === 428 && toRemove.sign?.connector === cid && command(toRemove.sign) && !asked(/^rm ab-2$/).length, "deleting its machines with it is signed as a command too, though it names no machine");
+  const gone = await post(`/api/connectors/${cid}/delete`, { machines: "delete", ...sign(toRemove.sign) }, { origin });
   check(gone.status === 200 && asked(/^rm ab-2$/).length === 1, `and with delete, its VM is deleted on exe.dev (${gone.error || "removed"})`);
 } catch (e) {
   console.log(`FAIL  ${e.stack || e.message}`);
