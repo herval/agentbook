@@ -2,8 +2,8 @@
 // or a group's threads, narrowed as their filter bar says (`ask`, q/feed's query). 20 cards at a time: the keys it
 // shows in order and their records; what its threads are doing; where it goes on (`next`); the bar's counts; and what
 // came in above that it doesn't show yet (`fresh`, "N new" at the top). The page's stream says what changes in it:
-// cards change in place, what leaves goes, a start's thread takes its place, and nothing new goes in until you ask
-// for it or are at its top, so the list doesn't move under you.
+// cards change in place (and move up in Latest activity), what leaves goes, a start's thread takes its place, and
+// new cards wait until you ask for them or are at the top.
 import { feedQuery } from "../../plugin/shared/api.ts";
 import { useEffect } from "react";
 import { dropWatch, query } from "./api.ts";
@@ -14,15 +14,14 @@ import type { FeedList, FeedQ, LiveLine } from "./types.ts";
 export const FEED_N = 20;
 // What a list showed, kept for the way back to it, by its ask: shown while it's asked for again.
 const back = new Map<string, FeedList>();
-let asking: { ask: string; ctl: AbortController } | null = null;
-let moreBusy = false;
-const held: FeedDelta[] = [];
+let asking: { more: boolean; ctl: AbortController; held: FeedDelta[] } | null = null;
 // What the stream says changed in the list.
 export interface FeedDelta {
   v: number;
   swap?: Record<string, string>;
   gone?: string[];
   top?: string[];
+  move?: [key: string, index: number][];
   records?: FeedList["records"];
   live?: Record<string, LiveLine | null>;
   new?: string[];
@@ -49,29 +48,25 @@ const toBoard = (F: FeedList | null, ask: string): FeedList | null => (F?.ask &&
 // The list from the top (`n` of it), or more of it after what it has.
 export async function loadFeed(ask: string, { more = false, n = FEED_N } = {}) {
   const F = getApp().feed;
-  if (more && (!F || F.ask !== ask || !F.next || moreBusy || asking)) return;
+  if (more && (!F || F.ask !== ask || !F.next || asking)) return;
   const liveId = getApp().liveId;
   const ctl = new AbortController();
-  if (more) moreBusy = true;
-  else {
-    asking?.ctl.abort();
-    asking = { ask, ctl };
-    held.length = 0;
-  }
+  asking?.ctl.abort();
+  asking = { more, ctl, held: [] };
   try {
     const q = await query("/api/q/feed", { ...feedQuery(new URLSearchParams(ask)), n, ...(more ? { after: F.next } : {}), ...(liveId ? { live: liveId } : {}) }, { signal: ctl.signal });
-    if (!q) return;
+    if (!q || asking?.ctl !== ctl) return;
     if (q.thread_rows?.length) takeRows(q.thread_rows);
     const search = new URLSearchParams(ask).get("q") || "";
+    let next: FeedList;
     if (more) {
       const now = getApp().feed;
-      if (now !== F) return;
-      setApp({ feed: { ...F, list: [...F.list, ...q.list.filter((k) => !F.list.includes(k))], records: { ...F.records, ...taken(q.records) }, live: { ...F.live, ...q.live }, next: q.next, fresh: F.fresh.filter((k) => !q.list.includes(k)) } });
+      if (!now || now.ask !== ask || now.v !== F.v) return;
+      // The stream can already be moving cards from the next page. Append to the order at request time,
+      // then replay those changes against the full list. Keep local card edits made while waiting.
+      next = { ...now, list: [...F.list, ...q.list.filter((k) => !F.list.includes(k))], records: { ...now.records, ...taken(q.records) }, live: { ...now.live, ...q.live }, next: q.next, fresh: F.fresh.filter((k) => !q.list.includes(k)) };
     } else {
-      if (asking?.ctl !== ctl) return;
-      setApp({ feed: { ask, v: q.watching || 0, watching: !!q.watching, list: q.list, records: taken(q.records), live: q.live, next: q.next, counts: q.counts, menus: q.menus, fresh: [], q: search, terms: q.found?.terms || null } });
-      asking = null;
-      for (const d of held.splice(0)) heardFeed(d);
+      next = { ask, v: q.watching || 0, watching: !!q.watching, list: q.list, records: taken(q.records), live: q.live, next: q.next, counts: q.counts, menus: q.menus, fresh: [], q: search, terms: q.found?.terms || null };
     }
     if (q.found && search) {
       const had = serverFound(search);
@@ -79,25 +74,45 @@ export async function loadFeed(ask: string, { more = false, n = FEED_N } = {}) {
       for (const [id, p] of Object.entries(q.found.posts)) posts.set(id, { exact: new Set(p.exact), typo: new Set(p.typo), hit: p.hit });
       found = { q: search, exact: new Set([...(had?.exact || []), ...q.found.terms.filter((t) => !t.typos).map((t) => t.w)]), posts };
     }
+    const feed = asking.held.reduce(changedFeed, next);
+    asking = null;
+    showFeed(feed);
   } catch {
   } finally {
-    if (more) moreBusy = false;
-    else if (asking?.ctl === ctl) asking = null;
+    if (asking?.ctl === ctl) asking = null;
   }
 }
 
 // What changed in the list, applied to it. At the top of the page, what's new goes straight in.
 export function heardFeed(d: FeedDelta) {
-  if (asking) return void held.push(d);
+  // While asking for more, keep the rows already on screen live too.
+  if (asking) {
+    asking.held.push(d);
+    if (!asking.more) return;
+  }
   const F = getApp().feed;
-  if (!F || d.v !== F.v) return;
+  if (F && d.v === F.v) showFeed(changedFeed(F, d));
+}
+function changedFeed(F: FeedList, d: FeedDelta): FeedList {
+  if (d.v !== F.v) return F;
   let list = F.list;
   if (d.swap || d.gone) list = list.map((k) => d.swap?.[k] || k).filter((k) => !d.gone?.includes(k));
   if (d.top) list = [...d.top.filter((k) => !list.includes(k)), ...list];
+  if (d.move) {
+    list = list.slice();
+    for (const [key, to] of d.move) {
+      const from = list.indexOf(key);
+      if (from < 0 || from === to) continue;
+      list.splice(from, 1);
+      list.splice(to, 0, key);
+    }
+  }
   const live = { ...F.live };
   for (const [id, l] of Object.entries(d.live || {})) if (l) live[id] = l;
   else delete live[id];
-  const next: FeedList = { ...F, list, records: { ...F.records, ...taken(d.records || {}) }, live, fresh: d.new ? d.new.filter((k) => !list.includes(k)) : F.fresh, counts: d.counts || F.counts, menus: d.menus || F.menus };
+  return { ...F, list, records: { ...F.records, ...taken(d.records || {}) }, live, fresh: d.new ? d.new.filter((k) => !list.includes(k)) : F.fresh, counts: d.counts || F.counts, menus: d.menus || F.menus };
+}
+function showFeed(next: FeedList) {
   setApp({ feed: next });
   if (next.fresh.length && window.scrollY <= 0) showFresh();
 }
@@ -112,7 +127,7 @@ export const feedMore = () => {
   const F = getApp().feed;
   if (F?.ask) loadFeed(F.ask, { more: true });
 };
-export const feedMoreBusy = () => moreBusy;
+export const feedMoreBusy = () => !!asking?.more;
 // What a thread on a card is doing this moment, as the stream says.
 export const nowOf = (id: string): LiveLine | null => {
   const s = getApp();

@@ -30,10 +30,11 @@
 //   changes   { thread, scope }                             what a scope of the open thread changed is new: read it again
 //   side      { v, put?, del?, order?, data? }                the chrome it shows (q/side), what changed in it: records
 //             new or changed, by key; keys gone; each kind's keys in order, for kinds whose order changed; and data
-//   feed      { v, gone?, swap?, top?, new?, records?, live?, counts?, menus? }   the feed it shows (q/feed), what
+//   feed      { v, gone?, swap?, top?, move?, new?, records?, live?, counts?, menus? }   the feed it shows (q/feed), what
 //             changed in it: v, which asking for it this is about (q/feed's `watching`); gone, keys it shows that left
 //             it; swap, a start it shows that is now a thread, { "launch:l": "thread:t" }, in its place; top, starts to
-//             put on top (and threads from a start it never got to show); new, the keys it doesn't show that came in
+//             put on top (and threads from a start it never got to show); move, [key, index] pairs in order after those
+//             changes, for Latest activity; new, the keys it doesn't show that came in
 //             above where it has got to (it shows "N new", and
 //             asks again for them); records, the cards it shows that changed; live, what its threads are doing this
 //             moment, by thread (null: nothing); counts and menus, as q/feed says them
@@ -186,6 +187,7 @@ interface FeedEvent {
   gone?: string[];
   swap?: Record<string, string>;
   top?: string[];
+  move?: [key: string, index: number][];
   new?: string[];
   records?: Record<string, unknown>;
   live?: Record<string, unknown>;
@@ -531,12 +533,12 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
     if (Object.keys(out).length > 1) send(p, "side", out);
   }
 
-  // The feed a page shows, made again: the cards it shows stay where they are and change in place; one that left it
+  // The feed a page shows, made again: the cards it shows change in place except in Latest activity; one that left it
   // goes; a thread takes the place of the start it came from; a start goes on top. What else came in above where it
   // has got to is new: the page says how many, and asks for them.
   function flushFeed(p: LivePage<R>, s: FeedSlot, ctx: C, json1: (r: unknown) => string) {
     const f = feedOf(p.req, s.params, ctx);
-    const listed = new Map(f.list.map((it) => [it.key, it]));
+    const listed = new Set(f.list.map((it) => it.key));
     const out: FeedEvent = { v: s.v };
     const shown: string[] = [];
     for (const k of s.shown) {
@@ -554,13 +556,29 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
     // never showed. Only one that started since the page got its list (give or take its machine's clock), so an old
     // one coming back into it (working again) is new, as before.
     const begun = (it: FeedItem) => it.kind === "thread" && !!it.x?.launch && Date.parse(it.x.started) > s.at - CLOCKS && (!s.next || beforePlace(it, s.next));
-    const top = f.list.filter((it) => !shown.includes(it.key) && (it.kind === "launch" || begun(it))).map((it) => it.key);
+    const left = new Set(shown);
+    const top = f.list.filter((it) => !left.has(it.key) && (it.kind === "launch" || begun(it))).map((it) => it.key);
     if (top.length) {
       shown.unshift(...top);
+      for (const key of top) left.add(key);
       out.top = top;
     }
-    const has = new Set(shown);
-    const fresh = f.list.filter((it) => it.kind !== "launch" && !has.has(it.key) && (!s.next || beforePlace(it, s.next))).map((it) => it.key);
+    // In Latest activity a message moves an existing card too, even when only a subthread changed. Follow the
+    // server's order among the cards already on the page. Send only those that jump ahead of the next card left
+    // in the old order: moving one to the top costs one key, however many it passes.
+    const fresh: string[] = [];
+    const order: string[] | null = s.params.sort === "activity" && s.params.order !== "inbox" ? [] : null;
+    let next = 0;
+    for (const it of f.list) {
+      if (!left.has(it.key)) {
+        if (it.kind !== "launch" && (!s.next || beforePlace(it, s.next))) fresh.push(it.key);
+      } else if (order) {
+        if (it.key !== shown[next]) (out.move ||= []).push([it.key, order.length]);
+        order.push(it.key);
+        left.delete(it.key);
+        while (next < shown.length && !left.has(shown[next])) next++;
+      }
+    }
     // The thread behind each post it shows, too (the box under the post).
     const kept = new Set([...shown, ...shown.map((k) => f.behind(k)).filter((k) => k !== null)]);
     for (const k of s.sent.keys()) if (!kept.has(k)) s.sent.delete(k);
@@ -580,7 +598,7 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
       s.live.set(id, json);
       (out.live ||= {})[id] = l;
     }
-    s.shown = shown;
+    s.shown = order || shown;
     const json = { fresh: JSON.stringify(fresh), counts: JSON.stringify(f.counts), menus: JSON.stringify(f.menus) };
     if (json.fresh !== s.fresh) out.new = fresh;
     if (json.counts !== s.counts) out.counts = f.counts;

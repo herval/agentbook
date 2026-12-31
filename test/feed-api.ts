@@ -97,6 +97,10 @@ function holder(q: Json) {
     if (d.v !== h.v) return;
     h.list = h.list.map((k) => d.swap?.[k] || k).filter((k) => !d.gone?.includes(k));
     h.list.unshift(...(d.top || []));
+    for (const [key, index] of d.move || []) {
+      h.list = h.list.filter((k) => k !== key);
+      h.list.splice(index, 0, key);
+    }
     Object.assign(h.records, d.records || {});
     for (const [id, l] of Object.entries(d.live || {})) if (l) h.live[id] = l;
     else delete h.live[id];
@@ -172,7 +176,7 @@ try {
   let now = page.events.slice(seen);
   for (const e of now) h.apply(e);
   check(now.some((e) => e.event === "feed" && e.data.records?.["thread:sess-4"]?.last_messages.some((m) => m.text === "SHOWN-message")), "a message in a card it shows comes as that card");
-  check(!now.some((e) => e.data.gone || e.data.swap || e.data.top), "which stays where it is");
+  check(!now.some((e) => e.data.gone || e.data.swap || e.data.top || e.data.move), "which stays where it is in Newly started");
 
   seen = page.events.length;
   await req("POST", "/api/hello", { body: { proc: "box-6", label: "bird6", agent: "Claude", session_id: "sess-6", cwd: project } });
@@ -285,6 +289,22 @@ try {
   await settled();
   const byAct = await owner.get("/api/q/feed?sort=activity");
   check(byAct.list[0] === "thread:sess-5" && byAct.list.indexOf("thread:sess-1") < byAct.list.indexOf("thread:sess-6"), "activity keeps pinned first, then most recently active threads");
+  const activity = `/api/q/feed?sort=activity&live=${page.id}`;
+  const reading = holder(await owner.get(`${activity}&n=2`));
+  reading.more(await owner.get(`${activity}&after=${reading.next}&n=100`));
+  check(reading.list.indexOf("thread:sess-6") >= 2, "a thread on the next page is being watched too");
+  seen = page.events.length;
+  await owner.post("/api/sessions/sess-6/messages", { text: "Check the latest build" });
+  await settled();
+  now = page.events.slice(seen).filter((e) => e.event === "feed" && e.data.v === reading.v);
+  for (const e of now) reading.apply(e);
+  check(same(now.flatMap((e) => e.data.move || []), [["thread:sess-6", 1]]) && !reading.fresh.length, "a message sends one move past the intervening cards, under the pin, without counting the thread as new");
+  check(same(reading.list, (await owner.get("/api/q/feed?sort=activity")).list), "the live order across both pages matches a fresh list");
+  seen = page.events.length;
+  await req("POST", "/api/procs/box-6/messages", { body: { from: "agent", text: "Checked." } });
+  await settled();
+  now = page.events.slice(seen).filter((e) => e.event === "feed" && e.data.v === reading.v);
+  check(now.some((e) => e.data.records?.["thread:sess-6"]) && !now.some((e) => e.data.move), "more activity on the same thread sends no redundant move");
   const byNeeds = await owner.get("/api/q/feed?sort=needs");
   check(byNeeds.list[0] === "thread:sess-5" && byNeeds.list[1] === "thread:sess-4", "needs sort puts pinned first, then needs-you threads");
   await owner.post("/api/pins", { post: "sess-5", pinned: false });
