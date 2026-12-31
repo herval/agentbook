@@ -28,6 +28,7 @@ RUN useradd --create-home --shell /bin/bash runner && echo 'runner ALL=(ALL) NOP
 USER runner
 WORKDIR /home/runner/agentbook
 COPY --chown=runner:runner package.json package-lock.json ./
+COPY --chown=runner:runner vendor ./vendor
 RUN npm ci --no-audit --no-fund
 COPY --chown=runner:runner . .
 USER root
