@@ -6,12 +6,11 @@ import { MODE_KEY } from "../lib/app-mode.ts";
 import { usePref } from "../lib/hooks.ts";
 import { feedViewOf } from "./bar/scope.ts";
 import type { FeedView, HereName } from "./bar/scope.ts";
-import { useBarSet } from "./ScopeBar.tsx";
 import { Shell } from "./Shell.tsx";
 
 export function useHereView(name: HereName): FeedView {
   const [mode] = usePref(MODE_KEY, "cards");
-  return feedViewOf(mode, name, useBarSet(name).status);
+  return feedViewOf(mode, name);
 }
 export const wideShell = (view: FeedView): string => (view === "board" ? "shell feed-shell is-board" : `shell feed-shell feed-shell--wb${view === "chat" ? " feed-shell--chat" : ""}`);
 export const HereShell = ({ view, style, children }: { view: FeedView; style?: CSSProperties; children: ReactNode }) => (

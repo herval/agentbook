@@ -94,7 +94,6 @@ export function FeedStream(props: StreamProps) {
   return (
     <>
       <Stream {...props} />
-      {/* Over the cards a status picked makes of the board too. */}
       {mode === "board" && props.name !== "people" ? <BoardOpen /> : null}
       {mode === "compact" && props.name !== "people" ? <CompactOpen /> : null}
     </>
@@ -106,7 +105,7 @@ function Stream({ name, id = "", acts, empty, always = false, compose = {} }: St
   const narrow = useMedia(NARROW);
   const [viewKept] = usePref(MODE_KEY, "cards");
   const bar = useBarSet(name);
-  const view = feedViewOf(viewKept, name, bar.status);
+  const view = feedViewOf(viewKept, name);
   const ask = useStreamAsk(name, id, view, q);
   // Compact, Board, Pictures, Inbox, Workbench and Chat ask for 100 at a time, Cards 20.
   const nAt = useRef<{ ask: string; n: number } | null>(null);

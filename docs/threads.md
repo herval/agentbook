@@ -142,7 +142,7 @@ Pin keeps a thread on top. Stop cancels what a session is doing, as Esc does in 
 
 **Mode** is the title of every list of threads: it says how the whole app shows threads, and picks another: Cards, Compact, Board, Inbox, Pictures, Workbench or Chat (`web/lib/app-mode.ts`, `web/components/ModePicker.tsx`). A screen with no such list (Tasks, a thread's page) has it only in the menu behind ☰, or on a phone in the one your picture opens. Each browser keeps its own.
 
-Beside it are the list's filters (`web/components/ScopeBar.tsx`). On the Feed, Tasks and Worktrees the first is where you are: your feed, or just one page's or one group's. Then come Agent, Workspace, Status and Sort. On a phone they're one button, Filter.
+Beside it are the list's filters (`web/components/ScopeBar.tsx`). On the Feed, Tasks and Worktrees the first is where you are: your feed, or just one page's or one group's. Then come Agent, Workspace, Status and Sort. A board, here or on Tasks, has no Status: its columns are the statuses. On a phone they're one button, Filter.
 
 - **Latest activity** keeps the open feed in order. Your message or an agent's reply moves the thread up below any pins. Activity in a subthread moves the parent up when they share a row.
 - **Every screen with threads follows the mode:** the Feed, and a group's, a workspace's and an agent's page. In the Board, the Workbench and the Chat the threads have the window's width there: the page's head is one row, and what was beside the threads is on its **About** tab. People has cards, compact rows and pictures only, and shows cards in the other modes: you can't answer someone else's thread.

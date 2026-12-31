@@ -1,10 +1,10 @@
 // The Board mode (lib/app-mode.ts, mocked in mockups/feed-board): To do, which has your
-// open tasks with no thread on them still going (herval, 2026-12-27: the others are chips on their threads' cards), then its threads in four columns, the Status filter's own: Idle, Running, Needs you and Done
+// open tasks with no thread on them still going (herval, 2026-12-27: the others are chips on their threads' cards), then its threads in four columns, the Status filter's own (so the board has no Status menu: herval, 2026-12-31): Idle, Running, Needs you and Done
 // (herval's order, 2026-12-16). A card says who and where, the
 // groups, tasks and pages its thread is on (changed only on the thread it opens, with + and ×: herval, 2026-12-23),
 // the thread's title, and one thing more by its column: what it asks you (answered right there when it's a button's
 // worth), what it's doing, what it last said, or what it finished with; and its pull request. In a column the feed's
-// sort decides the order. Idle shows 8 and then Show N more; Done shows the past week and links the older ones. Threads
+// sort decides the order. Idle shows 8 and then Show N more; Done shows the past week and then the older ones too, once you ask. Threads
 // still starting are on top of Running. Pages and posts have no status, so they stay in Cards and Compact.
 // To do's cards are the Tasks board's (components/tasks/Board.tsx): dragged up and down To do and nowhere else. One you tick leaves at once, with Undo for a few seconds (herval, 2026-12-28).
 // No dragging a thread (herval, 2026-12-13): a card's column is its thread's state, set by its agent; you move a thread by
@@ -17,7 +17,7 @@ import { agentName, threadLabelled, threadName } from "../../lib/agents.ts";
 import { useChrome } from "../../lib/chrome.ts";
 import { nowOf } from "../../lib/feed.ts";
 import { ago, hueVars, plural } from "../../lib/format.ts";
-import { go, openHref, openOn, parseRoute, pushHash, scopeHref, taskOn, threadHref, useRoute } from "../../lib/route.ts";
+import { openHref, openOn, parseRoute, pushHash, taskOn, threadHref, useRoute } from "../../lib/route.ts";
 import { useDraft } from "../../lib/hooks.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import type { AppState } from "../../lib/store.ts";
@@ -29,7 +29,6 @@ import { Avatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { useBarSet } from "../../components/ScopeBar.tsx";
 import { dropBoxPicks } from "../../components/bar/compose.ts";
-import { narrowHere } from "../../components/bar/scope.ts";
 import type { HereName } from "../../components/bar/scope.ts";
 import { FeedMore } from "../../components/ThreadCard.tsx";
 import { StartError } from "../../components/StartError.tsx";
@@ -99,6 +98,7 @@ export function FeedBoard({ name = "feed", id = "", feed: F, none: nothing = nul
   const tasksIn: Scope = name === "feed" || name === "people" ? scope : { ...scope, [name]: [id] };
   const todo = useTodo(tasksIn);
   const [more, setMore] = useState(false);
+  const [old, setOld] = useState(false);
   const threads = threadsOf(F);
   useApp((st) => st.data?.workspaces); // its cards' workspace names
   // A question asked or answered, or a subthread needing you or working, moves a thread between columns, and back.
@@ -108,7 +108,7 @@ export function FeedBoard({ name = "feed", id = "", feed: F, none: nothing = nul
   const starting = F.list.filter((k) => k.startsWith("launch:")).map((k) => F.records[k] as unknown as Launch | undefined).filter((l): l is Launch => !!l && !l.post);
   const by: Record<Lane, Thread[]> = { needs: [], running: [], idle: [], done: [] };
   for (const t of threads) by[boardLane(t)].push(t);
-  const week = by.done.filter((t) => Date.now() - Date.parse(latest(t)) < WEEK);
+  const week = by.done.filter((t) => old || Date.now() - Date.parse(latest(t)) < WEEK);
   const older = by.done.length - week.length;
   const col = (k: Lane, name: string, none: string) => {
     const list = k === "done" ? week : k === "idle" && !more ? by.idle.slice(0, SHOWN) : by[k];
@@ -133,7 +133,7 @@ export function FeedBoard({ name = "feed", id = "", feed: F, none: nothing = nul
         {k === "done" && older > 0 ? (
           <p className="board-empty">
             {week.length ? "" : "Nothing done this week. "}
-            <button className="link-btn" type="button" onClick={() => (name === "feed" ? go(scopeHref("feed", scope, "done")) : narrowHere(getApp().route, scope, "done"))}>
+            <button className="link-btn" type="button" onClick={() => setOld(true)}>
               {plural(older, "older one")}
             </button>
           </p>

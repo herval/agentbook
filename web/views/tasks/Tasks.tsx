@@ -27,8 +27,8 @@ function focusTaskComposer() {
   el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
-// List or Board, a menu at the bar's end. The board is every status side by side, so switching drops the status
-// picked; its older done ones go to the list, at Done. Picking the one it shows from the menu keeps the status.
+// List or Board, a menu at the bar's end. The board is every status side by side, with no Status menu, so switching drops
+// the status picked. Picking the one it shows from the menu keeps the status.
 function TasksViewMenu({ on, set, scope }: { on: string; set: (v: string) => void; scope: Scope }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
@@ -182,7 +182,7 @@ export function Tasks() {
   const [view, setView] = usePref("tasksView", "list");
   const scope = route.scope || NO_SCOPE;
   const f = tasksLens.keys.includes(route.status) ? route.status : "all";
-  const board = view === "board" && f === "all" && !route.status;
+  const board = view === "board";
   // What you ticked here goes to Done once you leave.
   useEffect(() => forgetTicked, []);
   // Pressing N outside a text field jumps straight to the new-task composer.
@@ -229,7 +229,7 @@ export function Tasks() {
       {board ? (
         <>
           {head(true)}
-          <TasksBoard scope={scope} setView={setView} />
+          <TasksBoard scope={scope} />
         </>
       ) : (
         <TasksList scope={scope} f={f} head={(empty) => head(false, empty)} />
