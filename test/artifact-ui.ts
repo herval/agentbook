@@ -75,7 +75,8 @@ for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "
 
 const server = spawnAgentbook({ env, stdio: "ignore" });
 const chromeProfile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-artifact-ui-chrome-")));
-const chrome = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
+// --disable-renderer-backgrounding: a tab behind another one is starved on a busy computer, and links here open some in front.
+const chrome = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
 let ws: WebSocket | null = null;
 
 async function connectChrome() {
@@ -197,7 +198,7 @@ try {
   check(said?.blob === "in the page", "a blob of the page's own is fetched, as three.js does the pictures inside a .glb", JSON.stringify(said));
   check(said?.storage === "allowed" && said.cookie === "read: " && (await tab.js("document.cookie + JSON.stringify(localStorage)"))?.includes("from-art") === false, "its storage and cookies are its own, with nothing of agentbook's in them, and agentbook has none of its", JSON.stringify(said));
   const head = await tab.js("({ by: document.querySelector('.pg-by')?.textContent || '', tabs: [...document.querySelectorAll('nav.tabs a')].map((a) => a.textContent.replace(/\\d+$/, '')), edit: !!document.querySelector('.pg-edit'), download: !!document.querySelector('.pg-acts button[aria-label=\"Download\"], button[aria-label=\"Download\"]'), chip: [...document.querySelectorAll('.prof-now .chip')].map((c) => c.textContent).join(' | ') })");
-  check(/^A page by/.test(head?.by) && head.tabs.join() === "Page,Source,Versions" && !head.edit && head.download && /4 files, /.test(head.chip), "its head says it's a page: its files, Source beside Versions, Download, and no Edit", JSON.stringify(head));
+  check(/^A page by/.test(head?.by) && head.tabs.join() === "Page,Source,Versions" && head.edit && head.download && /4 files, /.test(head.chip), "its head says it's a page: its files, Source beside Versions, Download and Edit", JSON.stringify(head));
   await tab.shot("artifact-page");
 
   // ---------- its theme and its #name (phase 5) ----------
@@ -390,14 +391,16 @@ setInterval(() => parent.postMessage({ artifactTest: out }, "*"), 150);
   await tab.go(`#/pages/${live.id}/source`);
   await until(() => tab.js("document.querySelector('.art-edit-btn') ? true : null"));
   await tab.js("document.querySelector('.art-edit-btn').click()");
-  await until(() => tab.js("document.querySelector('textarea.art-edit') ? true : null"));
-  await tab.js("(() => { const t = document.querySelector('textarea.art-edit'); t.focus(); t.select(); })()");
+  await until(() => tab.js("document.querySelector('.or-type textarea') ? true : null"));
+  await tab.js("(() => { const t = document.querySelector('.or-type textarea'); t.focus(); t.select(); })()");
   await tab.type("<!doctype html><h1>Changed by hand</h1>");
   await tab.shot("artifact-edit");
-  await tab.js("[...document.querySelectorAll('.art-edit-acts button')].find((b) => b.textContent === 'Save').click()");
-  const savedText = await until(() => tab.js("(() => { const c = document.querySelector('.art-code')?.textContent || ''; return c.includes('Changed by hand') && !document.querySelector('textarea.art-edit') ? c : null })()"));
+  await tab.js("[...document.querySelectorAll('.pg-head .prof-acts button')].find((b) => /^Save as v/.test(b.textContent)).click()");
+  await until(() => tab.js("document.querySelector('.or-type') ? null : true"));
+  await tab.go(`#/pages/${live.id}/source`);
+  const savedText = await until(() => tab.js("(() => { const c = document.querySelector('.art-code')?.textContent || ''; return c.includes('Changed by hand') ? c : null })()"));
   const hist = (await req("GET", `/api/pages/${live.id}`, { cookie })).history || [];
-  check(!!savedText && hist[0]?.summary === "Changed index.html by hand" && hist[0]?.hand === true, "Source edits a file for its keepers, and Save makes it a version", JSON.stringify(hist[0]));
+  check(!!savedText && hist[0]?.summary === "Changed index.html" && hist[0]?.hand === true, "Edit in Source opens a file for its keepers, and Save makes it a version", JSON.stringify(hist[0]));
 
   // ---------- a phone ----------
   const phone = await chromeApi.openTab(cookie, 390, 844);

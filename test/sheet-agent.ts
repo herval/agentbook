@@ -83,8 +83,8 @@ check(same(said.dropdowns, [{ column: "D", options: [{ label: "Paid", color: "gr
 const tabs = after({ kind: "addSheet", name: "Plan" }, { kind: "addSheet", name: "Notes" }, { kind: "moveSheets", sheets: ["Notes"], afterSheet: null }, { kind: "renameSheet", sheet: "Sheet1", name: "Trip costs" }, write("A1", [["='Trip costs'!B5*2"]], "Plan"), { kind: "deleteSheet", sheet: "Notes" }, { kind: "setSheetSettings", sheet: "Plan", settings: { lastFrozenRow: 2, lastFrozenColumn: "A" } }, { kind: "setTimeZone", timeZone: "America/Sao_Paulo" }, { kind: "setLocale", locale: "pt-BR" });
 check(same(readSheets(tabs).sheets.map((t: Json) => t.name), ["Trip costs", "Plan"]) && held(tabs, "Plan")[0][0] === "='Trip costs'!B5*2" && same(tabOf(tabs, "Plan").frozen, { rows: 2, columns: 1 }) && tabs.shape.timeZone === "America/Sao_Paulo" && tabs.shape.locale === "pt-BR", "sheets added, named, moved and deleted; what's kept in view; a place's clock and signs", tabs.shape);
 const all = asked(base, [{ kind: "setLocale", locale: "pt-BR" }, { kind: "addSheet", name: "Plan" }, write("A1", [["=Sheet1!B2"]], "Plan"), { kind: "insertRows", sheet: S, besideRow: 1, side: "above" }]);
-const there = applyEdits(base, all.edits);
-check(same(held(applyEdits(there.book, there.back).book), held(base)) && applyEdits(there.book, there.back).book.shape.locale === "en-US", "all of it can be undone");
+const there = applyEdits(base, all.edits).book;
+check(same(held(there), held(all.book)) && held(there, "Plan")[0][0] === "=Sheet1!B3" && there.shape.locale === "pt-BR", "the edits it's made into leave the same workbook");
 
 const NO: [string, RegExp, ...unknown[]][] = [
   ["an edit there isn't, with the ones there are", /^0: There's no edit "paintCells": writeCells, copyCells/, { kind: "paintCells" }],
@@ -100,6 +100,12 @@ const NO: [string, RegExp, ...unknown[]][] = [
 ];
 for (const [label, re, ...edits] of NO) check(re.test(fails(base, ...edits)), `refused, with which and why: ${label}`, fails(base, ...edits));
 check(/Up to 100 edits go at once/.test(fails(base, ...Array.from({ length: 101 }, () => write("A1", [[1]])))), "a hundred at once");
+const looks = structuredClone(base);
+Object.assign(looks.shape.tabs[0], { charts: [{ title: "Costs", kind: "bar", x: "A2:A4", series: [{ values: "B2:B4", color: "teal" }], at: "E2:H10" }] });
+Object.assign(looks.rows.get(looks.shape.tabs[0].id)![4], { merged: { [looks.shape.tabs[0].columns[1].id]: { columns: 2 } } });
+const told = readSheets(looks).sheets[0] as Json;
+check(same([told.mergedCells, told.charts], [["B5:C5"], [{ title: "Costs", kind: "bar", at: "E2:H10", x: "A2:A4", series: ["B2:B4"] }]]) && !("charts" in readSheets(base).sheets[0]) && !("mergedCells" in readSheets(base).sheets[0]), "a tab's merged cells and charts are told of, where there are any", told);
+check(/under|merged/.test(fails(looks, write("C5", [["x"]]))), "nothing is written under a merged cell", fails(looks, write("C5", [["x"]])));
 let big = blank();
 const t0 = performance.now();
 big = asked(big, [write("A1", Array.from({ length: 20_000 }, (_, i) => [`row ${i}`, i, "2026-03-14", `=B${i + 1}*2`]))]).book;

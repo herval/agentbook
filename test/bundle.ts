@@ -93,6 +93,9 @@ try {
   const mermaid = await get(PAGE_PORT, "/mermaid/mermaid.js");
   const piece = mermaid?.ok ? (await mermaid.text()).match(/"\.\/(chunk-[\w-]+\.js)"/)?.[1] : null;
   check(!!piece && (await get(PAGE_PORT, `/mermaid/${piece}`))?.ok, "and Mermaid, in its pieces, kept gzipped in the bundle");
+  const editors = await get(PAGE_PORT, "/edit/edit.js");
+  const part = editors?.ok ? (await editors.text()).match(/"\.\/([\w-]+\.js)"/)?.[1] : null;
+  check(!!part && (await get(PAGE_PORT, `/edit/${part}`))?.ok && !!(await get(PAGE_PORT, "/edit/edit.css"))?.ok, "and the editors that a page loads once somebody edits");
   const css = await get(PAGE_PORT, "/agentbook.css");
   check(css?.ok && (await css.text()).includes(".card"), "and its stylesheet");
   const font = await get(PAGE_PORT, "/fonts/Geist-Variable.woff2");

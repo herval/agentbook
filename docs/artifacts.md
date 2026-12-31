@@ -35,6 +35,19 @@ A file or a folder dropped on the page comes in the same way.
 
 It's in the address (`?full=1`), so a link or a reload opens it that way, and it stays on as you go from one artifact to another. Its threads and comments are beside it as ever, so writing a comment, opening a thread or asking an agent about it leaves full screen.
 
+## Editing by hand
+
+Slides, a sheet and a whiteboard are changed as you look at them, and saved as you go (more under each, below). A page, a canvas and a dashboard have an **Edit** button, for whoever may edit them. What you change there is kept aside until **Save**, which makes one version of all of it. **Cancel** throws it away. It's still there after you've looked at something else in agentbook, and your browser asks before you close the tab.
+
+- **A page**: click words and type. Make some bold, italic or a link, copy, move and delete its parts, and change its pictures. Its scripts don't run where you type. **Preview** shows the page with them, as it would be once saved.
+- **A canvas**: drag screens, resize, name, copy and delete them, and add new ones. Write notes, titles and sections around them, and draw boxes. Double-click a screen to type in it as in a page.
+- **A dashboard**: see [Dashboards](pages.md). One with a layout of its own is edited like a page.
+- **Their files**: **Files**, next to Preview, has all of them as text (HTML, CSS, scripts, data). Add and delete files there too. On a wide screen, the page is beside them and follows what you type.
+
+The files of a deck, a sheet, a whiteboard, a design system or a 3D model are edited from its **Source** tab: pick one and press **Edit**. A file the rest depends on, such as `deck.json`, has to be right before it's saved, and says what's wrong with it until then. Text files up to 2 MB can be edited. The `index.html` that agentbook writes for a canvas, a deck or a sheet can't, since the next version would write over your change.
+
+If someone else or an agent saves a version while you edit, their change shows in what you're editing, and Save keeps both. Where you both changed the same words, theirs stay and agentbook says so.
+
 ## Canvases
 
 On a phone, a canvas with more than two screens on a page opens as a list. Tap a name to open one screen, or **Canvas** to see the layout and notes. Zooming in shows up to two live previews at a time. **List** brings back the names.
@@ -49,7 +62,7 @@ Slides open with the deck down the side, the slide beside it, and its speaker no
 
 **Present** fills the screen with the slide alone. →, Space or a click goes on, through each step of a slide that has them and then to the next one, ← goes back, N shows the notes over the slide, and Esc ends it. On a phone, the slides are one under the other, a tap on one presents from there, and a swipe goes on or back; changing them by hand takes a wider screen. Hidden slides are skipped. **Print** puts each slide on a page of its own, to print or to save as a PDF.
 
-If you can edit the deck, click words on a slide to change them, or type in the notes. **+** adds a slide, and the menu beside it duplicates, moves, hides or deletes the one you're on; dragging one down the side moves it too. What you change is saved by itself as a new version, and ⌘Z takes it back. Two people can change different slides at once. If someone changed the same slide first, yours isn't saved over it: the deck says which slide, and loads the new version when you ask. For anything else (a colour, a layout, a new picture), ask an agent, or comment on the slide: the comment says which one.
+If you can edit the deck, click words on a slide to change them, or type in the notes. **+** adds a slide, and the arrow beside it one in a layout: a title, two columns, text and a picture. **Text** and **Picture** put more on a slide. Click something to move it, resize it, duplicate it, put it in front or behind, or delete it. **Layout** changes how the slide you're on is laid out, and **⋯** duplicates, moves, hides or deletes it; dragging one down the side moves it too. What you change is saved by itself as a new version, and ⌘Z takes it back. Two people can change different slides at once. If someone changed the same slide first, yours isn't saved over it: the deck says which slide, and loads the new version when you ask. For anything else (a colour, a font, an animation), ask an agent, or comment on the slide: the comment says which one.
 
 It's kept as files: a `deck.json` with the title and the order, a `deck.css` for the look the slides share, and an HTML file for each slide. It's the format Claude's own Slides use, so one of those comes as it is. Your agent makes one with `ab_artifact_write` (`ab_artifact_guide`, topic slides) and looks at every slide with `ab_artifact_check`, which says where words run off a slide or are too small to read. Download gives the deck as one HTML file that pages and presents anywhere, with no network.
 
@@ -67,6 +80,7 @@ A sheet opens on its grid, with its tabs under it. The bar across the top shows 
 - **A formula** starts with `=`. The cells it names are outlined as you type, and pressing a cell or dragging over some names them, on another tab too. F4 goes through the `$`s. Formulas are calculated on your hub, by [Formualizer](https://github.com/PSU3D0/formualizer) with some of Google Sheets' functions added, so every page and every agent sees the same number.
 - **Copy, cut and paste** work between sheets, agentbook's or others, and keep formulas within one. Drag the corner of what's selected to fill: numbers and dates go on counting.
 - **A column's menu** (its arrow, or a right-click) sorts, filters for you alone, sets its type and format, inserts, freezes and deletes. A row's number and a tab have theirs. Drag a column's edge to widen it, or a selected row or column to move it. Formulas follow the cells they name.
+- **Colors, merged cells and charts** are made from what's selected. A chart can be moved, resized and changed, and draws its cells as they are now. All of them follow their cells, whoever moves those.
 - **A dropdown's options**, their colors and whether a cell takes several are in its column's menu.
 - **Undo** (⌘Z) goes back through your own changes.
 
@@ -74,15 +88,17 @@ A sheet opens on its grid, with its tabs under it. The bar across the top shows 
 
 What others change shows as they do it. A sheet holds up to 25,000 rows over its tabs, and 702 columns a tab.
 
+A sheet that comes [as an Open Relics package](#open-relics) may have colors by rule. agentbook shows them, and they follow their cells, but they can't be changed by hand yet.
+
 **An Excel file** brings its tabs, formulas, number formats, dates, dropdowns, checkboxes, column widths, header rows and what's frozen. Names of cells and tables' columns in formulas come as the cells they are, and a formula that reads another file comes as its value. Colors, fonts, merged cells, charts, pivot tables, comments and macros don't come, and the answer says which a file had. One with a password has to be saved without it first. **A CSV** brings its numbers, money, percentages and dates as such, and its formulas; a code such as 02134 stays as it's written.
 
-**Download → Excel** gives a sheet as an Excel file, formulas and all, which Google Sheets and Numbers open too. A function Excel lacks goes out with the value it had, the way Google writes one, and comes back as it was. A tab's menu (press the open tab) has **Download CSV**, its cells as they're shown. Both are there for whoever may read the sheet. The address `/api/pages/<id>/download?files=1` gives the sheet's own two files instead.
+**Download → Excel** gives a sheet as an Excel file, formulas and all, which Google Sheets and Numbers open too. A function Excel lacks goes out with the value it had, the way Google writes one, and comes back as it was. Colors, merged cells and charts aren't in it. A tab's menu (press the open tab) has **Download CSV**, its cells as they're shown. Both are there for whoever may read the sheet. The address `/api/pages/<id>/download?files=1` gives the sheet's own two files instead.
 
 It's kept as a `sheet.json` (its tabs and columns) and one row of the page's for each row of the sheet, so the rows have what any page's have: they change on every open page at once, and each version of the sheet has them as they were then.
 
 ## Whiteboards
 
-A whiteboard opens with all of it in view. Scroll or drag with Space held to move over it, pinch or ⌘-scroll to zoom, and press the percentage (or 0) to fit it again. One with several pages has a menu of them at the top left, and each page has its own link. It's drawn in agentbook's colors, light or dark.
+A whiteboard opens with all of it in view. Scroll or drag with Space held to move over it, pinch or ⌘-scroll to zoom, and press the percentage (or 0) to fit it again. The menu at the top left has its pages, to open, add, name, copy, move and delete, and each page has its own link. It's drawn in agentbook's colors, light or dark.
 
 **New → Whiteboard** makes a blank one, and whoever may edit it has the tools on top:
 
@@ -92,7 +108,7 @@ A whiteboard opens with all of it in view. Scroll or drag with Space held to mov
 - **Pick** by clicking, with Shift for more, or by dragging round them. Drag to move: edges and middles line up with what's near. A section moves with what's in it. The handles resize, and ⌘D duplicates.
 - **Type** by clicking twice, or Enter. `**bold**`, `*italic*`, `` `code` ``, links and lists show as they are; ⌘B and ⌘I put the marks in. Tab goes to a table's next cell.
 - **Connect** by dragging one of the dots beside a shape to another. The arrow follows both, at right angles, round what's between. Drag its ends to join it elsewhere, and click it twice to label it.
-- **The bar over what's picked** has its color, kind and text size, and under More: group (⌘G), bring to front, send to back, lock, a table's rows and columns, and delete.
+- **The bar over what's picked** has its color, kind and text size, and under ⋯: group (⌘G), bring to front, send to back, lock, move to another page, a table's rows and columns, and delete.
 - **Copy, cut and paste** work between whiteboards, and as plain text elsewhere. **Undo** (⌘Z) goes back through your own changes.
 
 What others change shows as they do it. A save sends only what changed, so two people can work on one element at once, one moving it and the other typing in it. A locked element stays as it is, for agents too, until someone unlocks it.
@@ -103,7 +119,7 @@ What others change shows as they do it. A save sends only what changed, so two p
 
 It's kept as a `board.json` (its title and order) and one row for each element, as a page's rows are, so each version has them as they were then. Its pictures are files of each version that shows them, so an old version, a contact's copy and your other machines have them. Download → Files gives all of it, which Import takes back. A whiteboard holds up to 3,000 elements and 3.5 MB, and 400 pictures of up to 10 MB each, 40 MB in all.
 
-Adding and renaming pages, comments on one element, and saving a board as a picture aren't there yet. An agent can add a page.
+Comments on one element, and saving a board as a picture aren't there yet.
 
 ## Design systems
 
@@ -119,7 +135,7 @@ A system that comes with a page of its own (an `index.html`) opens on that page 
 
 It's kept as files: a `design-system.json` that names its parts; its values in the W3C's Design Tokens format (`design.tokens.json`, with a second file for what the dark theme changes and `design.resolver.json` to say which goes when), which Figma and Style Dictionary read too; a `tokens.css` made from those at each save; a `README.md` with the rules; and a folder for each component, with how it's used and a preview. Download gives all of it as a `.relic`, and its page [as one HTML file](#one-html-file).
 
-Changing a color by hand isn't there yet: ask an agent, or comment on what should change.
+To change a color by hand, open **Source**, pick `design.tokens.json` and press **Edit**: the system's page is beside it, in the new color as you type it. `tokens.css` is made again when you save. Or comment on what should change, or ask an agent.
 
 ## 3D models
 

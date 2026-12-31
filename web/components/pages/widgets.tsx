@@ -62,7 +62,7 @@ export function WTable({ d, sortKey = "" }: { d: WidgetData; sortKey?: string })
     });
   };
   return (
-    <Table data={{ columns, rows: ordered }} bars={tableBars(ordered, columns.length)}
+    <Table data={{ columns, rows: ordered, formats: d.formats }} bars={tableBars(ordered, columns.length)}
       manualSort={{ by: sorted && { col: sorted.col, dir: sorted.dir === "desc" ? "desc" : "asc" }, onSort: sortKey && rows.length > 1 ? sortBy : undefined }}
       empty={<p className="muted">No rows yet.</p>} />
   );
@@ -99,7 +99,7 @@ export function WidgetBody({ w, pics = null, sortKey = "", act = null, tasks = n
     case "note":
     case "doc":
       return d.text != null && d.text !== "" ? (
-        <TextBlock collapseAfterRem={w.type === "note" ? 12 : undefined}>
+        <TextBlock className="wg-text" collapseAfterRem={w.type === "note" ? 12 : undefined}>
           <Markdown className={w.type === "note" ? "wg-note md" : "doc md"} text={String(d.text)} pics={pics} />
         </TextBlock>
       ) : <p className="muted">Empty.</p>;

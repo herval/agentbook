@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { boardFiles, inBase64 } from "./board-sample.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
+import { BLOCK, cellOf, cursorAfter, cursorIn, LINE, lineOf, paste, pickAll, tool, TOOLS } from "./harness-doc.ts";
 
 const t = await start("docs-ui", 7270, 25);
 const { req, cookie } = t;
@@ -26,37 +27,39 @@ try {
 
   // ---------- a table ----------
   await tab.go(`#/notes/${mine.id}`);
-  await until(() => tab.js(`document.querySelectorAll(".blk").length >= 4`));
-  await tab.js(`(() => { const b = [...document.querySelectorAll(".bt")].find((x) => x.textContent === "Words here"); b.focus(); const s = getSelection(); s.selectAllChildren(b); s.collapseToEnd(); })()`);
+  await until(() => tab.js(`document.querySelectorAll("${BLOCK}").length >= 4`));
+  await tab.js(cursorAfter("Words here"));
   await tab.key("Enter");
   await tab.type("/");
   await tab.type("table");
-  await until(() => tab.js(`!!document.querySelector(".nb-pop .mp-row")`), 4000);
+  await until(() => tab.js(`document.querySelector('.or-ui-menu [aria-selected="true"]')?.textContent === "Table"`), 4000);
   await tab.key("Enter");
-  await until(() => tab.js(`!!document.querySelector(".nb-table")`), 4000);
-  await tab.js(`document.querySelector('.tc[data-r="0"][data-c="0"]').focus()`);
+  await until(() => tab.js(`!!${cellOf(0, 0)}`), 4000);
   await tab.type("Name");
   await tab.key("Tab");
   await tab.type("Count");
-  const size = await tab.js(`[document.querySelectorAll(".nb-table tr").length, document.querySelectorAll(".nb-table tr:first-child .tc").length]`);
-  await tab.js(`document.querySelector('.tc[data-r="1"][data-c="0"]').focus()`);
+  const rowsNow = `document.querySelectorAll("[data-note-doc] tr").length`;
+  const size = await tab.js(`[${rowsNow}, document.querySelectorAll("[data-note-doc] th[data-w]").length]`);
+  await tab.js(cursorIn(cellOf(1, 0)));
   await tab.type("One");
-  await tab.click("[data-tb-row]");
-  const after = await tab.js(`document.querySelectorAll(".nb-table tr").length`);
+  await tab.click('[aria-label="Add a row"]');
+  const after = await tab.js(rowsNow);
   check(size?.[0] >= 2 && after === size[0] + 1, "the / menu puts a table in, and the button under it adds a row", JSON.stringify([size, after]));
   check(await saved(mine.id, /\| Name \| Count \|[^\n]*\n\| --- [^\n]*\n\| One \|/), "what's typed in its cells is kept as a markdown table", await textOf(mine.id));
-  await tab.js(`(() => { const c = document.querySelector('.tc[data-r="1"][data-c="0"]'); c.focus(); const d = new DataTransfer(); d.setData("text/plain", "a\\tb\\tc\\nd\\te\\tf\\n"); c.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); })()`);
-  check(await saved(mine.id, /\| (One)?a \| b \| c \|[^\n]*\n\| d \| e \| f \|/), "rows pasted from a sheet fill its cells, and it grows a column for them", await textOf(mine.id));
+  await tab.js(cursorIn(cellOf(1, 0)));
+  await tab.js(paste(`d.setData("text/plain", "a\\tb\\tc\\td\\ne\\tf\\tg\\th\\n")`));
+  check(size[1] === 3 && (await saved(mine.id, /\| (One)?a \| b \| c \| d \|\n\| e \| f \| g \| h \|/)), "rows pasted from a sheet fill its cells, and it grows a column for them", await textOf(mine.id));
 
   // ---------- colours, a picture ----------
-  await tab.js(`(() => { const b = [...document.querySelectorAll(".bt")].find((x) => x.textContent === "Last"); b.focus(); const s = getSelection(); s.selectAllChildren(b); })()`);
-  await until(() => tab.js(`!!document.querySelector(".nb-tb .f-dot")`), 4000);
-  await tab.click('.nb-tb .f-dot[aria-label="red"]');
+  await tab.js(pickAll(lineOf("Last")));
+  await tab.click('.or-ui-bubble [aria-label="Color and more"]');
+  await tab.click('[aria-label="Words: red"]');
   check(await saved(mine.id, /<span data-c="red">Last<\/span>/), "the toolbar colours the words picked", await textOf(mine.id));
   const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-  await tab.js(`(() => { const b = [...document.querySelectorAll(".bt")].find((x) => x.textContent === "Last"); b.focus(); const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob("${PNG}"), (c) => c.charCodeAt(0))], "dot.png", { type: "image/png" })); b.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); })()`);
+  await tab.js(cursorAfter("Last"));
+  await tab.js(paste(`d.items.add(new File([Uint8Array.from(atob("${PNG}"), (c) => c.charCodeAt(0))], "dot.png", { type: "image/png" }))`));
   check(await saved(mine.id, /!\[\]\(files\/dot\.png\)/), "a picture pasted goes up as the doc's own file", await textOf(mine.id));
-  check(await until(() => tab.js(`document.querySelector(".nb-img img")?.naturalWidth === 1`), 5000), "and shows in it");
+  check(await until(() => tab.js(`document.querySelector('[data-is="picture"] img')?.naturalWidth === 1`), 5000), "and shows in it");
 
   // ---------- the doc an agent wrote: a figure, a toggle, a choice, the headings ----------
   await tab.go(`#/notes/${made.id}`);
@@ -64,17 +67,17 @@ try {
   const fig = await t.frame(/files\/flow\.html/);
   check((await fig?.js("window.up")) === "blocked" && (await tab.js(`document.querySelector("iframe.nb-fig").getAttribute("sandbox")`)) === "allow-scripts", "a figure draws itself in a frame that can't reach the page");
   check(await until(() => tab.js(`Math.abs(document.querySelector("iframe.nb-fig").getBoundingClientRect().height - 333) < 30`), 5000), "as tall as it says it is", String(await tab.js(`document.querySelector("iframe.nb-fig").getBoundingClientRect().height`)));
-  check((await tab.js(`getComputedStyle([...document.querySelectorAll(".blk")].find((b) => b.textContent.includes("Under it"))).display`)) === "none", "a toggle's lines start folded");
-  await tab.click("[data-nb-fold]");
-  check((await tab.js(`getComputedStyle([...document.querySelectorAll(".blk")].find((b) => b.textContent.includes("Under it"))).display`)) !== "none", "and open with its arrow");
+  check(await tab.js(`!!${lineOf("More")} && !${lineOf("Under it")}`), "a toggle's lines start folded");
+  await tab.click('[aria-label="Unfold"]');
+  check(await until(() => tab.js(`!!${lineOf("Under it")}`), 3000), "and open with its arrow");
   check((await tab.js(`document.querySelector(".dchip--choice")?.dataset.c`)) === "blue", "a choice has the colour its choices say");
 
   const ours = await req("POST", "/api/notes", { cookie, body: { title: "With a date", text: "Ship on [[2026-12-15]][^1]\n\n```toc\n```\n\n## One\n\nText\n\n## Two\n\nText\n\n[^1]: Says who" } });
   await tab.go(`#/notes/${ours.id}`);
-  await until(() => tab.js(`!!document.querySelector(".nb-toc button")`));
-  const seen = await tab.js(`({ date: document.querySelector(".dchip--date")?.textContent, toc: [...document.querySelectorAll(".nb-toc button")].map((b) => b.textContent), note: document.querySelector(".blk--fn .bt")?.textContent })`);
+  await until(() => tab.js(`!!document.querySelector('nav[aria-label="Contents"] button')`));
+  const seen = await tab.js(`({ date: document.querySelector(".dchip--date")?.textContent, toc: [...document.querySelectorAll('nav[aria-label="Contents"] button')].map((b) => b.textContent), note: document.querySelector('[data-is="note"] [data-w]')?.textContent })`);
   check(seen?.date === "Dec 15, 2026" && seen.toc.join() === "One,Two" && seen.note === "Says who", "a date reads as one, the contents list the headings, and a footnote says its words", JSON.stringify(seen));
-  await tab.js(`(() => { const b = [...document.querySelectorAll(".bt")].find((x) => x.textContent === "Two"); b.focus(); const s = getSelection(); s.selectAllChildren(b); s.collapseToEnd(); })()`);
+  await tab.js(cursorAfter("Two"));
   await tab.type("!");
   check(await saved(ours.id, /## Two!/) && /Ship on \[\[2026-12-15\]\]\[\^1\]/.test(await textOf(ours.id)), "typing elsewhere leaves them as they were", await textOf(ours.id));
 
@@ -87,7 +90,7 @@ try {
   await tab.go(`#/notes/${wrote.id}`);
   const f2 = await t.frame(new RegExp(`${wrote.id}/files/flow\\.html`));
   const born = await f2?.js("window.born");
-  await tab.js(`(() => { const b = [...document.querySelectorAll(".bt")].find((x) => x.textContent === "Top"); b.focus(); const s = getSelection(); s.selectAllChildren(b); s.collapseToEnd(); })()`);
+  await tab.js(cursorAfter("Top"));
   await tab.key("Enter");
   await tab.type("More");
   await saved(wrote.id, /Top\n\nMore/);
@@ -95,15 +98,15 @@ try {
 
   // ---------- a comment on its words, which doesn't go at first ----------
   const comments = async () => (await req("GET", `/api/notes/${wrote.id}`, { cookie })).comments || [];
-  await tab.js(`(() => { const b = [...document.querySelectorAll(".bt")].find((x) => x.textContent === "End"); b.focus(); getSelection().selectAllChildren(b); })()`);
-  await until(() => tab.js(`[...document.querySelectorAll(".nb-tb button")].some((b) => b.textContent.trim() === "Comment")`), 4000);
-  await tab.js(`[...document.querySelectorAll(".nb-tb button")].find((b) => b.textContent.trim() === "Comment").click()`);
+  await tab.js(pickAll(lineOf("End")));
+  await until(async () => /Comment$/.test(await tab.js(TOOLS)), 4000);
+  await tab.js(tool("Comment"));
   check(await until(() => tab.js(`!!document.activeElement?.matches(".note-rail .cc.is-on ab-box")`), 4000), "Comment opens a box beside the words picked, ready to type in");
   await tab.type("Which end?");
   await tab.js(`(() => { const f = window.fetch; window.fetch = async (u, o) => { if (o?.method !== "POST" || !/\\/comments/.test(String(u))) return f(u, o); window.fetch = f; throw new TypeError("Failed to fetch"); }; })()`);
   await tab.key("Enter");
   await until(() => tab.js(`/didn't answer/.test(document.querySelector(".toast")?.innerText || "")`), 6000);
-  const unsent = await tab.js(`({ cards: document.querySelectorAll(".note-rail .cc").length, box: document.querySelector(".note-rail .cc.is-on ab-box")?.textContent, said: /You/.test(document.querySelector(".note-rail .cc").innerText), on: document.querySelector(".bt .cm")?.textContent })`);
+  const unsent = await tab.js(`({ cards: document.querySelectorAll(".note-rail .cc").length, box: document.querySelector(".note-rail .cc.is-on ab-box")?.textContent, said: /You/.test(document.querySelector(".note-rail .cc").innerText), on: document.querySelector("${LINE} .cm")?.textContent })`);
   check(unsent?.cards === 1 && unsent.box === "Which end?" && !unsent.said && unsent.on === "End" && !(await comments()).length, "one that doesn't go is as it was before you sent it: its box, what you wrote, and its words shaded", JSON.stringify(unsent));
   await tab.js(`document.querySelector(".note-rail .cc.is-on ab-box").focus()`);
   await tab.key("Enter");
@@ -112,11 +115,11 @@ try {
 
   // ---------- @: what each artifact is ----------
   const listed = (list: string) => until(() => tab.js(`(() => { const rows = [...document.querySelectorAll("${list} .mp-row")].filter((r) => /Kayak (board|numbers)/.test(r.querySelector(".mp-t")?.textContent) && r.querySelector(".mp-k--page")); return rows.length === 2 ? rows.map((r) => r.querySelector("small").textContent).sort().join(", ") : null; })()`), 5000);
-  await tab.js(`(() => { const b = [...document.querySelectorAll(".bt")].find((x) => x.textContent === "More"); b.focus(); const s = getSelection(); s.selectAllChildren(b); s.collapseToEnd(); })()`);
+  await tab.js(cursorAfter("More"));
   await tab.type(" ");
   await tab.type("@");
   await tab.type("Kayak");
-  const inDoc = await listed(".nb-pop");
+  const inDoc = await listed(".or-ui-menu");
   check(inDoc === "Dashboard · 2 widgets, Whiteboard", `@ in a doc says a whiteboard is one, and how many widgets a dashboard has (${inDoc})`);
   await tab.shot("docs-at");
   await tab.key("Escape");
@@ -129,6 +132,52 @@ try {
   const inBox = await listed("#mention-pop");
   check(inBox === "Dashboard · 2 widgets, Whiteboard", `and so does @ in a message (${inBox})`);
   await tab.key("Escape");
+
+  // ---------- beside a block, and under a line ----------
+  const near = await req("POST", "/api/notes", { cookie, body: { title: "Near", text: "First\n\nSecond" } });
+  await tab.go(`#/notes/${near.id}`);
+  await until(() => tab.js(`document.querySelector(".nh-title")?.textContent === "Near" && document.querySelectorAll("${BLOCK}").length === 2`));
+  const move = (x: number, y: number) => tab.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  const line = await tab.js(`(() => { const r = ${lineOf("Second")}.getBoundingClientRect(); return [r.x + 12, r.y + r.height / 2]; })()`);
+  await move(line[0], line[1]);
+  const grip = `(() => { const b = document.querySelector('[aria-label="Block menu"]'); const r = b?.getBoundingClientRect(); return r?.width && getComputedStyle(b).visibility === "visible" ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`;
+  const dots = await until(() => tab.js(grip), 3000);
+  for (let x = line[0]; dots && x > dots[0]; x -= 2) await move(x, line[1]);
+  check(!!dots && !!(await tab.js(grip)), "beside the block the mouse is on is what moves it and opens its menu, and it stays as the mouse goes there", JSON.stringify([line, dots]));
+  if (dots) await tab.clickAt(dots[0], dots[1]);
+  await tab.js(`[...document.querySelectorAll(".or-ui-pop [role=menuitem]")].find((b) => /^Duplicate/.test(b.textContent)).click()`);
+  check(await saved(near.id, /^First\n\nSecond\n\nSecond$/), "Duplicate in it puts the block there again", await textOf(near.id));
+  await tab.js(cursorAfter("First"));
+  await tab.type(" ");
+  await tab.type("@");
+  await tab.type("Claude");
+  await until(() => tab.js(`!!document.querySelector(".or-ui-menu .mp-row")`), 4000);
+  await tab.key("Enter");
+  const bar = `(() => { const b = document.querySelector("[data-nb-ask]"); return b && b.getBoundingClientRect().height > 20 ? b.textContent : null; })()`;
+  const asks = await until(() => tab.js(bar), 4000);
+  await tab.shot("docs-ask");
+  await tab.key("Escape");
+  check(/^Ask Claude/.test(asks) && (await until(async () => !(await tab.js(bar)), 3000)) && (await saved(near.id, /^First @claude/i)), "an agent named in a line can be asked about it right under it, and Esc leaves the mention", JSON.stringify([asks, await textOf(near.id)]));
+  // Asked with Enter, and with the button: either way what's typed next is a line of its own.
+  await tab.js(cursorAfter("Second"));
+  for (const [says, send] of [[" by key ", () => tab.key("Enter")], ["by button ", () => tab.click("[data-nb-ask]")]] as const) {
+    await tab.type(says);
+    await tab.type("@");
+    await tab.type("Claude");
+    await until(() => tab.js(`!!document.querySelector(".or-ui-menu .mp-row")`), 4000);
+    await tab.key("Enter");
+    await until(() => tab.js(bar), 4000);
+    await send();
+    await until(async () => !(await tab.js(bar)), 3000);
+  }
+  await tab.type("Then on");
+  const onItsOwn = await saved(near.id, /\n\nSecond by key @claude\n\nby button @claude\n\nThen on\n\nSecond$/);
+  const spots = async () => {
+    const n = await req("GET", `/api/notes/${near.id}`, { cookie });
+    return (n.note ?? n).comments?.map((c: { spot?: string }) => c.spot).join();
+  };
+  const at = await until(async () => /,/.test(await spots()) && spots(), 6000);
+  check(onItsOwn && at === "Second by key @claude,by button @claude", "Enter asks it there, and so does the button, and you type on in a line under it", JSON.stringify([await textOf(near.id), await spots()]));
 
   // ---------- a Claude Doc, from what the session read of it ----------
   const URL_ = "https://claude.ai/artifact/AbCdEfGhJkMnPqRsTuVwXy";
@@ -149,7 +198,7 @@ try {
   check(brought.id && brought.tabs === 2 && brought.comments === 1, "and read whole, it's a doc with its tabs and comments", brought.text);
   await tab.go(`#/notes/${brought.id}`);
   await until(() => tab.js(`!!document.querySelector(".note-rail .cc")`));
-  const there = await tab.js(`({ tabs: [...document.querySelectorAll(".nt-tabs a")].map((a) => a.textContent), words: document.querySelector(".bt")?.innerHTML, who: document.querySelector(".cc-who b")?.textContent, on: document.querySelector(".bt .cm")?.textContent })`);
+  const there = await tab.js(`({ tabs: [...document.querySelectorAll(".nt-tabs a")].map((a) => a.textContent), words: document.querySelector("${LINE}")?.innerHTML, who: document.querySelector(".cc-who b")?.textContent, on: document.querySelector("${LINE} .cm")?.textContent })`);
   check(there?.tabs.join() === "Launch plan,Costs" && /<(b|strong)/.test(there.words) && there.who === "Ana" && there.on === "soon", "its page shows its tabs, its words and who said what on them", JSON.stringify(there));
 
   check((await tab.js(`document.querySelector('.nh-tools a[href^="https://claude.ai/"]')?.textContent`)) === "From claude.ai", "and it links back to the one it's a copy of");
@@ -170,7 +219,7 @@ try {
   // ---------- a phone ----------
   const phone = await t.openTab(cookie, 390, 800);
   await phone.go(`#/notes/${mine.id}`);
-  await until(() => phone.js(`!!document.querySelector(".nb-table")`));
+  await until(() => phone.js(`!!document.querySelector("[data-note-doc] table")`));
   const wide = await phone.js("({ page: document.documentElement.scrollWidth, screen: innerWidth })");
   check(wide && wide.page <= wide.screen, "on a phone it isn't wider than the screen", JSON.stringify(wide));
   // Its head: a copy of a Claude Doc an agent changed, with the most in it. "Edited … by …" had no room there, and went
@@ -178,7 +227,7 @@ try {
   for (const width of [390, 320]) {
     await phone.cdp("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true });
     await phone.go(`#/notes/${brought.id}`);
-    await until(() => phone.js(`!!document.querySelector(".nh-tools .nh-from") && document.querySelectorAll(".blk").length > 0`));
+    await until(() => phone.js(`!!document.querySelector(".nh-tools .nh-from") && document.querySelectorAll("${BLOCK}").length > 0`));
     const head = await phone.js(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { tall: r(".nh-tools").height, when: [r(".nh-when").width, r(".nh-when").height], right: Math.max(...[...document.querySelectorAll(".nh-tools > *")].map((e) => e.getBoundingClientRect().right)), card: r(".note-card").right, page: document.documentElement.scrollWidth }; })()`);
     check(head && head.tall < 100 && head.when[0] > 60 && head.when[1] < 30 && head.right <= head.card && head.page <= width, `its head is two lines at ${width}, all of it in the card`, JSON.stringify(head));
     await phone.js(`document.querySelector(".nh-aa").click()`);

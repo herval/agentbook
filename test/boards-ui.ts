@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Whiteboards in a browser (web/board/): one opened and drawn, its pages, moved over and brought closer; changed by hand
-// (add, move, resize, type, connect, group, color, delete, undo), what others change while it's open, one who can only
-// see it, dark, a phone, a long one, and full screen.
+// Whiteboards in a browser (web/board/, with the editor of @open-relics/react): one opened and drawn, its pages, moved over
+// and brought closer; changed by hand (add, move, resize, type, connect, group, color, delete, undo, its pages), what others
+// change while it's open, one who can only see it, dark, a phone, a long one, and full screen.
 // Run: node test/boards-ui.ts (needs Chrome: CHROME=<path>; AGENTBOOK_SHOT_DIR=<folder> keeps pictures)
 
 import { check, start, sleep, until } from "./harness-chrome.ts";
@@ -70,7 +70,7 @@ await a.shot("board");
 // ---------- around it ----------
 await on(`document.querySelector("#pages span").textContent === "Order"`, "it says which page you're on");
 await press("#pages");
-await on(`[...document.querySelectorAll(".menu .mi span")].map((x) => x.textContent).join() === "Order,Returns"`, "and lists them");
+await on(`[...document.querySelectorAll(".menu .mi span")].map((x) => x.textContent).join() === "Order,Returns,Add page"`, "and lists them");
 await item("Returns");
 await on(`${ids}.join() === "e13" && ${words("e13")} === "Back in a box"`, "another page has its own elements");
 await until(() => a.js("location.hash.includes('in=p2')"));
@@ -250,7 +250,7 @@ await key("z", CMD);
 await kept((x) => x.e3 && x.e6?.to === "e4" && x[arrow], "and they come back with it");
 await f.click(cart2.x, cart2.y);
 await press('#pick [aria-label="More"]');
-await on(`[...document.querySelectorAll(".menu .mi span")].map((x) => x.textContent).join() === "Duplicate,Bring to front,Send to back,Lock,Delete"`, "More has the rest");
+await on(`[...document.querySelectorAll(".menu .mi span")].map((x) => x.textContent).join() === "Duplicate,Bring to front,Send to back,Move to page,Lock,Delete"`, "More has the rest");
 await a.shot("board-more");
 await item("Lock");
 await kept((x) => x.e3.locked === true, "one is locked");
@@ -428,6 +428,43 @@ check(/e84: its box cuts off 75% of the picture\. Make h 50, or w 400/.test(said
 check(c.pages.length === 2 && c.pages[1].name === "Returns", "by its pages", JSON.stringify(c.pages));
 await write([80, 81, 82, 83, 84].map((n) => ({ remove: `elements/e${n}` })));
 
+// ---------- its pages, by hand ----------
+const pages = (x: Record<string, Json>) => Object.entries((x["board/pages"]?.pages || {}) as Record<string, Json>);
+await key("Escape");
+await press("#pages");
+await item("Add page");
+await on(`document.activeElement.matches(".pgs input") && document.activeElement.value === "Page 3"`, "a page is added by hand, with its name there to type over");
+await f.type("Winter");
+await key("Enter");
+r = await kept((x) => pages(x).some(([, p]) => p.name === "Winter"), "and is kept by that one");
+const winter = pages(r).find(([, p]) => p.name === "Winter")![0];
+await on(`document.querySelector("#pages span").textContent === "Winter" && !${ids}.length`, "it's the one you're on, with nothing on it");
+await press("#pages");
+await item("Order");
+await on(`${ids}.includes("e8")`, "");
+const e8 = await mid("e8");
+await f.click(e8.x, e8.y);
+await press('#pick [aria-label="More"]');
+await item("Move to page");
+await a.shot("board-move-to-page");
+await item("Winter");
+await kept((x) => x.e8.page === winter, "what's picked is moved to another page");
+await on(`document.querySelector("#say").textContent.includes("Moved to “Winter”.") && !${ids}.includes("e8")`, "and says so");
+await f.js(`document.querySelector("#say button").click()`);
+await on(`document.querySelector("#pages span").textContent === "Winter" && ${ids}.join() === "e8"`, "with a way there");
+await key("z", CMD);
+await kept((x) => !x.e8.page, "until that's undone");
+await press("#pages");
+await a.shot("board-pages");
+await f.js(`document.querySelector('.pgs [data-at="more ${winter}"]').click()`);
+await item("Delete");
+await kept((x) => pages(x).find(([id]) => id === winter)?.[1].gone === true, "a page is deleted");
+await on(`document.querySelector("#say").textContent.includes("Deleted “Winter”.")`, "and says so");
+await f.js(`document.querySelector("#say button").click()`);
+await kept((x) => pages(x).some(([id, p]) => id === winter && !p.gone && p.name === "Winter"), "with a way back");
+await press("#pages");
+await item("Order");
+
 // ---------- dark, one who only sees it, a new one, a phone ----------
 await a.js(`document.documentElement.dataset.theme = "dark"`);
 await f.js(`document.documentElement.dataset.theme = "dark"`);
@@ -445,6 +482,9 @@ const b = await t.openTab(ann, 1400, 900);
 await b.go(`#/pages/${made.id}`);
 f = await nextFrame();
 await on(`${words("e4")} === "Any left?" && document.querySelector("#tools").hidden && !document.querySelector("#zoom").hidden`, "one who can see it has no tools");
+await press("#pages");
+await on(`[...document.querySelectorAll(".menu [role^=menuitem]")].map((x) => x.textContent.trim()).join() === "Order,Returns,Winter"`, "and goes from page to page, with no way to change them");
+await key("Escape");
 const e4 = await at("e4");
 await f.drag(e4.x + 20, e4.y + 40, e4.x + 70, e4.y + 60);
 const e4b = await at("e4");

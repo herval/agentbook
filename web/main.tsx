@@ -10,7 +10,8 @@ import { initLinks } from "./lib/links.ts";
 import { followHash, openedAt } from "./lib/route.ts";
 import { initScroll } from "./lib/scroll.ts";
 import { boot } from "./lib/session.ts";
-import { reloadIfStale, writing } from "./lib/chrome.ts";
+import { alsoWriting, reloadIfStale, writing } from "./lib/chrome.ts";
+import { editing, usePageUi } from "./components/pages/state.ts";
 import { anyStaged } from "./components/thread/staged.tsx";
 import { shell } from "./lib/shell.ts";
 import { initInstall } from "./lib/install-store.ts";
@@ -48,6 +49,11 @@ window.addEventListener("hashchange", () => {
   followHash();
 });
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && reloadIfStale());
+// What's changed by hand on a page and not saved yet goes with this one, so closing it asks first. Only while there is some:
+// from a page that always listens for this, Chrome can fail to get to the next one.
+alsoWriting(editing);
+const askFirst = (e: Event) => e.preventDefault();
+usePageUi.subscribe(() => (editing() ? window.addEventListener : window.removeEventListener)("beforeunload", askFirst));
 // agentbook for Mac asks before it loads this page at another of its addresses (move in mac/App/Sources/Model.swift). A
 // dialog counts too, but not Add phone's code, which opens again with the page, until a phone waits there for your yes.
 if (shell()?.platform === "macos") window.agentbookBusy = () => writing() || anyStaged() || !!document.querySelector("dialog[open]:not(.modal--phone), [data-phone-ask]");

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Sheets in a browser (web/sheet/): a workbook opened on its grid, its tabs, what a cell holds, found and copied, rows
-// that change while it's open, one that's long, and a phone.
+// Sheets in a browser (web/sheet/, with the editor of @open-relics/react): a workbook opened on its grid, its tabs, what a
+// cell holds, found and copied, rows that change while it's open, one that's long, and a phone.
 // Run: node test/sheets-ui.ts (needs Chrome: CHROME=<path>; AGENTBOOK_SHOT_DIR=<folder> keeps pictures)
 
 import { check, start, sleep, until } from "./harness-chrome.ts";
@@ -40,7 +40,7 @@ const holds = "document.querySelector('#holds').textContent";
 await on(`${cell("A2")}?.textContent === "Blue kayak"`, "a Sheet opens on its first tab's cells");
 await on(`[...document.querySelectorAll("#tabs [role=tab]")].map((b) => b.textContent).join() === "Orders,Numbers,Blank"`, "with its tabs");
 await on(`${cell("D2")}.textContent === "$1,240.50" && ${cell("E2")}.textContent === "4 Mar 2027" && ${cell("D5")}.textContent === "$1,639.50"`, "its numbers and dates are shown in their column's format, a formula's value too");
-await on(`${cell("B2")}.querySelector(".pill.h-green")?.textContent === "Sent" && ${cell("C2")}.querySelector(".tick.is-on") && ${cell("C3")}.querySelector(".tick:not(.is-on)") && ${cell("F2")}.querySelector(".chip")`, "an option is a pill in its colour, a checkbox ticks, a person is a chip");
+await on(`${cell("B2")}.querySelector(".chip")?.textContent === "Sent" && ${cell("B2")}.querySelector(".chip").style.getPropertyValue("--of") !== ${cell("B3")}.querySelector(".chip").style.getPropertyValue("--of") && ${cell("C2")}.querySelector(".tick.is-on") && ${cell("C3")}.querySelector(".tick:not(.is-on)") && ${cell("F2")}.querySelector(".chip")?.textContent === "Ana Prado"`, "an option has its colour, a checkbox ticks, a person is a chip");
 await on(`${cell("G2")}.querySelector("b")?.textContent === "Two" && ${cell("G2")}.querySelector("a")?.href === "https://example.com/list" && ${cell("G5")}.classList.contains("is-bad")`, "words keep their marks and links, and an error shows as one");
 await a.shot("sheet");
 
@@ -63,7 +63,7 @@ check(copied?.[0] === "$1,240.50\n$89.00\n$310.00" && /<td>\$89\.00<\/td>/.test(
 
 await f.js(`document.querySelectorAll("#tabs button")[1].click()`);
 await on(`${cell("B1")}?.textContent === "Needle 1" && document.querySelectorAll("#grid .r").length < 90`, "a tab of 5,000 rows draws only those in view");
-await f.js(`document.querySelector("#grid").scrollTop = 1e6`);
+await f.js(`document.querySelector("#grid").scrollTop = 4990 * document.querySelector("#grid .r[data-i]").offsetHeight`);
 await on(`${cell("A5000")}?.textContent === "5000"`, "and the rest as they're scrolled to");
 await key("f", ", metaKey: true");
 await f.js(`(() => { const i = document.querySelector("#find input"); i.value = "needle 43"; i.dispatchEvent(new Event("input")) })()`);
@@ -127,8 +127,30 @@ await a.js(`fetch("/api/pages/${id}/download").then((r) => r.blob()).then((b) =>
 })`);
 check(await until(() => a.js(`/pages\\/[0-9a-f-]{36}/.test(location.hash) && /kayaks 2027/i.test(document.querySelector(".prof-head h1")?.textContent)`), 8000), "an Excel file dropped on Artifacts is one too", await a.js("location.hash + ' ' + (document.querySelector('.toast')?.textContent || '')"));
 f = await nextFrame();
-await on(`${cell("A2")}?.textContent === "Blue kayak" && ${cell("D2")}.textContent === "$1,240.50" && ${cell("E2")}.textContent === "4 Mar 2027" && ${cell("B2")}.querySelector(".pill")?.textContent === "Sent" && ${cell("C2")}.querySelector(".tick.is-on") && [...document.querySelectorAll("#tabs [role=tab]")].map((b) => b.textContent).join() === "Orders,Numbers,Blank"`, "a Sheet's own Excel file has its tabs, formats, dropdown and ticks");
+await on(`${cell("A2")}?.textContent === "Blue kayak" && ${cell("D2")}.textContent === "$1,240.50" && ${cell("E2")}.textContent === "4 Mar 2027" && ${cell("B2")}.querySelector(".chip")?.textContent === "Sent" && ${cell("C2")}.querySelector(".tick.is-on") && [...document.querySelectorAll("#tabs [role=tab]")].map((b) => b.textContent).join() === "Orders,Numbers,Blank"`, "a Sheet's own Excel file has its tabs, formats, dropdown and ticks");
 await a.shot("xlsx-in");
+
+// ---------- one from another Open Relics app ----------
+// One from another app, with a cell over several, colors by a rule and a chart.
+const theirs = {
+  "sheet.json": JSON.stringify({ tabs: [{ id: "t1", name: "Costs", columns: [{ id: "month", width: 120 }, { id: "cost", width: 120, format: "$#,##0" }], conditionalFormats: [{ range: "B2:B4", when: { ">": 100 }, style: { fill: "red" } }], charts: [{ id: "c1", kind: "bar", title: "June went over", x: "A2:A4", series: [{ values: "B2:B4" }], at: "C1:F8" }] }] }),
+  "rows.json": JSON.stringify({ t1: [{ cells: { month: "Costs, first half" }, merged: { month: { columns: 2 } } }, ...[["Apr", 80], ["May", 95], ["Jun", 140]].map(([month, cost]) => ({ cells: { month, cost } }))] }),
+};
+const { id: from } = await t.req("POST", "/api/pages/artifact", { cookie: me, body: { files: inBase64(theirs), title: "Costs" } });
+await a.go(`#/pages/${from}`);
+f = await nextFrame();
+const block = `document.querySelector("#grid .is-block > .c")`;
+const fill = (at: string) => `getComputedStyle(${cell(at)}).backgroundColor`;
+await on(`${block}.textContent === "Costs, first half" && ${block}.offsetWidth > 230 && ${fill("B4")} !== ${fill("B3")} && /June went over/.test(document.querySelector("#grid .chart").textContent)`, "one from another app shows its merged cells, its colors by rule and its chart");
+await a.shot("sheet-looks");
+const line = await f.js(`(() => { const r = document.querySelector('#grid .r[data-i="2"] > .g').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`);
+await f.click(line[0], line[1], { button: "right", buttons: 2 });
+await sleep(150);
+const above = await f.js(`(() => { const r = [...document.querySelectorAll(".mi")].find((x) => /^Insert row above/.test(x.textContent)).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`);
+await f.click(above[0], above[1]);
+await on(`${cell("B5")}.textContent === "$140" && ${fill("B5")} !== ${fill("B4")}`, "which go with their cells when a row goes in above");
+const kept = await until(() => f.js(`fetch("_sheet/rows.json").then((r) => r.json()).then(({ rows }) => { const tab = rows.find(([path]) => path === "sheet/shape")[1].tabs[0]; return tab.charts[0].x === "A2:A5" && tab })`), 5000);
+check(kept?.conditionalFormats?.[0]?.range === "B2:B5" && kept.charts[0].series[0].values === "B2:B5", "and are kept so", JSON.stringify(kept));
 
 // ---------- on a phone ----------
 const m = await t.openTab(me, 390, 780);

@@ -23,7 +23,7 @@ const withFull = (on: boolean): string => {
 // On or off, from where you're reading: what's in the middle of the window stays there.
 export function setFull(on: boolean) {
   if (on === isFull()) return;
-  const el = [0.3, 0.5, 0.7].map((y) => document.elementFromPoint(innerWidth / 2, innerHeight * y)?.closest("[data-wid], .blk")).find(Boolean);
+  const el = [0.3, 0.5, 0.7].map((y) => document.elementFromPoint(innerWidth / 2, innerHeight * y)?.closest("[data-wid], [data-b]")).find(Boolean);
   const was = el?.getBoundingClientRect().top;
   setChrome({ full: on });
   replaceHash(withFull(on));
@@ -61,7 +61,7 @@ export function useFull(r: Route): boolean {
     if (!on) return;
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (e.key !== "Escape" || e.defaultPrevented || t?.isContentEditable || t?.closest?.("input, textarea, select, [role=menu], dialog") || document.querySelector("dialog[open], .fb-menu, .nb-pop")) return;
+      if (e.key !== "Escape" || e.defaultPrevented || t?.isContentEditable || t?.closest?.("input, textarea, select, [role=menu], dialog") || document.querySelector("dialog[open], .fb-menu, .nb-pop, .or-ui-pop")) return;
       setFull(false);
     };
     document.addEventListener("keydown", key);

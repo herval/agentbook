@@ -1,11 +1,12 @@
 // A Sheet's workbook in memory (plugin/shared/sheet.ts has the format): its shape, and each tab's rows in order, made
-// from the rows the app keeps. The server reads and changes it (server/api/sheets.ts), and the page draws from one
-// (web/sheet/). What an agent reads of it is in the shapes of Claude's Sheets: `readSheets` and `readCells`.
+// from the rows the app keeps. The server reads and changes it (server/api/sheets.ts). What an agent reads of it is in the
+// shapes of Claude's Sheets: `readSheets` and `readCells`.
 
 import { SHAPE, address, areaOf, columnAt, inOrder, isFormula, isSpill, letters, rangeOf, rowFrom, shapeFrom } from "./sheet.ts";
 import type { Area, Cell, Column, Shape, SheetRow, Tab } from "./sheet.ts";
 import { shownIn } from "./sheet-values.ts";
 import { addressed } from "./sheet-refs.ts";
+import { chartsIn, mergedIn } from "./sheet-looks.ts";
 
 export interface Book {
   shape: Shape;
@@ -44,6 +45,7 @@ export const tabNamed = (book: Book, name: unknown): Tab | null => {
 
 export const READ_CELLS = 10_000;
 export const READ_CHARS = 60_000;
+const READ_MERGED = 100;
 
 // The part of a tab that holds anything, or null when nothing does.
 export function filledOf(book: Book, tab: Tab): Area | null {
@@ -75,6 +77,8 @@ export function readSheets(book: Book): { sheets: object[]; locale: string; time
     sheets: shape.tabs.map((t) => {
       const filled = filledOf(book, t);
       const heads = rowsIn(book, t.id).flatMap((r, y) => (r.head ? [y] : []));
+      const merged = mergedIn(book, t.id).map((m) => rangeOf(m.area));
+      const charts = chartsIn(t);
       return {
         name: t.name,
         rowCount: rowsIn(book, t.id).length,
@@ -83,6 +87,8 @@ export function readSheets(book: Book): { sheets: object[]; locale: string; time
         ...(t.frozen?.rows ? { lastFrozenRow: t.frozen.rows } : {}),
         ...(t.frozen?.columns ? { lastFrozenColumn: letters(t.frozen.columns - 1) } : {}),
         ...(heads.length ? { headerRows: runs(heads) } : {}),
+        ...(merged.length ? { mergedCells: merged.slice(0, READ_MERGED), ...(merged.length > READ_MERGED ? { mergedCellsInAll: merged.length } : {}) } : {}),
+        ...(charts.length ? { charts } : {}),
       };
     }),
     locale: shape.locale,

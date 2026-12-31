@@ -5,14 +5,12 @@
 import { PACKAGE_FILE, RELIC_JSON, isRelicMessage } from "../../../plugin/shared/relic.ts";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { FormEvent, KeyboardEvent } from "react";
 import { getJSON, post } from "../../lib/api.ts";
 import { fileSize, plural } from "../../lib/format.ts";
 import { openWeb } from "../../lib/links.ts";
 import { theirsOn, useMayOpen } from "../../lib/open-theirs.ts";
 import { noteHref, pageHref } from "../../lib/route.ts";
 import { heardMade } from "../../lib/side.ts";
-import { useApp } from "../../lib/store.ts";
 import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
 import { editorProps, frameTheme } from "../../lib/live-frames.ts";
 import { toast } from "../../lib/toast.ts";
@@ -31,6 +29,7 @@ import { SHEET_FILE, SHEET_JSON, blankShape, shapeText } from "../../../plugin/s
 import { unzip } from "../../../plugin/shared/unzip.ts";
 import type { PageRow } from "../../lib/types.ts";
 import type { PageRec } from "./pages.ts";
+import { startArt } from "./art-copy.ts";
 import { setPageUi, usePageUi } from "./state.ts";
 import { answerUse, readsNoMore } from "./app-use.ts";
 import { keep, useKept } from "../../lib/frame-store.ts";
@@ -46,7 +45,7 @@ const isDeck = (p: PageRec) => typeOfPage(p) === "slides";
 const hearsAll = isItsRows;
 // What an artifact is on as someone else's code (lib/open-theirs.ts): null for yours, and for rows, which agentbook's
 // own code draws.
-const theirCode = (p: PageRec) => (isItsRows(p) ? null : theirsOn("page", p));
+export const theirCode = (p: PageRec) => (isItsRows(p) ? null : theirsOn("page", p));
 // How many files it has, and their bytes. (Counted here for one that came with its files: just made, or from an older server.)
 export const artifactSize = (p: PageRec) => p.size || { files: Object.keys(p.files || {}).length, bytes: Object.values(p.files || {}).reduce((n, f) => n + f.size, 0) };
 
@@ -90,7 +89,6 @@ function OpenArtifact({ p, v = null }: { p: PageRec; v?: number | null }) {
   const end = useChrome((s) => s.fullEnd);
   const dash = useDash(ref, p);
   const data = useArtifactData(p, v);
-  const part = useApp((s) => (s.route.name === "page" && s.route.id === p.id ? s.route.in || null : null));
   useBridge(ref, p, v, data, {
     shown: () => own.current.saved || own.current.loaded,
     saving: (on, stay) => {
@@ -106,10 +104,11 @@ function OpenArtifact({ p, v = null }: { p: PageRec; v?: number | null }) {
     hear: dash.hear,
   });
   useEffect(() => onThemeChange(() => { if (ref.current) frameTheme(ref.current); }), []);
-  // Where it opens is fixed when its link comes: a later #name of its own is its frame's, not a new load.
+  // Where it opens is fixed when its link comes: a later #name of its own is its frame's, not a new load. A new version
+  // opens where the one before was.
   const kept = useKept(p.id);
   const src = useRef<{ url: string; src: string; name: string } | null>(null);
-  if (url && kept !== undefined && src.current?.url !== url) src.current = { url, name: kept, src: `${url}?theme=${effectiveTheme()}${isDashPage(p) ? filtersIn(p) : ""}${part ? `#${enc(part)}` : ""}` };
+  if (url && kept !== undefined && src.current?.url !== url) src.current = { url, name: kept, src: `${url}?theme=${effectiveTheme()}${isDashPage(p) ? filtersIn(p) : ""}${partOf(p) ? `#${enc(partOf(p))}` : ""}` };
   if (error)
     return (
       <p className="muted art-wait" role="alert">
@@ -130,13 +129,18 @@ function OpenArtifact({ p, v = null }: { p: PageRec; v?: number | null }) {
     </div>
   );
 }
+// Where the address says it's at.
+function partOf(p: PageRec): string {
+  const [path, qs = ""] = location.hash.split("?");
+  return path.startsWith(pageHref(p)) ? new URLSearchParams(qs).get("in") || "" : "";
+}
 // Its #name, in agentbook's address as ?in=<name> (replacing the address, not adding to its history: Back leaves the
 // page, as it does from any other).
 function keepPart(p: PageRec, v: number | null, hash: string) {
   if (v) return;
   const name = decodeURIComponent(String(hash || "")).slice(0, 200);
   const [path, qs = ""] = location.hash.split("?");
-  if (!path.startsWith(`#/pages/${enc(p.id)}`)) return;
+  if (!path.startsWith(pageHref(p))) return;
   const q = new URLSearchParams(qs);
   setPageUi({ part: name });
   if ((q.get("in") || "") === name) return;
@@ -149,7 +153,7 @@ function keepPart(p: PageRec, v: number | null, hash: string) {
 // What its live routine last returned (the page's live loop, grid.tsx useLivePoll, asks it while it's open): its
 // frame's agentbook.data. Only for the artifact as it is, and undefined before there's any.
 const ARTIFACT_DATA = "artifact";
-function useArtifactData(p: PageRec, v: number | null): { data?: unknown } | undefined {
+export function useArtifactData(p: PageRec, v: number | null): { data?: unknown } | undefined {
   const L = usePageUi((s) => s.live[p.id]);
   if (v && v !== p.version) return undefined;
   for (const x of L?.routines || []) {
@@ -180,6 +184,7 @@ function useBridge(ref: { current: HTMLIFrameElement | null }, p: PageRec, v: nu
       if (!f || e.source !== f.contentWindow || !isRelicMessage(m) || typeof m.type !== "string") return;
       const { p, v } = now.current;
       if (m.type === "ready" || m.type === "hash") keepPart(p, v, String(m.hash ?? ""));
+      if (m.type === "ready") setPageUi({ file: v ? "" : String(m.at ?? "") });
       if (m.type === "hash") return;
       if (m.type === "ready") return tell();
       if (m.type === "dash" || m.type === "source" || m.type === "rows") return hear.current(m);
@@ -211,7 +216,7 @@ function useBridge(ref: { current: HTMLIFrameElement | null }, p: PageRec, v: nu
   }, []);
 }
 // agentbook.query(params): its live routine runs with those params, and its answer is the routine's data.
-async function query(f: HTMLIFrameElement, p: PageRec, v: number | null, m: { id?: unknown; params?: unknown }) {
+export async function query(f: HTMLIFrameElement, p: PageRec, v: number | null, m: { id?: unknown; params?: unknown }) {
   const reply = (x: object) => f.contentWindow?.postMessage({ relic: 1, agentbook: 1, type: "answer", id: m.id, ...x }, "*");
   if (v && v !== p.version) return reply({ error: "Only the latest version asks the routine." });
   type Got = { routines?: { ok?: boolean; error?: string; at?: string; widgets?: { id: string; data?: unknown }[] }[] };
@@ -266,15 +271,12 @@ function ownFiles(p: PageRec): "Excel (.xlsx)" | "Files (.zip)" | undefined {
 /* ---------- its Source tab ---------- */
 
 type FileRow = { path: string; size: number; type: string; text: boolean };
-type FileShown = { path: string; size: number; type: string; text?: string | null; binary?: boolean; big?: boolean };
+// `ours`: agentbook writes that one, with each version of the rest.
+type FileShown = { path: string; size: number; type: string; text?: string | null; binary?: boolean; big?: boolean; ours?: boolean };
 
 export function SourceTab({ p }: { p: PageRec }) {
   const [path, setPath] = useState("index.html");
   const [got, setGot] = useState<{ key: string; files: FileRow[]; file: FileShown | null } | null>(null);
-  // By hand (its owner and whoever can edit it): the file being changed, from the version it was opened at.
-  // It stays while another file is looked at, and shows again on its own.
-  const [edit, setEdit] = useState<{ path: string; text: string; was: string; base: number; isNew?: boolean } | null>(null);
-  const [adding, setAdding] = useState<string | null>(null);
   const key = `${p.id}@${p.version}/${path}`;
   useEffect(() => {
     let off = false;
@@ -284,67 +286,37 @@ export function SourceTab({ p }: { p: PageRec }) {
   const files = got?.files || [];
   const f = got?.key === key ? got.file : null;
   const lines = f?.text != null ? f.text.split("\n") : null;
-  const canEdit = !!p.can_edit && !p.archived;
-  const editing = edit && edit.path === path ? edit : null;
-  const pick = (x: string) => setPath(x);
-  const add = (e: FormEvent) => {
-    e.preventDefault();
-    const name = (adding || "").trim().replace(/^\.?\//, "");
-    if (!/^[\w\-.~@+ /]+\.(html?|css|m?js|json|txt|md|csv|svg|xml)$/i.test(name) || name.split("/").some((x) => !x || x.startsWith("."))) return void toast("A text file's path: app.js, css/site.css, data.json.");
-    if (files.some((x) => x.path === name)) return void toast(`It has ${name} already.`);
-    if (edit && edit.text !== edit.was) return void toast(`Save or cancel what you changed in ${edit.path} first.`);
-    setAdding(null);
-    setPath(name);
-    setEdit({ path: name, text: "", was: "", base: p.version, isNew: true });
+  // Its files are changed on the Page tab, with what they make beside them (ArtEdit.tsx).
+  const edit = () => {
+    startArt(p, "files", path);
+    location.hash = pageHref(p);
   };
   return (
     <div className="pg-body art-src">
       <section className="card art-files">
         <h3>
           Files <small>{fileSize(artifactSize(p).bytes)}</small>
-          {canEdit && got && adding == null ? (
-            <button className="icon-btn art-add" type="button" aria-label="Add a file" title="Add a text file" onClick={() => setAdding("")}>
-              <Icon name="plus" />
-            </button>
-          ) : null}
         </h3>
-        {adding != null ? (
-          <form className="art-new" onSubmit={add}>
-            <input autoFocus value={adding} placeholder="app.js" aria-label="The new file's path" onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setAdding(null)} />
-            <button className="btn btn--sm" type="submit">
-              Add
-            </button>
-          </form>
-        ) : null}
         {files.map((x) => (
-          <button key={x.path} type="button" className={`art-file${x.path === path ? " is-on" : ""}`} onClick={() => pick(x.path)}>
+          <button key={x.path} type="button" className={`art-file${x.path === path ? " is-on" : ""}`} onClick={() => setPath(x.path)}>
             <Icon name={x.text ? "code" : x.type.startsWith("image/") ? "image" : "file"} />
             <span>{x.path}</span>
-            <small>{edit?.path === x.path && edit.text !== edit.was ? "changed" : fileSize(x.size)}</small>
+            <small>{fileSize(x.size)}</small>
           </button>
         ))}
-        {edit?.isNew && !files.some((x) => x.path === edit.path) ? (
-          <button type="button" className={`art-file${edit.path === path ? " is-on" : ""}`} onClick={() => setPath(edit.path)}>
-            <Icon name="code" />
-            <span>{edit.path}</span>
-            <small>new</small>
-          </button>
-        ) : null}
       </section>
       <section className="card art-text">
         <h3>
           <span>{path}</span>
-          {editing ? null : f ? <small>{f.type.split(";")[0]}</small> : null}
-          {canEdit && !editing && f?.text != null ? (
-            <button className="btn btn--sm art-edit-btn" type="button" onClick={() => (edit && edit.text !== edit.was ? toast(`Save or cancel what you changed in ${edit.path} first.`) : setEdit({ path, text: f.text, was: f.text, base: p.version }))}>
+          {f ? <small>{f.type.split(";")[0]}</small> : null}
+          {p.can_edit && !p.archived && f?.text != null && !f.ours ? (
+            <button className="btn btn--sm art-edit-btn" type="button" onClick={edit}>
               <Icon name="pencil" />
               Edit
             </button>
           ) : null}
         </h3>
-        {editing ? (
-          <SourceEditor p={p} edit={editing} onText={(text) => setEdit({ ...editing, text })} onDone={() => setEdit(null)} />
-        ) : !f ? (
+        {!f ? (
           <p className="muted">Loading it…</p>
         ) : f.binary ? (
           <p className="muted">
@@ -367,62 +339,6 @@ export function SourceTab({ p }: { p: PageRec }) {
           </div>
         )}
       </section>
-    </div>
-  );
-}
-
-// A file, changed by hand: Save makes a version (its web pieces taken in, as an agent's write's are), refused if the
-// artifact changed since it was opened. ⌘S saves; Tab puts in two spaces. Remove takes the file out, as a version.
-function SourceEditor({ p, edit, onText, onDone }: { p: PageRec; edit: { path: string; text: string; was: string; base: number; isNew?: boolean }; onText: (t: string) => void; onDone: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [leaving, setLeaving] = useState(false);
-  const changed = edit.text !== edit.was;
-  const send = async (body: object, said: (v: number) => string) => {
-    setBusy(true);
-    const r = await post<{ version?: number; changed?: boolean; web?: { taken: number; missed: { url: string; why: string }[] } }>(`/api/pages/${enc(p.id)}/source`, { base: edit.base, path: edit.path, ...body });
-    setBusy(false);
-    if (!r.ok) return;
-    const missed = r.data.web?.missed?.length || 0;
-    toast(r.data.changed ? `${said(r.data.version)}${missed ? `. ${plural(missed, "piece")} from the web couldn't be taken in, so ${missed === 1 ? "it doesn't" : "they don't"} load.` : "."}` : "Nothing changed, so no new version.");
-    onDone();
-  };
-  const save = () => !busy && send({ text: edit.text }, (v) => `Saved v${v}`);
-  const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === "s") {
-      e.preventDefault();
-      save();
-    } else if (e.key === "Tab" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
-      e.preventDefault();
-      const t = e.currentTarget;
-      const [a, b] = [t.selectionStart, t.selectionEnd];
-      onText(`${edit.text.slice(0, a)}  ${edit.text.slice(b)}`);
-      requestAnimationFrame(() => t.setSelectionRange(a + 2, a + 2));
-    }
-  };
-  return (
-    <div className="art-editor">
-      <div className="art-edit-acts">
-        <button className="btn btn--dark" type="button" disabled={busy} onClick={save}>
-          {busy ? "Saving…" : edit.isNew ? "Add it" : "Save"}
-        </button>
-        <button className="btn" type="button" disabled={busy} onClick={() => (!changed || leaving ? onDone() : setLeaving(true))}>
-          {changed && leaving ? "Throw away what you changed" : "Cancel"}
-        </button>
-        {!edit.isNew && edit.path !== "index.html" ? (
-          removing ? (
-            <button className="btn btn--red" type="button" disabled={busy} onClick={() => send({ remove: true }, (v) => `Removed it, as v${v}`)}>
-              Remove {edit.path}
-            </button>
-          ) : (
-            <button className="btn btn--line" type="button" disabled={busy} onClick={() => setRemoving(true)}>
-              Remove…
-            </button>
-          )
-        ) : null}
-        <small>Saving makes v{p.version + 1}. ⌘S saves.</small>
-      </div>
-      <textarea className="art-edit" value={edit.text} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label={`${edit.path}'s text`} autoFocus onChange={(e) => onText(e.target.value)} onKeyDown={keys} />
     </div>
   );
 }

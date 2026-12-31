@@ -7,7 +7,7 @@
 //   «b.#40»   row 40, a blank one past the last (columns the same): there's no id to keep yet
 //   ««   the sign itself, in a text
 //
-// No Node and no DOM here: the page and the server both read formulas.
+// No Node and no DOM here: a browser reads the formulas of an Excel file too (./xlsx-in.ts).
 
 import { COLUMNS_MAX, columnAt, letters } from "./sheet.ts";
 import type { Area, Shape, SheetRow } from "./sheet.ts";
@@ -169,10 +169,50 @@ export function addressed(formula: string, own: string, book: Places, open?: num
   });
 }
 
+// Rows and columns of a tab that were moved, by their ids.
+export interface Moved {
+  tab: string;
+  rows?: Set<string>;
+  columns?: Set<string>;
+}
+type Ends = (first: number, last: number) => [string, string] | null;
+const besides = new WeakMap<Set<string>, { was: readonly { id: string }[]; now: readonly { id: string }[]; of: Ends }>();
+// The ends of a range that some of `ids` were moved in, or right beside what's left of it, as somebody puts a table's rows in
+// another order: all of its cells are side by side still, but for new ones. Null: they aren't, or either none or all of them
+// were moved. (The page's editor has the same rule: @open-relics/react's refs.ts.)
+function besideIn(was: readonly { id: string }[], now: readonly { id: string }[], ids: Set<string>): Ends {
+  const known = besides.get(ids);
+  if (known?.was === was && known.now === now) return known.of;
+  const before = new Map(was.map((x, i) => [x.id, i]));
+  const both = now.filter((x) => before.has(x.id));
+  const at = new Map(both.map((x, i) => [x.id, i]));
+  const moved = [...ids].filter((id) => at.has(id)).map((id) => before.get(id)!);
+  const count = [0]; // of those that are there still, before each
+  for (const { id } of was) count.push(count.at(-1)! + (at.has(id) ? 1 : 0));
+  const of: Ends = (a, b) => {
+    const its = moved.filter((i) => i >= a && i <= b);
+    if (!its.length) return null;
+    // The others are in the order that they were in.
+    const stays = (i: number) => at.has(was[i].id) && !ids.has(was[i].id);
+    let [first, last] = [a, b];
+    while (first <= b && !stays(first)) first++;
+    if (first > b) return null;
+    while (!stays(last)) last--;
+    let [top, bottom] = [Infinity, -1];
+    for (const i of [...its, first, last]) {
+      const place = at.get(was[i].id)!;
+      [top, bottom] = [Math.min(top, place), Math.max(bottom, place)];
+    }
+    return bottom - top === count[b + 1] - count[a] - 1 ? [both[top].id, both[bottom].id] : null;
+  };
+  besides.set(ids, { was, now, of });
+  return of;
+}
+
 // A formula whose rows, columns or tabs aren't all where they were: a range whose end was deleted, or was moved away
-// (`moved`, rows or columns by their ids), ends at what's left of it, and one with nothing left is #REF!. Null when
-// nothing changes.
-export function mended(formula: string, own: string, was: Places, now: Places, moved?: { tab: string; rows?: Set<string>; columns?: Set<string> }): string | null {
+// (`moved`), ends at what's left of it, and one with nothing left is #REF!. Null when nothing changes. `cell`: the one the
+// formula is in.
+export function mended(formula: string, own: string, was: Places, now: Places, moved?: Moved, cell?: { row: string; column: string }): string | null {
   if (!hasIds(formula)) return null;
   const out = formula.replace(IDS, (...m) => {
     if (m[0] === "««") return m[0];
@@ -191,36 +231,53 @@ export function mended(formula: string, own: string, was: Places, now: Places, m
     const gone = (c: string) => !hasCol(c) || (moved?.tab === id && !!moved.columns?.has(c));
     if (!k.b) return hasRow(k.a.row) && hasCol(k.a.col) ? m[0] : LOST;
     const { a, b } = { a: { ...k.a }, b: { ...k.b } };
-    if (a.col && (gone(a.col) || gone(b.col)) && a.col !== b.col) {
-      const from = cols.findIndex((c) => c.id === a.col);
-      const to = b.col.startsWith("#") ? cols.length - 1 : cols.findIndex((c) => c.id === b.col);
+    // Its first and its last, along one of the two.
+    const isBlank = (x: string) => !x || x.startsWith("#");
+    const place = (x: string, x1: string): [number, number] => [isBlank(x) ? 0 : (at.get(x) ?? -1), isBlank(x1) ? rows.length - 1 : (at.get(x1) ?? -1)];
+    const across = (x: string, x1: string): [number, number] => [isBlank(x) ? 0 : cols.findIndex((c) => c.id === x), isBlank(x1) ? cols.length - 1 : cols.findIndex((c) => c.id === x1)];
+    const isIn = (i: number, [from, to]: [number, number]) => i >= from && i <= to;
+    // A formula that came among the cells it names is out of them again once it's moved right beside them.
+    const isOwn = () => !!cell && id === own && isIn(at.get(cell.row) ?? -1, place(a.row, b.row)) && isIn(cols.findIndex((c) => c.id === cell.column), across(a.col, b.col));
+    const beside = (ids: Set<string> | undefined, had: readonly { id: string }[], has: readonly { id: string }[], [from, to]: [number, number]) => (ids && moved?.tab === id && from >= 0 && to >= from && !isOwn() ? besideIn(had, has, ids)(from, to) : null);
+    const sideways = a.col ? beside(moved?.columns, cols, tab.columns, across(a.col, b.col)) : null;
+    const down = a.row ? beside(moved?.rows, rows, now.rows.get(id) || [], place(a.row, b.row)) : null;
+    if (sideways) {
+      if (!isBlank(a.col)) a.col = sideways[0];
+      if (!isBlank(b.col)) b.col = sideways[1];
+    } else if (a.col && (gone(a.col) || gone(b.col)) && a.col !== b.col) {
+      const [from, to] = across(a.col, b.col);
       const left = cols.slice(from, to + 1).filter((c) => !gone(c.id)).map((c) => c.id);
-      if (!left.length && b.col.startsWith("#")) left.push(`#${cols.length + 1}`);
-      if (!left.length && (!hasCol(a.col) || !hasCol(b.col))) return LOST;
-      if (left.length && gone(a.col)) a.col = left[0];
-      if (left.length && gone(b.col)) b.col = left.at(-1)!;
+      // Moved whole: still the same ones, and none past the last.
+      if (!left.length && hasCol(a.col) && hasCol(b.col)) b.col = cols[to]?.id ?? b.col;
+      else {
+        if (!left.length && b.col.startsWith("#")) left.push(`#${cols.length + 1}`);
+        if (!left.length) return LOST;
+        if (gone(a.col)) a.col = left[0];
+        if (gone(b.col)) b.col = left.at(-1)!;
+      }
     } else if (!hasCol(a.col) || !hasCol(b.col)) return LOST;
-    if (!hasRow(a.row) || !hasRow(b.row) || ((away(a.row) || away(b.row)) && a.row && b.row)) {
-      const from = a.row ? (at.get(a.row) ?? 0) : 0;
-      const to = !b.row || b.row.startsWith("#") ? rows.length - 1 : (at.get(b.row) ?? rows.length - 1);
+    if (down) {
+      if (!isBlank(a.row)) a.row = down[0];
+      if (!isBlank(b.row)) b.row = down[1];
+    } else if (a.row !== b.row && (!hasRow(a.row) || !hasRow(b.row) || away(a.row) || away(b.row))) {
+      const [from, to] = place(a.row, b.row);
       let first = "";
       let last = "";
-      for (let y = from; y <= to; y++) {
+      for (let y = Math.max(0, from); y <= to; y++) {
         const r = rows[y].id;
         if (!still.has(r) || away(r)) continue;
         first ||= r;
         last = r;
       }
-      // Only blank ones past the last are left.
-      if (!first && b.row.startsWith("#")) first = `#${rows.length + 1}`;
-      // Moved whole: still the same rows.
-      const whole = !first && hasRow(a.row) && hasRow(b.row);
-      if (!first && !whole) return LOST;
-      if (!whole) {
+      if (!first && hasRow(a.row) && hasRow(b.row)) [a.row, b.row] = [isBlank(a.row) ? rows[from].id : a.row, isBlank(b.row) ? rows[to].id : b.row];
+      else {
+        // Only blank ones past the last are left, or those to come.
+        if (!first && isBlank(b.row)) first = `#${rows.length + 1}`;
+        if (!first) return LOST;
         if (!hasRow(a.row) || away(a.row)) a.row = first;
         if (!hasRow(b.row) || away(b.row)) b.row = last || first;
       }
-    }
+    } else if (!hasRow(a.row) || !hasRow(b.row)) return LOST;
     return idsSaid({ tab: k.tab, a, b });
   });
   return out === formula ? null : out;
@@ -243,16 +300,6 @@ export function placed(formula: string, own: string, now: Places, tab: string, r
     };
     return idsSaid({ tab: k.tab, a: e(k.a), b: k.b && e(k.b) });
   });
-}
-
-// Whether a formula has a range that ends at one of some rows or columns of a tab.
-export function endsAt(formula: string, own: string, tab: string, ids: Set<string>): boolean {
-  if (!formula.includes(":") || !hasIds(formula)) return false;
-  for (const m of formula.matchAll(IDS)) {
-    if (!m[0].includes(":") || (m[1] ?? own) !== tab) continue;
-    if ([m[3], m[5], m[7], m[9]].some((id) => id && ids.has(id))) return true;
-  }
-  return false;
 }
 
 /* ---------- a formula somewhere else ---------- */
@@ -301,15 +348,15 @@ export function eachIn(formula: string): Set<number> {
   });
   return out;
 }
-// What a formula names, for the page to outline: each with the part of its text that says so.
-export function refsIn(formula: string): { tab: string | null; area: Area; at: number; to: number }[] {
+// What a formula names.
+export function refsIn(formula: string): { tab: string | null; area: Area }[] {
   if (!formula.startsWith("=")) return [];
-  return piecesOf(formula).flatMap(({ piece: p, at, to }) => {
+  return piecesOf(formula).flatMap(({ piece: p }) => {
     if (typeof p === "string") return [];
     const b = p.b || p.a;
     const rows = [p.a.row ?? 0, b.row ?? Number.MAX_SAFE_INTEGER];
     const cols = [p.a.col ?? 0, b.col ?? Number.MAX_SAFE_INTEGER];
-    return [{ tab: p.tab, area: { top: Math.min(...rows), bottom: Math.max(...rows), left: Math.min(...cols), right: Math.max(...cols) }, at, to }];
+    return [{ tab: p.tab, area: { top: Math.min(...rows), bottom: Math.max(...rows), left: Math.min(...cols), right: Math.max(...cols) } }];
   });
 }
 // The functions it calls, in capitals.

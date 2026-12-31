@@ -1,12 +1,10 @@
-// A note's words are edited in place (contenteditable), so what's in them is HTML the editor writes itself: the chips
-// an @ makes (a page, a widget, a note, a workspace, an agent), an agent's face on the line it was asked on, the icons
-// in the blocks' margins. These are those, as strings, ported from the old page as they were; a comment's words are
-// drawn with them too. Everything from a note or an agent is escaped here.
-import { avatarOf, avatarUrl, faceHtml } from "../Avatar.tsx";
+// The chips that an @ makes (a page, a widget, a note, a workspace, an agent) as HTML: they stand among words that are HTML
+// themselves, a comment's, a message's, or a suggestion's in a doc. Everything from a note or an agent is escaped here.
+import { faceHtml } from "../Avatar.tsx";
 import { workspaces, wsWhere } from "../../lib/agents.ts";
-import { esc, groupCss, hue, hueCss, pageCss, reEsc } from "../../lib/format.ts";
+import { esc, groupCss, hueCss, pageCss, reEsc } from "../../lib/format.ts";
 import { agentHref, groupHref, noteHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
-import { agentOf, getApp } from "../../lib/store.ts";
+import { getApp } from "../../lib/store.ts";
 import type { AgentRow, GroupRow, NoteRow, PageRow, TaskRow, Thread, Widget, WorkspaceRow } from "../../lib/types.ts";
 import { AGENT_MENTION, agentChipText, agentChipTip, agentNamed, GROUP_MENTION, groupNamed, MENTION, mentioned, mentionHref, mentionRef, NOTE_MENTION, noteNamed, plainMentions, TASK_MENTION, taskNamed, THREAD_MENTION, threadChipText, threadChipTip, threadNamed, WS_MENTION, wsNamed } from "../../lib/mentions.tsx";
 import { unseen } from "../../../plugin/shared/mentions.ts";
@@ -16,17 +14,6 @@ export { groupNamed, mentioned, noteNamed, plainMentions, taskNamed, wsNamed };
 export const iconHtml = (name: string) => `<svg class="i"><use href="#i-${name}"/></svg>`;
 // A string of CSS variables as a style prop, for the React side of the same rows.
 export const styleProp = (s: string) => Object.fromEntries(s.split(";").filter(Boolean).map((d) => d.split(":"))) as React.CSSProperties;
-
-const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
-// An agent's face, as <Avatar/> draws it.
-export function avatarHtml(agentId: string | null | undefined, size = "", on: boolean | string = false): string {
-  const dot = !on ? "" : on === true || on === "active" ? '<i class="on"></i>' : `<i class="on on--${on}"></i>`;
-  if (agentId == null) return `<span class="av av--private ${size}" title="A private agent">${iconHtml("lock")}${dot}</span>`;
-  const pic = avatarOf(agentOf(agentId));
-  const src = avatarUrl(agentId, pic);
-  const face = src ? `<img src="${esc(src)}" alt="" draggable="false">` : EMOJI.test(pic.emoji) ? `<span class="em">${esc(pic.emoji)}</span>` : esc(pic.emoji);
-  return `<span class="av ${size}${src ? " av--pic" : ""}" style="${hueCss(agentId)}">${face}${dot}</span>`;
-}
 
 // A name as a token in the words: "Claude Code" is @claude-code.
 export const slug = (s: unknown) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -86,7 +73,6 @@ function agentMentionChip(a: AgentRow, { box = false } = {}) {
   const face = `${iconHtml("bot")}<span class="mchip-t">${esc(agentChipText(a))}</span>`;
   return box ? `<span ${attrs} contenteditable="false">${face}</span>` : `<a ${attrs} href="${agentHref(a.id)}">${face}</a>`;
 }
-export const namedChip = (x: Named, opts: { box?: boolean } = {}) => (x.thread ? threadMentionChip(x.thread, opts) : x.agent ? agentMentionChip(x.agent, opts) : x.note ? noteMentionChip(x.note, opts) : x.ws ? wsMentionChip(x.ws, opts) : x.task ? taskMentionChip(x.task, opts) : x.group ? groupMentionChip(x.group, opts) : mentionChip({ ...x, p: x.p }, opts));
 // One that names nothing you see, by a unique id: its kind, or null (a token whose id is words stays as it's written).
 export function unseenChip(kind: "page" | "note" | "group", id: string, { box = false } = {}): string | null {
   const said = unseen(kind, id);

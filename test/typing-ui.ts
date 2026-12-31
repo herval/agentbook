@@ -6,6 +6,7 @@
 
 import type { Json } from "./harness-types.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
+import { BLOCK, CURSOR, cursorAfter, LINE, pickWords } from "./harness-doc.ts";
 
 const t = await start("typing-ui", 5280, 10);
 const { req, cookie } = t;
@@ -27,9 +28,10 @@ try {
   };
   const saved = (id: string, re: RegExp) => until(async () => re.test((await doc(id)).text), 9000);
   const shows = (tab: Tab, s: string) => until(() => tab.js(`document.querySelector("[data-note-doc]").innerText.includes(${JSON.stringify(s)})`), 9000);
-  // The cursor, after some words of the doc's; and where it is: the words of its block, up to it.
-  const put = (tab: Tab, after: string) => tab.js(`(() => { const el = [...document.querySelectorAll("[data-note-doc] .bt, [data-note-doc] .tc")].find((x) => x.textContent.includes(${JSON.stringify(after)})); el.focus(); const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const to = el.textContent.indexOf(${JSON.stringify(after)}) + ${after.length}; let at = 0; for (let n; (n = w.nextNode()); at += n.length) if (to <= at + n.length) { getSelection().collapse(n, to - at); break; } return document.activeElement === el; })()`);
-  const at = (tab: Tab) => tab.js(`(() => { const el = document.activeElement.closest(".bt, .tc"); if (!el) return document.activeElement.tagName; const s = getSelection(), r = document.createRange(); r.selectNodeContents(el); r.setEnd(s.anchorNode, s.anchorOffset); return r.toString(); })()`);
+  const blocks = (tab: Tab, n: number) => until(() => tab.js(`document.querySelectorAll("${BLOCK}").length === ${n}`));
+  // The cursor, after some words of the doc's; and where it is: the words of its line, up to it.
+  const put = (tab: Tab, after: string) => tab.js(cursorAfter(after));
+  const at = (tab: Tab) => tab.js(CURSOR);
   const typeOn = async (tab: Tab, text: string, gap = 90) => {
     for (const ch of text) {
       await tab.type(ch);
@@ -44,7 +46,7 @@ try {
   let id = await make();
   await a.go(`#/notes/${id}`);
   await b.go(`#/notes/${id}`);
-  await Promise.all([a, b].map((x) => until(() => x.js(`document.querySelectorAll("[data-note-doc] .blk").length === 6`))));
+  await Promise.all([a, b].map((x) => blocks(x, 6)));
   await put(a, "We open on Tuesday");
   await put(b, "Then we wait");
   await Promise.all([typeOn(a, ", at nine in the morning, rain or shine"), typeOn(b, " for the first of them to come in through it")]);
@@ -67,10 +69,12 @@ try {
   await going;
   check(seen && !half.endsWith("in May"), "what someone changes comes in while you're still typing", half);
   check((await saved(id, /back in May\./)) && (await doc(id)).text.includes("Three hundred"), "and nothing you typed meanwhile is lost", (await doc(id)).text);
-  const mid = await a.js(`(() => { window.held = document.activeElement; return document.activeElement.textContent })()`);
+  const mid = await a.js(`(() => { window.held = getSelection().anchorNode; return window.held.data })()`);
   await write(id, (s) => `Read this first.\n\n${s}`);
   await shows(a, "Read this first.");
-  check(await a.js(`window.held === document.activeElement && window.held.isConnected`), "a block added above leaves the one you're in as it was", mid);
+  const lit = await until(() => a.js(`[...document.querySelectorAll("${BLOCK}")].filter((b) => b.getAnimations().some((x) => x.id === "came")).map((b) => b.textContent).join()`), 1500);
+  check(lit === "Read this first.", "what someone else wrote lights up as it comes in, and nothing else does", lit);
+  check(await a.js(`window.held === getSelection().anchorNode && window.held.isConnected && document.activeElement.contains(window.held)`), "a block added above leaves the one you're in as it was", mid);
 
   // A change in the very paragraph you're in, before your cursor.
   await put(a, "rain or shine");
@@ -84,9 +88,9 @@ try {
   await a.key("Enter");
   await write(id, (s) => s.replace("Three hundred", "Four hundred"));
   await shows(a, "Four hundred");
-  const empty = await a.js(`(() => { const el = document.activeElement; return [el.className, el.textContent, [...document.querySelectorAll("[data-note-doc] .blk")].indexOf(el.closest(".blk"))] })()`);
+  const empty = await a.js(`(() => { const n = getSelection().anchorNode; const el = (n.nodeType === 3 ? n.parentElement : n).closest("[data-w]"); return [document.activeElement.contains(el), el.textContent, [...document.querySelectorAll("${LINE}")].indexOf(el)] })()`);
   await typeOn(a, "Here");
-  check(empty?.[0] === "bt" && empty[1] === "" && empty[2] === 1 && (await saved(id, /Read this first\.\n\nHere\n\nWe shall/)), "an empty line you've just made stays, with the cursor in it", JSON.stringify([empty, (await doc(id)).text.slice(0, 80)]));
+  check(empty?.[0] === true && empty[1] === "" && empty[2] === 1 && (await saved(id, /Read this first\.\n\nHere\n\nWe shall/)), "an empty line you've just made stays, with the cursor in it", JSON.stringify([empty, (await doc(id)).text.slice(0, 80)]));
 
   // In a table's cell.
   await put(a, "Hosting");
@@ -99,7 +103,7 @@ try {
   // Two windows of one person's.
   const a2 = await t.openTab();
   await a2.go(`#/notes/${id}`);
-  await until(() => a2.js(`!!document.querySelector("[data-note-doc] .blk")`));
+  await until(() => a2.js(`!!document.querySelector("${BLOCK}")`));
   await put(a, "Write to them");
   await put(a2, "Open the doors");
   await Promise.all([typeOn(a, " by hand"), typeOn(a2, " wide")]);
@@ -109,8 +113,8 @@ try {
 
   id = await make();
   await a.go(`#/notes/${id}`);
-  await until(() => a.js(`document.querySelectorAll("[data-note-doc] .blk").length === 6`));
-  await a.js(`(() => { const el = document.querySelector("[data-note-doc] .bt"); el.focus(); const n = el.firstChild; const at = n.data.indexOf("Tuesday"); getSelection().setBaseAndExtent(n, at, n, at + 7); })()`);
+  await blocks(a, 6);
+  await a.js(pickWords("Tuesday"));
   await a.type("Monday");
   await write(id, (s) => s.replace("Tuesday", "Friday"));
   check((await shows(a, "Friday")) && (await saved(id, /on Friday\./)), "two people who change one word: the one that was in first stays");
@@ -124,7 +128,7 @@ try {
 
   const r = await req("POST", "/api/procs/box-1/notes", { body: { title: "Report", text: T } });
   await a.go(`#/notes/${r.id}`);
-  await until(() => a.js(`document.querySelectorAll("[data-note-doc] .blk").length === 6`));
+  await blocks(a, 6);
   await put(a, "Then we wait");
   const on = typeOn(a, " and see what comes of all of it in the end", 100);
   await sleep(900);
@@ -186,7 +190,7 @@ try {
 
   const p = await t.openTab(ben, 390, 800);
   await p.go(`#/notes/${id}`);
-  await until(() => p.js(`!!document.querySelector("[data-note-doc] .blk")`));
+  await until(() => p.js(`!!document.querySelector("${BLOCK}")`));
   await p.js(`[...document.querySelectorAll(".nh-tools button")].find((x) => /Versions/.test(x.title)).click()`);
   await until(() => p.js(`document.querySelectorAll(".nt-vers li").length > 3`));
   await p.js(`document.querySelector(".nt-vers li:nth-child(3) > button").click()`);

@@ -20,6 +20,7 @@ Where it went another way than the plan below:
 - **Two hubs agree on a merge** because nothing in it depends on which one does it: the order of the two sides comes from who wrote each and when, and the new version's id from what it says. In 2,000 random runs of three hubs, some with one on older code, all ended on the same doc and went quiet.
 - **An older hub** takes the later copy whole, so a change on it that's earlier than another hub's, and reaches nobody before it hears of that one, is only in its versions.
 - A joined pair of paragraphs, which the prototype doubled, is paired as one.
+- **The editor is the one of `@open-relics/react`** since (web/components/notes/DocEdit.tsx). What came in is handed to it as the whole text, and it draws only the blocks that say something else, with the cursor on its words: so step 3's "draws only the blocks that changed" is there.
 
 **The proposal was:** build steps 1 and 2 (merge instead of refuse or overwrite, then the same between hubs) and stop there. Docs lose words today, mostly between a person and an agent or between one person's two machines, and those two steps end that. Live cursors (steps 3 and 4) wait for a second person who is often in the same doc.
 

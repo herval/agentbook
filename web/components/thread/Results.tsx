@@ -545,7 +545,7 @@ export function Attachment({ a, s }: { a: AttachmentRec; s: Thread }) {
     return (
       <div className="att att-note">
         {head}
-        <TextBlock><Markdown text={String(d.text ?? "")} peek={peekOf(s)} pics={postPics(s)} /></TextBlock>
+        <TextBlock className="att-text"><Markdown text={String(d.text ?? "")} peek={peekOf(s)} pics={postPics(s)} /></TextBlock>
       </div>
     );
   if (a.type === "link") return <WLink d={{ ...d, title: String(d.title || a.title || d.url || "") } as WidgetData} />;

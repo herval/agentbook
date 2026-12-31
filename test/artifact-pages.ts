@@ -461,14 +461,14 @@ try {
   check(stale.status === 409 && new RegExp(`v${gv}`).test(stale.error), "a change by hand to a version that isn't its newest is refused, saying where it is", stale.error);
   const added = await oscar.post(`/api/pages/${gw.id}/source`, { base: gv, path: "app.js", text: "agentbook.on((d) => (document.title = String(d.n)));\n" });
   const vAdded = (await versions(gw.id)).at(-1);
-  check(added.status === 200 && added.version === gv + 1 && (await page(gw.id)).files["app.js"]?.type.startsWith("text/javascript") && vAdded.summary === "Added app.js by hand" && vAdded.hand === true && vAdded.by?.user === "oscar", "a file added by hand is a version, said to be by hand", JSON.stringify(vAdded));
+  check(added.status === 200 && added.version === gv + 1 && (await page(gw.id)).files["app.js"]?.type.startsWith("text/javascript") && vAdded.summary === "Added app.js" && vAdded.hand === true && vAdded.by?.user === "oscar", "a file added by hand is a version, said to be by hand", JSON.stringify(vAdded));
   const changedJs = await oscar.post(`/api/pages/${gw.id}/source`, { base: gv + 1, path: "app.js", text: "// changed\n" });
-  check(changedJs.version === gv + 2 && (await versions(gw.id)).at(-1).summary === "Changed app.js by hand" && (await versions(gw.id)).at(-1).changes.some((c) => c.file === "app.js" && c.kind === "changed"), "and so is a change to one");
+  check(changedJs.version === gv + 2 && (await versions(gw.id)).at(-1).summary === "Changed app.js" && (await versions(gw.id)).at(-1).changes.some((c) => c.file === "app.js" && c.kind === "changed"), "and so is a change to one");
   const extra = await oscar.post(`/api/pages/${gw.id}/source`, { base: gv + 2, path: "extra.css", text: `@import url("http://${CDN}/css2?family=Inter&display=swap");\nbody { margin: 0 }\n` });
   const extraText = (await oscar.get(`/api/pages/${gw.id}/files?path=extra.css`)).file?.text || "";
   check(extra.status === 200 && /^@import url\("_web\/[^"]+-css2\.css"\);/.test(extraText), "what's written by hand has its web pieces taken in too", extraText);
   const gone = await oscar.post(`/api/pages/${gw.id}/source`, { base: gv + 3, path: "app.js", remove: true });
-  check(gone.status === 200 && !(await page(gw.id)).files["app.js"] && (await versions(gw.id)).at(-1).summary === "Removed app.js by hand", "a file removed by hand is a version too");
+  check(gone.status === 200 && !(await page(gw.id)).files["app.js"] && (await versions(gw.id)).at(-1).summary === "Removed app.js", "a file removed by hand is a version too");
   const gv2 = (await page(gw.id)).version;
   check((await oscar.post(`/api/pages/${gw.id}/source`, { base: gv2, path: "index.html", remove: true })).status === 400 && (await oscar.post(`/api/pages/${gw.id}/source`, { base: gv2, path: "pic.png", text: "x" })).status === 400 && (await oscar.post(`/api/pages/${gw.id}/source`, { base: gv2, path: "../x.js", text: "x" })).status === 400 && (await oscar.post(`/api/pages/${onPage.id}/source`, { base: 1, path: "index.html", text: "x" })).status === 400, "not its index.html taken out, a picture written as text, a path outside it, or a page of widgets");
 

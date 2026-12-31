@@ -6,14 +6,19 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { asSuggestion, mergeText, movedBlocks, movedNth, movedOff, tidy } from "../plugin/shared/notes-merge.ts";
-import { joinBlocks, parseBlocks } from "../plugin/shared/notes-md.ts";
+import { asSuggestion, mergeText, movedNth, movedOff } from "../plugin/shared/notes-merge.ts";
+import { joinBlocks, joinParts, parseBlocks, partsOf, standardMd } from "../plugin/shared/notes-md.ts";
 
 const check = (ok: unknown, what: string, got?: unknown) => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${what}${ok || got === undefined ? "" : `\n      ${JSON.stringify(got)}`}`);
   if (!ok) process.exitCode = 1;
 };
-const keysOf = (md: string) => parseBlocks(md).map((b) => joinBlocks([b]).trimEnd());
+// A text as this app writes it from its blocks.
+const tidy = (md: string): string => joinBlocks(parseBlocks(md));
+const keysOf = (md: string) => {
+  const { text, at } = joinParts(partsOf(md));
+  return at.map(([from, to]) => text.slice(from, to));
+};
 
 /* ---------- cases ---------- */
 
@@ -31,6 +36,7 @@ const CASES: [string, string, string, string, string][] = [
   ["both type before its full stop", "So far.", "So far, we know little.", "So far, it works.", "So far, it works, we know little."],
   ["words put in beside ones the other changed", "It ships on Monday", "It ships on Monday at noon", "It ships on Tuesday", "It ships on Tuesday at noon"],
   ["one takes out the paragraph the other changes", "A one\n\nB two words here", "A one", "A one\n\nB two words here, changed", "A one\n\nB two words here, changed"],
+  ["one takes an item out of the list it's in, the other rewords it", "- The first one\n    - The second, under it\n\nThe end", "- The first one\n\nThe end\n\n- The second, under it", "- The first one\n    - The second, no longer under it\n\nThe end", "- The first one\n\nThe end\n\n- The second, no longer under it"],
   ["one splits a paragraph, the other types at its end", "First half here. Second half here.", "First half here.\n\nSecond half here.", "First half here. Second half here. And more.", "First half here.\n\nSecond half here. And more."],
   ["one joins two paragraphs, the other changes the second", "First half.\n\nSecond half here.", "First half. Second half here.", "First half.\n\nSecond part here.", "First half. Second part here."],
   ["the same, the other way round", "First half.\n\nSecond half here.", "First half.\n\nSecond part here.", "First half. Second half here.", "First half. Second part here."],
@@ -42,6 +48,13 @@ const CASES: [string, string, string, string, string][] = [
   ["a paragraph made a heading, reworded by the other", "Costs and dates", "## Costs and dates", "Costs and due dates", "## Costs and due dates"],
   ["two lines of some code", "```js\nconst a = 1;\nconst b = 2;\nconst c = 3;\n```", "```js\nconst a = 10;\nconst b = 2;\nconst c = 3;\n```", "```js\nconst a = 1;\nconst b = 2;\nconst c = 30;\n```", "```js\nconst a = 10;\nconst b = 2;\nconst c = 30;\n```"],
   ["nothing changed by one", "* a\n* b", "* a\n* b", "- a\n- b\n- c", "- a\n- b\n- c"],
+  ["what neither changed stays as it's written", "* one\n* two\n\n\nLines that\ngo on\n\nSetext\n===\n\n+ x", "* one, mine\n* two\n\n\nLines that\ngo on\n\nSetext\n===\n\n+ x", "* one\n* two\n\n\nLines that\ngo on\n\nSetext\n===\n\n+ x\n+ y", "* one, mine\n* two\n\n\nLines that\ngo on\n\nSetext\n===\n\n+ x\n+ y"],
+  ["words apart in lines that go on, as they're written", "* The quick\n  brown fox jumps\n* two", "* The very quick\n  brown fox jumps\n* two", "* The quick\n  brown fox hops\n* two", "* The very quick\n  brown fox hops\n* two"],
+  ["one writes a paragraph's lines anew, the other changes a word", "The quick\nbrown fox jumps", "The very quick brown fox jumps", "The quick\nbrown fox hops", "The very quick brown fox hops"],
+  ["code in a step, and the steps after", "1. Run this:\n   ```sh\n   make\n   ```\n2. Look\n3. Stop", "1. Run this:\n   ```sh\n   make test\n   ```\n2. Look\n3. Stop", "1. Run this now:\n   ```sh\n   make\n   ```\n2. Look\n3. Stop\n4. Go", "1. Run this now:\n   ```sh\n   make test\n   ```\n2. Look\n3. Stop\n4. Go"],
+  ["steps set apart, one more by each", "1. a\n\n2. b", "1. a\n\n2. b\n\n3. mine", "1. a\n\n2. b\n\n3. theirs", "1. a\n\n2. b\n\n3. theirs\n\n4. mine"],
+  ["one sets an item in, the other changes it", "- one\n- two words", "- one\n  - two words", "- one\n- two words more", "- one\n  - two words more"],
+  ["one ends a list's item where it's in, the other adds words after", "1. a\n   - deep\n\nAfter", "1. a\n   - deep, mine\n\nAfter", "1. a\n   - deep\n\nAfter it", "1. a\n   - deep, mine\n\nAfter it"],
 ];
 for (const [name, o, a, b, want] of CASES) {
   const m = mergeText(o, a, b);
@@ -63,6 +76,10 @@ for (const [name, o, a, b, want] of CASES) {
   check(l.text.slice(ls?.at).startsWith("Friday") && l.text.includes("3. it ships Friday"), "in a numbered list too, where the line starts another way", { l, ls });
   const gone = mergeText("It ships on Monday", "It ships on Monday morning", "It ships");
   check(gone.text.includes("morning") || gone.clashes.length, "words put in where the other took some out aren't lost", gone);
+  const star = "* one\n  * it ships\n  on Monday";
+  const st = mergeText(star, star.replace("Monday", "Tuesday"), star.replace("Monday", "Friday"));
+  const ss = asSuggestion(st.clashes[0]);
+  check(ss?.find === "Friday" && ss.replace === "Tuesday" && st.text.slice(ss.at).startsWith("Friday") && st.text.includes(st.met[0]), "an item whose words go on on the next line has them on one, for a suggestion to be put on", { st, ss });
   const code = "```js\nconst a = 1;\n```";
   const c = mergeText(code, code.replace("1", "2"), code.replace("1", "3"));
   check(c.text.trim() === code.replace("1", "3") && c.clashes.length === 1 && asSuggestion(c.clashes[0]) === null, "a line of code changed twice: kept, and no suggestion says it", c);
@@ -84,7 +101,6 @@ for (const [name, o, a, b, want] of CASES) {
   check(movedNth(was, "Nothing", "TBD", 2) === 0, "…and it's the first when they're gone");
   check(movedOff("So far we know", "So far it works we know", 14) === 23, "the cursor goes along with the words before it");
   check(movedOff("So far", "So far it works", 6) === 6 && movedOff("It ships Monday", "It ships Friday", 2) === 2, "…and stays where what's before it is the same");
-  check(movedBlocks(parseBlocks("a b c\n\nd e f"), parseBlocks("new words\n\na b c\n\nd e f, more")).join() === "1,2", "a block is found again when there are more above it");
 }
 
 /* ---------- random changes of this repo's docs ---------- */
@@ -141,7 +157,7 @@ for (const [name, where] of [
     done++;
     const m = mergeText(o, a, b);
     if (!m.clashes.length) clean++;
-    if (tidy(m.text) !== m.text) untidy++;
+    if (standardMd(m.text) !== m.text) untidy++;
     const all = m.text + m.clashes.map((c) => c.other).join(" ");
     for (let u = first + 1; u <= uid; u++) if ((u <= mid ? a : b).includes(`q${u}z`) && !all.includes(`q${u}z`)) lost.push({ ka, kb, w: `q${u}z` });
     const count = (s: string) => toks(s).filter((w) => /^\w{5,}$/.test(w)).reduce((c, k) => c.set(k, (c.get(k) || 0) + 1), new Map<string, number>());
@@ -151,8 +167,51 @@ for (const [name, where] of [
   }
   check(!lost.length, `${name}: in ${RUNS} random pairs of changes, no words lost`, lost.slice(0, 3));
   check(!twice.length, `…none there twice`, twice.slice(0, 3));
-  check(!untidy, "…and it's markdown the editor writes the same way", untidy);
+  check(!untidy, "…and it's markdown as every reader takes it", untidy);
   check(clean / RUNS > (name === "one block" ? 0.95 : 0.999), `…${((100 * clean) / RUNS).toFixed(1)}% with nothing kept beside`);
+}
+/* ---------- the same docs as they're written ---------- */
+
+// Each block's lines with the blank ones over them: two far apart are changed, and all the rest has to stay as it was.
+{
+  const raw = ["design", "docs"].flatMap((d) => fs.readdirSync(path.join(root, d)).filter((f) => f.endsWith(".md")).map((f) => fs.readFileSync(path.join(root, d, f), "utf8")));
+  const pieces = raw.map((t) => partsOf(t).map((p) => ({ over: p.gap!.map((l) => `${l}\n`).join(""), says: p.src!.join("\n") }))).filter((p) => p.length > 8);
+  const all = (p: { over: string; says: string }[]) => `${p.map((x) => `${x.over}${x.says}`).join("\n")}\n`;
+  check(raw.every((t) => standardMd(t) === t), "this repo's docs are already as every reader takes them");
+  const other: unknown[] = [];
+  for (let done = 0; done < RUNS; ) {
+    const p = pieces[int(pieces.length)];
+    const ok = p.map((x, i) => (prose(x.says) && !x.says.startsWith(" ") ? i : -1)).filter((i) => i >= 0);
+    const [i, j] = [ok[int(ok.length)], ok[int(ok.length)]];
+    if (i === undefined || j === undefined || Math.abs(i - j) < 2) continue;
+    const one = (q: typeof p, at: number): typeof p => {
+      const t = toks(q[at].says);
+      const gaps = t.map((x, k) => (x === " " ? k : -1)).filter((k) => k > 3);
+      if (!gaps.length) return q;
+      t.splice(gaps[int(gaps.length)], 0, ` q${++uid}z`);
+      const out = [...q];
+      out[at] = { ...q[at], says: t.join("") };
+      if (rnd() < 0.3) out.splice(at + 1, 0, { over: "\n", says: `Put q${++uid}z in here.` }, ...(q[at + 1] && !q[at + 1].over ? [{ ...q[at + 1], over: "\n" }] : []));
+      if (out.length > q.length + 1) out.splice(at + 3, 1);
+      return out;
+    };
+    const [first, last] = [Math.min(i, j), Math.max(i, j)];
+    const a = one(p, last);
+    if (a === p) continue;
+    const was = [seed, uid];
+    const b = one(p, first);
+    if (b === p) continue;
+    [seed, uid] = was;
+    const want = all(one(a, first));
+    done++;
+    const m = mergeText(all(p), all(a), all(b));
+    if (m.text !== want || m.clashes.length) {
+      const [x, y] = [want.split("\n"), m.text.split("\n")];
+      const k = x.findIndex((l, n) => l !== y[n]);
+      other.push({ want: x.slice(Math.max(0, k - 1), k + 3), got: y.slice(Math.max(0, k - 1), k + 3) });
+    }
+  }
+  check(!other.length, `as they're written: in ${RUNS} pairs of changes, all the rest is as it was`, [other.length, ...other.slice(0, 4)]);
 }
 {
   const ks = keysOf(docs.join("\n\n").slice(0, 200 * 1024));

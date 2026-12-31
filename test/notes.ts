@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { accept, choicesOf, critic, cutBlocks, inlineHtml, joinBlocks, overlay, parseBlocks, plainText, sliceBlocks, plainMd } from "../plugin/shared/notes-md.ts";
+import { accept, choicesOf, critic, inlineHtml, joinBlocks, parseBlocks, plainText, plainMd } from "../plugin/shared/notes-md.ts";
 import { applyNote, noteSummary } from "../plugin/shared/notes.ts";
 import { MENTION, mentionNote } from "../plugin/shared/mentions.ts";
 import type { State } from "../plugin/shared/types.ts";
@@ -104,23 +104,11 @@ async function until(fn, ms = 4000) {
     check(plainText(rich).includes("Sent Dec 15, 2026, Doing at H2O, under, good, bad.") && plainText(rich).includes("Pro | Team $20") && !plainText(rich).includes("To do"), "its plain words have them as words", plainText(rich));
     check(parseBlocks("| a | b |\nnot a table").map((x) => x.t).join() === "raw,p" && parseBlocks("<u>Title</u> and more")[0].t === "p" && parseBlocks("<details>\n")[0].t === "raw", "what only looks like a table, and other HTML, stays as it's written");
   }
-  {
-    // A selection across blocks (the page's noteCrossParts says what it takes in).
-    const lines = parseBlocks("## Goals\n\nShip it on **Monday** morning.\n\n- Freeze prices\n- Check the ledger\n\n---\n\nTell support.\n");
-    const cut = cutBlocks(lines, 0, 2, "Go", "ices");
-    check(joinBlocks(cut) === "## Goices\n\n- Check the ledger\n\n---\n\nTell support.\n", "taking out a selection across blocks leaves its first block, with what's left of both ends");
-    check(lines.length === 6, "and the blocks it came from are as they were, for undo");
-    check(joinBlocks(cutBlocks(lines, 3, 5, "Check", "")) === "## Goals\n\nShip it on **Monday** morning.\n\n- Freeze prices\n- Check\n", "a divider inside it goes with it, and what's after it stays");
-    check(joinBlocks(cutBlocks(lines, 0, lines.length - 1, "", "")).trim() === "##", "all of it leaves one empty block");
-    check(sliceBlocks(lines, 0, 2, "oals", "Freeze") === "## oals\n\nShip it on **Monday** morning.\n\n- Freeze", "copied, it's the note's markdown, cut at its two ends");
-    check(sliceBlocks(lines, 2, 5, "prices", "Tell") === "- prices\n- Check the ledger\n\n---\n\nTell", "with the blocks between it whole");
-    check(joinBlocks(parseBlocks(sliceBlocks(lines, 0, 2, "oals", "Freeze"))).trim() === sliceBlocks(lines, 0, 2, "oals", "Freeze"), "and pasted back, it's the same blocks");
-  }
-  const laid = overlay(back, [{ id: "s1", find: "10–20 people", replace: "twenty people" }, { id: "s2", find: "not there", replace: "x" }]);
-  check(laid.missing.join() === "s2" && /<del class="sg" data-s="s1">10–20 people<\/del><ins class="sg" data-s="s1">twenty people<\/ins>/.test(inlineHtml(parseBlocks(laid.md)[1].md)), "a suggestion is laid over its words for the page; one whose words aren't there isn't shown");
-  check(critic(back, [{ id: "s1", find: "**public**", replace: "out" }]).md.includes("{~~**public**~>out~~}") && accept(back, { find: "first", replace: "1st" }).includes("1. 1st"), "an agent reads them as CriticMarkup; accepting one replaces its words");
+  const laid = critic(back, [{ id: "s1", find: "10–20 people", replace: "twenty people" }, { id: "s2", find: "not there", replace: "x" }, { id: "s3", find: "**public**", replace: "out" }, { id: "s4", find: " first", replace: "" }, { id: "s5", find: "20 people", replace: "nobody" }]);
+  check(laid.missing.join() === "s2,s5" && laid.md.includes("Before it's {~~**public**~>out~~}, {~~10–20 people~>twenty people~~} should") && laid.md.includes("1.{-- first--}\n"), "an agent reads the suggestions in the words they're for; one whose words aren't there, or that another has, isn't shown", laid.md);
+  check( accept(back, { find: "first", replace: "1st" }).includes("1. 1st"), "accepting one replaces its words");
   check(inlineHtml("a @claude b `@claude` [x](javascript:alert(1)) [y](https://e.com)", { chip: (t) => (t === "claude" ? "<CHIP>" : null) }) === 'a <CHIP> b <code>@claude</code> [x](javascript:alert(1)) <a href="https://e.com">y</a>', "a token is a chip only where it names something, never in code, and only web links are links");
-  check(plainText("## A\n\n**b** [c](https://x)").trim() === "A\nb c", "a note's plain words leave its markdown out");
+  check(plainText("## A\n\n**b** [c](https://x)\n\n> 💡 Set\n> {: align=center}\n> there").trim() === "A\nb c\nSet\nthere", "a note's plain words leave its markdown out", plainText("> 💡 Set\n> {: align=center}\n> there"));
   check(inlineHtml("see @note:soft-launch and @ws:abc1 or @note:", { chip: (t) => (t.includes(":") ? `<${t}>` : null) }) === "see <note:soft-launch> and <ws:abc1> or @note:", "a note or a workspace named in a note's words is a token too");
   check(plainMd('Ship [[2026-12-15]], [[Status: Doing]], <span data-c="red">now</span>\n\n| A |\n| --- |\n| 1 |\n{: widths="20"}\n\n- > More\n\n![Flow](files/f.html){width=300}\n\n```toc\n```\n\n```js\n[[2026-12-15]]\n```') === "Ship Dec 15, 2026, Doing, now\n\n| A |\n| --- |\n| 1 |\n\n- More\n\n*(Flow: in the doc)*\n\n```js\n[[2026-12-15]]\n```", "a doc goes to someone elsewhere as plain markdown, its code as it is");
   const about = "look at @note:soft-launch, then @note:nope and @soft-launch";

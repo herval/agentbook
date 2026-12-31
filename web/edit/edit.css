@@ -1,0 +1,153 @@
+/* The editors of @open-relics/react in agentbook's page (main.tsx), and what's other about them here. It comes after the
+   page's own styles. */
+@import "@open-relics/react/styles.css";
+
+.or-editor {
+  --or-editor-top: calc(60px + var(--tabs));
+  --or-background: var(--bg);
+}
+
+/* On a dark ground the page's own color is lighter, as its words are there (.wg-new). */
+.or-editor[data-theme="dark"] { --or-accent: color-mix(in srgb, var(--hue, #2a78d6) 58%, white); }
+
+/* What agentbook draws in there is as on its pages, in its own colors: the package has two of their names for others. */
+:root { --page-accent: var(--accent); --page-soft: var(--soft); }
+.or-own { --accent: var(--page-accent); --soft: var(--page-soft); }
+
+/* A canvas looks as its page does (plugin/shared/canvas-viewer.ts). */
+.or-canvas-editor { --or-workspace: #eceef1; --or-note-height: 0; }
+.or-editor[data-theme="dark"] .or-canvas-editor { --or-workspace: #16191d; }
+.or-stage .or-annotation { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.45; }
+.or-stage .or-annotation[data-note="title1"] { letter-spacing: normal; line-height: 1.1; }
+.or-stage .or-annotation[data-note="sticky"] { padding: 20px 22px; box-shadow: 0 4px 14px #0000001f; }
+
+/* A dashboard's panels are cards as they are on the page (agentbook.css's .wg), and as wide as there on a small screen. */
+.or-dash .or-card { padding: 14px 16px 16px; border: 0; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); }
+.or-dash .or-card > h3 { --accent: var(--page-accent); min-height: 22px; margin-bottom: 8px; font-size: 0.875rem; font-weight: 650; line-height: 1.45; letter-spacing: -0.005em; }
+.or-dash .wg--filter { margin-bottom: 14px; padding: 10px 14px; }
+.or-dash .wg--filter[data-open] { display: block; }
+.or-dash .wg--filter[data-open] > .or-own > .wg-h { display: none; }
+@media (max-width: 1000px) {
+  .or-dash .or-grid > [style*="--span: 3"]:not([data-open]) { grid-column: span 6; }
+  .or-dash .or-grid > :is([style*="--span: 4"], [style*="--span: 8"]) { grid-column: span 12; }
+}
+@media (max-width: 640px) {
+  .or-dash .or-grid > :not([style*="--span: 3"]) { grid-column: span 12; }
+}
+/* What's typed in a note or a document looks as Markdown does there (.md, .doc), whose # is an h3: each line stays where it
+   was when a panel is opened. */
+.or-dash .or-form > .or-prose:first-child { margin-top: 0; }
+.or-dash .or-paper { --gap: 8px; font-size: 0.875rem; line-height: 1.55; }
+.or-dash .or-paper :is(h1, h2, h3, h4, h5, h6) { margin: 12px 0 6px; font-size: 0.875rem; font-weight: 700; line-height: 1.3; }
+.or-dash .or-paper h1 { font-size: 1.03125rem; }
+.or-dash .or-paper h2 { font-size: 0.9375rem; }
+.or-dash .or-paper p { margin: 0 0 var(--gap); }
+.or-dash .or-form .or-paper > article > .or-b { margin-block: 0; margin-inline-start: calc(var(--depth, 0) * 20px); }
+.or-dash .or-form .or-paper > article > .or-item { margin-block: 2px; margin-inline-start: calc((var(--depth, 0) + 1) * 20px); }
+.or-dash .or-form .or-paper > article > .or-item:not(:has(+ [data-near])) { margin-bottom: var(--gap); }
+.or-dash .or-paper .or-item > p { margin: 0; }
+.or-dash .or-paper blockquote > :last-child > p { margin: 0; }
+.or-dash .or-paper blockquote { margin: 0 0 8px; padding: 1px 0 1px 12px; border-left: 3px solid var(--line-2); color: var(--ink-2); }
+.or-dash .or-paper pre { margin: 0 0 8px; padding: 10px 12px; background: var(--well); font: 0.78125rem/1.5 var(--mono); }
+.or-dash .or-paper :not(pre) > code { padding: 1px 5px; border-radius: 5px; background: var(--well); box-decoration-break: clone; }
+.or-dash .or-paper .or-roll { margin: 4px 0 8px; }
+.or-dash .or-paper .or-roll > table { width: 100%; font-size: 0.84375rem; }
+.or-dash .or-paper :is(th, td) { min-width: 0; padding: 7px 16px 7px 0; border: 0; border-top: 1px solid var(--line); vertical-align: top; }
+.or-dash .or-paper :is(th, td):last-child { padding-right: 0; }
+.or-dash .or-paper th { padding-top: 0; border: 0; background: none; color: var(--ink-3); font-size: 0.75rem; font-weight: 500; }
+.or-dash .or-paper hr { margin: 12px 0; border: 0; border-top: 1px solid var(--line); }
+.or-dash .wg--doc .or-paper { --gap: 14px; max-width: 660px; padding: 2px 6px 26px 2px; font-size: 1rem; line-height: 1.65; }
+.or-dash .wg--doc .or-paper :is(h1, h2, h3, h4, h5, h6) { margin: 18px 0 6px; font-size: 1rem; }
+.or-dash .wg--doc .or-paper h1 { margin: 4px 0 12px; font-size: 1.75rem; font-weight: 750; letter-spacing: -0.025em; line-height: 1.15; }
+.or-dash .wg--doc .or-paper h2 { margin: 24px 0 8px; font-size: 1.1875rem; letter-spacing: -0.012em; }
+.or-dash .wg--doc .or-paper blockquote { margin: 18px 0; padding: 2px 0 2px 16px; border-left-color: var(--hue); font-size: 1.125rem; font-style: italic; }
+/* A chart's words are no smaller in a narrow panel than on the page. */
+.or-dash .or-own .or-chart { font-size: 0.8em; }
+
+/* A doc's words look as they did before they had this editor (agentbook.css has what agentbook draws in them): one block close
+   under another, a list by 26px a step, and room at the left for the buttons beside a block (.note-card). */
+.doc-b .or-editor { --or-background: transparent; font-size: inherit; }
+.doc-b .or-paper { --step: 26px; padding-bottom: 60px; }
+.doc-b .or-paper > article { min-height: 1.65em; font-size: inherit; line-height: 1.65; }
+.doc-b article :is(p, h1, h2, h3, h4, h5, h6)[data-w] { margin: 0; padding: 3px 2px; min-height: 1.65em; }
+.doc-b article .or-b > :is(h1, h2, h3, h4, h5, h6) { margin: 8px 0 0; font-size: 1em; font-weight: 650; letter-spacing: normal; line-height: 1.35; }
+.doc-b article .or-b > h1 { margin-top: 20px; font-size: 1.6875rem; font-weight: 750; letter-spacing: -0.025em; line-height: 1.25; }
+.doc-b article .or-b > h2 { margin-top: 16px; font-size: 1.3125rem; font-weight: 700; letter-spacing: -0.015em; line-height: 1.3; }
+.doc-b article .or-b > h3 { margin-top: 10px; font-size: 1.09375rem; }
+.doc-b article > .or-b:first-child > :is(h1, h2, h3, h4, h5, h6) { margin-top: 0; }
+.doc-b .or-b, .doc-b article blockquote { margin-inline-start: calc(var(--depth, 0) * var(--step)); }
+.doc-b .or-item { margin-inline-start: calc((var(--depth, 0) + 1) * var(--step)); }
+.doc-b .or-item[data-is="bullet"] { list-style-type: disc !important; }
+.doc-b .or-b > .or-sign { top: 3px; right: calc(100% + 4px); }
+.doc-b :is(.or-sign, .or-cell-sign) input { appearance: none; display: grid; place-items: center; width: 18px; height: 18px; margin: calc((1.65em - 18px) / 2) 0 0; border: 1.5px solid var(--line-2); border-radius: 5px; background: var(--card); }
+.doc-b :is(.or-sign, .or-cell-sign) input:hover { border-color: var(--ink); }
+.doc-b :is(.or-sign, .or-cell-sign) input:checked { border-color: var(--ink); background: var(--ink); }
+.doc-b :is(.or-sign, .or-cell-sign) input:checked::before { content: "✓"; color: var(--on-ink); font-size: 10px; font-weight: 800; line-height: 1; }
+.doc-b .or-doc[data-still] :is(.or-sign, .or-cell-sign) input { pointer-events: none; }
+.doc-b :is(.or-b[data-done] > p, [data-o].is-done) { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line-2); }
+.doc-b .or-sign button { width: 24px; height: 1.65em; border-radius: 6px; color: var(--ink-3); }
+.doc-b .or-sign button:hover { background: var(--well); color: var(--ink); }
+.doc-b .or-sign button::before { width: 5px; height: 5px; border: solid; border-width: 0 1.8px 1.8px 0; rotate: -45deg; }
+.doc-b .or-sign button[aria-expanded="true"]::before { rotate: 45deg; }
+.doc-b .or-b[data-is="toggle"] > .or-sign { right: 100%; }
+.doc-b .or-inside { padding-inline-start: 2px; color: var(--ink-3); }
+.doc-b article blockquote { margin-block: 4px; padding: 0 0 0 11px; border-left: 3px solid var(--ink); }
+.doc-b article blockquote.or-callout { margin-block: 8px; padding: 10px 14px; border-radius: 12px; background: var(--well); }
+.doc-b .or-ask { display: block; margin: 10px 0 0; padding: 10px 14px 12px; border-radius: 12px; background: none; box-shadow: inset 0 0 0 1px var(--line-2); }
+.doc-b .or-ask::before { content: "Question for an agent"; display: block; color: var(--ink-3); font-size: 0.78125rem; font-weight: 600; }
+.doc-b .or-b[data-is="ask"]:has(> .or-under) > .or-ask { padding-bottom: 50px; }
+.doc-b .or-b[data-is="ask"] > .or-under { margin: -43px 14px 22px; }
+.doc-b article pre { margin: 6px 0; padding: 12px 14px; border-radius: 10px; background: var(--well); font: 0.84375rem/1.6 var(--mono); tab-size: 2; }
+.doc-b article pre > code { padding: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.doc-b .or-lang { top: 7px; }
+.doc-b .or-lang input { width: 90px; color: var(--ink-3); font: 500 0.71875rem var(--mono); }
+.doc-b article :not(pre) > code { padding: 1px 5px; border-radius: 5px; background: var(--well); font-family: var(--mono); font-size: 0.86em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.doc-b article hr { margin: 14px 2px; border: 0; border-top: 1px solid var(--line-2); }
+.doc-b article a[data-h] { color: inherit; text-decoration-color: var(--line-2); }
+.doc-b article span[data-c]:not(.cm, .dchip) { color: var(--c, inherit) !important; }
+.doc-b article mark { padding: 0 1px; border-radius: 3px; background: light-dark(rgba(255, 210, 63, 0.5), rgba(255, 210, 63, 0.3)) !important; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.doc-b article mark[data-c] { background: color-mix(in srgb, var(--c) 24%, transparent) !important; }
+.doc-b .or-editor[data-theme] .or-doc .or-paper :is(mark, td, th) { color: inherit !important; }
+.doc-b article :is(sup, sub) { font-size: 0.75em; line-height: 0; }
+.doc-b article [data-t="note"] a { color: var(--ink-2); font-weight: 600; text-decoration: none; }
+.doc-b .or-b[data-is="note"] { margin-inline-start: var(--step); color: var(--ink-2); font-size: 0.875rem; }
+.doc-b article .or-b:not([data-is="note"]) + .or-b[data-is="note"]::before { display: none; }
+.doc-b .or-b > .or-drawn { margin: 8px 0; }
+.doc-b .or-b[data-is="card"] > .or-drawn { margin: 0; }
+.doc-b .or-b[data-is="raw"] > .or-drawn { margin: 6px 0; font-size: 0.9375rem; line-height: 1.45; }
+.doc-b .or-pic { margin: 12px 0; }
+.doc-b .or-pic:has(+ .or-caption) { margin-bottom: 0; }
+.doc-b .or-pic > :is(img, video) { border-radius: 10px; }
+.doc-b .or-pic > video { max-height: 80vh; background: #000; }
+.doc-b .or-pic:has(> audio, .nb-fig), .doc-b .or-pic > audio { width: 100%; }
+.doc-b .or-pic > audio { display: block; }
+.doc-b .or-caption { margin-bottom: 12px; padding: 6px 2px 0; color: var(--ink-3); font-size: 0.84375rem; line-height: 1.45; }
+.doc-b .or-roll { margin: 10px 0; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
+.doc-b .or-roll > table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; line-height: 1.5; }
+.doc-b .or-roll > table:has(th[style*="width"]) { width: auto; min-width: 100%; table-layout: fixed; }
+.doc-b .or-roll :is(td, th) { min-width: 72px; padding: 7px 10px; border: 1px solid var(--line); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+.doc-b .or-roll th { background: var(--well); font-weight: 650; }
+.doc-b .or-roll :is(td, th)[data-list] { padding-inline-start: 30px; }
+.doc-b .or-cell-sign { min-width: 16px; margin-inline-end: 4px; padding: 0; color: var(--ink-3); text-align: center; }
+.doc-b .or-cell-sign input { display: inline-grid; width: 14px; height: 14px; margin: -3px 0 0; border-radius: 4px; vertical-align: middle; }
+.doc-b .or-roll :is(td, th)[data-c] { background: color-mix(in srgb, var(--c) 14%, transparent) !important; }
+.doc-b .or-roll tr:first-child > * { border-top: 0; }
+.doc-b .or-roll tr:last-child > * { border-bottom: 0; }
+.doc-b .or-roll tr > :first-child { border-left: 0; }
+.doc-b .or-roll tr > :last-child { border-right: 0; }
+.doc-b .or-b > nav { gap: 1px; margin: 8px 0; padding: 8px; border-radius: 12px; background: var(--well); }
+.doc-b .or-b > nav .or-text-link { padding: 4px 8px; border-radius: 7px; color: var(--ink-2); font-size: 0.9375rem; text-decoration: none; overflow-wrap: anywhere; }
+.doc-b .or-b > nav .or-text-link:hover { background: var(--hover); color: var(--ink); }
+.doc-b .or-b > nav .or-text-link[style*="start: 0"] { color: var(--ink); font-weight: 600; }
+/* on a phone a column is as wide as its words, up to half the doc, and the rest scrolls: squeezed in, words broke mid-letter;
+   and lines reach the language in the corner of code, so they start under it */
+@media (max-width: 640px) {
+  .doc-b .or-roll > table:not(:has(th[style*="width"])) { width: max-content; min-width: 100%; }
+  .doc-b .or-roll > table:not(:has(th[style*="width"])) :is(th, td) { max-width: 44vw; }
+  .doc-b article pre { padding-top: 32px; }
+}
+/* the rows of the list that @ opens are as in a message's (.mp-row) */
+.or-ui-menu .nb-row { width: 340px; max-width: calc(100vw - 60px); padding: 2px 0; background: none; }
+.or-ui-menu .mp-k--av { background: none; }
+.or-ui-menu .mp-k--av .av { width: 26px; height: 26px; font-size: 11px; }
+.or-ui-bubble svg.i { width: 15px; height: 15px; }

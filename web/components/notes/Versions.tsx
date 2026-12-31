@@ -13,9 +13,9 @@ import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { when } from "../groups/groups.ts";
-import { docSrc } from "./rich.ts";
+import { docSrc } from "./files.ts";
 import { noteSave } from "./editor.tsx";
-import { loadNote, setNote, useNote } from "./store.ts";
+import { loadNote, setNote } from "./store.ts";
 import type { NoteFull, NoteVersionRow } from "./store.ts";
 
 const url = (n: NoteFull, more: string) => `/api/notes/${encodeURIComponent(n.id)}/${more}`;

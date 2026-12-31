@@ -6,8 +6,9 @@
 // reload keeps them. The ones that take a while come on the page's stream (`panel` events). Picking makes no version.
 // dash[page]: { key (the view and version asked for), want (the one on its way), view (as the server said it),
 // panels (id -> its answer, with the key it's for), pending (ids still coming), asked, got, error }.
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { post } from "../../lib/api.ts";
 import { ago, agoText, listText, webUrl } from "../../lib/format.ts";
 import { onStream } from "../../lib/live.ts";
 import { connectorsHref } from "../../lib/route.ts";
@@ -20,7 +21,9 @@ import { isPanel, varTakes } from "../../../plugin/shared/dashboards.ts";
 import { isNumber, ruleText } from "../../../plugin/shared/filter-rules.ts";
 import { TalkBtn } from "./comments.tsx";
 import { Icon } from "../Icon.tsx";
-import { WFrame, WidgetCard, WidgetTools } from "./grid.tsx";
+import { queryText, same } from "./dash-files.ts";
+import type { EditWidget } from "./dash-files.ts";
+import { DraftFrame, WFrame, WidgetCard } from "./grid.tsx";
 import type { CardProps } from "./grid.tsx";
 import { hasQueries, narrowHref, pageById, WIDTH_COLS } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
@@ -376,6 +379,77 @@ export function dashData(p: Pick<PageRec, "id" | "dash">, w: Pick<Widget, "type"
   return { ...c, series: series as ChartData["series"], target, target2, axis, zoom: p.id };
 }
 
+const sourceOf = (w: Widget, a: PanelAnswer | null) => a?.source?.name || w.query.source;
+// Over a panel's answer: why there's none, or what its source or its shape left out of it.
+function PanelNote({ a }: { a: PanelAnswer | null }) {
+  if (a?.connect && a.error)
+    return (
+      <p className="pn-note pn-note--bad">
+        <Icon name="alert" />
+        <span>
+          No {a.connect} connector on this page: <a href={connectorsHref()}>connect it</a> to see this panel here.
+        </span>
+      </p>
+    );
+  if (a?.error && a.stale)
+    return (
+      <p className="pn-note pn-note--off">
+        <Icon name="clock" />
+        <span>
+          {String(a.error).replace(/([^.])$/, "$1.")} Showing its answer from {agoText(a.at)}.
+        </span>
+      </p>
+    );
+  if (a?.error)
+    return (
+      <p className="pn-note pn-note--bad">
+        <Icon name="alert" />
+        <span>{a.error}</span>
+      </p>
+    );
+  return a?.notes?.length ? (
+    <p className="pn-note">
+      <Icon name="lines" />
+      <span>{a.notes.join(" ")}</span>
+    </p>
+  ) : null;
+}
+// A panel's answer, as its widget draws it.
+function PanelBody({ p, w, a, onZoom }: { p: PageRec; w: Widget; a: PanelAnswer | null; onZoom?: (from: number, to: number) => void }) {
+  if (!a?.data) return a?.error ? null : <p className="muted pn-wait">Asking {sourceOf(w, a)}…</p>;
+  return <WidgetBody w={{ ...w, data: dashData(p, w, a.data) }} onZoom={onZoom} />;
+}
+// A panel while its dashboard is edited: what its source said, shaped as its look says by now, which the server does
+// again. One that's new asks what the one does that it's a copy of.
+export function PanelDraft({ p, w }: { p: PageRec; w: EditWidget }) {
+  const id = w.copy || w.id;
+  const L = usePageUi((s) => s.dash[p.id]);
+  const saved = p.widgets.find((x) => x.id === id);
+  const { shape = {}, thresholds = null } = w;
+  const look = same([shape, thresholds], [saved?.shape || {}, saved?.thresholds || null]) ? "" : JSON.stringify({ id, shape, thresholds });
+  const [got, setGot] = useState<PanelAnswer | null>(null);
+  useEffect(() => {
+    if (!look) return setGot(null);
+    let on = true;
+    const t = setTimeout(async () => {
+      const r = await post<{ panels: PanelAnswer[] }>(`/api/pages/${encodeURIComponent(p.id)}/panels`, { ...dashView(p), look: JSON.parse(look) });
+      if (on && r.ok) setGot(r.data.panels[0]);
+    }, 200);
+    return () => {
+      on = false;
+      clearTimeout(t);
+    };
+  }, [p.id, look, L?.key]);
+  if (!saved) return null;
+  const a = (look && got) || L?.panels[id] || null;
+  return (
+    <>
+      <PanelNote a={a} />
+      <div className="pn-in">{w.type === "html" ? <DraftFrame p={p} was={saved} id={id} title={w.title} data={shape as unknown as WidgetData} self={a?.data} /> : <PanelBody p={p} w={w} a={a} />}</div>
+    </>
+  );
+}
+
 // A panel: its title, where it's from and how old its answer is, a menu (open it there, its query, copy it), and
 // its answer drawn as its widget, or why there's none. An old answer stays, dimmed, while the new view's comes; one
 // its source failed to renew stays greyed, saying so.
@@ -388,40 +462,8 @@ export function DashCard(props: CardProps) {
   const a = L?.panels[w.id] || null;
   const old = !!a && a.key !== L.key;
   const coming = old || !a || !!L?.pending?.has(w.id);
-  const src = a?.source?.name || w.query.source;
+  const src = sourceOf(w, a);
   const id = `${p.id}/${w.id}`;
-  const data = a?.data ? dashData(p, w, a.data) : null;
-  const note =
-    a?.connect && a.error ? (
-      <p className="pn-note pn-note--bad">
-        <Icon name="alert" />
-        <span>
-          No {a.connect} connector on this page: <a href={connectorsHref()}>connect it</a> to see this panel here.
-        </span>
-      </p>
-    ) : a?.error && a.stale ? (
-      <p className="pn-note pn-note--off">
-        <Icon name="clock" />
-        <span>
-          {String(a.error).replace(/([^.])$/, "$1.")} Showing its answer from {agoText(a.at)}.
-        </span>
-      </p>
-    ) : a?.error ? (
-      <p className="pn-note pn-note--bad">
-        <Icon name="alert" />
-        <span>{a.error}</span>
-      </p>
-    ) : (a?.notes || []).length ? (
-      <p className="pn-note">
-        <Icon name="lines" />
-        <span>{a.notes.join(" ")}</span>
-      </p>
-    ) : null;
-  // One with code of its own stays in its frame while it asks again: it hears each answer.
-  let body: ReactNode;
-  if (w.type === "html") body = <WFrame p={p} w={w} self={data || undefined} />;
-  else if (!data) body = a?.error ? null : <p className="muted pn-wait">Asking {src}…</p>;
-  else body = <WidgetBody w={{ ...w, data }} onZoom={(from, to) => dashSet(p, { range: null, from, to })} />;
   // Copy its answer as CSV.
   const csv = () => {
     setPageUi({ pnMenu: null });
@@ -439,7 +481,7 @@ export function DashCard(props: CardProps) {
         <Icon name="code" />
         <span>{queryOpen ? "Hide query" : "Show query"}</span>
       </button>
-      {data ? (
+      {a?.data ? (
         <button className="fb-row" type="button" role="menuitem" onClick={csv}>
           <Icon name="copy" />
           <span>Copy as CSV</span>
@@ -451,7 +493,6 @@ export function DashCard(props: CardProps) {
   const bad = w.type === "metric" && a?.data?.status === "bad" && !a.stale;
   return (
     <section className={`card wg wg--${w.type} pn${coming && a ? " is-loading" : ""}${a?.stale ? " is-stale" : ""}${bad ? " is-alert" : ""}`} data-span={stacked ? undefined : WIDTH_COLS[w.width] || 6} data-wid={w.id}>
-      {props.edit ? <WidgetTools w={w} edit={props.edit} /> : null}
       <header className="wg-h">
         <h3>{w.title || ""}</h3>
         <span className="pn-src" title={tip}>
@@ -465,13 +506,13 @@ export function DashCard(props: CardProps) {
         </button>
         {menu}
       </header>
-      {note}
-      <div className="pn-in">{body}</div>
+      <PanelNote a={a} />
+      {/* One with code of its own stays in its frame while it asks again: it hears each answer. */}
+      <div className="pn-in">{w.type === "html" ? <WFrame p={p} w={w} self={a?.data} /> : <PanelBody p={p} w={w} a={a} onZoom={(from, to) => dashSet(p, { range: null, from, to })} />}</div>
       {queryOpen ? <PanelQuery p={p} w={w} L={L} /> : null}
     </section>
   );
 }
-const queryText = (q: Widget["query"]) => (q.queries ? `${Object.entries(q.queries).map(([k, t]) => `${k} = ${t}`).join("\n")}${q.formula ? `\n${q.formula}` : ""}` : q.text || "");
 // What a panel asks, in its source's language, and what's filled in for whoever's looking.
 function PanelQuery({ p, w, L }: { p: PageRec; w: Widget; L: DashAnswers | undefined }) {
   const r = useApp((s) => s.route);

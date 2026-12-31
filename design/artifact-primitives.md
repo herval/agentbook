@@ -109,6 +109,7 @@ Also left out until something needs them: `dictation`, `tts`, `desktop`, `files`
 | Font, page width | `look` on the doc's record |
 | Instructions for agents | `guide` on the doc's record, read with the doc |
 
+- **The page is the doc editor of `@open-relics/react`** (MIT, github.com/herval/open-relics), as slides and a whiteboard are: web/components/notes/DocEdit.tsx opens it with the doc's text, and editor.tsx saves what's typed. What only agentbook has (comments and suggestions on the words, people and agents by name, figures, questions, who may do what) is handed to it: as marks on the text's places, as names, and as blocks that agentbook draws. What's wrong with typing, tables, lists or undoing is put right there, for every app that opens relics.
 - Formulas are drawn by KaTeX as MathML, which browsers set themselves, so agentbook ships none of its fonts. It's a piece of its own (`tex/tex.js`), loaded when the first formula shows.
 - The Ask button fills in a comment and leaves sending to the person, so a doc can't start an agent by itself.
 - The schedule is a routine linked to the doc (`{ kind: "note", id }`), not a setting of the doc's. It runs, shows and is paused like every other, is archived with the doc, and works in a folder of the doc's own when it names none. What its owner's passkey signs names the doc (plugin/cli/gate.ts).
@@ -125,10 +126,11 @@ Also left out until something needs them: `dictation`, `tts`, `desktop`, `files`
   record carries it after, and the home's connection checks it again on what they send.
 - A person can suggest a change by hand now (`POST /api/notes/:id/suggestions`), for words on one line that the doc has once.
 
-**Slides** (plugin/shared/deck.ts the format, plugin/shared/deck-draw.ts its shapes, icons and connectors, web/deck/ the viewer, server/deck-frame.ts its frame). A deck is an app with a `deck.json`, as a canvas is one with a `canvas.json`, so versions, sharing, comments, search and limits needed nothing new.
+**Slides** (plugin/shared/deck.ts the format, plugin/shared/deck-draw.ts its shapes, icons and connectors, web/deck/ the page of its frame, server/deck-frame.ts what that's served with). A deck is an app with a `deck.json`, as a canvas is one with a `canvas.json`, so versions, sharing, comments, search and limits needed nothing new.
 
 - **The format is Claude's**, without its `project/` folder: a slide is one `<section>` on a canvas of 1920 by 1080 px, styled by `deck.css`, with its notes in an `<aside>`. Ours only adds that its files can be named by plain paths. So an import changes paths and nothing else, and an agent that knows one knows the other.
-- **A slide can't run code.** Each is drawn in a shadow root from HTML that's been through a list of what may stay, with the few live parts (`x-embed`) in a frame of their own with no origin. The `index.html` is always agentbook's, rebuilt as it's served, so a deck from someone else can't bring a viewer of its own.
+- **The page is the slides editor of `@open-relics/react`** (MIT, github.com/herval/open-relics), as a whiteboard's is that package's whiteboard: web/deck/main.ts opens it with the deck's files and saves what's changed, and web/deck/look.ts says how agentbook draws a slide under its deck's own rules. What's wrong with paging, presenting, printing or typing is put right there, for every app that opens relics.
+- **A slide can't run code.** Each is drawn in a shadow root, where no script runs, with the few live parts (`x-embed`) in a frame of their own with no origin. The `index.html` is always agentbook's, rebuilt as it's served, so a deck from someone else can't bring a viewer of its own.
 - **Edits are to the file, not to what's drawn.** A change in the words is put at the same place in the slide's own HTML, so what the viewer added never reaches the file. Each slide is saved against the version it was read at, so two people on different slides don't meet.
 - **PowerPoint is read in the browser**, or by the agent's CLI: the same code, with no package. Every text box, picture and shape is put where PowerPoint had it, with its theme's colours and fonts worked out; charts are drawn again from the numbers the file keeps.
 - **Not done**: saving as PowerPoint, a presenter's own window, comments from Claude's decks, and Claude's live artifact inside a slide, which shows its cover.

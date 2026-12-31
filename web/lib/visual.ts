@@ -4,6 +4,7 @@
 // where, which web/components/visual/ draws, and test/visual.ts checks.
 
 import { SPAN } from "../../plugin/shared/thumbs.ts";
+import { chartIsDots } from "../../plugin/shared/widgets.ts";
 import type { ChartSeries, DiagramEdge, DiagramNode, PlanItem, PrChecks, Text, TurnChanges, WidgetData, WidgetType, WidgetWidth } from "../../plugin/shared/types.ts";
 
 // A moment: an ISO time, or milliseconds.
@@ -565,7 +566,7 @@ export function miniChartOf(d: WidgetData): { line: string } | { dots: string } 
     const pts = miniLinePoints((d.x || []).map((_, i) => ((d.series as ChartSeries[]) || []).reduce((t, s) => t + (Number(s.values?.[i]) || 0), 0)));
     return pts ? { line: pts } : null;
   }
-  if (d.kind !== "scatter") {
+  if (!chartIsDots(d.kind)) {
     const pts = miniLinePoints((d.series as ChartSeries[])?.[0]?.values);
     return pts ? { line: pts } : null;
   }

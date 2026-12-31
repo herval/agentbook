@@ -49,11 +49,13 @@ export const setChrome = (c: Partial<Chrome>) => useChrome.setState(c);
 export const openDrawer = (side: "left" | "right") => setChrome({ drawer: useChrome.getState().drawer === side ? null : side });
 export const closeDrawer = () => setChrome({ drawer: null });
 
-// Sending something, a draft in a box, or comments that haven't gone: newer page code waits for it.
+// Sending something, a draft in a box, comments that haven't gone, or what else says so: newer page code waits for it.
 let sending = 0;
+const others: (() => boolean)[] = [];
+export const alsoWriting = (fn: () => boolean) => void others.push(fn);
 export const sendingStarted = () => void sending++;
 export const sendingDone = () => void (sending = Math.max(0, sending - 1));
-export const writing = () => sending > 0 || hasDrafts() || anyComments();
+export const writing = () => sending > 0 || hasDrafts() || anyComments() || others.some((fn) => fn());
 // The store keeps the code's stamp the page first heard (`ui`); the chrome has the server's now.
 export function reloadIfStale(): boolean {
   const { ui: loaded, data } = getApp();

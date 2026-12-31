@@ -1,4 +1,6 @@
 // Browser state and view types. JSON payloads come from the shared API contracts.
+import type { Host } from "@open-relics/react";
+import type { EditWidget } from "../components/pages/dash-files.ts";
 import type { DiffLine } from "./said.ts";
 import type { Avatar, By, GroupEvent, GroupFile, McpServerSeen, Note, NoteComment, Page, PageSnapshot, PageVersion, PlanItem, PrChecks, Prefs, Preset, Question, RoutineCode, RoutineLink, RoutineRun, RoutineSchedule, Widget, WidgetData } from "../../plugin/shared/types.ts";
 import type { BoatChoice, ImageView } from "./images.ts";
@@ -920,19 +922,51 @@ export interface NoteDraft {
 }
 // A page as it was at a version (?at=): the version, with a copy of the page as it then was.
 export type PageAt = Partial<PageVersion> & { page: string; v: number; snapshot?: PageSnapshot; missing?: boolean };
-// A page being changed by hand (Edit): its widgets as they'll be saved, as they were (`original`), the ones taken
-// out, which one is open, and its title, icon and description.
-export interface PageEdit {
-  pid: string;
-  base: number;
-  // `fresh`: one added in this edit, not saved yet.
-  widgets: (Widget & { fresh?: boolean })[];
-  original: Widget[];
-  removed: string[];
-  open: string | null;
+// What's changed by hand (Edit) and not saved yet: its title, its icon and its description, as they're typed and as they were.
+interface Words {
   title: string;
   emoji: string;
   about: string;
+}
+interface Editing extends Words {
+  pid: string;
+  were: Words;
+}
+// Of a dashboard, also the file its editor changes (components/pages/dash-files.ts), its widgets as that says them and as
+// they were (`original`), how many changes that took, and the filters picked meanwhile.
+export interface PageEdit extends Editing {
+  files: Record<string, string>;
+  widgets: EditWidget[];
+  original: Widget[];
+  n: number;
+  params: NonNullable<Host["params"]>;
+}
+// Of an artifact, also a copy of its files (components/pages/art-copy.ts). `saving`: they're on their way.
+export interface ArtEdit extends Editing {
+  saving?: boolean;
+  art: ArtCopy;
+}
+export interface ArtCopy {
+  // The editor it's in (files: all of them, as text), and the file or the screen that one opens at.
+  as: "page" | "canvas" | "dashboard" | "files";
+  at: string;
+  // The version it's changed from, and that one's texts by path (null until they're here).
+  base: number;
+  was: Record<string, string> | null;
+  // Its texts by now, and each file that was put in, as a data: address.
+  files: Record<string, string>;
+  // Where that version's files are, and its other files, each with where that is: at `home` for as long as it's the same
+  // one, whatever the version, so that what shows it doesn't load it again. That's there until then.
+  url: string;
+  others: Record<string, { size: number; sha: string; url: string }>;
+  home: string;
+  until: string;
+  // What's typed in a file agentbook goes by and isn't right yet is in none of them: what's wrong, by path.
+  held: Record<string, string>;
+  // Files agentbook has from an earlier look, by path: they're named by their sha256, not sent again.
+  sent: Map<string, { value: string; sha: string }>;
+  // Why its texts couldn't be opened.
+  error: string | null;
 }
 // New routine, or one being changed, as typed so far: when it runs (formSchedule's), what it is, and what it's linked
 // to (`into`: the thread its runs go on in).

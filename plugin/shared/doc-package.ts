@@ -5,6 +5,7 @@
 // Plain values and text, no Node here.
 
 import { isObj } from "./app-rows.ts";
+import { standardMd } from "./notes-md.ts";
 import { lookFrom, noteFileName } from "./notes.ts";
 import { putBack } from "./put-back.ts";
 import type { NoteLook } from "./types.ts";
@@ -100,7 +101,8 @@ export function docOut(first: TabOut & { look?: NoteLook; guide?: string }, othe
   const texts: Record<string, string> = {};
   // Two tabs' files of one name are two files, unless they're the same.
   const words = (t: TabOut) => {
-    let text = t.text;
+    // As every reader takes it, where a doc here has some of it in a way of its own.
+    let text = standardMd(t.text);
     for (const [name, f] of Object.entries(t.files)) {
       if (name === DOC_REST) continue;
       const to = !files[`files/${name}`] || files[`files/${name}`] === f.sha ? name : noteFileName(name, (n) => !!files[`files/${n}`] && files[`files/${n}`] !== f.sha);

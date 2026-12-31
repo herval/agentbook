@@ -58,8 +58,18 @@ export const ATTACHABLE: WidgetType[] = ["table", "metric", "note", "link", "cha
 // A diagram's box: lit (on), ticked (done), red (failed) or grey (off).
 export const NODE_STATES: NodeState[] = ["on", "done", "failed", "off"];
 export const WIDGET_MAX = 200 * 1024; // a widget's data, as JSON
-// What a chart can be: lines over its x labels, bars side by side or stacked, or a scatter of points.
-export const CHART_KINDS: string[] = ["line", "bar", "stacked", "scatter"];
+// What a chart can be (@open-relics/react draws them all): with values for each x label, with points, or with a list of its own.
+// Agents read what each takes in ab_artifact_guide's topic charts.
+export const CHART_ROWS: Record<string, string> = { box: "boxes", treemap: "parts", sunburst: "parts", sankey: "flows", gantt: "spans", states: "spans" };
+export const CHART_KINDS: string[] = ["line", "area", "bar", "stacked", "combo", "scatter", "bubble", "pie", "donut", "funnel", "waterfall", "histogram", "heatmap", "calendar", "radar", "multiples", ...Object.keys(CHART_ROWS)];
+// Those that draw one series.
+const CHART_ONE = new Set<unknown>(["pie", "donut", "funnel", "waterfall", "calendar"]);
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const MOMENT = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+export const chartIsDots = (kind: unknown): boolean => kind === "scatter" || kind === "bubble";
+export const chartRows = (kind: unknown): string | undefined => (typeof kind === "string" && Object.hasOwn(CHART_ROWS, kind) ? CHART_ROWS[kind] : undefined);
+// The most series a kind draws: small ones are many.
+export const chartSeriesMax = (kind: unknown): number => (kind === "heatmap" || kind === "multiples" ? 60 : 8);
 // A time filter's values: periods that count back from when you look, "24h", "7d", "30d", "2w".
 export const PERIOD = /^[1-9]\d{0,3}[hdw]$/;
 
@@ -84,18 +94,21 @@ export const WIDGETS: Record<string, WidgetKind> = {
     name: "A chart",
     width: "two-thirds",
     fields: {
-      kind: { t: "one", of: CHART_KINDS, say: "line by default; stacked: bars stacked, each series a part of its x's total; scatter: a dot for each of its series' points, numbers on both axes, with no x" },
-      x: { t: "list", of: { t: "text", max: 40 }, max: 400, need: (d) => d.kind !== "scatter", shape: "[labels]" },
+      kind: { t: "one", of: CHART_KINDS, say: "line by default; stacked: bars stacked, each series a part of its x's total; combo: bars, and lines for series with line: true; scatter: a dot for each of its series' points, numbers on both axes, with no x; pie, donut, funnel, waterfall and calendar draw one series. bubble, histogram, and the last six, which have a list of their own (boxes, parts, flows, spans) in place of series: ab_artifact_guide, topic charts" },
+      x: { t: "list", of: { t: "text", max: 40 }, max: 400, need: (d) => !chartIsDots(d.kind) && d.kind !== "histogram" && !chartRows(d.kind), shape: "[labels]" },
       series: {
         t: "list",
-        max: 8,
-        need: true,
+        max: 60, // 8 of most kinds (post)
+        need: (d) => !chartRows(d.kind),
         of: {
           t: "obj",
           fields: {
             name: { t: "text", max: 60, need: true },
+            line: { t: "bool", hide: true }, // among bars: drawn as a line, and by the scale at the right
+            right: { t: "bool", hide: true },
+            before: { t: "bool", hide: true }, // the period before, dashed (a query's Compare says it too)
             values: { t: "list", of: { t: "num", null: true }, max: 400, need: (s) => s.points === undefined, shape: "[numbers]", say: "one for each x" },
-            points: { t: "list", max: 400, of: { t: "obj", fields: { x: { t: "num", need: true }, y: { t: "num", need: true }, label: { t: "text", max: 60 } } }, shape: "[[x, y], ..] or [{ x, y, label? }, ..]", say: "a scatter's, instead of values" },
+            points: { t: "list", max: 400, of: { t: "obj", fields: { x: { t: "num", need: true }, y: { t: "num", need: true }, size: { t: "num", hide: true }, label: { t: "text", max: 60 } } }, shape: "[[x, y], ..] or [{ x, y, label? }, ..]", say: "a scatter's, instead of values" },
           },
         },
       },
@@ -103,6 +116,36 @@ export const WIDGETS: Record<string, WidgetKind> = {
       x_unit: { t: "text", max: 20, say: "a scatter's x: 'lines'" },
       target: { t: "obj", short: "value", fields: { value: { t: "num", need: true }, label: { t: "text" } } },
       markers: { t: "list", max: 6, of: { t: "obj", short: "x", fields: { x: { t: "text", max: 40, need: true }, label: { t: "text", max: 60 } } }, say: "the moments that matter: a line at that x label (a scatter's, at that number), with what happened ('a41c9e deployed')" },
+      // What some kinds have (the guide's topic charts).
+      horizontal: { t: "bool", hide: true },
+      stacked: { t: "bool", hide: true },
+      right_unit: { t: "text", hide: true },
+      size_unit: { t: "text", hide: true },
+      center: { t: "obj", hide: true, fields: { value: { t: "text" }, label: { t: "text" } } },
+      total: { t: "text", max: 60, hide: true },
+      good: { t: "one", of: ["up", "down"], hide: true },
+      bins: { t: "num", hide: true },
+      edges: { t: "list", max: 401, hide: true, of: { t: "num" } },
+      max: { t: "num", hide: true },
+      boxes: {
+        t: "list",
+        need: (d) => chartRows(d.kind) === "boxes",
+        max: 60,
+        hide: true,
+        of: { t: "obj", fields: { name: { t: "text", max: 120, need: true }, min: { t: "num" }, q1: { t: "num" }, median: { t: "num" }, q3: { t: "num" }, max: { t: "num" }, far: { t: "list", max: 100, of: { t: "num" } } } },
+      },
+      parts: { t: "list", need: (d) => chartRows(d.kind) === "parts", max: 400, hide: true, of: { t: "obj", fields: { name: { t: "text", max: 120, need: true }, value: { t: "num" }, in: { t: "text", max: 130 }, id: { t: "text", max: 130 } } } },
+      flows: { t: "list", need: (d) => chartRows(d.kind) === "flows", max: 200, hide: true, of: { t: "obj", fields: { from: { t: "text", max: 120, need: true }, to: { t: "text", max: 120, need: true }, value: { t: "num" } } } },
+      spans: {
+        t: "list",
+        need: (d) => chartRows(d.kind) === "spans",
+        max: 400,
+        hide: true,
+        of: {
+          t: "obj",
+          fields: { name: { t: "text", max: 120, need: true }, start: { t: "text", max: 40, need: true }, end: { t: "text", max: 40 }, text: { t: "text", max: 120 }, status: { t: "one", of: STATUS }, done: { t: "num" }, after: { t: "list", max: 20, of: { t: "text", max: 120 } } },
+        },
+      },
     },
     about: "Up to 4 series read well.",
     // A series with no name is the next number's; a point given as [x, y] or [x, y, label] is { x, y, label }.
@@ -110,11 +153,28 @@ export const WIDGETS: Record<string, WidgetKind> = {
     // A scatter's series are its points; the others', values for each x.
     post: (d, out, at) => {
       const kind = d.kind || "line";
+      const most = chartSeriesMax(kind);
+      if (d.series && d.series.length > most) {
+        out.notes.push(`kept the first ${most} of the ${d.series.length} in ${at}.series.`);
+        d = { ...d, series: (d.series as ChartSeries[]).slice(0, most) };
+      }
       // A chart's series are each a line's (a metric's is its sparkline's numbers).
       ((d.series || []) as ChartSeries[]).forEach((s, i) => {
-        if (kind === "scatter" && !s.points?.length) out.errors.push(`${at}.series[${i}].points is missing: a scatter's series are points, [[x, y], ..].`);
-        if (kind !== "scatter" && !s.values) out.errors.push(`${at}.series[${i}].values is missing: one for each x (points are a scatter's).`);
+        if (chartIsDots(kind) && !s.points) out.errors.push(`${at}.series[${i}].points is missing: a ${kind}'s series are points, [[x, y], ..].`);
+        if (!chartIsDots(kind) && !chartRows(kind) && !s.values) out.errors.push(`${at}.series[${i}].values is missing: one for each x (points are a scatter's).`);
       });
+      // What's kept and doesn't show, or not as meant. A row a person has half filled in the editor is kept without its numbers.
+      for (const [rows, needs] of [["boxes", ["min", "q1", "median", "q3", "max"]], ["flows", ["value"]]] as [string, string[]][])
+        if (chartRows(kind) === rows)
+          ((d[rows] || []) as Record<string, unknown>[]).forEach((row, i) => {
+            const gone = needs.filter((k) => row[k] == null);
+            if (gone.length) out.notes.push(`${at}.${rows}[${i}] has no ${gone.join(", ")}, so it doesn't show.`);
+          });
+      if (CHART_ONE.has(kind) && (d.series?.length || 0) > 1) out.notes.push(`${at}: a ${kind} draws one series, so only the first shows.`);
+      const odd = kind === "calendar" ? (d.x || []).find((x) => !DAY.test(String(x))) : undefined;
+      if (odd !== undefined) out.notes.push(`${at}.x: a calendar's labels are days, like 2026-10-03, so ${shown(odd)} doesn't show.`);
+      for (const s of chartRows(kind) === "spans" ? d.spans || [] : [])
+        for (const v of [s.start, s.end]) if (v != null && !MOMENT.test(String(v))) out.notes.push(`${at}.spans: ${shown(v)} is no day or time, like 2026-10-03 or 2026-10-03T14:00, so "${s.name}" doesn't show.`);
       return { ...d, kind };
     },
   },
@@ -125,6 +185,7 @@ export const WIDGETS: Record<string, WidgetKind> = {
       columns: { t: "list", of: { t: "text", max: 80 }, need: true, shape: "[..]" },
       rows: { t: "list", of: { t: "list", of: { t: "cell" } }, max: 500, need: true, shape: "[[..], ..] or [{col: val}, ..]" },
       sort: { t: "text", max: 81, say: "the column it shows sorted by, as its name: 'Cost' smallest first, '-Cost' largest first. Rows can then come in any order; the person re-sorts by any header" },
+      formats: { t: "any", hide: true }, // how a column shows its numbers and dates, by its name: set by hand
     },
     about: `A cell can be ${statusShape} or { meter: 0-100 }.`,
     // The column it's sorted by is one of its columns.

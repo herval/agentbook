@@ -14,19 +14,23 @@ const CHROME = process.env.CHROME || (process.platform === "darwin" ? "/Applicat
 export const SHOT_DIR = process.env.AGENTBOOK_SHOT_DIR || "";
 export const hasChrome = !!CHROME && fs.existsSync(CHROME);
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// What a frame's script answers when it threw (`frame` below): no answer to anything asked of the frame.
+const THREW = "threw: ";
+const threw = (v: unknown) => typeof v === "string" && v.startsWith(THREW);
 export const until = async <T>(f: () => Promise<T>, ms = 20e3): Promise<T | null> => {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     const v = await f().catch(() => null);
-    if (v) return v;
+    if (v && !threw(v)) return v;
     await sleep(150);
   }
   return null;
 };
 let failures = 0;
 export const check = (cond: unknown, label: string, more = "") => {
-  console.log(`${cond ? "PASS" : "FAIL"}  ${label}${!cond && more ? `\n      ${more}` : ""}`);
-  if (!cond) failures++;
+  const ok = cond && !threw(cond);
+  console.log(`${ok ? "PASS" : "FAIL"}  ${label}${!ok && (more || cond) ? `\n      ${more || cond}` : ""}`);
+  if (!ok) failures++;
 };
 const KEYS: Record<string, number> = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, ArrowDown: 40, ArrowUp: 38 };
 
@@ -89,9 +93,11 @@ export async function browserFor(name: string, URL: string, cookie: string, exte
   const load = extension ? ["--disable-background-networking", "--disable-sync", `--load-extension=${extension}`, `--disable-extensions-except=${extension}`] : [];
   // --use-mock-keychain, here and wherever a test starts a browser: without it a browser asks for the Mac's keychain, and
   // prompts nobody answers pile up until nothing on the Mac can read it, Claude Code's login included.
+  // --disable-renderer-backgrounding: a tab behind another one gets little of a busy computer, and shows what changed there
+  // seconds late.
   const began = Date.now();
   const { ws, close } = await openChrome(`agentbook-${name}-chrome-`, (profile) => {
-    return spawnTied(CHROME!, [...(process.env.AGENTBOOK_TEST_HEADED ? [] : ["--headless=new"]), "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), ...load, ...args, "about:blank"], { stdio: "ignore", detached: true });
+    return spawnTied(CHROME!, [...(process.env.AGENTBOOK_TEST_HEADED ? [] : ["--headless=new"]), "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), ...load, ...args, "about:blank"], { stdio: "ignore", detached: true });
   }, 60e3);
   if (Date.now() - began > 10e3) console.log(`NOTE  Chrome took ${Math.round((Date.now() - began) / 1000)} s to start`);
   let seq = 0;
@@ -116,14 +122,14 @@ export async function browserFor(name: string, URL: string, cookie: string, exte
     } else if (m.method === "Runtime.exceptionThrown") errors.push([m.params?.exceptionDetails?.exception?.description || m.params?.exceptionDetails?.text || "an error", ...(m.params?.exceptionDetails?.stackTrace?.callFrames || []).slice(0, 6).map((c: Json) => `  at ${c.functionName || "?"} ${c.lineNumber}:${c.columnNumber}`)].join("\n"));
   });
   // A page's frame that Chrome runs on its own (a sandboxed one), by its address: scripts run in it, and clicks. `not`:
-  // the ids of ones it isn't (another tab's, or one a reload replaced).
-  async function frame(url: RegExp, not: string[] = []) {
-    const t = await until(async () => ((await send("Target.getTargets")).result?.targetInfos || []).find((x: Json) => x.type === "iframe" && url.test(x.url) && !not.includes(x.targetId)), 8000);
+  // the ids of ones it isn't (another tab's, or one a reload replaced). `ms`: how long to wait for one.
+  async function frame(url: RegExp, not: string[] = [], ms = 8000) {
+    const t = await until(async () => ((await send("Target.getTargets")).result?.targetInfos || []).find((x: Json) => x.type === "iframe" && url.test(x.url) && !not.includes(x.targetId)), ms);
     if (!t) return null;
     const sid = (await send("Target.attachToTarget", { targetId: t.targetId, flatten: true })).result?.sessionId;
     const js = async (expression: string) => {
       const { result } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true }, sid);
-      return result?.exceptionDetails ? `threw: ${result.exceptionDetails.exception?.description || result.exceptionDetails.text}` : result?.result?.value;
+      return result?.exceptionDetails ? `${THREW}${result.exceptionDetails.exception?.description || result.exceptionDetails.text}` : result?.result?.value;
     };
     await send("Runtime.enable", {}, sid);
     const mouse = (type: string, x: number, y: number, more: object = {}) => send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, ...more }, sid);

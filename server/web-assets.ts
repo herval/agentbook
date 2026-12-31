@@ -89,7 +89,9 @@ function newest(dir = WEB): number {
 // the page loads only once a terminal may show), mermaid/ from web/lib/mermaid.ts (once a Mermaid diagram shows),
 // tex/ from web/lib/tex.ts (once a formula does), pptx/ from web/lib/pptx.ts (once a PowerPoint file is picked),
 // xlsx/ from web/lib/xlsx.ts (once an Excel file or a CSV is), relic/ from web/relic/ (a package preview),
+// edit/ from web/edit/ (the editors drawn in the page itself, once somebody edits),
 // dash/ from web/dash/ (a dashboard's frame), deck/ from web/deck/ (a deck's), sheet/ from web/sheet/ (a Sheet's),
+// board/ from web/board/ (a whiteboard's; the editors of these three are @open-relics/react's),
 // design/ from web/design/ (a design system's), alone/ from web/alone/ (an artifact in one HTML file's), calc/ from web/calc/ (what calculates a Sheet, which the server loads: ./sheet-engine.ts), and the files served as
 // they are.
 // Always as it's sent to a browser, minified and with React's production build (the development one is eight times
@@ -128,6 +130,33 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
     minify: true,
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     logLevel: "silent",
+  });
+  // The editors drawn in the page, in pieces too: edit.js, and one for each kind. React is the page's own, which
+  // lib/editors.ts hands them: a component of the page's draws inside them. The editors with a frame of their own aren't
+  // in here (deck/, sheet/ and board/ have those).
+  const edit = await esbuild.build({
+    entryPoints: { edit: path.join(WEB, "edit", "main.tsx") },
+    bundle: true,
+    splitting: true,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    jsx: "automatic",
+    write: false,
+    outdir: "/edit",
+    minify: true,
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    logLevel: "silent",
+    plugins: [
+      {
+        name: "page-react",
+        setup(b) {
+          b.onResolve({ filter: /^react(-dom|\/jsx-runtime)?$/ }, ({ path }) => ({ path, namespace: "page-react" }));
+          b.onLoad({ filter: /./, namespace: "page-react" }, ({ path }) => ({ contents: `module.exports = globalThis.agentbookReact[${JSON.stringify(path)}]` }));
+          b.onLoad({ filter: /[\\/]editor[\\/](whiteboard|slides|sheet|calculator)\.js$/ }, () => ({ contents: "export default null" }));
+        },
+      },
+    ],
   });
   // KaTeX, the PowerPoint and Excel importers and the Open Relics preview load on demand.
   const alone = await esbuild.build({
@@ -172,7 +201,7 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
     minify: true,
     logLevel: "silent",
   });
-  // A Sheet's grid, in its frame (web/sheet/, server/sheet-frame.ts): the same.
+  // A Sheet, in its frame (web/sheet/, server/sheet-frame.ts): the same.
   const sheet = await esbuild.build({
     entryPoints: { sheet: path.join(WEB, "sheet", "main.ts"), style: path.join(WEB, "sheet", "sheet.css") },
     bundle: true,
@@ -182,6 +211,9 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
     write: false,
     outdir: "/sheet",
     minify: true,
+    // What its editor would calculate with, which it never asks for: the server does that (./sheet-calc.ts).
+    plugins: [{ name: "no-calculator", setup: (b) => b.onLoad({ filter: /[\\/]editor[\\/]calculator\.js$/ }, () => ({ contents: "export default null" })) }],
+    define: { "import.meta.url": '""' },
     logLevel: "silent",
   });
   // A whiteboard, in its frame (web/board/, server/board-frame.ts): the same.
@@ -248,6 +280,7 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
   for (const f of deck.outputFiles) assets.set(`deck/deck${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of dash.outputFiles) assets.set(`dash/dash${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of out.outputFiles) assets.set(path.basename(f.path), { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
+  for (const f of edit.outputFiles) assets.set(`edit/${path.basename(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of mermaid.outputFiles) assets.set(`mermaid/${path.basename(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of alone.outputFiles) assets.set(`${path.basename(path.dirname(f.path))}/${path.basename(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of STATIC) assets.set(f, { type: TYPES[path.extname(f)] || "application/octet-stream", body: fs.readFileSync(path.join(WEB, f)) });

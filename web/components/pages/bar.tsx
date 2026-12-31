@@ -43,7 +43,7 @@ import { barHref, barSort, barWhen, FILTERS, inFilter, onPageMachine, pageThread
 import type { PageRec } from "./pages.ts";
 import { RestoreBtn } from "./tabs.tsx";
 import { TalkFoot, TalkList } from "./comments.tsx";
-import { getPageUi, setPageUi, usePageDetail, usePageUi, useTalk } from "./state.ts";
+import { getPageUi, setPageUi, usePageDetail, usePageUi, useEdit, useTalk } from "./state.ts";
 import { Keyed } from "../Keyed.tsx";
 
 // Where a link in the bar goes: one of its threads, or its list (on a phone, its sheet); and the page, the bar
@@ -57,7 +57,7 @@ export function barLinks(p: PageRec, r: Route, sheet: boolean) {
 // The bar shows beside the page on its Page tab, except while it's being edited by hand.
 export const useBarShown = (p: PageRec | undefined) => {
   const r = useApp((s) => s.route);
-  const editing = usePageUi((s) => !!p && s.edit?.pid === p.id);
+  const editing = !!useEdit(p);
   return !!p && r.name === "page" && r.tab === "page" && !editing;
 };
 

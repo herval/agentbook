@@ -1,9 +1,10 @@
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { pageFor } from "../policy.ts";
 import { localPicture, names, picture } from "../../plugin/shared/pictures.ts";
 import { changedWith, typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { CHECK_ROWS, checkKept } from "../../plugin/shared/touched.ts";
-import { contributes, dashboardWidgetFrom, filterInputs, outline, PAGE_WIDGETS, pageDetail, pageRole, postPages, taskItems, widgetFrom, writtenPage, type WidgetWritten } from "../../plugin/shared/pages.ts";
+import { contributes, dashboardWidgetFrom, filterInputs, outline, PAGE_WIDGETS, pageDetail, pageRole, postPages, taskItems, widgetFrom, writtenPage, type WidgetGiven, type WidgetWritten } from "../../plugin/shared/pages.ts";
 import { pageAdvice } from "../../plugin/shared/page-shape.ts";
 import { WIDGET_HEADERS, widgetDocument } from "../live-block.ts";
 import { setStates, statesWrong } from "./live-state.ts";
@@ -136,7 +137,10 @@ export const pageReachable = (p: Page, o: User) => !!pageMay(o, p);
 
 // What a write asks for, checked and merged over the page as it is: its widgets, whole, and the rest as given.
 // It throws with what's wrong in all of its widgets at once, and says what was cut or left out of them (`notes`).
-export function pageWrite(p: Page | null, b: PageWriteBody, { panel }: { panel?: typeof widgetFrom } = {}) {
+// `hand`: by somebody on the page. How a query's panel is called, how wide it is and how its answer shows are theirs to
+// change; they may copy one (`copy`: the id of the one on the page that it's like) and take one off. What one asks never
+// comes from a browser.
+export function pageWrite(p: Page | null, b: PageWriteBody, { panel, hand = false }: { panel?: typeof widgetFrom; hand?: boolean } = {}) {
   const list = b.widgets == null ? [] : b.widgets;
   if (!Array.isArray(list)) throw new Error("widgets is a list of widgets: [{ id, type, title, data }].");
   const byId = new Map((p?.widgets || []).map((w) => [w.id, w]));
@@ -147,10 +151,14 @@ export function pageWrite(p: Page | null, b: PageWriteBody, { panel }: { panel?:
   const widgets = list.flatMap((w) => {
     let out;
     try {
-      const prev = byId.get(str(w?.id, 60).trim());
+      const id = str(w?.id, 60).trim();
+      const like = hand && w?.copy ? byId.get(str(w.copy, 60)) : undefined;
+      if (hand && w?.copy && !like) throw new Error(`"${str(w.title, 120) || id}" is a copy of a panel that has been removed.`);
+      const prev = byId.get(id) || like;
       // Hand edits, remote collaborators, routines and ab_page_write can only supply saved data.
-      if (!panel && (prev?.query || w?.query !== undefined)) throw new Error(`Widget "${w?.id}" uses a query. Change the query with ab_dashboard_write.`);
-      out = (panel || widgetFrom)(w, prev, notes);
+      const asks = w?.query !== undefined || w?.markers !== undefined;
+      if (!panel && (asks || (prev?.query && !hand))) throw new Error(`Widget "${w?.id}" uses a query. Change the query with ab_dashboard_write.`);
+      out = (panel || (prev?.query ? dashboardWidgetFrom : widgetFrom))(w, prev, notes);
     } catch (e) {
       wrong.push(e.message);
       return [];
@@ -162,7 +170,7 @@ export function pageWrite(p: Page | null, b: PageWriteBody, { panel }: { panel?:
   });
   if (wrong.length) throw new Error(`Nothing was saved:\n${wrong.join("\n")}`);
   const remove = Array.isArray(b.remove) ? b.remove.map((id) => str(id, 60)) : [];
-  if (!panel && remove.some((id) => byId.get(id)?.query)) throw new Error("Remove query panels with ab_dashboard_write.");
+  if (!panel && !hand && remove.some((id) => byId.get(id)?.query)) throw new Error("Remove query panels with ab_dashboard_write.");
   if (remove.some((id) => seen.has(id))) throw new Error("A widget cannot be changed and removed in the same write.");
   const ids = new Set([...(p?.widgets || []).map((w) => w.id), ...widgets.map((w) => w.id)]);
   for (const id of remove) ids.delete(id);
@@ -214,12 +222,38 @@ route("GET", "/api/pages/:id/picture", async (req, res, { params, query }) => {
 route("GET", "/api/pages/:id/frame/:wid", (req, res, { params, query }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
+  const draft = query.get("draft");
+  if (draft) {
+    const d = drafts.get(draft);
+    if (d?.page !== p.id) return fail(res, 404, "No such draft");
+    res.writeHead(200, WIDGET_HEADERS);
+    return void res.end(d.document);
+  }
   const v = Number(query.get("v")) || null;
   const mine = (list) => (list || []).find((x) => x.id === params.wid && x.type === "html" && (!v || x.v === v));
   const w = mine(p.widgets) || (v ? state.page_versions.filter((x) => x.page === p.id).map((x) => mine(x.snapshot.widgets)).findLast(Boolean) : null);
   if (!w) return fail(res, 404, "No such widget, or it isn't kept as it was then.");
   res.writeHead(200, WIDGET_HEADERS);
   res.end(widgetDocument(w.query ? { title: w.title, data: { ...w.shape, data: null } } : w, v && !mine(p.widgets) ? null : p.states?.[w.id]?.v));
+});
+// One that's being written by hand, before it's saved: its document has an address too, so that whoever writes it sees
+// it (`?draft=`, above). The last ones are kept, in memory.
+const DRAFTS = 40;
+const drafts = new Map<string, { page: string; document: string }>();
+route("POST", "/api/pages/:id/frame", async (req, res, { params }) => {
+  const p = pageOr404(req, res, params.id, "edit");
+  if (!p) return;
+  const b = await readBody<{ title?: string; data?: WidgetGiven["data"] }>(req);
+  let w: WidgetWritten;
+  try {
+    w = widgetFrom({ id: "draft", type: "html", title: str(b.title, 120), data: b.data });
+  } catch (e) {
+    return fail(res, 400, e.message);
+  }
+  const draft = randomUUID();
+  drafts.set(draft, { page: p.id, document: widgetDocument(w) });
+  for (const old of [...drafts.keys()].slice(0, -DRAFTS)) drafts.delete(old);
+  ok(res, { draft });
 });
 // A page's live routines, run while it's open (routines.ts liveRun), on one of its owner's machines: what each
 // returned for the filters picked on it, and when. Its owner and contributors run them; someone else who sees it
@@ -250,17 +284,29 @@ export async function liveOut(p: Page, u: User): Promise<Map<string, unknown>> {
 // A dashboard's panels for the range and variables you picked (dashboards.ts), as its owner's connectors answer
 // them: anyone who sees it asks, and an answer is kept a minute or so for everyone. With `live` (the page's stream),
 // the panels answered at once come back now, and each of the rest comes on the stream as a `panel` event as it's
-// answered (`key`: the view it asked for, said back); without, it waits for all of them.
+// answered (`key`: the view it asked for, said back); without, it waits for all of them. `look`: one panel, with its
+// shape and thresholds as they're being changed by hand, before they're saved. That answer isn't kept.
 route("POST", "/api/pages/:id/panels", async (req, res, { params }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
   if (p.kind !== "dashboard") return fail(res, 400, "It isn't a dashboard.");
-  const b = await readBody<{ vars?: unknown; range?: string; from?: string | number; to?: string | number; compare?: boolean; panels?: unknown; live?: unknown; key?: string }>(req);
+  const b = await readBody<{ vars?: unknown; range?: string; from?: string | number; to?: string | number; compare?: boolean; panels?: unknown; live?: unknown; key?: string; look?: Pick<WidgetGiven, "id" | "shape" | "thresholds"> }>(req);
   const vars = b.vars && typeof b.vars === "object" && !Array.isArray(b.vars) ? Object.fromEntries(Object.entries(b.vars).slice(0, 8).map(([k, v]) => [str(k, 40), Array.isArray(v) ? v.slice(0, 100).map((x) => str(x, 80)) : str(v, 80)])) : {};
   const asked = { range: b.range ? str(b.range, 10) : undefined, from: b.from ?? undefined, to: b.to ?? undefined, vars, compare: !!b.compare };
   const ids = Array.isArray(b.panels) ? b.panels.map((x) => str(x, 60)) : null;
   const liveId = typeof b.live === "string" ? b.live : null;
   const key = str(b.key, 400);
+  if (b.look) {
+    if (!pageOr404(req, res, params.id, "edit")) return;
+    const w = p.widgets.find((x) => x.query && x.id === b.look.id);
+    if (!w) return fail(res, 404, "The panel isn't on the dashboard any more.");
+    try {
+      const { shape, thresholds } = b.look;
+      return ok(res, await dashboards.run({ ...p, widgets: [dashboardWidgetFrom({ id: w.id, type: w.type, shape, thresholds }, w, [])] }, asked, { pendingWrites: [] }));
+    } catch (e) {
+      return fail(res, 400, e.message);
+    }
+  }
   const onPanel = liveId && live.pageOf(req, liveId) ? (a) => live.tell(req, liveId, "panel", { page: p.id, key, panel: a }) : null;
   try {
     ok(res, await dashboards.run(p, asked, { ids, onPanel }));
@@ -329,9 +375,10 @@ route("POST", "/api/pages/:id/write", async (req, res, { params }) => {
   const b = await readBody<PageWriteBody>(req);
   // An artifact has no widgets (design/artifacts.md): by hand, only its title, icon and words.
   if (p.kind === "artifact" && (b.widgets?.length || (Array.isArray(b.remove) && b.remove.length) || (Array.isArray(b.order) && b.order.length))) return fail(res, 400, "An artifact has no widgets: its files are what it shows.");
-  const { tasks: _, notes: __, ...w } = pageWrite(p, b);
+  const { tasks: _, notes: __, ...w } = pageWrite(p, b, { hand: true });
   const before = p.version;
   commit({ t: "page.write", pid: p.id, by: { user: viewerName(req) }, hand: true, ...w });
+  if (p.dash && p.version !== before) dashboards.tidy(p);
   ok(res, { version: p.version, changed: p.version !== before });
 });
 route("POST", "/api/pages/:id/restore", async (req, res, { params }) => {

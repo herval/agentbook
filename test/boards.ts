@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Whiteboards (plugin/shared/board.ts, design/whiteboard.md), without a browser: what an element may say, edits and undoing
-// them, how arrows go round things, one brought in from claude.ai and from Open Artifacts' files; then on a server: made,
-// served, edited, kept in versions, put back, found by its words, taken home, and read, changed and looked at by agents.
-// test/boards-ui.ts has it in a browser.
+// them, what's said another way in the editor (web/board/rows.ts), one brought in from claude.ai and from Open Artifacts'
+// files; then on a server: made, served, edited, kept in versions, put back, found by its words, taken home, and read,
+// changed and looked at by agents. test/boards-ui.ts has it in a browser, and the editor's own tests are @open-relics/react's.
 // Run: node test/boards.ts   (the agents' look needs Chrome: AGENTBOOK_CHROME=<path> if it isn't where it usually is)
 
 import fs from "node:fs";
@@ -24,8 +24,6 @@ import artifactCheck from "../plugin/cli/tools/artifact-check.ts";
 import pageRead from "../plugin/cli/tools/page-read.ts";
 import { localDisk } from "../plugin/cli/tools/disk.ts";
 import { chromePath } from "../plugin/cli/artifact-look.ts";
-import { route } from "../web/board/route.ts";
-import type { Path, Rect } from "../web/board/route.ts";
 import { sha256 } from "../plugin/shared/hash.ts";
 import { ORDER, boardFiles, boardRows, inBase64, png } from "./board-sample.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
@@ -34,8 +32,8 @@ import { isUuid } from "../plugin/shared/ids.ts";
 import { idIn } from "./harness-ids.ts";
 
 // These are a browser's, whose types aren't this file's (tsconfig.json).
-const frame = (name: string) => import(`../web/board/${name}.ts`);
-const [{ hit, sceneOf }, { copied, drawnLine, pasted, resized }, { checked }] = await Promise.all(["scene", "change", "check"].map(frame));
+const frame = (name: string) => import(`../web/${name}.ts`);
+const [{ editsFrom, forEditor }, { checked }] = await Promise.all(["board/rows", "board/check"].map(frame));
 
 let failures = 0;
 const check = (cond: unknown, label: string, more: unknown = "") => {
@@ -80,6 +78,15 @@ check(same(linesIn("- **Cart** and `x`\n2. see [a](https://b.co/c)")[0].runs.map
   check(same(pagesOf(b).map((p) => p.id), ["p3", "p1"]) && pageOf(b, "e13") === null, "a page that was deleted has nothing on it");
 }
 {
+  // Its pages are one row, which the first one added makes.
+  const blank = boardFrom([[META, { v: 1, title: "", order: ["e1"] }], ["elements/e1", { type: "shape", ...at }]]);
+  const adds = (b: Board, id: string, page: Json) => applyBoard(b, [{ put: PAGES, data: { pages: { [id]: page } } }]).board;
+  const both = adds(adds(blank, "p2xaaaa", { name: "Shop", at: 1 }), "p2xbbbb", { name: "Returns", at: 2 });
+  check(same(pagesOf(both).map((p) => p.name), ["Page 1", "Shop", "Returns"]), "two people who each add its first page have both", both.pages);
+  const named = { ...both, pages: { pages: { ...(both.pages.pages as Json), p1: { name: "Order" } } } };
+  check(same(pagesOf(named).map((p) => p.name), ["Order", "Shop", "Returns"]), "its first page is first, whatever else is said of it", pagesOf(named));
+}
+{
   // Pictures and pen lines.
   const pic = elementFrom("e1", { type: "image", x: 0, y: 0, src: "/_blob/abc.png", alt: "The\nshop", crop: { zoom: 2, x: 0 }, turn: 90 }) as Json;
   check(pic.type === "image" && pic.w === 320 && pic.h === 200 && pic.alt === "The shop" && same(pic.crop, { zoom: 2, x: 0, y: 0.5 }) && pic.turn === 90, "a picture fills its box, closer where it says", pic);
@@ -87,20 +94,9 @@ check(same(linesIn("- **Cart** and `x`\n2. see [a](https://b.co/c)")[0].runs.map
   const line = { type: "stroke", x: 100, y: 100, points: [0, 0, 100, 0, 100, 50], width: 10 };
   const s = elementFrom("e2", line) as Json;
   check(same([s.x, s.y, s.w, s.h], [95, 95, 110, 60]) && same(s.points[2], [200, 150]) && !problemWith("e2", line), "a pen line's box goes round all of it", s);
-  const b = boardFrom([["elements/e1", { type: "shape", ...at, w: 400, h: 300 }], ["elements/e2", line], ["elements/e3", { type: "image", x: 0, y: 400, w: 100, h: 40, src: "/_blob/abc", turn: 90 }], ["elements/e4", { type: "stroke", x: 10, y: 10, points: [0, 0, 50, 0], brush: "highlighter", width: 20, on: ["e1", 40, 0, 10, 10] }]]);
-  const scene = sceneOf(b, "p1");
-  check(hit(scene, [150, 102])?.id === "e2" && hit(scene, [150, 130])?.id === "e1", "a line is pressed on where it's drawn, not in its box");
-  check(hit(scene, [50, 375])?.id === "e3" && !hit(scene, [5, 420]), "and one that's turned where it's turned to");
-  check(scene.by.get("e4")!.el.type === "stroke" && (scene.by.get("e4")!.el as Json).points[0][0] === -30, "a highlight goes along with what it marks", scene.by.get("e4")!.el);
-  const [larger] = resized(scene.by.get("e2")!, "se", 110, 0, false) as { data: Json }[];
-  const now = elementFrom("e2", { ...line, ...larger.data }) as Json;
-  check(Math.abs(now.w - 220) < 0.5 && Math.abs(now.h - 60) < 0.5 && now.x === 95 && now.width === 10, "pulled wider, a line is stretched and its pen isn't", now);
-  const shaky = Array.from({ length: 9000 }, (_, i): [number, number] => [i / 3 + (i % 2), Math.sin(i / 200) * 80]);
-  const kept = drawnLine(shaky, 0.1);
-  check(kept.points.length <= 2 * POINTS_MAX && !problemWith("e1", { type: "stroke", ...kept }) && same(kept.points.slice(0, 2), [0, 0]) && Math.abs(kept.x + kept.points.at(-2)! - shaky.at(-1)![0]) < 1, "one drawn by hand is kept with as many points as a line may have, from end to end", kept.points.length);
-  check(same(drawnLine([[5, 5]], 2).points, [0, 0, 0, 0]), "and a tap is a dot");
-  const off = checked(b, (src: string) => (src === "/_blob/abc" ? { w: 100, h: 100 } : null)).lines.join("\n");
-  check(/e3:? .*cuts off 60% of the picture\. Make h 100, or w 40\./.test(off) && /isn't on this whiteboard/.test(checked(b, () => "lost").lines.join()), "a look says what of a picture is cut off, and which isn't there", off);
+  const rows = new Map<string, Json>([["elements/e1", { type: "shape", ...at, w: 400, h: 300 }], ["elements/e2", line], ["elements/e3", { type: "image", x: 0, y: 400, w: 100, h: 40, src: "/_blob/abc", turn: 90 }]]);
+  const off = checked(rows, (src: string) => (src === "/_blob/abc" ? { w: 100, h: 100 } : null)).lines.join("\n");
+  check(/e3:? .*cuts off 60% of the picture\. Make h 100, or w 40\./.test(off) && /isn't on this whiteboard/.test(checked(rows, () => "lost").lines.join()), "a look says what of a picture is cut off, and which isn't there", off);
   check(!boardProblem('{"v":1}') && /isn't JSON/.test(boardProblem("{") || ""), "its board.json is checked, whatever files are beside it");
 }
 check(nextId(["e1", "e12", "e3.abcd"]) === "e13" && /^e13\.[a-z0-9]{4}$/.test(nextId(["e12"], true)), "a new element's id is the next one, its own when made by hand");
@@ -115,7 +111,7 @@ const edits: BoardEdit[] = [
   { set: "elements/e9", data: { rows: { r2: GONE as never, r4: { at: 4, c1: "Green" } } } },
   { put: "elements/e30", data: { type: "note", ...at, text: "New" } },
   { remove: "elements/e4" },
-  { stack: "back", ids: ["e8"] },
+  { order: ["e8"] },
 ];
 const badly = (e: unknown): string => {
   try {
@@ -130,41 +126,13 @@ check(/h is a number/.test(badly(edits)), "an edit that leaves one wrong is refu
 const done = applyBoard(sample(), edits);
 const e3 = done.board.elements.get("e3")!;
 check(e3.text === "Basket" && e3.x === 24 && !("color" in e3) && same(Object.keys((done.board.elements.get("e9") as Json).rows), ["r1", "r3", "r4"]) && !done.board.elements.has("e4") && done.board.elements.has("e30") && stacked(done.board)[0] === "e8", "some fields changed, one taken out, a row of a table, one added, one taken off, one sent to the back", e3);
-check(all(applyBoard(done.board, done.back).board) === all(sample()), "and all of it undone", all(applyBoard(done.board, done.back).board));
 {
-  // What's made by hand isn't in the order its row has (stacked), so putting an order back has to say where all of them were.
-  const four = (order: string[]) => boardFrom([[META, { v: 1, title: "", order }], ...["e1", "e2", "e3", "e4"].map((id): [string, Json] => [`elements/${id}`, { type: id === "e4" ? "container" : "shape", ...at }])]);
-  const orders = [[], ["e3"], ["e3", "e1"], ["gone", "e2", "gone2", "e1"], ["e4", "e1", "e2", "e3"], ["e3", "e2", "e1", "e4"]];
-  const lists: Record<string, BoardEdit[]> = {
-    "one to the front": [{ stack: "front", ids: ["e1"] }],
-    "one to the back": [{ stack: "back", ids: ["e3"] }],
-    "two to the front": [{ stack: "front", ids: ["e2", "e1"] }],
-    "two to the back": [{ stack: "back", ids: ["e2", "e3"] }],
-    "one, then another": [{ stack: "front", ids: ["e1"] }, { stack: "back", ids: ["e2"] }],
-    "with one added, one changed and one taken off": [{ put: "elements/e9", data: { type: "note", ...at } }, { stack: "front", ids: ["e1", "e9"] }, { set: "elements/e3", data: { text: "Three" } }, { remove: "elements/e2" }],
-    "after one is taken off": [{ remove: "elements/e2" }, { stack: "back", ids: ["e3"] }, { put: "elements/e10", data: { type: "container", ...at } }],
-  };
-  const step = (b: Board, list: BoardEdit[]) => (list.length ? applyBoard(b, list) : { board: b, back: [] });
-  const off: string[] = [];
-  for (const [name, list] of Object.entries(lists))
-    for (const order of orders) {
-      const was = four(order);
-      const went = applyBoard(was, list);
-      if (!went.back.length) continue;
-      const undone = step(went.board, went.back);
-      const redone = step(undone.board, undone.back);
-      const again = step(redone.board, redone.back);
-      if (all(undone.board) !== all(was) || all(redone.board) !== all(went.board) || all(again.board) !== all(was)) off.push(`${name}, from [${order}]: ${stacked(was)} -> ${stacked(went.board)} -> ${stacked(undone.board)} -> ${stacked(redone.board)} -> ${stacked(again.board)}`);
-    }
-  check(!off.length, "what's brought to the front or sent to the back goes back to where it was, and forth, whatever its order names", off.join("\n      "));
-  const front = applyBoard(four([]), [{ stack: "front", ids: ["e1"] }]);
-  const since = applyBoard(front.board, [{ put: "elements/e5", data: { type: "shape", ...at } }, { remove: "elements/e2" }]);
-  const undone = step(since.board, front.back);
-  check(same(stacked(undone.board), ["e4", "e1", "e3", "e5"]) && same(stacked(applyBoard(undone.board, since.back).board), ["e4", "e1", "e2", "e3"]), "with what somebody else added since on top, and what they took off back in its place once they undo that", [stacked(undone.board), stacked(applyBoard(undone.board, since.back).board)]);
-  check([[], ["e4", "e1", "e2", "e3"]].every((order) => !applyBoard(four(order), [{ stack: "front", ids: ["e3"] }]).back.length && !applyBoard(four(order), [{ stack: "back", ids: ["e4"] }]).paths.length), "and one that's there already is no change");
-  const odd = boardFrom([[META, { v: 1, title: "", order: [] }], ...["a", "b".repeat(50), "c"].map((id): [string, Json] => [`elements/${id}`, { type: "shape", ...at }])]);
-  const moved = applyBoard(odd, [{ stack: "front", ids: ["a"] }]);
-  check(all(step(moved.board, moved.back).board) === all(odd), "an imported one with a long name stays in its place too", stacked(step(moved.board, moved.back).board));
+  // An order somebody put them in, on a board where others came and went since.
+  const long = "b".repeat(50); // as an imported one may be called
+  const four = (order: string[]) => boardFrom([[META, { v: 1, title: "", order }], ...["e1", long, "e3", "e4"].map((id): [string, Json] => [`elements/${id}`, { type: id === "e4" ? "container" : "shape", ...at }])]);
+  const put = (was: string[], order: unknown) => stacked(applyBoard(four(was), [{ order } as BoardEdit]).board);
+  check(same(put(["e4", "e1", long, "e3"], ["e3", "e4", "e1", long]), ["e3", "e4", "e1", long]) && same(put(["e4", "e1", long, "e3"], [long, "e9", "e1"]), [long, "e1", "e4", "e3"]) && same(put([], ["e3", "e1"]), ["e4", "e3", "e1", long]), "an order puts them so, and what it doesn't name after", [put(["e4", "e1", long, "e3"], [long, "e9", "e1"]), put([], ["e3", "e1"])]);
+  check(!applyBoard(four(["e4", "e1", "e3"]), [{ order: ["e4", "e1"] }]).paths.length && same(put(["e4"], [7, "no id", "e1"]), ["e1", "e4", long, "e3"]), "and one that's there already is no change");
 }
 // A board from elsewhere has what no new element here may: a field and a type there aren't, a size out of bounds.
 const THEIRS: Record<string, Json> = {
@@ -176,24 +144,23 @@ const THEIRS: Record<string, Json> = {
 const cameWith = (rows: Record<string, Json>): Board => boardFrom([[META, { v: 1, title: "", order: Object.keys(rows) }], ...Object.entries(rows).map(([id, d]): [string, Json] => [`elements/${id}`, d])]);
 {
   const came = cameWith(THEIRS);
-  const make = (b: Board, list: BoardEdit[], known = new Set<string>()): { board: Board; back: BoardEdit[]; why: string } => {
+  const make = (b: Board, list: BoardEdit[], known = new Set<string>()): { board: Board; why: string } => {
     try {
       return { ...applyBoard(b, list, known), why: "" };
     } catch (e) {
-      return { board: b, back: [], why: (e as Error).message };
+      return { board: b, why: (e as Error).message };
     }
   };
   const known = new Set<string>();
   const off = make(came, Object.keys(THEIRS).map((id) => ({ remove: `elements/${id}` })), known);
-  const back = make(off.board, off.back, known);
+  const back = make(off.board, Object.entries(THEIRS).map(([id, data]) => ({ put: `elements/${id}`, data })), known);
   check(!off.board.elements.size && !back.why && all(back.board) === all(came), "what came from elsewhere, with what there isn't here, is put back as it was once it's taken off", back.why);
   const right = make(came, [{ set: "elements/e1", data: { shadow: GONE } }, { set: "elements/e3", data: { size: "m" } }], known);
-  const wrongAgain = make(right.board, right.back, known);
+  const wrongAgain = make(right.board, [{ set: "elements/e1", data: { shadow: THEIRS.e1.shadow } }, { set: "elements/e3", data: { size: THEIRS.e3.size } }], known);
   check(!right.why && !wrongAgain.why && all(wrongAgain.board) === all(came), "or once what's wrong with it is changed", wrongAgain.why);
-  const { edits: copies, ids } = pasted(came, copied(came, ["e1", "e2", "e3"]), 24, 24, "p2") as { edits: BoardEdit[]; ids: string[] };
+  const copies = Object.entries({ e11: { ...THEIRS.e1, x: 24, y: 24, page: "p2" }, e12: { ...THEIRS.e2, x: 24, y: 24, page: "p2" }, e13: { ...THEIRS.e4, from: "e11", to: "e12" } }).map(([id, data]) => ({ put: `elements/${id}`, data }));
   const twice = make(came, copies);
-  const [shop, frameToo, , arrow] = ids.map((id) => twice.board.elements.get(id));
-  check(!twice.why && ids.length === 4 && same(shop, { ...THEIRS.e1, x: 24, y: 24, page: "p2" }) && frameToo?.name === "Checkout" && arrow?.curve === 3 && arrow.from === ids[0] && arrow.to === ids[1], "it can be copied, with the arrow between", twice.why || [shop, frameToo, arrow]);
+  check(!twice.why && copies.every(({ put, data }) => same(twice.board.elements.get(put.slice(9)), data)), "it can be copied, with the arrow between", twice.why || [...twice.board.elements]);
   check(!make(off.board, copies, known).why && make(off.board, copies).why, "and pasted once it's gone, where it's known to have been", make(off.board, copies, known).why);
   const NEW: [string, Json, RegExp][] = [
     ["the same field, with something else in it", { ...THEIRS.e1, shadow: { blur: 5, x: 1 } }, /"shadow" isn't a field of a shape/],
@@ -212,110 +179,96 @@ check(done.paths.length === 5 && applyBoard(sample(), [{ set: "elements/e3", dat
 check(!applyBoard(done.board, [{ set: "elements/e4", data: { x: 9 } }]).board.elements.has("e4"), "one that was taken off while you moved it stays off");
 check(/isn't on the board/.test(badly([{ put: "board/meta", data: {} }])) && /isn't on the board/.test(badly([{ put: "data/x", data: {} }])) && /3,000 elements/.test(badly(Array.from({ length: ELEMENTS_MAX }, (_, i) => ({ put: `elements/x${i}`, data: { type: "shape", ...at } })))), "nothing else can be written, nor more than it holds");
 
-// ---------- undo, in the page ----------
+// ---------- in the editor's words ----------
+// The rows a board has, those the editor shows for them, and what a change there comes to on the server.
+const rowsOf = (b: Board) => new Map<string, Json>([[META, b.meta], ...(Object.keys(b.pages).length ? [[PAGES, b.pages] as [string, Json]] : []), ...[...b.elements].map(([id, d]): [string, Json] => [`elements/${id}`, d])]);
+const inEditor = (b: Board): Record<string, Json> => forEditor(rowsOf(b));
+const byEditor = (b: Board, change: Json, known?: Set<string>) => applyBoard(b, editsFrom(change, rowsOf(b), inEditor(b)), known).board;
+const boardOf = (els: Record<string, Json>, order: string[] = Object.keys(els)): Board => boardFrom([[META, { v: 1, title: "", order }], ...Object.entries(els).map(([id, d]): [string, Json] => [`elements/${id}`, d])]);
 {
-  // The page's own (web/board/store.ts), with a server that has the board and may refuse.
-  let there = cameWith({ ...THEIRS, e5: { type: "shape", ...at, text: "Five" } });
-  let rev = 1;
-  let refuses = "";
-  const lately = new Set<string>();
-  const changes = (paths: string[]) => ({ rev: ++rev, rows: paths.filter((x) => x === META || there.elements.has(x.slice(9))).map((x) => [x, x === META ? there.meta : there.elements.get(x.slice(9))]), ids: { elements: [...there.elements.keys()] } });
-  const theirEdit = (list: BoardEdit[]) => {
-    const made = applyBoard(there, list, lately);
-    there = made.board;
-    return changes(made.paths);
-  };
-  const call = async (_op: string, a: Json) => {
-    if (refuses) throw { code: "invalid_argument", message: refuses };
-    return theirEdit(a.edits);
-  };
-  (globalThis as Json).window = { agentbookFrame: { call } };
-  const { Store } = await frame("store");
-  delete (globalThis as Json).window;
-  const said: string[] = [];
-  const store = new Store(() => {}, (m: string) => said.push(m));
-  store.canEdit = true;
-  store.take(changes([META, ...[...there.elements.keys()].map((id) => `elements/${id}`)]));
-  const settled = async () => {
-    for (let i = 0; i < 100 && store.saving; i++) await sleep(5);
-  };
-  // First, as nothing done here has met it yet.
-  const copy = pasted(store.now, copied(store.now, ["e2"]), 24, 24, "p1");
-  store.take(theirEdit([{ remove: "elements/e2" }]));
-  store.edit(copy.edits);
-  await settled();
-  check(there.elements.get(copy.ids[0])?.name === "Checkout" && !there.elements.has("e2"), "what came from elsewhere and was copied can be pasted after somebody else took it off", said);
-  store.undo();
-  await settled();
-  there = { ...there, elements: new Map(there.elements).set("e2", THEIRS.e2) };
-  store.take(changes(["elements/e2"]));
-  const was = all(there);
-  store.edit([{ remove: "elements/e1" }, { remove: "elements/e4" }]);
-  await settled();
-  store.undo();
-  await settled();
-  check(all(there) === was && all(store.now) === was && !said.length, "one taken off is back with Undo, on the server too", said);
-  store.redo();
-  await settled();
-  check(!there.elements.has("e1") && store.undoes, "and gone again with Redo", said);
-
-  refuses = "Couldn't save: the whiteboard is full.";
-  store.undo();
-  await settled();
-  check(said.length === 1 && store.undoes && !store.redoes && !store.now.elements.has("e1"), "an undo the server refuses says why, and is there to try again", said);
-  refuses = "";
-  store.undo();
-  await settled();
-  check(all(there) === was && all(store.now) === was, "which works once it may", said);
-
-  // Full, by what somebody else added meanwhile: that's known here, before it's sent.
-  store.edit([{ set: "elements/e5", data: { text: "Older" } }]);
-  store.edit([{ remove: "elements/e5" }]);
-  await settled();
-  const others = Array.from({ length: ELEMENTS_MAX - there.elements.size }, (_, i) => `elements/x${i}`);
-  store.take(theirEdit(others.map((put) => ({ put, data: { type: "shape", ...at } }))));
-  said.length = 0;
-  store.undo();
-  check(/^Couldn't undo: a whiteboard holds up to 3,000 elements/.test(said[0]) && store.undoes, "so does one that can't be made here", said);
-  store.take(theirEdit(others.map((remove) => ({ remove }))));
-  store.undo();
-  await settled();
-  check(there.elements.get("e5")?.text === "Older" && said.length === 1, "and is made once there's room", said);
-  store.redo();
-  await settled();
-  store.take(theirEdit(others.map((put) => ({ put, data: { type: "shape", ...at } }))));
-  const before = store.now;
-  store.undo();
-  store.undo();
-  check(said.length === 3 && store.now === before, "refused twice, it's let go", said);
-  store.undo();
-  await settled();
-  check(said.length === 3 && all(there) !== was, "for the one before it", said);
+  const b = boardOf({ e1: { type: "shape", ...at }, e2: { type: "image", x: 0, y: 100, src: "/_blob/abc" }, e3: { type: "container", ...at }, e4: { type: "note", ...at } }, ["e4", "gone", "e1"]);
+  const shown = inEditor(b);
+  check(same(shown[META].order, stacked(b)) && stacked(b).length === 4, "every element is in its order for the editor, where those that aren't named go behind", shown[META]);
+  check(shown["elements/e1"].size === 15 && shown["elements/e2"].w === 320 && shown["elements/e2"].h === 200 && !("size" in b.elements.get("e1")!) && inEditor(b)["elements/e1"] === shown["elements/e1"], "and says the size it has here", shown);
+  const more = byEditor(b, { "elements/e5": { put: { type: "shape", ...at, text: "New" } }, "elements/e6": { put: shown["elements/e2"] }, [META]: { set: { order: [...(shown[META].order as string[]), "e5", "e6"] } } });
+  check(more.elements.get("e5")?.size === 16 && same(inEditor(more)["elements/e6"], shown["elements/e2"]) && same(stacked(more).slice(-2), ["e5", "e6"]), "a new one keeps the size it was made in there, on top", [...more.elements]);
+  check(same(editsFrom({ "elements/e1": { set: { x: 9 } }, "elements/e4": null, [META]: { set: { order: ["e1", "e2"] } } }, rowsOf(b), shown), [{ set: "elements/e1", data: { x: 9 } }, { remove: "elements/e4" }, { order: ["e1", "e2"] }]), "a change is only what changed, and the order last");
+}
+{
+  // What came from elsewhere, taken off and put back from what the editor had of it.
+  const came = cameWith({ ...THEIRS, e5: { type: "shape", ...at, glow: 1 } });
+  const known = new Set<string>();
+  const [gone, had] = [byEditor(came, { "elements/e1": null, "elements/e4": null, "elements/e5": null }, known), inEditor(came)];
+  const back = byEditor(gone, Object.fromEntries(["e1", "e4", "e5"].map((id) => [`elements/${id}`, { put: had[`elements/${id}`] }])), known);
+  check(had["elements/e5"].size === 15 && gone.elements.size === 2 && same(Object.fromEntries([...back.elements].sort()), Object.fromEntries([...came.elements].sort())), "one that's wrong here is let back, as it was before the editor had it", [...back.elements]);
+}
+{
+  // An arrow's own turns: from the middle of what it's nearer to here, and places on the board there.
+  const b = boardOf({ e1: { type: "shape", ...at }, e2: { type: "shape", ...at, x: 400, y: 300 }, a1: { type: "arrow", from: "e1", to: "e2", bends: ["h", 40, -20], jog: 12 }, a2: { type: "arrow", from: "e1", to: [10, 700], bends: ["v", 100] } });
+  const bends = (x: Board, id = "a1") => x.elements.get(id)!.bends;
+  check(same(inEditor(b)["elements/a1"].bends, ["h", 90, 310]) && same(inEditor(b)["elements/a2"].bends, ["v", 130]), "an arrow turns at the same places in the editor", [inEditor(b)["elements/a1"].bends, inEditor(b)["elements/a2"].bends]);
+  const bent = byEditor(b, { "elements/a1": { set: { bends: ["h", 200, 330] } } });
+  check(same(bends(bent), ["h", 150, 0]) && same(inEditor(bent)["elements/a1"].bends, ["h", 200, 330]), "one that's pulled there is kept by what it's near to", bends(bent));
+  const moved = byEditor(b, { "elements/e1": { set: { x: 100 } } });
+  check(same(bends(moved), ["h", -60, -20]) && same(inEditor(moved)["elements/a1"].bends, ["h", 90, 310]) && same(bends(moved, "a2"), ["v", 100]), "and stays where it is as that is moved", [bends(moved), bends(moved, "a2")]);
+  const straight = byEditor(b, { "elements/a1": { set: { bends: GONE } }, "elements/a2": { set: { to: "e2" } } }).elements;
+  check(!("bends" in straight.get("a1")!) && straight.get("a1")!.jog === 12 && !("jog" in byEditor(b, { "elements/a1": { set: { fromSide: "top", from: [0, 0] } } }).elements.get("a1")!), "led elsewhere, it goes without the leg claude.ai gave it", [...straight]);
+  const mark = { type: "stroke", x: 10, y: 10, points: [0, 0, 50, 0], brush: "highlighter", width: 20, on: ["e1", 40, 0, 10, 10] };
+  const marked = boardOf({ e1: { type: "shape", ...at }, e2: mark });
+  check(inEditor(marked)["elements/e2"].x === -30 && inEditor(boardOf({ e1: { type: "shape", ...at }, e2: { ...mark, x: 11 } }))["elements/e2"].x === 11, "a highlight goes along with what it marks, until it's moved itself");
 }
 
-// ---------- arrows ----------
-const box = (x: number, y: number, w = 100, h = 60): { box: Rect } => ({ box: { x, y, w, h } });
-const go = (a: { box: Rect }, b: { box: Rect }, round: Rect[] = [], more: object = {}): Path => route({ fromSide: "", toSide: "", bends: null, bow: null, bowAt: 0.5, ...more }, a, b, round);
-const square = (p: Path) => p.points.slice(1).every(([x, y], i) => Math.abs(x - p.points[i][0]) < 0.1 || Math.abs(y - p.points[i][1]) < 0.1);
-const inside = (p: Path, r: Rect) => p.points.slice(1).some(([x, y], i) => Math.min(x, p.points[i][0]) < r.x + r.w && Math.max(x, p.points[i][0]) > r.x && Math.min(y, p.points[i][1]) < r.y + r.h && Math.max(y, p.points[i][1]) > r.y);
-check(same(go(box(0, 0), box(300, 0)).points, [[100, 30], [300, 30]]), "an arrow goes straight to what's beside it");
-const step = go(box(0, 0), box(300, 100));
-check(square(step) && step.points.length === 4 && step.points[1][0] === 200 && same(step.sides, ["right", "left"]), "in right angles to what isn't, turning halfway", step);
-const wall = { x: 170, y: -40, w: 60, h: 140 };
-const roundIt = go(box(0, 0), box(300, 0), [wall]);
-check(square(roundIt) && !inside(roundIt, wall) && same([roundIt.points[0], roundIt.points.at(-1)], [[100, 30], [300, 30]]), "round a shape between them", roundIt.points);
-const beside = { x: 220, y: 140, w: 200, h: 100 };
-const near = go(box(320, 0, 150, 100), box(0, 300, 120, 100), [beside]);
-check(square(near) && !inside(near, { x: beside.x - 8, y: beside.y - 8, w: beside.w + 16, h: beside.h + 16 }) , "and clear of the edge of one it passes", near.points);
-check(go(box(520, 140, 150, 100), box(0, 440, 280, 120)).sides[0] === "left" && route({ fromSide: "", toSide: "", bends: null, bow: null, bowAt: 0.5 }, box(520, 140, 150, 100), box(0, 440, 280, 120), [], [["left"], []]).sides[0] === "bottom", "out of another side than one where another arrow comes in");
-check(same(go(box(0, 0), box(300, 0), [], { fromSide: "top", toSide: "top" }).sides, ["top", "top"]) && go(box(0, 0), box(300, 0), [], { bow: 0.2 }).curve && same(go(box(0, 0), box(300, 200), [], { bends: ["v", 100] }).points[0], [50, 60]), "by the sides, the bow or the bends it says");
+// ---------- its rows, in the page ----------
 {
-  const many = Array.from({ length: 300 }, (_, i) => ({ x: (i % 20) * 120, y: Math.floor(i / 20) * 120, w: 80, h: 80 }));
-  const t0 = performance.now();
-  for (let i = 0; i < 100; i++) go({ box: many[i] }, { box: many[299 - i] }, many.filter((_, n) => n !== i && n !== 299 - i));
-  const ms = (performance.now() - t0) / 100;
-  // GitHub's runner takes about 30 ms, a Mac far less.
-  check(ms < 50, "quickly, among 300 shapes", `${ms.toFixed(1)} ms each`);
+  // The page's own (web/frame/rows.ts), with a server that has the board, and may refuse, or not be there.
+  let there = cameWith({ e1: { type: "shape", ...at, text: "One" }, e2: { type: "shape", ...at, text: "Two" } });
+  let rev = 1;
+  const heard: Json[] = [];
+  const wrong: Json[] = [];
+  const lost: string[] = []; // answers that don't get back, though the change was made
+  const made = new Set<string>();
+  const theirs = (list: BoardEdit[]) => {
+    const done = applyBoard(there, list);
+    there = done.board;
+    if (done.paths.length) rev++;
+    return done.paths;
+  };
+  const call = async (op: string, a: Json) => {
+    heard.push({ op, ...a });
+    if (wrong.length) throw wrong.shift();
+    const since = a.since as number;
+    if (op === "board.edit" && !made.has(String(a.key))) theirs(a.edits as BoardEdit[]);
+    made.add(String(a.key));
+    if (lost.length) throw { code: "unavailable", message: lost.shift() };
+    return { rev, rows: since < rev ? [...rowsOf(there)] : [], ids: { elements: [...there.elements.keys()] } };
+  };
+  const real = globalThis.fetch;
+  Object.assign(globalThis, { window: { agentbookFrame: { call } }, fetch: async () => new Response(JSON.stringify({ rev, rows: [...rowsOf(there)] })) });
+  const { Rows } = await frame("frame/rows");
+  const rows = new Rows("board", META);
+  await rows.open();
+  Object.assign(globalThis, { fetch: real });
+  delete (globalThis as Json).window;
+  rows.again = 5;
+  const said: string[] = [];
+  const save = (list: BoardEdit[]) => rows.save({ edits: list }, (m: string) => said.push(m)).then(() => "", (e: Error) => `${e.name}: ${e.message}`);
+  const text = (id: string) => rows.now.get(`elements/${id}`)?.text;
+  theirs([{ set: "elements/e2", data: { text: "Two, by Bea" } }, { put: "elements/e3", data: { type: "note", ...at, text: "Bea's" } }]);
+  check((await save([{ set: "elements/e1", data: { text: "Uno" } }])) === "" && text("e1") === "Uno" && text("e2") === "Two, by Bea" && text("e3") === "Bea's" && there.elements.get("e1")?.text === "Uno", "a change is on the server, and what others did before it is here", [...rows.now]);
+  wrong.push({ code: "invalid_argument", message: "Couldn't save: the whiteboard is full." });
+  check((await save([{ set: "elements/e1", data: { text: "No" } }])) === "Refused: Couldn't save: the whiteboard is full." && text("e1") === "Uno" && !said.length, "one the server refuses says why");
+  lost.push("agentbook can't be reached.");
+  wrong.push({ code: "unavailable", message: "agentbook can't be reached." });
+  heard.length = 0;
+  check((await save([{ put: "elements/e4", data: { type: "note", ...at, text: "Once" } }])) === "" && text("e4") === "Once" && heard.length === 3 && new Set(heard.map((a) => a.key)).size === 1 && said.length === 2 && /offline/.test(said[0]), "one that doesn't get there, or whose answer doesn't, is sent again, and made once", [said, heard.length]);
+  wrong.push({ code: "unavailable", message: "Couldn't save: the elements are on brick-3, which is offline." });
+  check(/^Refused: .*brick-3/.test(await save([{ remove: "elements/e4" }])) && text("e4") === "Once", "but not where the server is, and what has the elements isn't");
+  heard.length = 0;
+  theirs([{ remove: "elements/e2" }]);
+  rows.ask();
+  rows.ask();
+  await sleep(40);
+  check(heard.length === 1 && heard[0].op === "board.since" && !rows.now.has("elements/e2") && rows.now.has(META), "what others took off goes, asked for once however often it's said", heard);
 }
 
 // ---------- from claude.ai ----------

@@ -165,7 +165,7 @@ try {
   const link = (await req("GET", `/api/pages/${made.id}/artifact`, undefined, me)).url as string;
   const base = new URL(link, URL_).pathname.replace(/[^/]*$/, "");
   const served = await req("GET", `${base}index.html`, undefined, me);
-  check(/id="agentbook-sheet"/.test(served.text) && /_sheet\/sheet\.js/.test(served.text) && !/parent\.postMessage\('mine'/.test(served.text), "it's served as agentbook's grid, whatever page came with it", served.text.slice(0, 300));
+  check(/_sheet\/sheet\.js/.test(served.text) && !/parent\.postMessage\('mine'/.test(served.text), "it's served as agentbook's grid, whatever page came with it", served.text.slice(0, 300));
   check((await req("GET", `${base}_sheet/sheet.js`, undefined, me)).status === 200 && (await req("GET", `${base}_sheet/sheet.css`, undefined, me)).status === 200 && (await req("GET", `${base}_sheet/../../x`, undefined, me)).status !== 200, "with the grid's own files");
   const all = await rowsAt(made.id);
   check(all.rows?.length === 5006 && all.rev > 0 && cellOf(all, "t1/r2", "item") === "Blue kayak", "and all of its rows", all.text?.slice(0, 200));

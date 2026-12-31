@@ -8,8 +8,9 @@ import fs from "node:fs";
 import path from "node:path";
 import noteRead from "../plugin/cli/tools/note-read.ts";
 import noteWrite from "../plugin/cli/tools/note-write.ts";
-import { cellHtml, inlineHtml, inlineMd, joinBlocks, parseBlocks, plainMd, plainText } from "../plugin/shared/notes-md.ts";
+import { inlineHtml, joinBlocks, parseBlocks, plainMd, plainText, standardMd } from "../plugin/shared/notes-md.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
+import { cellOf, cursorAfter, lineOf, pickAll } from "./harness-doc.ts";
 
 /* ---------- on its own ---------- */
 
@@ -29,16 +30,13 @@ check(round("# Title\n{: align=center}\n\nOne\n{: align=right}") === "# Title\n{
 
 const table = '| Area | Acceptance |\n| --- | --- |\n| Recovery | <p>Preserve the draft.</p><ul><li data-checked="false">Reconnect</li><li data-checked="true">Reopen <b>cached</b> notes</li></ul> |\n| Code | <pre><code class="language-text">status: &#42;ready&#42;<br>a &#124; b</code></pre> |\n| Deep | <ol><li>One<ul><li>Under</li></ul></li><li><p>Two</p></li></ol> |';
 const rows = parseBlocks(table)[0].rows!;
-check(rows[1][1] === "Preserve the draft.\n- [ ] Reconnect\n- [x] Reopen <b>cached</b> notes" && rows[2][1] === "```text\nstatus: *ready*\na | b\n```" && rows[3][1] === "1. One\n  - Under\n1. Two", "ChatGPT's lists, to-dos and code in a cell are read as lines of it", JSON.stringify(rows));
-check(JSON.stringify(parseBlocks(round(table))[0].rows) === JSON.stringify(rows) && round(table).includes("status: *ready*<br>a \\| b"), "and kept as markdown, a cell's lines apart by <br>", round(table));
-const cell = cellHtml("Keep:\n- [ ] one\n- [x] two\n1. a\n1. b\n  - c\n```js\nx < 1\n```");
-check((cell.match(/cl--todo/g) || []).length === 2 && /data-n="2\."/.test(cell) && /--depth:1/.test(cell) && /<pre class="cl-code" data-lang="js" spellcheck="false">x &lt; 1<\/pre>/.test(cell) && cellHtml("just **words**") === "just <b>words</b>", "each drawn as what it is", cell);
-
-// Read back from the editor's elements, as a browser has them.
-const el = (tagName: string, dataset: Record<string, string>, ...kids: (object | string)[]) => ({ nodeType: 1, nodeValue: null, tagName, dataset, classList: { contains: (c: string) => c === "cl" && tagName === "DIV" }, getAttribute: (k: string) => dataset[`@${k}`] ?? null, get textContent(): string { return kids.map((k) => (typeof k === "string" ? k : (k as { textContent: string }).textContent)).join(""); }, childNodes: kids.map((k) => (typeof k === "string" ? { nodeType: 3, nodeValue: k, textContent: k, childNodes: [] } : k)) });
-const read = (...kids: (object | string)[]) => inlineMd(el("DIV", {}, ...kids) as never);
-check(read(el("DIV", {}, "Keep:"), el("DIV", { l: "- [ ] " }, "one"), el("DIV", { l: "  - " }, "two", el("BR", {})), el("PRE", { lang: "js" }, "x\ny\n")) === "Keep:\n- [ ] one\n  - two\n```js\nx\ny\n```", "and read back the same", JSON.stringify(read(el("DIV", {}, "Keep:"), el("DIV", { l: "- [ ] " }, "one"), el("DIV", { l: "  - " }, "two", el("BR", {})), el("PRE", { lang: "js" }, "x\ny\n"))));
-check(read("so ", el("SPAN", { x: "$x^2$", tex: "x^2" }, "drawn"), " see ", el("A", { h: "files/r.pdf", "@href": "/api/notes/n/files/r.pdf" }, "it")) === "so $x^2$ see [it](files/r.pdf)", "a formula and a file's link come back as they're written");
+check(rows[1][1] === "Preserve the draft.\n- [ ] Reconnect\n- [x] Reopen <b>cached</b> notes" && rows[2][1] === "`status: *ready*`\n`a | b`" && rows[3][1] === "1. One\n  - Under\n1. Two", "ChatGPT's lists, to-dos and code in a cell are read as lines of it", JSON.stringify(rows));
+check(JSON.stringify(parseBlocks(round(table))[0].rows) === JSON.stringify(rows) && round(table).includes("`status: *ready*`<br>`a \\| b`"), "and kept as markdown, a cell's lines apart by <br>", round(table));
+// A cell's code between ``` is lines of code to everything else that reads markdown, and the rest stays as it's written.
+const coded = standardMd("|Step|How|\n|---|---|\n| 1 | Run:<br>```sh<br>npm ci<br><br>  a `b` \\| c<br>```<br>- [ ] then this |\n\n* one  \n  two");
+check(coded === "| Step | How |\n| --- | --- |\n| 1 | Run:<br>`npm ci`<br><br>``  a `b` \\| c``<br>- [ ] then this |\n\n* one  \n  two", "code between ``` in a cell is lines of code", coded);
+const kept = "|Step|How|\n|---|:--|\n|1|- [ ] one<br>  - in ```x``` it|\n\n```md\n| a | ```sh<br>x<br>``` |\n```";
+check(standardMd(kept) === kept, "and a table without any stays as it's written", standardMd(kept));
 check(inlineHtml("[it](files/r.pdf)", { file: (h) => `/at/${h}` }) === '<a href="/at/files/r.pdf" data-h="files/r.pdf">it</a>' && inlineHtml("[x](javascript:alert(1))").includes("[x]"), "a file's link goes to it, and no script's does");
 
 const shared = plainMd("Hi $x$\n{: align=center}\n\n```ask\nWhat next?\n```\n\n[R.pdf](files/r.pdf)\n\n```math\na\n```");
@@ -127,56 +125,61 @@ The end.
   // Drawn.
   const tab = await t.openTab();
   await tab.go(`#/notes/${id}`);
-  check(!!(await until(() => tab.js(`!!document.querySelector(".blk--drawn .vz-tex math") && !!document.querySelector(".blk--drawn svg") && document.querySelectorAll(".tex math").length === 2`))), "its formulas and its diagram are drawn, in a line and in a cell too", await tab.js(`[...document.querySelectorAll(".blk--drawn, .tex")].map((e) => e.outerHTML.slice(0, 300)).join("\\n")`));
-  check((await tab.js(`document.querySelector(".blk--p").textContent.includes("costs $5") && [...document.querySelectorAll(".blk--drawn .bt")].every((e) => getComputedStyle(e).display === "none")`)) === true, "with their source folded, and a price left alone");
-  check((await tab.js(`JSON.stringify([getComputedStyle(document.querySelector(".blk--h1")).textAlign, /Iowan|Charter|Georgia/.test(getComputedStyle(document.querySelector(".doc-b")).fontFamily)])`)) === '["center",true]', "its title is in the middle, and its words in a serif");
+  // A formula in a line, by its TeX.
+  const inLine = (tex: string) => `[...document.querySelectorAll('[data-note-doc] [data-t="math"]')].find((x) => x.querySelector("annotation")?.textContent === ${JSON.stringify(tex)})`;
+  check(!!(await until(() => tab.js(`!!document.querySelector('[data-is="math"] .vz-tex math') && !!document.querySelector('[data-is="mermaid"] svg') && document.querySelectorAll('[data-t="math"] math').length === 2`))), "its formulas and its diagram are drawn, in a line and in a cell too", await tab.js(`[...document.querySelectorAll('[data-is="math"], [data-is="mermaid"], [data-t="math"]')].map((e) => e.outerHTML.slice(0, 300)).join("\\n")`));
+  check((await tab.js(`document.querySelector('[data-is="text"]').textContent.includes("costs $5") && !document.querySelector(".or-source")`)) === true, "with their source folded, and a price left alone");
+  check((await tab.js(`JSON.stringify([getComputedStyle(document.querySelector('[data-is="h1"] [data-w]')).textAlign, /Iowan|Charter|Georgia/.test(getComputedStyle(document.querySelector(".doc-b")).fontFamily)])`)) === '["center",true]', "its title is in the middle, and its words in a serif");
   check((await tab.js(`document.querySelector(".nb-file[download]")?.textContent`))?.includes("PDFThe report") === true, "its file is there to save", await tab.js(`document.querySelector(".nb-file")?.outerHTML`));
-  const played = await tab.js(`(async () => { const a = document.querySelector(".nb-img audio"); a.muted = true; if (!(a.duration > 0)) await new Promise((r) => a.addEventListener("loadedmetadata", r, { once: true })); a.currentTime = 20; await new Promise((r) => a.addEventListener("seeked", r, { once: true })); return JSON.stringify([Math.round(a.duration), Math.round(a.currentTime)]); })()`);
+  const played = await tab.js(`(async () => { const a = document.querySelector('[data-is="picture"] audio'); a.muted = true; if (!(a.duration > 0)) await new Promise((r) => a.addEventListener("loadedmetadata", r, { once: true })); a.currentTime = 20; await new Promise((r) => a.addEventListener("seeked", r, { once: true })); return JSON.stringify([Math.round(a.duration), Math.round(a.currentTime)]); })()`);
   check(played === "[30,20]", "its sound plays from where you pick", String(played));
   await sleep(900);
   await tab.shot("doc-blocks");
 
   const kept = async (re: RegExp) => !!(await until(async () => re.test((await doc()).text), 6000));
   // A to-do in a cell, ticked at its box.
-  await tab.js(`document.querySelector(".cl--todo").scrollIntoView({ block: "center" })`);
-  const box = JSON.parse(await tab.js(`(() => { const r = document.querySelector(".cl--todo").getBoundingClientRect(); return JSON.stringify([r.x + 7, r.y + 11]); })()`));
-  await tab.clickAt(box[0], box[1]);
+  await tab.click("td .or-cell-sign input");
   check(await kept(/- \[x\] first<br>- \[x\] second<br>and \$x_1\$/), "a to-do in a cell is ticked at its box, and the rest of the cell stays", (await doc()).text.split("\n").find((l) => /first/.test(l)));
 
   // A formula's source, opened and changed.
-  await tab.click(".blk--drawn .vz-tex");
-  check((await until(() => tab.js(`document.activeElement?.closest(".blk--drawn.is-editing") ? document.activeElement.textContent : null`), 3000)) === "\\int_0^1 x^2\\,dx = \\frac{1}{3}", "a click on a formula opens its TeX");
+  const drawn = '[data-is="math"] .vz-tex';
+  await tab.click(drawn);
+  await until(() => tab.js(`!!document.querySelector('[data-is="math"][data-on]')`), 3000);
+  await tab.click(drawn);
+  check((await until(() => tab.js(`document.activeElement?.closest(".or-source") ? document.activeElement.value : null`), 3000)) === "\\int_0^1 x^2\\,dx = \\frac{1}{3}", "a click on a formula picks it, and another opens its TeX");
+  await tab.js(`document.activeElement.setSelectionRange(1e4, 1e4)`);
   await tab.type(" + y");
-  check(!!(await until(() => tab.js(`/y/.test(document.querySelector(".blk--drawn .vz-tex math")?.textContent.split("3").pop() || "")`), 4000)), "what's drawn follows as it's typed", await tab.js(`document.querySelector(".blk--drawn .vz-tex")?.textContent`));
+  check(!!(await until(() => tab.js(`/y/.test(document.querySelector('${drawn} math')?.textContent.split("3").pop() || "")`), 4000)), "what's drawn follows as it's typed", await tab.js(`document.querySelector('${drawn}')?.textContent`));
   check(await kept(/\\frac\{1\}\{3\} \+ y/), "and it's kept");
   await tab.type(" + \\\\frac{");
-  check(!!(await until(() => tab.js(`!!document.querySelector(".blk--drawn .vz-tex--err")`), 4000)), "one that can't be read says so");
+  check(!!(await until(() => tab.js(`!!document.querySelector('[data-is="math"] .vz-tex--err')`), 4000)), "one that can't be read says so");
   for (let i = 0; i < 9; i++) await tab.key("Backspace");
   await until(() => tab.js(`!document.querySelector(".vz-tex--err")`), 4000);
 
   // One typed in a line, and changed in its box.
-  await tab.js(`(() => { const b = [...document.querySelectorAll(".bt")].find((x) => x.textContent === "The end."); b.focus(); getSelection().selectAllChildren(b); getSelection().collapseToEnd(); })()`);
+  await tab.js(cursorAfter("The end."));
   await tab.type(" So $e=mc^2$");
-  check(!!(await until(() => tab.js(`!!document.querySelector('.tex[data-tex="e=mc^2"] math')`), 4000)), "TeX typed between $ signs is drawn as you close it", await tab.js(`[...document.querySelectorAll(".bt")].pop().innerHTML`));
+  check(!!(await until(() => tab.js(`!!${inLine("e=mc^2")}`), 4000)), "TeX typed between $ signs is drawn as you close it", await tab.js(`${lineOf("The end.")}.innerHTML`));
   await tab.type("is it.");
   check(await kept(/The end\. So \$e=mc\^2\$\s?is it\./), "and you go on typing after it", (await doc()).text.slice(-80));
-  await tab.click('.tex[data-tex="e=mc^2"]');
-  await until(() => tab.js(`!!document.querySelector(".nb-texinput")`), 3000);
+  await tab.js(`${inLine("e=mc^2")}.querySelector(".katex").click()`);
+  await until(() => tab.js(`document.activeElement?.getAttribute("aria-label") === "The formula, in TeX"`), 3000);
+  await tab.js(`document.activeElement.select()`);
   await tab.type("E=mc^3");
   await tab.key("Enter");
   check(await kept(/So \$E=mc\^3\$/), "a click on it changes it in a box", (await doc()).text.slice(-80));
 
   // A line added elsewhere leaves what's drawn as it was.
-  await tab.js(`(() => { window.was = [...document.querySelectorAll("[data-nb-drawn] svg")].pop(); const b = document.querySelector(".blk--p .bt"); b.focus(); getSelection().selectAllChildren(b); getSelection().collapseToEnd(); })()`);
+  await tab.js(`window.was = document.querySelector('[data-is="mermaid"] svg')`);
+  await tab.js(cursorAfter("costs $5."));
   await tab.key("Enter");
   await tab.type("One more.");
-  check(await kept(/costs \$5\.\n\nOne more\./) && (await tab.js(`window.was.isConnected && document.querySelectorAll(".blk--drawn .vz-tex math").length === 1`)) === true, "a line added above a diagram doesn't draw it again");
+  check(await kept(/costs \$5\.\n\nOne more\./) && (await tab.js(`window.was.isConnected && document.querySelectorAll('${drawn} math').length === 1`)) === true, "a line added above a diagram doesn't draw it again");
 
   // A list typed in a cell.
-  await tab.js(`(() => { const c = document.querySelectorAll(".tc")[2]; c.focus(); getSelection().selectAllChildren(c); })()`);
-  await tab.type("- a");
-  await tab.js(`document.activeElement.blur()`);
-  check(!!(await until(() => tab.js(`document.querySelectorAll(".tc")[2].querySelector('.cl--ul')?.textContent === "a"`), 3000)), "a list typed in a cell is drawn as one when you leave it", await tab.js(`document.querySelectorAll(".tc")[2].innerHTML`));
+  await tab.js(pickAll(cellOf(1, 0)));
+  for (const c of "- a") await tab.type(c);
+  check(!!(await until(() => tab.js(`!!${cellOf(1, 0)}.querySelector(".or-cell-sign")`), 3000)) && (await kept(/\| - a \| Do:/)), "a list typed in a cell is drawn as one", await tab.js(`${cellOf(1, 0)}.innerHTML`));
 
   // Its question, asked.
   await tab.click("[data-nb-q]");
@@ -184,7 +187,7 @@ The end.
   check(/data-ref="agent:/.test(String(asked)), "Ask puts its question in a comment, an agent named, for you to send", String(asked));
 
   // A file put in by hand.
-  await tab.js(`(() => { const b = [...document.querySelectorAll(".bt")].find((x) => x.textContent.startsWith("See")); const d = new DataTransfer(); d.items.add(new File(["a,b\\n1,2\\n"], "Numbers of May.csv", { type: "text/csv" })); const r = b.getBoundingClientRect(); b.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: d, clientX: r.x + 5, clientY: r.y + 5 })); })()`);
+  await tab.js(`(() => { const b = ${lineOf("See")}; const d = new DataTransfer(); d.items.add(new File(["a,b\\n1,2\\n"], "Numbers of May.csv", { type: "text/csv" })); const r = b.getBoundingClientRect(); b.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: d, clientX: r.x + 5, clientY: r.y + 5 })); })()`);
   check(await kept(/\[Numbers of May\.csv\]\(files\/[\w.-]+\.csv\)/), "a file dropped in is kept in the doc, by its name", (await doc()).text.slice(-400));
 
   // How it looks, from its head.
@@ -237,16 +240,16 @@ The end.
   check(!!read.error && !!person.error && on.instructions === "Only we read this.", "nor does an agent read one before it's put on it, even one shared with its person", JSON.stringify([read, person, on.instructions]));
   const btab = await t.openTab(bob);
   await btab.go(`#/notes/${id}`);
-  check(!!(await until(() => btab.js(`!!document.querySelector(".blk--drawn .vz-tex math") && !document.querySelector(".nt-keep, .nh-aa, [data-nb-q]")`), 6000)), "with its formulas, and nothing to change");
-  await btab.js(`document.querySelector(".blk--drawn .vz-tex").click()`);
+  check(!!(await until(() => btab.js(`!!document.querySelector('${drawn} math') && !document.querySelector(".nt-keep, .nh-aa, [data-nb-q]")`), 6000)), "with its formulas, and nothing to change");
+  for (let i = 0; i < 2; i++) await btab.click(drawn);
   await sleep(200);
-  check((await btab.js(`!document.querySelector(".is-editing")`)) === true, "a click opens nothing for them");
+  check((await btab.js(`!document.querySelector(".or-source, [data-note-doc] [contenteditable=true]")`)) === true, "a click opens nothing for them");
 
   // On a phone, and in the dark.
   const phone = await t.openTab(undefined, 390, 800);
   await phone.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await phone.go(`#/notes/${id}`);
-  await until(() => phone.js(`!!document.querySelector(".blk--drawn svg") && !!document.querySelector(".vz-tex math")`));
+  await until(() => phone.js(`!!document.querySelector('[data-is="mermaid"] svg') && !!document.querySelector('${drawn} math')`));
   await sleep(900);
   check((await phone.js("document.documentElement.scrollWidth")) <= 390, "on a phone, the doc is no wider than it", String(await phone.js("document.documentElement.scrollWidth")));
   await phone.shot("doc-blocks-phone");

@@ -49,14 +49,16 @@ A Sheet holds at most 25,000 rows across its tabs and 64 MB, the limits of one a
 
 ## Edits: one way in, for the page and for agents
 
-Every change to a Sheet is a list of edits sent to the server, which applies them in one transaction, calculates, and writes the rows that changed. The page and agents send the same edits. They're shaped as Claude's `applyEdits` is (topic.sheets of the Docs connector), so an agent that has worked a Claude Sheet already knows them:
+Every change to a Sheet goes to the server, which makes it in one transaction, calculates, and writes the rows that changed. An agent's is a list of edits, shaped as Claude's `applyEdits` is (topic.sheets of the Docs connector), so an agent that has worked a Claude Sheet already knows them:
 
 - **Reads:** `readSheets` (the tabs, their size, what's frozen) and `readCells` (a range, as Claude's, with its dropdowns and checkboxes). A range is read whole, with no 1,000-row stop, in parts of at most 10,000 cells.
 - **Edits:** `writeCells`, `insertRows`, `deleteRows`, `moveRows`, `sortRows`, `insertColumns`, `deleteColumns`, `setColumn` (name, type, width, options), `addTab`, `renameTab`, `moveTabs`, `deleteTab`, `setFrozen`.
 
-The page names cells by their row and column ids, which don't go stale while others insert, sort or delete. An agent names them by address (`B7`) with the revision it read, as on Claude, and an edit whose rows or columns have moved since is refused, to read again.
+An agent names cells by address (`B7`) with the revision it read, as on Claude, and an edit whose rows or columns have moved since is refused, to read again.
 
-A Sheet's rows are written only this way, so every write is calculated. `ab_artifact_data` reads them and refuses to write them. Agents get one tool, `ab_sheet`, which takes a read or an `applyEdits`.
+The page sends the rows somebody changed, and in each only what's changed: its cells, its place, what else it says. They're named by the ids of rows and columns, which don't go stale while others insert, sort or delete. So what two people do at once is put together (server/sheet-rows.ts): each cell, field, tab and column by itself, whoever's change comes last where it's the same one, and a row, column or tab that one of them took out stays out.
+
+A Sheet's rows are written only in these two ways, so every write is calculated. `ab_artifact_data` reads them and refuses to write them. Agents get one tool, `ab_sheet`, which takes a read or an `applyEdits`.
 
 ## Formulas
 
@@ -124,11 +126,15 @@ Three more every app would use: a batch of writes from the bridge in one call, a
 
 ## The page
 
-A frame of our own, like the deck's: plain TypeScript in `web/sheet/`, built in server/web-assets.ts, reading rows through the bridge and sending edits to the server. There's no grid or long-list library in the repo, so it draws its own: rows of one height, and only those on screen, so 1,328 rows scroll as smoothly as 35, with the header and frozen columns held in place.
+A frame of its own, like the deck's, with the sheet editor of `@open-relics/react` in it (`@open-relics/react/editor/standalone/sheet`): the one Open Relics has, so what's put right in one is right in both. It draws rows of one height, and only those on screen, so 1,328 rows scroll as smoothly as 35, with the header and frozen columns held in place. What's ours is what the package can't know:
+
+- **The rows, and who may change them** (web/frame/rows.ts, web/sheet/main.ts): they come through the bridge, and what somebody changed goes to the server as rows (web/sheet/rows.ts).
+- **What formulas come to:** the package has a calculator too, which isn't in our script (server/web-assets.ts). Ours is the server's, so every reader has the same number.
+- **Its colors** in each edition, and the size of its text (web/sheet/sheet.css, web/themes/editor.css).
 
 What a person can do in it, in the order it's built:
 
-1. Read: scroll, frozen rows and columns, widths, each type drawn as itself (a checkbox ticks, a dropdown is a coloured pill, a person is a chip), and a formula's value.
+1. Read: scroll, frozen rows and columns, widths, each type drawn as itself (a checkbox ticks, a dropdown is a coloured pill), and a formula's value.
 2. Edit a cell, or a formula in a bar above the grid, with the cells it names outlined. Paste a block from another sheet (tab-separated text), fill down with references moved, undo their own.
 3. Rows: add, insert, delete, move. Columns: add, rename, change type, resize, delete.
 4. Sort by a column, which saves the order for everyone. Filter, for the person alone, as Claude does.
@@ -144,11 +150,11 @@ There's no list of types. A type is told by its marker file, and that test is co
 The rest follows what slides touched in d5f5948:
 
 - **Format:** plugin/shared/sheet.ts, with `sheetProblem()` to check it and `sheetShell()` for the `index.html` the server writes.
-- **Edits and calculation:** server/api/sheets.ts for the reads and `applyEdits`, plugin/shared/sheet-edits.ts for what an edit does (the page shows it at once with the same code), server/sheet-calc.ts for the engine, plugin/shared/sheet-refs.ts for the tokenizer and references by id.
+- **Edits and calculation:** server/api/sheets.ts for the reads and `applyEdits`, plugin/shared/sheet-edits.ts for what an edit does, server/sheet-rows.ts for what comes from the page, server/sheet-calc.ts for the engine, plugin/shared/sheet-refs.ts for the tokenizer and references by id.
 - **Server:** in server/api/artifacts.ts, `withViewer` (check and write the shell), serving the viewer, `artifactCheckForAgent`, search text from the rows' values (through `searchArtifactsBy`), download as one file, and the title from `sheet.json`.
 - **Agents:** `ab_sheet`, and a topic `sheets` in `ab_artifact_guide` (the format, the edits, formulas and the functions we lack), a sheet branch in `ab_artifact_check` (every cell names a column of its tab, every dropdown cell is one of its options, every value fits its column's type, no formula is an error), and `ab_artifact_write` taking a folder with `sheet.json`, a `.csv` or an `.xlsx`.
 - **Artifacts:** New Sheet in the list, its tile and icon.
-- **Tests:** test/sheets.ts, test/sheet-calc.ts (the 40 formulas above and the two workloads, with their times) and test/sheets-ui.ts, with the two real sheets as samples.
+- **Tests:** test/sheets.ts, test/sheet-calc.ts (the 40 formulas above and the two workloads, with their times), test/sheet-rows.ts (two people at once) and test/sheets-ui.ts, with the two real sheets as samples.
 
 ## Bringing one in, and taking it out
 
@@ -189,7 +195,7 @@ Step 4 is the largest. Steps 1 and 2 help every artifact, and are worth doing on
 - Comments on one cell. A Sheet has the comments every artifact has.
 - The phone's own date picker for a date cell.
 - QUERY, MMULT, MINVERSE, MDETERM, IMPORTRANGE, IMPORTDATA, GOOGLEFINANCE, GOOGLETRANSLATE, IMAGE and some functions for bonds: 39 of the 512 asked for. A formula with one keeps the value it came with.
-- Merged cells, conditional formats, charts and pivot tables, which an import says it left.
+- Pivot tables. And an import from Claude or Excel leaves merged cells, conditional formats and charts, and says so, though the page draws those of a Sheet that has them (one from another Open Relics app).
 
 ## To decide
 

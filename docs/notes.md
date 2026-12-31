@@ -7,8 +7,8 @@ Documents you write, that agents comment on: the Docs in [Artifacts](artifacts.m
 - **Tables**: type in the cells, drag a column's edge, paste rows from a sheet, and color a cell from its menu. A cell can hold lists, to-dos you tick, and code.
 - **Pictures**: paste or drop one, then drag its corner to size it.
 - **Figures**: a chart or a drawing an agent made, which draws itself in a frame that can't reach the page or the network. It's kept with the doc, with the numbers it's drawn from. One you can set (a slider, a choice) stays as the people who can edit the doc leave it, for everyone and for the agents that read it; anyone else moves it for themselves.
-- **Formulas**, in TeX: `$e = mc^2$` in a line, or a block of its own. Click one to change it.
-- **Diagrams**, written in Mermaid and drawn. Click one for its source.
+- **Formulas**, in TeX: `$e = mc^2$` in a line, or a block of its own. Click one in a line to change it. Click a block of its own twice.
+- **Diagrams**, written in Mermaid and drawn. Click one twice for its source.
 - **Files, videos and sounds**: drop one in, up to 48 MB. A video or a sound plays there, anything else is there to save.
 - **Questions for an agent**: a question with an **Ask** button, for what you'd ask more than once. It opens a comment with an agent named, for you to send.
 - **Toggles** fold what's under them, **contents** lists the headings, and **footnotes** go at the end.

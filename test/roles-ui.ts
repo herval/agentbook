@@ -7,6 +7,7 @@
 // Run: node test/roles-ui.ts   (needs Chrome: CHROME=<path>)
 
 import { check, sleep, start, until } from "./harness-chrome.ts";
+import { BLOCK, pickWords, tool, TOOLS } from "./harness-doc.ts";
 import type { Json } from "./harness-types.ts";
 
 const t = await start("roles-ui", 7760, 25);
@@ -50,7 +51,7 @@ try {
   const controls = async (tab: Tab): Promise<string[]> => (await tab.js(CONTROLS)) || [];
   const changes = async (tab: Tab) => (await controls(tab)).filter((c) => CHANGES.test(c));
   const said = `(document.querySelector('.pg-title .role, .nh-tools .role')?.textContent || '')`;
-  const ready = (kind: string) => (kind === "doc" ? "document.querySelectorAll('.blk').length > 4 && !!document.querySelector('.cc')" : "!!document.querySelector('.pg-title h1') && !!document.querySelector('.pg-bar')");
+  const ready = (kind: string) => (kind === "doc" ? `document.querySelectorAll("${BLOCK}").length > 4 && !!document.querySelector(".cc")` : "!!document.querySelector('.pg-title h1') && !!document.querySelector('.pg-bar')");
   for (const [user, role] of Object.entries(ROLES)) {
     const tab = (tabs[user] = await t.openTab(as[user], 1280, 900));
     for (const kind of Object.keys(made)) {
@@ -89,8 +90,6 @@ try {
   // ---------- who can comment, in the doc ----------
   const { cam, vic } = tabs;
   const doc = () => req("GET", api("doc"), { cookie });
-  const pickWords = (words: string) => `(() => { for (const b of document.querySelectorAll('.bt')) { const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { const i = n.data.indexOf(${JSON.stringify(words)}); if (i < 0) continue; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + ${words.length}); const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.dispatchEvent(new Event('selectionchange')); b.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); return true; } } return false; })()`;
-  const TOOLS = `[...document.querySelectorAll('.nb-tb button')].map((b) => b.textContent.trim() + (b.disabled ? ' (off)' : '')).join()`;
   for (const tab of [cam, vic]) {
     await tab.go(hash("doc"));
     await until(() => tab.js(ready("doc")));
@@ -101,8 +100,7 @@ try {
   check((await vic.js(TOOLS)) === "" && !(await vic.js(`!!document.querySelector('.cc ab-box, .cc textarea, .cc input')`)), "by who can only view it, nothing, and its comments have no box to answer in", String(await vic.js(TOOLS)));
   await cam.shot("doc-cam-words");
   // Suggest: other words for them.
-  const suggest = `[...document.querySelectorAll('.nb-tb button')].find((b) => b.textContent.trim() === 'Suggest')`;
-  await cam.js(`${suggest}.click()`);
+  await cam.js(tool("Suggest"));
   await until(() => cam.js(`document.activeElement?.getAttribute('aria-label') === 'What it should say instead'`));
   await cam.type("ten dollars");
   await cam.shot("doc-cam-suggest");
@@ -110,7 +108,7 @@ try {
   const suggested = await until(async () => (await doc()).suggestions?.find((x: Json) => x.by?.user === "cam"), 6000);
   const text = String((await doc()).text);
   check(suggested?.find === "twelve dollars" && suggested.replace === "ten dollars" && /twelve dollars a month/.test(text), "what they type in its place is a suggestion, and the doc still says what it said", JSON.stringify([suggested, text]));
-  check(await until(() => cam.js(`document.querySelector('del.sg')?.textContent === 'twelve dollars' && document.querySelector('ins.sg')?.textContent === 'ten dollars'`), 6000), "struck out and written in where it goes");
+  check(await until(() => cam.js(`document.querySelector('.sg:not(ins)')?.textContent === 'twelve dollars' && document.querySelector('ins.sg')?.textContent === 'ten dollars'`), 6000), "struck out and written in where it goes");
   const acts = await changes(cam);
   check(!acts.some((c) => /^(Accept|Reject)/.test(c)), "with no Accept or Reject for them", JSON.stringify(acts));
   await cam.shot("doc-cam-suggested");
@@ -120,7 +118,7 @@ try {
   // Comment, by the button and by its key.
   await cam.js(pickWords("the first"));
   await until(async () => /^Comment/.test(String(await cam.js(TOOLS))));
-  await cam.js(`[...document.querySelectorAll('.nb-tb button')][0].click()`);
+  await cam.js(tool("Comment"));
   await until(() => cam.js(`!!document.activeElement?.closest('.cc, .nc, aside, [class*=rail]') && document.activeElement.matches('ab-box, textarea, [contenteditable]')`), 5000);
   await cam.type("Who are they?");
   await cam.key("Enter");
@@ -173,7 +171,7 @@ try {
         await tab.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
         for (const kind of ["doc", "page"]) {
           await tab.go(hash(kind));
-          await until(() => tab.js(kind === "doc" ? "document.querySelectorAll('.blk').length > 4" : "!!document.querySelector('.pg-title h1')"));
+          await until(() => tab.js(kind === "doc" ? `document.querySelectorAll("${BLOCK}").length > 4` : "!!document.querySelector('.pg-title h1')"));
           await tab.js(`document.querySelector('.install-bar [aria-label="Dismiss install banner"], [aria-label="Dismiss install banner"]')?.click()`);
           await sleep(500);
           if (scheme === "light") check(await tab.js(`document.documentElement.scrollWidth <= ${w} && [...document.querySelectorAll('.nh-tools > *, .pg-title > *')].every((e) => e.getBoundingClientRect().right <= ${w})`), `${name}, a ${kind} at ${w}: its head fits`);
