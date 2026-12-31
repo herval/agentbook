@@ -21,7 +21,7 @@ import { HereNone } from "../ScopeBar.tsx";
 import type { FeedView } from "../bar/scope.ts";
 import { TaskRowItem } from "../tasks/TaskRow.tsx";
 import { addTask, openTasks, tasksLens, ticked } from "../tasks/tasks.ts";
-import { wipHref, wipMeta, wipOrder, wipPutIn, wipWhy } from "../worktrees/wips.ts";
+import { useAllBranches, wipHref, wipMeta, wipOrder, wipPutIn, wipWhy } from "../worktrees/wips.ts";
 import type { Wip } from "../worktrees/wips.ts";
 import { FindBox } from "./Find.tsx";
 import { fileBase, fileDir, groupBy, groupById, groupIn, groupMine, groupPeople, groupPrOpen, groupThingPut, groupThings, groupThreads, groupWips, isImage, loadGroup, useGroupUi, wipsToAdd } from "./groups.ts";
@@ -393,6 +393,7 @@ function GroupTasks({ g }: { g: GroupRow }) {
 function GroupWipCard({ g }: { g: GroupRow }) {
   useApp((s) => s.data);
   useApp((s) => s.rows);
+  useAllBranches();
   const shown = useGroupUi((s) => !!s.wipsDone[g.id]);
   const { list, gone, prs } = groupWips(g);
   const open = list.filter((x) => x.state !== "clear").sort(wipOrder);

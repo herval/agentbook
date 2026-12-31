@@ -17,7 +17,7 @@ import { model, plural } from "../../lib/format.ts";
 import { getDraft, setDraft } from "../../lib/hooks.ts";
 import { canEdit } from "../../lib/may.ts";
 import { agentOf, getApp, useApp } from "../../lib/store.ts";
-import type { AgentRow, AgentSeen, BranchList, GroupRow, PageRow } from "../../lib/types.ts";
+import type { AgentRow, AgentSeen, BranchList, BranchRow, GroupRow, PageRow } from "../../lib/types.ts";
 import type { MenuRow } from "../MenuPick.tsx";
 import { writesPages } from "../pages/pages.ts";
 import { useSendTask } from "../tasks/tasks.ts";
@@ -28,18 +28,16 @@ import { useCompose } from "./compose.ts";
 // A checkout of a workspace on one machine (workspaces()), and one with its branches as its machine listed them.
 export type Checkout = Ws["checkouts"][number];
 export type Project = Checkout & BranchList;
-// A branch of a checkout's, as its machine lists it: with its worktree, if it has one.
-type BranchRow = { name: string; at?: string; worktree?: string | boolean | null };
 
 // What the composer keeps while it's on screen (the old S.cloudOpen, S.branchLists, S.sending): the "pull from cloud"
-// box open; the branches of folders the state doesn't list them for, per "machine|folder" (fetched, false when they
-// couldn't be, null while they're asked for); the boxes sending now, by their draft key; and the phone's bottom sheet
+// box open; the branches of the folders picked there, per "machine|folder" (fetched, with the `full_v` their folder had
+// then; false when they couldn't be, null while they're asked for the first time); the boxes sending now, by their draft key; and the phone's bottom sheet
 // that's open, by its composer's draft key, so the feed's and a page's can't open or close each other; and the place
 // where you picked an agent's gateway over the folder named there (placeAt).
 interface ComposeUi {
   cloudOpen: boolean;
   sheetOpen: string | null;
-  branchLists: Record<string, BranchList | false | null>;
+  branchLists: Record<string, (BranchList & { full_v?: string }) | false | null>;
   sending: Record<string, boolean>;
   gatewayAt: string;
   // The boxes whose next thread starts on Admin, by their draft key: the agent that's picked for. It's for that one
@@ -119,18 +117,27 @@ export const postGroups = (): GroupRow[] => (data()?.groups || []).filter((g) =>
 // What the composer's "where it goes" says: "" your feed, a page's id, or a group's as "group:<id>".
 export const pickedGroup = (pick: string | null | undefined): GroupRow | null => (String(pick || "").startsWith("group:") ? (data()?.groups || []).find((g) => g.id === pick.slice(6)) || null : null);
 
-// A checkout with its branches: the state lists them for folders sessions ran in; for the others they're
-// asked of its machine, once (wantBranches).
+// A checkout with its branches, once they're here. The chrome only says that a folder has some (`full_v`, for one threads
+// ran in), so the picked one's are asked for (wantBranches), and again as its Branch menu opens, if they changed since.
 export function withBranches(c: Checkout, lists: ComposeUi["branchLists"]): Project {
   if (c.branches) return c;
   const got = lists[`${c.machine}|${c.root}`];
-  return got ? { ...c, ...got } : c;
+  return got ? { ...c, ...(c.full_v ? {} : { branch: got.branch }), branches: got.branches } : c;
 }
-export function wantBranches(c: Pick<Checkout, "machine" | "root">) {
+const askingBranches = new Set<string>();
+export function wantBranches(c: Pick<Checkout, "machine" | "root" | "full_v">, opened = false) {
   const key = `${c.machine}|${c.root}`;
-  if (key in useComposeUi.getState().branchLists) return;
-  useComposeUi.setState((s) => ({ branchLists: { ...s.branchLists, [key]: null } }));
-  getJSON<BranchList>(`/api/branches?root=${encodeURIComponent(c.root)}&machine=${encodeURIComponent(c.machine)}`).then((b) => useComposeUi.setState((s) => ({ branchLists: { ...s.branchLists, [key]: b || false } })));
+  const { branchLists } = useComposeUi.getState();
+  const had = branchLists[key];
+  if (askingBranches.has(key) || (key in branchLists && (!opened || (had && had.full_v === c.full_v)))) return;
+  askingBranches.add(key);
+  if (!had) useComposeUi.setState((s) => ({ branchLists: { ...s.branchLists, [key]: null } }));
+  getJSON<BranchList>(`/api/branches?root=${encodeURIComponent(c.root)}&machine=${encodeURIComponent(c.machine)}`)
+    .catch((): null => null)
+    .then((b) => {
+      askingBranches.delete(key);
+      useComposeUi.setState((s) => ({ branchLists: { ...s.branchLists, [key]: b ? { ...b, full_v: c.full_v } : had || false } }));
+    });
 }
 // A repo the agent's machine has no checkout of: it's cloned there first, or the post waits for the clone
 // adding it started. Its folder says "(clone)", and this when you point at it.
@@ -142,7 +149,7 @@ export function cloneTitle(w: Ws, machine: string) {
 }
 
 // What a branch's facts say (app.ts branchFacts): its uncommitted files, its commits not on its base, how far behind.
-const branchFacts = (w: Wip) => [w.dirty ? `${plural(w.dirty, "file")} not committed` : "", w.ahead ? `${plural(w.ahead, "commit")} not on ${w.base}` : "", w.behind ? `${w.behind} behind ${w.base}` : "", w.state === "clear" ? `nothing that isn't on ${w.base}` : ""].filter(Boolean).join(", ");
+const branchFacts = (w: Pick<Wip, "dirty" | "ahead" | "behind" | "base">) => [w.dirty ? `${plural(w.dirty, "file")} not committed` : "", w.ahead ? `${plural(w.ahead, "commit")} not on ${w.base}` : "", w.behind ? `${w.behind} behind ${w.base}` : ""].filter(Boolean).join(", ");
 
 // A pick in one of the composer's menus: what MenuPick shows (rows, its face's words), and what it's set to.
 export interface LaunchItem {
@@ -165,8 +172,10 @@ export function launchBranch(p: Project, branchPick: Record<string, string>) {
     { value: "tree", text: "New worktree", face: "New worktree", tree: true, title: `A worktree of its own (.claude/worktrees), on a new branch off ${here} named after what it's doing` },
   ];
   const open = new Map(wips().filter((w) => w.machine === p.machine && w.root === p.root && w.state !== "clear").map((w) => [w.branch, w]));
-  const existing: LaunchItem[] = ((p.branches || []) as BranchRow[]).map((b) => {
-    const w = open.get(b.name);
+  // (Until the branches are here, the one picked is taken to be there: its machine says when it isn't.)
+  const [, waiting] = p.branches ? [] : (branchPick[p.root] || "").match(/^in:(.+)$/) || [];
+  const existing: LaunchItem[] = (waiting ? [{ name: waiting }] : ((p.branches || []) as BranchRow[])).map((b) => {
+    const w = b.dirty || b.ahead ? b : open.get(b.name);
     const facts = w && branchFacts(w);
     return { value: `in:${b.name}`, text: b.name, face: b.name, tree: true, wip: !!w, title: `Works on ${b.name}, in ${b.worktree ? "its worktree" : "a worktree of its own"}${facts ? `: ${facts}` : ""}` };
   });

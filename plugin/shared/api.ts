@@ -840,8 +840,10 @@ export interface ConnectorRow {
   signed_out?: boolean;
 }
 
-// A folder a machine has threads in, or a checkout beside them (the composer's Where): its repo, its branch, and its
-// branches and WIP when threads ran there.
+// A folder a machine has threads in, or a checkout beside them (the composer's Where): its repo, its branch, and, when
+// threads ran there, the branches with work on them (`wip`). The chrome sends the ones it names, with `full_v`, which
+// changes as the rest do: a screen that lists them all gets those (FolderFull, `whole` once the page has filled them in),
+// and the composer's Branch menu its `branches`. `gone`: branches its threads were on that aren't there any more.
 export interface FolderRow {
   machine: string;
   root: string;
@@ -854,9 +856,27 @@ export interface FolderRow {
   branch?: string | null;
   branches?: { name: string; at?: string }[];
   wip?: FolderWip[] | null;
+  full_v?: string;
+  whole?: boolean;
+  gone?: string[];
   // Why its main branch, which its workspace keeps up to date, is behind the remote's (plugin/cli/main-branch.ts).
   main_stuck?: string;
   tab?: string;
+}
+
+// A folder's branches with work on them, all of them, and the ones gone, of every thread that ran there (q/folders): by
+// the folder's id in the chrome, "<machine>|<folder>".
+export interface FolderFull {
+  id: string;
+  full_v: string;
+  wip?: FolderWip[] | null;
+  gone: string[];
+}
+// Folders' in full, with the rows of other people's archived threads on those branches: whose they are says what you can do
+// with one.
+export interface FoldersQ {
+  folders: FolderFull[];
+  rows: Thread[];
 }
 
 // A branch of a folder's, as its machine lists it (cli/wip.ts): its threads, and how far it is from its base.
@@ -1187,6 +1207,11 @@ export interface QueryContracts {
     params: {};
     query: { ids: string };
     response: { rows: Thread[] };
+  };
+  "/api/q/folders": {
+    params: {};
+    query: { of?: string };
+    response: FoldersQ;
   };
   "/api/q/feed": {
     params: {};

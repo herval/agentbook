@@ -39,6 +39,8 @@ export interface MenuPickProps {
   none?: boolean;
   find?: boolean;
   onPick: (value: string, row: MenuRow) => void;
+  // It opened: for rows that may have changed since they were asked for.
+  onOpen?: () => void;
   // What its find box finds ("task, group or page"), the opener's class instead of "opt", the menu's extra class, and
   // whether a ticked row says × too (it takes it out, as a card's + menu does).
   what?: string;
@@ -80,7 +82,7 @@ export interface MenuPickProps {
 // value is then its own plus ":" and what you typed. With `of` ("group"), only a row of that kind (its value
 // "group|…") with that very name hides it, where the menu has several kinds. A row with `later` shows only when what
 // you type finds it, and { hint } is a line that shows until you type ("12 more: type to find one").
-export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, keepFocus = false, holdsFocus = false, cls = "", onFind, findUntyped, placeholder, onRemove, onRename, back = false, says, panel }: MenuPickProps) {
+export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, onOpen, what, btnClass, menuClass = "", unpick = false, keepFocus = false, holdsFocus = false, cls = "", onFind, findUntyped, placeholder, onRemove, onRename, back = false, says, panel }: MenuPickProps) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const close = useCallback((refocus?: boolean) => {
@@ -88,6 +90,9 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
     if ((refocus || holdsFocus) && !keepFocus) opener.current?.focus();
   }, [keepFocus, holdsFocus]);
   const ref = useDismiss<HTMLSpanElement>(open, close);
+  useEffect(() => {
+    if (open) onOpen?.();
+  }, [open]);
   const pick = none ? null : rows.find((r) => r.on) || rows.find((r) => "value" in r);
   const restoreEditor = () => {
     const ed = opener.current?.closest(".compose--sheet")?.querySelector<HTMLElement>("ab-box, textarea");

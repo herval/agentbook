@@ -21,7 +21,7 @@ import { AgentNameCell } from "../agents/AgentName.tsx";
 import { doneOf, idleOf } from "../agents/words.ts";
 import { RuntimeChannel } from "../machines/RuntimeChannel.tsx";
 import { openAddWs } from "../workspaces/addws.ts";
-import { wipGroups } from "../worktrees/wips.ts";
+import { useAllBranches, wipGroups } from "../worktrees/wips.ts";
 import type { Ws } from "../worktrees/wips.ts";
 
 const enc = encodeURIComponent;
@@ -422,6 +422,7 @@ export function MachineWorkspaces({ agents, person }: { agents: AgentRow[]; pers
   const list = [...workspaces()].sort((a, b) => b.used.localeCompare(a.used));
   const names = machineNames(owned, person, agents, list, data?.machine);
   useScrollToMachine(names.length > 0);
+  useAllBranches();
   const groups = wipGroups();
   const unassignedWorkspaces = list.filter((w) => !w.checkouts.length && !w.cloning?.length);
   const spacesOn = (machine: string) => list.filter((w) => [...w.checkouts, ...(w.cloning || [])].some((c) => c.machine === machine));

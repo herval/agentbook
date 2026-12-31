@@ -18,7 +18,7 @@ import type { IconName } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { GrIco, PgIco } from "../tasks/Chips.tsx";
-import { cloneTitle, composeAgents, launchBranch, launchEffort, launchMode, launchModel, onItsMachine, pickedGroup, placeAt, postGroups, postPages, startAdmin, withBranches, writesPage } from "./compose-state.ts";
+import { cloneTitle, composeAgents, launchBranch, launchEffort, launchMode, launchModel, onItsMachine, pickedGroup, placeAt, postGroups, postPages, startAdmin, wantBranches, withBranches, writesPage } from "./compose-state.ts";
 import type { LaunchItem, Project, StartMode, useComposeUi } from "./compose-state.ts";
 import { GATEWAY_WS, setBoxPicks, setCompose, setComposeMode } from "./compose.ts";
 import type { ComposePicks } from "./compose.ts";
@@ -136,7 +136,7 @@ export function launchAt({ data, picks, lists, hereWs = null, gatewayAt = "", ga
   const project: Project | null = checkout && withBranches(checkout, lists);
   const name = agentName(pick) || "Claude";
   const onRepo = repoed && ws ? gitHubOf(ws) : "";
-  const branch = folders && project?.branches ? launchBranch(project, picks.branchPick) : null;
+  const branch = folders && (project?.branches || project?.full_v) ? launchBranch(project, picks.branchPick) : null;
   const model = nobody ? null : launchModel(pick, picks.modelPick);
   const effort = nobody ? null : launchEffort(pick, picks.modelPick, picks.effortPick);
   // A gateway's threads run by its app's own approvals.
@@ -366,6 +366,7 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
         keepFocus={keepFocus}
         holdsFocus={holdsFocus}
         onPick={(v) => picked("branch", v)}
+        onOpen={() => checkout && !checkout.branches && wantBranches(checkout, true)}
       />
     ),
   );

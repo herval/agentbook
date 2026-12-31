@@ -6,7 +6,7 @@ import { loader, query } from "./api.ts";
 import { asLeft, heardRows } from "./leaving.ts";
 import { restartLive } from "./live.ts";
 import { getApp, knownRow, onUnknownRow, setApp } from "./store.ts";
-import type { GroupRow, PageData, PageRow, SideRecord, TaskRow, Thread, Widget } from "./types.ts";
+import type { FolderFull, FolderRow, GroupRow, PageData, PageRow, SideRecord, TaskRow, Thread, Widget } from "./types.ts";
 
 const SIDE_KINDS = { agent: "agents", page: "pages", note: "notes", group: "groups", machine: "machines", workspace: "workspaces", task: "tasks", routine: "routines", connector: "connectors", question: "questions", launch: "launches", folder: "folders" };
 // What q/side sent, and the stream since: records by `type:id`, each kind's keys in order, what isn't a record, and
@@ -75,6 +75,64 @@ export function fullPage(p: { id: string; version: number; widgets?: Widget[] } 
   if (side.records[`page:${p.id}`]) build(["page"]);
 }
 
+// Folders' branches with work on them, all of them. The chrome has the ones something in it names, and says of each folder
+// that has more (`full_v`, which changes as they do: server/side.ts); while a screen that lists them all shows (`wanted`:
+// how many do, by folder, "*" for every one), they're asked for, and again as they change. Off such a screen, a folder's are
+// used for as long as they're what its machine has. `at`: what each was last asked for as, so an answer that's of another
+// moment isn't asked for again and again.
+const branches = { full: new Map<string, FolderFull>(), wanted: new Map<string, number>(), at: new Map<string, string>(), busy: false };
+let looking: ReturnType<typeof setTimeout> | undefined;
+const FOLDERS_AT_ONCE = 20; // for more, every one: their names wouldn't fit in the address
+const folderId = (f: FolderRow) => `${f.machine}|${f.root}`;
+const isWanted = (id: string) => branches.wanted.has("*") || branches.wanted.has(id);
+const foldersToAsk = () => {
+  const has = (side.order.folder || []).map((k) => side.records[k] as FolderRow).filter((f) => f?.full_v);
+  return { has, ask: has.filter((f) => isWanted(folderId(f)) && branches.full.get(folderId(f))?.full_v !== f.full_v && branches.at.get(folderId(f)) !== f.full_v) };
+};
+export function wantFolders(id: string): () => void {
+  branches.wanted.set(id, (branches.wanted.get(id) || 0) + 1);
+  askFolders();
+  return () => {
+    const n = (branches.wanted.get(id) || 1) - 1;
+    if (n) branches.wanted.set(id, n);
+    else branches.wanted.delete(id);
+  };
+}
+function askFolders(wait = 10) {
+  if (looking || branches.busy || !side.ready || !branches.wanted.size || !foldersToAsk().ask.length) return;
+  looking = setTimeout(readFolders, wait);
+}
+async function readFolders() {
+  looking = undefined;
+  const { has, ask } = foldersToAsk();
+  // The screen that wanted them is gone: what they were when it showed isn't what they are.
+  if (!ask.length) return build(["folder"]);
+  const me = getApp().me?.id;
+  for (const f of ask) branches.at.set(folderId(f), f.full_v);
+  branches.busy = true;
+  const q = await query("/api/q/folders", ask.length === has.length || ask.length > FOLDERS_AT_ONCE ? {} : { of: ask.map(folderId).join("\n") }).catch(() => null);
+  branches.busy = false;
+  if (me !== getApp().me?.id) return;
+  if (!q) {
+    for (const f of ask) branches.at.delete(folderId(f));
+    return askFolders(5000);
+  }
+  for (const f of q.folders) branches.full.set(f.id, f);
+  for (const r of q.rows) if (!side.records[`thread:${r.id}`]) away.set(r.id, r);
+  build(["folder", ...(q.rows.length ? ["thread"] : [])]);
+  askFolders(1000);
+}
+// A folder with all its branches, where the page has them. While others are asked for, the ones it had, with what the chrome
+// says of those it names.
+function wholeFolder(f: FolderRow): FolderRow {
+  const all = f.full_v && branches.full.get(folderId(f));
+  if (!all || (all.full_v !== f.full_v && !isWanted(folderId(f)))) return f;
+  const now = all.full_v === f.full_v ? [] : f.wip || [];
+  return { ...f, ...("wip" in all ? { wip: all.wip && [...now, ...all.wip.filter((w) => !now.some((x) => x.branch === w.branch))] } : {}), gone: all.gone, whole: true };
+}
+// Whether the chrome has a thread's row, and so says what became of its branch.
+export const inChrome = (id: string) => !!side.records[`thread:${id}`];
+
 // Another session may have changed account settings or composer presets.
 function hearSettings() {
   const { prefs, presets } = side.data;
@@ -87,13 +145,14 @@ function build(kinds: string[]) {
   let rows: Record<string, Thread> | null = null;
   for (const kind of kinds) {
     const recs = (side.order[kind] || []).map((k) => side.records[k]).filter(Boolean);
-    const list = kind === "page" ? (recs as PageRow[]).map(filled) : recs;
+    const list = kind === "page" ? (recs as PageRow[]).map(filled) : kind === "folder" ? (recs as FolderRow[]).map(wholeFolder) : recs;
     if (SIDE_KINDS[kind]) d[SIDE_KINDS[kind]] = list;
     // The to-dos threads keep for you (`scope`, ab_todo) are theirs, on them: not on Tasks.
     if (kind === "task") Object.assign(d, { tasks: list.filter((t: TaskRow) => !t.scope), todos: list.filter((t: TaskRow) => t.scope) });
     if (kind === "thread") rows = { ...Object.fromEntries(away), ...Object.fromEntries((list as Thread[]).map((r) => [r.id, asLeft(r)])) };
   }
   setApp((s) => ({ data: d, ui: s.ui ?? d.ui ?? null, ...(rows ? { rows } : {}) }));
+  if (kinds.includes("folder")) askFolders();
 }
 
 // The threads' rows again, as one leaves or comes back (leaving.ts).
@@ -130,6 +189,7 @@ export const loadSide = loader(async () => {
   hearSettings();
   for (const id of [...away.keys()]) if (side.records[`thread:${id}`]) away.delete(id);
   asked.clear();
+  branches.at.clear();
   heardRows(side.records);
   build([...Object.keys(SIDE_KINDS), "thread"]);
   // Those asked for before, as they are now: the stream says nothing of them.
@@ -185,6 +245,8 @@ export function clearSide() {
   Object.assign(side, { v: 0, records: {}, order: {}, data: {}, loading: false, ready: false, held: [] });
   clearTimeout(asking);
   asking = undefined;
-  for (const x of [away, asked, wanted]) x.clear();
+  clearTimeout(looking);
+  looking = undefined;
+  for (const x of [away, asked, wanted, branches.full, branches.at]) x.clear();
   full.clear();
 }

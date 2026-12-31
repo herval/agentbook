@@ -14,7 +14,7 @@ import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { useWipClear, WipDoneFold, WipListRow } from "../worktrees/WipRow.tsx";
-import { wipGroups, wipOrder } from "../worktrees/wips.ts";
+import { readingGit, wipGroups, wipOrder } from "../worktrees/wips.ts";
 import type { Wip, WipGroup } from "../worktrees/wips.ts";
 import type { AgentRow } from "./types.ts";
 import { TlGroup, useWorktreesView, WorktreesSeg } from "../worktrees/Timeline.tsx";
@@ -39,7 +39,7 @@ export function AgentWorktrees({ agent: a, trees }: { agent: AgentRow; trees: Wi
   const groups = wipGroups().filter((g) => trees.some((x) => g.list.includes(x)));
   const want = route.workspace || picked[a.id];
   const g = groups.length > 1 && want ? groups.find((y) => y.key === want) || null : null;
-  const reading = (folders || []).some((x) => x.sessions && !("wip" in x));
+  const reading = readingGit(folders);
   useEffect(() => {
     if (g) {
       if (route.workspace !== g.key) replaceHash(agentWtHref(a.id, g.key));

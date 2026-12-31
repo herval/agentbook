@@ -1353,7 +1353,11 @@ try {
   runHook("UserPromptSubmit", { prompt: "Add the cart page", cwd: treeDir }, { AGENTBOOK_PID: "910050", AGENTBOOK_LABEL: "wren" });
   const wt = (await state()).sessions.find((x) => x.id === "sess-wt");
   check(wt && fs.realpathSync(wt.root) === realShop && wt.repo === "shop" && wt.branch === "worktree-add-the-cart-page", "a session in a worktree belongs to its main checkout's project, on the worktree's branch");
-  const listed = await until(async () => (await state()).folders.find((p) => p.name === "shop" && p.branches), 6000);
+  const listed = await until(async () => {
+    const f = (await state()).folders.find((p) => p.name === "shop" && p.full_v);
+    const b = f && (await get(`/api/branches?root=${encodeURIComponent(f.root)}`));
+    return b?.branches ? { branch: f.branch, branches: b.branches } : null;
+  }, 6000);
   check(listed?.branch === "main" && listed.branches.some((b) => b.name === "feature-x" && b.worktree) && listed.branches.some((b) => b.name === "other" && !b.worktree), "a folder sessions ran in lists its branch and its other branches, with their worktrees");
   const branchNames = listed?.branches.map((b) => b.name) || [];
   check(branchNames.length > 2 && branchNames.join() === [...branchNames].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())).join(), `its branches are in alphabetical order (${branchNames.join(", ")})`);
