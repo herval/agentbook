@@ -66,7 +66,7 @@ const waysOf = (pid: string): PanelWays => ({
   look: (panel) => `card wg wg--${panel.type}${asks(panel) ? " pn" : ""}`,
   // Tasks are the person's own, on their list, with their boxes: ticked and written there.
   theirs: ["tasks"],
-  without: ["name", "limits", "boxes", "begins", "time"],
+  without: ["name", "limits", "boxes", "begins", "time", "questions", "export"],
   // One of its own, never one that was there: comments and versions go by it.
   id: (like) => `${like.replace(/-[a-z0-9]{8}$/, "").slice(0, 40)}-${Date.now().toString(36)}`,
   most: PAGE_WIDGETS,

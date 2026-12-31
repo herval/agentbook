@@ -12,7 +12,7 @@
 // its store (session.shape).
 
 import { localPicture } from "./pictures.ts";
-import { cleanData, noteLines } from "./widgets.ts";
+import { CHART_KINDS, cleanData, noteLines } from "./widgets.ts";
 import type { Card, Cases, ChartSeries, Clip, Compare, CompareKind, Draft, DraftKind, Excerpts, Flow, Move, OpenItem, Parts, PathStage, ShapeAct, ShapeCheck, Slots, TurnCall, TurnShape, VerdictKind, VerdictStage, Wording } from "./types.ts";
 import { labelMax } from "./ids.ts";
 
@@ -294,6 +294,7 @@ function diagramOf(d: ShapeGiven["diagram"]): { error?: string; diagram?: TurnSh
 function chartOf(c: ShapeGiven["chart"]): { error?: string; chart?: TurnShape["chart"]; notes?: string[] } {
   const scatter = c?.kind === "scatter";
   if (!c || typeof c !== "object" || !Array.isArray(c.series) || !c.series.length || (!scatter && (!Array.isArray(c.x) || !c.x.length))) return fail(scatter ? "a scatter needs series: [{ name, points: [[x, y], ..] }]" : "chart needs x: [labels] and series: [{ name, values: [numbers] }]");
+  if (c.kind != null && !CHART_KINDS.includes(String(c.kind))) return fail(`chart.kind should be ${CHART_KINDS.map((k) => `'${k}'`).join(", ")}, not ${JSON.stringify(c.kind)}`);
   const out = { errors: [] as string[], notes: [] as string[] };
   const { title, ...data } = c;
   const kept = cleanData("chart", data, out, { at: "chart" });

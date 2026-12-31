@@ -61,7 +61,8 @@ export function narrowed(p: PageRec, w: Widget, filters: Record<string, string>)
     const time = fd.kind === "time";
     const label = time ? periodLabel(value) : value;
     const per = d.per?.[id];
-    const where = d.match?.[id];
+    // A chart of parts, flows or spans has no lines or labels to match on.
+    const where = w.type === "chart" && !data.series ? undefined : d.match?.[id];
     // A value matches: the picked one, or for a time filter, a date in the period.
     const since = time ? periodStart(value) : null;
     const is = (x: unknown) => (time ? dateOf(x) >= since : String(x && typeof x === "object" ? ((x as { text?: Text }).text ?? "") : (x ?? "")).trim() === value);
@@ -73,7 +74,7 @@ export function narrowed(p: PageRec, w: Widget, filters: Record<string, string>)
     } else if (where && w.type === "chart" && where === "series" && !time) {
       const all = series.filter((x) => chartSeriesHas(x as never));
       data = { ...data, series: all.map((x, i) => ({ ...x, color: x.color || (all.length > 1 ? SERIES[i % SERIES.length] : undefined) })).filter((x) => x.name === value) as ChartData["series"] };
-    } else if (where && w.type === "chart" && where === "x" && data.kind !== "scatter") {
+    } else if (where && w.type === "chart" && where === "x" && data.x) {
       const keep = (data.x || []).map((x, i) => (is(x) ? i : -1)).filter((i) => i >= 0);
       data = { ...data, x: keep.map((i) => data.x[i]), series: series.map((x) => ({ ...x, values: keep.map((i) => x.values?.[i] ?? null) })) as ChartData["series"] };
     } else if (where && (w.type === "list" || w.type === "options")) data = { ...data, items: (data.items || []).filter((it) => is((it as Record<string, unknown>)[where])) };
@@ -82,7 +83,7 @@ export function narrowed(p: PageRec, w: Widget, filters: Record<string, string>)
       continue;
     }
     const left = (data.series || []) as { name?: string }[];
-    none ||= (per && !Object.hasOwn(per, value) && !where) || (!!where && ((w.type === "table" && !data.rows?.length) || (w.type === "chart" && (!left.length || (data.kind !== "scatter" && !data.x?.length) || !left.some((x) => chartSeriesHas(x as never)))) || ((w.type === "list" || w.type === "options") && !data.items?.length)));
+    none ||= (per && !Object.hasOwn(per, value) && !where) || (!!where && ((w.type === "table" && !data.rows?.length) || (w.type === "chart" && (!left.length || (!!data.x && !data.x.length) || !left.some((x) => chartSeriesHas(x as never)))) || ((w.type === "list" || w.type === "options") && !data.items?.length)));
     if (time) inPeriod = label;
     else forValues.push(value);
     shows.push(label);

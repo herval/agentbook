@@ -3,9 +3,10 @@
 //
 // What a panel asks (its query, its dataset, its markers) is in the file so that its editor can say it, and never comes
 // back from there: a panel keeps its own, and one that was copied has those of the one it's like (`copy`).
+import { SHAPES } from "../../../plugin/shared/dashboards.ts";
 import { MERMAID_MAX, mermaidOf } from "../../../plugin/shared/mermaid.ts";
 import type { DashQuery, PageDash, PanelQuery, Widget, WidgetData } from "../../../plugin/shared/types.ts";
-import { WIDGET_MAX, WIDGETS } from "../../../plugin/shared/widgets.ts";
+import { chartSeriesMax, WIDGET_MAX, WIDGETS } from "../../../plugin/shared/widgets.ts";
 import type { Field } from "../../../plugin/shared/widgets.ts";
 
 export const DASH_FILE = "dashboard.json";
@@ -63,7 +64,7 @@ export function filesOf(widgets: readonly Widget[], dash?: PageDash | null): Rec
 // that isn't taken in the first place, so nothing that somebody typed is gone once it's saved.
 type Fields = { t: "obj"; fields: Record<string, Field>; more?: boolean };
 const TEXTS: Record<string, string> = { x: "A label", label: "A label", name: "A name", title: "A title", text: "A line", columns: "A column's name", values: "A choice", all: "A choice", x_unit: "A unit" };
-const LISTS: Record<string, string> = { series: "series", x: "labels", values: "values", points: "points", markers: "markers", rows: "rows", items: "lines", nodes: "boxes", edges: "arrows" };
+const LISTS: Record<string, string> = { series: "series", x: "labels", values: "values", points: "points", markers: "markers", rows: "rows", items: "lines", nodes: "boxes", edges: "arrows", boxes: "boxes", parts: "parts", flows: "flows", spans: "rows" };
 function fits(f: Field | Fields, v: unknown, name: string, type: string): void {
   if ("max" in f && f.max && typeof v === "string" && v.length > f.max) throw new NotByHand(`${TEXTS[name] || "This text"} can have ${f.max} characters at most.`);
   if (f.t === "list" && Array.isArray(v)) {
@@ -80,11 +81,24 @@ function allFits(p: Panel): void {
   const { match: _, per, ...data } = (p.data || {}) as Obj;
   const kind = WIDGETS[p.type];
   if (!kind || p.type === "tasks") return;
+  if (p.type === "chart" && Array.isArray(data.series) && data.series.length > chartSeriesMax(data.kind)) throw new NotByHand(`A panel can have ${chartSeriesMax(data.kind)} series at most.`);
+  // The page is narrowed by one value of a filter, picked from a row (WFilter in widgets.tsx).
+  if (p.type === "filter" && data.multiple) throw new NotByHand("A filter here takes one value at a time.");
+  if (p.type === "filter" && data.kind === "search") throw new NotByHand("A filter here has choices. Words can't be typed in one.");
   const all: Fields = { t: "obj", fields: kind.fields };
   fits(all, data, "", p.type);
   for (const vals of Object.values(isObj(per) ? per : {})) for (const one of Object.values(isObj(vals) ? vals : {})) fits(all, one, "", p.type);
   if (typeof data.mermaid === "string" && data.mermaid.trim().length > MERMAID_MAX) throw new NotByHand(`A diagram can have ${MERMAID_MAX} characters at most.`);
   if (JSON.stringify(p.data).length > WIDGET_MAX) throw new NotByHand(`A panel can have ${WIDGET_MAX / 1024} KB at most.`);
+}
+
+// How a panel that asks for its numbers shows them (plugin/shared/dashboards.ts): not in every way that others can.
+function shapeFits({ type, shape }: Panel): void {
+  const takes = SHAPES[type] || {};
+  for (const [key, v] of Object.entries(shape || {})) {
+    if (type === "chart" && ((key === "kind" && !takes.kind.of?.includes(v as string)) || !takes[key])) throw new NotByHand("A chart that asks for its numbers can be lines, an area, bars or stacked bars.");
+    if (!takes[key]) throw new NotByHand(`“${key}” can't be kept: this kind of panel has no such field.`);
+  }
 }
 
 const asks = (p: Panel) => [p.dataset, p.query, p.markers];
@@ -102,6 +116,7 @@ export function widgetsOf(files: Record<string, string>, was: readonly Widget[],
     }
     const like = own || was.find((w) => w.query && w.type === p.type && same(asks(panelOf(w, dash?.datasets)), asks(p)));
     if (!like?.query || like.type !== p.type || !same(asks(panelOf(like, dash?.datasets)), asks(p))) throw new NotByHand(`Ask an agent to change what ${p.title ? `“${p.title}”` : "a panel"} asks.`);
+    if (!same(like.shape || {}, p.shape || {})) shapeFits(p);
     const { thresholds: _, ...rest } = like;
     return { ...(own ? rest : { ...rest, ...now, copy: like.id }), ...at, data: {}, shape: p.shape || {}, ...(p.thresholds ? { thresholds: p.thresholds } : {}) };
   });

@@ -79,6 +79,36 @@ is([m.out.m.data, m.notes], [{ value: 12, unit: "ms", change: "+8%", good: "up",
 is(saved((p) => void (at(p, "m").data.per.region.East = { value: 3, good: "", unit: "" })).out.m.data.per, { region: { East: { value: 3, good: "", unit: "" } } }, "What one value of a filter has none of stays empty for that value");
 is(saved((p) => void (at(p, "table").data = { columns: ["Route"], rows: [["East"], [null], [""]] })).out.table.data, { columns: ["Route"], rows: [["East"], [null], [""]] }, "A table loses the column it was sorted by, and the sort with that");
 is(saved((p) => void (at(p, "chart").data = { kind: "scatter", series: [{ name: "Files", points: [] }] })).out.chart.data, { kind: "scatter", series: [{ name: "Files", points: [] }] }, "A chart becomes dots, with none yet");
+// Every kind of chart that the editor makes, with what each has of its own.
+const lines = { x: ["Mon", "Tue"], series: [{ name: "Search", values: [3, null] }] };
+const spans = [{ name: "Index", start: "2026-12-01", end: "2026-12-04", done: 40, after: ["Plan"] }, { name: "Plan", start: "2026-11-30T09:30", status: "ok", text: "Going" }];
+for (const data of [
+  { kind: "line", ...lines },
+  { kind: "area", ...lines, stacked: true },
+  { kind: "bar", ...lines, horizontal: true },
+  { kind: "stacked", ...lines },
+  { kind: "combo", x: ["Mon"], series: [{ name: "Sold", values: [3] }, { name: "Rate", values: [0.2], line: true, right: true }], right_unit: "%" },
+  { kind: "scatter", series: [{ name: "Files", points: [{ x: 1, y: 2 }] }] },
+  { kind: "bubble", series: [{ name: "Files", points: [{ x: 1, y: 2, size: 9, label: "a.ts" }] }], size_unit: "KB" },
+  { kind: "pie", ...lines },
+  { kind: "donut", ...lines, center: { value: "3", label: "in all" } },
+  { kind: "funnel", ...lines },
+  { kind: "waterfall", ...lines, total: "Now", good: "down" },
+  { kind: "histogram", series: [{ name: "Wait", values: [1, 2, 2, 5] }], bins: 4 },
+  { kind: "histogram", series: [{ name: "Wait", values: [1, 2] }], edges: [0, 5, 10] },
+  { kind: "box", boxes: [{ name: "API", min: 1, q1: 2, median: 3, q3: 4, max: 5, far: [9] }] },
+  { kind: "heatmap", x: ["Mon"], series: Array.from({ length: 24 }, (_, i) => ({ name: `${i}:00`, values: [i] })) },
+  { kind: "calendar", x: ["2026-12-01"], series: [{ name: "Runs", values: [3] }] },
+  { kind: "radar", ...lines, max: 10 },
+  { kind: "multiples", ...lines },
+  { kind: "treemap", parts: [{ name: "Web", id: "web" }, { name: "Search", value: 3, in: "web" }] },
+  { kind: "sunburst", parts: [{ name: "Web", value: 3 }] },
+  { kind: "sankey", flows: [{ from: "Visits", to: "Signed up", value: 30 }] },
+  { kind: "gantt", spans },
+  { kind: "states", spans },
+])
+  is([saved((p) => void (at(p, "chart").data = { unit: "ms", ...structuredClone(data) })), refused((p) => void (at(p, "chart").data = structuredClone(data)))].map((x) => (typeof x === "string" ? x : [x.out.chart.data, x.notes])), [[{ unit: "ms", ...data }, []], ""], `A chart of the kind ${data.kind} is saved as it was made`);
+is(saved((p) => void (at(p, "table").data.formats = { Route: { kind: "currency", currency: "USD" } })).out.table.data.formats, { Route: { kind: "currency", currency: "USD" } }, "A column keeps how it shows its numbers");
 is(saved((p) => void (at(p, "chart").data.series[0].before = true)).out.chart.data.series, [{ name: "Search", values: [188, null], before: true }], "A line that's the period before stays marked so");
 is(saved((p) => void at(p, "list").data.items.push({ sub: "No words yet" })).out.list.data.items.at(-1), { sub: "No words yet" }, "A list's line may be without words so far");
 for (const url of ["https://", "http://", "https:/", "h", ""]) is(saved((p) => void (at(p, "link").data.url = url)).out.link.data, { title: "Release notes" }, `A link that says only “${url}” is one without an address`);
@@ -107,6 +137,11 @@ for (const [f, says] of [
   [(p) => void (at(p, "chart").data.series[0].name = "x".repeat(61)), "A name can have 60 characters at most."],
   [(p) => void (at(p, "chart").data.x[0] = "x".repeat(41)), "A label can have 40 characters at most."],
   [(p) => void (at(p, "chart").data.series = Array.from({ length: 9 }, (_, i) => ({ name: `S${i}`, values: [1] }))), "A panel can have 8 series at most."],
+  [(p) => void (at(p, "chart").data = { kind: "heatmap", x: ["Mon"], series: Array.from({ length: 61 }, (_, i) => ({ name: `S${i}`, values: [1] })) }), "A panel can have 60 series at most."],
+  [(p) => void (at(p, "q2").shape = { kind: "pie" }), "A chart that asks for its numbers can be lines, an area, bars or stacked bars."],
+  [(p) => void (at(p, "q2").shape = { horizontal: true }), "A chart that asks for its numbers can be lines, an area, bars or stacked bars."],
+  [(p) => void (at(p, "region").data.multiple = true), "A filter here takes one value at a time."],
+  [(p) => void (at(p, "region").data = { kind: "search" }), "A filter here has choices. Words can't be typed in one."],
   [(p) => void (at(p, "list").data.items[0].text = "x".repeat(501)), "A line can have 500 characters at most."],
   [(p) => void (at(p, "opts").data.items = Array.from({ length: 13 }, (_, i) => ({ name: `O${i}` }))), "A panel can have 12 options at most."],
   [(p) => void (at(p, "m").data.sparkle = 1), "“sparkle” can't be kept: this kind of panel has no such field."],

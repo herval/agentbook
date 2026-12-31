@@ -179,7 +179,7 @@ async function stop() {
   check(/width should be one of quarter/.test(wrong) && /data\.value should be text, not \{"n":412\}/.test(wrong) && /data\.good should be 'up' or 'down', not "higher"/.test(wrong), "a widget written wrong is refused with all that's wrong in it, field by field");
   const missing = (() => {
     try {
-      widgetFrom({ id: "c", type: "chart", data: { kind: "area", series: [{ name: "p95", values: [1, "slow"] }] } });
+      widgetFrom({ id: "c", type: "chart", data: { kind: "gauge", series: [{ name: "p95", values: [1, "slow"] }] } });
     } catch (e) {
       return e.message;
     }
@@ -237,7 +237,7 @@ try {
   check(listed.pages.length === 1 && listed.pages[0].id === id, "ab_page_list leaves archived pages out");
   const bad = await claude.post("/pages", { page: id, widgets: [{ id: "g", type: "gauge" }] });
   check(bad.status === 400 && /type must be one of/.test(bad.error), "a bad widget is refused with what's wrong");
-  const bad2 = await claude.post("/pages", { page: id, widgets: [{ id: "p95", data: { good: "higher" } }, { id: "lat", type: "chart", data: { kind: "area", x: ["Mon"], series: [{ name: "p95", values: [412] }] } }] });
+  const bad2 = await claude.post("/pages", { page: id, widgets: [{ id: "p95", data: { good: "higher" } }, { id: "lat", type: "chart", data: { kind: "gauge", x: ["Mon"], series: [{ name: "p95", values: [412] }] } }] });
   check(bad2.status === 400 && /Nothing was saved/.test(bad2.error) && /Widget "p95": data\.good should be/.test(bad2.error) && /Widget "lat": data\.kind should be/.test(bad2.error) && (await claude.get(`/pages/${id}`)).version === 2, "a write with widgets written wrong saves none of them, and says what's wrong in each");
   const noted = await claude.post("/pages", { page: id, widgets: [{ id: "p95", data: { value: 388, trend: "flat" } }] });
   check(noted.status === 200 && !noted.changed && noted.notes?.length === 1 && /Widget "p95": left out data\.trend/.test(noted.notes[0]), "what was left out of a write comes back with it");

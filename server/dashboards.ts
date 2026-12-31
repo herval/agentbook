@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { intervalFor, intervalText, isPanel, keepFor, picked, previous, rangeOf, roundRange, shapeAnswer, varsIn } from "../plugin/shared/dashboards.ts";
 import type { Answer, Frame, Range } from "../plugin/shared/dashboards.ts";
+import { chartIsDots } from "../plugin/shared/widgets.ts";
 import type { Storage } from "../plugin/shared/storage.ts";
 import type { ChartSeries, DashVar, Iso, Page, PageDash, PanelQuery, TableCell, Widget, WidgetData, WidgetItem } from "../plugin/shared/types.ts";
 import { DashboardTables } from "./storage/dashboards.ts";
@@ -472,7 +473,7 @@ function small(w: Pick<Widget, "type">, d: Answer | null | undefined): WidgetDat
   if (w.type === "chart") {
     // A chart's series are named lines (a metric's are its sparkline's numbers).
     const ss = (d.series || []) as ChartSeries[];
-    if (d.kind === "scatter") return { kind: "scatter", series: ss.slice(0, 1).map((s) => ({ name: s.name, points: (s.points || []).slice(0, 40) })) };
+    if (chartIsDots(d.kind)) return { kind: "scatter", series: ss.slice(0, 1).map((s) => ({ name: s.name, points: (s.points || []).slice(0, 40) })) };
     // A stacked chart's line is its total.
     if (d.kind === "stacked") return { kind: "line", series: [{ name: "total", values: thin((d.x || ss[0]?.values || []).map((_, i) => ss.reduce((t, s) => t + (Number(s.values?.[i]) || 0), 0))) }] };
     return { kind: d.kind, series: ss.slice(0, 1).map((s) => ({ name: s.name, values: thin(s.values) })) };

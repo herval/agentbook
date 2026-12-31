@@ -13,6 +13,7 @@
 //   whether it does (a chart's x, unless it's a scatter). max: how long a text or a list can be; past it, the rest
 //   is cut.
 // - shape and say: what the description shows after the field's name, and in brackets after that.
+// - told: of a "one", those the description says, where there are more: what a person picks by hand.
 // - hide: kept, but not in the description: what the page itself sets, like a list item's `ok`.
 
 import { BODY_MAX } from "./text.ts";
@@ -30,7 +31,7 @@ interface FieldBase {
 export type Field =
   | (FieldBase & { t: "text" | "bool" | "url" | "status" | "cell" | "any" })
   | (FieldBase & { t: "num"; null?: boolean })
-  | (FieldBase & { t: "one"; of: readonly string[] })
+  | (FieldBase & { t: "one"; of: readonly string[]; told?: readonly string[] })
   | (FieldBase & { t: "list"; of: Field })
   | ObjField;
 type ObjField = FieldBase & { t: "obj"; fields: Record<string, Field>; more?: boolean; short?: string };
@@ -58,8 +59,17 @@ export const ATTACHABLE: WidgetType[] = ["table", "metric", "note", "link", "cha
 // A diagram's box: lit (on), ticked (done), red (failed) or grey (off).
 export const NODE_STATES: NodeState[] = ["on", "done", "failed", "off"];
 export const WIDGET_MAX = 200 * 1024; // a widget's data, as JSON
-// What a chart can be: lines over its x labels, bars side by side or stacked, or a scatter of points.
+// What a chart can be: lines over its x labels, bars side by side or stacked, or a scatter of points. Those are what agents
+// are told of.
 export const CHART_KINDS: string[] = ["line", "bar", "stacked", "scatter"];
+// The rest are made by hand, in a dashboard's editor (@open-relics/react, which draws them all): each with values as a
+// line has, points as a scatter has, or a list of its own.
+export const CHART_ROWS: Record<string, string> = { box: "boxes", treemap: "parts", sunburst: "parts", sankey: "flows", gantt: "spans", states: "spans" };
+const ALL_CHARTS: string[] = [...CHART_KINDS, "area", "combo", "bubble", "pie", "donut", "funnel", "waterfall", "histogram", "heatmap", "calendar", "radar", "multiples", ...Object.keys(CHART_ROWS)];
+export const chartIsDots = (kind: unknown): boolean => kind === "scatter" || kind === "bubble";
+const chartRows = (kind: unknown): string | undefined => (typeof kind === "string" && Object.hasOwn(CHART_ROWS, kind) ? CHART_ROWS[kind] : undefined);
+// The most series a kind draws: small ones are many.
+export const chartSeriesMax = (kind: unknown): number => (kind === "heatmap" || kind === "multiples" ? 60 : 8);
 // A time filter's values: periods that count back from when you look, "24h", "7d", "30d", "2w".
 export const PERIOD = /^[1-9]\d{0,3}[hdw]$/;
 
@@ -84,19 +94,21 @@ export const WIDGETS: Record<string, WidgetKind> = {
     name: "A chart",
     width: "two-thirds",
     fields: {
-      kind: { t: "one", of: CHART_KINDS, say: "line by default; stacked: bars stacked, each series a part of its x's total; scatter: a dot for each of its series' points, numbers on both axes, with no x" },
-      x: { t: "list", of: { t: "text", max: 40 }, max: 400, need: (d) => d.kind !== "scatter", shape: "[labels]" },
+      kind: { t: "one", of: ALL_CHARTS, told: CHART_KINDS, say: "line by default; stacked: bars stacked, each series a part of its x's total; scatter: a dot for each of its series' points, numbers on both axes, with no x" },
+      x: { t: "list", of: { t: "text", max: 40 }, max: 400, need: (d) => !chartIsDots(d.kind) && d.kind !== "histogram" && !chartRows(d.kind), shape: "[labels]" },
       series: {
         t: "list",
-        max: 8,
-        need: true,
+        max: 60, // 8 of most kinds (post)
+        need: (d) => !chartRows(d.kind),
         of: {
           t: "obj",
           fields: {
             name: { t: "text", max: 60, need: true },
+            line: { t: "bool", hide: true }, // among bars: drawn as a line, and by the scale at the right
+            right: { t: "bool", hide: true },
             before: { t: "bool", hide: true }, // the period before, dashed (a query's Compare says it too)
             values: { t: "list", of: { t: "num", null: true }, max: 400, need: (s) => s.points === undefined, shape: "[numbers]", say: "one for each x" },
-            points: { t: "list", max: 400, of: { t: "obj", fields: { x: { t: "num", need: true }, y: { t: "num", need: true }, label: { t: "text", max: 60 } } }, shape: "[[x, y], ..] or [{ x, y, label? }, ..]", say: "a scatter's, instead of values" },
+            points: { t: "list", max: 400, of: { t: "obj", fields: { x: { t: "num", need: true }, y: { t: "num", need: true }, size: { t: "num", hide: true }, label: { t: "text", max: 60 } } }, shape: "[[x, y], ..] or [{ x, y, label? }, ..]", say: "a scatter's, instead of values" },
           },
         },
       },
@@ -104,6 +116,34 @@ export const WIDGETS: Record<string, WidgetKind> = {
       x_unit: { t: "text", max: 20, say: "a scatter's x: 'lines'" },
       target: { t: "obj", short: "value", fields: { value: { t: "num", need: true }, label: { t: "text" } } },
       markers: { t: "list", max: 6, of: { t: "obj", short: "x", fields: { x: { t: "text", max: 40, need: true }, label: { t: "text", max: 60 } } }, say: "the moments that matter: a line at that x label (a scatter's, at that number), with what happened ('a41c9e deployed')" },
+      // What the kinds made by hand have.
+      horizontal: { t: "bool", hide: true },
+      stacked: { t: "bool", hide: true },
+      right_unit: { t: "text", hide: true },
+      size_unit: { t: "text", hide: true },
+      center: { t: "obj", hide: true, fields: { value: { t: "text" }, label: { t: "text" } } },
+      total: { t: "text", max: 60, hide: true },
+      good: { t: "one", of: ["up", "down"], hide: true },
+      bins: { t: "num", hide: true },
+      edges: { t: "list", max: 401, hide: true, of: { t: "num" } },
+      max: { t: "num", hide: true },
+      boxes: {
+        t: "list",
+        max: 60,
+        hide: true,
+        of: { t: "obj", fields: { name: { t: "text", max: 120 }, min: { t: "num" }, q1: { t: "num" }, median: { t: "num" }, q3: { t: "num" }, max: { t: "num" }, far: { t: "list", max: 100, of: { t: "num" } } } },
+      },
+      parts: { t: "list", max: 400, hide: true, of: { t: "obj", fields: { name: { t: "text", max: 120 }, value: { t: "num" }, in: { t: "text", max: 130 }, id: { t: "text", max: 130 } } } },
+      flows: { t: "list", max: 200, hide: true, of: { t: "obj", fields: { from: { t: "text", max: 120 }, to: { t: "text", max: 120 }, value: { t: "num" } } } },
+      spans: {
+        t: "list",
+        max: 400,
+        hide: true,
+        of: {
+          t: "obj",
+          fields: { name: { t: "text", max: 120 }, start: { t: "text", max: 40 }, end: { t: "text", max: 40 }, text: { t: "text", max: 120 }, status: { t: "one", of: STATUS }, done: { t: "num" }, after: { t: "list", max: 20, of: { t: "text", max: 120 } } },
+        },
+      },
     },
     about: "Up to 4 series read well.",
     // A series with no name is the next number's; a point given as [x, y] or [x, y, label] is { x, y, label }.
@@ -111,10 +151,15 @@ export const WIDGETS: Record<string, WidgetKind> = {
     // A scatter's series are its points; the others', values for each x.
     post: (d, out, at) => {
       const kind = d.kind || "line";
+      const most = chartSeriesMax(kind);
+      if (d.series && d.series.length > most) {
+        out.notes.push(`kept the first ${most} of the ${d.series.length} in ${at}.series.`);
+        d = { ...d, series: (d.series as ChartSeries[]).slice(0, most) };
+      }
       // A chart's series are each a line's (a metric's is its sparkline's numbers).
       ((d.series || []) as ChartSeries[]).forEach((s, i) => {
-        if (kind === "scatter" && !s.points) out.errors.push(`${at}.series[${i}].points is missing: a scatter's series are points, [[x, y], ..].`);
-        if (kind !== "scatter" && !s.values) out.errors.push(`${at}.series[${i}].values is missing: one for each x (points are a scatter's).`);
+        if (chartIsDots(kind) && !s.points) out.errors.push(`${at}.series[${i}].points is missing: a ${kind}'s series are points, [[x, y], ..].`);
+        if (!chartIsDots(kind) && !chartRows(kind) && !s.values) out.errors.push(`${at}.series[${i}].values is missing: one for each x (points are a scatter's).`);
       });
       return { ...d, kind };
     },
@@ -126,6 +171,7 @@ export const WIDGETS: Record<string, WidgetKind> = {
       columns: { t: "list", of: { t: "text", max: 80 }, need: true, shape: "[..]" },
       rows: { t: "list", of: { t: "list", of: { t: "cell" } }, max: 500, need: true, shape: "[[..], ..] or [{col: val}, ..]" },
       sort: { t: "text", max: 81, say: "the column it shows sorted by, as its name: 'Cost' smallest first, '-Cost' largest first. Rows can then come in any order; the person re-sorts by any header" },
+      formats: { t: "any", hide: true }, // how a column shows its numbers and dates, by its name: set by hand
     },
     about: `A cell can be ${statusShape} or { meter: 0-100 }.`,
     // The column it's sorted by is one of its columns.
@@ -326,7 +372,7 @@ function diagramPost(d: WidgetData, out: CleanOut, at: string): DiagramData {
 
 function fieldDoc(name: string, f: Field): string {
   const shape = f.shape ?? (f.t === "list" && f.of?.t === "obj" ? `[${objDoc(f.of.fields)}]` : f.t === "list" ? "[..]" : f.t === "obj" ? objDoc(f.fields) : "");
-  const say = f.t === "one" ? [quoted(f.of), f.say].filter(Boolean).join(", ") : f.say;
+  const say = f.t === "one" ? [quoted(f.told ?? f.of), f.say].filter(Boolean).join(", ") : f.say;
   return `${name}${f.need ? "" : "?"}${shape ? `: ${shape}` : ""}${say ? ` (${say})` : ""}`;
 }
 const objDoc = (fields: Record<string, Field>): string => `{ ${Object.entries(fields).filter(([, f]) => !f.hide).map(([n, f]) => fieldDoc(n, f)).join(", ")} }`;
@@ -376,7 +422,7 @@ function clean(f: Field, v: unknown, at: string, out: CleanOut): unknown {
     case "url":
       return typeof v === "string" && /^https?:\/\/\S/i.test(v.trim()) ? v.trim() : wrong("a web address (https://…)");
     case "one":
-      return (f.of as readonly unknown[]).includes(v) ? v : wrong(either(f.of));
+      return (f.of as readonly unknown[]).includes(v) ? v : wrong(either(f.told ?? f.of));
     case "status":
       if (isStatus(v)) return v;
       if (isObj(v) && isStatus(v.status)) return { status: v.status, ...(v.text != null ? { text: String(v.text) } : {}) };

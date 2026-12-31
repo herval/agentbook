@@ -218,7 +218,7 @@ export const SHAPES: Record<string, Record<string, ShapeField>> = {
     spark: { t: "bool", say: "a sparkline under it, on by default for a series" },
   },
   chart: {
-    kind: { of: ["line", "bar", "stacked"], say: "line by default" },
+    kind: { of: ["line", "area", "bar", "stacked"], say: "line by default" },
     series: { t: "text", say: "where each line's name comes from: 'labels.service', or 'name' (the default: the query's name, else its labels)" },
     unit: { t: "text" },
     top: { t: "num", say: "the most lines it draws, the biggest first (8 at most)" },
