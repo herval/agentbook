@@ -578,7 +578,7 @@ try {
   await click(".decision .outline");
   assert.match(await follow, /declined/i);
   console.log("PASS  Link review shows the destination without the private query");
-  // Always allow is for that action on that site, less a button that pays, deletes, sends or publishes and what leads or belongs elsewhere.
+  // Always allow is for clicks and text on that site, less a button that pays, deletes, sends or publishes and what leads or belongs elsewhere.
   await page.js(`document.body.append(Object.assign(document.createElement("a"), { href: ${JSON.stringify(widget + "/")}, textContent: "Widget site" }))`);
   read = await result({ action: "read", tab: tab.id });
   const refOf = (label: string, from = read) => from.controls.find((c) => c.label === label).ref;
@@ -596,7 +596,7 @@ try {
   const firstMore = result(more);
   assert(await sees(".decision"));
   assert.equal(await answers(), all);
-  assert.equal(await js('document.querySelector(".decision .buttons button:nth-child(2)").title'), "Click on " + new URL(site).host + ", in every thread");
+  assert.equal(await js('document.querySelector(".decision .buttons button:nth-child(2)").title'), "Clicks and text on " + new URL(site).host + ", in every thread");
   await shot("always-allow");
   await click(".decision .buttons button:nth-child(2)");
   assert((await firstMore).done);
@@ -604,7 +604,9 @@ try {
   await page.js('document.querySelector("output").innerText = ""');
   assert((await result(more)).done);
   assert.equal(await output(), "All results");
-  await asksAgain({ action: "fill", tab: tab.id, ref: refOf("Filter"), text: "December" }, all, "a fill isn't a click");
+  assert((await result({ action: "fill", tab: tab.id, ref: refOf("Filter"), text: "December" })).done);
+  assert((await result({ action: "fill", tab: tab.id, ref: refOf("Filter"), text: "December fixes" })).done);
+  assert.equal(await page.js('document.querySelector("[aria-label=Filter]").value'), "December fixes");
   await asksAgain({ action: "click", tab: tab.id, ref: refOf("Confirm purchase") }, once, "a purchase asks each time");
   await asksAgain({ action: "click", tab: tab.id, ref: refOf("Delete report") }, once, "a deletion asks each time");
   await asksAgain({ action: "click", tab: tab.id, ref: refOf("Widget site") }, once, "a link to another site asks each time");
@@ -612,20 +614,40 @@ try {
   const embedRead = await result({ action: "read", tab: tab.id, frame: embed.frame });
   await asksAgain({ action: "click", tab: tab.id, frame: embed.frame, ref: refOf("Update widget", embedRead) }, once, "another site's frame asks each time");
   assert.equal(await output(), "All results");
-  console.log("PASS  Always allow covers clicks on that site, not fills, purchases, deletions, other sites' links or their frames");
+  console.log("PASS  One Always allow covers clicks, fills and replaced text on that site, not purchases, deletions, other sites' links or their frames");
   await choose("Browser", "Manual");
   await asksAgain(more, once, "Manual asks for everything");
   await choose("Browser", "Auto");
   assert((await result(more)).done);
   await click('[data-pk="browser"] > button');
   assert(await sees('[data-pk="browser"] [data-pk-remove]'));
-  assert.match(await js('document.querySelector(\'[data-pk="browser"] [role=menu]\').innerText'), new RegExp("Always allowed\\s+" + new URL(site).host.replaceAll(".", "\\.") + "\\s+Click"));
+  assert.match(await js('document.querySelector(\'[data-pk="browser"] [role=menu]\').innerText'), new RegExp("Always allowed\\s+" + new URL(site).host.replaceAll(".", "\\.") + "\\s*$"));
   await shot("always-allowed");
   await click('[data-pk="browser"] [data-pk-remove]');
   assert(await until(() => js('!document.querySelector("[data-pk-remove]")')));
   await click('[data-pk="browser"] > button');
   await asksAgain(more, all, "taken back, a click asks");
   console.log("PASS  Manual asks for an always-allowed click too, and the Browser menu takes one back");
+  // A file an agent hands over is a message with no words.
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  for (const [name, title] of [["cover.png", "Cover, 1 by 1"], ["notes.csv", ""]]) {
+    assert.equal((await req("POST", "/api/procs/box-chrome/files", { body: { name, title, content_base64: png } })).status, 200);
+  }
+  const lastAnswer = () => js('[...document.querySelectorAll(".answer")].at(-1)?.innerText.replace(/\\s+/g, " ").trim()');
+  assert(await until(async () => /^png Cover, 1 by 1 1 KB csv notes\.csv 1 KB$/i.test(await lastAnswer() || "")), "files with no reply yet: " + await lastAnswer());
+  await shot("files-alone");
+  assert.equal((await req("POST", "/api/procs/box-chrome/messages", { body: { from: "agent", text: "Both files are attached." } })).status, 200);
+  assert(await until(async () => /^Both files are attached\. png Cover/i.test(await lastAnswer() || "")), "and in the reply: " + await lastAnswer());
+  assert(await js('[...document.querySelectorAll(".answer, .user")].every(e => e.innerText.trim())'), "no empty message");
+  await shot("files");
+  await click(".answer .file");
+  const picture = await until(() => js(`chrome.tabs.query({}).then(all => all.find(t => t.url.startsWith(${JSON.stringify(origin + "/api/files/")}) && t.status === "complete"))`));
+  assert(picture, "the file opened in a tab");
+  const opening = await attach((await targets()).find((t) => t.url === picture.url)!.targetId);
+  assert.equal(await opening.js('document.contentType + " " + document.images[0]?.naturalWidth'), "image/png 1");
+  await js(`chrome.tabs.remove(${picture.id}).then(() => chrome.tabs.update(${tab.id}, {active: true})).then(() => 1)`);
+  assert(await until(() => js("!document.hidden")));
+  console.log("PASS  Files an agent hands over show by name, in the reply that comes next, and open in a tab with the person's sign-in");
   const unknown = tool({ action: "open", url: site + "/unseen" });
   assert(await sees(".decision"));
   await click(".decision .outline");
@@ -710,7 +732,8 @@ try {
   await req("POST", "/api/procs/box-chrome/status", { body: { state: "idle", turn: "end" } });
   assert(await sees(".answer"), "reply in the panel");
   assert(await sees(".steps"));
-  assert.equal(await js('document.querySelectorAll(".chat > .entry > .event").length'), 2);
+  // The last two on each side of the reply with the files.
+  assert.equal(await js('document.querySelectorAll(".chat > .entry > .event").length'), 4);
   await click(".steps summary");
   assert(await js('document.querySelector(".steps").open'));
   await click(".steps summary");

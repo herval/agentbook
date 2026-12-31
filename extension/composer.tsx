@@ -82,13 +82,13 @@ export function Composer({ profile, input, draft, site, thread, launch, busy, ru
 
 const browserIcon = { Auto: "screen", Manual: "hand", Unattended: "clock" } as const;
 function BrowserPick({ profile, mode, setMode, running, locked }: { profile: string; mode: Mode; setMode: (m: Mode) => void; running: boolean; locked: boolean }) {
-  const always = Object.entries(useAlways(profile));
+  const always = useAlways(profile);
   return <MenuPick id="browser" label="Browser" what="site" set={mode !== "Auto"} onPick={(v) => { if (v in browserIcon) setMode(v as Mode); }} onRemove={(site) => void askAgain(profile, site)}
     btnClass={"icon-btn cp-browser" + (mode === "Auto" ? "" : " is-set") + (mode === "Unattended" ? " is-risk" : "")} title={"Browser: " + mode}
     face={<><Icon name={browserIcon[mode]} />{mode !== "Auto" && <span>{mode}</span>}</>}
     rows={[
       ...(["Auto", "Manual", "Unattended"] as const).map((m): MenuRow => ({ value: m, text: m, face: <Icon name={browserIcon[m]} />, on: m === mode, off: locked || (m === "Unattended" && running) })),
       ...(always.length ? [{ divider: "Always allowed" }] : []),
-      ...always.map(([site, verbs]): MenuRow => ({ value: site, text: new URL(site).host, sub: verbs.join(", "), title: site, remove: "Ask again" })),
+      ...always.map((site): MenuRow => ({ value: site, text: new URL(site).host, title: site, remove: "Ask again" })),
     ]} />;
 }

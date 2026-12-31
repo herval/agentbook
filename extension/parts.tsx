@@ -6,6 +6,8 @@ import gfm from "remark-gfm";
 import { approvals } from "../plugin/shared/agent-answers.ts";
 import type { Question } from "../plugin/shared/types.ts";
 import { plainMentions } from "../web/lib/mentions.tsx";
+import { FileFace } from "../web/components/thread/FileChip.tsx";
+import type { FileLike } from "../web/components/thread/FileChip.tsx";
 import { Coded, plainParts } from "../web/components/thread/Plain.tsx";
 import { grant } from "./connection.ts";
 import type { Book } from "./connection.ts";
@@ -53,13 +55,13 @@ export function Brand() {
 }
 
 // What the person wrote, with what a message names as the app's own chips. One opens in agentbook, not in the panel.
-export function Said({ text, book }: { text: string; book: Book }) {
-  return <div className="user"><Kit onClick={(e) => {
+export function Said({ text, files = [], book }: { text: string; files?: FileLike[]; book: Book }) {
+  return <div className="user">{text && <Kit onClick={(e) => {
     const link = (e.target as Element).closest("a")?.getAttribute("href");
     if (!link?.startsWith("#")) return;
     e.preventDefault();
     void book.follow(link);
-  }}>{plainParts(text)}</Kit></div>;
+  }}>{plainParts(text)}</Kit>}<Files files={files} book={book} /></div>;
 }
 
 // No remote images or raw HTML from an agent. A link opens only on a click
@@ -69,7 +71,20 @@ const Words = ({ text, skipHtml }: { text: string; skipHtml?: boolean }) =>
     img: ({ alt }) => <span>{alt}</span>,
     a: ({ href, children }) => href && /^https?:\/\//i.test(href) ? <a target="_blank" rel="noopener noreferrer" href={href}>{children}</a> : <span>{children}</span>,
   }}>{plainMentions(text)}</Markdown>;
-export const Answer = ({ text }: { text: string }) => <div className="answer md"><Words text={text} skipHtml /></div>;
+export const Answer = ({ text, files, book }: { text: string; files: FileLike[]; book: Book }) => <div className="answer md">
+  {text && <Words text={text} skipHtml />}
+  <Files files={files} book={book} />
+</div>;
+
+// What came with a message, as the app's own chips. The panel can't show a picture that's on the hub: a click opens
+// any file in a tab there, with the person's sign-in.
+function Files({ files, book }: { files: FileLike[]; book: Book }) {
+  return files.length ? <Kit><div className="msg-files">
+    {files.map((f) => <a key={f.id} className="file" target="_blank" rel="noopener noreferrer" href={book.origin + "/api/files/" + encodeURIComponent(f.id)} title={f.name}>
+      <FileFace name={f.name} title={f.title} note={f.draft ? "Draft" : f.size ? Math.max(1, Math.round(f.size / 1024)).toLocaleString() + " KB" : ""} />
+    </a>)}
+  </div></Kit> : null;
+}
 
 export function Approval({ review, focus }: { review: Review; focus: (tab: number) => void }) {
   const [pending, setPending] = useState(false);
@@ -93,7 +108,7 @@ export function Approval({ review, focus }: { review: Review; focus: (tab: numbe
     {review.text !== undefined && <pre>{review.text || "Clear field"}</pre>}
     <div className="buttons">
       <button className="outline" onClick={() => review.decide(false)}>Decline</button>
-      {review.always && <button className="outline" disabled={pending} title={`${review.verb} on ${new URL(review.site!).host}, in every thread`} onClick={always}>Always allow</button>}
+      {review.always && <button className="outline" disabled={pending} title={`Clicks and text on ${new URL(review.site!).host}, in every thread`} onClick={always}>Always allow</button>}
       <button className="primary" disabled={pending} onClick={yes}>{review.allow || (review.grant ? "Allow site" : "Allow once")}</button>
     </div>
   </section>;

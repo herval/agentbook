@@ -8,6 +8,8 @@ import { IconSprite } from "../web/components/Icon.tsx";
 import { MenuPick } from "../web/components/MenuPick.tsx";
 import { Toaster } from "../web/components/Toaster.tsx";
 import { plainMentions } from "../web/lib/mentions.tsx";
+import type { Thread } from "../web/lib/types.ts";
+import { foldPics, knownFiles } from "../web/components/thread/msg-pics.ts";
 import { setStaged, useStaged } from "../web/components/thread/staged.tsx";
 import { Pairing } from "./pairing.tsx";
 import type { Connection } from "./pairing.tsx";
@@ -250,8 +252,13 @@ function Conversation({ book, data, refresh, tab: home, windowId, run, updateRun
     } catch (e) { fail(e); }
   }
 
+  // A file an agent hands over is a message with no words. As in the app, the reply that comes next takes it.
+  const known = knownFiles({} as Thread, t.current?.files);
+  const said = foldPics(t.messages, known).map((m) => ({
+    ...m, files: [...m.files || [], ...m.file_id ? [{ id: m.file_id, name: "File" }] : []].map((f) => known.get(f.id) || f),
+  })).filter((m) => m.text?.trim() || m.files.length);
   const feed = [
-    ...t.messages.map((m) => ({ at: m.at, key: m.id, step: false, item: m.from === "human" ? <Said text={m.text} book={book} /> : <Answer text={m.text} /> })),
+    ...said.map((m) => ({ at: m.at, key: m.id, step: false, item: m.from === "human" ? <Said text={m.text} files={m.files} book={book} /> : <Answer text={m.text} files={m.files} book={book} /> })),
     ...events.map((e, i) => ({ at: e.at, key: "event" + i, step: true, item: <button className="event" disabled={!e.tab || !web.some((s) => s.id === e.tab)} onClick={() => focus(e.tab!)}>
       <Icon name={e.blocked ? "alert" : e.tab ? "screen" : "tabs"} /><span className="clip">{e.label}</span>{e.tab && <Icon name="right" />}
     </button> })),
