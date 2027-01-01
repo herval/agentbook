@@ -409,6 +409,9 @@ export function FileViewer() {
   }, [open, multi]);
   // Marks you wrote on a picture stay for when you open it again, and it says so.
   const closed = () => {
+    // The browser queues close. A quote can open the dialog again before
+    // that event arrives. Leave the new file and its comments alone.
+    if (ref.current?.open) return;
     const s = useViewer.getState();
     const f = s.mode === "file" ? s.list[s.i] : null;
     const m = f && markable(f) && markSet();

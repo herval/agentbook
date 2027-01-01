@@ -98,7 +98,7 @@ export function showFile(i: number, source = false) {
   if (was) was.pins = was.pins.filter((p) => p.text.trim());
   const n = V().list.length;
   if (!n) return;
-  setV({ open: true, mode: "file", i: (i + n) % n, source, markOpen: null, rev: V().rev + 1 });
+  setV({ open: true, mode: "file", kept: false, i: (i + n) % n, source, markOpen: null, rev: V().rev + 1 });
 }
 // Open these files, at `i`, shown in thread `post`.
 export function openFiles(list: ViewerFile[], i = 0, post: string | null = null) {

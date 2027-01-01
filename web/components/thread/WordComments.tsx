@@ -61,11 +61,13 @@ export async function commentsSend(s: Thread, now = false) {
   sendingStarted();
   const queue = queues(s) && !now;
   const said = list.map((c) => ({ ...c, text: asMentions(s.id, c.text.trim()) }));
+  const viewer = useViewer.getState();
   const r = await sayToThread(s.id, commentsText(said, s.id), { queue, toastIt: false, own: said.map((c) => c.text).join("\n\n") });
   sendingDone();
   commentsSending(s.id, false);
   if (!r.ok) return putBackComments(s.id, list);
-  useViewer.setState({ open: false, kept: true });
+  // A new file opened while the message was on the way belongs to a new view.
+  if (useViewer.getState() === viewer) useViewer.setState({ open: false, kept: true });
   commentsWent(r, s, list.length, queue);
 }
 
@@ -508,11 +510,18 @@ export function showWords(s: Thread, on: WordsOn, x: WordsOn["items"][number] | 
 // One of a thread's replies, by when it was said. It may be folded under the last few messages, or be on the thread's page only.
 async function showReply(of: string, at: string, quote: string, where: string) {
   const here = () => [...roots].filter(([el, r]) => r.of === of && r.on.reply && replyTime(r.on.reply.at) === at && el.isConnected);
-  if (!here().length && unfoldReplies(of)) for (let i = 0; i < 40 && !here().length; i++) await new Promise((done) => setTimeout(done, 200));
+  // A different reply from the same minute can still be visible on the card.
+  const words = (el: Element) => el.textContent.replace(/\s+/g, "").includes(quote.split("\n")[0].replace(/\s+/g, ""));
+  if (!here().some(([el]) => words(el)) && unfoldReplies(of)) {
+    for (let i = 0; i < 40; i++) {
+      await new Promise((done) => setTimeout(done, 200));
+      const replies = here();
+      if (replies.some(([el]) => words(el)) || (replies.length && document.getElementById("convo"))) break;
+    }
+  }
   const said = here();
   if (!said.length) return toast(`The reply from ${at} isn't loaded. Show earlier messages.`);
   // Its details may be folded too.
-  const words = (el: Element) => el.textContent.replace(/\s+/g, "").includes(quote.split("\n")[0].replace(/\s+/g, ""));
   const [root, r] = said.find(([el]) => words(el)) || said[0];
   if (!words(root)) root.querySelector<HTMLElement>(".md-fold:not(.is-open)")?.click();
   if (quote) return lightWords(r.on.key, quote, where);

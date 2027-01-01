@@ -236,9 +236,28 @@ await tab.type("And sales");
 await tab.key("Enter", NOW);
 const plan = (await until(async () => (await sent()).find((m) => /And sales/.test(m.text)), 8000)) as { text: string } | null;
 check(plan?.text === "Comments on “The plan” (plan.md), each under the words it's on:\n\n1. > Tell support\n   And sales", "⌘Enter adds the comment and sends it", plan?.text);
-await until(() => tab.js(`[...document.querySelectorAll(".qn-q")].some((q) => q.innerText === "Tell support")`));
+await until(() => tab.js(`!document.querySelector("dialog.viewer[open]") && [...document.querySelectorAll(".qn-q")].some((q) => q.innerText === "Tell support")`));
 await tab.js(`[...document.querySelectorAll(".qn-q")].find((q) => q.innerText === "Tell support").click()`);
 await is(tab, (n) => n.viewer && n.shaded.join() === "Tell support", "its quote opens that file");
+// Follow the quote as soon as the viewer closes. The browser dispatches
+// the old dialog's close event later, sometimes after the new file opens.
+const reopened = await tab.js(`new Promise((resolve) => {
+  const viewer = document.querySelector("dialog.viewer[open]");
+  const quote = [...document.querySelectorAll("button.qn-q")].find((q) => q.innerText === "Tell support");
+  if (!viewer || !quote) return resolve(false);
+  const reopen = new MutationObserver(() => {
+    reopen.disconnect();
+    quote.click();
+  });
+  reopen.observe(viewer, { attributes: true, attributeFilter: ["open"] });
+  const timer = setTimeout(() => { reopen.disconnect(); resolve(false); }, 5000);
+  viewer.addEventListener("close", () => {
+    clearTimeout(timer);
+    requestAnimationFrame(() => resolve(viewer.open));
+  }, { once: true });
+  viewer.querySelector('button[aria-label="Close"]').click();
+})`);
+check(reopened, "the previous close leaves the reopened quote on screen");
 await tab.key("Escape");
 
 /* ---------- in Chat, on a card in the feed, and in the dark ---------- */
@@ -275,6 +294,8 @@ await tab.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-
 await tab.go("#/");
 await until(() => tab.js(`!!document.querySelector("form[data-words-box]")`), 8000);
 await sleep(600);
+// Show the visible reply and the folded one in the same minute on this card.
+await tab.js(`Date.prototype.toTimeString = () => "${time}:00"`);
 await tab.js(`[...document.querySelectorAll(".qn-q")].find((q) => q.innerText === "left behind on phones").click()`);
 await is(tab, (n) => n.shaded.join() === "left behind on phones", "a quote pressed on a card, whose reply is folded there, opens the thread at its words");
 await tab.go("#/");
