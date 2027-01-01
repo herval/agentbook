@@ -52,7 +52,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parse as parseYaml } from "yaml";
+import { approvalMs } from "./settings.ts";
 import { DatabaseSync } from "../../../shared/storage/sqlite.ts";
 import { RUNTIMES } from "../../../shared/runtimes.ts";
 import { addSay, addTool, blank, iso, liveOf, short, summaryOf, toolDone, toolTitle } from "../kit/steps.ts";
@@ -134,15 +134,6 @@ const sameWords = (a: string, b: string) => a === b || (Math.min(a.length, b.len
 const HERMES_MODES: Partial<Record<Mode, string>> = { ask: "default", auto: "accept_edits", full: "dont_ask" };
 const MODE_OF = Object.fromEntries(Object.entries(HERMES_MODES).map(([m, h]) => [h, m])) as Record<string, Mode>;
 const MODE_NAMES: Partial<Record<Mode, string>> = { ask: "Ask", auto: "Auto", full: "Full access" };
-// How long Hermes waits for an approval before it takes none as a no: approvals.timeout in its settings, in seconds.
-function approvalMs(home: string): number {
-  let secs: unknown;
-  try {
-    secs = parseYaml(fs.readFileSync(path.join(home, "config.yaml"), "utf8"))?.approvals?.timeout;
-  } catch {}
-  // (A longer timer than setTimeout takes would be over at once.)
-  return Math.min((Number(secs) > 0 ? Number(secs) : 300) * 1000, 2 ** 31 - 2000);
-}
 // Its slash commands as Hermes lists them. What one takes is a hint ("model name to switch to"), and each does
 // something bare too (/model says which it's on), so what it takes is optional.
 function commandsOf(list: unknown, off = NOT_HERE): SlashCommands {

@@ -69,6 +69,9 @@ try {
     const { checkout } = await import(reader.href);
     const { pipelines } = await (await checkout(project)).catalog();
     check(!fs.existsSync(path.join(image, "node_modules")) && pipelines.length === 1 && !pipelines[0].problems.length && !pipelines[0].needs.length, "the cloud CLI reads a committed workflow without installing packages");
+    const { approvalMs } = await import(pathToFileURL(path.join(image, "plugin/cli/runtimes/hermes/settings.ts")).href);
+    fs.writeFileSync(path.join(project, "config.yaml"), "approvals: {timeout: 17}\n");
+    check(approvalMs(project) === 17000, "the cloud CLI reads the Hermes approval timeout without installing packages");
   }
 
   const bytes = await buildBundle({ out: BUNDLE });
