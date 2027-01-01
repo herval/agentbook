@@ -15,7 +15,8 @@
 //   here: their channel delivers them. Stop cancels an ACP turn, or interrupts a `hermes chat` agentbook runs; a turn
 //   Hermes started by itself in an ACP thread, or one from before agentbook restarted, it cuts in Hermes's gateway
 //   (gateway.ts), which is where ACP turns run.
-// - ACP's permission requests are Allow/Deny on the thread; Hermes denies one left unanswered for 5 minutes.
+// - ACP's permission requests are Allow/Deny on the thread; Hermes denies one left unanswered for 5 minutes (its
+//   approvals.timeout), and the card closes, saying it expired.
 //   Hermes has no questions to ask over ACP.
 // - The ACP sessions agentbook starts or loads have agentbook's tools (ab_post, ab_ask…).
 // - An ACP thread takes Hermes's slash commands: those it lists as a session opens (available_commands_update), sent
@@ -28,7 +29,8 @@
 // - Each of Hermes's profiles (profile.ts) is an agent of its own: the Hermes whose root they're in tells agentbook-cli
 //   of them (foundAgents), which runs each as a Hermes added with that folder is run, this same runtime over it.
 // - An ACP thread's mode is one of Hermes's ACP modes (HERMES_MODES), set as its session starts or loads, and
-//   switched between turns: Hermes switches an idle session's only, so a switch asked mid-turn waits for its end.
+//   switched between turns: Hermes switches an idle session's only, so a switch asked mid-turn waits for its end, and
+//   one for a session that isn't open yet for that to open (takeMode).
 // - A thread's model is one of those Hermes lists (models.ts), set before its first prompt, or before the message that
 //   starts its next turn: over ACP with session/set_model, in its gateway with Hermes's own /model, for that chat
 //   alone. Hermes may ask before it uses one (a costly one), on the thread, and the message waits for the answer.
@@ -50,6 +52,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { parse as parseYaml } from "yaml";
 import { DatabaseSync } from "../../../shared/storage/sqlite.ts";
 import { RUNTIMES } from "../../../shared/runtimes.ts";
 import { addSay, addTool, blank, iso, liveOf, short, summaryOf, toolDone, toolTitle } from "../kit/steps.ts";
@@ -131,6 +134,15 @@ const sameWords = (a: string, b: string) => a === b || (Math.min(a.length, b.len
 const HERMES_MODES: Partial<Record<Mode, string>> = { ask: "default", auto: "accept_edits", full: "dont_ask" };
 const MODE_OF = Object.fromEntries(Object.entries(HERMES_MODES).map(([m, h]) => [h, m])) as Record<string, Mode>;
 const MODE_NAMES: Partial<Record<Mode, string>> = { ask: "Ask", auto: "Auto", full: "Full access" };
+// How long Hermes waits for an approval before it takes none as a no: approvals.timeout in its settings, in seconds.
+function approvalMs(home: string): number {
+  let secs: unknown;
+  try {
+    secs = parseYaml(fs.readFileSync(path.join(home, "config.yaml"), "utf8"))?.approvals?.timeout;
+  } catch {}
+  // (A longer timer than setTimeout takes would be over at once.)
+  return Math.min((Number(secs) > 0 ? Number(secs) : 300) * 1000, 2 ** 31 - 2000);
+}
 // Its slash commands as Hermes lists them. What one takes is a hint ("model name to switch to"), and each does
 // something bare too (/model says which it's on), so what it takes is optional.
 function commandsOf(list: unknown, off = NOT_HERE): SlashCommands {
@@ -597,6 +609,8 @@ export function createHermes(): Runtime {
     if (!post(id)) return;
     ctx.emit(busy ? { e: "turn.start", thread: id } : { e: "turn.end", thread: id });
     conv(id).busy = busy;
+    // A mode picked while it ran.
+    if (!busy && post(id)?.mode_pick && posts.get(id)?.source === "acp" && !acpTurns.has(id)) takeMode(id);
   }
 
   /* ---------- ACP: Hermes's Agent Client Protocol server ---------- */
@@ -622,6 +636,7 @@ export function createHermes(): Runtime {
       ctx.emit({ e: "ask", thread: id, kind: "permission", request_id: key, title: "Allow this?", tool_name: tc.kind === "execute" ? "Terminal" : String(tc.title || NAME), detail: String(tc.title || "Hermes wants to go ahead with this."), preview: input.command || input.path || "" });
       return id;
     },
+    onAskClosed: (key) => closeAsk(key),
     // What it says over ACP is in its database too, but its slash commands (as a session opens), what a command it
     // answers itself printed, and why a turn failed.
     onUpdate: (p) => {
@@ -640,6 +655,13 @@ export function createHermes(): Runtime {
     },
     onExit: () => (acpTurns.clear(), modeOf.clear(), asItWas.clear()),
   });
+
+  // An approval Hermes stopped waiting for, with no answer from here: nobody gave one in the time it waits, or someone
+  // did in another of its apps. Either way its card's buttons do nothing now, so it closes.
+  function closeAsk(key: string) {
+    const q = ctx.state.questions.findLast((x) => x.request_id === key && !x.answered && post(x.post)?.agent === AGENT);
+    if (q) ctx.emit({ e: "fact", op: { t: "question.answer", qid: q.id, value: null, by: Date.now() - Date.parse(q.asked) > approvalMs(HOME_DIR()) - 2000 ? "timeout" : "terminal" } });
+  }
 
   // Why a prompt failed, in Hermes's words: what its error says, else the last thing it said over ACP that its
   // database doesn't have. A reply that broke off is in the database, so it's no reason, and Hermes gave none.
@@ -733,17 +755,36 @@ export function createHermes(): Runtime {
     await a.rpc.call("session/set_mode", { sessionId, modeId: HERMES_MODES[mode] });
     modeOf.set(sessionId, mode);
   }
-  // A mode picked while a turn ran, taken up before the next prompt.
+  // The mode picked for a thread, if one waits: the last picked, as another can be while Hermes switches.
   async function modeFor(a, id: string, sessionId: string) {
-    const to = post(id)?.mode_pick;
-    if (!to || !HERMES_MODES[to]) return;
-    try {
-      await inMode(a, sessionId, to);
-      ctx.emit({ e: "fact", op: { t: "session.mode", post: id, pick: null, mode: to } });
-    } catch (e) {
-      ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text: `agentbook couldn't put Hermes in ${MODE_NAMES[to]} mode, so it carries on as it was: ${e.message}` });
-      ctx.emit({ e: "fact", op: { t: "session.mode", post: id, pick: null } });
+    for (let to = post(id)?.mode_pick; to && HERMES_MODES[to]; to = post(id)?.mode_pick) {
+      try {
+        await inMode(a, sessionId, to);
+      } catch (e) {
+        return unmoded(id, e);
+      }
+      // (Which settles a pick of the same, and leaves a newer one.)
+      ctx.emit({ e: "fact", op: { t: "session.mode", post: id, mode: to } });
     }
+  }
+  function unmoded(id: string, e: Error) {
+    const to = post(id)?.mode_pick;
+    if (!to) return;
+    const on = MODE_NAMES[post(id)?.mode];
+    ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text: `Couldn't switch Hermes to ${MODE_NAMES[to]}: ${e.message.replace(/\.$/, "")}.${on ? ` Hermes stays on ${on}.` : ""}` });
+    ctx.emit({ e: "fact", op: { t: "session.mode", post: id, pick: null } });
+  }
+  // Put a thread in the mode picked for it while nobody waits: Hermes's server can take 10 seconds to start and a
+  // session 30 to open, and what else is done on the thread would stand behind that (uplink.ts does it in order). The
+  // pick shows meanwhile. A turn that starts first takes the pick up before its prompt (acpPrompt).
+  const taking = new Set<string>();
+  function takeMode(id: string) {
+    if (taking.has(id)) return;
+    taking.add(id);
+    void attach(id, newest(id))
+      .then((a) => (acpTurns.has(id) || conv(id).busy ? null : modeFor(a, id, newest(id))))
+      .catch((e) => unmoded(id, e))
+      .finally(() => taking.delete(id));
   }
 
   /* ---------- its model ---------- */
@@ -1032,7 +1073,11 @@ export function createHermes(): Runtime {
         if (a.kind === "confirm" && answers.get(a.chat)?.asked(a)) return;
         const id = await threadFor(a.chat);
         if (!id) return;
-        if (a.kind === "approve") return void ctx.emit({ e: "ask", thread: id, kind: "permission", request_id: `${CHAT_ASK}${a.session}|${a.request}`, title: "Allow this?", tool_name: "Terminal", detail: short(a.why || "Hermes wants to run this.", 1000), preview: short(a.command, 2000), ...(a.why && a.choices?.includes("always") ? { always: short(a.why, 200) } : {}) });
+        if (a.kind === "approve") {
+          // (Its gateway tells a chat of one that expired in words alone, so its time is kept here.)
+          setTimeout(() => closeAsk(`${CHAT_ASK}${a.session}|${a.request}`), approvalMs(HOME_DIR())).unref?.();
+          return void ctx.emit({ e: "ask", thread: id, kind: "permission", request_id: `${CHAT_ASK}${a.session}|${a.request}`, title: "Allow this?", tool_name: "Terminal", detail: short(a.why || "Hermes wants to run this.", 1000), preview: short(a.command, 2000), ...(a.why && a.choices?.includes("always") ? { always: short(a.why, 200) } : {}) });
+        }
         if (a.kind === "confirm") {
           const about = aboutOf(a) || null;
           return void ctx.emit({ e: "ask", thread: id, kind: "choice", title: short(a.question || "Go on?", 300), detail: about, options: Object.keys(CONFIRMS).map((label) => ({ label, detail: null })), key: `${CHAT_CONFIRM}${a.session}|${a.confirm}` });
@@ -1255,7 +1300,9 @@ export function createHermes(): Runtime {
       refuse: (s, what) => (what === "mode" && posts.get(s.id)?.source !== "acp" ? "agentbook switches the mode of a Hermes thread it started here only. Set this one's in Hermes." : null),
       mode: async (s, mode) => {
         if (acpTurns.has(s.id) || conv(s.id).busy) return "next";
-        await inMode(await attach(s.id, newest(s.id)), newest(s.id), mode);
+        const a = acp.current();
+        if (!a?.open.has(newest(s.id)) || asItWas.has(newest(s.id))) return takeMode(s.id), "next";
+        await inMode(a, newest(s.id), mode);
       },
     },
     // Over ACP only: a chat in its gateway is its channel's, and one in a terminal takes no command from here.

@@ -162,6 +162,17 @@ try {
   const once = await question(id, "permission");
   await post(`/api/questions/${once.id}/answer`, { value: "always" });
   check(once && !once.always && (await until(() => heard().filter((x) => x.choice).at(-1)?.choice === "deny")), `one it can't keep has no "always", and that said anyway allows nothing (${once?.always})`);
+  const settings = path.join(H.HERMES_HOME, "config.yaml");
+  const hadSettings = fs.existsSync(settings) ? fs.readFileSync(settings, "utf8") : null;
+  fs.writeFileSync(settings, `${hadSettings || ""}\napprovals:\n  timeout: 1\n`);
+  await until(async () => !(await thread(id))?.busy);
+  await write(id, "Delete the build folder, unanswered");
+  const left = await question(id, "permission");
+  const shut = await until(async () => (await state()).questions.find((q) => q.id === left?.id && q.answered));
+  check(shut?.by === "timeout" && shut.value === null, `one left unanswered for as long as Hermes waits closes as that (${shut?.by})`);
+  check(await says(id, "agent: Not deleted: nobody answered."), "and its turn goes on");
+  if (hadSettings === null) fs.rmSync(settings);
+  else fs.writeFileSync(settings, hadSettings);
   await write(id, "Ask me about the colour");
   const asked = await question(id, "choice");
   check(asked?.title === "Which colour?" && asked.options?.map((o) => o.label).join() === "Red,Blue", "a question it asks has its choices");

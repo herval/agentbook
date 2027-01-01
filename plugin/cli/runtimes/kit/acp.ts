@@ -131,6 +131,8 @@ export interface AcpOpts {
   // A session/request_permission request: its session, the tool call it's about, its options. Return the thread it's
   // on to ask there, or null to cancel it.
   onPermission?(params: { sessionId?: string; toolCall?: Record<string, unknown>; options?: AcpOption[] }, key: string): unknown;
+  // One it asked on a thread is over there with no answer from here: the call it was about ended.
+  onAskClosed?(key: string): void;
   // It started (ready) or stopped (with why).
   onReady?(a: AcpServer): void;
   onExit?(why: string): void;
@@ -173,7 +175,7 @@ export function createAcp(o: AcpOpts) {
   let acp: AcpServer | null = null;
   const resetting = new WeakSet<AcpServer>();
   // Permission requests asked on threads, by their key: answered once you do.
-  const asks = new Map<string, { a: AcpServer; id: RpcMessage["id"]; options: AcpOption[] }>();
+  const asks = new Map<string, { a: AcpServer; id: RpcMessage["id"]; options: AcpOption[]; call?: unknown }>();
 
   function start(): Promise<AcpServer> {
     if (acp) return acp.ready;
@@ -226,13 +228,16 @@ export function createAcp(o: AcpOpts) {
       errorText: o.errorText,
       onMessage: (m) => {
         if (m.method === "session/update") {
+          const u = m.params?.update as { sessionUpdate?: string; status?: string; toolCallId?: string } | undefined;
+          if (o.onAskClosed && u?.sessionUpdate === "tool_call_update" && u.toolCallId && (u.status === "failed" || u.status === "completed"))
+            for (const [key, x] of asks) if (x.a === self && x.call === u.toolCallId) (asks.delete(key), o.onAskClosed(key));
           o.onUpdate?.(m.params || {});
           return true;
         }
         if (m.method === "session/request_permission") {
           const p = (m.params || {}) as Parameters<AcpOpts["onPermission"]>[0];
           const key = `${o.prefix}-${m.id}`;
-          asks.set(key, { a: self, id: m.id, options: p.options || [] });
+          asks.set(key, { a: self, id: m.id, options: p.options || [], call: p.toolCall?.toolCallId });
           if (!o.onPermission?.(p, key)) cancel(key);
           return true;
         }

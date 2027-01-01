@@ -3,7 +3,9 @@
 // makes the database). Each call is logged to FAKE_HERMES_DIR/calls.jsonl.
 //   hermes acp                   ACP over stdio: initialize, session/new, session/load, session/prompt,
 //                                session/cancel. A prompt runs a command and replies "Done: <prompt>"; one
-//                                that deletes something asks permission first; a "slow" one waits to be cancelled;
+//                                that deletes something asks permission first, and when it says "unanswered" takes the
+//                                request back after a second, its turn going on while FAKE_HERMES_DIR/turn-hold exists;
+//                                session/load waits while load-hold does; a "slow" one waits to be cancelled;
 //                                "Headline: <title>" calls agentbook's ab_post through the MCP server the session
 //                                was given (logged as a "tool" call), "Rename: <title>" with rename: true. It takes MCP servers over HTTP while
 //                                FAKE_HERMES_DIR/http exists when it starts, else only as commands. As Hermes 1.0 does, it
@@ -196,6 +198,7 @@ if (args[0] === "plugins") {
   });
 } else if (args[0] === "acp") {
   const send = (m: object) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
+  let asked = 0;
   const waiting = new Map<number, (result: unknown) => void>(); // our requests to the client
   const cancels = new Map<string, () => void>(); // session -> resolve
   const steers = new Map<string, (guidance: string) => void>(); // session -> its turn waiting to be steered
@@ -411,15 +414,24 @@ if (args[0] === "plugins") {
       log({ cmd: "step", result: await callTool(sid, STEP_TOOL, step) });
       say(sid, "assistant", "Reported the step.");
     } else if (/delete|rm /i.test(text)) {
-      const r = await ask("session/request_permission", {
+      // One nobody answers (or someone does in another app) is over after a second: Hermes takes its request back and
+      // ends the call it was about, and its turn goes on for as long as the test holds it.
+      const call = `tc-${++asked}`;
+      const over = /unanswered/i.test(text) && nap(1000).then(async () => {
+        send({ method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call_update", toolCallId: call, status: "failed" } } });
+        while (fs.existsSync(path.join(process.env.FAKE_HERMES_DIR, "turn-hold"))) await nap(50);
+        return { outcome: { outcome: "expired", optionId: "" } };
+      });
+      const request = ask("session/request_permission", {
         sessionId: sid,
-        toolCall: { toolCallId: "tc-1", title: "rm -rf build", kind: "execute", rawInput: { command: "rm -rf build" } },
+        toolCall: { toolCallId: call, title: "rm -rf build", kind: "execute", rawInput: { command: "rm -rf build" } },
         options: [
           { optionId: "allow_once", name: "Allow once", kind: "allow_once" },
           { optionId: "allow_always", name: "Always allow", kind: "allow_always" },
           { optionId: "deny", name: "Deny", kind: "reject_once" },
         ],
       });
+      const r = await (over ? Promise.race([request, over]) : request);
       log({ cmd: "permission", sessionId: sid, outcome: r.outcome });
       if (r.outcome?.optionId === "allow_once") ranCommand(sid, "rm -rf build");
       say(sid, "assistant", r.outcome?.optionId === "allow_once" ? "Deleted the build folder." : "Left it alone.");
@@ -494,6 +506,7 @@ if (args[0] === "plugins") {
         return send({ id: m.id, result: { sessionId: sid, modes: modeState(sid), models: modelState() } });
       }
       case "session/load":
+        while (fs.existsSync(path.join(process.env.FAKE_HERMES_DIR, "load-hold"))) await nap(50);
         if (p.mcpServers?.length && JSON.stringify(p.mcpServers) !== JSON.stringify(serversOf(p.sessionId))) {
           if (inTurn(p.sessionId)) return send({ id: m.id, error: { code: -32603, message: "Internal error", data: { details: "session_busy" } } });
           giveServers(p.sessionId, p.mcpServers);

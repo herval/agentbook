@@ -149,6 +149,18 @@ try {
   check(await phone.js("document.documentElement.scrollWidth <= innerWidth"), "and so does the card that asks");
   await tab.js(`[...${card}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Always allow").click()`);
   check(await until(async () => H.lines("gateway.jsonl").some((x) => x.choice === "always")), "pressing it tells Hermes always");
+  // One left unanswered for as long as Hermes waits (its approvals.timeout) closes, saying so, with nothing to press.
+  const settings = path.join(H.HERMES_HOME, "config.yaml");
+  const kept = fs.existsSync(settings) ? fs.readFileSync(settings, "utf8") : null;
+  fs.writeFileSync(settings, `${kept || ""}\napprovals:\n  timeout: 2\n`);
+  await until(async () => (await t.req("GET", `/api/sessions/${id}`, { cookie: t.cookie })).busy === false);
+  await t.req("POST", `/api/sessions/${id}/messages`, { cookie: t.cookie, body: { text: "Delete the build folder, unanswered" } });
+  const expired = `[...document.querySelectorAll("[data-answered]")].find((x) => x.innerText.includes("Expired after"))`;
+  check(await until(() => tab.js(`/Expired after \\d+ seconds\\. Hermes took that as Deny\\./.test(${expired}?.innerText)`)), "one nobody answers says it expired, and what Hermes made of that", String(await tab.js(`${expired}?.innerText`)));
+  check(await tab.js(`!!${expired} && !/Allow/.test(${expired}.innerText) && !document.querySelector(".ask-acts")`), "with no Allow left on the thread", String(await tab.js(`${expired}?.innerText`)));
+  await tab.shot("gateway-expired");
+  if (kept === null) fs.rmSync(settings);
+  else fs.writeFileSync(settings, kept);
   // Its mode is Hermes's to set, so its panel's Access has Admin (shared/admin.ts) and nothing else of agentbook's.
   const chip = `document.querySelector('[data-pk="thread:${id}:agent"] button')`;
   await until(() => tab.js(`${chip} ? (${chip}.click(), true) : null`));

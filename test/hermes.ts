@@ -380,6 +380,28 @@ try {
   const done = await until(async () => (await detail(sid)).messages?.find((m) => m.text === "Deleted the build folder."));
   check(allowed?.outcome?.optionId === "allow_once" && done, "allowing it lets it go ahead, once");
 
+  // ---------- one Hermes stops waiting for ----------
+  const TURN_HOLD = path.join(FAKE, "turn-hold");
+  const settings = path.join(HERMES_HOME, "config.yaml");
+  const closes = async (seconds: number) => {
+    fs.writeFileSync(settings, `approvals:\n  timeout: ${seconds}\n`);
+    fs.writeFileSync(TURN_HOLD, "");
+    await post(`/api/sessions/${sid}/messages`, { text: "Delete the cache, unanswered" });
+    const open = await until(async () => (await state()).questions.find((q) => q.post === sid && q.kind === "permission" && !q.answered));
+    const closed = await until(async () => (await state()).questions.find((q) => q.id === open?.id && q.answered));
+    const s = (await state()).sessions.find((x) => x.id === sid);
+    const late = await post(`/api/questions/${open?.id}/answer`, { value: "allow" });
+    fs.rmSync(TURN_HOLD);
+    await until(async () => (await state()).sessions.find((x) => x.id === sid)?.effective !== "working");
+    return { by: closed?.by, value: closed?.value, going: s?.effective, late: late.status };
+  };
+  const expired = await closes(1);
+  check(expired.by === "timeout" && expired.value === null && expired.going === "working", `one left unanswered for as long as Hermes waits closes as that, while the turn goes on (${JSON.stringify(expired)})`);
+  check(expired.late >= 400, `and takes no Allow any more (${expired.late})`);
+  const elsewhere = await closes(300);
+  check(elsewhere.by === "terminal", `one over sooner was answered in Hermes (${JSON.stringify(elsewhere)})`);
+  fs.rmSync(settings);
+
   // ---------- its mode ----------
   const modedAt = calls().length;
   const moded = await post("/api/launch", { prompt: "Tidy the docs", agent: "hermes", root: project, mode: "auto" });
@@ -421,20 +443,73 @@ try {
   const midTurn = await post(`/api/sessions/${msid}/mode`, { mode: "ask" });
   const held = (await state()).sessions.find((x) => x.id === msid);
   check(midTurn.status === 200 && !midTurn.now && held?.mode === "full" && held.mode_pick === "ask", "one picked mid-turn waits for the turn to end, as Hermes switches an idle session only");
+  const pickAt = calls().length;
   const steerAt = calls().length;
   await post(`/api/sessions/${msid}/messages`, { text: "Keep it short" });
   const steered = await until(() => calls().slice(steerAt).find((c) => c.cmd === "steer") as Call & { guidance?: string; running?: boolean });
   const steeredReply = await until(async () => (await detail(msid)).messages?.find((m) => m.from === "agent" && m.text === "Steered: Keep it short"));
   check(steered?.guidance === "Keep it short" && steered.running && steeredReply && calls().slice(steerAt).some((c) => c.method === "session/prompt" && JSON.stringify(c.params).includes('"/steer Keep it short"')), "what you write while it works steers its turn, with Hermes's /steer");
   check(await until(async () => (await state()).sessions.find((x) => x.id === msid)?.effective !== "working"), "and its turn ends once, as Hermes ends it");
-  const pickAt = calls().length;
+  const turned = await until(async () => {
+    const s = (await state()).sessions.find((x) => x.id === msid);
+    return s?.mode === "ask" && !s.mode_pick && s;
+  });
+  check(turned && calls().slice(pickAt).some((c) => c.method === "session/set_mode" && (c.params as { modeId?: string }).modeId === "default"), "and is taken up then, with nothing more written");
   await post(`/api/sessions/${msid}/messages`, { text: "Check it again" });
   await until(async () => (await detail(msid)).messages?.some((m) => m.text === "Done: Check it again"));
   const sincePick = calls().slice(pickAt);
   const setAsk = sincePick.findIndex((c) => c.method === "session/set_mode" && (c.params as { modeId?: string }).modeId === "default");
-  const nextPrompt = sincePick.findIndex((c) => c.method === "session/prompt");
+  const nextPrompt = sincePick.findIndex((c) => c.method === "session/prompt" && JSON.stringify(c.params).includes("Check it again"));
   const asked2 = (await state()).sessions.find((x) => x.id === msid);
   check(setAsk >= 0 && setAsk < nextPrompt && asked2?.mode === "ask" && !asked2.mode_pick, "and the next prompt goes in it");
+
+  // ---------- switched while Hermes's server isn't running ----------
+  // As after a restart of agentbook: the session takes Hermes a while to open, and nobody waits for that.
+  const LOAD_HOLD = path.join(FAKE, "load-hold");
+  const moded2 = async () => {
+    const s = (await state()).sessions.find((x) => x.id === msid);
+    return { mode: s?.mode, pick: s?.mode_pick || null, admin: !!s?.admin };
+  };
+  const stopAcp = async () => {
+    const { pid } = calls().findLast((c) => c.method === "initialize") as Call & { pid: number };
+    process.kill(pid);
+    await until(() => {
+      try {
+        return !process.kill(pid, 0);
+      } catch {
+        return true;
+      }
+    });
+  };
+  await stopAcp();
+  fs.writeFileSync(LOAD_HOLD, "");
+  const coldAt = calls().length;
+  const pressed = Date.now();
+  const cold = await post(`/api/sessions/${msid}/mode`, { mode: "admin" });
+  const onIt = await moded2();
+  check(cold.status === 200 && Date.now() - pressed < 4000 && onIt.admin && onIt.pick === "full" && onIt.mode === "ask", `Admin picked then is on at once, Full access on its way (${Date.now() - pressed} ms, ${JSON.stringify(onIt)})`);
+  await post(`/api/sessions/${msid}/mode`, { mode: "full" });
+  await post(`/api/sessions/${msid}/mode`, { mode: "auto" });
+  const last = await moded2();
+  check(!last.admin && last.pick === "auto" && last.mode === "ask", `and what's picked after it doesn't stand behind it (${JSON.stringify(last)})`);
+  fs.rmSync(LOAD_HOLD);
+  const became = await until(async () => {
+    const s = await moded2();
+    return s.mode === "auto" && !s.pick && s;
+  });
+  const sets = calls().slice(coldAt).filter((c) => c.method === "session/set_mode").map((c) => (c.params as { modeId?: string }).modeId);
+  check(became && sets.at(-1) === "accept_edits" && !sets.includes("dont_ask"), `the last one picked is the mode Hermes is put in, once the session's open (${JSON.stringify(sets)})`);
+  // And a message written meanwhile goes in the mode picked.
+  await stopAcp();
+  fs.writeFileSync(LOAD_HOLD, "");
+  const wroteAt = calls().length;
+  await post(`/api/sessions/${msid}/mode`, { mode: "full" });
+  await post(`/api/sessions/${msid}/messages`, { text: "Tidy the tests" });
+  fs.rmSync(LOAD_HOLD);
+  await until(async () => (await detail(msid)).messages?.some((m) => m.text === "Done: Tidy the tests"));
+  const since = calls().slice(wroteAt);
+  const setsFull = since.findLastIndex((c) => c.method === "session/set_mode");
+  check(setsFull >= 0 && (since[setsFull].params as { modeId?: string }).modeId === "dont_ask" && setsFull < since.findIndex((c) => c.method === "session/prompt") && (await moded2()).mode === "full", "a message written meanwhile goes once that's done, in the mode picked");
 
   // ---------- writing to a terminal session ----------
   await post(`/api/sessions/${CLI}/messages`, { text: "Run it again" });

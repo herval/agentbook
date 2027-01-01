@@ -280,6 +280,11 @@ class Hermes:
             rid = uuid.uuid4().hex
             approvals[rid] = waiting = loop.create_future()
             await adapter._send_exec_approval_prompt(types.SimpleNamespace(chat_id=chat, session_key=f"agent:main:agentbook:dm:{chat}", request_id=rid, command="rm -rf build", description="recursive delete", choices=["once", "deny"] if "just once" in first else ["once", "session", "always", "deny"]))
+            # One nobody answers: Hermes takes that as a no after a while, and says so in the chat.
+            if "unanswered" in first:
+                await asyncio.sleep(3)
+                approvals.pop(rid, None)
+                return "Not deleted: nobody answered."
             choice = await asyncio.wait_for(waiting, 30)
             log(chat=chat, choice=choice)
             if choice == "deny":

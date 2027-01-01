@@ -132,7 +132,7 @@ export interface Question {
   asked: Iso;
   answered: Iso | null;
   value: string | null;
-  // Who answered: "human", "agent", "default", "skipped", "gone", "replaced", "expired"…
+  // Who answered: "human", "agent", "default", "skipped", "gone", "replaced", "timeout" (its agent stopped waiting), "expired"…
   by: string | null;
   // The agent that answered for its person (ab_answer), by its thread's name: "Hermes grosbeak 3".
   agent?: string;
