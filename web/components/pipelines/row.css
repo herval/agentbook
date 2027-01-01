@@ -83,8 +83,10 @@
 .pw-convo { margin-top: 18px; }
 .pw-said { display: contents; }
 .pw-replies, .pw-past:not(:empty) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0 0 10px 36px; }
+.pw-replies > .wb-replycard.comments { width: 100%; margin: 0; gap: 0; }
+.pw-said > .flow-result-actions { margin: 0 0 0 36px; }
 .pw-past:empty { height: 0; margin-block: -4px; }
-.wb-chat :is(.pw-replies, .pw-past) { margin-left: 0; }
+.wb-chat :is(.pw-replies, .pw-past, .pw-said > .flow-result-actions) { margin-left: 0; }
 .pw-back { display: inline-flex; align-items: center; gap: 4px; color: light-dark(var(--red-ink), var(--red)); }
 .pw-back svg.i { width: 13px; height: 13px; }
 .pw-just .cmt-bub > b { margin: 0; }

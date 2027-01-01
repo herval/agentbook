@@ -22,7 +22,7 @@ import { Bubble } from "../thread/Bubble.tsx";
 import { nowOf } from "../thread/Live.tsx";
 import { StepWords } from "../thread/StepName.tsx";
 import { SideBox, SubBody, SubFoot } from "../thread/SubPane.tsx";
-import { useSending } from "../thread/ReplyBox.tsx";
+import { ReplyCard, useSending } from "../thread/ReplyBox.tsx";
 import { useStaged } from "../thread/staged.tsx";
 import type { TabsOn } from "../thread/SubTabs.tsx";
 import { RunAsk, RunFailed, SHORT, StepChip, StepTold, roomy } from "./control.tsx";
@@ -138,11 +138,12 @@ function useRunRecipient(s: Run, on: TabsOn) {
   return status === "running" || left.current === s.id ? lastOf(s).post : null;
 }
 
-type ReplyAt = { x: Sub; name: string; after: string; before?: string; replyTo?: string };
+type Layout = "thread" | "workbench" | "bar";
+type ReplyAt = { x: Sub; name: string; layout: Layout; after: string; before?: string; replyTo?: string };
 
 // Use the visit's actual thread. A loop can reuse one thread or start a
 // different one on another agent. Give each thread exactly one draft.
-function replyPlaces(s: Run, on: TabsOn, live: string | null) {
+function replyPlaces(s: Run, on: TabsOn, live: string | null, layout: Layout) {
   const places = new Map<number, ReplyAt>();
   if (s.mine === false || s.archived || s.off) return places;
   const threads = new Map(on.tabs.filter((x) => x.thread && x.can.say === "direct").map((x) => [x.thread.id, x]));
@@ -160,7 +161,7 @@ function replyPlaces(s: Run, on: TabsOn, live: string | null) {
     if (!step || step.kind) continue;
     const after = v.reported || v.finished;
     // During a return to the same agent, quotes use the run's live box.
-    if (after) places.set(i, { x, name: step.name, after, before, replyTo: live === v.post ? undefined : v.post });
+    if (after) places.set(i, { x, name: step.name, layout, after, before, replyTo: live === v.post ? undefined : v.post });
   }
   return places;
 }
@@ -179,20 +180,23 @@ function StepReplies({ s, at }: { s: Run; at: ReplyAt }) {
     io.observe(el.current);
     return () => io.disconnect();
   }, []);
+  const box = !at.before && <SideBox r={at.x.thread} stepName={at.name} wide={at.layout !== "bar"} />;
   return (
     <div className={at.before ? "pw-past" : "pw-replies"} ref={el} data-thread={at.x.thread.id}>
       {near && <SubBody parent={s} x={at.x} card replies={at} />}
-      {!at.before && <SideBox r={at.x.thread} name={at.name} inline />}
+      {box && at.layout === "workbench" ? <ReplyCard>{box}</ReplyCard> : box}
     </div>
   );
 }
 
+type SaidRow = { at: string; key: string; el: ReactNode; actions?: ReactNode; replies?: ReplyAt };
+
 // What was said on it and decided, in order: all of it, or of the visits `only` takes. Why the last step failed is in what's
 // under that.
-function told(s: Run, messages: Message[], places: Map<number, ReplyAt>, only: (visit: number | undefined, gate?: number) => boolean = () => true): { at: string; key: string; el: ReactNode }[] {
+function told(s: Run, messages: Message[], places: Map<number, ReplyAt>, only: (visit: number | undefined, gate?: number) => boolean = () => true): SaidRow[] {
   const c = s.pipeline;
   const said = new Set<string>();
-  const rows = messages.flatMap((m) => {
+  const rows = messages.flatMap<SaidRow>((m) => {
     const p = runPart(m.id);
     if (p?.what === "answer") said.add(`${p.visit}-${p.gate}`);
     if (why(c, m)) return [];
@@ -201,10 +205,7 @@ function told(s: Run, messages: Message[], places: Map<number, ReplyAt>, only: (
     if (!only(p?.visit, p?.gate)) return [];
     const at = p?.what === "step" || (p?.what === "failed" && !c.visits[p.visit]?.reported) ? places.get(p.visit) : null;
     const message = p?.what === "input" ? typed(s, m) : ended ? { ...m, text: ended } : m;
-    return [{ at: m.at, key: m.id, el: <>
-      <Bubble m={message} s={s} tab replyTo={at?.replyTo} />
-      {at && <StepReplies s={s} at={at} />}
-    </> }];
+    return [{ at: m.at, key: m.id, replies: at, el: <Bubble m={message} s={s} tab replyTo={at?.replyTo} /> }];
   });
   c.visits.forEach((v, visit) =>
     v.decisions.forEach((d, n) => {
@@ -213,26 +214,43 @@ function told(s: Run, messages: Message[], places: Map<number, ReplyAt>, only: (
   );
   return rows.sort((a, b) => a.at.localeCompare(b.at));
 }
-const Rows = ({ rows }: { rows: ReturnType<typeof told> }) => <>{rows.map((r) => <div key={r.key} className="pw-said">{r.el}</div>)}</>;
+function Rows({ s, rows }: { s: Run; rows: SaidRow[] }) {
+  return <>{rows.map((r) => (
+    <div key={r.key} className="pw-said">
+      {r.el}
+      {r.actions}
+      {r.replies && <StepReplies s={s} at={r.replies} />}
+    </div>
+  ))}</>;
+}
 
 // What's under a run's row, by the face that's open there (RunTabs): all of it, or that one's.
 interface Under {
   detail: ThreadDetail;
   on: TabsOn;
 }
-export function RunBody({ detail, on }: Under) {
+export function RunBody({ detail, on, layout = "thread" }: Under & { layout?: Layout }) {
   const s = detail as unknown as Run;
   const qs = useApp((st) => st.data?.questions) || NONE;
   const messages = (detail.messages || []).filter((m) => !m.queued);
   const at = keyAt(s.pipeline, on.picked?.id);
-  const places = replyPlaces(s, on, useRunRecipient(s, on));
+  const places = replyPlaces(s, on, useRunRecipient(s, on), layout);
   if (at) return <RunPane s={s} at={at} x={on.x} messages={messages} qs={qs} places={places} />;
   // A stopped run can already have a report (the visit limit) or an
   // error (stopped after failure). Those rows already carry the reply.
   const { status, visits } = s.pipeline;
   const v = lastOf(s);
-  const last = !v.reported && v.edge == null && (status === "failed" || (status === "stopped" && !v.error))
-    ? places.get(visits.length - 1) : null;
+  const latest = places.get(visits.length - 1);
+  const last = !v.reported && v.edge == null && (status === "failed" || (status === "stopped" && !v.error)) ? latest : null;
+  // Why and Share describe the whole run. Put them above the final report's
+  // discussion, or after the run status when the last step has no report.
+  const rows = told(s, messages, places);
+  const report = latest && rows.findLast((row) => row.replies === latest);
+  const actions = s.mine !== false && !!s.pipeline.run && (
+    <ResultActions key={s.id} name={s.pipeline.name} at={s.started} status={labels[status]}
+      thread={s.id} version={s.pipeline.version} count={visits.length} />
+  );
+  if (report) report.actions = actions;
   return (
     <>
       {detail.older && (
@@ -244,11 +262,10 @@ export function RunBody({ detail, on }: Under) {
       {s.pipeline.worktree && s.pipeline.pipeline && <p className="pw-note">
         <Icon name="worktree" /> <a href={s.pipeline.pipeline.startsWith("routine:") ? routineHref(s.pipeline.pipeline.slice(8)) : pipelineAt(s.pipeline.pipeline)}>{s.pipeline.worktree}</a>
       </p>}
-      <Rows rows={told(s, messages, places)} />
+      <Rows s={s} rows={rows} />
       <RunNow s={s} qs={qs} said={messages} />
+      {!report && actions}
       {last && <StepReplies s={s} at={last} />}
-      {s.mine !== false && !!s.pipeline.run && <ResultActions key={s.id} name={s.pipeline.name} at={s.started} status={labels[s.pipeline.status]}
-        thread={s.id} version={s.pipeline.version} count={s.pipeline.visits.length} />}
     </>
   );
 }
@@ -304,7 +321,7 @@ function RunPane({ s, at, x, messages, qs, places }: { s: Run; places: Map<numbe
   return (
     <>
       {mine && !asking && <StepTold key={at} s={s} stage={stage} gate={gate == null ? undefined : Number(gate)} open={!rows.length} />}
-      <Rows rows={rows} />
+      <Rows s={s} rows={rows} />
       {report && <details key={report.id} className="pw-how pw-report">
         <summary>View result</summary>
         <Bubble m={report} s={s} tab />

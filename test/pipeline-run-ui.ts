@@ -138,7 +138,10 @@ try {
   // A reply to a finished step stays there, apart from the approval and its note.
   const stepBox = (post: string) => `.pw-replies[data-thread="${post}"] ab-box`;
   const draftAt = (post: string) => tab.js(`document.querySelector(${JSON.stringify(stepBox(post))})?.value`);
+  const actionsAbove = (post: string) => tab.js(`document.querySelectorAll(".pw-convo .flow-result-actions").length === 1 &&
+    !!document.querySelector('.pw-convo .flow-result-actions + .pw-replies[data-thread="${post}"]')`);
   const verify = (await run()).visits.at(-1).post;
+  check(await until(() => actionsAbove(verify)), "the result actions precede the step discussion while approval is pending");
   assert.ok(await tab.click(stepBox(verify)), "Reply under Verify findings");
   await tab.type("Which browser version?");
   check((await written()) === "Try Firefox" && (await draftAt(verify)) === "Which browser version?", "the step reply and approval note have separate drafts");
@@ -241,6 +244,7 @@ try {
   const failedStep = (await run()).visits.at(-1).post;
   check(await until(() => tab.js(`document.querySelector(".pw-bad ab-box")?.dataset.ph === "Note for retry" && document.querySelectorAll('${stepBox(failedStep)}').length === 1`)),
     "the retry note is distinct from the agent's reply box");
+  check(await actionsAbove(failedStep), "the failed run's actions are above its step reply");
   assert.ok(await tab.click(stepBox(failedStep)));
   await tab.type("Draft question");
   assert.ok(await tab.click(".pw-bad ab-box"), "The note");
@@ -288,12 +292,22 @@ try {
   await tab.type("Draft for inspect");
   assert.ok(await tab.click(stepBox(reportPost)));
   await tab.type("Summarize the fix");
+  const actions = ".pw-convo .flow-result-actions > div button";
+  check(await actionsAbove(reportPost) && (await all(actions)).join() === "Why?,Share result", "one pair of actions between the final result and the replies");
+  await pressed(actions, "Why?");
+  check(await until(() => text(".pw-convo .flow-paths li"), 5000) && await actionsAbove(reportPost), "Why opens above the step's draft");
+  await pressed(actions, "Share result");
+  check(await until(() => text(".pw-convo .flow-share pre")) && !(await text(".pw-convo .flow-paths")), "Share result replaces the explanation");
+  await pressed(actions, "Share result");
+  check(await draftAt(reportPost) === "Summarize the fix" && await draftAt(inspect) === "Draft for inspect", "opening and closing the result actions leaves both drafts alone");
+  assert.ok(await tab.click(stepBox(reportPost)));
   await tab.key("Enter");
   check(await until(async () => (await under(reportPost))?.includes("Done: Summarize the fix"), 8000), "a reply to the completed report stays under the report", String(await under(reportPost)));
   check((await draftAt(inspect)) === "Draft for inspect" && !(await under(inspect))?.includes("Summarize the fix"), "sending a comment leaves the other draft alone");
   const sentTo = async (post: string, text: string) => (await req("GET", `/api/sessions/${encodeURIComponent(post)}`, { cookie })).messages.filter((m) => m.from === "human" && m.text === text).length;
   const copies = await Promise.all([mine, inspect, verify, reportPost].map((post) => sentTo(post, "Summarize the fix")));
   check(copies.join() === "0,0,0,1" && (await run()).version === completedRun.version, "sent once to the right thread, leaving the run complete", JSON.stringify(copies));
+  check(await actionsAbove(reportPost), "the answer stays below Why and Share result");
   await tab.shot("run-step-comments");
   // Comments on selected words must target the same agent as the box below.
   const reportLine = `.pw-said:has(> .pw-replies[data-thread="${reportPost}"]) > .cmt .cmt-bub p`;
@@ -393,7 +407,7 @@ try {
   await phone.go(`#/?open=${encodeURIComponent(thread)}`);
   const sheet = () =>
     phone.js(`(() => {
-      const r = (s) => document.querySelector(s)?.getBoundingClientRect(), box = r(".tsheet .wb-replycard ab-box") && r(".tsheet .wb-replycard");
+      const r = (s) => document.querySelector(s)?.getBoundingClientRect(), box = r(".tsheet .wb-reply > .wb-replycard ab-box") && r(".tsheet .wb-reply > .wb-replycard");
       return box ? { tall: r(".tsheet").height, row: r(".tsheet .pw-band").height > 0, under: Math.round(r(".tsheet").bottom - box.bottom), chat: Math.round(r(".tsheet .wb-chat").height) } : null;
     })()`);
   const keys = async (height: string) => {
@@ -406,7 +420,7 @@ try {
     return sheet();
   };
   const down = await until(sheet, 8000);
-  await phone.click(".tsheet .wb-replycard ab-box");
+  await phone.click(".tsheet .wb-reply > .wb-replycard ab-box");
   await keys("409");
   const long = await typed(14);
   await phone.shot("run-sheet-keyboard");
@@ -424,6 +438,10 @@ try {
   await phone.go(`#/?open=${encodeURIComponent(mine)}`);
   const onPhone = `.tsheet .pw-replies[data-thread="${verify}"]`;
   assert.ok(await until(() => phone.js(`!!document.querySelector('${onPhone} ab-box')`), 8000), "Step reply in the phone sheet");
+  check(await until(() => phone.js(`(() => {
+    const card = document.querySelector('${onPhone} .wb-replycard');
+    return card?.querySelector('form[data-comment="${verify}"] ab-box') && !!card.querySelector('.cmt-opts');
+  })()`), 5000), "the phone sheet uses the thread reply card, including the model picker");
   await phone.click(onPhone + " ab-box");
   await keys("409");
   const inView = () => phone.js(`(() => {
