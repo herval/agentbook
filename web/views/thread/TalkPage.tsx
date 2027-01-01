@@ -37,7 +37,8 @@ import { foldPics, knownFiles } from "../../components/thread/msg-pics.ts";
 import { Answered } from "../../components/thread/guest-convo.tsx";
 import { setTalkTo, talkRows, talkTarget, talkToNow, useTalkTo } from "../../components/thread/guest-rows.ts";
 import type { Guest } from "../../components/thread/guest-rows.ts";
-import { StagedChips } from "../../components/thread/staged.tsx";
+import { StagedChips, useStaged } from "../../components/thread/staged.tsx";
+import { useFlowBox } from "../../components/bar/flow-mention.tsx";
 import type { SaidMsg } from "../../components/thread/types.ts";
 import { replyTalk, talkOut, useTalkSending } from "./talk.ts";
 
@@ -193,13 +194,15 @@ export function TalkReplyBox({ s, msgs, plain = false }: { s: Thread; msgs: Mess
   const key = `c:${s.id}`;
   const [text] = useDraft(key);
   const busy = useTalkSending((st) => st.keys.has(key));
+  const files = useStaged(key);
+  const flow = useFlowBox(key, files.length || busy || s.archived ? null : { thread: s.id });
   const picked = useTalkTo((st) => st.to);
   if (s.mine === false) return null;
   const to = plain ? talkToNow(s, msgs, picked).map((t) => talkTarget(s, t)) : [];
   const placeholder = to.length ? `Message ${to.map((x) => threadName(x)).join(" and ")}` : guestsOn(s).length ? "Reply, or @ an agent to add" : "Write more, or @ an agent to add";
   return (
     <>
-      <TalkToRow s={s} msgs={msgs} plain={plain} />
+      {!flow.row && <TalkToRow s={s} msgs={msgs} plain={plain} />}
       <ShareAsk thread={s} />
       <form
         className="cmt-form"
@@ -207,13 +210,13 @@ export function TalkReplyBox({ s, msgs, plain = false }: { s: Thread; msgs: Mess
         data-talk=""
         onSubmit={(e) => {
           e.preventDefault();
-          replyTalk(s.id, getDraft(key));
+          if (!flow.send()) replyTalk(s.id, getDraft(key));
         }}
       >
-        <SendBox draft={key} placeholder={placeholder} label="Reply" thread={s.id} agentRows={(w) => talkRows(s, w, true)} onSend={(t) => replyTalk(s.id, t)}>
+        <SendBox flow={flow} draft={key} placeholder={placeholder} label="Reply" thread={s.id} agentRows={(w) => talkRows(s, w, true)} onSend={(t) => replyTalk(s.id, t)}>
           <SendButton off={busy} />
         </SendBox>
-        <ToHint threadId={s.id} text={text} talk />
+        {!flow.row && <ToHint threadId={s.id} text={text} talk />}
         <StagedChips draftKey={key} />
       </form>
     </>

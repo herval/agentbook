@@ -492,6 +492,14 @@ export interface Step {
   server?: string;
 }
 
+// The @ picker gets only a display row and an opaque selection. A start resolves
+// the same scope, version and destination again on the page.
+export type FlowScope = { thread?: string; page?: string; note?: string; workspace?: string; machine?: string; folder?: string };
+export type FlowMention = {
+  id: string; key: string; name: string; machine: string; place: string; steps: number;
+  full?: boolean; asks?: string; code?: boolean; fromThread?: string;
+};
+
 // A routine as the page lists it (plugin/shared/routines.ts's routineSummary): its record, how it runs in words, an
 // agent routine's prompt and who runs it, the version waiting for your OK, and how its last run went.
 export type RoutineRow = Pick<Routine, "id" | "kind" | "name" | "about" | "on" | "page" | "keeps" | "live_v" | "code_v" | "last_ok" | "fails" | "agent" | "by" | "created"> & {

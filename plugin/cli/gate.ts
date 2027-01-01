@@ -580,6 +580,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       return okRefusal(a.ok, { rid: claim.rid, flow, root: a.root }, pinned);
     }
     if (c.kind === "page_routine.run") {
+      if (a.input !== undefined) return "a run with manual input needs a separate signature";
       if (e.machine != null && e.machine !== machineId()) return "the flow belongs to another machine";
       return okRefusal(a.ok, { rid: a.rid, code: a.code, reach: a.reach, worktree: a.worktree, root: a.root, ...(a.check ? { check: true } : {}) }, pinned);
     }
@@ -1015,8 +1016,11 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       const now = Date.now();
       while (recent.length && now - recent[0].at > 3600e3) recent.shift();
       const { lid, ...same } = c.args || {};
-      // A run sent twice has another id each time. One on a schedule is sent once, and two can start the same work at once.
-      if (launches && c.args.action === "run" && !scheduled) delete same.id;
+      // An ordinary pipeline sends a new id on every press. A manual
+      // routine claim has one durable id per request, checked at admission.
+      // Two different requests can have exactly the same millisecond stamp.
+      const manual = launches && same.claim?.cause === "manual" && same.pipeline === "routine:" + same.claim.rid;
+      if (launches && c.args.action === "run" && !scheduled && !manual) delete same.id;
       const key = JSON.stringify([c.kind, same, c.by]);
       if (recent.some((r) => r.key === key && now - r.at < REPEAT_MS)) return refuse("the same new thread came twice in a row");
       // One a thread here starts (shared/subthreads.ts): on Admin, as many as it takes; the others, all together, as many

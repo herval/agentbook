@@ -14,7 +14,8 @@ import type { Asking, ChangedFile, DiffFile, Thread } from "../../lib/types.ts";
 import type { ThreadX } from "./types.ts";
 import { ThemedThread } from "./page-ui.ts";
 import { SendSplit, sendAbout, useSending } from "./ReplyBox.tsx";
-import { StagedChips } from "./staged.tsx";
+import { StagedChips, useStaged } from "./staged.tsx";
+import { useFlowBox } from "../bar/flow-mention.tsx";
 
 /* ---------- what's fetched and open ---------- */
 // The lines picked for a comment: on which thread, which diff (`at`), its file and commit, the rows picked (a to b, as
@@ -263,6 +264,10 @@ const closeDvc = () => useDiffs.setState({ dvc: null });
 function DvcRow({ sel }: { sel: Dvc }) {
   const s = useThreadRow(sel.thread);
   const key = dvcDraft(sel.thread);
+  const files = useStaged(key);
+  const flow = useFlowBox(key, s?.mine === false || files.length ? null : { thread: sel.thread }, () => {
+    if (D().dvc === sel) closeDvc();
+  }, (text) => dvcText(sel, text));
   const busy = useSending((x) => !!x[key]);
   const now = useRef(false);
   if (!s) return null;
@@ -270,6 +275,7 @@ function DvcRow({ sel }: { sel: Dvc }) {
   const name = threadLabelled(s) || agentOf(s.agent).name;
   const go = async (atOnce: boolean, typed?: string) => {
     now.current = false;
+    if (flow.send(typed)) return;
     const queue = later && !atOnce;
     const sent = queue ? `${name} gets your comment when this turn ends.` : `Sent to ${name}.`;
     if ((await sendAbout(s, key, (said) => dvcText(sel, said), { queue, typed, sent })) && D().dvc === sel) closeDvc();
@@ -285,7 +291,7 @@ function DvcRow({ sel }: { sel: Dvc }) {
             void go(now.current);
           }}
         >
-          <SendBox presets draft={key} placeholder={`Comment on ${dvcWhere(sel.lines) || "this change"}…`} label="Your comment" autoFocus onClose={closeDvc} onSend={(text, how) => void go(how.now, text)}>
+          <SendBox flow={flow} presets draft={key} placeholder={`Comment on ${dvcWhere(sel.lines) || "this change"}…`} label="Your comment" autoFocus onClose={closeDvc} onSend={(text, how) => void go(how.now, text)}>
             {later ? (
               <SendSplit off={busy} caretOff={busy} queueing when="when this turn ends" side={false} onHow={(how) => (now.current = how === "now")} onPick={(how) => void go(how === "now")} />
             ) : (

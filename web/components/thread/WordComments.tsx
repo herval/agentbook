@@ -19,11 +19,13 @@ import type { Box as Room } from "../../lib/screen.ts";
 import { threadHref } from "../../lib/route.ts";
 import { onWords, pickWords } from "../../lib/select-words.ts";
 import type { Picked } from "../../lib/select-words.ts";
+import { useSelection } from "../../lib/flow-drafts.ts";
+import { useFlowBox } from "../bar/flow-mention.tsx";
 import { threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Thread } from "../../lib/types.ts";
 import { closeViewer, openFile, openFiles, openPeek, showFile, useViewer } from "../../lib/viewer.ts";
-import { closeComment, clearComments, commentsOf, commentsSending, commentsText, dropComment, lightWords, litAt, litSeen, newComment, openComment, placeOf, placeSoon, putBackComments, replyTime, roots, setComment, takeComments, useWordComments, waitingOn } from "../../lib/word-comments.ts";
+import { closeComment, clearComments, commentsOf, commentsSending, commentsText, dropComment, lightWords, litAt, litSeen, newComment, openComment, placeOf, placeSoon, putBackComments, replyTime, roots, setComment, takeComments, useWordComments, waitingOn, wordDraft, wordFlow } from "../../lib/word-comments.ts";
 import type { CommentOn, Root, WordComment } from "../../lib/word-comments.ts";
 import { NOW_KEY, nowKey, queues } from "./diff-view.tsx";
 import { asMentions } from "./guest-rows.ts";
@@ -34,8 +36,6 @@ import { commentsWent, markEscNow } from "./viewer-marks.tsx";
 const TOUCH = matchMedia("(pointer: coarse)");
 const FOOT = matchMedia("(pointer: coarse), (max-width: 640px)");
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
-// The draft of the open comment's box. What's written there is the comment's own.
-const DRAFT = "word-comment";
 const NONE: WordComment[] = [];
 const inViewer = (el: Element) => !!el.closest("dialog.viewer");
 
@@ -293,6 +293,10 @@ export function CommentBox({ viewer = false }: { viewer?: boolean }) {
 }
 function OpenBox({ of, c, fresh, viewer }: { of: string; c: WordComment; fresh: boolean; viewer: boolean }) {
   const el = useRef<HTMLFormElement>(null);
+  const draft = wordDraft(c.id);
+  const thread = threadRow(of);
+  const flow = useFlowBox(draft, thread && thread.mine !== false && !thread.archived ? { thread: of } : null,
+    () => dropComment(of, c.id), (text) => commentsText([{ ...c, text }], of));
   useWordComments((s) => s.placed);
   const p = placeOf(c.id, madeIn);
   // One whose file is still being read, or whose reply was folded, opens once its words are there, or are found to be gone.
@@ -303,8 +307,8 @@ function OpenBox({ of, c, fresh, viewer }: { of: string; c: WordComment; fresh: 
     return () => clearTimeout(t);
   }, []);
   useLayoutEffect(() => {
-    setDraft(DRAFT, c.text);
-    return () => setDraft(DRAFT, "");
+    setDraft(draft, c.text);
+    return () => setDraft(draft, "");
   }, []);
   // Its words come into view, when it's opened from somewhere else.
   const found = !!p;
@@ -358,13 +362,14 @@ function OpenBox({ of, c, fresh, viewer }: { of: string; c: WordComment; fresh: 
       onKeyDownCapture={(e) => e.key === "Escape" && markEscNow()}
       onSubmit={(e) => {
         e.preventDefault();
-        add();
+        if (!flow.send()) add();
       }}
     >
       {!p && <p className="qn-q word-gone">{c.quote}</p>}
       <SendBox
         presets
-        draft={DRAFT}
+        flow={flow}
+        draft={draft}
         stageKey={null}
         thread={of}
         placeholder="Comment…"
@@ -375,7 +380,7 @@ function OpenBox({ of, c, fresh, viewer }: { of: string; c: WordComment; fresh: 
         onSend={(_, how) => add(how.now)}
         extra={
           fresh ? null : (
-            <button className="btn btn--line" type="button" onClick={() => dropComment(of, c.id)}>
+            <button className="btn btn--line" type="button" disabled={flow.busy} onClick={() => dropComment(of, c.id)}>
               Remove
             </button>
           )
@@ -390,7 +395,7 @@ function OpenBox({ of, c, fresh, viewer }: { of: string; c: WordComment; fresh: 
 /* ---------- those that wait ---------- */
 // All but a new one still being written, by their numbers.
 const useAdded = (of: string) =>
-  useWordComments(useShallow((s) => (s.of[of] || NONE).map((c, i) => (c.text.trim() && !(s.open?.fresh && s.open.id === c.id) ? `${i + 1} ${c.id}` : "")).filter(Boolean)));
+  useWordComments(useShallow((s) => (s.of[of] || NONE).map((c, i) => ((wordFlow(c) || c.text.trim()) && !(s.open?.fresh && s.open.id === c.id) ? `${i + 1} ${c.id}` : "")).filter(Boolean)));
 function goTo(of: string, c: WordComment) {
   const { on } = c;
   const here = [...roots].find(([, r]) => r.of === of && r.on.key === on.key)?.[0] || null;
@@ -427,26 +432,31 @@ function Chips({ of, added }: { of: string; added: string[] }) {
             }}
           >
             <b>{n}</b>
-            <span>{plainMentions(c.text.trim())}</span>
+            <span>{wordFlow(c) && `@${wordFlow(c).name} `}{plainMentions(c.text.trim())}</span>
           </button>
         ) : null;
       })}
     </div>
   );
 }
-const Clear = ({ of }: { of: string }) => (
-  <button
-    className="rp-quiet"
-    type="button"
-    data-comments-clear=""
-    onClick={(e) => {
-      e.stopPropagation();
-      clearComments(of);
-    }}
-  >
-    Clear
-  </button>
-);
+function Clear({ of }: { of: string }) {
+  const list = useWordComments((s) => s.of[of] || NONE);
+  const busy = useSelection((s) => list.some((c) => s[wordDraft(c.id)]?.busy));
+  return (
+    <button
+      className="rp-quiet"
+      type="button"
+      data-comments-clear=""
+      disabled={busy}
+      onClick={(e) => {
+        e.stopPropagation();
+        clearComments(of);
+      }}
+    >
+      Clear
+    </button>
+  );
+}
 
 // Over the conversation's box, whose Send takes them. `send`: what ⌘Enter in a comment's own box does.
 export function CommentsTray({ of, form, send }: { of: string; form: React.RefObject<HTMLFormElement | null>; send: (now: boolean) => void }) {
@@ -465,14 +475,15 @@ export function CommentsFoot({ s }: { s: Thread | null }) {
   const sending = useWordComments((st) => !!st.sending[s?.id || ""]);
   if (!s || !added.length) return null;
   const later = queues(s);
+  const count = waitingOn(s.id).length;
   return (
     <div className="marks-bar words-foot" onClick={(e) => e.stopPropagation()}>
       <Chips of={s.id} added={added} />
       <Clear of={s.id} />
-      <button className="btn btn--dark" type="button" data-comments-send="" title={later ? `Goes when this turn ends. ${NOW_KEY.replace("+", "")}-click sends now.` : undefined} disabled={sending} onClick={(e) => void commentsSend(s, nowKey(e))}>
+      {!!count && <button className="btn btn--dark" type="button" data-comments-send="" title={later ? `Goes when this turn ends. ${NOW_KEY.replace("+", "")}-click sends now.` : undefined} disabled={sending} onClick={(e) => void commentsSend(s, nowKey(e))}>
         <Icon name={later ? "clock" : "send"} />
-        {`${later ? "Enqueue" : "Send"} ${plural(added.length, "comment")}`}
-      </button>
+        {`${later ? "Enqueue" : "Send"} ${plural(count, "comment")}`}
+      </button>}
     </div>
   );
 }

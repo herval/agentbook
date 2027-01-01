@@ -46,6 +46,10 @@ export interface ExecArgs {
 }
 // A run of a routine, as its routine keeps it (its id, routine and page are the store's).
 export type RunRecord = Omit<RoutineRun, "routine" | "page">;
+type Start = Pick<RoutineRun, "id" | "request" | "item" | "source">;
+// Interactive runs carry a one-use command, signed before the start is
+// committed. Never persist a callback or queue one for a later dispatch.
+type Prepared = Partial<Pick<RoutinesHost, "launch" | "exec">>;
 // A live run's answer, kept for its interval: what its widgets show, or why it failed (with the last that worked).
 export interface LiveAnswer {
   at: Iso;
@@ -96,19 +100,30 @@ export function createRoutines({ state, threadOf = () => null, commit, exec, che
   const running = new Map<string, { at: Iso; why: string }>(); // rid -> { at, why }
   const tested = new Map<string, TestRun>(); // hash of code, reach and keeps -> a test run, for the OK when it's saved unchanged
 
+  function widgetsOf(page: string | null) {
+    const p = page ? state.pages[page] : null;
+    return Object.fromEntries((p?.widgets || []).map((w) => [w.id, { id: w.id, type: w.type, title: w.title, data: w.data }]));
+  }
+  function scriptArgs(r: Routine, c: RoutineCode, id: string): ExecArgs {
+    return {
+      rid: r.id, page: r.page || null, code: c.code, reach: c.reach, keeps: r.keeps || [], memo: codeMemo(r.memo),
+      last: r.last ? { at: r.last.at, ok: r.last.ok } : null, timeout: r.timeout || TIMEOUT_MS, widgets: widgetsOf(r.page),
+      ...(c.root ? { root: c.root } : {}), ...(c.worktree ? { worktree: true, visit: id } : {}),
+    };
+  }
+
   // Run code once, as a routine with this reach and these widgets, on the machine that runs it (`run`, exec unless
   // said): what it returned, checked, and its log. The page isn't touched. A live run gets the page's filters too
   // (`filters`: { filters, ranges, params }).
   async function execute({ rid, page, code, reach, keeps, memo, last, timeout, run = exec, filters = null, event = null }: { rid: string; page: string | null; code: string; reach: RoutineReach; keeps: string[]; memo?: Record<string, unknown>; last?: { at: Iso; ok: boolean } | null; timeout?: number; run?: (args: ExecArgs) => Promise<unknown>; filters?: LiveInputs | null; event?: WatchEvent | null }): Promise<CheckedRun> {
-    const p = page ? state.pages[page] : null;
-    const widgets = Object.fromEntries((p?.widgets || []).map((w) => [w.id, { id: w.id, type: w.type, title: w.title, data: w.data }]));
+    const widgets = widgetsOf(page);
     const raw = await run({ rid: rid || "new", page: page || null, code, reach, keeps: keeps || [], memo: memo || {}, last: last || null, timeout: timeout || TIMEOUT_MS, widgets, ...(filters ? { filters: filters.filters || {}, ranges: filters.ranges || {}, params: filters.params || {}, live: true } : {}), ...(event ? { event } : {}) });
     return checkRun(raw, { page, keeps, checkWrite });
   }
 
   // An agent run: a session started with its prompt, or a message to its thread. One whose last run is still
   // working is skipped, and the skip is its run, so the next one comes at its next time.
-  async function runAgent(r: Routine, c: RoutineCode, why: string, start: { id: string; request?: string; item?: WatchItem }): Promise<RunRecord> {
+  async function runAgent(r: Routine, c: RoutineCode, why: string, start: Start, prepared?: Prepared): Promise<RunRecord> {
     const at = new Date().toISOString();
     const due = r.due || at;
     const reason = !c.flow && busy(r);
@@ -117,23 +132,23 @@ export function createRoutines({ state, threadOf = () => null, commit, exec, che
       commit({ t: "routine.run", rid: r.id, run: runRec });
       return runRec;
     }
-    const waiting = c.flow && asleep(r, c);
+    const waiting = !prepared && c.flow && asleep(r, c);
     const row: RunRecord = { ...start, at, ms: 0, ok: false, pending: true, why, v: c.v, ...(c.flow && { due }),
       ...(waiting && { queued: c.flow.machine, generation: r.generation }) };
     commit({ t: "routine.run", rid: r.id, run: row });
     if (waiting) return row;
-    return dispatch(r, c, row);
+    return dispatch(r, c, row, prepared?.launch);
   }
 
   const starting = new Map<string, number>();
-  async function dispatch(r: Routine, c: RoutineCode, { id, request, why, at, due, item }: RunRecord): Promise<RunRecord> {
+  async function dispatch(r: Routine, c: RoutineCode, { id, request, why, at, due, item }: RunRecord, send = launch): Promise<RunRecord> {
     starting.set(r.id, (starting.get(r.id) || 0) + 1);
     running.set(r.id, { at, why });
     const started = Date.now();
     try {
       let x: { ok: boolean; error?: string; lid?: string; post?: string; skipped?: string; unknown?: boolean };
       try {
-        x = { ok: true, ...(await launch(r, c, why, id, due, item)) };
+        x = { ok: true, ...(await send(r, c, why, id, due, item)) };
       } catch (e) {
         x = { ok: false, error: e.message, ...(e.unknown && { unknown: true }) };
       }
@@ -155,20 +170,24 @@ export function createRoutines({ state, threadOf = () => null, commit, exec, che
   // A run on the schedule, or Run now: its live version. A code run's widgets are written to its page, its line to
   // its thread.
   // `event`: a watcher's, what started and stopped matching, which a code run gets as ctx.event.
-  async function run(rid: string, why = "schedule", event?: WatchEvent, start: { id: string; request?: string; item?: WatchItem } = { id: uuidv7() }): Promise<RunRecord | null> {
+  async function run(rid: string, why = "schedule", event?: WatchEvent, start: Start = { id: uuidv7() }, prepared?: Prepared): Promise<RunRecord | null> {
     const r = state.routines[rid];
     if (!r) return null;
     const c = versionOf(state, rid, r.live_v);
     if (!c || (!c.flow && running.has(rid))) return null;
-    if (r.kind === "agent" || c.flow) return runAgent(r, c, why, start);
+    if (r.kind === "agent" || c.flow) return runAgent(r, c, why, start, prepared);
     const { id } = start;
     const at = new Date().toISOString();
     commit({ t: "routine.run", rid, run: { ...start, at, ms: 0, ok: false, pending: true, why, v: c.v } });
     running.set(rid, { at, why });
     try {
-      const x = await execute({ rid, page: r.page, code: c.code, reach: c.reach, keeps: r.keeps, memo: codeMemo(r.memo), last: r.last ? { at: r.last.at, ok: r.last.ok } : null, timeout: r.timeout, ...(event ? { event } : {}),
-        run: (args) => exec({ ...args, ...(c.root ? { root: c.root } : {}), ...(c.worktree ? { worktree: true, visit: id } : {}) }) })
-        .catch((e) => checkRun({ error: e.message }, { page: r.page, keeps: r.keeps, checkWrite }));
+      const check = (raw: unknown) => checkRun(raw, { page: r.page, keeps: r.keeps, checkWrite });
+      let x: CheckedRun;
+      try {
+        x = check(await (prepared?.exec || exec)({ ...scriptArgs(r, c, id), ...(event ? { event } : {}) }));
+      } catch (e) {
+        x = check({ error: e.message });
+      }
       let write: WidgetUpdate | null = null;
       if (x.ok && state.routines[rid] && r.page) {
         try {
@@ -274,6 +293,7 @@ export function createRoutines({ state, threadOf = () => null, commit, exec, che
   let timer: ReturnType<typeof setInterval> | null = null;
   return {
     running,
+    scriptArgs,
     run,
     liveRun,
     busy,

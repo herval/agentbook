@@ -1,7 +1,7 @@
 // Who does a pipeline's steps. A step names what kind of agent it needs, and a machine's agents of that kind can each be
 // the one: whichever its person picked there, or else the first.
 import type { DraftStep } from "../../../plugin/shared/pipeline-draft.ts";
-import { harnessName } from "../../../plugin/shared/pipelines.ts";
+import { agentForStep, harnessName } from "../../../plugin/shared/pipelines.ts";
 import { agentOf } from "../../lib/store.ts";
 import type { AgentRow } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
@@ -13,9 +13,7 @@ type Step = Pick<DraftStep, "name" | "harness" | "agent">;
 // Nobody where the one picked isn't there any more, as on the machine: another of its kind can be another account. One of
 // another kind was picked while the step was for that kind, and has no say in this.
 export function doerOf({ source }: Location, s: Pick<Step, "harness" | "agent">) {
-  const like = source.agents.filter((a) => a.harness === s.harness);
-  const before = source.agents.some((a) => a.id === s.agent && a.harness !== s.harness);
-  return s.agent && !before ? like.find((a) => a.id === s.agent) : like[0];
+  return agentForStep(source, s.harness, s.agent);
 }
 export const lacks = ({ source }: Location, s: Step) =>
   source.agents.some((a) => a.harness === s.harness) ? `Pick an agent for ${s.name.trim() || "the step with no name"}.` : `No active ${harnessName(s.harness)} agent on ${source.machine}.`;

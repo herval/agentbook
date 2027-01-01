@@ -3,6 +3,7 @@
 // comment on there. They wait over its box, and along the viewer's foot, until they go in one message.
 // components/thread/WordComments.tsx draws them; said.ts has the words they go in.
 import { create } from "zustand";
+import { removeFlow, selectionOf } from "./flow-drafts.ts";
 import { findQuoted, findWords, wordsIn } from "./select-words.ts";
 import type { Picked } from "./select-words.ts";
 import { hhmm } from "./format.ts";
@@ -44,9 +45,13 @@ const set = useWordComments.setState;
 const NONE: WordComment[] = [];
 export const commentsOf = (of: string) => S().of[of] || NONE;
 const keep = (of: string, list: WordComment[]) => set((s) => ({ of: { ...s.of, [of]: list } }));
-const written = (c: WordComment) => !!c.text.trim();
+// A flow picked on a quote owns that one comment. Keep the draft when the
+// popup closes, but never include the words in an ordinary reply.
+export const wordDraft = (id: string) => "word-comment:" + id;
+export const wordFlow = (c: WordComment) => selectionOf(wordDraft(c.id))?.row;
+const written = (c: WordComment) => !!c.text.trim() || !!wordFlow(c);
 // Those that would go now, with what's in the open box.
-export const waitingOn = (of: string) => commentsOf(of).filter(written);
+export const waitingOn = (of: string) => commentsOf(of).filter((c) => c.text.trim() && !wordFlow(c));
 export const anyComments = () => Object.values(S().of).some((l) => l.some(written));
 export const setComment = (of: string, id: string, text: string) => keep(of, commentsOf(of).map((c) => (c.id === id ? { ...c, text } : c)));
 
@@ -151,11 +156,16 @@ export function openComment(of: string, id: string) {
   placeNow();
 }
 export function dropComment(of: string, id: string) {
+  if (selectionOf(wordDraft(id))?.busy) return;
+  removeFlow(wordDraft(id));
   if (S().open?.id === id) set({ open: null });
   keep(of, commentsOf(of).filter((c) => c.id !== id));
   placeNow();
 }
 export function clearComments(of: string) {
+  // The receipt still belongs to a running comment, even with its popup closed.
+  if (commentsOf(of).some((c) => selectionOf(wordDraft(c.id))?.busy)) return;
+  for (const c of commentsOf(of)) removeFlow(wordDraft(c.id));
   if (S().open?.of === of) set({ open: null });
   keep(of, []);
   placeNow();
@@ -163,7 +173,9 @@ export function clearComments(of: string) {
 // Off the box as they go; putBackComments puts them back when they didn't.
 export function takeComments(of: string): WordComment[] {
   const list = waitingOn(of);
-  clearComments(of);
+  if (S().open?.of === of) set({ open: null });
+  keep(of, commentsOf(of).filter((c) => !!wordFlow(c)));
+  placeNow();
   return list;
 }
 export function putBackComments(of: string, list: WordComment[]) {

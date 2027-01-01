@@ -11,6 +11,7 @@ import { pickFile } from "../lib/api.ts";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
 import { MsgBox } from "./MsgBox.tsx";
+import { RunMention } from "./bar/flow-mention.tsx";
 import type { MsgBoxProps } from "./MsgBox.tsx";
 import { stage } from "./thread/staged.tsx";
 
@@ -54,13 +55,15 @@ export function SendBox({ noFiles = false, onClose, extra, children, ...box }: M
         />
         {/* One item of the box, so they go under the words together where there isn't room for both (.text-acts). */}
         <div className="text-acts">
-          {extra}
-          {files && (
-            <button className="icon-btn" type="button" aria-label="Attach files" disabled={noFiles} onClick={() => pickFile((list: File[]) => stage(files, list), true)}>
-              <Icon name="clip" />
-            </button>
-          )}
-          {children}
+          {box.flow?.row ? <RunMention flow={box.flow} /> : <>
+            {extra}
+            {files && (
+              <button className="icon-btn" type="button" aria-label="Attach files" disabled={noFiles} onClick={() => pickFile((list: File[]) => stage(files, list), true)}>
+                <Icon name="clip" />
+              </button>
+            )}
+            {children}
+          </>}
         </div>
       </div>
       {onClose && (

@@ -6,6 +6,7 @@
 // The box's own chips are HTML (a contenteditable box holds HTML, not React): chipHtml and guestChipHtml.
 // Ported from the old page (app.ts's mentions section, and "another thread, named in a message").
 import type React from "react";
+import type { FlowMention } from "../../plugin/shared/api.ts";
 import { agentById, unseen } from "../../plugin/shared/mentions.ts";
 import { agentName, atNames, hiddenAgent, inactiveAgent, sortAgents, threadName, whereWords, workspaces, wsWhere } from "./agents.ts";
 import { pageWhat } from "./artifacts.ts";
@@ -287,6 +288,7 @@ export const plainMentions = (text: string | null | undefined) =>
 // A row of the @ list that names something as context: a widget or a page, a note, a workspace, a task, a group, a
 // thread or an agent.
 export interface NamedPick {
+  flow?: FlowMention;
   p?: PageRow;
   w?: Widget;
   gone?: string;
@@ -329,12 +331,20 @@ export interface AgentPick {
 }
 export type MentionRow = NamedPick | AgentPick;
 export const isAgentPick = (x: MentionRow | null | undefined): x is AgentPick => !!x && "to" in x && !!x.to;
+export function mentionKey(x: MentionRow) {
+  if (isAgentPick(x)) return [x.kind, x.to, x.name].join(":");
+  if (x.flow) return x.flow.key;
+  if (x.p) return "page:" + x.p.id + ":" + (x.w?.id || x.gone || "");
+  for (const k of ["thread", "agent", "ws", "task", "note", "group"] as const) if (x[k]) return k + ":" + x[k].id;
+  return "person:" + x.person?.username;
+}
 export const WIDGET_ICON: Record<string, IconName> = { metric: "bars", chart: "trend", table: "grid", list: "lines", tasks: "tasks", note: "lines", doc: "lines", link: "link", options: "lines" };
 // What else the list holds: `links`, a box that can put its thread in a group or on a task by naming them (canLink:
 // the composer, or a thread's reply box, not a thread of yours); `agents`, the agents it can address/bring in;
 // `presets`, yours to name for context, where none of `agents` is one; `asks`, who a comment's box can ask, first; `thread`, the current thread id to omit from context-thread suggestions; `extraThreads`, archived/remote matches
 // fetched from /api/q/search.
 export interface MentionOpts {
+  flows?: FlowMention[];
   links?: boolean;
   agents?: ((words: string[]) => AgentPick[]) | null;
   presets?: ((words: string[]) => AgentPick[]) | null;
@@ -432,9 +442,12 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
     .slice(0, words.length ? 12 : 6)
     .map((person) => ({ person }));
   const rest = [...rows.slice(0, 40), ...notes.slice(0, words.length ? 20 : 6).map((note) => ({ note })), ...links, ...spaces.slice(0, 20).map((ws) => ({ ws }))];
-  return [...agents, ...presets, ...asked, ...ctxAgents, ...people, ...ctxThreads, ...rest];
+  const flows = (opts.flows || [])
+    .filter((x) => hit(`${x.name} ${x.machine} ${x.place} ${x.code ? "code " : ""}flow flows`))
+    .slice(0, words.length ? 24 : 6).map((flow) => ({ flow }));
+  return [...agents, ...presets, ...asked, ...flows, ...ctxAgents, ...people, ...ctxThreads, ...rest];
 }
-export const namedStyle = (x: MentionRow): React.CSSProperties => (isAgentPick(x) ? hueVars(x.agent) : x.agent ? hueVars(x.agent.id) : x.thread ? (x.thread.agent ? hueVars(x.thread.agent) : ({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties)) : x.ws || x.task || x.note || x.person ?({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties) : x.group ? groupStyle(x.group) : pageStyle(x.p));
+export const namedStyle = (x: MentionRow): React.CSSProperties => (isAgentPick(x) ? hueVars(x.agent) : x.agent ? hueVars(x.agent.id) : x.thread ? (x.thread.agent ? hueVars(x.thread.agent) : ({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties)) : x.flow || x.ws || x.task || x.note || x.person ?({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties) : x.group ? groupStyle(x.group) : pageStyle(x.p));
 // `s`, with the typed words of `q` bold where they start a word of it.
 export function Bold({ q, s }: { q: string; s: string }) {
   const text = String(s ?? "");
@@ -493,7 +506,20 @@ export function NamedRow({ x, here, q }: { x: MentionRow; here: string | null; q
         </span>
       </>
     );
-  const { p, w, ws, task, group, note, thread, agent, person } = x;
+  const { p, w, ws, task, group, note, thread, agent, person, flow } = x;
+  if (flow) return <>
+    <span className="mp-k"><Icon name="branch" /></span>
+    <span className="mp-t">
+      <span className="mp-line">
+        <span className="mp-name"><Bold q={q} s={flow.name} /></span>
+        {flow.full && <span className="ps-full" aria-label="Full access"><Icon name="unlock" /></span>}
+        <MachineChip name={flow.machine} q={q} />
+      </span>
+      <small><span className="mp-sub">
+        <Bold q={q} s={[flow.place, flow.code && "Code", plural(flow.steps, "step")].filter(Boolean).join(" · ")} />
+      </span></small>
+    </span>
+  </>;
   if (person)
     return (
       <>

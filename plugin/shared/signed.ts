@@ -143,7 +143,7 @@ export function needsSignature(c: SignedCommand | null | undefined, kinds: strin
   if (c.kind === "post.mode" && (a.mode === "ask" || a.mode === "plan")) return false;
   // Nor does holding a goal, or ending it, give its thread anything: a new one, other words or going on do.
   if (c.kind === "post.goal" && (a.do === "pause" || a.do === "clear")) return false;
-  if (c.kind === "page_routine.run" && reachesNothing(a.reach)) return false;
+  if (c.kind === "page_routine.run" && a.input === undefined && reachesNothing(a.reach)) return false;
   return true;
 }
 

@@ -18,13 +18,14 @@ import { webUrl } from "../../lib/format.ts";
 import { refusedStart } from "../../lib/start-error.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Held, Message, Thread } from "../../lib/types.ts";
-import { commentsText, putBackComments, takeComments, waitingOn } from "../../lib/word-comments.ts";
+import { commentsOf, commentsText, dropComment, putBackComments, takeComments, waitingOn, wordFlow } from "../../lib/word-comments.ts";
 import type { WordComment } from "../../lib/word-comments.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { SendBox, SendButton } from "../SendBox.tsx";
+import { useFlowBox } from "../bar/flow-mention.tsx";
 import { kindWords } from "../machines/words.ts";
 import { NextBar } from "../post/Loops.tsx";
 import { ShareAsk, askToShare } from "../people/ShareAsk.tsx";
@@ -40,7 +41,7 @@ import { asSent, setParallel, unpickBox, useParallel } from "./option-lines.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView } from "./Quotes.tsx";
 import { sayToThread, sentToast } from "./send.ts";
-import { StagedChips, putBackStaged, saidWith, stagedOf, takeStaged } from "./staged.tsx";
+import { StagedChips, putBackStaged, saidWith, stagedOf, takeStaged, useStaged } from "./staged.tsx";
 import { useSideRead } from "./side-read.ts";
 import { SwitchChips } from "./Switch.tsx";
 import { CommentsTray } from "./WordComments.tsx";
@@ -702,6 +703,20 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, under,
   const key = boxKey(of, under);
   const form = useRef<HTMLFormElement>(null);
   const busy = useSending((x) => !!x[key]);
+  const attached = useStaged(key).length;
+  // Pass the same quoted passages a normal reply would include. A late
+  // success must not remove comments added or edited after pressing Run.
+  let sent: WordComment[] = [];
+  const flow = useFlowBox(key, busy || attached || s.mine === false || s.off || s.archived || onWords ? null : { thread: s.id }, () => {
+    for (const c of sent) if (commentsOf(of).includes(c) && !wordFlow(c)) dropComment(of, c.id);
+    onSent?.();
+  }, (text) => {
+    sent = waitingOn(of);
+    return sent.length ? {
+      input: commentsText(sent, s.id, text),
+      own: [...sent.map((c) => c.text), text].filter(Boolean).join("\n\n"),
+    } : text;
+  });
   const phone = useMedia("(max-width: 600px)");
   const picked = useReplyTo((st) => st.to[s.id]);
   useReplyTo((st) => st.fresh[s.id]);
@@ -772,6 +787,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, under,
   const sideTo = !fresh && receivers.length === 1 && sideOk(receiver) && !gone && !unavailable;
   const go = (h: "queue" | "now" | "side", text?: string) => {
     how.current = "queue";
+    if (flow.send(text)) return;
     const words = (text ?? getDraft(key)).trim();
     const toIts = !fresh && h !== "side" && (!picked || picked === s.id);
     if (onWords && words && toIts && !stagedOf(key).length && !waitingOn(of).length) return void sendWords(key, (t) => onWords(t).then((r) => (r.ok && unpickBox(key), r)), words);
@@ -800,7 +816,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, under,
         onKeyDownCapture={(e) => {
           // ⌘⇧Enter (Ctrl+Shift+Enter off a Mac) sends on the side, where the box has that; MsgBox's Enter sends, and
           // says whether ⌘Enter (Ctrl+Enter off a Mac) or ⌥Enter asked to send it now.
-          if (e.key !== "Enter" || e.nativeEvent.isComposing || !e.shiftKey || !nowKey(e) || !sideTo) return;
+          if (flow.row || e.key !== "Enter" || e.nativeEvent.isComposing || !e.shiftKey || !nowKey(e) || !sideTo) return;
           if (!(e.target as Element).closest?.(".text-box")) return;
           e.preventDefault();
           e.stopPropagation();
@@ -815,7 +831,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, under,
         {/* Under a post, a box that starts a subthread says so on its button alone: the thread that takes no messages isn't there. */}
         {under && fresh ? null : unavailable}
         <CommentsTray of={of} form={form} send={(now) => !off && go(q && now ? "now" : "queue")} />
-        <SendBox draft={key} placeholder={placeholder} label={fresh ? "New subthread" : showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={fresh ? off && !busy : ((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => atRows(s.id, words, before)} presets onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} noFiles={gone} onInput={(text) => !text.trim() && unpickBox(key)} extra={
+        <SendBox flow={flow} draft={key} placeholder={placeholder} label={fresh ? "New subthread" : showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={fresh ? off && !busy : ((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => atRows(s.id, words, before)} presets onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} noFiles={gone} onInput={(text) => !text.trim() && unpickBox(key)} extra={
           <>
             {parallel !== null && !!draft.trim() && (
               <label className="box-check">
@@ -851,12 +867,12 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, under,
           )}
         </SendBox>
         {/* A key each: sharing receiver.id, React lost the list on every key typed and left it on the page for good. */}
-        {targets && !unavailable && !fresh && <CmdPop key={`pop:${receiver.id}`} threadId={receiver.id} draftKey={key} />}
-        {targets && !unavailable && !fresh && <CmdNote key={`note:${receiver.id}`} threadId={receiver.id} draftKey={key} working={q} />}
-        {showRecipient && !targets && !fresh && !starting ? <p className="to-hint">That agent left. Choose who receives this draft.</p> : <ToHint threadId={s.id} text={draft} under={!!under} />}
+        {!flow.row && targets && !unavailable && !fresh && <CmdPop key={`pop:${receiver.id}`} threadId={receiver.id} draftKey={key} />}
+        {!flow.row && targets && !unavailable && !fresh && <CmdNote key={`note:${receiver.id}`} threadId={receiver.id} draftKey={key} working={q} />}
+        {flow.row ? null : showRecipient && !targets && !fresh && !starting ? <p className="to-hint">That agent left. Choose who receives this draft.</p> : <ToHint threadId={s.id} text={draft} under={!!under} />}
         <StagedChips draftKey={key} />
       </form>
-      <SwitchChips s={s} reading={reading} />
+      {!flow.row && <SwitchChips s={s} reading={reading} />}
     </>
   );
 }

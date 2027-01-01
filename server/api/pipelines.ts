@@ -43,13 +43,13 @@ function pipeline(req: Viewer, res: Res, id: string): SavedPipeline | null {
 }
 // Where workspaces that are the same one are: their folders. Resolved from the workspace, never from a request's absolute
 // path.
-function machineSource(D: Device): PipelineCheckout {
+export function machineSource(D: Device): PipelineCheckout {
   const agents = Object.values(D.store.state.agents)
     .filter((a) => !a.gone && !a.hidden && PIPELINE_KINDS.includes(a.kind))
     .map((a) => ({ id: a.id, name: a.name, harness: harnessOf({ ...a, acp: relay.infoOf(D)[`agent:${a.id}`]?.acp }), page: relay.idOf(D, a.id) }));
   return { machine: D.name, folder: "", root: "", online: relay.online(D), flows: relay.knows(D, "post.pipeline", "flows"), agents };
 }
-export function checkouts(req: Viewer, all: Workspace[]) {
+export function checkouts(req: Viewer, all: Workspace[], includeFormer = true) {
   const choices: { D: Device; source: PipelineCheckout }[] = [];
   function add(D: Device, root: string) {
     if (!D || !root || choices.some((c) => c.D === D && c.source.root === root)) return;
@@ -63,7 +63,7 @@ export function checkouts(req: Viewer, all: Workspace[]) {
     for (const f of x.folders || []) add(deviceFor(req, f.machine), f.path);
   }
   // A folder that left the workspace with one of its pipelines' schedules still on: there it's turned off.
-  for (const D of relay.devices.values()) for (const s of relay.infoOf(D).pipelines?.schedules || []) if (all.some((x) => x.id === state.pipelines[s.pipeline]?.workspace) && D === deviceFor(req, D.name)) add(D, s.root);
+  if (includeFormer) for (const D of relay.devices.values()) for (const s of relay.infoOf(D).pipelines?.schedules || []) if (all.some((x) => x.id === state.pipelines[s.pipeline]?.workspace) && D === deviceFor(req, D.name)) add(D, s.root);
   return choices.sort((a, b) => Number(b.source.online) - Number(a.source.online));
 }
 function checkout(req: Viewer, res: Res, w: Workspace, { machine, folder }: { machine?: unknown; folder?: unknown }) {
@@ -444,6 +444,9 @@ route("GET", "/api/workspaces/:id/pipelines", async (req, res, { params, query }
 // machine gets that version whole, as its owner's passkey signs it.
 route("POST", "/api/workspaces/:id/pipelines", async (req, res, { params }) => {
   const b = await readBody<Record<string, any>>(req) || {};
+  return pipelineAction(req, res, { id: params.id }, b);
+});
+export async function pipelineAction(req: Req, res: Res, params: { id: string }, b: Record<string, any>, own?: string) {
   const chosen = editorTarget(req, res, params.id, b, b.action === "ask" || b.action === "stop");
   if (!chosen) return;
   const { D, source } = chosen;
@@ -472,7 +475,7 @@ route("POST", "/api/workspaces/:id/pipelines", async (req, res, { params }) => {
     ...(flow ? { flows: true } : {}),
     root: source.root, workspace: params.id, action: b.action, id: b.id, version: b.version, agent: b.agent || PIPELINE_AGENT,
     ...(version ? { pipeline: p.id, v: version.v, ...(opens ? { definition: version.definition } : {}), ...(p.path && b.action === "schedule" ? { path: p.path } : {}) } : b.path ? { path: b.path, revision: b.revision } : {}),
-    ...(b.action === "run" ? { input: b.input || "" } : {}),
+    ...(b.action === "run" ? { input: b.input || "", ...(own !== undefined && { own }) } : {}),
     ...(b.action === "schedule" ? { on } : {}),
     ...(picks ? { picks } : {}),
     ...(b.action === "approve" || b.action === "reject" ? { answer: b.answer, ...(b.edge != null ? { edge: b.edge } : {}) } : {}),
@@ -480,7 +483,7 @@ route("POST", "/api/workspaces/:id/pipelines", async (req, res, { params }) => {
   };
   if (b.signed && canonical(b.signed.envelope?.args) !== canonical(args)) return fail(res, 409, "The signed pipeline action changed.");
   await steer(req, res, D, "post.pipeline", args, { wait: 60e3, done: (x) => (x?.thread ? { ...x, thread: relay.idOf(D, String(x.thread)) } : x) });
-});
+}
 
 // A run by its thread, for whoever started it: what its steps and approvals are told, which isn't on the thread, and what
 // its person decides there. An agent asking for them decides nothing.

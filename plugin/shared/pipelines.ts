@@ -218,6 +218,8 @@ export type KeptTree = { id: string; branch: string; thread?: string; at: string
 export type DiscardTree = Pick<KeptTree, "id" | "branch" | "snapshot">;
 export type KeptTrees = { targets: { machine: string; folder: string; trees: KeptTree[]; error?: string }[] };
 export type PipelineRecord = PipelineRun & {
+  // Only the owner’s words from a manual request, without quoted passages.
+  own?: string;
   root: string; workspace: string; lid: string; turnRequested: string; message?: string; released?: string;
   baseCommit?: string; tree?: FlowTree; waitingFor?: string; treeFrom?: number;
 };
@@ -229,7 +231,7 @@ export type PipelineScheduleRecord = PipelineSchedule & {
   claim?: string;
   id: string; workspace: string; name: string; input: string; definition?: Pipeline; agent: string; agents: Record<string, string>; by: string; since: string;
 };
-export function summary({ definition, agents, changed, visits, lid, root, workspace, turnRequested, message, released, error, tree, baseCommit, waitingFor, treeFrom, ...s }: PipelineRecord): PipelineSummary {
+export function summary({ own, definition, agents, changed, visits, lid, root, workspace, turnRequested, message, released, error, tree, baseCommit, waitingFor, treeFrom, ...s }: PipelineRecord): PipelineSummary {
   return { ...s, step: stageTitle(definition.graph, s.stage), input: s.input.slice(0, 220) };
 }
 // "back": to a step that ran before, from an approval. "change": what a step runs on, for this run.
@@ -267,6 +269,14 @@ export type PipelineCheckout = {
   flows?: boolean;
   git?: boolean;
 };
+
+// Manual starts in Flows and the @ picker must agree on the account for
+// each step. Never replace a missing account with another of the same kind.
+export function agentForStep(source: PipelineCheckout, harness: string, picked?: string) {
+  const like = source.agents.filter((a) => a.harness === harness);
+  const changed = source.agents.some((a) => a.id === picked && a.harness !== harness);
+  return picked && !changed ? like.find((a) => a.id === picked) : like[0];
+}
 
 // agentbook's own agent on a machine: the runs' threads are its (RUNTIMES.pipeline).
 export const PIPELINE_AGENT = "pipeline";

@@ -27,7 +27,7 @@ export type RunThreads = ReturnType<typeof createRunThreads>;
 export function createRunThreads({ state, commit, where, copy, label }: Services) {
   function open(r: Run) {
     const lid = `${r.id}-run`;
-    commit({ t: "launch.add", lid, agent: PIPELINE_AGENT, root: r.root, prompt: r.input || r.name, visibility: "private" });
+    commit({ t: "launch.add", lid, agent: PIPELINE_AGENT, root: r.root, prompt: r.input || r.name, ...(r.own !== undefined && { own: r.own }), visibility: "private" });
     const { repo, branch } = r.root ? where(r.root) : {};
     commit({
       t: "session.hello", proc: `${RUNTIMES.pipeline.procs[0]}:${r.id}`, session_id: r.thread, launch: lid, channel: true,
@@ -43,7 +43,7 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
     const say = (from: "human" | "agent", text: string, id: string, files?: PipelineFile[]) => {
       if (said.has(id) || !(text || files?.length)) return;
       // `ext`: it's on record here, and nothing is left to send to anyone.
-      commit({ t: "message.add", post, mid: id, ext: id, from, via: "dash", text, ...(files?.length ? { files: files.map((f) => copy(f.id, post)).filter(Boolean) } : {}) });
+      commit({ t: "message.add", post, mid: id, ext: id, from, via: "dash", text, ...(r.own !== undefined && id === runMessage(r.id, "input") && { own: r.own }), ...(files?.length ? { files: files.map((f) => copy(f.id, post)).filter(Boolean) } : {}) });
     };
     if (r.input) say("human", r.input, runMessage(r.id, "input"));
     else if (!state.sessions[post].title) commit({ t: "session.post", post, title: r.automation ? title(r.automation) : r.name });

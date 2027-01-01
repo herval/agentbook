@@ -50,6 +50,16 @@ Open the branch picker on an Agent or Code step in a Git checkout.
 
 A step in another folder cannot see earlier file edits. Pass a result explicitly or use the same folder for both steps. Review retained worktrees on the flow before discarding unfinished changes.
 
+## Run a flow from a message
+
+In the post box or a reply, type **@** and choose a name under **Flows**. You can type the request before or after choosing. Check the destination and press **Run**. The request goes to the flow once. The original conversation receives no extra copy. **Open run** goes to the result. Use **×** on the flow name to return to a regular message and keep the words.
+
+- The picker shows your approved, manually runnable flows for the current machine and folder or workspace. A paused schedule can still run once. Running from a box leaves the schedule alone. A flow that continues an existing thread appears only there.
+- On your own doc or page, the comment box offers flows linked to that doc or page. Comments on selected words and diffs include the quoted passage or lines.
+- When a reply starts a new agent, a removable thread reference supplies context. Code gets the run input as `ctx.input`. A flow expecting JSON takes the text as entered. Run input has a limit of 6,000 characters and 8 KiB as JSON.
+- The picker skips offline or incompatible machines, busy single steps, watches, live refreshes and schedules managed by other apps. A draft with attached files stays a regular message.
+- Only a selection from the menu changes the destination. Pasting a name or receiving a message that names a flow never runs a command. A changed version or a refused start leaves the draft in the box.
+
 ## Runs, feed and approvals
 
 - **Runs** keeps the history. Ongoing runs also appear under **Flows** in the sidebar, including quiet runs. The sidebar shows the run once, with the current step. Open the run to see each worker.

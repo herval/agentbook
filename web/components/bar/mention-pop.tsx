@@ -5,7 +5,7 @@
 // page's mentionDraw.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { isAgentPick, namedStyle, NamedRow } from "../../lib/mentions.tsx";
+import { isAgentPick, mentionKey, namedStyle, NamedRow } from "../../lib/mentions.tsx";
 import type { MentionRow } from "../../lib/mentions.tsx";
 import { follow, putByBox } from "../../lib/screen.ts";
 
@@ -41,6 +41,7 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
   const sectionOf = (x: MentionRow | undefined): string => {
     if (!x) return "pages";
     if (isAgentPick(x)) return x.bare ? "bare" : x.kind;
+    if (x.flow) return "flows";
     if (x.agent) return x.asks ? "ask-agent" : "ctx-agent";
     if (x.person) return "people";
     if (x.thread) return x.asks ? "ask-thread" : "ctx-thread";
@@ -53,6 +54,7 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
     if (sec === "bare" || sec === "ask-agent") return "Agents";
     if (sec === "ask-thread") return "Running threads";
     if (sec === "mention") return "Presets";
+    if (sec === "flows") return "Flows";
     if (sec === "join") return parentName ? `Bring a running thread into ${parentName}` : "Bring a running thread in as a guest";
     if (sec === "ctx-agent") return "Agents (as context)";
     if (sec === "people") return "Your contacts";
@@ -73,7 +75,7 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
       </p>
     );
     return (
-      <Fragment key={i}>
+      <Fragment key={mentionKey(x)}>
         {head}
         <button className={`mp-row${i === sel ? " is-on" : ""}`} type="button" role="option" id={`mp-${i}`} aria-selected={i === sel} style={namedStyle(x)} onClick={() => onPick(i)}>
           <NamedRow x={x} here={here} q={q} />

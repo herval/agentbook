@@ -30,6 +30,7 @@ import { groupById, groupMine } from "./groups/groups.ts";
 import { Icon } from "./Icon.tsx";
 import { MenuPick } from "./MenuPick.tsx";
 import { MsgBox } from "./MsgBox.tsx";
+import { FlowTarget, RunMention, useFlowBox } from "./bar/flow-mention.tsx";
 import { PollButton } from "./post/Poll.tsx";
 import { applyPreset, howPicks, presetUsed, usePresets } from "./bar/presets.tsx";
 import type { PresetPlace } from "./bar/presets.tsx";
@@ -465,6 +466,12 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
     shutSheet();
   };
 
+  // A flow runs with its own workers and access. Never offer one where
+  // the post promises a new artifact, a goal, a branch, or attached files.
+  const flow = useFlowBox(draft,
+    on || stagedFiles.length || goal || cloudOpen || pg === "new" || task || sendingTask || routine || wip || grp || m.branchValue || m.clone ? null :
+    pg ? { page: pg.id } : { ...(!you && m.machine && { machine: m.machine }), ...(ws && { workspace: ws.id }), ...(!you && m.root && { folder: m.root }) },
+    () => { sheetSent(); blurIfEmpty(); });
   // A thread of yours, the composer with You picked: the agents it names join it.
   const startYours = async () => {
     if (useComposeUi.getState().sending[draft]) return;
@@ -497,6 +504,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
   // Start thread: what's written (or, on a task's page, the task as it's written) goes to the agent picked, where and
   // how it's picked to run. The box empties at once, and gets it back if it didn't start.
   const start = async () => {
+    if (flow.send()) return;
     if (you) return startYours();
     if (useComposeUi.getState().sending[draft]) return;
     // A task's own box, on its page: left empty, it sends the task as it's written.
@@ -778,6 +786,8 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
   );
   const msgBox = (
     <MsgBox
+      flow={flow}
+      flowInHeader={asSheet}
       draft={draft}
       placeholder={placeholder}
       label={goal ? "Goal" : you ? "What you write" : pg && pg !== "new" ? "What to ask or change" : "What the agent should do"}
@@ -795,7 +805,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
       stageKey="launch"
     />
   );
-  const extras = (
+  const extras = !flow.row && (
     <>
       <p className="to-hint compose-hint" hidden={!hint}>
         {hint}
@@ -812,7 +822,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
     </>
   );
 
-  const startBtn = (
+  const startBtn = flow.row ? <RunMention flow={flow} /> : (
     <StartButton
       id={draft}
       busy={on}
@@ -837,7 +847,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
       <>
         <div className="compose-sheet-scrim" aria-hidden="true" onClick={() => closeSheet(false)} />
         <div ref={apronRef} className="compose-sheet-apron" aria-hidden="true" />
-        <section ref={sheetRef} className="card compose compose--rail compose--sheet" role="dialog" aria-modal="true" aria-label="New thread">
+        <section ref={sheetRef} className="card compose compose--rail compose--sheet" role="dialog" aria-modal="true" aria-label={flow.row ? "Run flow" : "New thread"}>
           <form
             data-launch=""
             data-task={task?.id}
@@ -851,7 +861,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
             <div className="compose-sheet-top" onTouchStart={onDragStart} onTouchMove={onDragMove} onTouchEnd={onDragEnd}>
               <div className="compose-sheet-grab" aria-hidden="true" />
               <div className="compose-sheet-head">
-                {chips}
+                {flow.row ? <FlowTarget flow={flow} /> : chips}
                 <button className="compose-sheet-close" type="button" aria-label="Close" title="Close" onClick={() => closeSheet(true)}>
                   <Icon name="x" />
                 </button>
@@ -862,9 +872,11 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
               {extras}
             </div>
             <div className="compose-sheet-foot">
-              {cloudBtn}
-              {attachBtn}
-              <ComposeShare at={pick} people={startWith} cls="share-btn--sheet" />
+              {!flow.row && <>
+                {cloudBtn}
+                {attachBtn}
+                <ComposeShare at={pick} people={startWith} cls="share-btn--sheet" />
+              </>}
               {startBtn}
             </div>
           </form>
@@ -912,17 +924,19 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
         <div className="compose-row">
           <div className="text-box">
             {msgBox}
-            {cloudBtn}
-            {onPoll ? <PollButton onClick={onPoll} /> : null}
-            {attachBtn}
-            <ComposeShare at={pick} people={startWith} cls="share-btn--box" />
+            {!flow.row && <>
+              {cloudBtn}
+              {onPoll ? <PollButton onClick={onPoll} /> : null}
+              {attachBtn}
+              <ComposeShare at={pick} people={startWith} cls="share-btn--box" />
+            </>}
             {startBtn}
           </div>
         </div>
         {extras}
-        <div className="compose-bar">
+        {!flow.row && <div className="compose-bar">
           <div className="compose-opts">{chips}</div>
-        </div>
+        </div>}
       </form>
     </section>
   );

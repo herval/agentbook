@@ -418,6 +418,17 @@ try {
   check(!!quiet2Id && !(await peek()), "a thread named by a button, by what woke it, or by a routine's prompt isn't there for it");
   await mac.ops([["message.add", { post: "olga-codex", mid: "m-own", from: "human", text: "read this\n\nand the rest", own: `read @thread:${quiet2Id}` }]]);
   check(await peek(), "and is once olga's own words name it");
+  // Only the owner's words on a manual flow can name another thread.
+  await mac.thread("olga-quiet3", "claude", "Claude", "wagtail", "SECRET flow input");
+  const quiet3 = await until(async () => (await seenBy("olga")).sessions.find((s: Json) => s.label === "wagtail")?.id as string | undefined);
+  const flowPeek = async () => /SECRET flow input/.test(JSON.stringify(await mac.codex("thread/read", { thread: quiet3 })));
+  const toFlow = (mid: string, own: string) => mac.ops([["message.add", { post: "olga-codex", mid, from: "human",
+    text: `Read the quote @thread:${quiet3}`, own, routine: { id: "no-such-routine", name: "Read" } }]]);
+  await toFlow("m-quote", "Read the quote");
+  check(!!quiet3 && !(await flowPeek()), "a thread named in the quoted part of a flow input stays private");
+  await toFlow("m-flow", `Read the quote @thread:${quiet3}`);
+  check(await flowPeek(), "a flow's agent can read a thread its owner names in the box");
+
   // A routine an agent wrote, which olga OKs: it keeps its page, with what Codex was given there.
   const [asked, unasked] = [await newPage("SECRET asked"), await newPage("SECRET unasked")];
   await pick("olga", { agent: codex, role: "comment" }, asked);

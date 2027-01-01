@@ -233,6 +233,9 @@ export interface PasskeySignature {
 export interface RoutineRun {
   // Owner-scoped idempotency key for a manual start. The run id is always server assigned.
   request?: string;
+  // A manual start's input fingerprint, checked by the assigned machine
+  // against the durable start before the first step.
+  source?: string;
   // The clock occurrence and any intervening pause while waiting on a machine.
   due?: Iso;
   interrupted?: boolean;

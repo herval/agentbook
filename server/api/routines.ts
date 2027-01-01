@@ -25,7 +25,7 @@ import { firesHere, flowsBlocked, historyOn, ownMachine } from "../core/machines
 import { fail, ok, readBody, route, slug, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import { linkTo } from "../core/links.ts";
-import type { Answer, Asker } from "../core/types.ts";
+import type { Answer, Asker, SignedBody } from "../core/types.ts";
 import { agentRef, deviceFor, isOwner, ownerOf, postRef, takesFolders, threadNameOf, viewerName } from "../core/refs.ts";
 import { askToTake, keysOf, linkedHere, signingOf, takesNot } from "../core/commands.ts";
 import { apis, connectors, pushLive } from "../core/services.ts";
@@ -181,10 +181,29 @@ function routineMachine(r: Routine) {
   return mine.sort((a, b) => (b.seen || 0) - (a.seen || 0))[0] || null;
 }
 // The folder a code run's commands run in, on machine D: its page's, its thread's, or (none) the machine's home.
-function routineRoot(page, r: Pick<Routine, "thread">, D: Device) {
+export function routineRoot(page, r: Pick<Routine, "thread">, D: Device) {
   if (page) return pageRoot(page, D);
   const p = r?.thread && postRef(r.thread);
   return p && p.D === D ? p.s.cwd || p.s.root || null : null;
+}
+// Build exactly the command that will be sent. A mention signs the whole
+// command (including the input) instead of reusing a schedule's approval.
+type Plan<T> = {
+  D: Device; kind: "post.pipeline" | "post.start" | "post.deliver" | "page_routine.run";
+  args: Record<string, unknown>; wait: number; read: (x: Answer) => T;
+};
+async function sendPlan<T>({ D, kind, args, wait, read }: Plan<T>, signed?: SignedBody["signed"]) {
+  const result = await relay.command(D, kind, args, { by: ownerOf(D)?.username || null, wait, signed }) as Answer;
+  return read(result);
+}
+function scriptPlan(args: ExecArgs, D: Device, input?: string): Plan<Answer> {
+  const root = args.root || routineRoot(args.page, state.routines[args.rid], D) || undefined;
+  const okd = input === undefined && signingOf(D) ? (args.check ? okForCheck(args.rid, routineRunnable(args), D) : okFor(args.rid, routineRunnable(args), D)) : null;
+  return {
+    D, kind: "page_routine.run", wait: (args.worktree ? 600e3 : 0) + Math.min(330e3, (args.timeout || 60e3) + 30e3),
+    args: { ...args, page: args.page || null, root, ...(okd ? { ok: okd } : {}), ...(input !== undefined && { input }) },
+    read: (x) => x?.queued ? { ok: false, unknown: true, error: `${D.name} didn’t confirm the result.` } : x,
+  };
 }
 // A run of a routine's code, on its machine: what the code returned, unchecked.
 async function routineExec(args: ExecArgs & { root?: string }, D: Device = routineMachine(state.routines[args.rid])) {
@@ -192,12 +211,7 @@ async function routineExec(args: ExecArgs & { root?: string }, D: Device = routi
   // A missed standalone check is a failure and must still alert its owner.
   // Don't leave the script in the relay to run later with an expired memo.
   if (!relay.online(D)) return { ok: false, error: `${D.name} is offline.` };
-  const root = args.root || routineRoot(args.page, state.routines[args.rid], D) || undefined;
-  // A machine that keeps its owner's passkeys runs a version that reaches something only with their signed OK of it.
-  const okd = signingOf(D) ? (args.check ? okForCheck(args.rid, routineRunnable(args), D) : okFor(args.rid, routineRunnable(args), D)) : null;
-  const r = (await relay.command(D, "page_routine.run", { ...args, page: args.page || null, root, ...(okd ? { ok: okd } : {}) }, { by: ownerOf(D)?.username || null, wait: (args.worktree ? 600e3 : 0) + Math.min(330e3, (args.timeout || 60e3) + 30e3) })) as Answer;
-  if (r?.queued) return { ok: false, unknown: true, error: `${D.name} didn’t confirm the result.` };
-  return r;
+  return sendPlan(scriptPlan(args, D));
 }
 // What an agent run is asked: which routine it is and why it runs, then its prompt.
 // What a run's prompt reads of its routine: a test's stand-in has only some of it.
@@ -223,40 +237,51 @@ function routinePrompt(r: PromptRoutine, c, why, writes = true) {
 // An agent run, started on its agent's machine, as its owner's doing (they made the routine, or OK'd it). For a
 // thread: a message to it (steering it, or waking it when it's idle), or resuming it when it ended. Otherwise a new
 // session, the way the composer starts one, marked with its routine.
-async function runFlow(r: Routine, c: RoutineCode, id: string, why: string, item?: WatchItem, signed?: SignedRoutineOk, due?: string) {
+type Launched = { post?: string; lid?: string; skipped?: string };
+type LaunchOptions = { id?: string; due?: string; item?: WatchItem; signed?: SignedRoutineOk; manual?: { input: string; own: string } };
+function flowPlan(r: Routine, c: RoutineCode, why: string, { id, due, item, signed, manual }: LaunchOptions): Plan<Launched> {
   const D = routineTarget(r, c);
   const flow = c.flow;
   if (!D || D.name !== flow.machine || !relay.online(D)) throw Error(`${flow.machine} is offline.`);
   if (!relay.knows(D, "post.pipeline", "claim")) throw Error(`Update agentbook-cli on ${D.name}.`);
-  const okd = signed || (signingOf(D) && okFor(r.id, routineRunnable(c), D));
-  if (!okd && signingOf(D)) throw Error(`Sign v${c.v} on ${D.name}.`);
+  const okd = !manual && (signed || (signingOf(D) && okFor(r.id, routineRunnable(c), D)));
+  if (!manual && !okd && signingOf(D)) throw Error(`Sign v${c.v} on ${D.name}.`);
   const cause = why === "stage" ? "stage" : why === "watch" ? "watch" : why === "schedule" || why === "catch-up" ? "schedule" : "manual";
   const { definition, machine, picks, workspace, root } = flow;
   const agent = picks[firstStage(definition).id];
-  const input = item ? JSON.stringify(item) : "";
+  const input = item ? JSON.stringify(item) : manual?.input ?? "";
   if (input.length > 6000) throw Error("The watched item exceeds the input limit.");
   const pull = item?.pull && definition.graph.stages.some((s) => s.worktree);
   if (pull && (!item.head || !item.where)) throw Error("GitHub did not return the pull request’s repository and commit.");
   const claim = { rid: r.id, machine, generation: r.generation, cause, ...(due ? { at: due } : {}), ...(pull ? { head: item.head, repo: item.where } : {}) };
   const args = { action: "run", pipeline: "routine:" + r.id, flows: true, claim, root, workspace, definition, agent, picks, v: c.v, id, version: 0, input, ...(okd ? { ok: okd } : {}) };
-  const x = await relay.command(D, "post.pipeline", args, { by: routineOwnerUser(r)?.username || null, wait: 90e3 }) as Answer & { skipped?: string; thread?: string; staged?: boolean };
-  if (x?.error) throw Error(x.error);
-  if (cause === "stage") {
-    if (!x?.staged) throw Error(`${machine} didn’t confirm the version.`);
-    return {};
-  }
-  if (x?.skipped) return { skipped: x.skipped };
-  if (!x?.thread) throw Object.assign(Error(`${machine} didn’t confirm the start.`), { unknown: true });
-  return { post: relay.idOf(D, x.thread) };
+  return { D, kind: "post.pipeline", args: { ...args, ...(manual && { own: manual.own }) }, wait: 90e3,
+    read(x: Answer & { skipped?: string; thread?: string; staged?: boolean }) {
+      if (x?.error) throw Error(x.error);
+      if (cause === "stage") {
+        if (!x?.staged) throw Error(`${machine} didn’t confirm the version.`);
+        return {};
+      }
+      if (x?.skipped) return { skipped: x.skipped };
+      if (!x?.thread) throw Object.assign(Error(`${machine} didn’t confirm the start.`), { unknown: true });
+      return { post: relay.idOf(D, x.thread) };
+    },
+  };
 }
-async function routineLaunch(r: Routine, c: RoutineCode, why: string, id?: string, due?: string, item?: WatchItem) {
-  if (c.flow) return runFlow(r, c, id, why, item, undefined, due);
+function stageFlow(r: Routine, c: RoutineCode, signed?: SignedRoutineOk) {
+  return sendPlan(flowPlan(r, c, "stage", { id: uuidv7(), signed }));
+}
+function launchPlan(r: Routine, c: RoutineCode, why: string, options: LaunchOptions): Plan<Launched> {
+  if (c.flow) return flowPlan(r, c, why, options);
+  const { id, manual } = options;
+  const typed = manual?.input;
   const routine = { id: r.id, name: r.name };
   const by = routineOwnerUser(r)?.username || null;
+  const promptFor = (writes = true) => routinePrompt(r, c, why, writes) + (typed ? `\n\nRun input from ${by || "the owner"}:\n${typed}` : "");
   // To a machine that keeps its owner's passkeys, a run is its signed OK and the prompt it covers, and the machine
   // says the rest itself (gate.ts): what reaches its agent is only what they signed.
   const signedRun = (D) => {
-    if (!signingOf(D)) return null;
+    if (typed !== undefined || !signingOf(D)) return null;
     const okd = okFor(r.id, routineRunnable(c), D);
     // Its agent's own, which that machine has on record: no OK, and it says the rest itself just the same.
     if (!okd && c.ok?.unasked) return { prompt: c.prompt, routine: { ...routine, why }, wrote: true };
@@ -270,11 +295,12 @@ async function routineLaunch(r: Routine, c: RoutineCode, why: string, id?: strin
     if (ownerOf(p.D)?.id !== routineOwner(r)) throw new Error(`The thread isn't ${by || "its owner"}'s.`);
     if (p.s.state === "done" && (!p.s.session_id || !threadCapsOf(p.s).resumes)) throw new Error("The thread has ended, and agentbook can't resume it.");
     const sr = signedRun(p.D);
-    const x = (await relay.command(p.D, "post.deliver", sr ? { post: p.local, ...held(sr), text: sr.prompt } : { post: p.local, text: routinePrompt(r, c, why), routine }, { by, wait: 60e3 })) as Answer;
-    if (x?.error) throw new Error(x.error);
-    // A queued delivery is already accepted. The machine can take the
-    // message after waking, with the original thread and feed attribution.
-    return { post: p.id, ...(x?.lid ? { lid: relay.idOf(p.D, x.lid) } : {}) };
+    const args = sr ? { post: p.local, ...held(sr), text: sr.prompt } : { post: p.local, text: promptFor(), routine, ...(manual && { own: manual.own }) };
+    return { D: p.D, kind: "post.deliver", args, wait: 60e3, read(x) {
+      if (x?.error) throw new Error(x.error);
+      if (typed !== undefined && x?.queued) throw Object.assign(Error(`${p.D.name} didn’t confirm the message.`), { unknown: true });
+      return { post: p.id, ...(x?.lid ? { lid: relay.idOf(p.D, x.lid) } : {}) };
+    } };
   }
   const a = agentRef(c.agent || r.agent || "");
   if (!a) throw new Error(`There's no agent "${c.agent || r.agent || "claude"}" to run it.`);
@@ -288,10 +314,10 @@ async function routineLaunch(r: Routine, c: RoutineCode, why: string, id?: strin
   const pages = !writes ? [] : routineLinks(routineState(), r).filter((l) => l.kind === "page" && state.pages[l.id] && !state.pages[l.id].archived).map((l) => state.pages[l.id]);
   const page = pages[0];
   const doc = page ? null : routineLinks(routineState(), r).find((l) => l.kind === "note" && state.notes[l.id] && !state.notes[l.id].archived)?.id;
-  const lid = launchId();
+  const lid = typed === undefined ? launchId() : "l" + id;
   const sr = signedRun(a.D);
-  const prompt = sr ? sr.prompt : routinePrompt(r, c, why, writes);
-  const args: Record<string, unknown> = sr ? { lid, agent: a.local, prompt, ...held(sr) } : { lid, agent: a.local, prompt, routine };
+  const prompt = sr ? sr.prompt : promptFor(writes);
+  const args: Record<string, unknown> = sr ? { lid, agent: a.local, prompt, ...held(sr) } : { lid, agent: a.local, prompt, routine, ...(manual && { own: manual.own }) };
   // Its folder, or its page's or its doc's (one of its own there, as for a comment's thread), or the machine's home (its gate decides, as for any start); none for an agent that
   // works in its own workspace (OpenClaw's), as the composer sends none.
   const root = !takesFolders(a.D, a.local) ? null : c.root || (page || doc ? null : relay.infoOf(a.D).machine?.home || null);
@@ -310,9 +336,23 @@ async function routineLaunch(r: Routine, c: RoutineCode, why: string, id?: strin
   const o = routineOwnerUser(r);
   const note = sr ? null : mentionNote(prompt, pagesSeenBy(o && actingAs(o, { agent: a.id, post: null, launch: null })));
   if (note) args.note = note;
-  const x = (await relay.command(a.D, "post.start", args, { by, wait: 60e3 })) as Answer;
-  if (x?.error) throw new Error(x.error);
-  return { lid: relay.idOf(a.D, x?.lid || lid) };
+  return { D: a.D, kind: "post.start", args, wait: 60e3, read(x) {
+    if (x?.error) throw new Error(x.error);
+    if (typed !== undefined && x?.queued) throw Object.assign(Error(`${a.D.name} didn’t confirm the start.`), { unknown: true });
+    return { lid: relay.idOf(a.D, x?.lid || lid) };
+  } };
+}
+function routineLaunch(r: Routine, c: RoutineCode, why: string, id?: string, due?: string, item?: WatchItem) {
+  return sendPlan(launchPlan(r, c, why, { id, due, item }));
+}
+
+export function mentionPlan(r: Routine, c: RoutineCode, D: Device, id: string, manual: { input: string; own: string }) {
+  if (r.kind === "code" && !c.flow) {
+    const plan = scriptPlan(routines.scriptArgs(r, c, id), D, manual.input);
+    return { ...plan, prepare: (signed?: SignedBody["signed"]) => ({ exec: () => sendPlan(plan, signed) }) };
+  }
+  const plan = launchPlan(r, c, "now", { id, manual });
+  return { ...plan, prepare: (signed?: SignedBody["signed"]) => ({ launch: () => sendPlan(plan, signed) }) };
 }
 // Why an agent routine can't run now: its last run is still starting or working, or its thread is busy.
 function routineBusy(r: Routine) {
@@ -372,6 +412,7 @@ export function flowAdmission(D: Device, { rid, id, v, generation, cause, digest
       r.archived || x.interrupted || !firesHere(r) || routineOwner(r) !== ownerOf(D)?.id || routineTarget(r, c) !== D ||
       c.flow.machine !== D.name || r.page && (!state.pages[r.page] || state.pages[r.page].archived)) return denied;
   const manual = x.why === "now" || x.why === "manual";
+  if (manual && x.source !== source) return denied;
   if ((!manual && !r.on) || cause !== (x.why === "watch" ? "watch" : manual || x.why === "new version" ? "manual" : "schedule") ||
       (cause === "schedule" && (!at || at !== x.due))) return denied;
   const { definition, root, workspace, picks } = c.flow;
@@ -601,7 +642,7 @@ function routineRootOf(r: Routine, c) {
   return a && !takesFolders(a.D, a.local) ? null : c.root || null;
 }
 // The machine a routine executes on (code or agent), or null when unknown.
-function routineTarget(r: Routine, c: RoutineCode | null | undefined): Device | null {
+export function routineTarget(r: Routine, c: RoutineCode | null | undefined): Device | null {
   if (c?.target) return [...relay.devices.values()].find((D) => D.name === c.target && ownerOf(D)?.id === routineOwner(r)) || null;
   if (r.kind === "code") return routineMachine(r);
   if (r.thread) return postRef(r.thread)?.D || null;
@@ -867,7 +908,7 @@ const routineActs: Record<string, (req: Req, res: Res, r: Routine) => unknown> =
           && waiting(state, r) === c && c.proposal.generation === (r.generation || 0) + 1;
         if (!current()) return fail(res, 409, "Reload the flow before approving.");
         try {
-          await runFlow({ ...r, generation: c.proposal.generation }, c, uuidv7(), "stage", undefined, signed);
+          await stageFlow({ ...r, generation: c.proposal.generation }, c, signed);
         } catch (e) { return fail(res, 409, e.message); }
         if (!current()) return fail(res, 409, "The flow changed during review. Reload before approving.");
       }
@@ -1162,7 +1203,7 @@ async function ownerWritesRoutine(req: Req, res: Res, r: Routine | null, review 
     }
     if (c.flow) {
       try {
-        await runFlow(next, c, uuidv7(), "stage", undefined, op.accept?.signed);
+        await stageFlow(next, c, op.accept?.signed);
       } catch (e) { return fail(res, 409, e.message); }
       if (flowsBlocked()) return fail(res, 409, `Update agentbook on ${flowsBlocked()} before applying.`);
       if (!currentBase() || (r ? state.routines[rid] !== r || !firesHere(r) : state.routines[rid] != null)) return fail(res, 409, "The flow changed while checking the machine. Reload before applying.");

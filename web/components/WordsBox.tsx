@@ -7,9 +7,9 @@ import { SendBox, SendButton } from "./SendBox.tsx";
 import { sendWords, useSending } from "./thread/ReplyBox.tsx";
 
 // `to`: who gets it, for a screen reader. `children`: what's under the box. Its `data-…` go on its form.
-export function WordsBox({ draft, placeholder, label, autoFocus, asks, onKeyDown, onClose, to, send, className = "", children, ...data }: Pick<MsgBoxProps, "draft" | "placeholder" | "label" | "autoFocus" | "asks" | "onKeyDown"> & { onClose?: () => void; to?: string; send: (text: string) => Promise<{ ok: boolean }>; className?: string; children?: ReactNode }) {
+export function WordsBox({ draft, placeholder, label, autoFocus, asks, flow, onKeyDown, onClose, to, send, className = "", children, ...data }: Pick<MsgBoxProps, "draft" | "placeholder" | "label" | "autoFocus" | "asks" | "flow" | "onKeyDown"> & { onClose?: () => void; to?: string; send: (text: string) => Promise<{ ok: boolean }>; className?: string; children?: ReactNode }) {
   const busy = useSending((x) => !!x[draft]);
-  const go = (typed?: string) => void sendWords(draft, send, typed);
+  const go = (typed?: string) => { if (!flow?.send(typed)) void sendWords(draft, send, typed); };
   return (
     <form
       className={`cmt-form ${className}`.trim()}
@@ -19,10 +19,10 @@ export function WordsBox({ draft, placeholder, label, autoFocus, asks, onKeyDown
         go();
       }}
     >
-      <SendBox draft={draft} stageKey={null} placeholder={placeholder} label={label} autoFocus={autoFocus} asks={asks} onKeyDown={onKeyDown} onClose={onClose} onSend={(text) => go(text)}>
+      <SendBox flow={flow} draft={draft} stageKey={null} placeholder={placeholder} label={label} autoFocus={autoFocus} asks={asks} onKeyDown={onKeyDown} onClose={onClose} onSend={(text) => go(text)}>
         <SendButton to={to} off={busy} />
       </SendBox>
-      {children}
+      {!flow?.row && children}
     </form>
   );
 }

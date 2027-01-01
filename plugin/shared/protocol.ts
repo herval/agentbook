@@ -524,7 +524,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
     "trees?": ARR({ type: "object", fields: { id: ID, branch: S(200), snapshot: S(80) } }, 50),
     "resolution?": { type: "object", fields: { base: S(80), digest: S(80) } },
     "to?": S(200), "how?": { type: "object", fields: { agent: ID, "model?": S(80), "effort?": S(20), mode: S(10) } }, "accept?": B,
-    "draft?": OBJ(DRAFT_BYTES), "after?": ID, "zone?": S(80), "flows?": B,
+    "draft?": OBJ(DRAFT_BYTES), "after?": ID, "zone?": S(80), "flows?": B, "own?": S(6000),
     "claim?": { type: "object", fields: { rid: ID, generation: N, machine: ID, cause: { type: "string", enum: ["manual", "schedule", "watch", "stage"] }, "at?": S(50), "head?": S(64), "repo?": S(200) } },
     "ok?": OK,
   } },
@@ -590,7 +590,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // `visibility`: an older hub's, for nothing now.
   "cloud.pull": { steer: true, expires: 600e3, fields: { ref: S(1000), "root?": S(2000), "visibility?": S(20), "lid?": ID } },
   "routine.do": { steer: true, expires: 600e3, fields: { agent: ID, job: S(500), action: { type: "string", enum: ["run", "pause", "resume", "stop"] } } },
-  "page_routine.run": { steer: true, expires: 600e3, fields: { rid: S(100), "page?": { type: "string", max: 120, nullable: true }, code: S(110 * 1024), reach: OBJ(16 * 1024), keeps: ARR(S(60), 60), "memo?": OBJ(70 * 1024), "last?": { type: "object", bytes: 1024, nullable: true }, "timeout?": N, widgets: OBJ(4 * 1024 * 1024), "root?": S(2000), "worktree?": B, "visit?": ID, "filters?": OBJ(4096), "ranges?": OBJ(4096), "params?": OBJ(8192), "live?": B, "event?": OBJ(256 * 1024), "check?": B, "ok?": OK } },
+  "page_routine.run": { steer: true, expires: 600e3, fields: { rid: S(100), "page?": { type: "string", max: 120, nullable: true }, code: S(110 * 1024), reach: OBJ(16 * 1024), keeps: ARR(S(60), 60), "memo?": OBJ(70 * 1024), "last?": { type: "object", bytes: 1024, nullable: true }, "timeout?": N, widgets: OBJ(4 * 1024 * 1024), "root?": S(2000), "worktree?": B, "visit?": ID, "input?": S(6000), "filters?": OBJ(4096), "ranges?": OBJ(4096), "params?": OBJ(8192), "live?": B, "event?": OBJ(256 * 1024), "check?": B, "ok?": OK } },
   "wip.clean": { steer: true, expires: 600e3, fields: { root: S(2000), branch: S(300) } },
   "wip.discard": { steer: true, expires: 600e3, fields: { root: S(2000), branch: S(300), "sha?": S(64) } },
   // A workspace its person deleted: no schedule turned on in it starts anything any more.

@@ -391,6 +391,8 @@ try {
   check(!refused(okd), `and runs with it (${JSON.stringify(okd).slice(0, 100)})`);
   check(refused(await runRoutine({ code: `${code}\n// changed`, ok: { envelope: okEnvelope, sig: signPayload(passkey, okEnvelope, site) } }), /isn't the version/), "but not changed code with an OK of other code");
   check(!refused(await send("page_routine.run", { rid: "r1", code, reach: { tools: [], commands: [] }, keeps: [], widgets: {} }, owner, 15000)), "a test run that reaches nothing needs no OK");
+  check(refused(await runRoutine({ input: "Added", ok: { envelope: okEnvelope, sig: signPayload(passkey, okEnvelope, site) } }), /separate signature/), "an approved schedule cannot add typed input to a script");
+  check(refused(await runRoutine({ input: "Added", reach: { tools: [], commands: [] } }), /signed|only once/), "a script with typed input needs a signature even with no tools or commands");
   // An OK covers what it says: a run of its prompt, in its folder.
   const agentOk = (prompt: string) => {
     const e = { v: 1, kind: "routine.ok", rid: "r2", version: 1, name: "Agent", use: true, hash: digestOf(routineRunnable({ prompt })) };
@@ -764,6 +766,12 @@ try {
   const askOf = (g: ReturnType<typeof createGate>) => async (kind: string, args: Record<string, unknown>) => (await g.check({ cid: `g${++n}`, kind, args, by: "alice", at: new Date().toISOString(), expires: new Date(Date.now() + 600e3).toISOString() }, { owner: "alice" }))?.error || "";
   const farAsk = askOf(far);
   const nearAsk = askOf(near);
+  const manualRun = { action: "run", version: 0, root: work, agent: "codex", workspace: "w1", pipeline: "routine:one", claim: { rid: "one", generation: 1, machine: "desk", cause: "manual", at: new Date().toISOString() } };
+  const sendManual = (id: string) => nearAsk("post.pipeline", { ...manualRun, id });
+  const firstRun = await sendManual("one");
+  const secondRun = await sendManual("two");
+  const duplicateRun = await sendManual("two");
+  check(!firstRun && !secondRun && /twice in a row/.test(duplicateRun), `distinct manual requests in one millisecond run independently and a replay is withheld (${[firstRun, secondRun, duplicateRun].join(" / ")})`);
   check(far.readable().join() === work, `with its server elsewhere, a thread in the home folder doesn't put it on what's read unsigned, nor a thread long over its folder (${far.readable()})`);
   check(/outside the folders/.test(await farAsk("read.file", { post: "live", path: path.join(person, "notes.txt") })), "a file in the home folder isn't read, by way of a thread that's somewhere else");
   check(/outside the folders/.test(await farAsk("read.file", { post: "inHome", path: "notes.txt" })), "nor by way of the thread started there");

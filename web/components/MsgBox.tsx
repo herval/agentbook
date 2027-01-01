@@ -8,10 +8,13 @@
    drops the formatting, and so does a drop. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type React from "react";
-import { query } from "../lib/api.ts";
+import { getJSON, query } from "../lib/api.ts";
+import type { FlowMention } from "../../plugin/shared/api.ts";
+import { FlowTarget, type FlowBox } from "./bar/flow-mention.tsx";
+import { toast } from "../lib/toast.ts";
 import { clipText } from "../lib/clip.ts";
 import { useDraft } from "../lib/hooks.ts";
-import { agentNamed, boxHtml, chipHtml, groupNamed, guestChipHtml, isAgentPick, mentioned, mentionRows, noteNamed, personNamed, taskNamed, threadNamed, wsNamed } from "../lib/mentions.tsx";
+import { agentNamed, boxHtml, chipHtml, groupNamed, guestChipHtml, isAgentPick, mentioned, mentionKey, mentionRows, noteNamed, personNamed, taskNamed, threadNamed, wsNamed } from "../lib/mentions.tsx";
 import type { AgentPick, Asks, MentionRow, Named } from "../lib/mentions.tsx";
 import { takeRows, useApp } from "../lib/store.ts";
 import { useShallow } from "zustand/react/shallow";
@@ -36,6 +39,8 @@ export interface SendHow {
   now: boolean;
 }
 export interface MsgBoxProps {
+  flow?: FlowBox;
+  flowInHeader?: boolean;
   draft: string;
   placeholder: string;
   label: string;
@@ -242,10 +247,12 @@ export function MsgBox(p: MsgBoxProps) {
   // The page a box is about: the one its thread starts on or is on, or the page you're on.
   const routePage = useApp((s) => (s.route.name === "page" ? s.route.id || null : null));
   const here = p.page !== undefined ? (p.page && p.page !== "new" ? p.page : null) : routePage;
-  const stageKey = p.stageKey !== undefined ? p.stageKey : p.draft === "launch" || p.draft.startsWith("c:") ? p.draft : null;
+  const flow = p.flow;
+  const target = flow?.row;
+  const stageKey = target ? null : p.stageKey !== undefined ? p.stageKey : p.draft === "launch" || p.draft.startsWith("c:") ? p.draft : null;
   const links = !!p.links;
   // The @ list, while it's open: what's typed after the @, its rows, the one picked.
-  const [mp, setMp] = useState<{ q: string; rows: MentionRow[]; sel: number; before: string } | null>(null);
+  const [mp, setMp] = useState<{ q: string; rows: MentionRow[]; sel: number; before: string; moved?: boolean } | null>(null);
   // The text this box last wrote to its draft, so its own typing doesn't draw it again.
   const wrote = useRef<string | null>(null);
 
@@ -334,6 +341,39 @@ export function MsgBox(p: MsgBoxProps) {
     addEventListener("resize", close);
     return () => removeEventListener("resize", close);
   }, [!!mp]);
+  // Ask only while an @ is open. Neither every card on the feed
+  // nor every keystroke should read all of the person's flow definitions.
+  const flowUrl = mp && flow?.url || "";
+  const suggestions = useRef<{ url: string; rows: FlowMention[] }>(null);
+  const rowsFor = (q: string, before: string, extraThreads: Thread[]) => mentionRows(q, here, {
+    links, agents: target ? null : agentsAt(before), presets: !target && p.presets ? presetMentions : null, asks: target ? null : p.asks?.(before),
+    thread: p.thread, extraThreads,
+    flows: flow?.url && suggestions.current?.url === flow.url ? suggestions.current.rows : [],
+  });
+  // A late reply must not move a keyboard selection onto a different
+  // destination. Before the first arrow key, highlight the top result.
+  const withRows = (was: typeof mp, rows: MentionRow[]) => {
+    const old = was.moved && was.rows[was.sel];
+    const index = old ? rows.findIndex((x) => mentionKey(x) === mentionKey(old)) : 0;
+    return { ...was, rows, sel: Math.max(0, index) };
+  };
+  useEffect(() => {
+    suggestions.current = null;
+    if (!flowUrl) return;
+    const controller = new AbortController();
+    getJSON<{ flows: FlowMention[] }>(flowUrl, { signal: controller.signal }).catch(() => null).then((answer) => {
+      if (controller.signal.aborted) return;
+      suggestions.current = { url: flowUrl, rows: answer?.flows || [] };
+      setMp((was) => {
+        if (!was) return was;
+        const extra = searchedThreads.current;
+        const rows = rowsFor(was.q, was.before, extra.q === was.q.trim() ? extra.threads : []);
+        if (!rows.length && /\s/.test(was.q)) return null;
+        return withRows(was, rows);
+      });
+    });
+    return () => controller.abort();
+  }, [flowUrl]);
   // Debounced server search for archived/older threads while typing after @ (2+ chars).
   const mpQ = mp?.q.trim() || "";
   const searchedThreads = useRef<{ q: string; threads: Thread[] }>({ q: "", threads: [] });
@@ -360,8 +400,8 @@ export function MsgBox(p: MsgBoxProps) {
           searchedThreads.current = { q: mpQ, threads: extra };
           setMp((was) => {
             if (!was || was.q.trim() !== mpQ) return was;
-            const rows = mentionRows(was.q, here, { links, agents: agentsAt(was.before), presets: p.presets ? presetMentions : null, asks: p.asks?.(was.before), thread: p.thread, extraThreads: extra });
-            return { ...was, rows, sel: Math.min(was.sel, Math.max(0, rows.length - 1)) };
+            const rows = rowsFor(was.q, was.before, extra);
+            return withRows(was, rows);
           });
         })
         .catch(() => {});
@@ -371,7 +411,7 @@ export function MsgBox(p: MsgBoxProps) {
       clearTimeout(timer);
       ctl.abort();
     };
-  }, [!!mp, mpQ, here, links, p.thread]);
+  }, [!!mp, mpQ, here, links, p.thread, flowUrl]);
   // The agents the list offers for an @ typed after `before`.
   const agentsAt = (before: string) => (p.agentRows ? (words: string[]) => p.agentRows(words, before) : null);
   // @ typed: the list, for what's typed after it. Words typed after an @ that names nothing are just words.
@@ -381,9 +421,9 @@ export function MsgBox(p: MsgBoxProps) {
     if (!at) return close();
     const extra = searchedThreads.current.q && at.q.trim().startsWith(searchedThreads.current.q) ? searchedThreads.current.threads : [];
     const before = textBefore(el, at);
-    const rows = mentionRows(at.q, here, { links, agents: agentsAt(before), presets: p.presets ? presetMentions : null, asks: p.asks?.(before), thread: p.thread, extraThreads: extra });
-    if (!rows.length && /\s/.test(at.q)) return close();
-    setMp((was) => ({ q: at.q, rows, sel: was && was.q === at.q ? Math.min(was.sel, Math.max(0, rows.length - 1)) : 0, before }));
+    const rows = rowsFor(at.q, before, extra);
+    if (!rows.length && /\s/.test(at.q) && (!flow?.url || suggestions.current)) return close();
+    setMp((was) => was && was.q === at.q && before === was.before ? withRows(was, rows) : { q: at.q, rows, sel: 0, before });
   };
   // A row picked: its chip in place of the @ and what's typed after it, and a space.
   const pick = (i: number) => {
@@ -400,7 +440,15 @@ export function MsgBox(p: MsgBoxProps) {
     getSelection().removeAllRanges();
     getSelection().addRange(r);
     el.focus();
-    if (first && isAgentPick(x) && x.kind === "mention" && p.onPreset?.(x.name)) return void document.execCommand("delete");
+    if (!isAgentPick(x) && x.flow) {
+      if (!flow?.url || suggestions.current?.url !== flow.url) return;
+      const ref = x.flow.fromThread && "@thread:" + x.flow.fromThread;
+      if (ref && !draft.includes(ref)) document.execCommand("insertHTML", false, boxHtml(ref) + "&nbsp;");
+      else document.execCommand("delete");
+      flow.pick(x.flow);
+      return;
+    }
+    if (!target && first && isAgentPick(x) && x.kind === "mention" && p.onPreset?.(x.name)) return void document.execCommand("delete");
     document.execCommand("insertHTML", false, `${isAgentPick(x) ? guestChipHtml(x) : chipHtml(x)}&nbsp;`);
     paintChips(el);
   };
@@ -426,9 +474,10 @@ export function MsgBox(p: MsgBoxProps) {
     if (mp && !e.nativeEvent.isComposing) {
       const n = mp.rows.length;
       let mine = true;
-      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && n) setMp({ ...mp, sel: (mp.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n });
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && n) setMp({ ...mp, moved: true, sel: (mp.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n });
       else if ((e.key === "Enter" || e.key === "Tab") && n && !e.shiftKey) pick(mp.sel);
       else if (e.key === "Escape") close();
+      else if (e.key === "Enter" && !n && flowUrl && !suggestions.current) { /* still loading */ }
       else mine = false;
       if (mine) {
         e.preventDefault();
@@ -436,11 +485,17 @@ export function MsgBox(p: MsgBoxProps) {
         return;
       }
     }
+    if (target && !flow.busy && !e.nativeEvent.isComposing && (e.key === "Escape" || (e.key === "Backspace" && !draft))) {
+      e.preventDefault();
+      e.stopPropagation();
+      return flow.remove();
+    }
     p.onKeyDown?.(e);
     if (e.defaultPrevented || !p.onSend) return;
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends(e)) {
       e.preventDefault();
-      p.onSend(boxText(e.currentTarget), { now: (MAC ? e.metaKey : e.ctrlKey) || e.altKey });
+      const text = boxText(e.currentTarget);
+      if (!flow?.send(text)) p.onSend(text, { now: (MAC ? e.metaKey : e.ctrlKey) || e.altKey });
     }
   };
   // Pasted text comes in plain, the tokens in it as chips. Files are attached, text beside them still comes in, and
@@ -455,7 +510,10 @@ export function MsgBox(p: MsgBoxProps) {
       if (html.includes('class="mchip')) document.execCommand("insertHTML", false, html);
       else document.execCommand("insertText", false, text);
     }
-    if (files.length && stageKey) {
+    if (files.length && target) {
+      e.preventDefault();
+      toast("Flows take text only.");
+    } else if (files.length && stageKey) {
       e.preventDefault();
       stage(stageKey, files);
     }
@@ -463,18 +521,19 @@ export function MsgBox(p: MsgBoxProps) {
 
   return (
     <>
+      {target && !p.flowInHeader && <FlowTarget flow={flow} />}
       <ab-box
         ref={setRef}
         id={p.id}
         className={p.className}
-        contentEditable={p.off ? "false" : "true"}
+        contentEditable={(target ? flow.busy : p.off) ? "false" : "true"}
         suppressContentEditableWarning
         role="textbox"
         aria-multiline="true"
-        aria-label={p.label}
+        aria-label={target ? "Flow input" : p.label}
         aria-controls={mp ? "mention-pop" : undefined}
         aria-activedescendant={mp?.rows.length ? `mp-${mp.sel}` : undefined}
-        data-ph={p.placeholder}
+        data-ph={target ? target.asks || "Run input" : p.placeholder}
         data-draft={p.draft}
         onInput={input}
         onKeyDown={keyDown}

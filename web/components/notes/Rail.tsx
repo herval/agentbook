@@ -16,6 +16,7 @@ import { StartError } from "../StartError.tsx";
 import { when } from "../groups/groups.ts";
 import { plainMentions, withMentions } from "./html.ts";
 import { MentionRoles } from "../people/MentionRoles.tsx";
+import { useFlowBox } from "../bar/flow-mention.tsx";
 import type { WrittenOn } from "../people/MentionRoles.tsx";
 import { NE, noteAgents, noteAsks, noteDecorate, noteDeselect, noteLayout, noteResolve, noteSend, noteSetActive, noteSettle } from "./editor.tsx";
 import { begunByMe, noteBox, noteCommentAgent, noteOpen, noteQuestion, noteRo, noteSays, setNote, useNote } from "./store.ts";
@@ -207,7 +208,7 @@ function CommentCard({ n, c, quote = false, res = false }: { n: NoteFull; c: Not
         </Fragment>
       ))}
       {res ? null : <NoteLive c={c} />}
-      {says && !res && (on || ask) ? <NBox id={c.id} ph={ph} send={(said) => noteSend(c.id, said)} away={noteDeselect} on={{ kind: "note", agents: n.agents, most: n.mine !== false ? "own" : n.agents_most }} /> : null}
+      {says && !res && (on || ask) ? <NBox id={c.id} source={n.id} quote={c.quote} ph={ph} send={(said) => noteSend(c.id, said)} away={noteDeselect} on={{ kind: "note", agents: n.agents, most: n.mine !== false ? "own" : n.agents_most }} /> : null}
     </div>
   );
 }
@@ -356,8 +357,10 @@ export function NoteLive({ c }: { c: NoteComment }) {
 // The box of a comment on a doc, or on a page (pages/comments.tsx): the message box (WordsBox), whose @ lists first who
 // the comment can ask (noteAsks), with the agents it puts on the doc or the page under it. `send`: sends what's written,
 // or puts it back in its box (noteBox). `away`: Esc.
-export function NBox({ id, ph, send, away, on }: { id: string; ph: string; send: (said: string) => void; away?: () => void; on: WrittenOn }) {
+export function NBox({ id, source, quote, ph, send, away, on }: { id: string; source: string; quote?: string; ph: string; send: (said: string) => void; away?: () => void; on: WrittenOn }) {
   const key = noteBox(id);
+  const flow = useFlowBox(key, on.most === "own" ? { [on.kind]: source } : null, away,
+    quote ? (text) => [text, "Selected text: " + JSON.stringify(quote)].filter(Boolean).join("\n\n") : undefined);
   const [said] = useDraft(key);
   // The cards beside a doc make room for it as it grows.
   useLayoutEffect(noteLayout, [said]);
@@ -366,7 +369,8 @@ export function NBox({ id, ph, send, away, on }: { id: string; ph: string; send:
       draft={key}
       placeholder={ph}
       label={ph}
-      asks={noteAsks}
+      flow={flow}
+      asks={flow.row ? undefined : noteAsks}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
         e.currentTarget.blur();

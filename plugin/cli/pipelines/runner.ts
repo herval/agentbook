@@ -12,7 +12,7 @@ import { PASSING_ERRORS, conversationOf, warm } from "../../shared/store.ts";
 import type { Storage } from "../../shared/storage.ts";
 import { plural } from "../../shared/text.ts";
 import { createAsks, type Work } from "./asks.ts";
-import { action, begin, change, evidence, expected, failed, hours, instruction, led, report, type Start, type Step } from "./engine.ts";
+import { action, begin, change, evidence, expected, failed, hours, instruction, led, report, takesRunInput, type Start, type Step } from "./engine.ts";
 import { createSchedules } from "./schedules.ts";
 import { pendingFields } from "./choices.ts";
 import type { RunThreads } from "./thread.ts";
@@ -602,7 +602,10 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       if (note.length > NOTE) throw Error(`The instructions of ${stepName(r)} are too long to send.`);
       let outcome: Reply;
       if (fresh) {
-        outcome = await start({ agent: r.agent, root: cwd, lid: r.lid, ...(r.thread ? { started_from: r.thread } : {}), worktree: false, mode, locked: true, visibility: "private", prompt, note, model: model || undefined, effort });
+        // Only the worker receiving the person's input can follow their
+        // references. Quoted evidence and step names never grant access.
+        const own = raw || takesRunInput(r) ? r.own : "";
+        outcome = await start({ agent: r.agent, root: cwd, lid: r.lid, ...(r.own !== undefined && { own }), ...(r.thread ? { started_from: r.thread } : {}), worktree: false, mode, locked: true, visibility: "private", prompt, note, model: model || undefined, effort });
       } else {
         sending.add(r.message);
         try {
@@ -683,7 +686,8 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
       return { id: a.id, staged: true };
     }
     if (cause === "schedule" && (!at || !Number.isFinite(Date.parse(at)))) throw Error("Missing scheduled start.");
-    if ((head || a.claim.repo || a.input) && cause !== "watch") throw Error("Only a watch accepts a source item.");
+    if (a.own !== undefined && cause !== "manual") throw Error("Only a manual run accepts typed input.");
+    if ((head || a.claim.repo || (a.input && a.own === undefined)) && cause !== "watch") throw Error("Only a watch accepts a source item.");
     if (cause === "watch") {
       const item = JSON.parse(a.input || "null");
       const pinned = item?.pull && definition.graph.stages.some((s) => s.worktree);
@@ -699,7 +703,8 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     if (head && definition.graph.stages.some((s) => s.worktree)) r.baseCommit = await pinHead(a.root, head, a.claim.repo);
     else await pin(r);
     if (confirm) {
-      const source = cause === "watch" ? digestOf({ input: a.input, head, repo: a.claim.repo }) : undefined;
+      const source = cause === "watch" ? digestOf({ input: a.input, head, repo: a.claim.repo })
+        : a.own !== undefined ? digestOf({ input: a.input, own: a.own }) : undefined;
       const answer = await confirm({ rid, id: a.id, generation, v: a.v, digest, cause, at, source });
       if (!answer?.accepted) throw Error(answer?.error || "The flow changed before the start.");
     }

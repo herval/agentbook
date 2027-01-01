@@ -132,7 +132,7 @@ function TalkCard({ p, c, detail }: { p: PageRec; c: NoteCommentView; detail: Pa
         </div>
       ))}
       {res ? null : <NoteLive c={c} />}
-      {!res && (on || ask) ? <NBox id={c.id} ph={agent ? `Reply to ${agentOf(agent).name}, or @ another agent` : "Reply, or @ an agent"} send={(said) => talkSend(p, c.id, said)} away={() => setPageUi({ talkAt: null })} on={writtenOn(p)} /> : null}
+      {!res && (on || ask) ? <NBox id={c.id} source={p.id} quote={c.quote} ph={agent ? `Reply to ${agentOf(agent).name}, or @ another agent` : "Reply, or @ an agent"} send={(said) => talkSend(p, c.id, said)} away={() => setPageUi({ talkAt: null })} on={writtenOn(p)} /> : null}
     </div>
   );
 }
@@ -162,7 +162,7 @@ export function TalkFoot({ p }: { p: PageRec }) {
           </select>
         </label>
       ) : null}
-      <NBox key={p.id} id={p.id} ph="Comment, or @ an agent" send={(said) => talkSend(p, null, said)} on={writtenOn(p)} />
+      <NBox key={p.id} id={p.id} source={p.id} quote={places.find(([key]) => key === on)?.[1]} ph="Comment, or @ an agent" send={(said) => talkSend(p, null, said)} on={writtenOn(p)} />
     </div>
   );
 }

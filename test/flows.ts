@@ -239,6 +239,66 @@ try {
   }, "Five fetch-only flow runs did not complete");
   console.log("PASS  five signed starts share the step memo from read through receipt");
 
+  // A suggestion includes no script bodies. A saved approval covers no
+  // arbitrary inputs. A mention signs the exact command once per start.
+  const mention = "/api/flow-mentions?" + new URLSearchParams({ machine, workspace: ws.id, folder: project });
+  const mentionOf = async (rid: string) => {
+    const { flows } = await request(mention);
+    const row = flows.find((x) => x.id === "rt:" + rid);
+    assert.ok(row, JSON.stringify(flows));
+    assert.doesNotMatch(JSON.stringify(flows), /export default|private-log|must-stay-local/);
+    return { id: row.id, key: row.key, request: randomUUID(), input: "Read 42" };
+  };
+  const startMention = async (run: Awaited<ReturnType<typeof mentionOf>>, kind: string) => {
+    const { sign } = await request(mention, run, 428);
+    assert.equal(sign.kind, kind);
+    assert.equal(sign.args.ok, undefined);
+    if (kind !== "page_routine.run") assert.equal(sign.args.own, run.input);
+    if (kind === "post.start") assert.match(sign.args.prompt, /Read 42/);
+    else assert.equal(sign.args.input, run.input);
+    const signed = { envelope: sign, sig: phone.sign(sign, site) };
+    await request(mention, { ...run, input: "Changed", signed }, 409);
+    if (kind !== "page_routine.run") await request(mention, { ...run, own: "", signed }, 409);
+    const result = await request(mention, { ...run, signed });
+    if (kind === "post.pipeline") assert.ok(result.thread, "The run opens its thread directly");
+    if (kind === "post.start") assert.ok(result.lid, "The run points to the new agent");
+    assert.deepEqual(await request(mention, run), result);
+    return result.id;
+  };
+  const echo = 'export default async ctx => ({summary: "Input " + ctx.input, output: ctx.input})';
+  const echoFlow = await apply("/api/routines", { ...body, name: "Echo", schedule: "manual", code: echo, worktree: false });
+  const typed = await mentionOf(echoFlow.id);
+  await request("/api/flow-mentions?machine=missing", typed, 409);
+  await request(mention, { ...typed, input: "a".repeat(6001) }, 400);
+  await request(mention, { ...typed, input: "犬".repeat(3000) }, 400);
+  assert.deepEqual((await request("/api/flow-mentions?thread=missing")).flows, []);
+  const rid = await startMention(typed, "page_routine.run");
+  const echoPath = "/api/routines/" + echoFlow.id;
+  await until(async () => (await request(echoPath)).runs[0]?.summary === "Input Read 42", "No input in ctx.input");
+  assert.deepEqual((await request(echoPath)).runs.map((r) => r.id), [rid]);
+  const was = await mentionOf(echoFlow.id);
+  await request(echoPath + "/feed", { on: true });
+  await request(mention, was, 409);
+  const chain = await apply("/api/routines", { flows: true, name: "Take input", schedule: "manual", feed: false,
+    flow: { ...flow, draft: { name: "Take input", start: "first", steps: [
+      { ...one, outputType: "number", script: { code: 'export default async ctx => ({summary:ctx.input,output:Number(ctx.input.slice(5))})', reach: body.reach }, to: [{ stage: "show" }] },
+      draft.steps[2],
+    ] } } });
+  const graphId = await startMention(await mentionOf(chain.id), "post.pipeline");
+  await until(async () => (await request("/api/flow-runs?routine=" + chain.id)).runs[0]?.status === "succeeded", "Typed graph failed");
+  const graph = await request("/api/workspaces/" + ws.id + "/pipelines?" + new URLSearchParams({ machine, folder, view: "run", id: graphId }));
+  assert.equal(graph.run.input, "Read 42");
+  assert.equal(graph.run.visits[1].output, 42);
+  const codex = (await checkout()).agents.find((a) => a.harness === "codex");
+  assert.ok(codex);
+  const agentFlow = await apply("/api/routines", { name: "Write a report", flows: true, kind: "agent", agent: codex.page,
+    target: machine, root: project, prompt: "Summarize the findings.", schedule: "manual", feed: false });
+  await startMention(await mentionOf(agentFlow.id), "post.start");
+  await until(() => calls("turn/start").some((x) => JSON.stringify(x.params.input).includes("Read 42")), "Missing agent input");
+  assert.equal(calls("thread/start").length, 1);
+  assert.match(JSON.stringify(calls("turn/start").at(-1).params.input), /Summarize the findings/);
+  console.log("PASS  signed mentions carry exact Code, graph and agent input, reject stale destinations and replay once");
+
   // Pause only this test's machine, keeping the second agentbook's page up.
   // The standalone check must alert, while a queued graph waits exactly once.
   const key = { request: randomUUID() };
@@ -251,6 +311,7 @@ try {
   await server.signal("agentbook-cli", "SIGSTOP");
   try {
     await until(async () => (await checkout())?.online === false, "Machine stayed online", 90000);
+    assert.deepEqual((await request(mention)).flows, []);
     const queued = await request(queuedPath, key);
     assert.equal(queued.queued, machine);
     assert.equal(queued.started, false);

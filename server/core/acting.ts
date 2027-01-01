@@ -188,7 +188,7 @@ function threadsOf(id: string): Set<string> {
   return out;
 }
 // The threads its person named to a thread of an agent's, in its prompt or a message of theirs (never a ping, a poll or a
-// routine's): with @thread:<id> or a link to it (`at`), or by their names in their words, as the page links those
+// routine’s generated text): with @thread:<id> or a link to it (`at`), or by their names in their words, as the page links those
 // (`names`: ../names.ts); and the one it was started from, which it goes on with. It reads those, whoever's they are of
 // its person's.
 const told = new Map<string, { seq: string; ids: string; at: Set<string>; all: Set<string> }>();
@@ -207,10 +207,14 @@ const saidIn = (p: PostRef): string[] => saidAt(p).map((x) => x.text);
 export function saidAt(p: PostRef): { text: string; at: string }[] {
   const st = p.D.store.state;
   const l = p.s.launch ? st.launches[p.s.launch] : null;
-  const out: { text: string | null | undefined; at: string }[] = [{ text: l?.routine ? ownPrompt(l.routine.id) : l ? (l.own ?? l.prompt) : p.s.launch ? "" : p.s.prompt, at: l?.at || p.s.started || "" }];
+  // A run started from a box adds the owner's separately signed words.
+  // The saved prompt keeps its original authorship. Never infer access
+  // from the whole rendered prompt, a passage or a scheduled message.
+  const fromRun = (id: string, own?: string) => [ownPrompt(id), own].filter(Boolean).join("\n\n");
+  const out: { text: string | null | undefined; at: string }[] = [{ text: l?.routine ? fromRun(l.routine.id, l.own) : l ? (l.own ?? l.prompt) : p.s.launch ? "" : p.s.prompt, at: l?.at || p.s.started || "" }];
   for (const m of [...outOfMemory(st, "messages", new Set([p.local])), ...conversationOf(st, p.local)]) {
     if (m.from !== "human" || m.user || m.ping || m.poll || m.hook || m.goal) continue;
-    out.push({ text: m.routine ? ownPrompt(m.routine.id) : (m.own ?? m.text), at: m.at });
+    out.push({ text: m.routine ? fromRun(m.routine.id, m.own) : (m.own ?? m.text), at: m.at });
   }
   for (const q of st.questions) if (q.post === p.local && q.answered && q.by === "human" && !q.options.some((o) => o.label === q.value)) for (const text of q.fields ? typedIn(q.fields, q.answers) : [q.value]) out.push({ text, at: q.answered });
   return out.flatMap(({ text, at }) => (text ? [{ text, at }] : []));

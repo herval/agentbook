@@ -67,6 +67,7 @@ import "./api/feed.ts";
 import "./api/workspaces.ts";
 import "./api/pipelines.ts";
 import "./api/flow-trees.ts";
+import "./api/flow-mentions.ts";
 import "./api/watchers.ts";
 import { agentsOffPages } from "./api/pages.ts";
 import { fillAllAgents, toldIn } from "./api/agents-on.ts";
