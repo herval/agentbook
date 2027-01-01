@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import fs from "node:fs";
 import { check, start, until } from "./harness-chrome.ts";
-import { lineOf, pickAll, tool, TOOLS } from "./harness-doc.ts";
 import { reviewCheckout } from "./harness-pipelines.ts";
 
 const app = await start("flow-mentions", 7890, 20, (home) => {
@@ -238,10 +237,23 @@ try {
   assert.deepEqual((await get("/api/flow-mentions?note=" + note.id)).flows.map((x) => x.name), ["Check target"]);
   assert.deepEqual((await get("/api/flow-mentions?note=" + note.id, other)).flows, []);
   await tab.go("#/notes/" + note.id);
-  assert.ok(await until(() => tab.js(`!!${lineOf("December")}`)));
-  await tab.js(pickAll(lineOf("December")));
-  assert.ok(await until(async () => /Comment$/.test(await tab.js(TOOLS))));
-  await tab.js(tool("Comment"));
+  assert.ok(await until(() => tab.js(`(() => {
+    const editor = [...document.querySelectorAll("[contenteditable]")].find((x) => x.isContentEditable && x.textContent.includes("December target"));
+    if (!editor) return false;
+    editor.focus();
+    const words = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    for (let n; (n = words.nextNode()); ) {
+      if (!n.data.includes("December target")) continue;
+      getSelection().setBaseAndExtent(n, 0, n, n.length);
+      return true;
+    }
+    return false;
+  })()`)));
+  assert.ok(await until(() => tab.js(`(() => {
+    const comment = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Comment" && b.checkVisibility());
+    comment?.click();
+    return !!comment;
+  })()`)));
   assert.ok(await until(() => has("[data-nbox] ab-box")));
   await select("[data-nbox] ab-box", "check tar", "Check target", true);
   await tab.type("Check forecast");
