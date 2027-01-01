@@ -10,11 +10,15 @@ export { away, BookError, grant, hostAccess, pause } from "./account.ts";
 const commands = { start: "post.start", say: "post.deliver", stop: "post.stop", answer: "post.answer" };
 const commandOf = (call: ChromeCall) => call.op === "set" ? "post." + call.what : commands[call.op as keyof typeof commands];
 
+// Its address is good on this page alone.
+export type Picture = { src: string; width: number; height: number };
+
 export class Book {
   readonly origin: string;
   readonly user: string;
   readonly id: string;
   readonly windowId: number;
+  private readonly pictures = new Map<string, Promise<Picture>>();
 
   constructor({ origin, user, id }: Profile, windowId: number) {
     this.origin = origin;
@@ -126,6 +130,23 @@ export class Book {
   }
   thread(post: string, before?: string) {
     return this.request<ThreadQ>({ op: "thread", post, before });
+  }
+  // A picture of a thread's, whole, so it takes its room at once. Kept, as the reply that takes one draws it anew. A
+  // hub from before this refuses the call.
+  picture(post: string, file: string) {
+    let at = this.pictures.get(file);
+    if (!at) {
+      at = this.fetch({ op: "picture", post, file }).then(async (r) => {
+        if (!r.ok) return result<Picture>(await reply(r));
+        const img = new Image();
+        img.src = URL.createObjectURL(await r.blob());
+        await img.decode();
+        return { src: img.src, width: img.naturalWidth, height: img.naturalHeight };
+      });
+      at.catch(() => this.pictures.delete(file));
+      this.pictures.set(file, at);
+    }
+    return at;
   }
   // The threads that want a browser, once one does, or none in 20 seconds.
   async work(idle?: number) {

@@ -59,7 +59,7 @@ export async function saved(): Promise<Saved | undefined> {
 }
 export function forget(id: string) {
   return navigator.locks.request("agentbook-profile", async () => {
-    if ((await saved())?.id === id) await chrome.storage.local.remove(["connection", "origin", "appearance"]);
+    if ((await saved())?.id === id) await chrome.storage.local.remove(["connection", "origin", "appearance", "always"]);
   });
 }
 

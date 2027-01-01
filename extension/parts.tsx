@@ -1,14 +1,17 @@
-import { useContext, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Edition, icon } from "./theme.ts";
 import type { ButtonHTMLAttributes } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import { approvals } from "../plugin/shared/agent-answers.ts";
+import { isPicture } from "../plugin/shared/life.ts";
 import type { Question } from "../plugin/shared/types.ts";
 import { plainMentions } from "../web/lib/mentions.tsx";
+import { FileFace } from "../web/components/thread/FileChip.tsx";
+import type { FileLike } from "../web/components/thread/FileChip.tsx";
 import { Coded, plainParts } from "../web/components/thread/Plain.tsx";
 import { grant } from "./connection.ts";
-import type { Book } from "./connection.ts";
+import type { Book, Picture } from "./connection.ts";
 import type { Review } from "./actions.ts";
 import { Kit } from "./kit.tsx";
 
@@ -53,13 +56,13 @@ export function Brand() {
 }
 
 // What the person wrote, with what a message names as the app's own chips. One opens in agentbook, not in the panel.
-export function Said({ text, book }: { text: string; book: Book }) {
-  return <div className="user"><Kit onClick={(e) => {
+export function Said({ text, files = [], book }: { text: string; files?: FileLike[]; book: Book }) {
+  return <div className="user">{text && <Kit onClick={(e) => {
     const link = (e.target as Element).closest("a")?.getAttribute("href");
     if (!link?.startsWith("#")) return;
     e.preventDefault();
     void book.follow(link);
-  }}>{plainParts(text)}</Kit></div>;
+  }}>{plainParts(text)}</Kit>}<Files files={files} book={book} /></div>;
 }
 
 // No remote images or raw HTML from an agent. A link opens only on a click
@@ -69,7 +72,45 @@ const Words = ({ text, skipHtml }: { text: string; skipHtml?: boolean }) =>
     img: ({ alt }) => <span>{alt}</span>,
     a: ({ href, children }) => href && /^https?:\/\//i.test(href) ? <a target="_blank" rel="noopener noreferrer" href={href}>{children}</a> : <span>{children}</span>,
   }}>{plainMentions(text)}</Markdown>;
-export const Answer = ({ text }: { text: string }) => <div className="answer md"><Words text={text} skipHtml /></div>;
+export const Answer = ({ text, files, book }: { text: string; files: FileLike[]; book: Book }) => <div className="answer md">
+  {text && <Words text={text} skipHtml />}
+  <Files files={files} book={book} />
+</div>;
+
+// What came with a message, as in the app: its pictures, and the rest as chips.
+const Files = ({ files, book }: { files: FileLike[]; book: Book }) =>
+  files.length ? <Kit><div className="msg-files">{files.map((f) => <File key={f.id} f={f} book={book} />)}</div></Kit> : null;
+
+// A click opens it in a tab on the hub, with the person's sign-in. The panel has no sign-in there, so it asks for a
+// picture over its own connection, once that's near, and has a chip until it's here, or where it doesn't come.
+function File({ f, book }: { f: FileLike; book: Book }) {
+  const [picture, setPicture] = useState<Picture>();
+  const at = useRef<HTMLAnchorElement>(null);
+  const { id, post } = f;
+  const pictured = !!post && isPicture(f) && !f.draft;
+  useEffect(() => {
+    if (!pictured) return;
+    let gone = false;
+    const near = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      near.disconnect();
+      void book.picture(post, id).then((p) => { if (!gone) setPicture(p); }, () => {});
+    }, { root: at.current!.closest(".chat"), rootMargin: "400px" });
+    near.observe(at.current!);
+    return () => {
+      gone = true;
+      near.disconnect();
+    };
+  }, [pictured, post, id, book]);
+  const link = { ref: at, target: "_blank", rel: "noopener noreferrer", href: book.origin + "/api/files/" + encodeURIComponent(id), title: f.name };
+  if (!picture) return <a className="file" {...link}>
+    <FileFace name={f.name} title={f.title} note={f.draft ? "Draft" : f.size ? Math.max(1, Math.round(f.size / 1024)).toLocaleString() + " KB" : ""} />
+  </a>;
+  return <div>
+    <div className="cover cover--1 cover--msg"><a className="cv-p tall" {...link}><img {...picture} alt={f.title || f.name} /></a></div>
+    {f.title && f.title !== f.name && <p className="cv-cap">{f.title}</p>}
+  </div>;
+}
 
 export function Approval({ review, focus }: { review: Review; focus: (tab: number) => void }) {
   const [pending, setPending] = useState(false);
@@ -77,6 +118,12 @@ export function Approval({ review, focus }: { review: Review; focus: (tab: numbe
     setPending(true);
     const allow = !review.grant || await grant(review.grant).catch(() => false);
     review.decide(allow);
+  };
+  const always = async () => {
+    setPending(true);
+    // Not kept: allowed this once, and the next one asks.
+    await review.always!().catch(() => {});
+    review.decide(true);
   };
   return <section className="decision" aria-live="polite">
     <div className="row"><strong>{review.verb}</strong>
@@ -87,6 +134,7 @@ export function Approval({ review, focus }: { review: Review; focus: (tab: numbe
     {review.text !== undefined && <pre>{review.text || "Clear field"}</pre>}
     <div className="buttons">
       <button className="outline" onClick={() => review.decide(false)}>Decline</button>
+      {review.always && <button className="outline" disabled={pending} title={`Clicks and text on ${new URL(review.site!).host}, in every thread`} onClick={always}>Always allow</button>}
       <button className="primary" disabled={pending} onClick={yes}>{review.allow || (review.grant ? "Allow site" : "Allow once")}</button>
     </div>
   </section>;

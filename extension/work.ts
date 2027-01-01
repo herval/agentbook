@@ -2,7 +2,7 @@
 // each over the same channel a panel has (actions.ts), until the thread asks for nothing more or a panel takes over. The
 // agent works in tabs of its own: never in the person's, which are a panel's to share. The hub asks the person first, and
 // says with each request what they allowed.
-import { browserAction } from "../plugin/shared/browser.ts";
+import { browserAction, eachTime } from "../plugin/shared/browser.ts";
 import type { BrowserAction, BrowserRequest, Step } from "../plugin/shared/browser.ts";
 import { wholeName } from "../plugin/shared/ids.ts";
 import { saved } from "./account.ts";
@@ -40,7 +40,7 @@ async function act(tabs: OwnTabs, { id, command: raw, left, granted, approved }:
   const active = () => Date.now() < deadline;
   if (command.action === "tabs") {
     await claim();
-    return { tabs: await tabs.mine(), groups: [], mode: "Background", limits: "No side panel is open, so these are only the tabs you opened in this thread. Open a page with open" + (granted ? "." : ": the first use asks the person.") + " A button that pays, deletes, sends or publishes asks the person each time. Groups" + (real() ? "" : ", screenshots, steps") + " and the person's own tabs need the side panel." };
+    return { tabs: await tabs.mine(), groups: [], mode: "Background", limits: "No side panel is open, so these are only the tabs you opened in this thread. Open a page with open" + (granted ? "." : ": the first use asks the person.") + " " + eachTime + " Groups" + (real() ? "" : ", screenshots, steps") + " and the person's own tabs need the side panel." };
   }
   if (!granted) throw new Error("The person hasn't allowed tabs of your own.");
   if (command.action === "open") {

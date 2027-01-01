@@ -248,7 +248,7 @@ export interface BrowserRequest {
   granted?: boolean;
   approved?: string;
 }
-// What the person has to allow before the worker presses it: a button that pays, deletes, sends or publishes.
+// What the person has to allow before the worker presses it: a button that asks each time (eachTime).
 export interface WorkNeed {
   // The page's address, without its query.
   page: string;
@@ -284,6 +284,10 @@ export type BrowserApp = Pick<PageData, "agents" | "machines" | "machine" | "mac
   // The person's contacts, for @.
   people?: { username: string; display_name: string; avatar: Avatar | null; contact: true }[];
 };
+
+// Which buttons ask the person each time, for the agent. Chrome tells them by what they say (graveWords in
+// extension/page.ts), so one that says something else is the agent's to ask about.
+export const eachTime = "A button that pays, deletes, sends or publishes, or that comments, follows, likes, accepts, adds a friend, joins or connects as the person, asks them each time. Chrome goes by the button's label, so for one that does any of that and doesn't say so, like an icon, ask with ab_ask before you press it.";
 
 // Whose words count while the agent has Chrome. Wording can't stop an agent a page has fooled: what the extension
 // allows (extension/actions.ts) is what holds then.

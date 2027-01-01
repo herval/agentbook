@@ -8,6 +8,8 @@ import { IconSprite } from "../web/components/Icon.tsx";
 import { MenuPick } from "../web/components/MenuPick.tsx";
 import { Toaster } from "../web/components/Toaster.tsx";
 import { plainMentions } from "../web/lib/mentions.tsx";
+import type { Thread } from "../web/lib/types.ts";
+import { foldPics, knownFiles, namedFiles, typedText } from "../web/components/thread/msg-pics.ts";
 import { setStaged, useStaged } from "../web/components/thread/staged.tsx";
 import { Pairing } from "./pairing.tsx";
 import type { Connection } from "./pairing.tsx";
@@ -250,8 +252,13 @@ function Conversation({ book, data, refresh, tab: home, windowId, run, updateRun
     } catch (e) { fail(e); }
   }
 
+  // A file an agent hands over is a message with no words. As in the app, the reply that comes next takes it.
+  const known = knownFiles({} as Thread, t.current?.files);
+  const said = foldPics(t.messages, known).map((m) => ({
+    ...m, text: m.from === "human" ? typedText(m.text) : m.text, files: [...namedFiles(m, known), ...m.file_id ? [{ id: m.file_id, name: "File" }] : []].map((f) => ({ ...known.get(f.id) || f, post: t.post })),
+  })).filter((m) => m.text?.trim() || m.files.length);
   const feed = [
-    ...t.messages.map((m) => ({ at: m.at, key: m.id, step: false, item: m.from === "human" ? <Said text={m.text} book={book} /> : <Answer text={m.text} /> })),
+    ...said.map((m) => ({ at: m.at, key: m.id, step: false, item: m.from === "human" ? <Said text={m.text} files={m.files} book={book} /> : <Answer text={m.text} files={m.files} book={book} /> })),
     ...events.map((e, i) => ({ at: e.at, key: "event" + i, step: true, item: <button className="event" disabled={!e.tab || !web.some((s) => s.id === e.tab)} onClick={() => focus(e.tab!)}>
       <Icon name={e.blocked ? "alert" : e.tab ? "screen" : "tabs"} /><span className="clip">{e.label}</span>{e.tab && <Icon name="right" />}
     </button> })),
@@ -275,7 +282,10 @@ function Conversation({ book, data, refresh, tab: home, windowId, run, updateRun
       thread={going ? { id: t.post || initial || "", title: title || "Thread", agent: agentId || "", state: t.question || t.current?.effective === "needs" ? "needs" : running || t.opening ? "working" : undefined } : undefined}
       open={() => void book.show(t.post).catch(fail)} disconnect={() => disconnect()} />
     <main>
-    <div className="chat" ref={chat} tabIndex={0} aria-label="Conversation" onScroll={(e) => {
+    <div className="chat" ref={chat} tabIndex={0} aria-label="Conversation" onLoadCapture={() => {
+      // A picture takes its room once it's here.
+      if (bottom.current) chat.current!.scrollTop = chat.current!.scrollHeight;
+    }} onScroll={(e) => {
       const el = e.currentTarget;
       bottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
     }}>
@@ -305,7 +315,7 @@ function Conversation({ book, data, refresh, tab: home, windowId, run, updateRun
         <Small name="close" label="Stop picking" onClick={() => void tabs.cancel()} /></div>}
       {run?.active ? <RunBar run={run} fail={fail} /> : plan ?
         <ConfirmRun pages={plan.pages} agent={plan.agent.name + " @ " + plan.agent.machine} attached={!!tabs.attachment} frame={selected?.tab.frame?.url} pending={adding} close={() => setPlan(undefined)} start={() => void startRun()} /> :
-        <Composer input={input} draft={t.box} site={current && new URL(current.url!).host} thread={t.current} launch={going ? undefined : launch}
+        <Composer profile={book.id} input={input} draft={t.box} site={current && new URL(current.url!).host} thread={t.current} launch={going ? undefined : launch}
           busy={t.sending || picking} running={running} stopping={t.stopping} canPoint={canPoint} canSend={canSend} tabs={tabs}
           mode={mode} setMode={setMode} full={!!data.app} locked={!!t.review || t.sending || adding || !!preview}
           point={() => onPage(point)} screenshot={() => onPage(screenshot)} review={() => setPreview(tabs.attachment!.tab)}
