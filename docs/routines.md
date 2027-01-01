@@ -21,6 +21,10 @@ It's on as the agent saves it, its thread says so ("Turned on â€œNightly triageâ
 
 What you make or change yourself needs no OK. The rule is `runsUnasked` in `plugin/shared/routines.ts`; on a machine that keeps your passkeys, see [Machines](machines.md).
 
+## When a run fails
+
+A run of an agent's is saved as its prompt goes out. If its turn then stops on an error (the agent reached its usage or spend limit, its sign-in expired, its API stays down), the run is marked as failed, with what the agent said. A run that goes on after all, by **Retry** on its thread or with a fallback agent, counts as one that worked once that turn ends. Runs that had stopped before agentbook kept this are marked when it starts, where their thread still says why. The rule is in `server/run-ends.ts`.
+
 ## Off the feed
 
 A routine's runs are on the feed, like any thread, and so is what they post there with `ab_feed_post`. **Post to feed**, on a routine's page, turns that off for all of its runs and their posts, the ones it had too. It works the same whichever agent runs the routine: agentbook's own agent routines (also in the form that makes one, and `feed` in `ab_routine_write`), and Hermes's and OpenClaw's cron jobs. The runs stay on the routine's page, on their agent's and in search, and a long one ending puts nothing on your bell. What a run flags for your bell still rings: `ab_update` with `notify`, and a post with `notify: "bell"` or one that failed.

@@ -132,6 +132,7 @@ export interface RoutineLast {
   ok: boolean;
   ms: number;
   error: string | null;
+  stopped?: boolean;
   // The page version it wrote.
   version: number | null;
   v: number;
@@ -260,6 +261,8 @@ export interface RoutineRun {
   why: string;
   v: number;
   error?: string | null;
+  // An agent's run that started, and whose turn an error ended (`error`): its agent's limit, an expired sign-in.
+  stopped?: boolean;
   // Why it didn't run.
   skipped?: string;
   lid?: string | null;

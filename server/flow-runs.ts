@@ -43,7 +43,7 @@ export function openFlowRuns(v: View, runs: RoutineRun[], session: (id: string) 
       return;
     }
     const s = (x.lid && starts.get(x.lid)) || (x.post && posts.get(x.post));
-    if (!s || !x.ok) return;
+    if (!s || !(x.ok || x.stopped)) return;
     const turn = session(s.id);
     // Only the turn this delivery started. Later messages in a continuing thread don't restart a flow.
     if (!turn || turn.wrote > x.at || turn.turn_over >= x.at || (x.post && (!turn.turn_started || turn.turn_started < x.at))) return;

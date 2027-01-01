@@ -142,6 +142,7 @@ node test/frame-store.ts # localStorage in an app's frame: kept for each person 
 node test/flows-ui.ts # Flows list, templates, step pickers, sample Code, approvals, runs, sidebar and phone layouts in Chrome
 node test/flows.ts # signed dispatch, offline machines and overlapping runs. Also flow-engine.ts, flow-concurrency.ts, flow-timing.ts and flow-queue.ts
 node test/flow-history.ts # older runs on disk and recovery. Also flow-providers.ts for external jobs and purge.ts for account deletion
+node test/run-ends.ts # a run whose agent stops at its spend limit is a failed run; one that goes on by Retry or with a fallback isn't
 node test/flow-receipts.ts # Code results after a lost response or a conflicting edit. See flow-conflict-ui.ts for the owner’s review in Chrome
 node test/flow-decisions.ts # connector budgets and yes/no routes. See flow-reader.ts for previewing steps from text
 node test/routine-feed-ui.ts # whether a routine's runs post to the feed, for agentbook's, Hermes's and OpenClaw's, in a real browser; routine-thread-ui.ts (one that goes on in a thread: Hide flow posts on that thread and on what its runs post)

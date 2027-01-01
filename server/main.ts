@@ -35,6 +35,7 @@ import { goalsHear } from "./api/goals.ts";
 import { hooksHear, startHooks } from "./api/hooks.ts";
 import { daysHear, startDays } from "./api/task-days.ts";
 import { pollsHear, startPolls } from "./api/polls.ts";
+import { runEndsHear, startRunEnds } from "./api/run-ends.ts";
 import { yesHears } from "./api/thread-yes.ts";
 import { onPreviewName } from "./api/files.ts";
 import { noteSharesMemo, pageSharesMemo } from "./api/tasks.ts";
@@ -129,6 +130,7 @@ startHooks();
 // Tasks whose day it is (api/task-days.ts).
 startDays();
 startPolls();
+startRunEnds();
 startFaces(pictureFromPages);
 export { meshPeers, setMachine, unlinkMesh } from "./api/mesh.ts";
 
@@ -170,6 +172,7 @@ whenRelay({
     goalsHear(D, op);
     daysHear(D, op);
     pollsHear(D, op);
+    runEndsHear(D, op);
     yesHears(D, op);
     news?.hear(D, op);
     needsHeard(D);

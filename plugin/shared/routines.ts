@@ -128,6 +128,9 @@ export type RoutineOp =
   | { t: "routine.feed"; rid: string; on: boolean }
   | { t: "routine.fix"; rid: string; lid?: string; agent?: string | null }
   | { t: "routine.run"; rid: string; seq?: number; run?: Partial<RoutineRun> & Pick<RoutineRun, "at" | "ok" | "ms" | "why" | "v">; memo?: Record<string, unknown>; write?: WidgetUpdate }
+  // How the turn an agent's run started went, heard after the run was saved as started (server/api/run-ends.ts):
+  // `error` is what stopped it, null once it went on after all.
+  | { t: "routine.ended"; rid: string; id: string; error: string | null }
   | { t: "routine.dispatch"; rid: string; id: string }
   | { t: "routine.result"; rid: string; id: string; step: string; attempt: string; digest: string; memo: Record<string, unknown>; write?: WidgetUpdate; version?: number }
   | { t: "routine.decision"; rid: string; id: string; attempt: string; record: RoutineRun["decisions"][string] }
@@ -764,6 +767,26 @@ export function applyRoutine(state: Pick<State, "routines" | "routine_code" | "r
         if (op.memo !== undefined) r.memo = r.memo?.[WATCHER_MEMO] ? { ...op.memo, [WATCHER_MEMO]: r.memo[WATCHER_MEMO] } : op.memo;
       }
       if (run.ok && run.post && !run.skipped && run.post === r.thread) r.last_delivery = { at: run.at, post: run.post };
+      break;
+    }
+    case "routine.ended": {
+      const run = r && state.routine_runs.find((x) => x.id === op.id && x.routine === r.id);
+      if (!run || run.pending || run.skipped || run.unknown || (op.error ? !run.ok && !run.stopped : !run.stopped)) break;
+      Object.assign(run, { ok: !op.error, error: op.error || null });
+      if (op.error) run.stopped = true;
+      else delete run.stopped;
+      if (r.last?.id === run.id) {
+        Object.assign(r.last, { ok: run.ok, error: run.error });
+        if (run.stopped) r.last.stopped = true;
+        else delete r.last.stopped;
+      }
+      // The start was counted as a run that worked: the ones that failed in a row, and the last that worked, again.
+      const ran = state.routine_runs.filter((x) => x.routine === r.id && !x.pending && !x.skipped && !x.unknown).sort((a, b) => a.at.localeCompare(b.at));
+      const good = ran.findLastIndex((x) => x.ok || x.v !== r.live_v);
+      r.fails = ran.length - 1 - good;
+      r.failing_since = ran[good + 1]?.at || null;
+      if (run.ok && !(r.last_ok >= run.at)) r.last_ok = run.at;
+      if (!run.ok && r.last_ok === run.at) r.last_ok = ran.findLast((x) => x.ok)?.at || null;
       break;
     }
     // Removing one archives it, so one removed by accident can be brought back: it stops running and leaves the

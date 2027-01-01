@@ -462,6 +462,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "routine.fix":
       case "routine.memo":
       case "routine.run":
+      case "routine.ended":
       case "routine.dispatch":
       case "routine.result":
       case "routine.decision":
@@ -475,6 +476,11 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
           const id = op.run.id;
           const prior = state.routine_runs.find((x) => x.id === id) ?? tables.coldRun(id);
           if (prior && (prior.routine !== op.rid || !prior.pending || op.run.pending)) return;
+        }
+        if (op.t === "routine.ended" && !state.routine_runs.some((x) => x.id === op.id)) {
+          const run = tables.coldRun(op.id);
+          if (run?.routine !== op.rid) return;
+          state.routine_runs.unshift(run);
         }
         if (op.t === "routine.result" || op.t === "routine.decision") {
           const cached = state.routine_runs.find((x) => x.id === op.id && x.routine === op.rid);

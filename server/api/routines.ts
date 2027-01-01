@@ -443,7 +443,7 @@ export function flowStep(D: Device, body: Exchange) {
 }
 // A watcher changed, OK'd, turned on or off, removed or back: its connector checks it soon.
 store.onChange((op) => {
-  if (!String(op.t).startsWith("routine.") || ["routine.run", "routine.dispatch", "routine.result", "routine.decision", "routine.memo", "routine.test"].includes(op.t)) return;
+  if (!String(op.t).startsWith("routine.") || ["routine.run", "routine.ended", "routine.dispatch", "routine.result", "routine.decision", "routine.memo", "routine.test"].includes(op.t)) return;
   const r = state.routines[op.rid];
   if (r?.schedule?.kind !== "watch") return;
   const v = versionOf(state, r.id, r.live_v) || versionOf(state, r.id, r.code_v);

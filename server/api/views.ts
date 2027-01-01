@@ -904,7 +904,7 @@ function boardCard(card: ThreadCard): ThreadCard {
 // may be no card of this feed itself (it's archived, or filtered out). `live(id)`: what a thread is doing this moment.
 let dirtyRuns = true;
 store.onChange((op) => {
-  if (op.t === "routine.run" || op.t === "routine.restore" || op.t === "record.put" && op.kind === "routines") dirtyRuns = true;
+  if (op.t === "routine.run" || op.t === "routine.ended" || op.t === "routine.restore" || op.t === "record.put" && op.kind === "routines") dirtyRuns = true;
 });
 function resultCards(v: View, params: ReturnType<typeof feedParams>, window: { after?: string; n: number }, terms: string[]) {
   if (!params.feed || params.people || params.order === "inbox" || Object.values(params.scope).some((s) => s.length)) return;

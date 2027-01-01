@@ -95,7 +95,7 @@ export const quietRun = (s: Session | null | undefined, has: Has, routines: Stat
 // When a routine that goes on in a thread last wrote there (by `before`): its last run that got to that thread (one that
 // was skipped, or couldn't reach it, didn't).
 export function wroteIn(r: Routine, runs: State["routine_runs"], before?: Iso): Iso | null {
-  const there = (x: { at: Iso; ok: boolean; skipped?: string | null; post?: string | null } | null | undefined) => !!x?.ok && !x.skipped && x.post === r.thread && !(before && x.at > before);
+  const there = (x: { at: Iso; ok: boolean; stopped?: boolean; skipped?: string | null; post?: string | null } | null | undefined) => !!x && (x.ok || !!x.stopped) && !x.skipped && x.post === r.thread && !(before && x.at > before);
   const last = r.last_delivery;
   return (there(r.last) ? r.last!.at : last && last.post === r.thread && (!before || last.at <= before) ? last.at : runs.findLast((x) => x.routine === r.id && there(x))?.at) || null;
 }

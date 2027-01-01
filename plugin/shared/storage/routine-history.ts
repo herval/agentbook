@@ -166,7 +166,7 @@ export class RoutineHistory {
   dispatched(rid: string, field: "post" | "lid", value: string, before = "Z"): RoutineRun | null {
     const key = field === "post" ? "$.post" : "$.lid";
     const row = this.#db.prepare(`select data from routine_runs where scope = ? and routine = ? and json_extract(data, '${key}') = ?
-      and ${time} <= ? and json_extract(data, '$.ok') = 1 and json_extract(data, '$.skipped') is null order by ${time} desc limit 1`)
+      and ${time} <= ? and (json_extract(data, '$.ok') = 1 or json_extract(data, '$.stopped') = 1) and json_extract(data, '$.skipped') is null order by ${time} desc limit 1`)
       .get(this.#scope, rid, value, before);
     return row ? JSON.parse(String(row.data)) : null;
   }
