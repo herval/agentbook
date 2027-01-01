@@ -412,7 +412,8 @@ function sideMade(v: SideView, { kept: shelved, rest }: { kept: SideThread[]; re
     for (const s of threads) if (s.root && s.branch && s.mine !== false) (on.get(`${machineOf(s)}|${s.root}`) || on.set(`${machineOf(s)}|${s.root}`, new Set()).get(`${machineOf(s)}|${s.root}`)!).add(s.branch);
     return (f: FolderInfo, id: string): string[] => {
       const there = on.has(id) && Array.isArray(f.branches) && new Set([f.branch, ...f.branches.map((b) => b.name)]);
-      return there ? [...on.get(id)!].filter((b) => !there.has(b)) : [];
+      // (By name: threads come in another order when some were counted before, and the same branches are the same answer.)
+      return there ? [...on.get(id)!].filter((b) => !there.has(b)).sort() : [];
     };
   };
   const folders = (v.folders || []).map((f) => {

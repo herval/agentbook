@@ -197,7 +197,8 @@ try {
   const brought = await req("POST", "/api/procs/box-1/artifact-doc", { body: { url: URL_ } });
   check(brought.id && brought.tabs === 2 && brought.comments === 1, "and read whole, it's a doc with its tabs and comments", brought.text);
   await tab.go(`#/notes/${brought.id}`);
-  await until(() => tab.js(`!!document.querySelector(".note-rail .cc")`));
+  // Its comments can be there before its editor is.
+  await until(() => tab.js(`!!document.querySelector(".note-rail .cc") && !!document.querySelector("${LINE} .cm")`));
   const there = await tab.js(`({ tabs: [...document.querySelectorAll(".nt-tabs a")].map((a) => a.textContent), words: document.querySelector("${LINE}")?.innerHTML, who: document.querySelector(".cc-who b")?.textContent, on: document.querySelector("${LINE} .cm")?.textContent })`);
   check(there?.tabs.join() === "Launch plan,Costs" && /<(b|strong)/.test(there.words) && there.who === "Ana" && there.on === "soon", "its page shows its tabs, its words and who said what on them", JSON.stringify(there));
 

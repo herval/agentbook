@@ -58,7 +58,7 @@ try {
   };
   check(goalsOn("g1", "same", { takes: takenFields() }), "an agent on a machine as new as the server can start one as a goal");
   check(!goalsOn("g2", "older", { takes: { ...takenFields(), "post.start": takenFields()["post.start"].filter((f) => f !== "goal") } }), "and not on an older one, which doesn't know the field");
-  check(!goalsOn("g3", "same too", { takes: takenFields() }, "openclaw") && !goalsOn("g4", "newer", { takes: takenFields() }, "something-new"), "nor an agent with no goals of its own, or of a kind this server doesn't know");
+  check(!goalsOn("g3", "same too", { takes: takenFields() }, "dsh") && !goalsOn("g4", "newer", { takes: takenFields() }, "something-new"), "nor an agent with no goals of its own, or of a kind this server doesn't know");
 
   for (const D of relay.devices.values()) D.store.close(); // the server stops
   relay = server();

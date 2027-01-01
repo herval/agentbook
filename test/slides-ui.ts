@@ -70,6 +70,7 @@ await on(`[...document.querySelectorAll("#strip .th")].filter((x) => !x.querySel
 
 // ---------- presented ----------
 await f.js(`location.hash = "cover"`);
+const wide = await f.js(`document.querySelector("#stage").offsetWidth`);
 await tap("Present");
 await on(`document.querySelector(".show") && document.querySelectorAll(".show .sl").length >= 1`, "Present fills the frame with the slide");
 await a.shot("slides-present");
@@ -87,6 +88,8 @@ check(/routes/.test(seen.join()) && /steps/.test(seen.join()) && !/spare/.test(s
 check(seen.some((x) => /steps[1-9]/.test(x)), "a slide's steps come in one at a time", seen.join(" "));
 await key("Escape");
 await on("!document.querySelector('.show')", "Escape ends the show");
+// The window leaves full screen a moment later, and the slide gets smaller with it: a click before that lands beside the words.
+await on(`!document.fullscreenElement && document.querySelector("#stage").offsetWidth === ${wide}`, "and the slide is as large as it was");
 
 // ---------- changed by hand ----------
 await f.js(`location.hash = "cover"`);
