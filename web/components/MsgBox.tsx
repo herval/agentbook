@@ -468,16 +468,20 @@ export function MsgBox(p: MsgBoxProps) {
     else mentionOpen();
     p.onInput?.(text, el);
   };
+  // A multi-word message like "@alex which file?" is already a reply.
+  // Until a matching row arrives, never let a background lookup eat Enter.
+  const menu = mp && (mp.rows.length || !/\s/.test(mp.q)) ? mp : null;
+  const loading = !!flowUrl && suggestions.current?.url !== flowUrl;
   // The @ list's keys come first, then the caller's, then Enter sends (where enterSends; else it's the browser's, a
   // new line).
   const keyDown = (e: React.KeyboardEvent<HTMLElement>) => {
-    if (mp && !e.nativeEvent.isComposing) {
+    if (menu && !e.nativeEvent.isComposing) {
       const n = mp.rows.length;
       let mine = true;
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && n) setMp({ ...mp, moved: true, sel: (mp.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n });
       else if ((e.key === "Enter" || e.key === "Tab") && n && !e.shiftKey) pick(mp.sel);
       else if (e.key === "Escape") close();
-      else if (e.key === "Enter" && !n && flowUrl && !suggestions.current) { /* still loading */ }
+      else if (e.key === "Enter" && !e.shiftKey && !n && loading && enterSends(e)) { /* a single @name still loading */ }
       else mine = false;
       if (mine) {
         e.preventDefault();
@@ -494,6 +498,7 @@ export function MsgBox(p: MsgBoxProps) {
     if (e.defaultPrevented || !p.onSend) return;
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends(e)) {
       e.preventDefault();
+      if (mp) close();
       const text = boxText(e.currentTarget);
       if (!flow?.send(text)) p.onSend(text, { now: (MAC ? e.metaKey : e.ctrlKey) || e.altKey });
     }
@@ -531,7 +536,7 @@ export function MsgBox(p: MsgBoxProps) {
         role="textbox"
         aria-multiline="true"
         aria-label={target ? "Flow input" : p.label}
-        aria-controls={mp ? "mention-pop" : undefined}
+        aria-controls={menu ? "mention-pop" : undefined}
         aria-activedescendant={mp?.rows.length ? `mp-${mp.sel}` : undefined}
         data-ph={target ? target.asks || "Run input" : p.placeholder}
         data-draft={p.draft}
@@ -540,7 +545,7 @@ export function MsgBox(p: MsgBoxProps) {
         onPaste={paste}
         onBlur={close}
       />
-      {mp && ref.current ? <MentionPop box={ref.current} q={mp.q} rows={mp.rows} sel={mp.sel} here={here} links={links} onPick={pick} /> : null}
+      {menu && ref.current ? <MentionPop box={ref.current} loading={loading} q={menu.q} rows={menu.rows} sel={menu.sel} here={here} links={links} onPick={pick} /> : null}
     </>
   );
 }

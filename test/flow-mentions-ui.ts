@@ -306,6 +306,31 @@ try {
   assert.deepEqual((await get("/api/q/thread/" + talk.id + "?n=50")).messages, []);
   check(true, "A person’s own thread uses the selected workspace without posting a reply");
 
+  // A whole message can be inserted in one keystroke. Its first @ is
+  // ordinary text unless a menu row was picked, even on a slow network.
+  await tab.js(`(() => {
+    const send = window.fetch;
+    window.fetch = async function (url, opts) {
+      if (String(url).startsWith("/api/flow-mentions?") && !opts?.body) {
+        await new Promise((resume) => { window.finishSearch = resume; });
+      }
+      return send.call(this, url, opts);
+    };
+  })()`);
+  const typed = "@gadwall which editor?";
+  await click("[data-talk] ab-box");
+  await tab.type(typed);
+  assert.ok(await until(() => tab.js("!!window.finishSearch")));
+  assert.equal(await has(".mention-pop"), false);
+  await tab.key("Enter");
+  assert.ok(await until(async () => {
+    const q = await get("/api/q/thread/" + talk.id + "?n=50");
+    return q.messages.length === 1 && q.records[q.messages[0]].text === typed;
+  }), await text("main"));
+  await tab.js("window.finishSearch()");
+  assert.ok(!(await has(".flow-go")));
+  check(true, "A slow flow lookup never swallows Enter on an ordinary @ reply");
+
   tab = await app.openTab(cookie, 390, 844);
   await tab.go("#/");
   assert.ok(await until(() => has("[data-compose-open], .compose-fab")));

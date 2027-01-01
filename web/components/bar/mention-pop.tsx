@@ -14,6 +14,7 @@ export interface MentionPopProps {
   box: HTMLElement;
   // What's typed after the @, its rows, and the one picked.
   q: string;
+  loading: boolean;
   rows: MentionRow[];
   sel: number;
   // The box's page, and whether it can name groups and tasks (canLink).
@@ -23,7 +24,7 @@ export interface MentionPopProps {
 }
 
 // The list. A click on a row picks it; pressing on it doesn't take the box's cursor away.
-export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPopProps) {
+export function MentionPop({ box, q, loading, rows, sel, here, links, onPick }: MentionPopProps) {
   const ref = useRef<HTMLDivElement>(null);
   const pagesH = here ? "Widgets and artifacts" : "Artifacts";
   // By the box, or the .text-box it's in.
@@ -86,7 +87,7 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
   return createPortal(
     <div className="mention-pop" role="listbox" id="mention-pop" ref={ref} onMouseDown={(e) => e.preventDefault()}>
       {q ? <div className="mp-h">Matching “{q}”</div> : hasSections ? null : <div className="mp-h">{pagesH}</div>}
-      <div className="mp-rows">{rows.length ? rows.map(row) : <p className="mp-none">No match.</p>}</div>
+      <div className="mp-rows">{rows.length ? rows.map(row) : <p className="mp-none">{loading ? "Searching…" : "No match."}</p>}</div>
       <div className="mp-keys">
         <span>↑↓ move</span>
         <span>Enter or Tab picks</span>
