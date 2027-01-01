@@ -1,4 +1,5 @@
 import { PIPELINE_FILES } from "../../shared/pipelines.ts";
+import { FIELDS_MAX, OPTIONS_MAX } from "../../shared/forms.ts";
 import { localDisk, pathOn } from "./disk.ts";
 import { err, text, tool } from "./tool.ts";
 
@@ -13,6 +14,20 @@ export default tool({
       version: { type: "integer", description: "Version in your latest step instructions." },
       status: { type: "string", enum: ["done", "failed"] },
       result: { type: "string", maxLength: 6000, description: "Evidence and output or a specific blocker." },
+      fields: {
+        type: "array", minItems: 1, maxItems: FIELDS_MAX,
+        description: "When the next approval asks the person to pick from your proposals, give the actual options here. Never preselect, ask for confirmation or put routes here. Omit for a yes/no approval.",
+        items: {
+          type: "object",
+          properties: {
+            label: { type: "string", maxLength: 80 },
+            kind: { type: "string", enum: ["choice", "several"] },
+            options: { type: "array", minItems: 2, maxItems: OPTIONS_MAX, items: { type: "string" }, description: "Distinct labels up to 80 characters, optionally 'Label|short detail'." },
+            optional: { type: "boolean" },
+          },
+          required: ["label", "kind", "options"],
+        },
+      },
       output: { anyOf: [
         { type: "object" }, { type: "boolean" }, { type: "number" }, { type: "string" },
         { type: "array", items: { anyOf: [{ type: "object" }, { type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" }] } },

@@ -228,6 +228,11 @@ try {
   assert.equal((await send(theirs, { action: "run", input: "", ...atWork(timed, theirs) }, 409)).error, "Update agentbook-cli on laptop.");
   assert.equal((await send(theirs, { action: "schedule", on: ["morning"], ...atWork(timed, theirs) }, 409)).error, "Update agentbook-cli on laptop.");
   assert.deepEqual([(await now()).v, (await runs(theirs)).length], [5, 1], "what it ran is still there");
+  await hello("answers");
+  const pending = (await runs(theirs))[0];
+  const approval = `/api/sessions/${encodeURIComponent(pending.thread)}/pipeline`;
+  assert.equal((await request(approval, { action: "approve", version: pending.version, answers: ["Soil"] }, 409)).error, "Update agentbook-cli on laptop.");
+  assert.equal((await runs(theirs))[0].status, "waiting", "an older machine must not receive an approval stripped of the selection");
   await hello();
   assert.deepEqual((await spots(repo.id)).map((c) => c.older), [undefined, undefined]);
   console.log("PASS  a machine with an older agentbook-cli runs none, and says what to update");

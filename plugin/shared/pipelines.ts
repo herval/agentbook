@@ -3,7 +3,7 @@
 import { nextUtc } from "./cron.ts";
 import { RUNTIMES, capsOf, isRuntimeId } from "./runtimes.ts";
 import type { Mode } from "./runtimes.ts";
-import type { RoutineReach } from "./types.ts";
+import type { FormField, FormValue, RoutineReach } from "./types.ts";
 
 export type PipelineEdge = { stage: string; when?: string };
 export type PipelineGate = { name: string; prompt: string; outputs: string; when?: string };
@@ -138,9 +138,11 @@ export type PipelineStatus = "running" | "waiting" | "failed" | "stopped" | "rej
 // it on its machine, which only that machine is told.
 export type PipelineFile = { id: string; name: string; path?: string };
 // `to`: the step it was sent back to, rather than on. `rejected`: it ended the run, as a no did before there was a way back.
-export type PipelineDecision = { gate: string; to?: string; rejected?: boolean; answer: string; by: string; at: string };
+export type PipelineDecision = { gate: string; to?: string; rejected?: boolean; answer: string; answers?: FormValue[]; by: string; at: string };
 export type PipelineVisit = {
   stage: string;
+  // The options this visit offered for its person's next approval. Never a decision or a route.
+  fields?: FormField[];
   // Private checked value. Only the summary is projected onto a shared thread.
   output?: unknown;
   decision?: import("./flow-steps.ts").Choice;
@@ -369,6 +371,18 @@ export function runPart(message: string): RunPart | null {
 // The question a run asks at an approval, under a key of the run as it is then: an answer to an earlier one shows as that.
 export const RUN_ASKS = "pipeline:";
 export const runAsks = (r: Pick<PipelineRun, "id" | "version">) => `${RUN_ASKS}${r.id}:${r.version}`;
+// An attached question uses the current visit. A separate approval reviews the
+// last completed handoff, skipping retries that didn't produce a result.
+export function choiceSource<T extends { stage: string; edge?: number }>(visits: T[], approval: boolean) {
+  return approval ? visits.slice(0, -1).findLast((v) => v.edge != null) : visits.at(-1);
+}
+// Returning to the step that made the proposals asks for another round. The
+// two-route case has just one way forward, so the UI can name the next step.
+export function choiceRoutes(source: string | undefined, to: PipelineEdge[]) {
+  const back = to.flatMap((e, i) => e.stage === source ? [i] : []);
+  if (!back.length || back.length === to.length) return;
+  return { back, pair: to.length === 2 ? { again: back[0], forward: 1 - back[0] } : undefined };
+}
 export type RunChoice = { label: string; action: "approve" | "back" | "stop" | "reject"; edge?: number; to?: string };
 export const sendBack = (r: PipelineRun, to: string) => `Send back to ${stepName(r, to)}`;
 // Its answers, wherever that question shows: yes, one for each way on where the step has several and this is its last

@@ -4871,6 +4871,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // Its thread was archived: closed unanswered, and its agent hears why, as a skip.
     if (archived) commit({ t: "question.answer", qid, value: null, by: "archived" });
     else if (skip && String(q.key).startsWith(RUN_ASKS)) return no(409, "The run waits for your answer. Stop the run to leave this open.");
+    else if (q.fields && String(q.key).startsWith(RUN_ASKS)) return no(409, "Open the flow to submit your choices.");
     else if (skip) commit({ t: "question.answer", qid, value: null, by: "skipped" });
     // A key it asked for: answered only with where it went (the server kept it in the Vault), never with a value.
     else if (q.kind === "secret") {

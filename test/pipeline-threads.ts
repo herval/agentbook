@@ -112,7 +112,7 @@ function scenario(input = "The bakery on the corner\nIt opens at five.") {
     say({ t: "session.status", post, state: "working", turn: "start" });
   }
   const done = (post: string) => say({ t: "session.status", post, state: "idle", turn: "end" });
-  const step = async (post: string, result: string, more: { edge?: number; status?: "done" | "failed"; files?: PipelineFile[] } = {}) => {
+  const step = async (post: string, result: string, more: { edge?: number; status?: "done" | "failed"; files?: PipelineFile[]; fields?: unknown } = {}) => {
     const { id, version, stage } = run();
     const said = await api.step(post, { run: id, version, stage, status: "done", result, ...more }).instruction;
     done(post);
@@ -184,6 +184,54 @@ m.sweep();
 m.restart();
 assert.equal(m.state.questions.length, 1, "it asks once");
 console.log("PASS  each step has a thread of its own, and an approval is a question on the run's");
+
+// Neither a route button from an older page nor an agent can choose an option.
+// The form and the matching human decision both survive a restart.
+const form = scenario();
+await form.api().command(form.args, "owner");
+form.up("codex-1", form.started[0].lid);
+const field = { label: "Cover", kind: "choice", options: ["Oven|With bread", "Street", "They fit"] };
+await assert.rejects(form.step("codex-1", "No approval here.", { fields: [field] }), /No approval/);
+await form.step("codex-1", "Draft.");
+form.up("codex-2", form.started[1].lid);
+assert.match(form.started[1].note, /Use these pictures\?.*include fields in ab_pipeline_step/);
+for (const wrong of [{ ...field, value: "Oven" }, { ...field, optional: true }, { ...field, options: ["One", "One"] }, { label: "Upload", kind: "file" }])
+  await assert.rejects(form.step("codex-2", "Pictures.", { fields: [wrong] }));
+await form.step("codex-2", "Pictures.", { fields: [field] });
+const fq = form.asks();
+assert.deepEqual([fq.kind, fq.options, fq.fields[0].options[0], agentMayAnswer(fq)], ["form", [], { label: "Oven", detail: "With bread" }, false]);
+assert.ok(!JSON.stringify(form.own().pipeline).includes("Oven"), "unselected choices aren't in the shared course");
+form.restart();
+assert.equal(form.asks().id, fq.id);
+// The run was backed up while waiting, with an older copy of the question
+// that only carried the two route buttons. Upgrade that copy exactly once.
+delete fq.fields;
+fq.kind = "approve";
+fq.options = [{ label: "They fit", detail: "" }, { label: "The text has to change", detail: "" }];
+form.restart();
+const restored = form.asks();
+assert.notEqual(restored.id, fq.id);
+assert.deepEqual([restored.kind, restored.key, restored.fields[0].label], ["form", fq.key, "Cover"]);
+assert.equal(form.state.questions.filter((q) => !q.answered).length, 1);
+form.restart();
+assert.equal(form.asks().id, restored.id);
+await form.answer("They fit");
+assert.equal(form.run().status, "waiting");
+assert.equal(form.asks().kind, "form");
+await assert.rejects(form.act("approve", { edge: 1, answer: "Oven" }), /Choose/);
+await assert.rejects(form.act("approve", { edge: 1, answers: ["Other"] }), /Pick/);
+await assert.rejects(form.act("approve", { answers: ["Street"] }), /route/);
+await form.act("approve", { edge: 1, answers: ["Street"], answer: "Crop the sky." });
+assert.equal(form.run().stage, "send");
+const picked = "Cover: Street\n\nCrop the sky.";
+assert.deepEqual(form.said().at(-1), ["human", picked]);
+assert.deepEqual(form.state.questions.at(-1).answers, ["Street"]);
+assert.ok(form.started.at(-1).prompt.includes(picked));
+assert.equal(form.run().visits[1].edge, 0);
+form.restart();
+assert.equal(form.said().filter(([, text]) => text === picked).length, 1);
+assert.deepEqual(form.run().visits[1].decisions[0].answers, ["Street"]);
+console.log("PASS  a visit keeps the owner's selection separate from the route, across restart and duplicate answers");
 
 // What a step's agent sends on its own thread (ab_file) goes with its result, as what the report names does.
 const f = scenario();

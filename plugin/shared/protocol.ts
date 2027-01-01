@@ -520,6 +520,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   "post.pipeline": { steer: true, now: true, expires: 120e3, fields: {
     root: S(2000), workspace: ID, "pipeline?": ID, "v?": N, "definition?": OBJ(PIPELINE_BYTES), "on?": ARR(S(200), 40), "path?": S(1200), "revision?": S(64), agent: ID, "agents?": { type: "object", values: ID, bytes: 8 * 1024 }, "picks?": { type: "object", values: ID, bytes: 16 * 1024 }, id: ID, version: N,
     action: { type: "string", enum: ["run", "retry", "approve", "reject", "back", "change", "stop", "schedule", "ask", "discard"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
+    "answers?": ARR(ANY(4096), 8),
     "trees?": ARR({ type: "object", fields: { id: ID, branch: S(200), snapshot: S(80) } }, 50),
     "resolution?": { type: "object", fields: { base: S(80), digest: S(80) } },
     "to?": S(200), "how?": { type: "object", fields: { agent: ID, "model?": S(80), "effort?": S(20), mode: S(10) } }, "accept?": B,

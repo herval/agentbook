@@ -8,7 +8,7 @@ import { agentOf, useApp } from "../../lib/store.ts";
 import { machineOf, postOwner } from "../../lib/agents.ts";
 import { dur } from "../../lib/format.ts";
 import { useNow } from "../../lib/hooks.ts";
-import { pipelinesHref, routineHref } from "../../lib/route.ts";
+import { pipelinesHref, routineHref, threadPageHref } from "../../lib/route.ts";
 import type { Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
@@ -18,7 +18,7 @@ import { GoOn, roomy, whyFailed } from "./control.tsx";
 import { labels } from "./data.ts";
 import { Row } from "./Row.tsx";
 import type { Face } from "./Row.tsx";
-import { brief, placed, standing, total, ways, withBacks } from "./row.ts";
+import { brief, placed, standing, stepPost, tabOf, total, ways, withBacks } from "./row.ts";
 import type { Size, Stop } from "./row.ts";
 import { RunAgain } from "./RunDialog.tsx";
 
@@ -55,7 +55,7 @@ export function useAsks(s: Run): Question[] {
 interface Open {
   // The face that's open, by its key (row.ts), "" for the run's own.
   at?: string;
-  href?: (key: string) => string | null;
+  // On the run, keep approvals and steps without threads in place.
   pick?: (key: string) => void;
 }
 export function RunRow({ s, size, tip, ...open }: Open & { s: Run; size: Exclude<Size, "edit">; tip?: boolean }) {
@@ -66,6 +66,12 @@ export function RunRow({ s, size, tip, ...open }: Open & { s: Run; size: Exclude
   if (asks) how.set(c.stage, { ...how.get(c.stage), k: "needs" });
   const now = c.status === "succeeded" ? "" : [...how].find(([, { k }]) => k === "now" || k === "needs" || k === "bad" || k === "off")?.[0];
   const mine = s.mine !== false;
+  const href = (key: string) => {
+    if (!open.pick && open.at === key) return null;
+    const post = stepPost(c, key);
+    if (post) return threadPageHref(post);
+    return open.pick ? null : threadPageHref(s.id, key && tabOf(c, key));
+  };
   const of = ({ key, stage, gate, name, agent }: Stop): Face => {
     const { k, n } = how.get(key);
     const kind = gate == null && c.stages.find((v) => v.stage === stage)?.kind;
@@ -88,7 +94,7 @@ export function RunRow({ s, size, tip, ...open }: Open & { s: Run; size: Exclude
       plan={size === "thread" ? whole : brief(whole, how)}
       size={size} how={how} ways={ways(c)} of={of} tip={tip}
       first={size === "card" ? undefined : { name: "All", face: <Avatar agent={s.agent} /> }}
-      on={open.at || now || (size === "card" ? undefined : "")} {...open}
+      on={open.at || now || (size === "card" ? undefined : "")} href={href} {...open}
     />
   );
 }
@@ -111,8 +117,6 @@ export function RunTime({ c }: { c: PipelineCourse }) {
 export const going = (c: PipelineCourse) => c.status === "running" || c.status === "waiting";
 // Whether a run of yours that you stopped can go on. One that stopped at its limit can't.
 export const goesOn = (s: Run) => s.mine !== false && s.pipeline.status === "stopped" && (roomy(s.pipeline) || !s.pipeline.visits.at(-1).finished);
-// On a step's own page the run's conversation isn't there to say why the run failed, nor to try the step again.
-const failedAt = (c: PipelineCourse, href: unknown) => (href && c.status === "failed" ? whyFailed(c) : null);
 
 // The row over a run's conversation. `stick`: with the strip that takes its place once it's scrolled away.
 export function RunBand({ s, stick = false, ...open }: Open & { s: Run; stick?: boolean }) {
@@ -128,7 +132,8 @@ export function RunBand({ s, stick = false, ...open }: Open & { s: Run; stick?: 
   }, [stick]);
   const edit = pipelineHref(s);
   const stop = s.mine !== false && going(c);
-  const why = failedAt(c, open.href);
+  // A step's own page has no run conversation to explain a failure or retry.
+  const why = !open.pick && c.status === "failed" ? whyFailed(c) : null;
   const over = edit && !stop && !goesOn(s) && !(c.status === "failed" && roomy(c));
   return (
     <>

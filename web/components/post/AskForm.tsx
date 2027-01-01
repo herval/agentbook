@@ -40,10 +40,11 @@ function forget(id: string) {
   } catch {}
 }
 
-export function AskForm({ q, send }: { q: Question; send: (answers: FormValue[]) => Promise<boolean> }) {
+// A flow uses the same controls and per-question draft. Its action also picks
+// a route, so it submits the fields with the decision instead of a plain Send.
+export function useFormFields(q: Question) {
   const form = useForms((s) => s[q.id]) || formOf(q.id);
   const [wrong, setWrong] = useState<{ at: number; error: string } | null>(null);
-  const [sending, setSending] = useState(false);
   const uid = useId();
   const fields = q.fields || [];
   const now = fields.map((f, at) => form.put[at] ?? f.value ?? null);
@@ -51,9 +52,22 @@ export function AskForm({ q, send }: { q: Question; send: (answers: FormValue[])
     putIn(q.id, at, v, file);
     if (wrong?.at === at) setWrong(null);
   };
+  const controls = fields.length ? (
+    <div className="ask-fields">
+      {fields.map((f, at) => (
+        <Field key={f.label} f={f} id={`${uid}${at}`} value={now[at]} put={(v, file) => put(at, v, file)} error={wrong?.at === at ? wrong.error : ""} />
+      ))}
+    </div>
+  ) : null;
+  return { controls, fields, files: form.files, read: () => formAnswers(fields, now), setWrong, clear: () => forget(q.id) };
+}
+
+export function AskForm({ q, send }: { q: Question; send: (answers: FormValue[]) => Promise<boolean> }) {
+  const { controls, fields, files, read, setWrong, clear } = useFormFields(q);
+  const [sending, setSending] = useState(false);
   const submit = async (box: HTMLFormElement) => {
     if (sending) return;
-    const a = formAnswers(fields, now);
+    const a = read();
     if ("error" in a) {
       setWrong(a);
       box.querySelectorAll<HTMLElement>("[data-field]")[a.at]?.querySelector<HTMLElement>("input, textarea, button")?.focus();
@@ -62,8 +76,8 @@ export function AskForm({ q, send }: { q: Question; send: (answers: FormValue[])
     setSending(true);
     try {
       const answers = [...a.answers];
-      for (const [at, f] of fields.entries()) if (f.kind === "file" && form.files[at]) [answers[at]] = await sendStaged([form.files[at]], null);
-      if (await send(answers)) forget(q.id);
+      for (const [at, f] of fields.entries()) if (f.kind === "file" && files[at]) [answers[at]] = await sendStaged([files[at]], null);
+      if (await send(answers)) clear();
     } catch (e) {
       toast((e as Error).message);
     } finally {
@@ -78,11 +92,7 @@ export function AskForm({ q, send }: { q: Question; send: (answers: FormValue[])
         void submit(e.currentTarget);
       }}
     >
-      <div className="ask-fields">
-        {fields.map((f, at) => (
-          <Field key={f.label} f={f} id={`${uid}${at}`} value={now[at]} put={(v, file) => put(at, v, file)} error={wrong?.at === at ? wrong.error : ""} />
-        ))}
-      </div>
+      {controls}
       <div className="ask-acts">
         <button className="btn btn--dark ask-form-send" type="submit" disabled={sending}>
           {sending ? "Sending…" : "Send"}

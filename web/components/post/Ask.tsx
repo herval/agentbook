@@ -192,7 +192,10 @@ export function AskBlock({ q, by, onPage = false }: { q: Question; by?: string; 
   const page = q.web && !onPage ? <AskPage page={q.web} /> : null;
   const detail = <Detail q={q} onPage={onPage} />;
   let body: ReactNode;
-  if (onPage && (q.kind === "secret" || q.vault || q.kind === "file" || q.fields)) {
+  if (q.fields && isApproval(q) && !onPage) {
+    // Only the run has the signed routes and the evidence for each.
+    body = <div className="ask-acts"><a className="btn btn--dark" href={threadHref(q.post)}>Open choices</a></div>;
+  } else if (onPage && (q.kind === "secret" || q.vault || q.kind === "file" || q.fields)) {
     body = (
       <>
         {detail}

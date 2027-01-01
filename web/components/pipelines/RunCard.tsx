@@ -1,9 +1,9 @@
 // A pipeline's run on the feed (RunCard) and at a glance (RunGist, which the Inbox shows alone): its row (RunRow.tsx), what the
 // last step handed over where that's what you decide on or what came out of it, and where it is now. A face goes to the
-// run's page, open on that face's part.
+// step's thread when one exists.
 import { runPart } from "../../../plugin/shared/pipelines.ts";
 import { hueVars } from "../../lib/format.ts";
-import { threadHref, threadPageHref } from "../../lib/route.ts";
+import { threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { Question } from "../../lib/types.ts";
 import { PostHead } from "../post/PostHead.tsx";
@@ -13,7 +13,6 @@ import { Bubble } from "../thread/Bubble.tsx";
 import { RunNow } from "./RunConvo.tsx";
 import { RunRow, useAsks } from "./RunRow.tsx";
 import type { Run } from "./RunRow.tsx";
-import { tabOf } from "./row.ts";
 
 export function RunGist({ s }: { s: Run }) {
   const all = useApp((st) => st.data?.questions);
@@ -25,7 +24,7 @@ export function RunGist({ s }: { s: Run }) {
   return (
     <>
       <section className="pw-band" aria-label={c.name}>
-        <RunRow s={s} size="card" href={(key) => threadPageHref(s.id, tabOf(c, key))} />
+        <RunRow s={s} size="card" />
       </section>
       <div className="comments pw-convo">
         {last && <Bubble m={last} s={s} card />}

@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { sql } from "./harness-sql.ts";
 import { atWork, commitFactory, digest, importAll, opinion, reviewCheckout } from "./harness-pipelines.ts";
 import { makePasskey } from "./fake-passkey.ts";
+import { callBook, STEP_TOOL } from "./fake-step.ts";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -516,6 +517,31 @@ try {
   assert.equal((await detail()).definition.graph.stages.length, 3);
   const { runs, unread: silent } = await history();
   assert.deepEqual([runs.length, [...new Set(runs.map((r) => [r.workspace, r.machine, r.folder].join()))], silent], [9, [[ws.id, machine, folder].join()], []]);
+
+  // Real scoped MCP, then a signed form decision. A route, an old question
+  // button or a different option under the same signature can't substitute.
+  const choice = { ...start, id: randomUUID(), input: "Go slow on the choices." };
+  await signed(choice);
+  const which = await doing(choice.id);
+  await request(`/api/procs/${encodeURIComponent(which)}/pipeline-step`, { run: choice.id, version: 1, stage: "inspect", status: "done", result: "Compare two fixes.", edge: 1, reason: "Verify" });
+  await doing(choice.id);
+  const tool = calls("thread/start").at(-1).params.config["mcp_servers.agentbook"].url;
+  await callBook(tool, STEP_TOOL, {
+    run: choice.id, version: 2, stage: "verify", status: "done", result: "Both fixes work.",
+    fields: [{ label: "Fix", kind: "choice", options: ["Keep focus", "Restore focus"] }],
+  });
+  const pending = await detail(choice.id);
+  assert.equal(pending.status, "waiting");
+  const choose = "/api/sessions/" + encodeURIComponent(pending.thread) + "/pipeline";
+  const form = { action: "approve", version: pending.version, answers: ["Restore focus"] };
+  const { sign: envelope } = await request(choose, form, 428);
+  assert.deepEqual(envelope.args.answers, form.answers);
+  const sig = phone.sign(envelope, site);
+  await request(choose, { ...form, answers: ["Keep focus"], signed: { envelope, sig } }, 409);
+  await request(choose, { ...form, signed: { envelope, sig } });
+  assert.equal((await detail(choice.id)).visits[1].decisions[0].answer, "Fix: Restore focus");
+  await signed({ ...choice, action: "stop", version: (await detail(choice.id)).version });
+  console.log("PASS  the reporting tool offers options and a signature binds the exact selection");
   const mine = cookie;
   const other = await fetch(url + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alice" }) });
   cookie = other.headers.get("set-cookie")?.split(";")[0];

@@ -8,7 +8,6 @@ import { threadPageHref } from "../../lib/route.ts";
 import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
-import { openInTab } from "../thread/SubTabs.tsx";
 import { doer, isRun } from "./RunRow.tsx";
 import { placed } from "./row.ts";
 
@@ -62,7 +61,7 @@ export function runSaid(s: Thread | ThreadDetail, m: Message): RunSaid | null {
           </span>
         )}
         {v.post && (
-          <a href={threadPageHref(s.id, v.post)} onClick={(e) => !e.metaKey && !e.ctrlKey && openInTab(s.id, v.post) && e.preventDefault()}>
+          <a href={threadPageHref(v.post)}>
             Open
           </a>
         )}

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { unaccepted } from "../../../plugin/shared/full-access.ts";
-import { PIPELINE_LIMIT } from "../../../plugin/shared/pipelines.ts";
+import { PIPELINE_LIMIT, choiceRoutes, choiceSource, runAsks } from "../../../plugin/shared/pipelines.ts";
 import type { PipelineCourse } from "../../../plugin/shared/pipelines.ts";
 import type { FlowDecision } from "../../../plugin/shared/flow-values.ts";
 import type { SavedReview } from "../../../plugin/shared/flow-steps.ts";
@@ -23,6 +23,7 @@ import { Markdown } from "../Markdown.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import { MsgBox } from "../MsgBox.tsx";
 import { Detail } from "../post/Ask.tsx";
+import { useFormFields } from "../post/AskForm.tsx";
 import { DismissAsk, dismissable } from "../thread/DismissAsk.tsx";
 import { Coded } from "../thread/Plain.tsx";
 import { FullWarning } from "../StartError.tsx";
@@ -74,7 +75,7 @@ function remember(key: string, text: string) {
     else sessionStorage.removeItem(key);
   } catch {}
 }
-function useNoted(s: Run, boxed: boolean): [boolean, (body: object) => Promise<void>] {
+function useNoted(s: Run, boxed: boolean, sent?: () => void): [boolean, (body: object) => Promise<void>] {
   const [busy, move] = useMove(s);
   const key = draftOf(s);
   useEffect(() => {
@@ -94,8 +95,10 @@ function useNoted(s: Run, boxed: boolean): [boolean, (body: object) => Promise<v
     const over = tooLong("Notes", note, NOTE_MAX);
     if (over) return void toast(over);
     if (note) setDraft(draftOf(s), "");
-    if (!(await move({ answer: note, ...body })) && note) putBack(key, note);
-    else if (boxed && !getDraft(key)) remember(key, "");
+    if (await move({ answer: note, ...body })) {
+      sent?.();
+      if (boxed && !getDraft(key)) remember(key, "");
+    } else if (note) putBack(key, note);
   };
   return [busy, decide];
 }
@@ -109,22 +112,41 @@ const NoteBox = ({ s }: { s: Run }) => (
   </div>
 );
 
-// An approval. On a card (`href`), where there's no room for a note, Send back goes to the run's own page.
+// On cards, include a note with a form so the same draft can be finished there
+// or on the run. For ordinary approvals Send back opens the run.
 export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
   const c = s.pipeline;
-  const [busy, decide] = useNoted(s, !href);
+  const form = useFormFields(q);
+  const boxed = !href || !!q.fields;
+  const [busy, decide] = useNoted(s, boxed, q.fields && form.clear);
   const step = stepOf(c, c.stage);
   const preview = step.kind === "approval" && s.mine !== false;
   const { answers, refresh } = useReads<{ decision: FlowDecision; offline?: boolean }>(preview ? [at(s) + "?decision=" + c.version] : []);
   const read = answers[0];
   const ready = read?.data?.decision?.version === c.version && !read?.data?.offline;
   const choices = ready ? read.data.decision.choices : [];
-  const blocked = (i: number) => busy || (preview && (!choices[i] || !!choices[i].error));
+  // A separate Approval often passes the same report to every destination.
+  // Show that report once. Keep different inputs, errors and Code access visible.
+  const input = choices[0]?.input;
+  const shared = q.fields && input !== undefined && input !== "" &&
+    choices.every((choice) => !choice.error && !choice.reach && JSON.stringify(choice.input) === JSON.stringify(input));
+  // Course and question arrive separately. Never submit an old form on a new visit.
+  if (c.status !== "waiting" || (c.run && q.key !== runAsks({ id: c.run, version: c.version }))) return null;
   // Where the step goes on is yours to pick at its last approval, when it can go more than one way.
-  const picks = step.to[0]?.when && c.visits.at(-1).decisions.length + 1 === step.gates.length ? step.to : [];
+  const picks = (step.to.length > 1 || step.to[0]?.when) && c.visits.at(-1).decisions.length + 1 === step.gates.length ? step.to : [];
+  const filled = q.fields && form.read();
+  const ways = filled && choiceRoutes(choiceSource(c.visits, step.kind === "approval")?.stage, picks);
+  const routes = ways?.pair;
+  const blocked = (i: number) => busy || (preview && (!choices[i] || !!choices[i].error)) || (!ways?.back.includes(i) && filled && "error" in filled);
+  const approve = (i: number) => {
+    if (blocked(i)) return;
+    void decide({ action: "approve", ...(picks.length ? { edge: i + 1 } : {}), ...(!ways?.back.includes(i) && filled && "answers" in filled ? { answers: filled.answers } : {}) });
+  };
+  const next = routes && picks[routes.forward].stage;
   const ran = [...new Set(c.visits.map((v) => v.stage).reverse())].map((stage) => stepOf(c, stage)).filter((x) => x.kind !== "approval");
+  const sendBack = roomy(c) && ran.length > (ways ? 1 : 0);
   return (
-    <div className="ask pw-ask" data-ask={q.id}>
+    <div className="ask pw-ask" data-ask={q.id} inert={busy}>
       <p className="ask-flag">
         <Icon name="hand" />
         Approval
@@ -140,7 +162,10 @@ export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
           <button type="button" className="btn btn--line btn--sm" onClick={refresh}>Retry</button>
         </div>
       ) : <p className="muted">Reading result…</p>)}
-      {choices.map((choice, i) => (
+      {shared ? <details className="pw-how pw-evidence pw-report" key={q.id}>
+        <summary>View result</summary>
+        <pre>{typeof input === "string" ? input : JSON.stringify(input, null, 2)}</pre>
+      </details> : choices.map((choice, i) => (
         <div className="pw-evidence" key={i}>
           <b>{[step.to[i].when, choice.name || "End"].filter(Boolean).join(" → ")}</b>
           {choice.error ? <p className="err">{choice.error}</p> :
@@ -149,12 +174,13 @@ export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
           {!!choice.reach?.tools.length && <div>Tools · {choice.reach.tools.join(", ")}</div>}
         </div>
       ))}
-      {!href && <NoteBox s={s} />}
-      {picks.length > 0 && (
+      {form.controls}
+      {boxed && <NoteBox s={s} />}
+      {picks.length > 0 && !routes && (
         <div className="poll">
           {picks.map((e, i) => (
-            <button key={i} className="poll-opt" type="button" disabled={blocked(i)} onClick={() => void decide({ action: "approve", edge: i + 1 })}>
-              <b>{e.when}</b>
+            <button key={i} className="poll-opt" type="button" disabled={blocked(i)} onClick={() => approve(i)}>
+              <b>{e.when || `Route ${i + 1}`}</b>
               <small>{e.stage === "end" ? "Ends the run" : `Goes to ${stepOf(c, e.stage)?.name}`}</small>
             </button>
           ))}
@@ -162,19 +188,27 @@ export function RunAsk({ s, q, href }: { s: Run; q: Question; href?: string }) {
       )}
       <div className="pw-ways">
         {!picks.length && (
-          <button className="btn btn--dark" type="button" disabled={blocked(0)} onClick={() => void decide({ action: "approve" })}>
+          <button className="btn btn--dark" type="button" disabled={blocked(0)} onClick={() => approve(0)}>
             <Icon name="check" />
             Approve
           </button>
         )}
+        {routes && <>
+          <button className="btn btn--dark" type="button" disabled={blocked(routes.forward)} onClick={() => approve(routes.forward)}>
+            {next === "end" ? "Finish" : <>Continue <Icon name="next" /> {stepOf(c, next).name}</>}
+          </button>
+          <button className="btn btn--line" type="button" disabled={blocked(routes.again)} onClick={() => approve(routes.again)}>
+            {picks[routes.again].when || "Try again"}
+          </button>
+        </>}
         {step.kind === "approval" && <button type="button" className="btn btn--line" disabled={busy} onClick={() => void decide({ action: "reject" })}>Reject</button>}
-        {!!ran.length && roomy(c) && href && (
+        {sendBack && href && (
           <a className="btn btn--line" href={href}>
             <Icon name="undo" />
             Send back
           </a>
         )}
-        {!!ran.length && roomy(c) && !href && (
+        {sendBack && !href && (
           <MenuPick
             id={`back:${s.id}`} label="Send back" none btnClass="btn btn--line" menuClass="run-list"
             face={<><Icon name="undo" />Send back</>}

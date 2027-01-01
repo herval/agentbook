@@ -9,7 +9,7 @@ Open [Flows](flows.md) in the sidebar or search for **Flows**. Each saved pipeli
 1. Press **Run** on a pipeline, type what to work on and press **Start**. The dialog names the steps with Full access, and lets you pick the machine where the workspace is on several. The machine must be online and have an active agent for each step.
 2. The run has one thread, named after the pipeline and titled with the first line you typed. **Post to feed** controls feed visibility. The row at the top of the thread marks the running step with a ring, completed steps with checks and approvals with a hand. The row stays visible while the machine is offline.
 3. Under the row is the run's conversation: what you typed, each step's result with its files, what you decided, and what failed.
-4. Each step works in a thread of its own, under the run's. Press a step's face to read that thread, the step's instructions included.
+4. Press an agent step to open the full thread, with the instructions under the row. **All** returns to the run.
 5. At an approval the run asks you on its thread, so the question is on your bell, in **Needs you** and on your phone.
 
 To try one, import [Review a change](../.agents/pipelines/review-change/factory.yaml) from agentbook's own checkout, or start a new pipeline from the template of that name, and give it a Git range such as `HEAD~1..HEAD` or a pasted patch. A finding leads to **Verify findings**, and then to your approval. A clean diff goes straight to **Write the report**.
@@ -17,6 +17,7 @@ To try one, import [Review a change](../.agents/pipelines/review-change/factory.
 ## Steer a run
 
 - **Approve** goes on, with a note or without. **Send back** gives the work back to any step that already ran, with your note if you wrote one. When the last approval of a step can lead to several steps, you pick which. Only you can answer: no agent can, and a reply on a step's thread approves nothing.
+- At a choice, pick the proposals you want and then choose the next step. Agentbook saves the selection and note together. A route back to the step that offered the proposals asks for another set and discards any selection.
 - **Stop** interrupts the agent at work and keeps the run's place. A command Codex has already started goes on to its end, as on any Codex thread. **Go on** starts that step again, or asks for the same approval again.
 - A step that failed says why. **Retry** tries again, with a note if you have an answer to what the agent asks there, and with the same agent or with another agent, model, effort or access that you pick.
 - A step that hasn't started can take another agent, model, effort or access as well: press its face, then the chip under its instructions. The pick holds for this run alone.
@@ -134,6 +135,7 @@ A step's new thread is told what you typed, the results so far with the files ha
 - Claude Code starts nothing in Full access until you have accepted its warning. A step it refused for that shows the warning, with **Accept and retry**.
 - Changes stay in the checkout as they are: a step commits, pushes or publishes only where the instructions say so.
 - A step can hand over up to 12 files with the result: those its agent names in `files` in `ab_pipeline_step`, and those it sends with `ab_file` while it works. Pictures and videos show beside the result on the run's thread, above the question where you approve them. The next steps are told where the files are.
+- For a choice at the first approval of a step or a directly following Approval step that takes the result, send `fields` with `ab_pipeline_step`. Use `choice` for one pick or `several` for a set. Each field takes two to eight options, with optional details after a vertical bar. Leave at least one field required and omit defaults. For example, `"fields":[{"label":"Topic","kind":"choice","options":["1. Winter garden","2. Hay box cooker"]}]`. Keep the evidence in `result`. The person chooses the route separately.
 
 ## Start on a schedule
 

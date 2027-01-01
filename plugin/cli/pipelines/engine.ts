@@ -4,6 +4,8 @@
 // action can cross a gate.
 import { PIPELINE_LIMIT, firstStage, howOf, lastVisit, modeOf, pendingGate, runStage, stepAgent, stepName, stepWorkers, title, workerOf } from "../../shared/pipelines.ts";
 import type { Pipeline, PipelineAction, PipelineFile, PipelineHow, PipelineStage, PipelineVisit, PipelineRecord as Run } from "../../shared/pipelines.ts";
+import type { FormValue } from "../../shared/types.ts";
+import { offered, reviewAfter, selection } from "./choices.ts";
 
 import { checkedValue, inputFor } from "../../shared/flow-values.ts";
 import { localStep, needsFlows, workVisits } from "../../shared/pipelines.ts";
@@ -22,7 +24,7 @@ export type Start = {
   // is, by the worker's, as a page from before a step had its own says it.
   picks?: Record<string, string>;
   agents?: Record<string, string>;
-  input?: string; answer?: string; edge?: number;
+  input?: string; answer?: string; answers?: FormValue[]; edge?: number;
   // The step to send a run back to, or whose `how` changes: the agent it has from now on in that run, and what that runs on.
   to?: string; how?: { agent: string; model?: string; effort?: string; mode?: string };
   // With "retry": Claude Code's warning about Full access, which stopped the step, is accepted for its agent.
@@ -35,7 +37,7 @@ export type Start = {
 };
 export type Step = {
   run: string; version: number; stage: string; status: "done" | "failed";
-  result: string; edge?: number; reason?: string; output?: unknown;
+  result: string; edge?: number; reason?: string; output?: unknown; fields?: unknown;
   // What the machine kept of the files it named.
   files?: PipelineFile[];
 };
@@ -140,9 +142,11 @@ export function report(r: Run, b: Step) {
   if (b.status === "failed") return failed(r, result, true);
   if (b.status !== "done") throw Error("Report done or failed.");
   const stage = runStage(r);
+  const fields = b.fields == null ? undefined : offered(r, b.fields);
   const output = checkedValue(b.output, stage.outputType);
   if (output === undefined && needsFlows(r.definition)) checkedValue(result);
   if (output !== undefined) visit.output = output;
+  if (fields) visit.fields = fields;
   if (stage.gates.length) {
     if (b.edge != null) throw Error("Only a person can choose a route after approval.");
     r.status = "waiting";
@@ -168,8 +172,10 @@ export function action(r: Run, a: Start, by: string, redeliver = false) {
     if (!gate) throw Error("No pending approval.");
     const final = lastVisit(r).decisions.length + 1 === runStage(r).gates.length;
     const edge = final ? route(runStage(r), a.edge) : undefined;
-    const said = r.thread && !a.answer?.trim() ? "" : answer(a.answer, 1600);
-    lastVisit(r).decisions.push({ gate: gate.name, answer: said, by, at: now() });
+    const { text, ...decision } = selection(r, edge, a.answers);
+    const note = r.thread && !a.answer?.trim() ? "" : answer(a.answer, 1600);
+    const said = [text, note].filter(Boolean).join("\n\n");
+    lastVisit(r).decisions.push({ gate: gate.name, answer: said, ...decision, by, at: now() });
     if (final) advance(r, edge);
   } else if (a.action === "reject" && gate) {
     const v = lastVisit(r);
@@ -282,6 +288,7 @@ export function instruction(r: Run): string {
   if (r.status !== "running") return r.thread ? `Recorded. The run is over: ${r.status}. End your turn.` : `Pipeline ${r.status}. End your turn. Give the user your result.`;
   const s = runStage(r);
   const choices = s.to[0].when && !s.gates.length;
+  const review = reviewAfter(r);
   const worker = workerOf(r);
   const { harness } = worker;
   const edits = modeOf(worker) !== "plan";
@@ -303,6 +310,7 @@ export function instruction(r: Run): string {
     s.outputs && `Expected output: ${s.outputs}`,
     s.outputType && `Send output as a ${s.outputType} value up to 8 KiB, separate from the result summary.`,
     s.gates.length && "A human review follows. Report evidence only. Do not send an edge or advance on your own.",
+    review && `Next human question: ${JSON.stringify((review.prompt || review.name).slice(0, 600))}.${review.outputs ? " Expected answer: " + review.outputs.slice(0, 400) : ""} If the person must pick from your proposals, include fields in ab_pipeline_step with the real options, e.g. [{"label":"Topic","kind":"choice","options":["1. First idea","2. Second idea"]}]. Include all requested choices, using "several" for multiple selections. Give 2 to 8 options per field with labels up to 80 characters. No defaults, confirmation options or routing conditions. Omit fields for a simple approval.`,
     choices && `When done, choose the first matching route, send its 1-based edge and reason. If none matches, report failed.\n${s.to.map((e, i) => `${i + 1}. ${e.when}`).join("\n")}`,
     "Use status done with a concrete result, or failed with the blocker. Follow the tool's reply for the next step or stop.",
   ].filter(Boolean).join("\n\n");

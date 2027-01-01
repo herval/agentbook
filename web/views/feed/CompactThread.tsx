@@ -19,7 +19,7 @@ import { statusSubOf } from "../../lib/sub-status.ts";
 import { needsYouIn } from "../../lib/subs.ts";
 import type { Message, Question, Thread } from "../../lib/types.ts";
 import { ASKING_WORDS } from "../../components/bar/bell.ts";
-import { RunFailed } from "../../components/pipelines/control.tsx";
+import { RunAsk, RunFailed } from "../../components/pipelines/control.tsx";
 import { isRun } from "../../components/pipelines/RunRow.tsx";
 import { AnswerBox, AskBlock, choicesOf, Detail, skippable, threadQs, useAnswering, usesOf, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { AskPage } from "../../components/post/AskPage.tsx";
@@ -46,7 +46,8 @@ export function CompactThread({ thread: s }: { thread: Thread }) {
   const asks = qs.length || !sub ? qs : all.filter((q) => q.post === sub.id && !q.answered);
   const t = s.effective === "needs" ? s : sub;
   let box: React.ReactNode = null;
-  if (asks.length) box = <QuestionBox key={asks[0].id} q={asks[0]} more={asks.length - 1} on={s} sub={sub} />;
+  if (asks[0]?.fields && asks[0].post === s.id && isRun(s)) box = <RunAsk key={asks[0].id} s={s} q={asks[0]} href={threadHref(s.id)} />;
+  else if (asks.length) box = <QuestionBox key={asks[0].id} q={asks[0]} more={asks.length - 1} on={s} sub={sub} />;
   else if (!t || t.mine === false) box = null;
   else if (isRun(t)) box = t.pipeline.status === "failed" ? <RunFailed s={t} card /> : null;
   else if (waitsElsewhere(t)) box = <WaitingElsewhere thread={t} />;

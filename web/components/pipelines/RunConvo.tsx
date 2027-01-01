@@ -26,14 +26,14 @@ import type { TabsOn } from "../thread/SubTabs.tsx";
 import { RunAsk, RunFailed, SHORT, StepChip, StepTold, roomy } from "./control.tsx";
 import { ApproverAvatar, approver, doer, going, useAsks } from "./RunRow.tsx";
 import type { Run } from "./RunRow.tsx";
-import { keyAt, spent, tabOf } from "./row.ts";
+import { keyAt, spent } from "./row.ts";
 import { decided, stepOf } from "./said.tsx";
 
 const lastOf = (s: Run) => s.pipeline.visits.at(-1);
 const nowStep = (s: Run) => stepOf(s.pipeline, s.pipeline.stage);
 
 // The step at work, with what its agent is doing: to that step.
-export function RunLive({ s, pick }: { s: Run; pick?: (stage: string) => void }) {
+export function RunLive({ s }: { s: Run }) {
   const v = lastOf(s);
   const live = useApp((st) => nowOf(s.id, st));
   const now = useNow(1000);
@@ -49,8 +49,7 @@ export function RunLive({ s, pick }: { s: Run; pick?: (stage: string) => void })
     </>
   );
   if (!v.post) return <div className="live pw-live">{line}</div>;
-  if (!pick) return <a className="live pw-live" href={threadPageHref(s.id, v.post)}>{line}<Icon name="next" /></a>;
-  return <button className="live pw-live" type="button" onClick={() => pick(step.stage)}>{line}<Icon name="next" /></button>;
+  return <a className="live pw-live" href={threadPageHref(v.post)}>{line}<Icon name="next" /></a>;
 }
 
 // Whether a message has why the run failed, which is said where the run is now and not before that.
@@ -61,7 +60,7 @@ const why = (c: PipelineCourse, m: Message) => {
 
 // Where it is now. `qs`: what it asks. `said`: the run's messages. `href`: on a card, the run's own page, for what the card
 // has no room for.
-export function RunNow({ s, qs, said, pick, href }: { s: Run; qs: Question[]; said?: Message[]; pick?: (stage: string) => void; href?: string }) {
+export function RunNow({ s, qs, said, href }: { s: Run; qs: Question[]; said?: Message[]; href?: string }) {
   const { status, error } = s.pipeline;
   const asks = useAsks(s);
   const ahead = s.pipeline.waitingFor;
@@ -70,7 +69,7 @@ export function RunNow({ s, qs, said, pick, href }: { s: Run; qs: Question[]; sa
     <>Waiting for <a href={threadPageHref(ahead)}>{name || "another run"}</a>.</>}</p>;
   if (status === "replaced") return <p className="pw-note">Replaced {s.pipeline.replacedBy && <a href={threadPageHref(s.pipeline.replacedBy)}>Open new run</a>}</p>;
   if (asks.length) return <>{asks.map((q) => <InConvo key={q.id} thread={{ agent: nowStep(s).agent }}><AskBlock q={q} by={nowStep(s).name} /></InConvo>)}</>;
-  if (status === "running") return <RunLive s={s} pick={pick} />;
+  if (status === "running") return <RunLive s={s} />;
   if (status === "waiting") return <>{qs.filter((q) => q.post === s.id && !q.answered).map((q) => <InConvo key={q.id} thread={s}><RunAsk s={s} q={q} href={href} /></InConvo>)}</>;
   if (status === "failed") {
     const m = said?.find((x) => why(s.pipeline, x));
@@ -164,7 +163,7 @@ export function RunBody({ detail, on }: Under) {
         <Icon name="worktree" /> <a href={s.pipeline.pipeline.startsWith("routine:") ? routineHref(s.pipeline.pipeline.slice(8)) : pipelineAt(s.pipeline.pipeline)}>{s.pipeline.worktree}</a>
       </p>}
       <Rows rows={told(s, messages)} />
-      <RunNow s={s} qs={qs} said={messages} pick={(stage) => on.pick(tabOf(s.pipeline, stage))} />
+      <RunNow s={s} qs={qs} said={messages} />
       {s.mine !== false && !!s.pipeline.run && <ResultActions key={s.id} name={s.pipeline.name} at={s.started} status={labels[s.pipeline.status]}
         thread={s.id} version={s.pipeline.version} count={s.pipeline.visits.length} />}
     </>
@@ -214,15 +213,26 @@ function RunPane({ s, at, x, messages, qs }: { s: Run; at: string; x: Sub | null
         {here && (c.status === "failed" || c.status === "stopped") && <RunNow s={s} qs={qs} said={messages} />}
       </>
     );
-  const rows = told(s, messages, (visit, n) => c.visits[visit]?.stage === stage && String(n ?? "") === (gate ?? ""));
   const now = here && (gate == null ? !c.visits[last].reported : c.visits[last].decisions.length === Number(gate) && !!c.visits[last].reported);
+  const asking = now && gate != null && c.status === "waiting" && qs.find((q) => q.post === s.id && !q.answered);
+  const rows = told(s, messages, (visit, n) => c.visits[visit]?.stage === stage && String(n ?? "") === (gate ?? ""));
+  // In All the full report is already above the question. On the approval
+  // itself, a long report shouldn't push the choices off the phone screen.
+  const report = asking && asking.fields && messages.find((m) => {
+    const part = runPart(m.id);
+    return part?.what === "step" && part.visit === last;
+  });
   const come = c.visits.some((v) => v.stage === stage);
   // A stopped or a failed run can go on, so what's after that is still to come.
   const over = c.status === "succeeded" || c.status === "rejected" || c.status === "replaced" || (!going(c) && !roomy(c));
   return (
     <>
-      {mine && <StepTold key={at} s={s} stage={stage} gate={gate == null ? undefined : Number(gate)} open={!rows.length} />}
+      {mine && !asking && <StepTold key={at} s={s} stage={stage} gate={gate == null ? undefined : Number(gate)} open={!rows.length} />}
       <Rows rows={rows} />
+      {report && <details key={report.id} className="pw-how pw-report">
+        <summary>View result</summary>
+        <Bubble m={report} s={s} tab />
+      </details>}
       {now && <RunNow s={s} qs={qs} said={messages} />}
       {!rows.length && !now && (over || !mine) && <p className="pw-empty">{over ? "Skipped." : "Not started."}</p>}
       {mine && gate == null && !come && !over && <div className="pw-ways"><StepChip s={s} stage={stage} /></div>}

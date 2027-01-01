@@ -168,6 +168,13 @@ try {
   const back = await tab.js(`document.querySelector(".pw-card .pw-ways a")?.getAttribute("href")`);
   check((await all(".pw-card .pw-ways > *")).join() === "Approve,Send back" && String(back).startsWith("#/threads/") && !(await text(".pw-card ab-box")), "a card has Approve, and Send back opens the run", JSON.stringify([await all(".pw-card .pw-ways > *"), back]));
   await tab.shot("run-card");
+  const completed = `#/threads/${encodeURIComponent((await run()).visits.at(-1).post)}?page=1`;
+  assert.ok(await tab.click('.pw-card [data-step="verify"]'));
+  assert.ok(await until(() => tab.js(`location.hash === ${JSON.stringify(completed)} && !!document.querySelector('.thread-page:not(.pw-run) .pw-band')`)));
+  await tab.go(page);
+  assert.ok(await until(() => tab.js(`[...document.querySelectorAll('.pw-said a')].some(a => a.innerText.trim() === "Open" && a.getAttribute("href") === ${JSON.stringify(completed)})`)));
+  check(true, "A finished step opens its thread directly from the feed card and from the result");
+  await tab.go("#/?status=needs");
   fs.writeFileSync(path.join(fake, "next.txt"), "sess-report");
   await pressed(".pw-card .pw-ways button", "Approve");
   const begun = await until(async () => (fs.existsSync(path.join(fake, "calls.jsonl")) ? fs.readFileSync(path.join(fake, "calls.jsonl"), "utf8") : "").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((c) => c.args.includes("--bg")));
@@ -301,6 +308,13 @@ try {
   await keys("innerHeight");
   const closed = await sheet();
   check(down?.row && long.tall === 409 && !long.row && long.under >= 0 && long.chat > 60 && closed.row && closed.tall === down.tall, "with a phone's keyboard up its row makes way for a long message, and is back after", JSON.stringify({ down, long, closed }));
+  const worker = `#/threads/${encodeURIComponent((await other()).visits[0].post)}?page=1`;
+  const sheetHash = await phone.js("location.hash");
+  assert.ok(await phone.click('.tsheet .pw-band [data-step="inspect"]'), "Tap the running agent");
+  check(await until(() => phone.js(`location.hash === ${JSON.stringify(worker)} && !!document.querySelector('.thread-page:not(.pw-run) .pw-band [data-step="inspect"]') && !document.querySelector(".pw-open")`), 8000), "one tap opens the step's own thread from a phone sheet", String(await phone.js("location.hash")));
+  await phone.shot("run-agent-phone");
+  await phone.js("history.back()");
+  check(await until(async () => await phone.js("location.hash") === sheetHash && (await sheet())?.row, 8000), "Back returns to the same run sheet", String(await phone.js("location.hash")));
   await phone.js(`localStorage.removeItem("agentbook.feedView")`);
   // A step belongs to the parent run in Flows. No second row under the agent.
   const sidebar = async () => String(await text(".nav--top"));
@@ -314,6 +328,7 @@ try {
   await until(() => phone.js(`!!document.querySelector(".pw-convo .ask-acts")`), 8000);
   await phone.js(`[...document.querySelectorAll(".pw-convo .ask-acts button")].find((b) => b.innerText.trim() === "Allow").click()`);
   check(await until(async () => (await at(".pw-band .pw-state")) === "Running" && (await at(".pw-live")), 8000), "an answer there lets the step go on", String(await at(".pw-band .pw-state")));
+  assert.equal(await phone.js("document.querySelector('.pw-live')?.getAttribute('href')"), worker);
 
   // Full access, which Claude Code refuses until its warning is accepted.
   const act = (body: object) => req("POST", `/api/sessions/${encodeURIComponent(thread)}/pipeline`, { cookie, body });

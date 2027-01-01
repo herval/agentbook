@@ -152,8 +152,9 @@ export const total = (c: PipelineCourse, now = Date.now()) => spent(c, now).redu
 // What's under a row on a run's thread is one face's: a step's own thread, by that thread's id, as any subthread's tab is;
 // or one with no thread, by its key: an approval, a step still to come, or one starting on another agent than before.
 const PLAIN = "step:";
+export const stepPost = (c: PipelineCourse, key: string) => c.visits.findLast((v) => v.stage === key)?.post;
 export function tabOf(c: PipelineCourse, key: string): string {
-  return c.visits.findLast((v) => v.stage === key)?.post || `${PLAIN}${key}`;
+  return stepPost(c, key) || `${PLAIN}${key}`;
 }
 export function keyAt(c: PipelineCourse, tab: string | null | undefined): string {
   if (!tab) return "";

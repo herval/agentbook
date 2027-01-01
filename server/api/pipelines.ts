@@ -514,6 +514,10 @@ route("POST", "/api/sessions/:id/pipeline", async (req, res, { params }) => {
   if (!["approve", "reject", "back", "retry", "change"].includes(b.action)) return fail(res, 400, "No such action.");
   if (!relay.online(p.D)) return fail(res, 409, `${p.D.name} is offline.`);
   const { run, workspace, path, revision, stage, stages } = p.run;
+  // The relay drops optional fields an older machine hasn't advertised. A
+  // choice must never turn into a bare approval, even across a downgrade.
+  if (b.action === "approve" && b.answers != null && !relay.knows(p.D, "post.pipeline", "answers"))
+    return fail(res, 409, `Update agentbook-cli on ${p.D.name}.`);
   if (b.action === "reject" && stages.find((s) => s.stage === stage)?.kind !== "approval") return fail(res, 400, "No matching approval step.");
   if (b.resolution && (b.action !== "retry" || b.version !== p.run.version || !p.run.visits.at(-1)?.saved ||
       !relay.knows(p.D, "post.pipeline", "resolution") || typeof b.resolution.base !== "string" || typeof b.resolution.digest !== "string"))
@@ -525,6 +529,7 @@ route("POST", "/api/sessions/:id/pipeline", async (req, res, { params }) => {
     root: p.s.root, workspace, ...(path ? { path, revision } : {}), id: run, version: b.version, action: b.action, agent: stages.find((s) => s.stage === stage).agent,
     ...(b.action === "approve" || b.action === "reject" || b.action === "back" || (b.action === "retry" && b.answer) ? { answer: String(b.answer || "") } : {}),
     ...(b.action === "approve" && b.edge != null ? { edge: b.edge } : {}),
+    ...(b.action === "approve" && b.answers != null ? { answers: b.answers } : {}),
     ...(b.action === "back" || b.action === "change" ? { to: b.to } : {}),
     ...(b.action === "retry" && b.accept === true ? { accept: true } : {}),
     ...(b.resolution ? { resolution: { base: b.resolution.base, digest: b.resolution.digest } } : {}),

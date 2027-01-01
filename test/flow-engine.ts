@@ -11,7 +11,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createPipelines } from "../plugin/cli/pipelines/runner.ts";
 import { createRoutineRunner } from "../plugin/cli/routines.ts";
 import { folderQueue, pinHead, treePath, unchangedTree } from "../plugin/cli/pipelines/folders.ts";
-import { action, begin, evidence, report } from "../plugin/cli/pipelines/engine.ts";
+import { action, begin, evidence, instruction, report } from "../plugin/cli/pipelines/engine.ts";
+import { pendingFields } from "../plugin/cli/pipelines/choices.ts";
 import { emptyState } from "../plugin/shared/store.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
@@ -217,6 +218,63 @@ action(run, { ...args(mixed), action: "approve", id: run.id, version: run.versio
 assert.doesNotMatch(evidence(run, 8000), /private|secret|hidden/);
 assert.match(evidence(run, 8000), /43/);
 console.log("PASS  typed reports, exact bindings, numeric routes and rejection of approval-only cycles");
+
+const choose = { ...question, prompt: "Which topic?", inputKey: undefined };
+const form = graph(step("Offer", "Review"), choose, step("Show", "end"));
+const proposal = begin({ ...args(form), agent: "codex" }, form, "");
+assert.match(instruction(proposal), /Which topic\?/);
+const offered = { label: "Topic", kind: "choice", options: ["Crop", "Soil"] };
+const firstReport = { ...ref, run: proposal.id, stage: proposal.stage, result: "Two ideas", fields: [offered] };
+report(proposal, firstReport);
+report(proposal, { ...ref, run: proposal.id, stage: proposal.stage, version: proposal.version, result: "Ready for approval.", output: "Two ideas" });
+assert.deepEqual(pendingFields(proposal)?.[0].options.map((x) => x.label), offered.options);
+const take = { ...args(form), action: "approve" as const, id: proposal.id, version: proposal.version };
+assert.throws(() => action(proposal, take, "owner"), /Choose/);
+action(proposal, { ...take, answers: ["Soil"] }, "owner");
+assert.equal(proposal.visits[1].decisions[0].answer, "Topic: Soil");
+assert.equal(proposal.stage, "Show");
+assert.throws(() => action(proposal, { ...take, answers: ["Crop"] }, "owner"));
+const bound = graph(step("Offer", "Review"), question, step("Show", "end"));
+const other = begin({ ...args(bound), agent: "codex" }, bound, "");
+assert.throws(() => report(other, { ...firstReport, run: other.id }), /No approval/);
+console.log("PASS  an immediately following Approval can ask for the agent's options, without crossing a different input binding");
+
+const exits = [{ stage: "Show", when: "One chosen" }, { stage: "Offer", when: "None of these" }, { stage: "end", when: "Keep the choice" }];
+const topic = { id: "topic", name: "Choose", prompt: "Which topic?", outputs: "The topic name." };
+for (const separate of [false, true]) {
+  const start = separate ? [step("Offer", "Review"), { ...choose, to: exits }] : [step("Offer", "", { gates: [topic], to: exits })];
+  const d = graph(...start, step("Show", "end"));
+  const r = begin({ ...args(d), agent: "codex" }, d, "");
+  report(r, { ...firstReport, run: r.id });
+  if (separate) report(r, { ...ref, run: r.id, stage: r.stage, version: r.version, result: "Ready for approval.", output: "Two ideas" });
+  const decision = { ...take, id: r.id, agent: r.agent, version: r.version };
+  for (const edge of [1, 3]) assert.throws(() => action(r, { ...decision, edge }, "owner"), /Choose/);
+  assert.throws(() => action(r, { ...decision, edge: 2, answers: ["Crop"] }, "owner"), /choices changed/);
+  action(r, { ...decision, edge: 2 }, "owner");
+  const sent = r.visits.at(-2).decisions[0];
+  assert.deepEqual([r.stage, sent.to, sent.answers, sent.answer], ["Offer", "Offer", undefined, ""]);
+}
+console.log("PASS  a route for fresh proposals discards the selection, even with three routes or a separate Approval");
+
+const style = { id: "style", name: "Choose style", prompt: "Which style?", outputs: "Style." };
+const legacy = (result: string, gates = [topic]) => {
+  const d = graph(step("Offer", "Show", { gates }), step("Show", "end"));
+  const r = begin({ ...args(d), agent: "codex" }, d, "");
+  report(r, { ...ref, run: r.id, stage: r.stage, result });
+  return r;
+};
+const twoQuestions = legacy("1. Crop\n2. Soil", [topic, style]);
+assert.deepEqual(pendingFields(twoQuestions)[0].options.map((o) => o.label), ["1. Crop", "2. Soil"]);
+action(twoQuestions, { ...take, agent: "codex", id: twoQuestions.id, version: twoQuestions.version, answers: ["2. Soil"] }, "owner");
+assert.equal(pendingFields(twoQuestions)[0].kind, "text");
+assert.equal(pendingFields(legacy("Garden or soil?", [{ ...topic, name: "Review" }]))[0].kind, "text");
+assert.equal(pendingFields(legacy("1. Read the report\n2. Ran the tests", [{ ...topic, name: "Pick winner", prompt: "Approve the winner?" }])), undefined);
+for (const report of [
+  "How I checked:\n1. Read the posts\n2. Compared search volume",
+  "## 1. Topics\n- Crop\n- Soil\n## 2. Styles\n- Story",
+  "~~~\n1. Crop\n2. Soil\n~~~", "1. Crop\n3. Soil", "1. Crop\n2. Soil\n1. Story\n2. Loop",
+]) assert.equal(pendingFields(legacy(report))[0].kind, "text", report);
+console.log("PASS  legacy choices don't reuse proposals at later gates or turn report sections and evidence into buttons");
 
 const withCode = graph(step("Draft", "Check"), step("Check", "Show"), show);
 const assess = begin({ ...args(withCode), agent: "codex" }, withCode, "Review the notes");

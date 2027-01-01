@@ -300,7 +300,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
                     <Markdown text={s.text} peek={peekOf(t)} pics={postPics(t)} from={s.id} />
                   </div>
                 )}
-                {s.prompt && s.prompt !== s.title && (
+                {s.prompt && s.prompt !== s.title && !(parent?.pipeline && s.messages[0]?.text === s.prompt) && (
                   <p className="post-text muted">
                     <AskedBy s={t} />: “{plainParts(promptText(t).slice(0, 400), { from: s.id })}”
                   </p>

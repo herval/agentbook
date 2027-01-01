@@ -24,6 +24,7 @@ import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { RunBand, isRun } from "../pipelines/RunRow.tsx";
 import type { Run } from "../pipelines/RunRow.tsx";
+import { StepTold } from "../pipelines/control.tsx";
 import { keyAt, tabOf } from "../pipelines/row.ts";
 import { BgBody, useBgOpen } from "./BgTasks.tsx";
 import { showsLive } from "./Live.tsx";
@@ -173,13 +174,11 @@ export const RunTabs = ({ s, on, stick }: { s: Run; on: TabsOn; stick?: boolean 
 // On a step's own page, that row with its face open: the others with a thread go to that one's page, and the rest to the
 // run's, open on them.
 function StepOf({ run, step }: { run: Run; step: string }) {
-  const c = run.pipeline;
-  const at = keyAt(c, step);
-  const href = (key: string) => {
-    const post = key ? c.visits.findLast((v) => v.stage === key)?.post : null;
-    return key === at ? null : post ? threadPageHref(post) : threadPageHref(run.id, key && tabOf(c, key));
-  };
-  return <RunBand s={run} at={at} href={href} stick />;
+  const at = keyAt(run.pipeline, step);
+  return <>
+    <RunBand s={run} at={at} stick />
+    {at && run.mine !== false && <StepTold key={at} s={run} stage={at} open={false} />}
+  </>;
 }
 function Tabs({ s, on: { tabs, x, pick, href }, className = "" }: { s: Thread; on: TabsOn; className?: string }) {
   const strip = useRef<HTMLDivElement>(null);

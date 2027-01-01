@@ -10,6 +10,7 @@ import { NO_RESULT, PIPELINE_AGENT, courseOf, cut, pendingGate, RUN_ASKS, runAsk
 import { RUNTIMES } from "../../shared/runtimes.ts";
 import { conversationOf } from "../../shared/store.ts";
 import type { State } from "../../shared/types.ts";
+import { pendingFields } from "./choices.ts";
 
 type Services = {
   state: State;
@@ -56,11 +57,13 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
   }
 
   // What its person picked since the question was asked, as an answer to that: they can answer beside the run's row too.
-  function decided(r: Run, asked: string): string | null {
+  function decided(r: Run, asked: string) {
     const v = r.visits.findLast((x) => x.decisions.length);
     const d = v?.decisions.at(-1);
-    if (!d || d.at < asked) return null;
-    return d.rejected ? "Reject" : d.to ? sendBack(r, d.to) : (v.edge != null && runStage(r, v.stage).to[v.edge].when) || "Approve";
+    if (r.replacedBy || !d || d.at < asked) return { value: null };
+    if (d.answers) return { value: d.answer, answers: d.answers };
+    const value = d.rejected ? "Reject" : d.to ? sendBack(r, d.to) : (v.edge != null && runStage(r, v.stage).to[v.edge].when) || "Approve";
+    return { value };
   }
 
   // The question at an approval, open for as long as the run waits there.
@@ -68,16 +71,19 @@ export function createRunThreads({ state, commit, where, copy, label }: Services
     const key = r.status === "waiting" ? runAsks(r) : "";
     const open = state.questions.filter((q) => q.post === r.thread && !q.answered && String(q.key).startsWith(RUN_ASKS));
     for (const q of open) if (q.key !== key) {
-      const value = r.replacedBy ? null : decided(r, q.asked);
-      commit({ t: "question.answer", qid: q.id, value, by: value ? "human" : "gone" });
+      const answer = decided(r, q.asked);
+      commit({ t: "question.answer", qid: q.id, ...answer, by: answer.value ? "human" : "gone" });
     }
-    if (!key || open.some((q) => q.key === key)) return;
+    if (!key) return;
+    const fields = pendingFields(r);
+    // Reissue an old route-only question once when a waiting run gains a form.
+    if (open.some((q) => q.key === key && !!q.fields === !!fields)) return;
     const { name, prompt } = pendingGate(r);
     const asks = prompt.trim();
     const short = asks.length <= 200 && !asks.includes("\n");
-    const choices = runChoices(r);
+    const choices = fields ? [] : runChoices(r);
     commit({
-      t: "question.ask", post: r.thread, key, kind: choices.length > 2 ? "choice" : "approve",
+      t: "question.ask", post: r.thread, key, kind: fields ? "form" : choices.length > 2 ? "choice" : "approve", ...(fields ? { fields } : {}),
       title: short && asks ? asks : title(name), detail: short ? "" : cut(asks, 2000), options: choices.map(({ label }) => ({ label, detail: "" })),
     });
   }
