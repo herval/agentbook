@@ -9,7 +9,7 @@ import { useSelection } from "../../lib/flow-drafts.ts";
 import { useDraft, useNow } from "../../lib/hooks.ts";
 import { routineHref, threadPageHref } from "../../lib/route.ts";
 import { labels, pipelineAt } from "./data.ts";
-import { ResultActions } from "../../views/flows/ResultActions.tsx";
+import { ResultActions, useResultPanel } from "../../views/flows/ResultActions.tsx";
 import { useApp } from "../../lib/store.ts";
 import { useWordComments } from "../../lib/word-comments.ts";
 import type { Sub } from "../../lib/subs.ts";
@@ -180,7 +180,7 @@ function StepReplies({ s, at }: { s: Run; at: ReplyAt }) {
     io.observe(el.current);
     return () => io.disconnect();
   }, []);
-  const box = !at.before && <SideBox r={at.x.thread} stepName={at.name} wide={at.layout !== "bar"} />;
+  const box = !at.before && <SideBox r={at.x.thread} name={at.name} inline wide={at.layout !== "bar"} />;
   return (
     <div className={at.before ? "pw-past" : "pw-replies"} ref={el} data-thread={at.x.thread.id}>
       {near && <SubBody parent={s} x={at.x} card replies={at} />}
@@ -235,6 +235,7 @@ export function RunBody({ detail, on, layout = "thread" }: Under & { layout?: La
   const messages = (detail.messages || []).filter((m) => !m.queued);
   const at = keyAt(s.pipeline, on.picked?.id);
   const places = replyPlaces(s, on, useRunRecipient(s, on), layout);
+  const panel = useResultPanel();
   if (at) return <RunPane s={s} at={at} x={on.x} messages={messages} qs={qs} places={places} />;
   // A stopped run can already have a report (the visit limit) or an
   // error (stopped after failure). Those rows already carry the reply.
@@ -247,7 +248,7 @@ export function RunBody({ detail, on, layout = "thread" }: Under & { layout?: La
   const rows = told(s, messages, places);
   const report = latest && rows.findLast((row) => row.replies === latest);
   const actions = s.mine !== false && !!s.pipeline.run && (
-    <ResultActions key={s.id} name={s.pipeline.name} at={s.started} status={labels[status]}
+    <ResultActions controls={panel} name={s.pipeline.name} at={s.started} status={labels[status]}
       thread={s.id} version={s.pipeline.version} count={visits.length} />
   );
   if (report) report.actions = actions;

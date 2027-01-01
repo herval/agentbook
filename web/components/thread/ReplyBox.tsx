@@ -703,7 +703,7 @@ export function ReplyCard({ children }: { children: React.ReactNode }) {
 // send from, and says nothing yet that a row doesn't know (how it runs, whether it can be resumed).
 // `onSent`: heard as what's written went. `of`: the thread whose box it is, when that isn't the one it writes to: a
 // pipeline's run (pipelines/RunConvo.tsx), whose box stays as one step after another takes what's written there.
-export function ReplyBox({ s, wide = false, plain = false, name, stepName, onWords, under, reading = false, onSent, of = s.id }: { onSent?: () => void; of?: string; s: Thread; wide?: boolean; plain?: boolean; name?: string; stepName?: string; onWords?: (text: string) => Promise<{ ok: boolean }>; under?: string; reading?: boolean }) {
+export function ReplyBox({ s, wide = false, plain = false, name, inline, onWords, under, reading = false, onSent, of = s.id }: { onSent?: () => void; of?: string; s: Thread; wide?: boolean; plain?: boolean; name?: string; inline?: boolean; onWords?: (text: string) => Promise<{ ok: boolean }>; under?: string; reading?: boolean }) {
   const themed = useContext(ThemedThread);
   const key = boxKey(of, under);
   const form = useRef<HTMLFormElement>(null);
@@ -742,7 +742,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, stepName, onWor
   // The subthread it starts, when an agent or a model nobody here has is picked.
   const fresh = named.host || named.to.length ? null : freshOf(s);
   // A finished run can already have cleaned up the agent's worktree.
-  const gone_ = useGoneFolder(receiver, !!stepName && !reading && (receiver.state === "done" || !!receiver.asleep));
+  const gone_ = useGoneFolder(receiver, inline && !reading && (receiver.state === "done" || !!receiver.asleep));
   const done = receiver.state === "done";
   const refusedResume = useApp((st) => (st.data?.launches || []).some((x) => x.resume && x.post === receiver.id && !x.archived && refusedStart(x.error)));
   const showRecipient = hasReplyPicker(s);
@@ -789,7 +789,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, stepName, onWor
   const between = q && !receivers.some((r) => r.busy); // working on something between turns (s.going)
   const reply = themed && !name ? "Reply…" : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
   const placeholder = fresh ? `What should ${subName(fresh)} do?` : starting ? `${agentOf(starting.agent).name} is starting…` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : threadName(s)}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done && !unsure ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : reply;
-  const to = showRecipient && recipient ? recipient : stepName;
+  const to = showRecipient && recipient ? recipient : inline && name;
   const off = busy || (fresh ? !!fresh.from && gone : gone || !targets || !!unavailable);
   const sideTo = !fresh && receivers.length === 1 && sideOk(receiver) && !gone && !unavailable;
   const go = (h: "queue" | "now" | "side", text?: string) => {

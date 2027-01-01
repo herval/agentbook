@@ -130,6 +130,9 @@ try {
   await tab.type("Try Firefox");
   await report("Lost focus in Search.", { edge: 1, reason: "Check that" });
   check(await until(async () => String(await text(".pw-live")).startsWith("Verify findings")) && (await written()) === "Try Firefox", "what you're writing is still there as the next step starts", `${await text(".pw-live")} · ${await written()}`);
+  const actions = ".pw-convo .flow-result-actions > div button";
+  await pressed(actions, "Why?");
+  assert.ok(await until(() => text(".pw-convo .flow-paths li")), "Why while Verify is running");
   await report("Verified: the focus is lost after Escape.");
 
   // An approval: a note is up to its person, and only a button decides.
@@ -142,6 +145,9 @@ try {
     !!document.querySelector('.pw-convo .flow-result-actions + .pw-replies[data-thread="${post}"]')`);
   const verify = (await run()).visits.at(-1).post;
   check(await until(() => actionsAbove(verify)), "the result actions precede the step discussion while approval is pending");
+  check(await until(() => text(".pw-convo .flow-paths li"), 3000), "Why stays open as the last step reports");
+  await pressed(actions, "Share result");
+  assert.ok(await until(() => text(".pw-convo .flow-share pre")), "Share result while awaiting approval");
   assert.ok(await tab.click(stepBox(verify)), "Reply under Verify findings");
   await tab.type("Which browser version?");
   check((await written()) === "Try Firefox" && (await draftAt(verify)) === "Which browser version?", "the step reply and approval note have separate drafts");
@@ -172,6 +178,8 @@ try {
   check(await until(async () => (await run()).stage === "inspect", 8000), "the run goes back to that step");
   const said = () => tab.js(`[...document.querySelectorAll(".pw-convo .cmt")].at(-1).innerText.replace(/\\s+/g, " ")`) as Promise<string>;
   check(await until(async () => (await said()).includes("You sent back to Inspect the diff Try Firefox too"), 8000), "with the note, which the conversation has", await said());
+  check(!!(await text(".pw-convo .flow-share pre")), "Share result stays open when the next visit starts");
+  await pressed(actions, "Share result");
   await tab.shot("run-sent-back");
   fs.writeFileSync(log + ".release", "");
   assert.ok(await until(async () => (await inspectThread()).messages.some((m) => !m.queued && m.text.startsWith("Sent back to Inspect")), 8000), "New visit after the reply");
@@ -292,7 +300,6 @@ try {
   await tab.type("Draft for inspect");
   assert.ok(await tab.click(stepBox(reportPost)));
   await tab.type("Summarize the fix");
-  const actions = ".pw-convo .flow-result-actions > div button";
   check(await actionsAbove(reportPost) && (await all(actions)).join() === "Why?,Share result", "one pair of actions between the final result and the replies");
   await pressed(actions, "Why?");
   check(await until(() => text(".pw-convo .flow-paths li"), 5000) && await actionsAbove(reportPost), "Why opens above the step's draft");
@@ -442,6 +449,7 @@ try {
     const card = document.querySelector('${onPhone} .wb-replycard');
     return card?.querySelector('form[data-comment="${verify}"] ab-box') && !!card.querySelector('.cmt-opts');
   })()`), 5000), "the phone sheet uses the thread reply card, including the model picker");
+  check(await phone.js(`document.querySelector('${onPhone} ab-box').dataset.ph.startsWith("Reply to Verify findings")`), "the step box names the recipient");
   await phone.click(onPhone + " ab-box");
   await keys("409");
   const inView = () => phone.js(`(() => {
