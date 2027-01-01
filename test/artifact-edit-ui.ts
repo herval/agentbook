@@ -352,8 +352,9 @@ try {
     const mine = await tab.js(`(${looks})([...document.querySelectorAll(".or-plane > .or-annotation")])`);
     const off = Object.entries<Record<string, any>>(kinds.notes).filter(([id, { text, color }]) => {
       const [a, b] = [page?.[text], mine?.[text]];
-      // One that's made to fit is as wide as each has measured.
-      const by = id === "narrow" ? 0.12 : 0.01;
+      // One that's made to fit: the page measures its letters, the editor goes by how wide letters are in most fonts. Those
+      // of a Linux without others (DejaVu Sans) are a fifth wider.
+      const by = id === "narrow" ? 0.25 : 0.01;
       const near = (x: number, y: number) => Math.abs(x - y) <= Math.max(1.5, by * x);
       return !a || !b || a.is !== b.is || (color && a.color !== b.color) || !near(a.size, b.size) || !a.box.every((x: number, i: number) => near(x, b.box[i]));
     });
