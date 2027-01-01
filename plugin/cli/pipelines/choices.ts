@@ -49,7 +49,13 @@ function listed(gate: PipelineGate, result: string): FormField[] | undefined {
     const m = /^ {0,3}(?:\*\*|__)?(\d+)[.)](?:\*\*|__)?\s+(.+?)\s*$/.exec(line);
     if (!m) continue;
     const bold = /^(?:\*\*|__)/.test(previous) || /^(?:\*\*|__)/.test(m[2]);
-    if (!options.length && before && !bold && !/\b(?:proposals|options|choices|ideas|topics|packages|alternatives|candidates)\b[:\s*_]*$/i.test(before)) return written;
+    if (!options.length && before) {
+      // Bold numbering can introduce proposals after prose, but a heading
+      // like "How I checked:" scopes even a bold list to that section.
+      const heading = /^#{1,6}\s|^(\*\*|__).+\1$|:[*_]*$/.test(before);
+      const alternatives = /\b(?:proposals|options|choices|ideas|topics|packages|alternatives|candidates)\b[:\s*_]*$/i.test(before);
+      if (!alternatives && (!bold || heading)) return written;
+    }
     const name = (bold ? m[2].replace(/^(?:\*\*|__)/, "").split(/\*\*|__/)[0] : m[2].replace(/\*\*|__/g, "")).trim();
     if (!name || Number(m[1]) !== options.length + 1 || options.length >= OPTIONS_MAX) return written;
     options.push({ label: `${m[1]}. ${name}` });

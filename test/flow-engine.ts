@@ -257,20 +257,26 @@ for (const separate of [false, true]) {
 console.log("PASS  a route for fresh proposals discards the selection, even with three routes or a separate Approval");
 
 const style = { id: "style", name: "Choose style", prompt: "Which style?", outputs: "Style." };
-const legacy = (result: string, gates = [topic]) => {
-  const d = graph(step("Offer", "Show", { gates }), step("Show", "end"));
+const legacy = (result: string, gates = [topic], to = [{ stage: "Show", when: "" }]) => {
+  const d = graph(step("Offer", "Show", { gates, to }), step("Show", "end"));
   const r = begin({ ...args(d), agent: "codex" }, d, "");
   report(r, { ...ref, run: r.id, stage: r.stage, result });
   return r;
 };
-const twoQuestions = legacy("1. Crop\n2. Soil", [topic, style]);
+const twoQuestions = legacy("1. Crop\n2. Soil", [topic, style], exits.slice(0, 2));
 assert.deepEqual(pendingFields(twoQuestions)[0].options.map((o) => o.label), ["1. Crop", "2. Soil"]);
 action(twoQuestions, { ...take, agent: "codex", id: twoQuestions.id, version: twoQuestions.version, answers: ["2. Soil"] }, "owner");
 assert.equal(pendingFields(twoQuestions)[0].kind, "text");
+action(twoQuestions, { ...take, agent: "codex", id: twoQuestions.id, version: twoQuestions.version, edge: 2 }, "owner");
+assert.deepEqual(twoQuestions.visits[0].decisions.map((d) => d.answers), [["2. Soil"], undefined]);
+assert.equal(pendingFields(legacy("**Topics:**\n**1. Crop**\n**2. Soil**"))[0].kind, "choice");
 assert.equal(pendingFields(legacy("Garden or soil?", [{ ...topic, name: "Review" }]))[0].kind, "text");
 assert.equal(pendingFields(legacy("1. Read the report\n2. Ran the tests", [{ ...topic, name: "Pick winner", prompt: "Approve the winner?" }])), undefined);
 for (const report of [
   "How I checked:\n1. Read the posts\n2. Compared search volume",
+  "How I checked:\n**1. Read the posts**\n**2. Compared search volume**",
+  "## Evidence\n1. **Read the posts**\n2. **Compared search volume**",
+  "**Sources**\n**1. Journal**\n**2. Newspaper**",
   "## 1. Topics\n- Crop\n- Soil\n## 2. Styles\n- Story",
   "~~~\n1. Crop\n2. Soil\n~~~", "1. Crop\n3. Soil", "1. Crop\n2. Soil\n1. Story\n2. Loop",
 ]) assert.equal(pendingFields(legacy(report))[0].kind, "text", report);

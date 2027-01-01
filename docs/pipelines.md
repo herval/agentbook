@@ -17,7 +17,7 @@ To try one, import [Review a change](../.agents/pipelines/review-change/factory.
 ## Steer a run
 
 - **Approve** goes on, with a note or without. **Send back** gives the work back to any step that already ran, with your note if you wrote one. When the last approval of a step can lead to several steps, you pick which. Only you can answer: no agent can, and a reply on a step's thread approves nothing.
-- At a choice, pick the proposals you want and then choose the next step. Agentbook saves the selection and note together. A route back to the step that offered the proposals asks for another set and discards any selection.
+- At a choice, pick the proposals you want and then choose the next step. Agentbook saves the selection and note together. A route back to the step that offered the proposals asks for another set. The step receives earlier answers and your note, without a pick for the current question.
 - **Stop** interrupts the agent at work and keeps the run's place. A command Codex has already started goes on to its end, as on any Codex thread. **Go on** starts that step again, or asks for the same approval again.
 - A step that failed says why. **Retry** tries again, with a note if you have an answer to what the agent asks there, and with the same agent or with another agent, model, effort or access that you pick.
 - A step that hasn't started can take another agent, model, effort or access as well: press its face, then the chip under its instructions. The pick holds for this run alone.

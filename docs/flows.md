@@ -54,7 +54,7 @@ A step in another folder cannot see earlier file edits. Pass a result explicitly
 
 - **Runs** keeps the history. Ongoing runs also appear under **Flows** in the sidebar, including quiet runs. The sidebar shows the run once, with the current step. Open the run to see each worker.
 - Tap an agent step to open the full thread. **All** returns to the run. An approval, a Code step or a step still waiting to start opens inside the run.
-- When an agent offers options, choose from the proposals in the approval. Add a note for changes. **View result** opens the report. The next agent receives the selected labels and note. A route back to the step that made the proposals asks for another set without sending any selection.
+- When an agent offers options, choose from the proposals in the approval. Add a note for changes. **View result** opens the report. The next agent receives the selected labels and note. Asking for another set discards the current pick and keeps answers to earlier questions.
 - For an older report, a question asking for a pick can show a single numbered list as choices. When the list is unclear, type your choice.
 - Set **Post to feed** per flow. New agent flows default to on and Code-only flows default to off. A quiet run can still ask for a decision. Replies can turn a run thread into a conversation on the feed. **Share result** shares the selected result separately from the whole run.
 - **Hide flow posts** and **Show flow posts** on a run change the feed setting for the whole flow. Existing runs keep their history.
