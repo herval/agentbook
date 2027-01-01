@@ -295,7 +295,8 @@ export function writerOf(m: SaidMsg, s: Thread | ThreadDetail, me: string | null
 // over it as words: the chat's open thread (views/feed/ChatConvo.tsx) draws who said it, and when. `tab`: in a
 // subthread's tab (SubPane.tsx), which says whose it is and has its box and a way to its page. `under`: a reply to what
 // was said under a feed post (its id), which `s` or another thread wrote: its name opens that thread.
-export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten = false, frames = false, card = false, chat = false, tab = false, under }: { m: Message; s: Thread | ThreadDetail; last?: boolean; quick?: boolean; raw?: boolean; frames?: boolean; card?: boolean; chat?: boolean; tab?: boolean; under?: string }) {
+// `replyTo`: a run owns the report and its files. Quotes go to the agent step that wrote the report.
+export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten = false, frames = false, card = false, chat = false, tab = false, under, replyTo }: { m: Message; s: Thread | ThreadDetail; last?: boolean; quick?: boolean; raw?: boolean; frames?: boolean; card?: boolean; chat?: boolean; tab?: boolean; under?: string; replyTo?: string }) {
   const raw = asWritten || chat;
   const m = msg as SaidMsg;
   const t = s as Thread;
@@ -592,7 +593,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
   const failed = failure ? <TurnRetryBox title={failure.title} text={<>{plainParts(failure.text)}{retry && !g ? noneLeft(t) : null}</>} first={retry && !g ? <ContinueWith s={t} /> : null} more={retry && !g && t.failed ? <DismissAsk s={t} className="btn btn--line btn--sm" /> : null} onRetry={retry ? () => sayToThread(g?.id || s.id, "Retry", { toastIt: false }) : undefined} /> : null;
   // Its words can be commented on, wherever the conversation has a box those go with.
   const words = !you && !failure && !m.command && !!m.text && !s.talk && s.mine !== false && !s.off;
-  const on = words ? { key: `reply:${m.id}`, reply: { at: m.at, id: run ? "" : g?.id || s.id, name: run?.who || agentName(aid, g ? g.label : s.label) } } : null;
+  const on = words ? { key: `reply:${m.id}`, reply: { at: m.at, id: run ? replyTo || "" : g?.id || s.id, name: run?.who || agentName(aid, g ? g.label : s.label) } } : null;
   if (chat)
     return (
       <WordsRoot of={s.id} on={on} msg={m.id} className="cm-words">
@@ -611,7 +612,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     <div data-msg={m.id} className={`cmt ${you ? "" : "cmt-agent"} ${m.command && !you ? "cmt-cmd" : ""} ${shaped ? "cmt-shaped" : ""} ${framed ? "cmt-framed" : ""} ${pictured ? "cmt-pics" : ""} ${long ? "cmt-long" : ""} ${isOpen ? "is-open" : ""} ${m.failed ? "is-failed" : ""}`} style={g ? hueVars(aid) : undefined}>
       {you ? sender ? <PersonAvatar who={sender} /> : <YouAvatar /> : run?.face || <Avatar agent={aid} size="av--sm" />}
       <div className="cmt-wide">
-        <WordsRoot of={s.id} on={on} className={failure && !g ? undefined : "cmt-bub"}>
+        <WordsRoot of={replyTo || s.id} on={on} className={failure && !g ? undefined : "cmt-bub"}>
           {(!failed || g) && <b data-no-words="">{who} {via}</b>}
           {failed}
           {marked && files}

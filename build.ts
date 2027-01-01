@@ -27,13 +27,13 @@ const DIST = path.join(ROOT, "dist", "plugin");
 const REQUIRE = 'import { createRequire as bundleRequire } from "node:module"; const require = bundleRequire(import.meta.url);';
 
 // A cloud machine receives the source plugin without node_modules. Compile
-// just the reader in a temporary copy. Never write generated code into the
+// the readers in a temporary copy. Never write generated code into the
 // checkout that is serving the page or replace its CLI launchers.
 export async function buildCliArchive(out: string) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-archive-"));
   try {
     const plugin = path.join(ROOT, "plugin");
-    const reader = "cli/pipelines/schema.ts";
+    const readers = ["cli/pipelines/schema.ts", "cli/runtimes/hermes/settings.ts"];
     fs.cpSync(plugin, path.join(tmp, "plugin"), {
       recursive: true, verbatimSymlinks: true,
       filter: (p) => ![".DS_Store", "node_modules"].includes(path.basename(p)),
@@ -41,7 +41,8 @@ export async function buildCliArchive(out: string) {
     if (!fs.existsSync(path.join(plugin, "agentbook.mjs"))) {
       const esbuild = await import("esbuild");
       await esbuild.build({
-        entryPoints: [path.join(plugin, reader)], outfile: path.join(tmp, "plugin", reader),
+        entryPoints: readers.map((reader) => path.join(plugin, reader)), outbase: plugin,
+        outdir: path.join(tmp, "plugin"), outExtension: { ".js": ".ts" },
         platform: "node", format: "esm", target: "node22", bundle: true, minify: true, banner: { js: REQUIRE },
       });
     }

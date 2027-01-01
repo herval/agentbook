@@ -211,6 +211,7 @@ try {
   await tab.shot("flow-runs");
   assert.ok(await tab.click(".flow-nav a"));
   assert.ok(await until(async () => (await inside(tab, ".pw-evidence"))?.includes('"failed": 2')), await inside(tab));
+  check(await tab.js('!document.querySelector(".pw-convo .pw-replies, .pw-convo form[data-comment]")'), "Code and approval steps have no agent to reply to");
   await tab.shot("flow-approval");
   check(await fits(tab), "A muted run waiting for approval appears once in Runs and the sidebar");
   assert.equal(await tab.js('document.querySelectorAll(".pw-ask").length'), 1);

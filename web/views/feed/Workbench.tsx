@@ -59,7 +59,7 @@ import type { EdTab, PTab, WbView } from "./WbIde.tsx";
 import { GoalBar } from "../../components/thread/GoalBar.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
-import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
+import { QueueTray, ReplyBox, ReplyCard, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
 import { prsOf, useThreadPrs } from "../../components/thread/Results.tsx";
 import { ThreadSide, WhereRows, wsOfThread } from "../../components/thread/Side.tsx";
 import { BgTasks } from "../../components/thread/BgTasks.tsx";
@@ -999,8 +999,12 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
       else if (b.bottom > r.bottom) el.scrollTop += b.bottom - r.bottom + 12;
     });
     ro.observe(el);
+    // A step reply grows inside the conversation. Its scroll area stays
+    // the same height while the box and Send move down towards the keyboard.
+    const conversation = el.querySelector(".pw-convo");
+    if (conversation) ro.observe(conversation);
     return () => ro.disconnect();
-  }, []);
+  }, [run]);
   return (
     <>
       {strip || run ? (
@@ -1025,7 +1029,7 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
         <article className="post post--full wb-post">
           {run ? (
             <div className="comments pw-convo">
-              <RunBody detail={detail} on={tabs} />
+              <RunBody detail={detail} on={tabs} layout="workbench" />
             </div>
           ) : x ? (
             <div className="comments spane" style={hueVars(x.thread?.agent || s.agent)} data-sub-pane={x.id}>
@@ -1070,7 +1074,7 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
         </article>
       </div>
       <div className="wb-reply">
-        <div className="wb-replycard comments">
+        <ReplyCard>
           {run ? (
             <RunFoot detail={detail} on={tabs} />
           ) : x ? (
@@ -1078,7 +1082,7 @@ function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: Thread
           ) : (
             <ReplyBox s={t} wide name={tabs.tabs.length ? threadName(s) : undefined} />
           )}
-        </div>
+        </ReplyCard>
       </div>
     </>
   );

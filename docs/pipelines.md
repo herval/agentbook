@@ -9,7 +9,7 @@ Open [Flows](flows.md) in the sidebar or search for **Flows**. Each saved pipeli
 1. Press **Run** on a pipeline, type what to work on and press **Start**. The dialog names the steps with Full access, and lets you pick the machine where the workspace is on several. The machine must be online and have an active agent for each step.
 2. The run has one thread, named after the pipeline and titled with the first line you typed. **Post to feed** controls feed visibility. The row at the top of the thread marks the running step with a ring, completed steps with checks and approvals with a hand. The row stays visible while the machine is offline.
 3. Under the row is the run's conversation: what you typed, each step's result with its files, what you decided, and what failed.
-4. Press an agent step to open the full thread, with the instructions under the row. **All** returns to the run.
+4. Press an agent step to open the full thread, with the instructions under the row. **All** returns to the run, where you can reply under each agent’s result. The comment goes to the step’s own thread. Approvals and retries have separate notes.
 5. At an approval the run asks you on its thread, so the question is on your bell, in **Needs you** and on your phone.
 
 To try one, import [Review a change](../.agents/pipelines/review-change/factory.yaml) from agentbook's own checkout, or start a new pipeline from the template of that name, and give it a Git range such as `HEAD~1..HEAD` or a pasted patch. A finding leads to **Verify findings**, and then to your approval. A clean diff goes straight to **Write the report**.
@@ -21,7 +21,7 @@ To try one, import [Review a change](../.agents/pipelines/review-change/factory.
 - **Stop** interrupts the agent at work and keeps the run's place. A command Codex has already started goes on to its end, as on any Codex thread. **Go on** starts that step again, or asks for the same approval again.
 - A step that failed says why. **Retry** tries again, with a note if you have an answer to what the agent asks there, and with the same agent or with another agent, model, effort or access that you pick.
 - A step that hasn't started can take another agent, model, effort or access as well: press its face, then the chip under its instructions. The pick holds for this run alone.
-- What you write on the run goes to the step at work. What you haven't sent yet is still in the box as the next step starts, and is your note when the run asks for an approval or a step fails.
+- The box at the bottom of a running pipeline follows the active step. Unsent text there becomes your note if the run pauses for approval or a retry. Drafts under individual results stay with their agents.
 - **Run again**, on a run that's over, starts the version that's in use now, with the same input filled in.
 - A run has room for 24 steps, with loops, retries and what you send back included.
 - Archiving a run stops it. With the machine off, the run stops once the machine is back. **Go on** or **Retry** on an archived run brings it back to your feed.

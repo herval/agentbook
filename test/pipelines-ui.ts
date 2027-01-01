@@ -345,8 +345,9 @@ try {
   check(await until(async () => (await under(desktop, "")) === words9), "where the schedule is turned on again", await panel(desktop));
   await desktop.go("#/");
   check(await until(() => desktop.js(`!!document.querySelector(".rail-need-row") && !${need}`)), "and needs you no more", String(await desktop.js(`${need}?.innerText`)));
-  // On the Inbox too, after the threads that need you: the one of the run that's an old one now is left asking, so that's read.
-  assert.equal((await req("POST", `/api/threads/${encodeURIComponent(byItself.thread)}/read`, { cookie, body: {} })).status, 200);
+  // earlier() detached the successor from its thread. Publishing on the legacy page
+  // leaves that thread asking, ahead of the missed start in the Inbox.
+  assert.equal((await req("POST", `/api/threads/${encodeURIComponent(successor.thread)}/read`, { cookie, body: {} })).status, 200);
   await schedule({ last: { at: "2026-01-09T09:00:00.000Z", run: "none" } });
   assert.ok(await until(() => desktop.js(`(() => { const all = ${need} && [...document.querySelectorAll("button, a")].find((b) => b.innerText.trim() === "Open Inbox"); all?.click(); return !!all; })()`)), "Open Inbox");
   check(await until(() => desktop.js(`(() => { const card = document.querySelector(".inbox-card--top"); return card?.innerText.includes("Flow didn’t start") && card.innerText.includes(${JSON.stringify(broken)}) && card.querySelector(".inbox-card-dock a")?.innerText.trim() === "Open flow" && card.querySelector(".inbox-card-dock a").hash === ${JSON.stringify(missed)}; })()`)), "the Inbox has a start that didn't happen too", String(await desktop.js("location.hash + ' ' + (document.querySelector('.inbox-card--top')?.innerText || document.body.innerText).slice(0, 600)")));

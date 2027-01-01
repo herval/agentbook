@@ -27,11 +27,21 @@ type Props = {
   name: string; at: string; status: string;
   thread?: string; version?: number; why?: Why; run?: RoutineRun;
   count?: number; summary?: string;
+  controls?: ReturnType<typeof useResultPanel>;
 };
-export function ResultActions({ name, at, status, thread, version, why, run, count, summary }: Props) {
+
+// A live run moves the buttons between the status and the last report.
+// Let the conversation keep the open panel while the buttons move.
+export function useResultPanel() {
   const [panel, show] = useState("");
   const [include, setInclude] = useState(false);
   const [fallback, select] = useState(false);
+  return { panel, show, include, setInclude, fallback, select };
+}
+
+export function ResultActions({ name, at, status, thread, version, why, run, count, summary, controls }: Props) {
+  const own = useResultPanel();
+  const { panel, show, include, setInclude, fallback, select } = controls ?? own;
   const text = [name, [dayTime(at), status, count && `${count} ${count === 1 ? "step" : "steps"}`].filter(Boolean).join(" · "), include && summary].filter(Boolean).join("\n");
   async function share() {
     try {

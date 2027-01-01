@@ -105,7 +105,7 @@ export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): vo
       if (i < 0) break;
       const { queued: _, ...m } = state.messages[i];
       state.messages.splice(i, 1);
-      state.messages.push({ ...m, at: now, waited: true });
+      state.messages.push({ ...m, at: now, waited: true, queuedAt: m.at, releasedSeq: ctx.seq });
       // New records, as the message's is, so they keep their new place when the store is read again.
       const went = state.outbox.filter((o) => o.post === op.post && o.mid === op.mid && o.held);
       if (went.length) state.outbox = [...state.outbox.filter((o) => !went.includes(o)), ...went.map((o) => ({ ...o, held: false, at: now }))];

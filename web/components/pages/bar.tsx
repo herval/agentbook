@@ -564,7 +564,7 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
         <div className="bar-body" style={hueVars(s.agent)} ref={body}>
           {isRun(s) ? (
             <div className="comments pw-convo">
-              <RunBody detail={s} on={tabs} />
+              <RunBody detail={s} on={tabs} layout="bar" />
             </div>
           ) : x ? (
             <div className="comments spane" style={hueVars(x.thread?.agent || s.agent)} data-sub-pane={x.id}>

@@ -18,6 +18,7 @@ import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
 import type { State } from "../plugin/shared/types.ts";
 import type { MessageOp } from "../plugin/shared/ops.ts";
 import { applyMessage } from "../plugin/shared/reducers/messages.ts";
+import { applySession } from "../plugin/shared/reducers/sessions.ts";
 import { runsOn } from "./harness-pipelines.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-pipeline-recovery-"));
@@ -47,6 +48,9 @@ function scenario(timeout = false) {
   let seq = 0;
   const commit = (op: MessageOp, now = stamp()) => applyMessage(state, op, {
     now, seq: ++seq, outbox: true, warm: () => {}, filePath: (f) => f,
+  });
+  const turn = (turn: "start" | "end") => applySession(state, { t: "session.status", post, turn, state: turn === "start" ? "working" : "idle" }, {
+    now: stamp(), seq: ++seq, outbox: true, warm: () => {}, filePath: (f) => f,
   });
   const receive = (offset = 0) => {
     const { oid, mid } = state.outbox[0];
@@ -97,7 +101,7 @@ function scenario(timeout = false) {
     return previous;
   };
   return {
-    approve, read, sent, state, stopped, thread, post, restart, commit, receive, step,
+    approve, read, sent, state, stopped, thread, post, restart, commit, receive, step, turn,
     fail: () => api.step(post, { run: id, stage: "inspect", version: 1, status: "failed", result: "Missing diff" }),
     release: () => { paused = false; pending({}); },
     sweep: () => api.reconcile(),
@@ -199,10 +203,34 @@ assert.equal(late.read().status, "failed");
 assert.deepEqual(late.stopped, [late.post]);
 console.log("PASS  timeout requests one interruption of the assigned turn");
 
-// Acknowledging a different delivery removes hour-old receipts. A busy
-// continuation still needs an interrupt at the same one-hour deadline.
 mock.timers.enable({ apis: ["Date"], now: Date.now() });
 try {
+  // A fast reply and the next step run in order but share one timestamp.
+  const tied = scenario();
+  await tied.approve();
+  tied.turn("start");
+  tied.turn("end");
+  tied.receive();
+  tied.restart();
+  assert.equal(tied.read().status, "running", "the answer before release was not the next step");
+  assert.throws(() => tied.report(), /No active turn/);
+  tied.turn("start");
+  tied.sweep();
+  tied.report();
+  assert.equal(tied.read().status, "succeeded");
+
+  const missed = scenario();
+  await missed.approve();
+  missed.receive();
+  missed.turn("start");
+  missed.turn("end");
+  missed.turn("start");
+  assert.throws(() => missed.report());
+  assert.equal(missed.read().status, "failed", "a new turn cannot report for a finished step, even in the same millisecond");
+  console.log("PASS  a queued comment and a step in the same millisecond keep their own turns");
+
+  // Acknowledging a different delivery removes hour-old receipts. A busy
+  // continuation still needs an interrupt at the same one-hour deadline.
   for (const mode of ["queued", "dropped", "replaced", "active"]) {
     const item = scenario();
     await item.approve();

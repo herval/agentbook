@@ -102,11 +102,11 @@ function useNoted(s: Run, boxed: boolean, sent?: () => void): [boolean, (body: o
   };
   return [busy, decide];
 }
-const NoteBox = ({ s }: { s: Run }) => (
+const NoteBox = ({ s, retry }: { s: Run; retry?: boolean }) => (
   <div className="cmt-form">
     <div className="cmt-in">
       <div className="text-box">
-        <MsgBox key={draftOf(s)} draft={draftOf(s)} onInput={(text) => remember(draftOf(s), text)} stageKey={null} placeholder="Add a note" label="Note" />
+        <MsgBox key={draftOf(s)} draft={draftOf(s)} onInput={(text) => remember(draftOf(s), text)} stageKey={null} placeholder={retry ? "Note for retry" : "Add a note"} label={retry ? "Note for retry" : "Note"} />
       </div>
     </div>
   </div>
@@ -304,7 +304,7 @@ export function RunFailed({ s, card = false, children }: { s: Run; card?: boolea
       {(!full && children) || <p className={!full && error.length > SHORT ? "ask-text" : "ask-q"}>{full ? "Full access isn't accepted yet" : error}</p>}
       {full && <p className="ask-text"><FullWarning agent={step.agent} /></p>}
       {saved && !card && <SavedResult s={s} busy={busy} decide={decide} />}
-      {boxed && <NoteBox s={s} />}
+      {boxed && <NoteBox s={s} retry />}
       {(again || dismissable(s)) && (
         <div className="pw-ways">
           {saved && card && <a className="btn btn--dark" href={threadPageHref(s.id)}>Review result</a>}
