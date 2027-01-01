@@ -89,7 +89,7 @@ export function threadOf(id: string) {
   const p = typeof id === "string" ? postRef(id) : null;
   return p ? { ...p.s, id: p.id, agent: relay.idOf(p.D, p.s.agent) } : undefined;
 }
-function launchOf(id: string) {
+export function launchOf(id: string) {
   const r = typeof id === "string" ? relay.resolve(id) : null;
   const l = r && r.D.store.state.launches[r.local];
   return l ? { ...l, id, post: l.post ? relay.idOf(r.D, l.post) : null, agent: relay.idOf(r.D, l.agent) } : undefined;
@@ -103,7 +103,7 @@ export const routineState = () => ({ ...state, sessions: idProxy(threadOf), laun
 // Every routine a person sees on Routines: theirs, and the ones on pages they own.
 // A dispatch acknowledgement means Started. Read the actual course from its
 // assigned machine, including when the acknowledgement never reached the page.
-function outcome(rid: string, x: { v: number; id?: string; post?: string; skipped?: string }) {
+export function outcome(rid: string, x: { v: number; id?: string; post?: string; skipped?: string }) {
   if (!x?.id || x.skipped) return {};
   let p = x.post && postRef(x.post);
   if (!p && !x.post) {
@@ -476,7 +476,7 @@ function checkMachine(uid: string, w: RoutineWatch, r: Routine | null): Device |
 async function watchProbe(uid: string, w: RoutineWatch, r: Routine | null, memo: Record<string, unknown>) {
   const D = checkMachine(uid, w, r);
   if (!D) return { error: w.check?.machine ? `There's no machine of yours called “${w.check.machine}”.` : "None of its owner's machines can run it." };
-  if (!relay.online(D)) return { error: `${D.name} is off, so it wasn't checked.`, machine: D.name };
+  if (!relay.online(D)) return { error: `${D.name} is off.`, machine: D.name };
   const x = (await routineExec({ rid: r?.id || "check", page: null, code: w.check.code, reach: w.check.reach, keeps: [], memo, last: null, timeout: 60e3, widgets: {}, check: true }, D)) as { ok?: boolean; out?: unknown; memo?: Record<string, unknown>; error?: string };
   if (!x?.ok) return { error: String(x?.error || "It didn't run.").split("\n")[0].slice(0, 500), machine: D.name };
   return { out: x.out, memo: x.memo, machine: D.name };

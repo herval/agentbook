@@ -235,7 +235,7 @@ check(refsOf("have Claude review it", [{ text: "Claude", kind: "agent", id: "som
   w.tick(Date.now() + 200e3);
   await sleep(20);
   check(of("disk")[1] === "+ -disk:/" && ((st.routines["disk"].memo as Json).watcher.check.seen === 3), "what stops matching is handed on too, and the check keeps its own memo", { seen: of("disk"), memo: st.routines["disk"].memo });
-  w.hooks.probe = async () => ({ error: "hub is off, so it wasn't checked." });
+  w.hooks.probe = async () => ({ error: "hub is off." });
   w.checkNow("disk");
   await sleep(20);
   check(/hub is off/.test(w.statusOf("disk").error || "") && of("disk").length === 2, "a check that can't run says so, and changes nothing", w.statusOf("disk"));

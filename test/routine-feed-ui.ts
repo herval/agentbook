@@ -180,7 +180,7 @@ try {
   // Each switched off on its own page.
   const tab = await t.openTab();
   await tab.go("#/flows");
-  check(await until(() => tab.js(`[...document.querySelectorAll(".flow-entry")].some(row => row.innerText.includes("Weather again") && row.innerText.includes("Every 72 seconds"))`)), "A provider interval keeps the exact number of seconds");
+  check(await until(() => tab.js(`[...document.querySelectorAll(".flow-entry")].some(row => row.innerText.includes("Weather again") && /Every 72 seconds/.test(row.innerText + row.querySelector(".fw-next").title))`)), "A provider interval keeps the exact number of seconds");
   await tab.go("#/flows?view=runs");
   const occurrences = `Array.from(document.querySelectorAll(".flow-run")).filter(r=>r.querySelector("strong").innerText==="Daily digest")`;
   check(await until(() => tab.js(`${occurrences}.length === 3 && ${occurrences}.filter(x => x.hash === "#/threads/${enc(OC)}").length === 2`)), "Three OpenClaw checks retain separate rows while both reports open one thread");

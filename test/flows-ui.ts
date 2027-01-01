@@ -193,15 +193,16 @@ try {
   assert.ok(await until(() => tab.js("!!document.querySelector('dialog textarea')")));
   await press(tab, "Close", "dialog");
   await press(tab, "Run · Triage failures", ".flow-entry");
-  assert.ok(await until(() => tab.js('document.querySelectorAll(".flow-nav li").length === 1 && document.querySelector(".flow-entry .flow-status")?.innerText === "Needs you"'), 10000), await inside(tab));
-  const faces = (id: string) => tab.js(`document.querySelectorAll('[data-flow="${id}"] .flow-faces .av').length`);
-  assert.equal(await faces("rt:" + r.id), 3);
-  assert.equal(await faces("pipeline:" + made.id), 4);
+  assert.ok(await until(() => tab.js('document.querySelectorAll(".flow-nav li").length === 1 && document.querySelector(".fw-row--ask a.btn")?.innerText === "Answer"'), 10000), await inside(tab));
+  const about = (id: string) => tab.js(`document.querySelector('.flow-entry[data-flow="${id}"] .fw-name').innerText`);
+  assert.match(await about("rt:" + r.id), /3 steps/);
+  assert.match(await about("pipeline:" + made.id), /Library · 3 steps/);
   assert.equal(await tab.js('document.querySelectorAll(".nav--machines a[href*=threads]").length'), 0);
   await tab.shot("flow-library");
   const link = await tab.js('document.querySelector(".flow-nav a").hash');
   assert.match(link, /threads/);
-  await press(tab, "Runs", ".flow-head");
+  assert.equal(await tab.js('document.querySelector(".fw-row--ask a.btn").hash'), link);
+  await tab.go("#/flows?view=runs");
   assert.ok(await until(() => tab.js('document.querySelectorAll(".flow-run").length===1 && document.querySelector(".flow-run").innerText.includes("Needs you")'), 5000), await inside(tab));
   assert.equal(await tab.js('document.querySelector(".flow-run").hash'), link);
   assert.ok(await tab.click(".flow-sizes summary"));
@@ -224,8 +225,7 @@ try {
   assert.match(output, /Rejected/);
   assert.doesNotMatch(output, /2 checks failed|ctx\.|failed|report|threads|https?:/);
   check(true, "Why reads the recorded steps while sharing offers only a redacted result");
-  await tab.go("#/flows");
-  await press(tab, "Runs", ".flow-head");
+  await tab.go("#/flows?view=runs");
   assert.ok(await until(() => tab.js('document.querySelector(".flow-run .flow-status")?.innerText === "Rejected"'), 5000), await inside(tab));
   assert.equal(await tab.js('document.querySelector(".flow-run").hash'), link);
   const go = async (title: string) => {

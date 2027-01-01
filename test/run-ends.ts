@@ -148,6 +148,12 @@ try {
   assert.equal(stopped.last.error, LIMIT);
   assert.equal(stopped.fails, 1);
   assert.equal(stopped.runs[0].error, LIMIT);
+  // Claude Code says that turn is over once more, a minute later and with no error, and archiving the thread takes the
+  // error off.
+  await ends({ text: "Waiting for your input" });
+  await proc("status", { failed: null });
+  await sleep(1000);
+  assert.equal((await flow()).last.error, LIMIT, "a turn that stopped didn't work after all");
   console.log("PASS  a run Claude's spend limit stopped is a failed run, with the reason");
 
   // Retry: the thread goes on with the same work.

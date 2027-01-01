@@ -567,6 +567,8 @@ export type OpenFlowRun = {
   needs?: boolean;
   offline?: boolean;
   item?: string;
+  // The step one of several is at: which (from 1), of how many, and its own thread.
+  step?: { name: string; n: number; of: number; post?: string };
 };
 export interface PageData {
   flow_runs?: OpenFlowRun[];

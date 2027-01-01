@@ -8,12 +8,27 @@ import { ownerOf } from "../core/refs.ts";
 import { state, store } from "../core/state.ts";
 import { deviceOf } from "./cli.ts";
 import { historyPath, readsHistory, requestHistory } from "./mesh.ts";
+import { lineOf, reading, workedBefore } from "./flow-results.ts";
 import { historyPage, routineOwner } from "./routines.ts";
+import type { RunLine } from "../../plugin/shared/run-words.ts";
 
 const key = (r: Routine) => JSON.stringify([recordMachine(r), r.alias || r.id]);
+// A run as its page shows it: with what it came to, in the words the Flows list has.
+export type ToldRun = RoutineRun & { told?: Pick<RunLine, "kind" | "text" | "missing"> };
 type PageRequest = { flows: string[]; before: string; id?: string };
-type Row = { run: Omit<RoutineRun, "post" | "lid">; post: Ref | null; lid: Ref | null };
+type Row = { run: Omit<ToldRun, "post" | "lid">; post: Ref | null; lid: Ref | null };
 type RemotePage = { runs: Row[]; next: string; missing?: string[] };
+
+function toldPage(mine: Routine[], before: string, id?: string) {
+  const page = historyPage(mine, before, id);
+  const read = reading();
+  return { ...page, runs: page.runs.map((x, i): ToldRun => {
+    const r = state.routines[x.routine];
+    const before = r.kind === "code" && x.ok && !x.page ? workedBefore(x) : undefined;
+    const { kind, text, missing } = lineOf(r, x, before, page.runs.slice(0, i).findLast((y) => y.routine === x.routine), read);
+    return { ...x, told: { kind, ...(text ? { text } : {}), ...(missing ? { missing } : {}) } };
+  }) };
+}
 
 // Hub to page over an authenticated link, only with a signed list. A spoke
 // never reads another page's logs, and the request cannot be forwarded.
@@ -32,7 +47,7 @@ route("POST", historyPath, async (req, res) => {
   if (ownerOf(D)?.id !== uid || !readsHistory(D.name)) return fail(res, 403, "Only a linked hub can read flow history.");
   const matched = new Set(mine.map(key));
   const missing = [...allowed].filter((k) => !matched.has(k));
-  const { runs, next } = historyPage(mine, b.before, b.id);
+  const { runs, next } = toldPage(mine, b.before, b.id);
   const rows: Row[] = runs.map(({ post, lid, ...x }) => ({
     run: { ...x, routine: key(state.routines[x.routine]) }, post: refOf(post), lid: refOf(lid),
   }));
@@ -51,7 +66,7 @@ async function fromPage(source: string, mine: Routine[], before: string, id?: st
     if (!r || key(r) !== k || historyOn(r) !== source || routineOwner(r) !== ACCOUNT?.person) return;
     missing.push(r.id);
   }
-  const runs: RoutineRun[] = [];
+  const runs: ToldRun[] = [];
   for (const { run, lid, post } of page.runs) {
     const r = state.routines[keys.get(run.routine)];
     if (!r || key(r) !== run.routine || historyOn(r) !== source || routineOwner(r) !== ACCOUNT?.person ||
@@ -76,7 +91,7 @@ route("GET", "/api/flow-runs", async (req, res, { query }) => {
     store.checkpoint();
     return ok(res, { bytes: store.tables.runs.bytes(mine.map((r) => r.id)) });
   }
-  const local = !source && historyPage(mine, before, id);
+  const local = !source && toldPage(mine, before, id);
   const remote = source || (id && historyOn(mine[0]));
   if (!remote || (local && local.runs[0] && !local.runs[0].unknown && !local.runs[0].pending)) return ok(res, local);
   if (req.user.id !== ACCOUNT?.person) return fail(res, 403, "Only the owner can read linked flows.");

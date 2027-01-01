@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { OpenFlowRun } from "../../../plugin/shared/api.ts";
 import type { PipelineList, PipelineRun, PipelineRuns } from "../../../plugin/shared/pipelines.ts";
+import type { RunLine } from "../../../plugin/shared/run-words.ts";
 import type { RoutineRun } from "../../../plugin/shared/types.ts";
 import { Loading } from "../../components/Loading.tsx";
 import { Icon } from "../../components/Icon.tsx";
@@ -11,16 +12,20 @@ import { dayTime, dur, fileSize } from "../../lib/format.ts";
 import { flowResultHref, flowRunsHref, jobHref, pipelinesHref, routineHref, threadHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { CronJob } from "../../lib/types.ts";
-import { State, type Entry } from "./Flows.tsx";
+import type { Entry } from "./entries.ts";
 import { definitionKey, openHref } from "./open.ts";
 import { reasonsFor } from "../../../plugin/shared/flow-values.ts";
 import { ResultActions } from "./ResultActions.tsx";
 
-type RoutinePage = { runs: RoutineRun[]; next: string; missing?: string[] };
+// `told`: what it came to, in the words the list has (plugin/shared/run-words.ts). None from a page on an older agentbook.
+type Run = RoutineRun & { told?: Pick<RunLine, "kind" | "text" | "missing"> };
+type RoutinePage = { runs: Run[]; next: string; missing?: string[] };
 type Result = { key: string; name: string; at: string; href: string; state: string; message?: string; meta: string[]; provider?: string };
 type Page = { runs: Result[]; next?: string; gaps?: string[] };
 type Source = { key: string; url: string; parse: (data: unknown, offset: string) => Page; param?: string };
 const stateOf = (r: RoutineRun) => r.status ? labels[r.status] : r.queued ? "Queued" : r.pending ? "Running" : r.unknown ? "Unknown" : r.skipped ? "Skipped" : !r.ok ? "Failed" : r.lid || r.post ? "Started" : "Completed";
+const State = ({ text }: { text: string }) => <span className="flow-status" data-state={text}>{text}</span>;
+const saidOf = ({ told }: Run) => told && (told.kind === "quiet" ? `Nothing new${told.text ? `: ${told.text}` : ""}` : told.kind === "running" || told.kind === "needs" ? "" : [told.text, told.missing && (/^\d/.test(told.missing) ? told.missing : `Without ${told.missing}`)].filter(Boolean).join(" · "));
 const cause = (r: RoutineRun) => ({ schedule: "Scheduled", now: "Manual", manual: "Manual", watch: "Watch", refresh: "New version", "catch-up": "Catch-up" })[r.why] || r.why;
 const sourceKey = (x: OpenFlowRun) => [definitionKey(x), x.source === "pipeline" && x.machine || "", x.id].join("/");
 
@@ -54,7 +59,7 @@ export function Runs({ entries, list, open, workspace, filter, query }: {
         const x = only.get(`rt:${r.routine}`);
         if (!x) return [];
         return [{ key: `${x.key}//${r.id}`, name: x.name, at: r.at, href: r.status && r.post ? threadHref(r.post) : flowResultHref(r.routine, r.id), state: stateOf(r),
-          message: r.skipped || r.error || r.summary || r.item?.title, meta: [cause(r), r.item?.key, `v${r.v}`, r.queued || r.machine, r.step] }];
+          message: saidOf(r) || r.skipped || r.error || r.summary || r.item?.title, meta: [cause(r), r.item?.key, `v${r.v}`, r.queued || r.machine, r.step] }];
       }) }),
     });
   }
@@ -86,7 +91,7 @@ export function Runs({ entries, list, open, workspace, filter, query }: {
         runs: runs.map((r) => ({ key: `${x.key}//${r.id}`, provider: x.key, name: x.name, at: r.at,
           href: r.post ? threadHref(r.post) : jobHref(row.actor, job, r.id),
           state: r.status === "running" ? "Running" : r.status === "skipped" ? "Skipped" : r.error || r.status === "error" ? "Failed" : r.status === "ok" ? "Completed" : r.status || "Unknown",
-          message: r.error || r.summary, meta: [x.source, r.took != null && dur(r.took)] })),
+          message: r.error || r.summary, meta: [x.place || x.who[0], r.took != null && dur(r.took)] })),
       }) });
   }
   const overlay = open.filter((x) => (only.has(definitionKey(x)) || (!route.arg && !workspace && (!filter || activeOnly))) && (filter !== "needs" || x.needs))

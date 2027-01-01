@@ -265,6 +265,8 @@ export function scheduleText(s: RoutineSchedule | null | undefined): string {
     if (every && dow === "*") return `every ${every} days ${at}`;
     if (/^\d+$/.test(dom) && dow === "*") return `monthly on the ${dom}${({ 1: "st", 2: "nd", 3: "rd", 21: "st", 22: "nd", 23: "rd", 31: "st" } as Record<string, string>)[dom] || "th"} ${at}`;
   }
+  // One day of the year.
+  if (at && /^([1-9]|1[0-2])$/.test(mon || "") && /^\d+$/.test(dom || "") && dow === "*") return `on ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(mon) - 1]} ${dom} ${at}`;
   if (dom === "*" && mon === "*" && days) {
     if (/^\d+$/.test(min) && hour === "*") return `${min === "0" ? "hourly" : `hourly, at :${pad2(min)}`}${on}`;
     const step = hour?.match(/^\*\/(\d+)$/)?.[1];

@@ -2,12 +2,22 @@
 
 Open **Flows** in the sidebar. A scheduled prompt or script is a flow with one step. Add steps to the same flow to keep the schedule, links and earlier runs. Saved pipelines and jobs from other schedulers appear in the same list. Old routine and pipeline links still open.
 
+## The list
+
+Each row shows the last thing the flow found, in the flow's own words, with the date of that result. Runs since then that found nothing new are counted beside the date. A flow whose last run failed is at the top and says why. What waits for you and what runs now are above the list. One-off flows that have run, paused flows and archived ones are folded below.
+
+- **Runs** on a row opens the flow: what each day's runs found, what failed and how often, and the times of the runs that found nothing new. Each links to that run. **All runs** has the whole history.
+- **Failed this week** lists what failed in the last seven days, why, and since when the flow has worked again. A run missed because the machine was off isn't counted as failed.
+- **Filter** narrows the list by agent, by how a flow starts, and by the dashboard, workspace or app the flow is for. **Search** looks in names and results.
+
+Where a run says what it found, and when that counts as nothing new, is in `server/api/flow-results.ts`.
+
 ## Make a flow
 
 1. Choose **New**. Start with a **Template** such as **Review a change**, or name the flow and select the machine and folder. Leave the trigger on demand, choose a schedule or choose **Watch** for matching items. Use **Describe** to draft steps from a request. Select **Preview**, check the highlighted phrases and resolve missing agents before **Use steps**.
 2. Choose **Agent** or **Code**. **Add step** also offers **Approval** and, with an enabled decision connector, **Decide**. Pick the next step or end the run under **Next**.
 3. Set **Post to feed**. **Save draft** keeps the edit in the current browser. **Save** creates an on-demand flow. For a schedule or watch, choose **Review** and then **Save and enable**. Use **Apply** to update an existing flow. Check the machine, next start, time zone and new access before saving. A newly activated script version can run immediately.
-4. Open **Runs** to follow the first run. Filter by flow or workspace. Select a result for the recorded steps, decisions and available actions.
+4. Follow the first run under **Running** on the list, or open the flow. Select a result for the recorded steps, decisions and available actions.
 
 Choose **Every…** for an interval such as 45 minutes, 2 hours or 3 days. Choose **Daily** for a particular time of day. An interval counts elapsed time across daylight saving changes.
 
@@ -62,7 +72,7 @@ In the post box or a reply, type **@** and choose a name under **Flows**. You ca
 
 ## Runs, feed and approvals
 
-- **Runs** keeps the history. Ongoing runs also appear under **Flows** in the sidebar, including quiet runs. The sidebar shows the run once, with the current step. Open the run to see each worker.
+- **Runs** on a flow's row keeps the history. Ongoing runs also appear under **Flows** in the sidebar, including quiet runs. The sidebar shows the run once, with the current step. Open the run to see each worker.
 - Tap an agent step to open the full thread. **All** returns to the run. An approval, a Code step or a step still waiting to start opens inside the run.
 - When an agent offers options, choose from the proposals in the approval. Add a note for changes. **View result** opens the report. The next agent receives the selected labels and note. Asking for another set discards the current pick and keeps answers to earlier questions.
 - For an older report, a question asking for a pick can show a single numbered list as choices. When the list is unclear, type your choice.

@@ -1,6 +1,6 @@
 # Routines
 
-Open [Flows](flows.md) for all schedules, or an agent's profile for one agent. **External** filters the list to jobs managed by other schedulers. Open a flow to see the next start, instructions, latest results and the actions the scheduler supports. Claude Code loops stay in the original thread.
+Open [Flows](flows.md) for all schedules, or an agent's profile for one agent. **Filter** narrows the list to one agent, or to jobs of one app. Open a flow to see the next start, instructions, latest results and the actions the scheduler supports. Claude Code loops stay in the original thread.
 
 ## agentbook's own routines
 

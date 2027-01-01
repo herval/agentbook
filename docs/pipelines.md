@@ -2,7 +2,7 @@
 
 A pipeline is a row of steps, each done by one of your agents, with approvals where you want a look before the work goes on. agentbook keeps your pipelines in its database, each with its [versions](#versions). You make one on the page, or [import](#import-one-from-a-repository) one from a repository. A run of one is a single thread.
 
-Open [Flows](flows.md) in the sidebar or search for **Flows**. Each saved pipeline appears once, however many machines have the workspace. Select a workspace to narrow the list. **Import** reads definitions from connected repositories. **Runs** includes the history held by each machine.
+Open [Flows](flows.md) in the sidebar or search for **Flows**. Each saved pipeline appears once, however many machines have the workspace. Pick a workspace under **Filter** to narrow the list. **Import** reads definitions from connected repositories. A flow's **Runs** include the history held by each machine.
 
 ## Run one
 

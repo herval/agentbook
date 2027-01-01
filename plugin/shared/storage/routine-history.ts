@@ -125,6 +125,12 @@ export class RoutineHistory {
     return { runs, next: rows.length > n ? `${ceiling}/${last.at}/${last.id}` : "" };
   }
 
+  // How many runs each routine has.
+  counts(): Map<string, number> {
+    const rows = this.#db.prepare("select routine, count(*) as n from routine_runs where scope = ? group by routine").all(this.#scope);
+    return new Map(rows.map((r) => [String(r.routine), Number(r.n)]));
+  }
+
   lastOrd() {
     return Number(this.#db.prepare("select max(ord) as n from routine_runs where scope = ?").get(this.#scope).n || 0);
   }

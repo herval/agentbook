@@ -382,10 +382,10 @@ if (archivedId) {
     await desktop.js(`[...document.querySelectorAll('.rl-pills .pill')].find((b) => b.textContent.trim().startsWith('All'))?.click()`);
   }
   await desktop.click('nav[aria-label=Profile] a[href="#/flows"]');
-  const filter = `document.querySelector('select[aria-label="Filter flows"]')`;
+  const fold = `document.querySelector('.fw section[aria-label="Archived"] h2 button')`;
   const archived = `document.querySelector('.flow-entry button[aria-label="Restore · Archived smoke check"]')`;
-  check(await until(`location.hash === '#/flows' && ${filter} && !${archived}`), "the profile opens Flows with archived entries hidden");
-  await desktop.js(`(() => { const f = ${filter}; f.value = 'archived'; f.dispatchEvent(new Event('change', {bubbles:true})); })()`);
+  check(await until(`location.hash === '#/flows' && ${fold} && !${archived}`), "the profile opens Flows with archived entries hidden");
+  await desktop.js(`${fold}.click()`);
   check(await until(`!!${archived}`), "Archived in Flows offers Restore for the same routine");
 }
 await desktop.open(`#/machines/${host}`);

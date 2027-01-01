@@ -24,10 +24,12 @@ export function openFlowRuns(v: View, runs: RoutineRun[], session: (id: string) 
       const c = graph.run ? graph : session(s.id)?.pipeline;
       if (!c?.run) continue;
       const current = c.visits?.at(-1);
-      const kind = c.stages?.find((s) => s.stage === c.stage)?.kind;
+      const n = c.stages?.findIndex((s) => s.stage === c.stage) ?? -1;
+      const kind = c.stages?.[n]?.kind;
       const own = c.pipeline?.startsWith("routine:");
       active.push({ source: own ? "routine" : "pipeline", flow: own ? c.pipeline.slice(8) : c.pipeline || c.path || "", id: c.run, post: s.id, at: s.started, name: c.name,
-        ...(kind ? { kind } : { agent: current?.agent || s.agent }), needs: c.status === "waiting" || s.effective === "needs", machine: s.machine, offline: offline.has(s.machine) });
+        ...(kind ? { kind } : { agent: current?.agent || s.agent }), needs: c.status === "waiting" || s.effective === "needs", machine: s.machine, offline: offline.has(s.machine),
+        ...(n >= 0 && c.stages.length > 1 && { step: { name: c.stages[n].name, n: n + 1, of: c.stages.length, ...(current?.post && { post: current.post }) } }) });
       continue;
     }
     if (s.effective !== "needs" && s.effective !== "working" && s.effective !== "waiting") continue;
